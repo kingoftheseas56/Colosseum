@@ -2488,6 +2488,20 @@ int main(int argc, char *argv[]) {
     // Reader2Bridge uses that window to flush/scrub QML, clear paper authorization,
     // and seal the old route before storesChanged installs the next profile root.
     reader2Bridge->bindProfileStoreRuntime(accountRuntime->profileStores());
+    auto *bookmarkStores = accountRuntime->profileStores();
+    const auto bindComicBookmarks = [comicReaderCore, bookmarkStores, instanceAppData] {
+        const auto &profile = bookmarkStores->activeProfile();
+        if (profile.kind() == ProfilePaths::Kind::Sealed) {
+            comicReaderCore->setBookmarkStorePath({});
+            return;
+        }
+        const auto root = profile.usesLegacySettings() ? instanceAppData : profile.profileRoot();
+        comicReaderCore->setBookmarkStorePath(QDir(root).filePath(QStringLiteral("comic-reader-bookmarks.ini")));
+    };
+    QObject::connect(bookmarkStores, &ProfileStoreRuntime::storesAboutToChange, comicReaderCore,
+                     [comicReaderCore] { comicReaderCore->setBookmarkStorePath({}); });
+    QObject::connect(bookmarkStores, &ProfileStoreRuntime::storesChanged, comicReaderCore, bindComicBookmarks);
+    bindComicBookmarks();
 
     // Arc 39 restores chapter mode. The 2026-08-20 one-time chapter purge is
     // intentionally retired: future boots must preserve <AppData>/manga and kind:"manga"
@@ -2740,11 +2754,13 @@ int main(int argc, char *argv[]) {
     vinylCatalogueSource->setDownloadedMusicResolver([download, accountRuntime](const QString &videoId) {
         return download->musicResource(accountRuntime->profileStores()->activeProfile().profileId(), videoId);
     });
-    const auto bindVinylScope = [&engine, accountRuntime, download] {
-        const auto scope = accountRuntime->profileStores()->activeProfile().profileId();
+    const auto bindVinylScope = [&engine, accountRuntime, download, vinylAlbumTorrents] {
+        auto *stores = accountRuntime->profileStores();
+        const auto scope = stores->activeProfile().profileId();
         engine.rootContext()->setContextProperty(QStringLiteral("VinylProfileScope"),
             scope);
         download->setMusicProfileScope(scope);
+        vinylAlbumTorrents->setProfileScope(stores->activeProfileId(), stores->collectionStore());
     };
     struct MusicDownloadResolution { QString jobId; int requestId=-1; };
     const auto musicDownload = std::make_shared<MusicDownloadResolution>();
@@ -2775,7 +2791,10 @@ int main(int argc, char *argv[]) {
             vinylCatalogueSource->cancel("download");musicDownload->jobId.clear();musicDownload->requestId=-1;
         });
     QObject::connect(accountRuntime->profileStores(), &ProfileStoreRuntime::storesAboutToChange,
-                     download, [download] { download->setMusicProfileScope({}); });
+                     download, [download, vinylAlbumTorrents] {
+        download->setMusicProfileScope({});
+        vinylAlbumTorrents->setProfileScope({});
+    });
     bindVinylScope();
     QObject::connect(accountRuntime->profileStores(), &ProfileStoreRuntime::storesChanged,
                      &engine, bindVinylScope);

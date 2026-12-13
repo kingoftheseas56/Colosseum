@@ -487,7 +487,7 @@ void TrackerLifecycleTest::reconnectAfterUnlinkResumesSafePendingWork()
             TrackerConnectionStore currentConnections(profile);
             TrackerDeliveryStore currentDelivery(profile, &currentMappings,
                                                  &currentConnections);
-            readyAtResume = currentDelivery.readyOperations(2500);
+            readyAtResume = currentDelivery.readyOperations(TrackerProviderId::Simkl, 2500);
             operationsAtResume = currentDelivery.operations();
             exportEnabledAtResume = currentDelivery.providerSendEnabled(
                 TrackerProviderId::Simkl, QString::fromLatin1(accountId));
@@ -1181,7 +1181,7 @@ void TrackerLifecycleTest::adoptPrivateStateMovesOwnerJournalsAndIsIdempotent()
     QVERIFY(sourceDelivery.confirmExport(exportPreview->previewId,
         {exportPreview->items.first().itemId}, remoteSnapshot, &deliverySource, 1600));
     const auto queuedId = sourceDelivery.operations().first().operationId;
-    QVERIFY(sourceDelivery.markDelivering(queuedId, &deliverySource, 1700));
+    QVERIFY(sourceDelivery.markDelivering(TrackerProviderId::Simkl, queuedId, &deliverySource, 1700));
 
     TrackerScrobbleStore sourceScrobble(source);
     QVERIFY(sourceScrobble.setEnabled(TrackerProviderId::Simkl,
@@ -1409,8 +1409,8 @@ void TrackerLifecycleTest::adoptedPendingExportNeedsDestinationReview()
     QVERIFY(adoptedDelivery.resumeKnownUnsentAfterReconnect(
         TrackerProviderId::Simkl, QString::fromLatin1(accountId),
         adoptedConnection->connectionGeneration));
-    QVERIFY(adoptedDelivery.readyOperations(3000).isEmpty());
-    QVERIFY(!adoptedDelivery.markDelivering(
+    QVERIFY(adoptedDelivery.readyOperations(TrackerProviderId::Simkl, 3000).isEmpty());
+    QVERIFY(!adoptedDelivery.markDelivering(TrackerProviderId::Simkl,
         sourceOperationId, &destinationFacts, 3000));
 
     const TrackerRemoteDeliverySnapshot reviewedSnapshot{
@@ -1435,11 +1435,11 @@ void TrackerLifecycleTest::adoptedPendingExportNeedsDestinationReview()
     QVERIFY(sourceItem != reviewedPreview->items.cend());
     QVERIFY(adoptedDelivery.confirmExport(reviewedPreview->previewId,
         {sourceItem->itemId}, reviewedSnapshot, &destinationFacts, 3200));
-    const auto destinationOwnedReady = adoptedDelivery.readyOperations(3300);
+    const auto destinationOwnedReady = adoptedDelivery.readyOperations(TrackerProviderId::Simkl, 3300);
     QCOMPARE(destinationOwnedReady.size(), 1);
     QVERIFY(destinationOwnedReady.first().operationId != sourceOperationId);
     QVERIFY(!destinationOwnedReady.first().adoptedReceipt);
-    QVERIFY(adoptedDelivery.markDelivering(
+    QVERIFY(adoptedDelivery.markDelivering(TrackerProviderId::Simkl,
         destinationOwnedReady.first().operationId, &destinationFacts, 3300));
 }
 

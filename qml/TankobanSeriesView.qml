@@ -573,11 +573,17 @@ Item {
 
     function openSavedChapter(chapterId) {
         var id = String(chapterId || "")
-        if (id.length && page.liveReadingEnabled && page.tankoyomiEnabled)
+        page._clearPendingChapterRead()
+        const state = id.length && page.downloadsRef
+            ? String((page.downloadsRef.statusOf(id) || ({})).state || "none") : "none"
+        if (state === "done") {
+            page._openChapter(id, page._chapterLabelById(id), false)
+        } else if (id.length && page.liveReadingEnabled && page.tankoyomiEnabled) {
             page._readChapter(id, page._chapterLabelById(id), false, true)
-        else {
-            page._clearPendingChapterRead()
-            page.openChapterId = id
+        } else if (id.length) {
+            page._enterChapterMode()
+        } else {
+            page.openChapterId = ""
         }
     }
 
@@ -944,8 +950,21 @@ Item {
     // qualified series, and if the series ever loses qualification the reader still
     // opens the downloaded volume by id.
     function resumeTankobanVolume(volumeId) {
-        if (!volumeId || !String(volumeId).length) return
-        page._openVolume(String(volumeId))
+        const id = String(volumeId || "")
+        if (!id.length) return
+        page._enterTankobanMode()
+        const state = page._volumeState(id)
+        if (state === "ready") {
+            page._invalidateReadIntent()
+            page._openVolume(id)
+        } else if (page._volumeRow(id) || page._inFlightVolumeState(state)) {
+            page._readVolume(id)
+        } else {
+            const match = /^tankoban:.+:volume:([^:]+)$/.exec(id)
+            if (!match) return
+            page._invalidateReadIntent()
+            page._openSources({ volumeId: id, number: match[1], title: "", cover: page.cover })
+        }
     }
 
     // Keep the reader's descending volume model current as the service learns more.
@@ -1031,7 +1050,7 @@ Item {
         function onFailed(chapterId, reason) {
             page._downloadAvailabilityRevision++
             if (!page._usingLiveReader && String(chapterId) === page.pendingReadChapterId)
-                page._clearPendingChapterRead()
+                page.pendingReadChapterError = String(reason || qsTr("Download failed. Try again."))
         }
         function onRemoved(chapterId) {
             page._downloadAvailabilityRevision++

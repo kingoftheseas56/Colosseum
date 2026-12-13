@@ -14,6 +14,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
 import "TankobanLibraryApi.js" as Api
+import "ComicsDb.js" as ComicsDb
 
 Item {
     id: root
@@ -57,17 +58,11 @@ Item {
         pageParkAnim.start()
     }
 
-    // ── reactive data (recompute on Collection OR Progress OR Downloads change).
-    //    Progress.revision is one global counter across all kinds, so naming it in the
-    //    binding is enough to pick up manga progress writes. Downloads has no revision
-    //    counter — only per-chapter finished/removed signals — so dlRev is a LOCAL bump
-    //    counter those handlers increment to invalidate the badge map. All three
-    //    singletons are typeof-guarded so this constructs offscreen in the harness the
-    //    same way TB-001 guarded Collection.) ──
     property int collRev: (typeof Collection !== "undefined" ? Collection.revision : 0)
     property int progRev: (typeof Progress !== "undefined" ? Progress.revision : 0)
     property int dlRev: 0
-    property var allRows: computeRows(collRev, progRev, dlRev, active)
+    // Recheck external file availability when the app regains focus.
+    property var allRows: computeRows(collRev, progRev, dlRev, active, Qt.application.state)
 
     // ── TB-005 toolbar state: filter chip + sort mode + search needle ──
     // Filter values: "" (All) | "inProgress" | "downloaded". Sort values: "lastRead"
@@ -81,19 +76,27 @@ Item {
         Api.applyFilters(allRows, { filter: root.filter, query: root.query }),
         root.sortMode)
 
-    // Downloads has no revision property — only per-chapter finished/removed signals.
-    // Either one changes the on-disk set, so both bump dlRev and the binding recomputes.
-    // ignoredSignals lets the harness construct without a real Downloads singleton.
+    function refreshDownloadReadiness() { if (root.active) root.dlRev++ }
+
     Connections {
-        target: (typeof Downloads !== "undefined") ? Downloads : null
-        function onFinished(cid) { if (root.active) root.dlRev = root.dlRev + 1 }
-        function onRemoved(cid)  { if (root.active) root.dlRev = root.dlRev + 1 }
+        target: typeof Downloads !== "undefined" ? Downloads : null
+        function onFinished() { root.refreshDownloadReadiness() }
+        function onRemoved() { root.refreshDownloadReadiness() }
+        function onDownloadPathsChanged() { Qt.callLater(root.refreshDownloadReadiness) }
+    }
+    Connections {
+        target: typeof Comics !== "undefined" ? Comics : null
+        function onFinished() { root.refreshDownloadReadiness() }
+        function onRemoved() { root.refreshDownloadReadiness() }
+        function onDownloadPathsChanged() { Qt.callLater(root.refreshDownloadReadiness) }
+    }
+    Connections {
+        target: typeof TankobanVolumes !== "undefined" ? TankobanVolumes : null
+        function onFinished() { root.refreshDownloadReadiness() }
+        function onRemoved() { root.refreshDownloadReadiness() }
+        function onRecoveryReadyChanged() { root.refreshDownloadReadiness() }
     }
 
-    // Card tap (no menu yet). TB-001 routed every tap to Details; TB-002 branches: a
-    // started row (state "inProgress" with a resumeTarget) resumes, every other tap opens
-    // Details. handleCardTap carries the logic so the offscreen harness can drive it
-    // directly against a synthetic row without a real delegate.
     signal detailRequested(var entry)
     signal resumeRequested(var record)
     // TB-005: the ⋮ menu's Remove action asks the owner (TankobanWorld) to drop the row's
@@ -102,7 +105,7 @@ Item {
     signal removeRequested(var entry)
     function handleCardTap(row) {
         if (!row) return
-        if (row.state === "inProgress" && row.resumeTarget)
+        if (row.resumeTarget)
             root.resumeRequested(row.resumeTarget)
         else
             root.detailRequested(row.entry)
@@ -110,31 +113,32 @@ Item {
 
     Theme { id: theme }
 
-    function computeRows(cr, pr, dr, isActive) {
+    function resumeUnitReady(lane, id) {
+        if (lane === "manga")
+            return typeof Downloads !== "undefined" && Downloads.statusOf(id).state === "done"
+        if (lane === "tankoban")
+            return typeof TankobanVolumes !== "undefined" && TankobanVolumes.statusOf(id).state === "ready"
+        return lane === "comic" && typeof Comics !== "undefined" && Comics.localPages(id).length > 0
+    }
+
+    function computeRows(cr, pr, dr, isActive, applicationState) {
         if (!isActive || typeof Collection === "undefined") return []
         var entries = Collection.items("tankoban")
         var mp = (typeof Progress !== "undefined") ? Progress.recent("manga", 0, true) : []
         var vp = (typeof Progress !== "undefined") ? Progress.recent("tankoban", 0, true) : []
         var cp = (typeof Progress !== "undefined") ? Progress.recent("comic", 0, true) : []
-        // TB-004 on-disk map: one Downloads.isDownloaded probe per distinct resume
-        // chapter id across the three progress lanes. The map is rebuilt on every
-        // recompute (cheap — bounded by the recent-set size, not the library size) so it
-        // stays honest after a download finishes or a chapter is removed. `dr` (dlRev)
-        // is named here only to wire the binding dependency; it carries no payload.
-        var onDisk = {}
-        if (typeof Downloads !== "undefined") {
-            for (var lane = 0; lane < 3; lane++) {
-                var list = lane === 0 ? mp : (lane === 1 ? vp : cp)
-                for (var i = 0; i < list.length; i++) {
-                    var rec = list[i]
-                    if (!rec || !rec.resume) continue
-                    var chId = String(rec.resume.chapterId || "")
-                    if (!chId.length || onDisk.hasOwnProperty(chId)) continue
-                    if (Downloads.isDownloaded(chId)) onDisk[chId] = true
-                }
-            }
+
+        // The curated ComicSeriesPage explicitly opens locg:<catalogue-id> as
+        // gc:<catalogue-id>. A live GetComics tag or a GCD run has its own key.
+        var aliases = Object.create(null)
+        for (var i = 0; i < entries.length; i++) {
+            var entry = entries[i]
+            if (!entry) continue
+            var id = String(entry.id || "")
+            if (entry.type === "comic" && id.indexOf("locg:") === 0 && ComicsDb.series(id))
+                aliases[id] = "gc:" + id.slice(5)
         }
-        return Api.buildRows(entries, mp, vp, cp, onDisk)
+        return Api.buildRows(entries, mp, vp, cp, root.resumeUnitReady, aliases)
     }
 
     // ── TB-005 menu state: the row the ⋮ menu is open for, plus its anchor coords in
@@ -325,6 +329,9 @@ Item {
                 id: card
                 anchors.fill: parent
                 item: ({ "title": host.modelData.entry.title || "", "cover": host.modelData.entry.cover || "" })
+                badgeText: host.modelData.downloaded ? qsTr("Downloaded") : ""
+                completed: host.modelData.state === "completed"
+                progressFraction: host.modelData.state === "inProgress" ? host.modelData.progress : 0
                 keyboardFocused: wall.activeFocus && wall.currentIndex === host.index
                 onActivated: root.handleCardTap(host.modelData)
             }

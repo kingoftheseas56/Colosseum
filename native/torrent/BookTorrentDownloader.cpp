@@ -1,4 +1,5 @@
 #include "BookTorrentDownloader.h"
+#include "../engine/BookFormat.h"
 
 #include "BookTorrentFilePicker.h"
 #include "BookTorrentMagnet.h"
@@ -136,7 +137,7 @@ void BookTorrentDownloader::applyMetadata(Job* job, const QJsonArray& files)
     const PickedFile pick = BookTorrentFilePicker::pick(job->title, job->author, mfs);
     if (pick.idx < 0) {
         m_engine->removeTorrent(job->infoHash, /*deleteFiles=*/true);
-        failJob(job, QStringLiteral("this torrent has no ebook file (%1 file(s))").arg(mfs.size()));
+        failJob(job, tr("This torrent does not contain a book format supported on this device."));
         return;
     }
     job->pickedIdx = pick.idx;
@@ -192,12 +193,18 @@ void BookTorrentDownloader::finalizeJob(Job* job)
         failJob(job, QStringLiteral("finished but file missing: %1").arg(job->fileName));
         return;
     }
+    const QString stagingDir = QFileInfo(dirFor(job->infoHash)).canonicalFilePath();
+    if (stagingDir.isEmpty() || !DownloadMediaPaths::destinationParentsSafe(stagingDir, onDisk)) {
+        failJob(job, tr("The ebook torrent returned an invalid storage path."));
+        return;
+    }
+    if (QFileInfo(onDisk).size() != job->totalBytes
+        || !BookFormat::validatePayload(onDisk, QFileInfo(onDisk).suffix())) {
+        m_engine->removeTorrent(job->infoHash, /*deleteFiles=*/false);
+        failJob(job, tr("The downloaded torrent book failed verification."));
+        return;
+    }
     if (DownloadMediaPaths::enabled()) {
-        const QString stagingDir = QFileInfo(dirFor(job->infoHash)).canonicalFilePath();
-        if (!DownloadMediaPaths::destinationParentsSafe(stagingDir, onDisk)) {
-            failJob(job, tr("The ebook torrent returned an invalid storage path."));
-            return;
-        }
         job->settlementToken = QUuid::createUuid().toString(QUuid::WithoutBraces);
         if (!m_engine->requestOwnedRemoval(job->settlementToken, job->infoHash, stagingDir, false))
             failJob(job, tr("Could not confirm that this ebook owns the torrent storage."));

@@ -719,7 +719,7 @@ bool runOffSampleCorruptionScenario(QNetworkAccessManager* nam, QTemporaryDir& f
 // a stale (nonexistent) `dir` string must still succeed -- otherwise the comic
 // would be undeletable from the UI (the §4 inert-string check)
 // ─────────────────────────────────────────────────────────────────────────────
-bool runDeleteStaleDirRowScenario(QNetworkAccessManager* nam, QTemporaryDir& fixtures)
+bool runDeleteStaleDirRowScenario(QNetworkAccessManager* nam, QTemporaryDir& fixtures, bool blockIndexSave = false)
 {
     resetLibrary();
     const QString id = QStringLiteral("legacy-staledir-delete");
@@ -758,6 +758,35 @@ bool runDeleteStaleDirRowScenario(QNetworkAccessManager* nam, QTemporaryDir& fix
         std::printf("FAIL: setup -- stale-dir archive row not recognized as downloaded\n");
         return false;
     }
+    if (blockIndexSave) {
+        const QString backup = indexPath() + QStringLiteral(".fixture-backup");
+        if (!QFile::rename(indexPath(), backup) || !QDir().mkdir(indexPath())) {
+            std::printf("FAIL: setup -- could not block the fixture's index commit\n");
+            return false;
+        }
+        const QVariantMap failed = comics.deleteIssue(id);
+        const QVariantMap remaining = comics.downloadedIssues().value(0).toMap();
+        const bool restoredFixtureIndex = QDir().rmdir(indexPath()) && QFile::rename(backup, indexPath());
+        if (!restoredFixtureIndex || !readIndexRaw().contains(id)
+            || failed.value(QStringLiteral("success")).toBool()
+            || !failed.value(QStringLiteral("message")).toString().contains(QStringLiteral("local comic copy is gone"))
+            || QFileInfo::exists(canonical) || comics.isDownloaded(id) || !comics.localPages(id).isEmpty()
+            || remaining.value(QStringLiteral("id")).toString() != id
+            || !remaining.value(QStringLiteral("missing")).toBool()) {
+            std::printf("FAIL: the index error must report failure and leave an honest missing entry\n");
+            return false;
+        }
+        const QVariantMap retry = comics.dismissMissingIssue(id, canonical,
+            remaining.value(QStringLiteral("addedAt")).toLongLong());
+        if (!retry.value(QStringLiteral("success")).toBool()
+            || !comics.downloadedIssues().isEmpty() || readIndexRaw().contains(id)) {
+            std::printf("FAIL: the missing Downloads entry could not be dismissed after the index recovered\n");
+            return false;
+        }
+        std::printf("OK: deletion index failure reports a missing entry and recovery clears it\n");
+        return true;
+    }
+
     const QVariantMap result = comics.deleteIssue(id);
     if (!result.value(QStringLiteral("success")).toBool()) {
         std::printf("FAIL: deleteIssue() failed on an archive row with a stale nonexistent `dir` "
@@ -797,6 +826,7 @@ int main(int argc, char** argv)
     if (!runOrderAndByteExactScenario(&nam, fixtures)) ++failures;
     if (!runOffSampleCorruptionScenario(&nam, fixtures)) ++failures;
     if (!runDeleteStaleDirRowScenario(&nam, fixtures)) ++failures;
+    if (!runDeleteStaleDirRowScenario(&nam, fixtures, true)) ++failures;
 
     Q_UNUSED(app);
     if (failures == 0)

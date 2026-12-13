@@ -37,13 +37,14 @@ const Progress = {
 const session = {
     ready:false,completed:false,activePairKey:"",book:{},files:[],currentIndex:0,
     pendingResumeSec:-1,audioHandoffPaused:false,
-    rebuildChapters() {}, activityBeginIfNeeded() {}, requestAudioPlayback() {},
+    rebuildChapters() {}, activityBeginIfNeeded() {}, requestAudioPlayback() {}, activityDiscontinuity() {},
     overallProgress() { return this.currentIndex+(mpv.position/100); },
     recordProgress() {}
 };
 const context={session,Audiobooks,Progress,mpv,Math};
 session.recordProgress=vm.runInNewContext(qmlFunction("recordProgress"),context);
 session.openFor=vm.runInNewContext(qmlFunction("openFor"),context);
+if (qml.includes("function loadIndex(")) session.loadIndex=vm.runInNewContext(qmlFunction("loadIndex"),context);
 
 session.openFor(work,{title:"Book",author:"Author",pairKey:work},true);
 assert.equal(session.activePairKey,a,"bare work key resolves to recording A");
@@ -52,6 +53,7 @@ assert.equal(mpv.loaded,"a.mp3");
 assert.equal(Audiobooks.played,a);
 session.pendingResumeSec=-1;
 mpv.position=58;
+Object.assign(session,{fileReady:true,confirmedPosition:58,confirmedDuration:mpv.duration});
 selected=b;
 session.openFor(work,{title:"Book",author:"Author",pairKey:work},true);
 assert.equal(saved.get(a).resume.position,58,"leaving A persists A");
@@ -61,6 +63,7 @@ assert.equal(session.activePairKey,b);
 assert.equal(session.pendingResumeSec,15,"B resumes from its own saved position");
 session.pendingResumeSec=-1;
 mpv.position=31;
+Object.assign(session,{fileReady:true,confirmedPosition:31,confirmedDuration:mpv.duration});
 session.recordProgress();
 assert.equal(saved.get(a).resume.position,58,"B never overwrites A");
 assert.equal(saved.get(b).resume.position,31);

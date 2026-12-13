@@ -1688,19 +1688,23 @@ void tst_dlna_server::resumesAfterNetworkLoss()
     DlnaServer srv;
     srv.setSettings(&settings);
     srv.setSnapshotProvider([this] { return m_provider.snapshot(); });
-    enum Net { Absent, Present, ChangedIp } net = Absent;
+    settings.setValue(QStringLiteral("dlnaSharing/enabled"), true);
+    settings.setValue(QStringLiteral("dlnaSharing/approvedNetwork"), QStringLiteral("fake-network-a"));
+    enum Net { Absent, Present, ChangedIp, Unapproved, Unidentified } net = Absent;
     srv.setHomeAdapterProvider([&]() -> std::optional<DlnaNetAdapter> {
         if (net == Absent)
             return std::nullopt;
         DlnaNetAdapter a = *loopback;
+        if (net != Unidentified)
+            a.networkId = net == Unapproved ? QStringLiteral("fake-network-b") : QStringLiteral("fake-network-a");
         if (net == ChangedIp)
             a.ip = QStringLiteral("10.9.9.9");
         return a;
     });
     srv.setPollIntervalMs(200);
 
-    // 1) enabled with no network (boot without Wi-Fi): waits, says why, does not give up.
-    srv.setEnabled(true);
+    // Restoring a saved approval waits when the app starts without Wi-Fi.
+    srv.maybeStartFromSettings();
     QVERIFY(srv.enabled());
     QVERIFY(!srv.running());
     QVERIFY(!srv.busy());
@@ -1739,8 +1743,30 @@ void tst_dlna_server::resumesAfterNetworkLoss()
     QTRY_COMPARE_WITH_TIMEOUT(srv.running(), true, 15000);
     QVERIFY2(srv.error().isEmpty(), qPrintable(srv.error()));
 
-    // 6) switching off is final: no more polling restarts, error gone.
+    // The same interface and address on an unapproved network must stop sharing.
+    net = Unapproved;
+    QTRY_VERIFY_WITH_TIMEOUT(!srv.running() && !srv.busy() && srv.approvalRequired(), 15000);
+    QTest::qWait(700);
+    QVERIFY(!srv.running());
+    QCOMPARE(settings.value(QStringLiteral("dlnaSharing/approvedNetwork")).toString(),
+             QStringLiteral("fake-network-a"));
+    net = Unidentified;
+    QTRY_VERIFY_WITH_TIMEOUT(!srv.approvalRequired(), 5000);
+    srv.setEnabled(true);
+    QVERIFY(!srv.running());
+    QCOMPARE(settings.value(QStringLiteral("dlnaSharing/approvedNetwork")).toString(),
+             QStringLiteral("fake-network-a"));
+
+    net = Unapproved;
+    QTRY_VERIFY_WITH_TIMEOUT(srv.approvalRequired(), 5000);
+    srv.setEnabled(true);
+    QTRY_VERIFY_WITH_TIMEOUT(srv.running(), 15000);
+    QCOMPARE(settings.value(QStringLiteral("dlnaSharing/approvedNetwork")).toString(),
+             QStringLiteral("fake-network-b"));
+
+    // Switching off revokes the approval and stops automatic recovery.
     srv.setEnabled(false);
+    QVERIFY(!settings.contains(QStringLiteral("dlnaSharing/approvedNetwork")));
     QTRY_COMPARE_WITH_TIMEOUT(srv.running(), false, 15000);
     QTRY_VERIFY_WITH_TIMEOUT(!srv.busy(), 5000);
     QVERIFY(srv.error().isEmpty());

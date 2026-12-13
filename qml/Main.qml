@@ -495,9 +495,8 @@ Window {
     function closeStremioSyncPanel() {
         stremioPanel.shown = false
     }
-    function requestTheatreRemoval(entry) {
-        theatreRemoval.entry = entry
-        theatreRemoval.shown = true
+    function requestTheatreRemoval(entry, clearProgress) {
+        theatreRemoval.openFor(entry, !!clearProgress)
     }
 
     // The existing Theatre metadata reader is the only QML participant in
@@ -819,23 +818,6 @@ Window {
         for (var j = 0; j < tks.length; j++) {
             var ke = CollectionBackfill.entryForTankobanSeries(tks[j])
             if (ke && !Collection.has("tankoban", String(ke.id))) Collection.add("tankoban", ke)
-        }
-        // One-time cleanup: an earlier backfill (pre title-dedup) could add the same
-        // book twice — an authorless "title|" entry AND a proper authored "title|author"
-        // entry (ebook + audiobook of the same title). Drop the authorless one when an
-        // authored entry with the same title exists (the authored id matches a live save).
-        var cleanupBiblio = Collection.items("biblio") || []
-        var authoredTitles = {}
-        for (var cc = 0; cc < cleanupBiblio.length; cc++) {
-            var ce = cleanupBiblio[cc]
-            var caut = (ce.payload && ce.payload.book && ce.payload.book.author) ? ce.payload.book.author : ""
-            if (caut) authoredTitles[CollectionBackfill.titleKey(ce.title)] = true
-        }
-        for (var cd = 0; cd < cleanupBiblio.length; cd++) {
-            var de = cleanupBiblio[cd]
-            var daut = (de.payload && de.payload.book && de.payload.book.author) ? de.payload.book.author : ""
-            if (!daut && authoredTitles[CollectionBackfill.titleKey(de.title)])
-                Collection.remove("biblio", String(de.id))
         }
         // Biblio: dedup by BOTH exact id and normalized title, so a book already
         // saved as "title|author" isn't re-added as an authorless "title|" tile.
@@ -1571,6 +1553,10 @@ Window {
     readonly property var shellInputMethod: Qt.inputMethod
     property Item activePortraitRowIndex: null
     function handleEscape() {
+        if (theatreRemoval.shown) {
+            theatreRemoval.closeRequested()
+            return
+        }
         var keyboard = win.shellInputMethod
         if (win.androidHost && !win.phonePreviewActive && keyboard.visible) {
             keyboard.hide()
@@ -1649,7 +1635,10 @@ Window {
                     && theatreSeriesLayer.item.requestEscape
                     && theatreSeriesLayer.item.requestEscape()) return
             win.closeTheatreSeries(); return
-        case "western": win.closeWestern(); return
+        case "western":
+            if (westernLayer.item && westernLayer.item.dismissIssueRemoval
+                    && westernLayer.item.dismissIssueRemoval()) return
+            win.closeWestern(); return
         case "series": win.closeSeries(); return
         case "onePieceArc": win.closeOnePieceArc(); return
         case "onePieceAtlasTransient": win.requestOnePieceAtlasEscape(); return
@@ -1892,6 +1881,21 @@ Window {
             return false
         feriaReturnSnapshot = null
         return true
+    }
+    function switchWorldFromDockMap(world) {
+        if (win.guardNamedCollectionsNavigation(function() { win.switchWorldFromDockMap(world) })) return
+        taskbar.open = false
+        win.cancelCatalogueRoute()
+        win.bookRouteGeneration += 1
+        win.pendingBookReturn = null
+        if (win.smartPickPlayerPending) win.closePlayer()
+        win.clearBrowsingPages()
+        vaultLayer.returnContext = null
+        if (world === "vault") win.openVaultPage()
+        else {
+            vaultLayer.active = false
+            win.openWorld(world.charAt(0).toUpperCase() + world.slice(1))
+        }
     }
     function openWorld(medium, biblioTab) {
         win.cancelPendingVinylContinueOpen()
@@ -2239,25 +2243,32 @@ Window {
         seriesLayer.active = true
     }
 
-    // open a manga series AND jump straight into the reader at a saved chapter (Continue resume).
-    function openSeriesAt(title, seriesId, chapterId) {
+    // Open a manga series at an exact saved chapter or volume.
+    function openSeriesAt(title, seriesId, entryId, itemKind) {
+        const volume = itemKind === "volume"
         seriesLayer.dockPickReturn = null
         seriesLayer.exactCollectionReference = null
  win.cancelCatalogueRoute();
         if (seriesLayer.legacyWeebCentral) { seriesLayer.active = false; seriesLayer.legacyWeebCentral = false }
         seriesLayer.resumeSeriesId = seriesId || ""
-        seriesLayer.resumeChapterId = chapterId || ""
-        seriesLayer.resumeVolumeId = ""
+        seriesLayer.resumeChapterId = volume ? "" : (entryId || "")
+        seriesLayer.resumeVolumeId = volume ? (entryId || "") : ""
         seriesLayer.requestedVolumeNumber = ""
         restoreSeriesEditionProfile(seriesId)
         seriesLayer.title = title
         if (seriesLayer.active && seriesLayer.item) {
             seriesLayer.item.seriesTitle = title
             if (seriesId) seriesLayer.item.seriesId = seriesId
-            seriesLayer.item.openEntryKind = "manga"   // a reused item may still be in a volume read
-            if (typeof seriesLayer.item.openSavedChapter === "function")
-                seriesLayer.item.openSavedChapter(chapterId || "")
-            else seriesLayer.item.openChapterId = chapterId || ""
+            if (seriesLayer.item.requestedVolumeNumber !== undefined)
+                seriesLayer.item.requestedVolumeNumber = ""
+            if (volume) {
+                seriesLayer.item.resumeTankobanVolume(seriesLayer.resumeVolumeId)
+            } else {
+                seriesLayer.item.openEntryKind = "manga"
+                if (typeof seriesLayer.item.openSavedChapter === "function")
+                    seriesLayer.item.openSavedChapter(seriesLayer.resumeChapterId)
+                else seriesLayer.item.openChapterId = seriesLayer.resumeChapterId
+            }
         } else seriesLayer.active = true
     }
     function closeSeries(returnToPicker) {
@@ -2343,7 +2354,7 @@ Window {
         // DB-first (Hemanth 2026-07-15): the catalog series view is THE series
         // view now. Resolve the title against our DB (ingesting it on demand);
         // the GetComics shelf remains only for series the catalog doesn't carry.
-        var hit = win.comicsDbHit((d && d.title) || "")
+        var hit = d && d.exactSavedTag ? null : win.comicsDbHit((d && d.title) || "")
         if (hit) {
             win.openComicSeries({ id: hit.locgId, title: hit.title,
                                   cover: hit.cover || (d && d.cover) || "" })
@@ -3496,7 +3507,6 @@ Window {
         universeTrailer.title = String(video.title || "")
         universeTrailer.request = { videoId: video.videoId, title: video.title, cover: video.cover || "" }
         universeTrailer.active = true
-        universeTrailer.item.takeKeyboardFocus()
         if (!win.vinylWorld) {
             var found = false
             for (var i = 0; i < openModes.count; ++i)
@@ -3513,10 +3523,15 @@ Window {
         universeTrailer.playbackWorld = world
         world.trailerSurface = universeTrailer.item.surface
         if (!world.session.beginUniverseTrailer(request)) {
-            win.closeUniverseTrailer(true, request)
+            win.failUniverseTrailer(qsTr("Trailer unavailable."), request)
             return
         }
         if (universeTrailer.request === request) universeTrailer.item.takeKeyboardFocus()
+    }
+    function failUniverseTrailer(message, request) {
+        if (!request || request !== universeTrailer.request) return
+        win.closeUniverseTrailer(true, request)
+        localLaunchToast.flash(message, false)
     }
     function closeUniverseTrailer(resumePlayback, request) {
         const activeRequest = universeTrailer.request
@@ -3753,7 +3768,10 @@ Window {
     }
     Connections {
         target: typeof ProfileRuntime !== "undefined" ? ProfileRuntime : null
-        function onStoresAboutToChange() { win.closeFeedback(true) }
+        function onStoresAboutToChange() {
+            theatreRemoval.shown = false
+            win.closeFeedback(true)
+        }
     }
     function openFeedback(invoker, homeFeedbackKind = "") {
         if (win.guardNamedCollectionsNavigation(function() { win.openFeedback(invoker, homeFeedbackKind) })) return
@@ -3795,6 +3813,11 @@ Window {
         })
     }
     function routeDownloadItem(item) {
+        if (item.world === "biblio" && Qt.platform.os === "android"
+                && !BiblioApi.readableDownloadedPath(item.path, true)) {
+            localLaunchToast.flash(qsTr("This device can only read EPUB editions."), false)
+            return
+        }
         win.closeDownloadsPage()
         if (item.world === "theatre") {
             // Downloaded videos take the SAME check-in as streams (spec 2026-07-06 parity):
@@ -3807,7 +3830,9 @@ Window {
                                         "title": item.title || "", "art": item.art || "",
                                         "kind": item.kind || "", "position": pos })
         } else if (item.world === "biblio") {
-            win.openBookSession(item.path, { "id": item.id || item.path, "title": item.title || "", "author": item.author || "" })
+            win.openBookSession(item.path, { id: item.id || item.path, title: item.title || "",
+                author: item.author || "", editionId: item.id || "",
+                editionTransport: String(item.id || "").length === 40 ? "torrent" : "books" })
         } else if (item.kind === "comic") {
             // A demuxed pack child carries packRole (Slice 1 field, forwarded by
             // tankobanItems from downloadedIssueRow). Route it to the downloads-backed
@@ -3825,7 +3850,7 @@ Window {
             else
                 console.log("[route] ignoring unknown comic id:", item.seriesId)
         } else {
-            win.openSeriesAt(item.seriesTitle, item.seriesId, item.id)
+            win.openSeriesAt(item.seriesTitle, item.seriesId, item.id, item.itemKind)
         }
     }
     // Play-while-arriving (2026-07-20): a LIVE theatre job can be watched now — the
@@ -3833,6 +3858,7 @@ Window {
     // the video id, so the landed copy resumes where the live watch left off.
     function routeArrivingPlay(job) {
         if (!job || !String(job.url || "").length) return
+        win.cancelCatalogueRoute()
         win.closeDownloadsPage()
         var prog = Progress.get("video", job.id || "")
         var pos = (prog && prog.resume && Number(prog.resume.position || 0) > 0)
@@ -3937,6 +3963,7 @@ Window {
     }
 
     function beginSmartPickPlayer(title, backdrop, subType, subId, playbackContext) {
+        win.cancelCatalogueRoute()
         setGuiStallContext("open", "Player")
         win.smartPickPlayerPending = true
         win.playerOpen = true
@@ -3959,6 +3986,7 @@ Window {
         if (win.smartPickPlayerPending) win.closePlayer()
     }
     function openPlayer(infoHash, fileIdx, title, backdrop, subType, subId, streamCandidates, playbackContext) {
+        win.cancelCatalogueRoute()
         setGuiStallContext("open", "Player")
         win.playerOpen = true
         if (!playerLayer.item) {
@@ -4507,6 +4535,7 @@ Window {
         var title = entry.title || entry.caption || presentation.title || ""
         var cover = entry.cover || presentation.cover || ""
         if (entry.kind === "video") {
+            win.cancelCatalogueRoute()
             // A pre-teardown hosted-player (VidKing) watch: the hosted surface is gone
             // (House HTTP slice 4), so route to the Theatre detail — the user picks a real
             // source there instead of resuming into a player that no longer exists.
@@ -4523,12 +4552,18 @@ Window {
             if (r.localPath && String(r.localPath).length
                     && win.openMissingDownloadSources(entry, r, presentation, title, cover))
                 return
+            var position = Number(r.position) || 0
+            var playbackContext = { "resumePosition": position }
             if (r.localPath && String(r.localPath).length)
                 win.openLocalVideoSession({ "path": r.localPath, "id": entry.id || "",
                                             "title": title, "art": cover,
                                             "kind": r.subType === "series" ? "episode" : "movie",
-                                            "position": r.position || 0 })
-            else if (r.infoHash) win.openMovieSession(r.infoHash, r.fileIdx || 0, title, cover, r.subType || "", r.subId || "", [], {}, r.position || 0)
+                                            "playbackContext": playbackContext, "position": position })
+            else if (r.infoHash) {
+                const movieId = r.subType === "movie" ? entry.id : ""
+                win.openMovieSession(r.infoHash, r.fileIdx || 0, title, cover,
+                                     r.subType || "", r.subId || movieId || "", [], playbackContext, position)
+            }
             else if (presentation.type) win.openTheatreSeries({ id: presentation.detailId || String(entry.id).split(":")[0],
                                                                 type: presentation.type, title: title, cover: cover })
         } else if (entry.kind === "tankoban") {
@@ -4542,14 +4577,17 @@ Window {
             else win.openComicSession(title, entry.id || "", r.chapterId || "")
         } else if (entry.kind === "book") {
             const book = BiblioApi.bookForRoute(r.book, entry)
-            if (r.path) win.openBookSession(r.path, book)
+            const path = book.editionId
+                ? BiblioApi.downloadedEditionPath(book, typeof Books !== "undefined" ? Books : null,
+                    typeof BookTorrents !== "undefined" ? BookTorrents : null, Qt.platform.os === "android")
+                : r.path
+            if (path && (Qt.platform.os !== "android" || BiblioApi.readableDownloadedPath(path, true)))
+                win.openBookSession(path, book)
             else win.openBook(book)
         }
     }
     //  detail (click anywhere else on the card): the series / movie / book page.
-    // The no-hang floor for detailContinue's movie/series race: if neither typed meta ask
-    // has answered (deep-tail title, offline, or a stalled transport leg), open as a movie
-    // — a sparse detail page beats a click that does nothing.
+    // Bound the lookup for legacy Continue records whose title type is unknown.
     Timer {
         id: continueKindFloor
         interval: 4000
@@ -4576,6 +4614,7 @@ Window {
         var title = entry.title || entry.caption || presentation.title || ""
         var cover = entry.cover || presentation.cover || ""
         if (entry.kind === "video") {
+            win.cancelCatalogueRoute()
             if (presentation.detailId) {
                 win.openTheatreSeries({ id: presentation.detailId, type: presentation.type, title: title, cover: cover })
                 return
@@ -4605,9 +4644,7 @@ Window {
             // a leg the pinned transport cannot follow (it stalls, and QML XHR ignores
             // .timeout) — so a lone series-probe hung forever on every movie tile
             // (diagnosed 2026-08-08). Race both typed asks instead: the matching type's
-            // direct 200 settles in well under a second, and the 4s floor below opens the
-            // tile as a movie rather than letting the click die silently.
-            win.cancelCatalogueRoute()
+            // direct 200 settles the choice. If neither answers, leave the card in place.
             var generation = _catalogueRouteGeneration
             var origin = win.catalogueRouteSnapshot()
             var settle = function(type) {
@@ -4616,13 +4653,17 @@ Window {
                     win.cancelCatalogueRoute()
                     return
                 }
-                win.openTheatreSeries({ id: id, type: type, title: title, cover: cover })
+                if (type) win.openTheatreSeries({ id: id, type: type, title: title, cover: cover })
+                else {
+                    win.cancelCatalogueRoute()
+                    localLaunchToast.flash(qsTr("Could not identify this title. Try again."), false)
+                }
             }
             _catalogueRouteCancel = function() {
                 continueKindFloor.stop()
                 continueKindFloor.settle = null
             }
-            continueKindFloor.settle = function() { settle("movie") }
+            continueKindFloor.settle = function() { settle("") }
             continueKindFloor.restart()
             TheatreApi.loadMeta("movie", id, function(meta) { if (meta) settle("movie") })
             if (generation === _catalogueRouteGeneration)
@@ -4667,6 +4708,10 @@ Window {
                                       "locgMeta": (e.payload && e.payload.locgMeta) || null })
             } else if (id.indexOf("gcd:") === 0) {
                 win.openGcdSeries({ "gcdId": parseInt(id.substring(4)), "title": e.title || "", "cover": e.cover || "" })
+            } else if (id.startsWith("gc:") && !id.startsWith("gc:posts:") && id.length > 3) {
+                win.cancelCatalogueRoute()
+                win._openWesternReady({ title: e.title || "", tag: id.slice(3), exactSavedTag: true,
+                    tagId: (e.payload && e.payload.tagId) || 0, cover: e.cover || "" }, true)
             } else {
                 win.openWestern({ "title": e.title || "", "tag": (e.payload && e.payload.tag) || "",
                                   "tagId": (e.payload && e.payload.tagId) || 0, "cover": e.cover || "" })
@@ -4680,6 +4725,7 @@ Window {
 
     // UI entry points (replace direct open* calls from cards / world pages):
     function openMovieSession(infoHash, fileIdx, title, backdrop, subType, subId, streamCandidates, playbackContext, position) {
+        win.cancelCatalogueRoute()
         win.smartPickPlayerPending = false
         setGuiStallContext("open", "Player")
         // Library membership (spec §4.4): the moment playback starts, it joins the shelf.
@@ -4721,6 +4767,7 @@ Window {
         return location ? location.resolveLocalPath(String(path || "")) : path
     }
     function openLocalVideoSession(v) {
+        win.cancelCatalogueRoute()
         setGuiStallContext("open", "Player")
         Sessions.openOrSwitch({
             "appType": "theatre", "contentKind": "movie", "title": v.title || "Video",
@@ -6664,10 +6711,7 @@ Window {
         z: 961
         syncState: typeof stremioSyncState !== "undefined" ? stremioSyncState : null
         actions: typeof StremioActions !== "undefined" ? StremioActions : null
-        onCloseRequested: {
-            shown = false
-            entry = null
-        }
+        onAccepted: (message) => localLaunchToast.flash(message, false)
     }
 
     // ---- video player layer: above every detail/series layer (mpv under house glass) ----
@@ -7173,6 +7217,17 @@ Window {
         property var invoker: null
         property var request: null
         property var playbackWorld: null
+        readonly property var playbackSession: playbackWorld ? playbackWorld.session : null
+        onLoaded: {
+            item.takeKeyboardFocus()
+            Qt.callLater(win.startPendingUniverseTrailer)
+        }
+        onStatusChanged: if (status === Loader.Error) reportFailure(qsTr("Trailer unavailable."))
+
+        function reportFailure(message) {
+            const trailer = request
+            Qt.callLater(function() { win.failUniverseTrailer(message, trailer) })
+        }
         function dismissAfterPlaybackSignal(resumePlayback) {
             const trailer = request
             if (trailer) Qt.callLater(function() { win.closeUniverseTrailer(resumePlayback, trailer) })
@@ -7188,23 +7243,32 @@ Window {
             function onCanEnterVinylChanged() { Qt.callLater(win.startPendingUniverseTrailer) }
         }
         Connections {
-            target: universeTrailer.playbackWorld ? universeTrailer.playbackWorld.session : null
+            target: universeTrailer.playbackSession
             function onSourceStateChanged() {
-                if (target.ephemeralTrailer && (target.sourceState === "ended" || target.sourceState === "error"))
+                if (!target.ephemeralTrailer) return
+                if (target.sourceState === "error")
+                    universeTrailer.reportFailure(qsTr("Trailer could not be played."))
+                else if (target.sourceState === "ended")
                     universeTrailer.dismissAfterPlaybackSignal(true)
+            }
+            function onVideoErrorChanged() {
+                if (target.ephemeralTrailer && target.videoError)
+                    universeTrailer.reportFailure(qsTr("Trailer could not be played."))
             }
             function onEphemeralTrailerChanged() {
                 if (!target.ephemeralTrailer) universeTrailer.dismissAfterPlaybackSignal(false)
             }
         }
-        // Give the hidden Vinyl world 20 seconds to become available.
+        // Bound the wait for the hidden Vinyl world and Android video startup.
         Timer {
             interval: 20000
-            running: universeTrailer.active && !universeTrailer.playbackWorld
-            onTriggered: win.closeUniverseTrailer()
+            running: universeTrailer.active && (!universeTrailer.playbackSession
+                || (win.androidHost && !(universeTrailer.playbackSession.loaded
+                                         && universeTrailer.playbackSession.videoShown)))
+            onTriggered: win.failUniverseTrailer(qsTr("Trailer timed out."), universeTrailer.request)
         }
         sourceComponent: UniverseTrailerLayer {
-            session: universeTrailer.playbackWorld ? universeTrailer.playbackWorld.session : null
+            session: universeTrailer.playbackSession
             title: universeTrailer.title
             onDismissed: universeTrailer.dismissAfterPlaybackSignal(true)
         }
@@ -7995,13 +8059,7 @@ Window {
         }))
         pickerMapSlide: Component {
             DockWorldMap {
-                onWorldRequested: world => {
-                    taskbar.open = false
-                    if (world === "vault")
-                        win.openVaultPage()
-                    else
-                        win.openWorld(world.charAt(0).toUpperCase() + world.slice(1))
-                }
+                onWorldRequested: world => win.switchWorldFromDockMap(world)
             }
         }
         pickerReducedMotion: win.reducedMotion

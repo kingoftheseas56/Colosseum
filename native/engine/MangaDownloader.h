@@ -98,11 +98,12 @@ public:
     // list when the payload is unavailable.
     Q_INVOKABLE QVariantList localPages(const QString& chapterId) const;
 
-    // True once the chapter is on disk with at least one page.
+    // True when the indexed copy is available and complete.
     Q_INVOKABLE bool isDownloaded(const QString& chapterId) const;
+    bool hasIndexedChapter(const QString& chapterId) const { return m_index.contains(chapterId); }
 
     // Live status for binding a row's affordance without waiting for a signal:
-    // { state:"none"|"queued"|"downloading"|"done", done:int, total:int }.
+    // { state:"none"|"queued"|"downloading"|"done"|"missing"|"offline"|"partial", done:int, total:int }.
     Q_INVOKABLE QVariantMap statusOf(const QString& chapterId) const;
 
     // Delete the chapter archive or legacy page folder and its index entry.
@@ -154,6 +155,7 @@ signals:
     void paused(const QString& chapterId, int resumeInMs);
 
 private:
+    struct Entry;
     struct Job;
     struct JobLifetime {
         Job* job = nullptr;
@@ -162,6 +164,7 @@ private:
     std::function<QString(const QString&)> m_seriesCoverLookup;
     struct Job {
         QString coverUrl;
+        std::unique_ptr<Entry> replacedEntry;
         std::shared_ptr<JobLifetime> lifetime;
         QString chapterId;
         QString seriesId;
@@ -195,6 +198,8 @@ private:
         QList<QNetworkReply*> replies;   // in-flight image GETs, for cancel/abort
     };
 
+    enum class Readiness { Ready, Missing, Offline, Partial };
+
     struct Entry {
         QString coverUrl;
         QString seriesId;
@@ -205,6 +210,10 @@ private:
         QStringList files;
         qint64 bytes = 0;
         qint64 addedAt = 0;
+        mutable QString checkedArchive;
+        mutable qint64 checkedSize = -1;
+        mutable qint64 checkedModified = -1;
+        mutable bool checkedComplete = false;
     };
 
     struct ResumeScan {
@@ -265,6 +274,8 @@ private:
     void runWhenIndexIdle(std::function<void()> continuation);
     void writeEntry(Job* job, qint64 archiveBytes);
     void finishArchiveCommit(Job* job, bool committed);
+    static Readiness readiness(const Entry& entry);
+    static QString readinessState(Readiness value);
     static QString pageUrl(const Entry& entry, const QString& file);
 
     QNetworkAccessManager* m_nam = nullptr;

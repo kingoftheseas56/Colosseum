@@ -72,6 +72,17 @@ Item {
             libraryData.addToPlaylist(id, [song.row]);
     }
     function commitPlaylistDialog() {
+        if (dialogMode === "delete") {
+            if (!playlistDialog.opened || !deletePlaylistId || deletePlaylistId !== selectedPlaylistId)
+                return false;
+            if (!libraryData.deletePlaylist(deletePlaylistId)) {
+                deletePlaylistError = qsTr("The playlist could not be deleted. Try again.");
+                return false;
+            }
+            playlistDialog.close();
+            showPlaylistList();
+            return true;
+        }
         var name = String(nameField.text || "").trim();
         if (!name) return false;
         if (dialogMode === "rename") {
@@ -84,6 +95,11 @@ Item {
         if (!createdId) return false;
         libraryData.setSection("playlists");
         libraryData.openPlaylist(createdId);
+        playlistDialog.close();
+        return true;
+    }
+    function dismissPlaylistDialog() {
+        if (!playlistDialog.visible) return false;
         playlistDialog.close();
         return true;
     }
@@ -523,8 +539,14 @@ Item {
                     focusOnPointer: false
                     accessibleName: "Delete playlist"
                     onTriggered: {
-                        var id = root.selectedPlaylist.id || root.selectedPlaylistId;
-                        if (root.libraryData.deletePlaylist(id)) root.showPlaylistList();
+                        if (!root.selectedPlaylistId || playlistDialog.visible) return;
+                        root.deletePlaylistId = root.selectedPlaylistId;
+                        root.deletePlaylistName = root.playlistName(root.selectedPlaylist);
+                        root.deletePlaylistCount = (root.selectedPlaylist.items || []).length;
+                        root.deletePlaylistError = "";
+                        root.dialogMode = "delete";
+                        playlistDialog.title = qsTr("Delete playlist");
+                        playlistDialog.open();
                     }
                     Rectangle { anchors.fill: parent; radius: 9; color: parent.interactionActive ? theme.glassTint : "transparent" }
                     VinylControlIcon { anchors.centerIn: parent; symbol: "trash"; color: theme.inkDim }
@@ -700,6 +722,14 @@ Item {
 
     property string dialogMode: "create"
     property Item dialogReturnFocus: null
+    property string deletePlaylistId: ""
+    property string deletePlaylistName: ""
+    property int deletePlaylistCount: 0
+    property string deletePlaylistError: ""
+    onSelectedPlaylistIdChanged: {
+        if (playlistDialog.visible && dialogMode === "delete" && selectedPlaylistId !== deletePlaylistId)
+            playlistDialog.close();
+    }
 
     Dialog {
         id: playlistDialog
@@ -709,6 +739,7 @@ Item {
         width: Math.max(0, Math.min(420, parent.width - 40))
         title: "Create playlist"
         modal: true
+        closePolicy: root.dialogMode === "delete" ? Popup.CloseOnEscape : Popup.CloseOnEscape | Popup.CloseOnPressOutside
         standardButtons: Dialog.NoButton
         palette.window: "#17181d"
         palette.windowText: theme.ink
@@ -724,14 +755,29 @@ Item {
             spacing: 12
             Text {
                 width: parent.width
-                text: root.dialogMode === "create" ? "Create an empty playlist." : "Choose a new name for this playlist."
+                textFormat: Text.PlainText
+                text: root.dialogMode === "delete"
+                    ? (root.deletePlaylistCount === 1
+                        ? qsTr("Permanently delete “%1” and its 1 playlist item? Your saved songs and downloads will stay.")
+                            .arg(root.deletePlaylistName)
+                        : qsTr("Permanently delete “%1” and its %2 playlist items? Your saved songs and downloads will stay.")
+                            .arg(root.deletePlaylistName).arg(root.deletePlaylistCount))
+                    : root.dialogMode === "create" ? "Create an empty playlist." : "Choose a new name for this playlist."
                 color: theme.inkDim; font.family: theme.ui; font.pixelSize: 12; wrapMode: Text.WordWrap
+            }
+            Text {
+                visible: root.dialogMode === "delete" && root.deletePlaylistError !== ""
+                width: parent.width
+                text: root.deletePlaylistError
+                color: theme.ink; font.family: theme.ui; font.pixelSize: 12; wrapMode: Text.WordWrap
+                Accessible.role: Accessible.AlertMessage
             }
             TextField {
                 id: nameField
                 objectName: "vinylLibraryPlaylistName"
                 width: parent.width
                 height: 42
+                visible: root.dialogMode !== "delete"
                 maximumLength: 80
                 placeholderText: "Playlist name"
                 color: theme.ink
@@ -750,26 +796,33 @@ Item {
             width: parent.width
             spacing: 8
             layoutDirection: Qt.RightToLeft
+            Keys.onBackPressed: root.dismissPlaylistDialog()
             VinylWorldButton {
                 objectName: "vinylLibraryPlaylistConfirm"
-                width: 38; height: 38
+                width: implicitWidth; height: 38
                 backdrop: root.backdrop
-                label: root.dialogMode === "create" ? "Create playlist" : "Save playlist name"
-                symbol: "check"
-                enabled: String(nameField.text || "").trim().length > 0
+                label: root.dialogMode === "delete" ? qsTr("Delete playlist")
+                    : root.dialogMode === "create" ? "Create playlist" : "Save playlist name"
+                symbol: root.dialogMode === "delete" ? "" : "check"
+                enabled: root.dialogMode === "delete" ? root.selectedPlaylistId === root.deletePlaylistId
+                    : String(nameField.text || "").trim().length > 0
                 onTriggered: root.commitPlaylistDialog()
             }
             VinylWorldButton {
+                id: playlistDialogCancel
                 objectName: "vinylLibraryPlaylistCancel"
-                width: 38; height: 38
+                width: implicitWidth; height: 38
                 backdrop: root.backdrop
-                label: "Cancel playlist edit"
-                symbol: "cancel"
+                label: root.dialogMode === "delete" ? qsTr("Cancel") : "Cancel playlist edit"
+                symbol: root.dialogMode === "delete" ? "" : "cancel"
                 onTriggered: playlistDialog.close()
             }
         }
         onAboutToShow: {var window=root.Window.window;root.dialogReturnFocus=window ? window.activeFocusItem : null;}
-        onOpened: nameField.forceActiveFocus(Qt.PopupFocusReason)
+        onOpened: {
+            if (root.dialogMode === "delete") playlistDialogCancel.forceActiveFocus(Qt.PopupFocusReason);
+            else nameField.forceActiveFocus(Qt.PopupFocusReason);
+        }
         onClosed: Qt.callLater(function() {
             var target=root.dialogReturnFocus;
             if(target && target.visible && target.enabled)target.forceActiveFocus(Qt.PopupFocusReason);

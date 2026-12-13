@@ -692,8 +692,7 @@ void SimklSyncRuntime::dispatchNextDelivery()
                            &SimklSyncRuntime::dispatchNextDelivery);
         return;
     }
-    const QList<TrackerDeliveryOperation> ready = m_delivery->readyOperations(
-        now);
+    const auto ready = m_delivery->readyOperations(TrackerProviderId::Simkl, now);
     if (ready.isEmpty()) {
         if (m_syncCenter)
             m_syncCenter->refresh();
@@ -701,8 +700,8 @@ void SimklSyncRuntime::dispatchNextDelivery()
     }
     const TrackerDeliveryOperation operation = ready.first();
     QString error;
-    if (!m_delivery->markDelivering(operation.operationId, m_deliverySource,
-                                   QDateTime::currentMSecsSinceEpoch(), &error)) {
+    if (!m_delivery->markDelivering(TrackerProviderId::Simkl, operation.operationId, m_deliverySource,
+                                   now, &error)) {
         if (m_syncCenter)
             m_syncCenter->refresh();
         return;

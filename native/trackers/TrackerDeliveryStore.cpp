@@ -1357,13 +1357,14 @@ bool TrackerDeliveryStore::adoptPrivateStateFrom(const TrackerDeliveryStore &sou
     return commit(preferences, operations, cooldowns, out);
 }
 
-QList<TrackerDeliveryOperation> TrackerDeliveryStore::readyOperations(qint64 nowMs) const
+QList<TrackerDeliveryOperation> TrackerDeliveryStore::readyOperations(TrackerProviderId providerId, qint64 nowMs) const
 {
     QList<TrackerDeliveryOperation> ready;
     if (!healthy())
         return ready;
     for (const TrackerDeliveryOperation &operation : m_operations) {
-        if ((operation.state != TrackerDeliveryState::Pending
+        if (operation.providerId != providerId
+            || (operation.state != TrackerDeliveryState::Pending
              && operation.state != TrackerDeliveryState::Retrying)
             || operation.adoptedReceipt
             || !providerSendEnabled(operation.providerId, operation.remoteAccountId)
@@ -1472,7 +1473,8 @@ int TrackerDeliveryStore::discardKnownUnsent(TrackerProviderId providerId,
     return discarded;
 }
 
-bool TrackerDeliveryStore::markDelivering(const QString &operationId,
+bool TrackerDeliveryStore::markDelivering(TrackerProviderId providerId,
+                                          const QString &operationId,
                                           const TrackerDeliverySource *source,
                                           qint64 nowMs,
                                           QString *out)
@@ -1482,7 +1484,7 @@ bool TrackerDeliveryStore::markDelivering(const QString &operationId,
     auto candidate = m_operations;
     auto found = std::find_if(candidate.begin(), candidate.end(),
         [&operationId](const TrackerDeliveryOperation &entry) { return entry.operationId == operationId; });
-    if (found == candidate.end()
+    if (found == candidate.end() || found->providerId != providerId
         || (found->state != TrackerDeliveryState::Pending && found->state != TrackerDeliveryState::Retrying)
         || found->attemptCount >= kMaximumAttempts || found->nextAttemptAtMs > nowMs
         || found->adoptedReceipt

@@ -1,4 +1,6 @@
 #include "BookDownloader.h"
+#define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
+#include "../../native/third_party/miniz/miniz.h"
 #include <QtTest>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -10,7 +12,36 @@
 #include <QDir>
 #include <functional>
 
-static const QString A(32, 'a'), B(32, 'b'), C(32, 'c');
+static const QByteArray packageXml = R"(<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:test:book</dc:identifier><dc:title>Test</dc:title><dc:language>en</dc:language></metadata><manifest><item id="chapter" href="chapters/Chapter%201.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="chapter"/></spine></package>)";
+static QByteArray epub(char edition, const QByteArray& package = packageXml, bool withChapter = true)
+{
+    mz_zip_archive zip{};
+    if (!mz_zip_writer_init_heap(&zip, 0, 0))
+        qFatal("Could not create test EPUB");
+    auto add = [&](const char* name, const QByteArray& content) {
+        if (!mz_zip_writer_add_mem(&zip, name, content.constData(), size_t(content.size()), 0))
+            qFatal("Could not add test EPUB entry");
+    };
+    add("mimetype", "application/epub+zip");
+    add("META-INF/container.xml", R"(<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>)");
+    add("OEBPS/book.opf", package);
+    if (withChapter)
+        add("OEBPS/chapters/Chapter 1.xhtml", QByteArray("<html xmlns='http://www.w3.org/1999/xhtml'><head><title>Test</title></head><body>") + edition + "</body></html>");
+    void *data = nullptr;
+    size_t size = 0;
+    if (!mz_zip_writer_finalize_heap_archive(&zip, &data, &size))
+        qFatal("Could not finalize test EPUB");
+    const QByteArray bytes(static_cast<const char*>(data), qsizetype(size));
+    mz_free(data);
+    mz_zip_writer_end(&zip);
+    return bytes;
+}
+static QString digest(const QByteArray& bytes)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Md5).toHex());
+}
+static const QByteArray bookA = epub('a'), bookB = epub('b'), bookC = epub('c');
+static const QString A = digest(bookA), B = digest(bookB), C = digest(bookC);
 class Fixture : public QTcpServer {
 public:
     std::function<void(QTcpSocket*, const QUrl&)> handle;
@@ -99,14 +130,14 @@ private slots:
                 Fixture::send(socket,Fixture::links(md5));
             } else if(md5==A) heldA=socket;
             else if(clock.elapsed()-bKeyIssuedAt>300) Fixture::send(socket,"<html>expired</html>",200,"text/html");
-            else Fixture::send(socket,"PKfresh");
+            else Fixture::send(socket,bookB);
         };
         books.downloadBook(A,"a.epub");
         QTRY_VERIFY_WITH_TIMEOUT(heldA,1000);
         books.downloadBook(B,"b.epub"); QTest::qWait(600);
         const QString waitingState=books.statusOf(B).value("state").toString();
         const int earlyResolves=bResolves;
-        QVERIFY(heldA); Fixture::send(heldA,"PKfirst");
+        QVERIFY(heldA); Fixture::send(heldA,bookA);
         QTRY_VERIFY_WITH_TIMEOUT(done.size()+failed.size()>=2,2000);
         QCOMPARE(earlyResolves,0); QCOMPARE(waitingState,"queued");
         QCOMPARE(bResolves,1); QCOMPARE(failed.size(),0); QCOMPARE(done.size(),2);
@@ -122,12 +153,12 @@ private slots:
             if(md5==B) ++bRequests;
             if(url.path()=="/ads.php") Fixture::send(socket,Fixture::links(md5));
             else if(md5==A) heldA=socket;
-            else Fixture::send(socket,"PKother");
+            else Fixture::send(socket,bookB);
         };
         books.downloadBook(A,"a.epub"); QTRY_VERIFY_WITH_TIMEOUT(heldA,1000);
         books.downloadBook(B,"b.epub"); QTest::qWait(150); books.cancelDownload(B);
         QCOMPARE(books.statusOf(B).value("state").toString(),"none");
-        QVERIFY(heldA); Fixture::send(heldA,"PKfirst");
+        QVERIFY(heldA); Fixture::send(heldA,bookA);
         QTRY_COMPARE_WITH_TIMEOUT(done.size(),1,1000); QTest::qWait(150);
         QCOMPARE(bRequests,0); QCOMPARE(removed.size(),1); QCOMPARE(failed.size(),0);
     }
@@ -145,7 +176,7 @@ private slots:
         server.handle=[&](QTcpSocket* socket,const QUrl& url) {
             const QString md5=QUrlQuery(url).queryItemValue("md5");
             if(url.path()=="/ads.php") { resolves.append(md5); if(md5==A) heldResolver=socket; else Fixture::send(socket,Fixture::links(md5)); }
-            else Fixture::send(socket,"PKnext");
+            else Fixture::send(socket,(md5 == B ? bookB : bookC));
         };
         // A terminal handler adds C while B is already queued. B must retain priority.
         auto addC=[&](const QString& md5) { if(md5==A) books.downloadBook(C,"c.epub"); };
@@ -171,11 +202,11 @@ private slots:
             const QString md5=QUrlQuery(url).queryItemValue("md5");
             if(url.path()=="/ads.php") { resolves.append(md5); Fixture::send(socket,Fixture::links(md5)); }
             else if(md5==A) heldA=socket;
-            else Fixture::send(socket,"PKnext");
+            else Fixture::send(socket,(md5 == B ? bookB : bookC));
         };
         connect(&books,&BookDownloader::finished,&books,[&](const QString& md5,const QString&) { if(md5==A) books.downloadBook(C,"c.epub"); });
         books.downloadBook(A,"a.epub"); QTRY_VERIFY_WITH_TIMEOUT(heldA,1000);
-        books.downloadBook(B,"b.epub"); QTest::qWait(100); Fixture::send(heldA,"PKfirst");
+        books.downloadBook(B,"b.epub"); QTest::qWait(100); Fixture::send(heldA,bookA);
         QTRY_COMPARE_WITH_TIMEOUT(done.size(),3,2000);
         QCOMPARE(resolves,QStringList({A,B,C}));
         QCOMPARE(done[0][0].toString(),A); QCOMPARE(done[1][0].toString(),B); QCOMPARE(done[2][0].toString(),C);
@@ -209,13 +240,13 @@ private slots:
         QSignalSpy failed(&books,&BookDownloader::failed), done(&books,&BookDownloader::finished);
         server.handle=[](QTcpSocket* s,const QUrl& u) {
             if(u.path()=="/ads.php") Fixture::send(s,Fixture::links(A));
-            else Fixture::send(s,"PKnormal");
+            else Fixture::send(s,bookA);
         };
         books.downloadBook(A,"a.epub");
         QTRY_COMPARE_WITH_TIMEOUT(done.size(),1,1000);
         QCOMPARE(nam.timeouts,QList<qint64>({30000,30000}));
         QCOMPARE(books.statusOf(A).value("state").toString(),"done");
-        QFile file(books.localBook(A)); QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(),"PKnormal");
+        QFile file(books.localBook(A)); QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(),bookA);
         QCOMPARE(failed.size(),0);
     }
     void distinctEditionsDoNotSharePaths_data() {
@@ -240,9 +271,9 @@ private slots:
             if (url.path() == QStringLiteral("/ads.php"))
                 Fixture::send(socket, Fixture::links(id));
             else if (id == A)
-                Fixture::send(socket, "PKoriginal");
+                Fixture::send(socket, bookA);
             else
-                Fixture::send(socket, "PKsecond", 200, "application/epub+zip", headerName);
+                Fixture::send(socket, bookB, 200, "application/epub+zip", headerName);
         };
 
         books.downloadBook(A, QStringLiteral("shared.epub"));
@@ -262,15 +293,82 @@ private slots:
         QVERIFY(secondPath.compare(oldPath, Qt::CaseInsensitive) != 0);
         QFile second(secondPath);
         QVERIFY(second.open(QIODevice::ReadOnly));
-        QCOMPARE(second.readAll(), QByteArray("PKsecond"));
+        QCOMPARE(second.readAll(), bookB);
         if (originalMissing) {
             QVERIFY(reopened.localBook(A).isEmpty());
         } else {
             QCOMPARE(reopened.localBook(A), oldPath);
             QFile original(oldPath);
             QVERIFY(original.open(QIODevice::ReadOnly));
-            QCOMPARE(original.readAll(), QByteArray("PKoriginal"));
+            QCOMPARE(original.readAll(), bookA);
         }
+    }
+    void rejectsInvalidPayload_data() {
+        QTest::addColumn<QByteArray>("body");
+        QTest::addColumn<QString>("requestedId");
+        QTest::addColumn<QByteArray>("mime");
+        const QByteArray truncated = bookA.chopped(22);
+        const QByteArray padded = QByteArray(8192, ' ') + "<html>provider error</html>";
+        QTest::newRow("truncated EPUB with matching digest") << truncated << digest(truncated) << QByteArray("application/octet-stream");
+        QTest::newRow("HTML hidden beyond prefix") << padded << digest(padded) << QByteArray("application/octet-stream");
+        QTest::newRow("HTML MIME") << bookA << A << QByteArray("text/html");
+        QTest::newRow("valid EPUB wrong digest") << bookB << A << QByteArray("application/epub+zip");
+        const QByteArray emptyPackage = epub('a', "<package/>");
+        const QByteArray missingChapter = epub('a', packageXml, false);
+        QByteArray twoChapters = packageXml;
+        twoChapters.replace("</manifest>", R"(<item id="missing" href="missing.xhtml" media-type="application/xhtml+xml"/></manifest>)");
+        twoChapters.replace("</spine>", R"(<itemref idref="missing"/></spine>)");
+        const QByteArray missingSecondChapter = epub('a', twoChapters);
+        QByteArray corruptChapter = bookA;
+        const qsizetype section = corruptChapter.indexOf("<body>a</body>");
+        QVERIFY(section >= 0);
+        corruptChapter[section + 6] = 'z';
+        QTest::newRow("empty package") << emptyPackage << digest(emptyPackage) << QByteArray("application/epub+zip");
+        QTest::newRow("missing spine member") << missingChapter << digest(missingChapter) << QByteArray("application/epub+zip");
+        QTest::newRow("missing second spine member") << missingSecondChapter << digest(missingSecondChapter) << QByteArray("application/epub+zip");
+        QTest::newRow("spine member CRC mismatch") << corruptChapter << digest(corruptChapter) << QByteArray("application/epub+zip");
+    }
+    void rejectsInvalidPayload() {
+        QFETCH(QByteArray, body);
+        QFETCH(QString, requestedId);
+        QFETCH(QByteArray, mime);
+        Fixture server; LocalNam nam(server.serverPort()); BookDownloader books(&nam);
+        QSignalSpy failed(&books, &BookDownloader::failed), done(&books, &BookDownloader::finished);
+        server.handle = [&](QTcpSocket *socket, const QUrl& url) {
+            if (url.path() == "/ads.php") Fixture::send(socket, Fixture::links(requestedId));
+            else Fixture::send(socket, body, 200, mime);
+        };
+        books.downloadBook(requestedId, "invalid.epub");
+        QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 2000);
+        QCOMPARE(done.size(), 0);
+        QVERIFY(books.downloadedBooks().isEmpty());
+        QVERIFY(books.localBook(requestedId).isEmpty());
+        const QDir dir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/books");
+        QVERIFY(dir.entryList(QDir::Files | QDir::Hidden).isEmpty());
+    }
+    void splitHtmlFallsThroughToNextMirror() {
+        Fixture server; LocalNam nam(server.serverPort()); BookDownloader books(&nam);
+        QSignalSpy failed(&books, &BookDownloader::failed), done(&books, &BookDownloader::finished);
+        server.handle = [&](QTcpSocket* socket, const QUrl& url) {
+            if (url.path() == "/ads.php") {
+                Fixture::send(socket, Fixture::links(A, true));
+            } else if (QUrlQuery(url).queryItemValue("key") == "secret-one") {
+                socket->write("HTTP/1.1 200 OK\r\nContent-Length: 14\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n<ht");
+                QTimer::singleShot(30, socket, [socket] {
+                    socket->write("ml>x</html>");
+                    socket->disconnectFromHost();
+                });
+            } else {
+                Fixture::send(socket, bookA);
+            }
+        };
+        books.downloadBook(A, "valid.epub");
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 2000);
+        QCOMPARE(failed.size(), 0);
+        QCOMPARE(server.requests.size(), 3);
+        QFile file(books.localBook(A));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), bookA);
     }
     void resolverAbsoluteDeadline() {
         Fixture server; LocalNam nam(server.serverPort()); BookDownloader books(&nam);
@@ -282,7 +380,7 @@ private slots:
                 auto timer = new QTimer(s); timer->setInterval(40);
                 connect(timer,&QTimer::timeout,s,[s] { s->write(" "); }); timer->start();
             } else if(url.path()=="/ads.php") Fixture::send(s, Fixture::links(md5));
-            else Fixture::send(s,"PKfixture");
+            else Fixture::send(s,bookB);
         };
         books.downloadBook(A,"a.epub"); books.downloadBook(B,"b.epub");
         QTRY_COMPARE_WITH_TIMEOUT(done.size(),1,2000);
@@ -299,14 +397,14 @@ private slots:
         server.handle=[&](QTcpSocket* s,const QUrl& u) {
             if(u.path()=="/ads.php") Fixture::send(s,Fixture::links(A,true));
             else if(QUrlQuery(u).queryItemValue("key")=="secret-one") { ++first; firstTimes.append(elapsed.elapsed()); Fixture::send(s,"error",503); }
-            else { ++second; Fixture::send(s,"PKfixture"); }
+            else { ++second; Fixture::send(s,bookA); }
         };
         books.downloadBook(A,"a.epub");
         QTRY_COMPARE_WITH_TIMEOUT(done.size(),1,11000);
         QCOMPARE(first,3); QCOMPARE(second,1); QCOMPARE(failed.size(),0);
         QVERIFY(firstTimes[1]-firstTimes[0] >= 1800);
         QVERIFY(firstTimes[2]-firstTimes[1] >= 3600);
-        QFile file(books.localBook(A)); QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(),"PKfixture");
+        QFile file(books.localBook(A)); QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(),bookA);
     }
     void downloadTimeoutAdvancesQueue() {
         Fixture server; LocalNam nam(server.serverPort()); BookDownloader books(&nam);
@@ -316,7 +414,7 @@ private slots:
             QString md5=QUrlQuery(u).queryItemValue("md5");
             if(u.path()=="/ads.php") Fixture::send(s,Fixture::links(md5));
             else if(md5==A) { ++attempts; } // accepted request, never sends a response
-            else Fixture::send(s,"PKqueued");
+            else Fixture::send(s,bookB);
         };
         books.downloadBook(A,"a.epub");
         QTRY_COMPARE_WITH_TIMEOUT(attempts,1,1000);
@@ -344,7 +442,7 @@ private slots:
         server.handle=[&](QTcpSocket* s,const QUrl& u) {
             if(u.path()=="/ads.php") { ++resolves; Fixture::send(s,Fixture::links(A)); }
             else if(resolves==1) Fixture::send(s,"<html>expired</html>",200,"text/html");
-            else Fixture::send(s,"PKretry");
+            else Fixture::send(s,bookA);
         };
         connect(&books,&BookDownloader::failed,&books,[&](const QString& md5,const QString&) { books.downloadBook(md5,"restart.epub"); });
         books.downloadBook(A,"a.epub");
@@ -365,7 +463,7 @@ private slots:
         books.cancelDownload(A); books.downloadBook(A,"restart.epub");
         QTRY_COMPARE_WITH_TIMEOUT(gets,2,1000); QTest::qWait(2300);
         QCOMPARE(gets,2); QCOMPARE(removed.size(),1); QCOMPARE(failed.size(),0);
-        QVERIFY(restarted); Fixture::send(restarted,"PKrestart");
+        QVERIFY(restarted); Fixture::send(restarted,bookA);
         QTRY_COMPARE_WITH_TIMEOUT(done.size(),1,1000);
         QTest::qWait(300); QCOMPARE(failed.size(),0); QCOMPARE(done.size(),1);
     }

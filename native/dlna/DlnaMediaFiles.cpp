@@ -212,7 +212,7 @@ int vdir_get_info(const char* filename, UpnpFileInfo* info, const void* cookie,
 {
     DlnaServerCore* core = const_cast<DlnaServerCore*>(
         static_cast<const DlnaServerCore*>(cookie));
-    if (!core->serving.load())
+    if (!core->acceptsRequests())
         return -1;
     const QString path = stripQuery(filename);
     const QByteArray* memory = memoryEntry(core, path);
@@ -276,7 +276,7 @@ UpnpWebFileHandle vdir_open(const char* filename, enum UpnpOpenFileMode mode, co
         return nullptr;
     DlnaServerCore* core = const_cast<DlnaServerCore*>(
         static_cast<const DlnaServerCore*>(cookie));
-    if (!core->serving.load())
+    if (!core->acceptsRequests())
         return nullptr;
     const QString path = stripQuery(filename);
 
@@ -325,6 +325,9 @@ int vdir_read(UpnpWebFileHandle h, char* buf, size_t buflen, const void* cookie,
               const void* /*requestCookie*/)
 {
     auto* mf = static_cast<MediaFile*>(h);
+    auto* core = static_cast<const DlnaServerCore*>(cookie);
+    if (!core->serving.load() || core->revokeEpoch.load() != mf->epoch)
+        return -1;
     if (!mf->mem.isEmpty()) {
         const qint64 left = mf->mem.size() - mf->memPos;
         const qint64 n = qMin<qint64>(qint64(buflen), qMax<qint64>(left, 0));
@@ -334,12 +337,7 @@ int vdir_read(UpnpWebFileHandle h, char* buf, size_t buflen, const void* cookie,
         mf->memPos += n;
         return int(n);
     }
-    DlnaServerCore* core = const_cast<DlnaServerCore*>(
-        static_cast<const DlnaServerCore*>(cookie));
-    // Revocation: the item must still be shared, and the server must not have moved on. Both
-    // checks are cheap (epoch/flag load + one hash lookup) and run on every read call.
-    if (!core->serving.load() || core->revokeEpoch.load() != mf->epoch)
-        return -1;
+    // An open item's path must still be included in the shared snapshot.
     const auto snap = core->provider();
     if (snap != mf->snap) {
         const auto item = snap->items.constFind(mf->itemId);

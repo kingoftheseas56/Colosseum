@@ -86,6 +86,11 @@ const main = fs.readFileSync(root + '/qml/Main.qml', 'utf8').replace(/\r\n/g, '\
 const taskbarSource = fs.readFileSync(root + '/qml/Taskbar.qml', 'utf8');
 const pickerHandler = /^        onPickerPickRequested: \(medium, entry, returnState\) => \{([\s\S]*?)^        \}/m.exec(main);
 if (!pickerHandler) fail('Taskbar picker signal must feed Main with the return state');
+const worldMapHandler = /pickerMapSlide:\s*Component\s*\{\s*DockWorldMap\s*\{\s*onWorldRequested:\s*([\s\S]*?)^            \}/m.exec(main);
+if (!worldMapHandler) fail('Dock Map world selection must be wired in Main');
+const biblioSource = fs.readFileSync(root + '/qml/BiblioApi.js', 'utf8').replace(/^\.pragma library\r?$/m, '');
+const BiblioApi = vm.createContext({});
+vm.runInContext(biblioSource, BiblioApi);
 if (!/bar\.open = false\s+bar\.pickerPickRequested\(medium, entry, returnState\)/.test(taskbarSource))
     fail('Taskbar closes before handing the captured picker state to Main');
 
@@ -96,8 +101,11 @@ function dockRouteFixture() {
         active: false, item: null, status: 1, dockPickAction, dockPickFields, dockPickReturn: null,
     });
     const ctx = vm.createContext({
-        Loader: { Error: 3 },
+        Loader: { Ready: 1, Error: 3 },
         worldStack: { current: 'Theatre' },
+        BiblioApi,
+        page: { visible: false },
+        vaultLayer: { active: false, showingFolderScan: false, returnContext: null },
         contentPreferences: { showExplicit: false },
         taskbar: { visible: true, restorePicker: state => { restored.push(state); return true; } },
         seriesLayer: makeLayer('series', ['title', 'malId', 'seriesIdOverride', 'resumeSeriesId']),
@@ -109,6 +117,14 @@ function dockRouteFixture() {
         bookReaderLayer: makeLayer('bookReader', []),
         westernLayer: makeLayer('western', []),
         shellInputMethod: { visible: false },
+        theatreRemoval: { shown: false },
+        essentialInstallDialog: { visible: false },
+        universeTrailer: { active: false },
+        biblioMatchPicker: { visible: false },
+        universeOpening: {
+            begin(_name, _key, _spine, _origin, open) { deferred.push(() => open(1)); },
+            cancel() {},
+        },
         developerToolsLayer: { active: false },
         androidHost: false,
         namedCollectionsProfileGeneration: 0,
@@ -118,6 +134,8 @@ function dockRouteFixture() {
         ShellBackPolicy: {actionFor: action},
         guardNamedCollectionsNavigation: () => false,
         restoreNamedCollectionsReturn: () => false,
+        cancelPendingVinylContinueOpen: () => false,
+        theatreWorldItem: () => null,
         applySeriesEditionProfile(_profile, id) { ctx.seriesLayer.malId = id; },
         closeOnePieceArc() {},
         _captureBookReturn: () => null,
@@ -159,13 +177,15 @@ function dockRouteFixture() {
         'requestBookReaderEscape', 'closeSession', 'cancelCatalogueRoute', 'returnDockComicDetail',
         'backFromMangaReader', 'closeComicReader', 'snapshotDockPickDetail', 'prepareDockPickDetail',
         'attachDockPickDetail', 'takeDockPickDetail', 'restoreDockPickDetail', 'canReturnToDockPick',
-        'finishDockPickDetail',
+        'finishDockPickDetail', 'returnToVault', 'vaultReturnIs', 'switchWorldFromDockMap',
+        'clearBrowsingPages', 'openWorld', 'closeWorld', 'showHome',
     ]) {
         const fn = new RegExp(`^    function ${name}\\([^\\n]*\\)\\s*\\{[\\s\\S]*?^    \\}`, 'm').exec(main);
         if (!fn) fail('Missing Main route function ' + name);
         vm.runInContext(fn[0], ctx);
     }
     vm.runInContext(`function launchFromPicker(medium, entry, returnState) { ${pickerHandler[1]} }`, ctx);
+    ctx.launchFromWorldMap = vm.runInContext(worldMapHandler[1], ctx);
     return { ctx, restored, deferred };
 }
 
@@ -251,5 +271,84 @@ for (const [medium, rootClose] of [
     eq(restored[0], pickerState, 'The next root Back restores the picker');
 }
 
-console.log('PASS shell back policy matrix');
+for (const [origin, destination, medium] of [
+    ['Theatre', 'Biblio', 'tv'], ['Biblio', 'Theatre', 'books'],
+]) {
+    const { ctx, restored, deferred } = dockRouteFixture();
+    const knownWorlds = [{ mode: origin }];
+    const worldVisits = [];
+    const parked = { id: 'parked-movie', contentKind: 'movie', savedState: { position: 850 } };
+    const sessions = ctx.Sessions;
+    ctx.Sessions = {
+        activeId: '',
+        get: id => id === parked.id ? parked : sessions.get(id),
+        close: () => fail('A Dock Map switch or Back closed the parked movie'),
+    };
+    ctx.worldStack.current = origin;
+    ctx.openModes = {
+        get count() { return knownWorlds.length; },
+        get: i => knownWorlds[i],
+        append: mode => knownWorlds.push(mode),
+    };
+    for (const id of ['searchLayer', 'worldSearchLayer', 'onePieceArcLayer', 'locgPublisherLayer',
+        'comicIndexLayer', 'comicBoardLayer', 'continueSeeAllLayer', 'genreLayer', 'genreIndexLayer',
+        'biblioGenreLayer', 'biblioGenreIndexLayer', 'theatreGenreLayer', 'theatreGenreIndexLayer'])
+        ctx[id] = { active: false };
+    ctx.audiobookFlow = { clear() {} };
+    ctx.phoneShell = {
+        closeProfilePage() {},
+        recordWorldOpened: world => worldVisits.push(world),
+    };
+    ctx.parkFeria = () => {};
+    ctx.refreshWallpaper = () => {};
+    ctx.armHomeWidgets = () => {};
+    ctx.armHomeContinueRail = () => {};
+    ctx.restoreUniverseFromVinyl = () => false;
+    const shellEscapeState = ctx.shellEscapeState;
+    ctx.shellEscapeState = () => ({
+        ...shellEscapeState(),
+        worldOpen: !!ctx.worldStack.current,
+        searchActive: ctx.searchLayer.active,
+        worldSearchActive: ctx.worldSearchLayer.active,
+        taskbarOpen: !!ctx.taskbar.open,
+    });
+
+    ctx.launchFromPicker(medium, { id: 'old-title', title: 'Old title' }, { medium, key: 'old-title' });
+    const detail = medium === 'tv' ? ctx.theatreSeriesLayer : ctx.bookLayer;
+    eq(detail.active, true, origin + ' opens the picker title');
+    eq(!!detail.dockPickReturn, true, 'The title owns a live picker return before switching');
+    ctx.searchLayer.active = true;
+    ctx.worldSearchLayer.active = true;
+    ctx.taskbar.open = true;
+    ctx.vaultLayer.returnContext = { destination: medium === 'tv' ? 'theatre' : 'book' };
+    ctx.pendingBookReturn = { generation: ctx.bookRouteGeneration };
+    let catalogueCancelled = false;
+    ctx.CatalogDelivery.wait = (_catalog, _read, done) => {
+        deferred.push(done); // Deliver even after cancellation to exercise the route guard.
+        return () => { catalogueCancelled = true; };
+    };
+    ctx.openComicSeries({ id: 'late-comic' });
+    ctx.launchFromWorldMap(destination.toLowerCase());
+    deferred.splice(0).forEach(deliver => deliver());
+
+    eq(ctx.worldStack.current, destination, 'Dock Map selects ' + destination);
+    eq(ctx.currentSurface, destination, 'Dock Map presents ' + destination);
+    eq(ctx.taskbar.open, false, 'Dock Map closes the picker');
+    eq(detail.active, false, 'Dock Map retires the previous title');
+    eq(ctx.searchLayer.active || ctx.worldSearchLayer.active, false, 'Dock Map retires obsolete search covers');
+    eq(catalogueCancelled, true, 'Dock Map cancels pending catalogue delivery');
+    eq(ctx.comicSeriesLayer.active, false, 'A stale catalogue delivery cannot cover the new world');
+    eq(ctx.vaultLayer.returnContext, null, 'Dock Map disarms the prior Vault return');
+    eq(ctx.pendingBookReturn, null, 'Dock Map disarms any deferred book focus');
+    ctx.handleEscape();
+    eq(ctx.currentSurface, 'Home', 'Back leaves the new world for Home');
+    eq(restored.length, 0, 'Back cannot resurrect the prior picker');
+    ctx.launchFromWorldMap(origin.toLowerCase());
+    eq(detail.active, false, 'Revisiting the old world leaves its previous title closed');
+    eq(knownWorlds.length, 2, 'Dock Map reuses both keep-alive world records');
+    eq(ctx.Sessions.get(parked.id), parked, 'The original minimized movie session survives');
+    eq(worldVisits.join(','), [destination, 'Home', origin].join(','), 'World visits follow the selected destination and Back');
+}
+
+console.log('PASS shell back policy matrix and Dock Map world switches');
 process.exit(0);

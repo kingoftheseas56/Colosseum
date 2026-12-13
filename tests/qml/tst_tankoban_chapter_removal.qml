@@ -17,6 +17,7 @@ TestCase {
             property string state: "done"
             property bool refuseRemoval: true
             property var removals: []
+            property var issueRemovals: []
             property var downloads: []
             property var cancellations: []
             signal removed(string id)
@@ -31,6 +32,14 @@ TestCase {
                 progress(id, 0, 10)
             }
             function cancelDownload(id) { cancellations = cancellations.concat(id) }
+            function deleteIssue(id) {
+                issueRemovals = issueRemovals.concat(id)
+                if (refuseRemoval)
+                    return { success: false, message: "Download location unavailable." }
+                state = "none"
+                removed(id)
+                return { success: true }
+            }
             function deleteChapter(id) {
                 removals = removals.concat(id)
                 if (refuseRemoval)
@@ -40,6 +49,51 @@ TestCase {
                 return { success: true }
             }
         }
+    }
+
+    function test_comicIssueRemoval() {
+        win = { width: 1280, androidHost: false }
+        const downloader = createTemporaryObject(fakeDownloader, test)
+        const component = Qt.createComponent("../../qml/ComicSeries.qml")
+        compare(component.status, Component.Ready, component.errorString())
+        const view = createTemporaryObject(component, test, {
+            width: win.width, height: height, gcdId: 42, comicsRef: downloader,
+            bakedReleases: [{ id: "issue-7", name: "Issue 7", cover: "qrc:/fixture.svg", sizeMB: 1 }]
+        })
+        verify(view)
+        const action = findChild(view, "comicDownloadAction_issue-7")
+        const keyboard = findChild(view, "comicDownloadKeyboard_issue-7")
+        const dialog = findChild(view, "tankobanIssueRemovalDialog")
+        verify(action && keyboard && dialog)
+        const confirm = findChild(dialog.contentItem, "confirmTankobanChapterRemoval")
+        const cancel = findChild(dialog.contentItem, "cancelTankobanChapterRemoval")
+        wait(30)
+
+        tap(action)
+        tryCompare(dialog, "opened", true)
+        compare(dialog.chapterLabel, "Issue 7")
+        tryCompare(cancel, "activeFocus", true)
+        compare(downloader.issueRemovals, [])
+        compare(view.openChapterId, "")
+        verify(view.dismissIssueRemoval())
+        tryCompare(dialog, "visible", false)
+        compare(downloader.issueRemovals, [])
+        tryCompare(keyboard, "activeFocus", true)
+
+        keyClick(Qt.Key_Return)
+        tryCompare(dialog, "opened", true)
+        mouseClick(confirm)
+        compare(downloader.issueRemovals, ["issue-7"])
+        compare(downloader.removals, [])
+        compare(downloader.state, "done")
+        compare(dialog.errorText, "Download location unavailable.")
+        verify(dialog.visible)
+        downloader.refuseRemoval = false
+        mouseClick(confirm)
+        tryCompare(dialog, "visible", false)
+        compare(downloader.issueRemovals, ["issue-7", "issue-7"])
+        compare(downloader.removals, [])
+        compare(downloader.state, "none")
     }
 
     function test_removal_data() {

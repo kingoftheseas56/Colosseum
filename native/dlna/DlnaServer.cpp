@@ -261,7 +261,7 @@ DlnaServer::DlnaServer(QObject* parent) : QObject(parent)
     m_ownSettings = std::make_unique<QSettings>();
     m_settings = m_ownSettings.get();
 
-    m_pollTimer.setInterval(10000);
+    m_pollTimer.setInterval(1000);
     connect(&m_pollTimer, &QTimer::timeout, this, &DlnaServer::pollInterface);
     m_notifyTimer.setSingleShot(true);
     connect(&m_notifyTimer, &QTimer::timeout, this, &DlnaServer::notifySystemUpdateId);
@@ -357,14 +357,63 @@ void DlnaServer::startPolling()
         m_pollTimer.start();
 }
 
+bool DlnaServer::networkIdentificationSupported() const
+{
+#ifdef Q_OS_WIN
+    return true;
+#else
+    return m_forcedInterface || m_testNetwork;
+#endif
+}
+
+void DlnaServer::setApprovalRequired(bool required)
+{
+    if (m_approvalRequired == required)
+        return;
+    m_approvalRequired = required;
+    emit approvalRequiredChanged();
+}
+
+QString DlnaServer::sharingBlock(const std::optional<DlnaNetAdapter>& home)
+{
+    setApprovalRequired(home && !home->networkId.isEmpty() && home->networkId != m_approvedNetwork);
+    if (!home)
+        return tr("No home network found");
+    if (home->networkId.isEmpty())
+        return tr("Sharing is paused because this network could not be identified.");
+    if (m_approvalRequired)
+        return tr("Approve this network to start sharing.");
+    return {};
+}
+
 void DlnaServer::setEnabled(bool on)
 {
-    if (on == m_enabled)
+    if (on && !m_forcedInterface) {
+        const auto home = homeAdapter();
+        if (!home || home->networkId.isEmpty()) {
+            setError(sharingBlock(home));
+            return;
+        }
+        if (m_enabled && home->networkId == m_approvedNetwork)
+            return;
+        if (m_running)
+            beginStop();
+        m_approvedNetwork = home->networkId;
+        m_settings->setValue(QStringLiteral("dlnaSharing/approvedNetwork"), m_approvedNetwork);
+    } else if (on == m_enabled) {
         return;
+    }
+    const bool changed = on != m_enabled;
     m_enabled = on;
+    if (!on) {
+        m_approvedNetwork.clear();
+        m_settings->remove(QStringLiteral("dlnaSharing/approvedNetwork"));
+    }
+    setApprovalRequired(false);
     m_settings->setValue(QStringLiteral("dlnaSharing/enabled"), on);
     m_settings->sync();
-    emit enabledChanged();
+    if (changed)
+        emit enabledChanged();
     if (on) {
         startPolling();
         if (m_busy)
@@ -382,7 +431,9 @@ void DlnaServer::setEnabled(bool on)
 
 void DlnaServer::maybeStartFromSettings()
 {
-    if (m_settings->value(QStringLiteral("dlnaSharing/enabled"), false).toBool()) {
+    if (networkIdentificationSupported()
+        && m_settings->value(QStringLiteral("dlnaSharing/enabled"), false).toBool()) {
+        m_approvedNetwork = m_settings->value(QStringLiteral("dlnaSharing/approvedNetwork")).toString();
         m_enabled = true;
         emit enabledChanged();
         startPolling(); // no network at boot is not the end: the poll resumes sharing
@@ -414,15 +465,20 @@ void DlnaServer::beginStart()
         }
     } else {
         const auto home = homeAdapter();
-        if (!home) {
-            // Not an attempt: nothing starts, the error stays up, and the poll timer (alive
-            // while sharing is enabled) retries as soon as an adapter appears.
-            setError(QStringLiteral("No home network found"));
+        const QString block = sharingBlock(home);
+        if (!block.isEmpty()) {
+            setError(block);
             return;
         }
         adapter = *home;
     }
     m_restartAfterStop = false;
+    m_core->networkApproved = {};
+    if (!m_forcedInterface && !m_testNetwork) {
+        m_core->networkApproved = [ifName = adapter.ifName, identity = adapter.networkId] {
+            return DlnaNetwork::networkIdentity(ifName) == identity;
+        };
+    }
     m_busy = true;
     emit busyChanged();
     const quint16 savedPort =
@@ -463,6 +519,14 @@ void DlnaServer::startWorker(const DlnaNetAdapter& adapter, quint16 tryPort)
         return;
     }
 
+    if (m_core->networkApproved && !m_core->networkApproved()) {
+        UpnpFinish();
+        QMetaObject::invokeMethod(this, [this] {
+            onStartFailed(tr("The network changed before sharing could start."));
+        }, Qt::QueuedConnection);
+        return;
+    }
+
     m_core->baseUrl = QStringLiteral("http://%1:%2")
                           .arg(boundIp, QString::number(UpnpGetServerPort()));
     DlnaMediaFiles::install(m_core.get());
@@ -485,7 +549,7 @@ void DlnaServer::startWorker(const DlnaNetAdapter& adapter, quint16 tryPort)
     // advertisement window and the table is small (a home has a handful of renderers).
     UpnpSetMaxSubscriptionTimeOut(handle, 1800);
     UpnpSetMaxSubscriptions(handle, 20);
-    rc = UpnpSendAdvertisement(handle, 1800);
+    rc = m_core->acceptsRequests() ? UpnpSendAdvertisement(handle, 1800) : UPNP_E_INIT_FAILED;
     if (rc != UPNP_E_SUCCESS) {
         m_core->serving.store(false);
         UpnpUnRegisterRootDevice(handle);
@@ -497,12 +561,8 @@ void DlnaServer::startWorker(const DlnaNetAdapter& adapter, quint16 tryPort)
         return;
     }
     const quint16 port = UpnpGetServerPort();
-    const QString ifName = adapter.ifName;
-    const QString ip = adapter.ip;
-    const QString label = adapter.label;
     QMetaObject::invokeMethod(
-        this, [this, port, ifName, ip, label] { onStarted(port, ifName, ip, label); },
-        Qt::QueuedConnection);
+        this, [this, port, adapter] { onStarted(port, adapter); }, Qt::QueuedConnection);
 }
 
 void DlnaServer::beginStop(const QString& errorAfterStop)
@@ -510,6 +570,7 @@ void DlnaServer::beginStop(const QString& errorAfterStop)
     if (m_busy)
         return;
     m_busy = true; // from here on the GUI thread never touches pupnp (no UpnpNotify, no poll)
+    m_core->serving.store(false);
     m_notifyTimer.stop();
     emit busyChanged();
     if (m_worker.joinable())
@@ -533,23 +594,25 @@ void DlnaServer::stopWorker()
     UpnpFinish();
 }
 
-void DlnaServer::onStarted(quint16 port, const QString& ifName, const QString& ip,
-                           const QString& label)
+void DlnaServer::onStarted(quint16 port, const DlnaNetAdapter& adapter)
 {
     m_busy = false;
     emit busyChanged();
     m_running = true;
     emit runningChanged();
     m_restartAfterStop = false;
-    m_boundIfName = ifName;
-    m_boundIp = ip;
-    m_networkLabel = label;
+    m_boundIfName = adapter.ifName;
+    m_boundNetworkId = adapter.networkId;
+    m_boundIp = adapter.ip;
+    m_networkLabel = adapter.label;
     emit networkLabelChanged();
     setError(QString()); // "No home network found" ends the moment sharing is really up
     m_settings->setValue(QStringLiteral("dlnaSharing/port"), int(port));
     m_settings->sync();
     if (!m_enabled)
         beginStop(); // switched off while starting
+    else
+        pollInterface();
 }
 
 void DlnaServer::onStartFailed(const QString& message)
@@ -583,23 +646,20 @@ void DlnaServer::onStopped(const QString& errorAfterStop)
 
 void DlnaServer::pollInterface()
 {
-    // Runs every 10 s while sharing is ENABLED (not only while it runs), so a network that
-    // was missing at boot, dropped, or went to sleep and came back resumes sharing by itself.
     if (!m_enabled || m_busy || m_stopForQuit || m_forcedInterface)
         return;
-    const auto home = homeAdapter();
     if (!m_running) {
-        if (home)
-            beginStart();
+        beginStart();
         return;
     }
-    if (!home) {
-        // Intent survives: enabled stays true, so the poll starts sharing again once a home
-        // adapter returns.
-        beginStop(QStringLiteral("No home network found"));
+    const auto home = homeAdapter();
+    const QString block = sharingBlock(home);
+    if (!block.isEmpty()) {
+        beginStop(block);
         return;
     }
-    if (home->ifName != m_boundIfName || home->ip != m_boundIp) {
+    if (home->networkId != m_boundNetworkId || home->ifName != m_boundIfName
+        || home->ip != m_boundIp) {
         // Adapter changed (Wi-Fi dropped, moved to Ethernet) or the same adapter took a new
         // address (DHCP renewal): byebye, then re-advertise from the new one.
         m_restartAfterStop = true;
@@ -660,8 +720,8 @@ void DlnaServer::handleSnapshotChanged()
 void DlnaServer::notifySystemUpdateId()
 {
     const int handle = m_core->deviceHandle.load();
-    if (!m_running || m_busy || handle < 0 || !m_core->provider)
-        return; // a stop in flight owns pupnp now: UpnpNotify here would race UpnpFinish
+    if (!m_running || m_busy || handle < 0 || !m_core->provider || !m_core->acceptsRequests())
+        return;
     const auto snap = m_core->provider();
     m_containerUpdateCounter += 1;
     const QString containerIds =
@@ -740,6 +800,10 @@ QByteArray DlnaServer::buildDescription(const DlnaServerCore& core)
 
 void handleAction(DlnaServerCore* core, UpnpActionRequest* ar)
 {
+    if (!core->acceptsRequests()) {
+        actionError(ar, 501, "Sharing paused");
+        return;
+    }
     const char* service = UpnpActionRequest_get_ServiceID_cstr(ar);
     const char* action = UpnpActionRequest_get_ActionName_cstr(ar);
     IXML_Document* req = UpnpActionRequest_get_ActionRequest(ar);
@@ -918,7 +982,7 @@ void handleAction(DlnaServerCore* core, UpnpActionRequest* ar)
 void handleGetVar(DlnaServerCore* core, UpnpStateVarRequest* sv)
 {
     const char* var = UpnpStateVarRequest_get_StateVarName_cstr(sv);
-    if (!var) {
+    if (!var || !core->acceptsRequests()) {
         UpnpStateVarRequest_set_ErrCode(sv, 404);
         return;
     }
@@ -955,7 +1019,7 @@ void handleSubscribe(DlnaServerCore* core, UpnpSubscriptionRequest* sr)
     const char* serviceId = UpnpSubscriptionRequest_get_ServiceId_cstr(sr);
     const char* udn = UpnpSubscriptionRequest_get_UDN_cstr(sr);
     const char* sid = UpnpSubscriptionRequest_get_SID_cstr(sr);
-    if (!serviceId || !udn || !sid)
+    if (!serviceId || !udn || !sid || !core->acceptsRequests())
         return; // the lib already answered; nothing sane to accept into
     const auto snap = core->provider();
     if (strcmp(serviceId, kCdId) == 0) {

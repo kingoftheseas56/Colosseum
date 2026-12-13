@@ -3,19 +3,14 @@
 // The book half of the download-fed backbone: reading is NEVER a live stream.
 // A book is downloaded once — its .epub/.pdf lands as a loose file on disk —
 // and the reader opens that local file, offline, forever. This ports Tankoban 2's
-// proven BookDownloader (HTTP / LibGen path) into Colosseum-lean form: the
-// irreducible core is kept; TB2's magnet/libtorrent transport, MD5-of-bytes
-// verification, and cross-mirror failover beyond LibGen are dropped (Colosseum
-// has no TorrentClient — its books come from LibGen over HTTP).
+// HTTP / LibGen path. BookTorrentDownloader owns the distinct torrent transport.
 //
 // Pipeline (mirrors TB2 BookDownloader + LibGenScraper::resolveDownload):
 //   1. resolve: GET libgen.li/ads.php?md5=<md5> → parse <a href="get.php?...key=Y">
 //      → the ephemeral direct-file URL(s). The key rotates ~60s, so resolve is
 //      done immediately before streaming (fresh key = the safe pattern).
-//   2. stream: GET the direct URL → write <dir>/<name>.part in chunks (readyRead,
-//      NEVER readAll — books can be 100s of MB), stale-key detection on the first
-//      chunk (text/html ⇒ key rotated ⇒ failover to next URL), retry 2/4/8s,
-//      then atomic .part → final rename.
+//   2. stream into <dir>/<name>.part in bounded chunks. Fail over on bad mirror
+//      responses, and verify the digest and format before publishing the file.
 //   3. index: persist {md5 → path, title, bytes, addedAt} to index.json.
 //   4. reader calls localBook(md5) → the on-disk file path, or "" (UI then shows
 //      "go download it" — it NEVER falls back to streaming).
@@ -31,6 +26,7 @@
 
 #include "DownloadLocation.h"
 
+#include <QCryptographicHash>
 #include <QObject>
 #include <QHash>
 #include <QList>
@@ -132,7 +128,7 @@ private:
         QString     partPath;
         QString     finalPath;
 
-        bool        sanityChecked = false;
+        bool        headersChecked = false;
         qint64      lastProgressEmit = 0;
         qint64      lastProgressBytes = 0;
         qint64      receivedBytes = 0;
@@ -144,6 +140,7 @@ private:
     void issueAttempt(InFlight& f);
     void startQueuedDownload();
     void onReadyRead();
+    bool drainReply(InFlight& f, bool finished);
     void onFinished();
     void onProgressFromReply(qint64 received, qint64 total);
     void retryOrFailover(InFlight& f, const QString& reason);
@@ -152,7 +149,6 @@ private:
     void cancelAndCleanup(InFlight& f);
     void finalizeSuccess(InFlight& f);
     void closeAndDeletePart(InFlight& f);
-    bool detectStaleHtml(const QByteArray& firstChunk, const QString& contentType) const;
     bool pickTargetFilename(InFlight& f);
     QString availablePrivatePath(const QString& name) const;
 
@@ -162,7 +158,7 @@ private:
     QString baseDir() const;                 // <appdata>/books
     void loadIndex();
     bool saveIndex() const;
-    void writeEntry(const InFlight& f);
+    bool writeEntry(const InFlight& f);
 
     struct Entry {
         QString path;
@@ -180,6 +176,7 @@ private:
     QHash<QNetworkReply*, InFlight> m_resolving;   // ads.php fetches in flight
     quint64         m_nextGeneration = 0;
     InFlight*       m_active = nullptr;
+    QCryptographicHash m_digest{QCryptographicHash::Md5};
     QList<InFlight> m_queue; // acquisition metadata only; resolve when the pipeline is free
     QHash<QString, Entry> m_index;                   // md5 → downloaded entry
 };

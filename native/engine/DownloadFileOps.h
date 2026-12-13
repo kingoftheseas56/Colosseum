@@ -4,6 +4,9 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QStringList>
+#include <QStorageInfo>
 #include <QString>
 #include <QVariantMap>
 #include <functional>
@@ -53,6 +56,43 @@ inline Result checkMissingDismissal(const QString &path, const QString &expected
     if (QFile::exists(firstPage.isEmpty() ? path : firstPage))
         return {false, QStringLiteral("A file is now present at this download location.")};
     return {true, {}};
+}
+
+struct AudioAvailability {
+    QString state;
+    int availableCount = 0;
+
+    bool ready() const { return state == QStringLiteral("ready"); }
+    bool missing() const { return state == QStringLiteral("missing"); }
+};
+
+inline AudioAvailability audioAvailability(const QString &folder, const QStringList &files)
+{
+    if (folder.isEmpty() || DownloadMediaPaths::waitingForDrive(folder))
+        return {QStringLiteral("offline")};
+    int available = 0;
+    bool anyPresent = false;
+    for (const auto &path : files) {
+        const QFileInfo file(path);
+        anyPresent |= file.exists() || file.isSymLink();
+        if (file.isFile() && file.size() > 0)
+            ++available;
+    }
+    if (available > 0 && available == files.size())
+        return {QStringLiteral("ready"), available};
+    if (anyPresent || files.isEmpty())
+        return {QStringLiteral("partial"), available};
+    QString storagePath = QFileInfo(folder).absoluteFilePath();
+    for (QFileInfo path(storagePath); !path.exists(); path.setFile(storagePath)) {
+        const QString parent = path.absolutePath();
+        if (parent == storagePath)
+            break;
+        storagePath = parent;
+    }
+    const QStorageInfo storage(storagePath);
+    if (!storage.isValid() || !storage.isReady())
+        return {QStringLiteral("offline")};
+    return {QStringLiteral("missing")};
 }
 
 inline QVariantMap toMap(const Result &result)

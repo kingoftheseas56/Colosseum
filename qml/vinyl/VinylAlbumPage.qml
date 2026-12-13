@@ -68,23 +68,27 @@ Flickable {
         && ["song", "playlist"].indexOf(String(sourceAlbum.type || "").toLowerCase()) < 0
         && !!pageData.shownEdition.artist && !!pageData.shownEdition.name
     signal tankorentRequested(Item invoker)
-    // Keys ("artist|title", lower-cased) of albums already downloaded through Tankorent. The host
-    // fills it from the download ledger. A downloaded album that was imported into the library is a
-    // local release, so its files (downloadedPaths, lower-case, "/") identify it as well.
-    property var downloadedAlbumKeys: []
-    property var downloadedPaths: []
+    property var downloadedAlbums: []
     property var vaultFileIdForTrack: null
     signal vaultCopyRequested(string fileId)
-    function downloadedPathKey(path) { return String(path || "").replace(/\\/g, "/").toLowerCase(); }
-    function downloadedKey(artist, title) {
-        return (String(artist || "") + "|" + String(title || "")).replace(/\s+/g, " ").trim().toLowerCase();
+    function downloadedPathKey(path) {
+        const key = String(path || "").replace(/\\/g, "/");
+        return Qt.platform.os === "windows" ? key.toLowerCase() : key;
     }
-    readonly property bool albumDownloaded: tankorentAvailable && (
-        (pageData.shownEdition.origin === "local" && (pageData.shownEdition.discs || []).some(disc =>
-            (disc || []).some(track => downloadedPaths.indexOf(downloadedPathKey(track.localPath)) >= 0)))
-        || downloadedAlbumKeys.indexOf(downloadedKey(
-               (pageData.shownEdition.artists || []).join(", ") || pageData.shownEdition.artist,
-               pageData.shownEdition.name)) >= 0)
+    readonly property bool albumDownloaded: {
+        if (!tankorentAvailable || !shownEditionId) return false;
+        const edition = pageData.shownEdition;
+        const complete = downloadedAlbums.filter(row => row.availability === "ready");
+        if (edition.origin !== "local")
+            return complete.some(row => row.albumEditionId === shownEditionId);
+        const tracks = (edition.discs || []).reduce((all, disc) => all.concat(disc), []);
+        const paths = new Set(tracks.map(track => downloadedPathKey(track.localPath)));
+        if (!paths.size || paths.has("")) return false;
+        return complete.some(row => {
+            const copyPaths = new Set(Array.from(row.paths || []).map(downloadedPathKey));
+            return copyPaths.size === paths.size && Array.from(paths).every(path => copyPaths.has(path));
+        });
+    }
     readonly property bool personalTrackActionsVisible: trackSaveAvailable || trackPlaylistAvailable
     readonly property real personalTrackActionsWidth: personalTrackActionsVisible ? 80 : 0
     readonly property bool canQueueAlbum: queueActionsEnabled

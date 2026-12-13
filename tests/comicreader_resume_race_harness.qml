@@ -222,7 +222,68 @@ Item {
            "T4: goMinimize() must still emit minimizeRequested() exactly once, got "
            + harness._t4MinimizeSignalCount)
         shell.destroy()
-        report()
+        step8_clearDoesNotFlush()
+    }
+
+    function step8_clearDoesNotFlush() {
+        var prog = progComp.createObject(harness)
+        var store = storeComp.createObject(harness)
+        store.pages = fivePages()
+        var config = { seriesId: "clear-exit", seriesTitle: "Clear progress",
+                       progress: prog, pageStore: store }
+        var shell = makeShell(config)
+        shell.setLayout("single_page")
+        shell._onPresented(3, 0)
+        shell.recordProgress()
+        var original = prog.get("manga", "clear-exit")
+        ck(original && original.resume.page === 3, "clear setup: page 3 was saved")
+        prog.entries["tankoban|clear-exit"] = { resume: { chapterId: "v1", page: 2 } }
+        shell._onPresented(4, 0) // leaves the debounce pending when Clear is confirmed
+        shell.clearResume()
+        shell._onPresented(4, 0) // the settled anchor can still report again
+        shell.visible = false
+        shell.goMinimize()
+        shell.destroy()
+        Qt.callLater(function () {
+            ck(prog.get("manga", "clear-exit") === null, "close/minimize/hide keeps explicit clear")
+            var sibling = prog.get("tankoban", "clear-exit")
+            ck(sibling && sibling.resume.page === 2, "clear preserves the sibling lane")
+            var reopened = makeShell(config)
+            reopened.setLayout("single_page")
+            ck(reopened.currentPage === 1, "reopening after clear starts from page 1")
+            reopened._onPresented(2, 0)
+            reopened.clearResume()
+            reopened._onPresented(3, 0) // delayed or incidental presentation without navigation
+            reopened.recordProgress()
+            ck(prog.get("manga", "clear-exit") === null, "late unrelated paint cannot re-arm saving")
+            reopened.goToPageIndex(3)
+            reopened._onPresented(3, 0)
+            reopened.recordProgress()
+            ck(prog.get("manga", "clear-exit") === null, "input that leaves the anchor unchanged keeps it cleared")
+            reopened.goToPageIndex(4)
+            reopened._onPresented(4, 0)
+            reopened.recordProgress()
+            var saved = prog.get("manga", "clear-exit")
+            ck(saved && saved.resume.page === 4, "new deliberate presentation persists after clear")
+            reopened.resetSeries()
+            reopened._onPresented(1, 0)
+            reopened.recordProgress()
+            ck(prog.get("manga", "clear-exit") === null, "Reset series keeps progress clear after its reload")
+            reopened.setLayout("long_strip")
+            reopened._onPresented(1, 0.2, true)
+            reopened.clearResume()
+            reopened._onPresented(1, 0.4, true)
+            reopened.recordProgress()
+            ck(prog.get("manga", "clear-exit") === null, "strip relayout preserves a cleared resume")
+            reopened.manualActivity()
+            reopened._onPresented(1, 0.6, true)
+            reopened.recordProgress()
+            var stripSaved = prog.get("manga", "clear-exit")
+            ck(stripSaved && stripSaved.resume.pageFraction === 0.6,
+               "deliberate strip movement within the same page persists")
+            reopened.destroy()
+            Qt.callLater(report)
+        })
     }
 
     function report() {

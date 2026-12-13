@@ -16,6 +16,7 @@ const downloader = { states: Object.create(null),
 const volumes = {states: Object.create(null),
     statusOf: id => volumes.states[String(id)] || {state: "none"} };
 const win = {
+    cancelCatalogueRoute() {},
     cancelPendingVinylContinueOpen() {},
     openComicSession(...args) { records.push({kind:"reader", args}) },
     detailContinue(entry) { details.push(entry) },
@@ -30,7 +31,7 @@ const win = {
     // path by tests/android_continue_missing_download_test.mjs.
     openMissingDownloadSources() { return false }
 };
-const ctx = {win, Downloads: downloader, TankobanVolumes: volumes,
+const ctx = {win, Qt: {platform: {os: "windows"}}, Downloads: downloader, TankobanVolumes: volumes,
     BiblioApi: {bookForRoute: (book, entry) => book || {id: entry.id, title: entry.title}},
     VideoPresentation: {forEntry: () => ({title: "",cover:"",type:""})}};
 runInNewContext(source,ctx);

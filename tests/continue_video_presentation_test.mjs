@@ -32,12 +32,20 @@ assert.equal(context.forEntry({ kind: "video", id: "other:12" }, catalog).cover,
 const tmdbMovie = { kind: "video", id: "tmdb:550", libraryId: "tmdb:550", type: "movie" };
 const tmdbEpisode = { kind: "video", id: "tmdb:1396:1:1", libraryId: "tmdb:1396", type: "series" };
 const imdbEpisode = { kind: "video", id: "tt1234567:0:1", libraryId: "tt1234567", type: "series" };
+const legacyEpisode = { kind: "video", id: "tt11:2:3", libraryId: "tt11", resume: { subType: "series" } };
+assert.equal(context.forEntry(legacyEpisode, catalog).detailId, "tt11");
+assert.equal(context.forEntry(legacyEpisode, catalog).type, "series");
+assert.equal(context.forEntry({ ...legacyEpisode, libraryId: "tt22" }, catalog).detailId, "");
+assert.equal(context.forEntry({ ...legacyEpisode, id: "tt11:2:0" }, catalog).detailId, "");
+assert.equal(context.forEntry({ ...legacyEpisode, type: "movie" }, catalog).detailId, "");
+assert.equal(context.forEntry({ ...legacyEpisode, id: "tt11", resume: { subType: "movie" } }, catalog).type, "movie");
+const imdbLookups = lookups;
 assert.equal(context.forEntry(tmdbMovie, catalog).detailId, "tmdb:550");
 assert.equal(context.forEntry(tmdbMovie, catalog).type, "movie");
 assert.equal(context.forEntry(tmdbEpisode, catalog).detailId, "tmdb:1396");
 assert.equal(context.forEntry(tmdbEpisode, catalog).type, "series");
 assert.equal(context.forEntry(tmdbEpisode, catalog).cover, "");
-assert.equal(lookups, 1, "native TMDB entries do not use the IMDb catalogue");
+assert.equal(lookups, imdbLookups, "native TMDB entries do not use the IMDb catalogue");
 assert.equal(context.forEntry(imdbEpisode, catalog).detailId, "tt1234567");
 assert.equal(context.forEntry(imdbEpisode, catalog).type, "series");
 assert.equal(first.detailId, "", "legacy IMDb presentation keeps its fallback route");
@@ -64,29 +72,39 @@ const calls = [];
 context.VideoPresentation = { forEntry: context.forEntry };
 context.win = {
     resumeContinue: context.resumeContinue,
+    cancelCatalogueRoute: () => {},
     cancelPendingVinylContinueOpen: () => {},
     openMissingDownloadSources: () => false,
     openTheatreSeries: (item) => calls.push(["detail", item.id, item.type]),
-    openLocalVideoSession: (item) => calls.push(["local", item.path]),
-    openMovieSession: (infoHash) => calls.push(["torrent", infoHash]),
+    openLocalVideoSession: (item) => calls.push(["local", item.path, item.position, item.playbackContext.resumePosition]),
+    openMovieSession: (hash, _idx, _title, _cover, _type, _id, _sources, playbackContext, position) =>
+        calls.push(["torrent", hash, position, playbackContext.resumePosition]),
 };
 context.resumeContinue(tmdbMovie);
+for (const id of ["tmdb:movie:987", "kitsu:123"]) {
+    context.detailContinue({ kind: "video", id, libraryId: id,
+        resume: { subType: "movie", infoHash: "sourceA" } });
+}
 context.detailContinue(tmdbEpisode);
 context.resumeContinue(imdbEpisode);
 context.detailContinue(imdbEpisode);
-context.resumeContinue({ ...tmdbEpisode, resume: { localPath: "C:/fixture.mkv" } });
-context.resumeContinue({ ...tmdbEpisode, resume: { infoHash: "fixture-hash" } });
+context.detailContinue(legacyEpisode);
+context.resumeContinue({ ...tmdbEpisode, resume: { localPath: "C:/fixture.mkv", position: 850.25 } });
+context.resumeContinue({ ...tmdbEpisode, resume: { infoHash: "fixture-hash", position: 899 } });
 context.detailContinue({ kind: "video", id: "mal:21:1:2" });
 context.detailContinue({ kind: "video", id: "raw-torrent", resume: { infoHash: "raw-hash" } });
 context.detailContinue({ ...tmdbEpisode, libraryId: "tmdb:550" });
 assert.deepEqual(calls, [
     ["detail", "tmdb:550", "movie"],
+    ["detail", "tmdb:movie:987", "movie"],
+    ["detail", "kitsu:123", "movie"],
     ["detail", "tmdb:1396", "series"],
     ["detail", "tt1234567", "series"],
     ["detail", "tt1234567", "series"],
-    ["local", "C:/fixture.mkv"],
-    ["torrent", "fixture-hash"],
+    ["detail", "tt11", "series"],
+    ["local", "C:/fixture.mkv", 850.25, 850.25],
+    ["torrent", "fixture-hash", 899, 899],
     ["detail", "mal:21", "series"],
-    ["torrent", "raw-hash"],
+    ["torrent", "raw-hash", 0, 0],
 ]);
 console.log("PASS Continue video presentation and routes");

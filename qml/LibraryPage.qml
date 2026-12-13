@@ -181,11 +181,19 @@ Item {
     function menuActionIndex(action) { return menuActions().indexOf(action) }
     function triggerMenuAction(action) {
         if (!menuRow) return
+        if (action === "dismiss" || action === "remove") {
+            const entry = menuRow.entry
+            const invoker = menuFocusReturn
+            closeMenu(false)
+            if (invoker && invoker.visible && invoker.enabled)
+                invoker.forceActiveFocus(Qt.PopupFocusReason)
+            if (action === "dismiss") dismissRequested(entry)
+            else removeRequested(entry)
+            return
+        }
         if (action === "resume") resumeRequested(menuRow.entry)
         else if (action === "detail") detailRequested(menuRow.entry)
-        else if (action === "dismiss") dismissRequested(menuRow.entry)
         else if (action === "watch") markWatchedRequested(menuRow.entry, menuRow.state !== "watched")
-        else if (action === "remove") removeRequested(menuRow.entry)
         closeMenu(true)
     }
     function triggerMenuIndex(index) { const a = menuActions(); if (index >= 0 && index < a.length) triggerMenuAction(a[index]) }
@@ -751,7 +759,9 @@ Item {
             }
             Rectangle { width: parent.width - 16; x: 8; height: 1; color: theme.edge }
             MenuItem {
-                actionId: "dismiss"; file: "rotate-ccw"; label: qsTr("Clear progress")
+                actionId: "dismiss"; file: "rotate-ccw"
+                label: root.menuRow && root.menuRow.entry.type === "series"
+                    ? qsTr("Clear series progress…") : qsTr("Clear progress…")
                 visible: root.menuRow && root.menuRow.progress > 0
                 height: visible ? 38 : 0
                 onPicked: root.triggerMenuAction("dismiss")

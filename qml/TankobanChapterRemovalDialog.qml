@@ -10,6 +10,7 @@ Popup {
     objectName: "tankobanChapterRemovalDialog"
 
     required property var downloader
+    property bool comicIssue: false
     property string chapterId: ""
     property string chapterLabel: ""
     property string errorText: ""
@@ -27,9 +28,13 @@ Popup {
     function removeDownload() {
         if (!dialog.visible || !dialog.downloader || !dialog.chapterId)
             return
-        const result = dialog.downloader.deleteChapter(dialog.chapterId)
+        const result = dialog.comicIssue
+            ? dialog.downloader.deleteIssue(dialog.chapterId)
+            : dialog.downloader.deleteChapter(dialog.chapterId)
         if (!result || result.success !== true) {
-            dialog.errorText = (result && result.message) || qsTr("Could not remove the chapter download.")
+            dialog.errorText = (result && result.message) || (dialog.comicIssue
+                ? qsTr("Could not remove the issue download.")
+                : qsTr("Could not remove the chapter download."))
             return
         }
         dialog.close()

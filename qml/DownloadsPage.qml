@@ -54,7 +54,10 @@ Item {
     property var vinylApi: (typeof VinylAlbumTorrents !== "undefined") ? VinylAlbumTorrents : null
     property var vinylMusicApi: (typeof Download !== "undefined") ? Download : null
     property string musicProfileScope: (typeof VinylProfileScope !== "undefined") ? VinylProfileScope : ""
-    onMusicProfileScopeChanged: vnRefresh()
+    onMusicProfileScopeChanged: {
+        if (confirmationOpen) closeConfirmation()
+        vnRefresh()
+    }
     property var jobs: []
     property var jobGroups: []
     readonly property var jobCounts: {
@@ -129,8 +132,8 @@ Item {
         }
         var vinylJobs = vinylApi ? vinylApi.activeDownloads() : [];
         for (var vj = vinylJobs.length - 1; vj >= 0; vj--) {
-            if (vinylJobs[vj].state === "failed") vinylApi.dismissFailure(vinylJobs[vj].id);
-            else vinylApi.cancelDownload(vinylJobs[vj].id);
+            if (vinylJobs[vj].state === "failed") vinylApi.dismissFailure(vinylJobs[vj].id, deletionMusicProfileScope);
+            else vinylApi.cancelDownload(vinylJobs[vj].id, deletionMusicProfileScope);
         }
         const musicJobs = musicJobSnapshots(deletionMusicProfileScope);
         for (var m = musicJobs.length - 1; m >= 0; m--) {
@@ -152,8 +155,14 @@ Item {
                 : "";
     }
     function advanceDownloadDeletion() {
+        if (deletionMusicProfileScope !== musicProfileScope) {
+            downloadDeletionErrors.push(qsTr("The profile changed. Review the remaining downloads."))
+            finishDeletingAllDownloads()
+            return
+        }
         if (waitingForDownloadCancellation) {
             var remaining = downloadsApi.activeJobs().concat(audiobooksApi ? audiobooksApi.activeDownloads() : [])
+                .concat(vinylApi ? vinylApi.activeDownloads() : [])
                 .concat(musicJobSnapshots(deletionMusicProfileScope));
             for (var j = 0; j < remaining.length; j++) {
                 if (!isLiveState(remaining[j].state)) continue;
@@ -183,10 +192,12 @@ Item {
             }
             var audioFiles = audiobooksApi ? audiobooksApi.downloadedAudiobooks() : [];
             for (var a = 0; a < audioFiles.length; a++)
-                queue.push({ world: "audiobook", id: audioFiles[a].id });
+                queue.push({ world: "audiobook", id: audioFiles[a].id,
+                             dir: audioFiles[a].dir, addedAt: audioFiles[a].addedAt });
             var vinylFiles = vinylApi ? vinylApi.downloadedAlbums() : [];
             for (var va = 0; va < vinylFiles.length; va++)
-                queue.push({ world: "vinyl", id: vinylFiles[va].id });
+                queue.push({ world: "vinyl", id: vinylFiles[va].id,
+                             path: vinylFiles[va].path, addedAt: vinylFiles[va].addedAt });
             const musicFiles = musicFileSnapshots(deletionMusicProfileScope);
             for (var m = 0; m < musicFiles.length; m++)
                 queue.push({ world: "vinyl-music", id: musicFiles[m].id, profileScope: deletionMusicProfileScope });
@@ -213,8 +224,8 @@ Item {
         try {
             var result;
             switch (entry.world) {
-            case "audiobook": result = audiobooksApi.deleteAudiobook(entry.id); break;
-            case "vinyl": result = vinylApi.deleteAlbum(entry.id); break;
+            case "audiobook": result = audiobooksApi.deleteAudiobook(entry.id, entry.dir, entry.addedAt, true); break;
+            case "vinyl": result = vinylApi.deleteAlbum(entry.id, deletionMusicProfileScope, entry.path, entry.addedAt, true); break;
             case "vinyl-music": result = vinylMusicApi.removeMusic(entry.id, entry.profileScope); break;
             default: result = downloadsApi.remove(entry.world, entry.id); break;
             }
@@ -367,6 +378,16 @@ Item {
         return vinylMusicApi && scope && typeof vinylMusicApi.downloadedMusic === "function"
             ? (vinylMusicApi.downloadedMusic(scope) || []) : [];
     }
+    function audioFilesStatus(item, total) {
+        if (item.availability === "offline")
+            return qsTr("Download location unavailable")
+        if (item.availability === "missing")
+            return qsTr("No downloaded files found")
+        if (item.availability === "partial")
+            return qsTr("%1 of %2 audio files available").arg(item.availableCount).arg(total)
+        return qsTr("Local audio unavailable")
+    }
+
     function refreshVinylJobs() {
         const albums = vinylApi && vinylApi.activeDownloads ? (vinylApi.activeDownloads() || []) : [];
         const tracks = musicJobSnapshots(musicProfileScope).map(job => Object.assign({}, job, {
@@ -385,7 +406,7 @@ Item {
         } else {
             const method = {pause: "pauseDownload", resume: "resumeDownload", cancel: "cancelDownload",
                             dismiss: "dismissFailure"}[action];
-            if (vinylApi && method) vinylApi[method](job.id);
+            if (vinylApi && method) vinylApi[method](job.id, job.profileScope);
         }
     }
     function vnRefresh() {
@@ -642,6 +663,27 @@ Item {
         var next = {};
         for (var k in root.coolMap) if (k !== id) next[k] = root.coolMap[k];
         root.coolMap = next;   // reassign so bindings wake
+    }
+    // The group is a view, not an operation. Never extend consent to jobs
+    // that appeared while the prompt was open, even after a resolver splits.
+    function requestCancellation(world, rows, title) {
+        const ids = rows.filter(r => r.canCancel === true).map(r => r.id)
+        if (!ids.length) return
+        confirmAction(ids.length === 1 ? qsTr("Cancel download?") : qsTr("Cancel %1 downloads?").arg(ids.length),
+                      qsTr("%1\nPartial files will be deleted.").arg(title || qsTr("Download")),
+                      qsTr("Cancel download"), function() {
+            const current = root.downloadsApi.activeJobs()
+            const targets = current.filter(j => j.world === world && j.canCancel === true && ids.includes(j.id))
+            const failed = []
+            for (const job of targets) {
+                if (root.downloadsApi.cancel(world, job.id) === false)
+                    failed.push(job.title || job.id)
+            }
+            if (failed.length)
+                root.mutationMessage = qsTr("Couldn't cancel %1. Review the remaining downloads.").arg(failed.join(", "))
+            else if (targets.length !== ids.length)
+                root.mutationMessage = qsTr("The download list changed. Review the remaining downloads.")
+        })
     }
     // Fold flat jobs into checkout groups (a season = a view of the queue).
     function groupJobs(list) {
@@ -1241,7 +1283,7 @@ Item {
                                                          && grp.modelData.rows[0].canDismiss === true)
                                             text: grp.modelData.single && grp.modelData.rows[0].canDismiss === true
                                                   ? "Dismiss"
-                                                  : (grp.modelData.single ? "Cancel" : "Cancel season")
+                                                  : (grp.modelData.single ? "Cancel" : grp.modelData.groupUnit ? "Cancel group" : "Cancel season")
                                             color: hCancelInput.interactionActive ? theme.ink : theme.inkDimmer
                                             font.family: theme.ui; font.pixelSize: 12
                                             KeyboardAction { id: hCancelInput; anchors.fill: parent
@@ -1252,32 +1294,7 @@ Item {
                                                                 root.downloadsApi.dismissFailure(grp.modelData.world, rows[0].id);
                                                                 return;
                                                             }
-                                                            // grp is a Repeater delegate; jobGroups is reassigned wholesale on
-                                                            // every refresh() (a plain-array Repeater diffs nothing), so grp
-                                                            // can be torn down before this dialog's callback fires (2026-08-05,
-                                                            // the Chew silent-cancel bug — a resolve mid-dialog killed `grp` and
-                                                            // threw, aborting the cancel with no error and, then, no log line).
-                                                            // Capture only the group's identity now; re-resolve its CURRENT
-                                                            // rows at commit time from root.jobGroups (a page-level property
-                                                            // that outlives any delegate) so a group that grew between click
-                                                            // and confirm — exactly what "resolving" -> 53 links does — still
-                                                            // cancels everything it now contains, not a stale snapshot.
-                                                            var world = grp.modelData.world;
-                                                            var key = grp.modelData.key;
-                                                            root.confirmAction(
-                                                                grp.modelData.single ? "Cancel download?" : "Cancel season?",
-                                                                "Partial files will be deleted.",
-                                                                "Cancel download",
-                                                                function() {
-                                                                    for (var g = 0; g < root.jobGroups.length; g++) {
-                                                                        if (root.jobGroups[g].key !== key) continue;
-                                                                        var curRows = root.jobGroups[g].rows;
-                                                                        for (var i = curRows.length - 1; i >= 0; i--)
-                                                                            if (curRows[i].canCancel === true)
-                                                                                root.downloadsApi.cancel(world, curRows[i].id);
-                                                                        return;
-                                                                    }
-                                                                });
+                                                            root.requestCancellation(grp.modelData.world, rows, grp.modelData.title)
                                                         } }
                                         }
                                     }
@@ -1448,18 +1465,8 @@ Item {
                                                                     root.downloadsApi.dismissFailure(epRow.modelData.world, epRow.modelData.id);
                                                                     return;
                                                                 }
-                                                                // Same delegate-teardown hazard as the group cancel above:
-                                                                // capture the primitives before the async dialog, never the
-                                                                // delegate id itself.
-                                                                var epWorld = epRow.modelData.world;
-                                                                var epId = epRow.modelData.id;
-                                                                root.confirmAction(
-                                                                    "Cancel download?",
-                                                                    "The partial file will be deleted.",
-                                                                    "Cancel download",
-                                                                    function() {
-                                                                        root.downloadsApi.cancel(epWorld, epId);
-                                                                    });
+                                                                const row = epRow.modelData
+                                                                root.requestCancellation(row.world, [row], row.title)
                                                             } }
                                             }
                                         }
@@ -2152,7 +2159,7 @@ Item {
                                         width: parent.width
                                         text: {
                                             if (abDoneRow.modelData.missing)
-                                                return "the files left the disk outside the app — delete the entry or fetch it again";
+                                                return root.audioFilesStatus(abDoneRow.modelData, abDoneRow.modelData.fileCount);
                                             var parts = [];
                                             if (abDoneRow.modelData.author) parts.push(abDoneRow.modelData.author);
                                             var b = root.fmtBytes(abDoneRow.modelData.bytes || 0);
@@ -2199,6 +2206,46 @@ Item {
                                         }
                                     }
                                     Text {
+                                        visible: !!abDoneRow.modelData.missing
+                                        text: qsTr("Refresh files")
+                                        color: abRefreshInput.interactionActive ? theme.ink : theme.inkDimmer
+                                        font.family: theme.ui; font.pixelSize: 13
+                                        KeyboardAction {
+                                            id: abRefreshInput
+                                            anchors.fill: parent
+                                            accessibleName: qsTr("Refresh audiobook files")
+                                            showFocusFrame: false
+                                            onTriggered: root.abRefresh()
+                                        }
+                                    }
+                                    Text {
+                                        visible: abDoneRow.modelData.availability === "missing"
+                                                 && !!root.audiobooksApi && !!root.audiobooksApi.dismissMissingAudiobook
+                                        text: qsTr("Dismiss entry")
+                                        color: abDismissInput.interactionActive ? theme.ink : theme.inkDimmer
+                                        font.family: theme.ui; font.pixelSize: 13
+                                        KeyboardAction {
+                                            id: abDismissInput
+                                            anchors.fill: parent
+                                            accessibleName: qsTr("Dismiss missing audiobook entry")
+                                            showFocusFrame: false
+                                            onTriggered: {
+                                                const item = abDoneRow.modelData;
+                                                root.confirmAction(
+                                                    qsTr("Dismiss missing audiobook?"),
+                                                    qsTr("This removes the download entry. The files are kept."),
+                                                    qsTr("Dismiss entry"),
+                                                    function() {
+                                                        const result = root.audiobooksApi.dismissMissingAudiobook(
+                                                            item.id, item.dir, item.addedAt);
+                                                        root.finishMutation(result, qsTr("The audiobook entry could not be dismissed."));
+                                                        root.abRefresh();
+                                                    });
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        visible: !abDoneRow.modelData.missing
                                         text: "Delete local copy"
                                         color: abDeleteInput.interactionActive ? theme.ink : theme.inkDimmer
                                         font.family: theme.ui; font.pixelSize: 13
@@ -2208,16 +2255,16 @@ Item {
                                             accessibleName: "Delete local audiobook copy"
                                             showFocusFrame: false
                                             onTriggered: {
-                                                // Same delegate-teardown hazard: capture the id primitive before
-                                                // the async dialog, not the delegate id itself.
-                                                var abDoneId = abDoneRow.modelData.id;
+                                                const item = abDoneRow.modelData;
                                                 root.confirmAction(
                                                     "Delete local audiobook?",
                                                     "The downloaded audiobook files will be deleted.",
                                                     "Delete local copy",
                                                     function() {
-                                                        var result = root.audiobooksApi.deleteAudiobook(abDoneId);
+                                                        const result = root.audiobooksApi.deleteAudiobook(
+                                                            item.id, item.dir, item.addedAt);
                                                         root.finishMutation(result, "The audiobook could not be deleted.");
+                                                        root.abRefresh();
                                                     });
                                             }
                                         }
@@ -2333,7 +2380,7 @@ Item {
                                         textFormat: Text.PlainText
                                         text: {
                                             if (vnDoneRow.modelData.missing)
-                                                return "the files left the disk outside the app — delete the entry";
+                                                return root.audioFilesStatus(vnDoneRow.modelData, vnDoneRow.modelData.trackCount || 1);
                                             var parts = [];
                                             if (vnDoneRow.modelData.artist) parts.push(vnDoneRow.modelData.artist);
                                             if (vnDoneRow.modelData.trackCount)
@@ -2356,16 +2403,16 @@ Item {
                                         // A finished album whose Library import has not gone through stays Downloaded;
                                         // Retry files it again (Vinyl also retries on its own whenever it opens).
                                         visible: vnDoneRow.modelData.canRetry === true
-                                        text: "Retry"
+                                        text: qsTr("Retry import")
                                         color: vnRetryInput.interactionActive ? "#ffd968" : theme.gold
                                         font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
                                         KeyboardAction {
                                             id: vnRetryInput
                                             objectName: "downloadsVinylRetry_" + vnDoneRow.modelData.id
                                             anchors.fill: parent
-                                            accessibleName: "Retry download"
+                                            accessibleName: qsTr("Retry album import")
                                             showFocusFrame: false
-                                            onTriggered: root.vinylApi.retryImport(vnDoneRow.modelData.id)
+                                            onTriggered: root.vinylApi.retryImport(vnDoneRow.modelData.id, vnDoneRow.modelData.profileScope)
                                         }
                                     }
                                     Text {
@@ -2387,6 +2434,47 @@ Item {
                                         }
                                     }
                                     Text {
+                                        visible: vnDoneRow.modelData.kind !== "music" && vnDoneRow.modelData.missing
+                                        text: qsTr("Refresh files")
+                                        color: vnRefreshInput.interactionActive ? theme.ink : theme.inkDimmer
+                                        font.family: theme.ui; font.pixelSize: 13
+                                        KeyboardAction {
+                                            id: vnRefreshInput
+                                            anchors.fill: parent
+                                            accessibleName: qsTr("Refresh album files")
+                                            showFocusFrame: false
+                                            onTriggered: root.vnRefresh()
+                                        }
+                                    }
+                                    Text {
+                                        visible: vnDoneRow.modelData.availability === "missing"
+                                                 && !!root.vinylApi && !!root.vinylApi.dismissMissingAlbum
+                                        text: qsTr("Dismiss entry")
+                                        color: vnDismissInput.interactionActive ? theme.ink : theme.inkDimmer
+                                        font.family: theme.ui; font.pixelSize: 13
+                                        KeyboardAction {
+                                            id: vnDismissInput
+                                            objectName: "downloadsVinylDismiss_" + vnDoneRow.modelData.id
+                                            anchors.fill: parent
+                                            accessibleName: qsTr("Dismiss missing album entry")
+                                            showFocusFrame: false
+                                            onTriggered: {
+                                                const item = vnDoneRow.modelData;
+                                                root.confirmAction(
+                                                    qsTr("Dismiss missing album?"),
+                                                    qsTr("This removes the download entry. The files are kept."),
+                                                    qsTr("Dismiss entry"),
+                                                    function() {
+                                                        const result = root.vinylApi.dismissMissingAlbum(
+                                                            item.id, item.profileScope, item.path, item.addedAt);
+                                                        root.finishMutation(result, qsTr("The album entry could not be dismissed."));
+                                                        root.vnRefresh();
+                                                    });
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        visible: vnDoneRow.modelData.kind === "music" || !vnDoneRow.modelData.missing
                                         text: "Delete local copy"
                                         color: vnDeleteInput.interactionActive ? theme.ink : theme.inkDimmer
                                         font.family: theme.ui; font.pixelSize: 13
@@ -2408,7 +2496,8 @@ Item {
                                                     qsTr("Delete local copy"),
                                                     function() {
                                                         const result = track ? root.vinylMusicApi.removeMusic(item.id, scope)
-                                                                             : root.vinylApi.deleteAlbum(item.id);
+                                                                             : root.vinylApi.deleteAlbum(
+                                                                                   item.id, item.profileScope, item.path, item.addedAt);
                                                         root.finishMutation(result, qsTr("The local copy could not be deleted."));
                                                     });
                                             }
@@ -2645,8 +2734,9 @@ Item {
             Text {
                 width: parent.width
                 text: {
-                    if (row.rowData.missing)
-                        return "the file left the disk outside the app — dismiss the entry or fetch it again";
+                    if (row.rowData.localState === "offline") return qsTr("Download drive unavailable");
+                    if (row.rowData.localState === "partial") return qsTr("Download incomplete");
+                    if (row.rowData.missing) return qsTr("Local file unavailable");
                     var parts = [];
                     if (row.rowData.subtitle) parts.push(row.rowData.subtitle);
                     var b = root.fmtBytes(row.rowData.bytes || 0);
@@ -2682,13 +2772,25 @@ Item {
                     onTriggered: root.openRequested(row.rowData) }
             }
             Text {
+                readonly property bool chooseVolumeSource: row.rowData.world === "tankoban"
+                    && row.rowData.itemKind === "volume"
+                readonly property bool canRetry: row.rowData.canRedownload === true
                 visible: row.rowData.missing
-                text: "Download again"
-                color: redownloadMa.containsMouse ? "#ffd968" : theme.gold
+                text: chooseVolumeSource ? qsTr("Choose a source")
+                    : canRetry ? qsTr("Download again") : qsTr("Source needed")
+                color: redownloadInput.interactionActive ? "#ffd968" : theme.gold
                 font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
-                MouseArea { id: redownloadMa; anchors.fill: parent; hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.redownloadRequested(row.rowData) }
+                KeyboardAction {
+                    id: redownloadInput
+                    anchors.fill: parent
+                    enabled: parent.chooseVolumeSource || parent.canRetry
+                    accessibleName: parent.text
+                    showFocusFrame: false
+                    onTriggered: {
+                        if (parent.chooseVolumeSource) root.openRequested(row.rowData)
+                        else root.redownloadRequested(row.rowData)
+                    }
+                }
             }
             Text {
                 text: row.rowData.missing ? "Dismiss missing entry" : "Delete local copy"

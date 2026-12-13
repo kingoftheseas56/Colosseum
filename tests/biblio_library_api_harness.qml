@@ -59,6 +59,28 @@ Item {
             ok(rPlain && rPlain.canResume === false && rPlain.progressRecord === null && rPlain.progress === 0,
                "unmatched → canResume=false, progressRecord=null, progress=0");
 
+            var savedWork = { id: "a book|author", title: "A Book",
+                payload: { book: { id: "apple:book:42", author: "Author" } } };
+            var edition = { id: "exact-edition", title: "A Book", progress: 0.44,
+                resume: { path: "C:/books/b.epub", book: { id: "apple:book:42", author: "Author",
+                    editionId: "exact-edition", editionTransport: "torrent" } } };
+            var unrelated = { id: "other-edition", title: "A Book", progress: 0.9,
+                resume: { path: "C:/books/a.epub", book: { id: "apple:book:43", author: "Different Author" } } };
+            var newerDownload = { id: "cccccccccccccccccccccccccccccccc", title: "A Book", progress: 0.8,
+                updatedAt: 9000, resume: { path: "C:/books/newer.epub",
+                    book: { author: "Author", editionId: "cccccccccccccccccccccccccccccccc", editionTransport: "books" } } };
+            var joined = Api.buildBiblioRows([savedWork], [newerDownload].concat(Array(201).fill(unrelated), [edition]));
+            ok(joined[0].canResume && joined[0].progress === 0.44 && joined[0].progressRecord.resume.path === "C:/books/b.epub",
+                "the exact nested catalogue identity wins over newer legacy credits and 200 unrelated records");
+            ok(Api.buildBiblioRows([savedWork], [newerDownload])[0].progressRecord === newerDownload,
+                "an exact-credit legacy Downloads record remains a fallback when no catalogue identity matches");
+            ok(Api.applyBiblioFilters(joined, { stateFilter: "inProgress" }).length === 1,
+                "a started ebook belongs in the In progress filter");
+            edition.progress = 1;
+            joined = Api.buildBiblioRows([savedWork], [edition]);
+            ok(Api.applyBiblioFilters(joined, { stateFilter: "inProgress" }).length === 0,
+                "a completed ebook leaves the In progress filter");
+
             // ── author + cover projection ──
             ok(rMatch.author === "Robert Jordan", "author projected from payload.book.author");
             ok(rMatch.cover === "wot.jpg", "cover projected from entry.cover");

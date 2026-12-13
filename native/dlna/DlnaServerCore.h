@@ -17,6 +17,8 @@
 struct DlnaServerCore {
     using SnapshotProvider = std::function<std::shared_ptr<const DlnaSnapshot>()>;
 
+    std::function<bool()> networkApproved; // set before registration; empty in forced test lane
+    bool acceptsRequests() const { return serving.load() && (!networkApproved || networkApproved()); }
     SnapshotProvider provider;             // thread-safe snapshot access; never null once set
     std::atomic<uint64_t> revokeEpoch{0};  // bumped on stop/restart; in-flight reads abort
     std::atomic<bool> serving{false};      // vdir callbacks answer only while true

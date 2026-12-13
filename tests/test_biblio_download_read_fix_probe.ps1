@@ -53,20 +53,26 @@ $bookDl     = Read-RepoFile "native/engine/BookDownloader.cpp"
 
 # (1) The durable downloadedBooks fallback: refreshLocal recovers a downloaded EPUB by
 #     normalized title+author identity when live sources are empty/reordered/changed.
-Assert-Contains $biblioBook "books.downloadedBooks()" `
-    "BiblioBook.refreshLocal must scan Books.downloadedBooks()"
-Assert-Contains $biblioBook 'BiblioApi.pairKey(row.title || "", row.author || "")' `
-    "the durable fallback must match normalized title+author identity"
-Assert-Contains $biblioBook 'row.missing || !String(row.path || "").length' `
-    "the durable fallback must skip missing/empty rows"
+Assert-Contains $biblioBook 'addInventory("books", books)' `
+    "BiblioBook.refreshLocal must scan the persisted direct editions"
+Assert-Contains $biblioBook 'addInventory("torrent", torrents)' `
+    "BiblioBook.refreshLocal must scan the persisted torrent editions"
+Assert-Contains $biblioBook 'const rows = service.downloadedBooks()' `
+    "the durable fallback must use the downloader index"
+Assert-Contains $biblioBook '!row.missing && BiblioApi.pairKey(row.title, row.author) === wanted' `
+    "the durable fallback must match normalized title+author identity and skip missing rows"
+Assert-Contains $biblioBook 'BiblioApi.readableDownloadedPath(path, detail.epubOnly)' `
+    "the durable fallback must use a readable nonempty path"
 
 # (2) One physical EPUB = one Biblio session identity: the local path is the target id.
 Assert-Contains $main '"target": { "path": path, "book": b, "id": path }' `
     "openBookSession must make the local path the session target id"
 
 # (3) Downloads Read must preserve title+author for pairing/taskbar identity.
-Assert-Contains $main '"id": item.id || item.path, "title": item.title || "", "author": item.author || ""' `
-    "Downloads Read must pass title and author through"
+Assert-Contains $main 'win.openBookSession(item.path, { id: item.id || item.path, title: item.title || ""' `
+    "Downloads Read must pass the local path and title through"
+Assert-Contains $main 'author: item.author || "", editionId: item.id || ""' `
+    "Downloads Read must pass author and the exact edition through"
 
 # (4) The boot-time self-heal (design target): a stale absolute path whose filename matches
 #     a same-named file under the current books dir is re-rooted before pruning.

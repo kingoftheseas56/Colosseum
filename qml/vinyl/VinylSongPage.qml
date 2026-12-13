@@ -120,6 +120,8 @@ Item {
     readonly property var albumRef: root.pageData.playingAlbum || ({
         name: root.pageData.playingEdition.title || root.pageData.playingEdition.name || "",
         browseId: "", external: false})
+    readonly property string recordingLabel: (pageData.playingEdition.sourceAlbum || {}).legacyDownloadedRecording
+        ? qsTr("Downloaded music video audio") : ""
     function focusBackControl() { backAction.focusControl(Qt.TabFocusReason); }
     Theme {
         id: theme
@@ -380,15 +382,15 @@ Item {
                                 Math.max(0, songMetadata.width - songArtists.width - (songArtists.visible ? 20 : 0)))
                             height: 24
                             visible: width > 0
-                            enabled: !root.albumRef.external || root.albumRef.browseId.length > 0
+                            enabled: !root.recordingLabel && (!root.albumRef.external || root.albumRef.browseId.length > 0)
                             focusOnPointer: false
-                            accessibleName: root.albumOpenFailed ? qsTr("Retry opening album %1").arg(albumLabel.text)
-                                : qsTr("Open album %1").arg(albumLabel.text)
+                            accessibleName: root.recordingLabel || (root.albumOpenFailed ? qsTr("Retry opening album %1").arg(albumLabel.text)
+                                : qsTr("Open album %1").arg(albumLabel.text))
                             onTriggered: root.albumRequested()
                             Text {
                                 id: albumLabel
                                 anchors.fill: parent
-                                text: root.albumRef.name
+                                text: root.recordingLabel || root.albumRef.name
                                 color: songAlbum.hovered ? theme.ink : theme.inkDim
                                 font.family: theme.ui
                                 font.pixelSize: 13

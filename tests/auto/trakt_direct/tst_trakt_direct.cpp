@@ -591,7 +591,7 @@ void TraktDirectTest::disconnectPendingPolicy()
     }
     Fixture f; const auto fact = f.nativeProgress(); QVERIFY(f.consent(fact));
     const QString operation = f.delivery.operations().first().operationId;
-    QVERIFY(f.delivery.markDelivering(operation, &f.source, f.clock.now));
+    QVERIFY(f.delivery.markDelivering(TrackerProviderId::Trakt, operation, &f.source, f.clock.now));
     QVERIFY(f.delivery.recordAttemptResult(operation, TrackerDeliveryAttemptResult::UnknownOutcome, f.clock.now));
     TrackerScrobbleStore scrobbles(f.profile);
     QVERIFY(TrackerLifecycleCoordinator::disconnect(f.profile, TrackerProviderId::Trakt, TrackerDisconnectChoice::DiscardKnownUnsent,

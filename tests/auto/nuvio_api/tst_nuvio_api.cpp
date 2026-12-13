@@ -325,6 +325,7 @@ private slots:
     void cancellationFencesLateRepliesAndRetryAfterStopsRequests();
     void previewedImportIsScopedDatedAndRepeatable();
     void firstRunAndPrimaryRoundTripAreFenced();
+    void failedLocalRemovalCannotQueueProviderWork();
     void offlineRemovalsSurviveReloadAndReachNuvio();
     void lockedProfilesRequireExplicitSessionPin();
     void pinRequestsAreNeverReplayedOrAcceptedAfterCancel();
@@ -624,6 +625,28 @@ void tst_nuvio_api::firstRunAndPrimaryRoundTripAreFenced() {
     QCOMPARE(fixture.calls.value("sync_delete_watched_items"), 0);
 }
 
+void tst_nuvio_api::failedLocalRemovalCannotQueueProviderWork() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const auto path = tmp.filePath("collection.ini");
+    const QString id = QStringLiteral("tt991000001");
+    CollectionStore store(path);
+    QVERIFY(store.add("theatre", {{"id", id}, {"type", "movie"}}));
+    int calls = 0;
+    store.setLocalRemovalGuard([&](const QVariantMap &) { ++calls; return false; });
+    QVERIFY(!store.remove("theatre", id));
+    QCOMPARE(calls, 1);
+    QVERIFY(store.has("theatre", id));
+    QVERIFY(CollectionStore(path).has("theatre", id));
+    // Replace only the disposable settings file with a directory to force a failed sync.
+    QVERIFY(QFile::remove(path));
+    QVERIFY(QDir().mkdir(path));
+    QVERIFY(!store.remove("theatre", id));
+    QVERIFY(!store.healthy());
+    QCOMPARE(calls, 1);
+    QVERIFY(store.has("theatre", id));
+}
+
 void tst_nuvio_api::offlineRemovalsSurviveReloadAndReachNuvio() {
     Fixture fixture;
     QVERIFY(fixture.temporary.isValid());
@@ -649,6 +672,13 @@ void tst_nuvio_api::offlineRemovalsSurviveReloadAndReachNuvio() {
     QVERIFY(!fixture.progress.get("video", first).isEmpty());
 
     fixture.offline = true;
+    const auto profile = fixture.account.connectedProfileName();
+    QVERIFY(!profile.isEmpty());
+    QCOMPARE(fixture.account.removalProfileName(show, false), profile);
+    QCOMPARE(fixture.account.removalProfileName(show, true), profile);
+    QCOMPARE(fixture.account.removalProfileName(first, true, true), profile);
+    QVERIFY(fixture.account.removalProfileName("vault:local", false).isEmpty());
+    QVERIFY(fixture.account.removalProfileName("vault:local", true).isEmpty());
     QVERIFY(fixture.collection.remove("theatre", show));
     QVERIFY(fixture.account.unwatchEpisode(first));
     QVERIFY(fixture.progress.clearVideoResume(first));
@@ -697,7 +727,7 @@ void tst_nuvio_api::offlineRemovalsSurviveReloadAndReachNuvio() {
     QCOMPARE(fixture.deletes.value("sync_delete_watch_progress"),
         QJsonArray({show + QStringLiteral("_s1e1")}));
 
-    fixture.progress.resetVideoProgress(second);
+    QVERIFY(fixture.progress.resetVideoProgress(second));
     fixture.account.syncNow();
     QTRY_VERIFY(!fixture.account.busy());
     QVERIFY(fixture.progress.get("video", second).isEmpty());

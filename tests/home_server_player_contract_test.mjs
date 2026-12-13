@@ -170,6 +170,31 @@ test('selected home source uses native backend handoff with opaque progress key 
   assert.equal(s.plain.length + s.torrents.length + s.policyInputs.length, 0);
 });
 
+test('a movie keeps its catalogue key across transport and cover changes', () => {
+  for (const [hash, art] of [['a'.repeat(40), ''], ['b'.repeat(40), 'https://images/tt999/poster']]) {
+    const s = session();
+    s.root.playTorrent(hash, 0, 'Film', art, 'movie', 'tt1234567', [], {});
+    assert.equal(s.root.mediaId, 'tt1234567');
+    s.recordProgress(false);
+    assert.equal(s.progress.at(-1).id, 'tt1234567');
+  }
+  const s = session();
+  s.root.playTorrent('raw', 2, 'Film', 'https://images/tt999/poster', 'movie', 'foreign:1', [], {});
+  assert.equal(s.root.mediaId, 'raw:2');
+  for (const id of ['tmdb:movie:987', 'tmdb:550', 'kitsu:123']) {
+    for (const hash of ['sourceA', 'sourceB']) {
+      s.root.playTorrent(hash, 0, 'Film', 'https://images/tt999/poster', 'movie', id, [], {});
+      assert.equal(s.root.mediaId, id);
+      s.recordProgress(false);
+      assert.equal(s.progress.at(-1).libraryId, id);
+    }
+  }
+  for (const id of ['', 'tmdb:0550', 'tmdb:tv:987', 'tt987:1:2']) {
+    s.root.playTorrent('raw', 1, 'Film', 'https://images/tt999/poster', 'movie', id, [], {});
+    assert.equal(s.root.mediaId, 'raw:1');
+  }
+});
+
 test('playTorrent selects canonical home identity before progress/resume setup', () => {
   const s = session();
   s.root.playTorrent(key, 0, 'Episode', '', 'series', 'tmdb:tv:456:2:3', [home()], { resumePosition: 70 });

@@ -1,8 +1,11 @@
 #include "LocalDownloads.h"
 
 #include "LocalDownloadsProjection.h"
+#include "DownloadMediaPaths.h"
 #include "MangaDownloader.h"
 #include "BookDownloader.h"
+#include "BookFormat.h"
+#include <QFileInfo>
 #include "ComicDownloader.h"
 #include "MangaTankobanService.h"
 #include "../player/downloadstore.h"
@@ -290,6 +293,11 @@ QVariantMap LocalDownloads::redownload(const QVariantMap &item) {
     }
 
     if (world == QStringLiteral("biblio") && m_books) {
+        const QFileInfo previous(item.value(QStringLiteral("path")).toString());
+        if (!previous.suffix().isEmpty() && !BookFormat::supported(previous.suffix())) {
+            return {{QStringLiteral("success"), false},
+                    {QStringLiteral("message"), tr("This edition cannot be opened on this device. Choose an EPUB edition.")}};
+        }
         const QVariantMap intentError = rememberIntent();
         if (!intentError.isEmpty())
             return intentError;
@@ -303,7 +311,7 @@ QVariantMap LocalDownloads::redownload(const QVariantMap &item) {
         }
         m_books->downloadBook(
             id,
-            QString(),
+            previous.suffix().isEmpty() ? QString() : previous.fileName(),
             item.value(QStringLiteral("title")).toString(),
             0,
             item.value(QStringLiteral("author")).toString());
@@ -314,6 +322,9 @@ QVariantMap LocalDownloads::redownload(const QVariantMap &item) {
     if (world == QStringLiteral("tankoban")
         && LocalDownloadsProjection::itemKind(item) == QStringLiteral("chapter")
         && m_manga) {
+        if (DownloadMediaPaths::moving() || !DownloadMediaPaths::ready())
+            return {{QStringLiteral("success"), false},
+                    {QStringLiteral("message"), tr("The download location is unavailable. Try again when it is ready.")}};
         const QVariantMap intentError = rememberIntent();
         if (!intentError.isEmpty())
             return intentError;
@@ -520,9 +531,13 @@ QVariantList LocalDownloads::series(const QString &world) const {
 QVariantList LocalDownloads::items(const QString &world, const QString &seriesKey) const {
     QVariantList out;
     const QVariantList all = itemsForWorld(world);
-    for (const QVariant &v : all)
-        if (v.toMap().value(QStringLiteral("seriesKey")).toString() == seriesKey)
-            out.append(v);
+    for (const QVariant &v : all) {
+        QVariantMap row = v.toMap();
+        if (row.value(QStringLiteral("seriesKey")).toString() != seriesKey)
+            continue;
+        row.insert(QStringLiteral("canRedownload"), LocalDownloadsProjection::canRedownload(row));
+        out.append(row);
+    }
     std::sort(out.begin(), out.end(), [](const QVariant &a, const QVariant &b) {
         return a.toMap().value(QStringLiteral("addedAt")).toDouble()
              > b.toMap().value(QStringLiteral("addedAt")).toDouble();
@@ -759,7 +774,7 @@ QVariantMap LocalDownloads::totals() const {
     };
 }
 
-void LocalDownloads::cancel(const QString &world, const QString &id) {
+bool LocalDownloads::cancel(const QString &world, const QString &id) {
     const bool portableWorld = world == QStringLiteral("tankoban")
         || world == QStringLiteral("biblio")
         || world == QStringLiteral("theatre");
@@ -771,7 +786,7 @@ void LocalDownloads::cancel(const QString &world, const QString &id) {
                 &error)) {
             qWarning() << "Download cancellation intent was not persisted"
                        << world << id << error;
-            return;
+            return false;
         }
     }
 
@@ -779,27 +794,30 @@ void LocalDownloads::cancel(const QString &world, const QString &id) {
         // Volume-mode ids own the "tankoban:" namespace (VolumeRecord.id).
         if (m_volumes && id.startsWith(QStringLiteral("tankoban:"))) {
             m_volumes->cancel(id);
-            return;
+            return true;
         }
         if (m_manga && m_manga->statusOf(id).value(QStringLiteral("state")).toString()
                 != QStringLiteral("none")) {
             m_manga->cancelDownload(id);
-            return;
+            return true;
         }
-        if (m_comics)
-            m_comics->cancelDownload(id);
+        if (!m_comics) return false;
+        m_comics->cancelDownload(id);
     } else if (world == QStringLiteral("biblio")) {
         if (m_bookTorrents && id.size() == 40)
-            QMetaObject::invokeMethod(m_bookTorrents, "cancelDownload", Qt::DirectConnection, Q_ARG(QString, id));
-        else if (m_books)
-            m_books->cancelDownload(id);
+            return QMetaObject::invokeMethod(m_bookTorrents, "cancelDownload", Qt::DirectConnection, Q_ARG(QString, id));
+        if (!m_books) return false;
+        m_books->cancelDownload(id);
     } else if (world == QStringLiteral("theatre")) {
         // Exact-row discipline: drop the job the user clicked (active, queued,
         // or failed) - NEVER the no-arg active-job cancel (that call is the
         // player panel's own button and killed live downloads from here).
-        if (m_videos)
-            m_videos->cancelJob(id);
+        if (!m_videos) return false;
+        m_videos->cancelJob(id);
+    } else {
+        return false;
     }
+    return true;
 }
 
 QVariantMap LocalDownloads::removeIncompleteDownloads() {
@@ -846,7 +864,7 @@ QVariantMap LocalDownloads::remove(const QString &world, const QString &id) {
         if (m_volumes && id.startsWith(QStringLiteral("tankoban:"))) {
             return m_volumes->remove(id);
         }
-        if (m_manga && m_manga->isDownloaded(id)) {
+        if (m_manga && m_manga->hasIndexedChapter(id)) {
             return m_manga->deleteChapter(id);
         }
         if (m_comics)

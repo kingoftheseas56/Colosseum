@@ -13,6 +13,7 @@ const BiblioApi = {};
 const biblioSource = readFileSync(new URL('../qml/BiblioApi.js', import.meta.url), 'utf8');
 runInNewContext(biblioSource.replace(/^\.pragma library\r?$/m, ''), BiblioApi);
 const context = {
+    Qt: {platform: {os: 'windows'}},
     Sessions: {openOrSwitch: target => calls.push(JSON.parse(JSON.stringify(target)))},
     VideoPresentation: {forEntry: () => ({})},
     BiblioApi,

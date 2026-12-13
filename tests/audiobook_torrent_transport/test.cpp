@@ -133,6 +133,48 @@ private slots:
   QVERIFY(restarted.localFiles(shippedKey).isEmpty());
   QVERIFY(restarted.downloadedAudiobooks().first().toMap().value("missing").toBool());
  }
+ void incompleteRecordingKeepsItsTrackOrderAcrossRestart() {
+  const QString pairKey = "fixture|author";
+  const QString key = pairKey + "#src:" + A;
+  const QString root = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/audiobooks";
+  const QString dir = root + "/recording";
+  QVERIFY(QDir().mkpath(dir));
+  const QStringList files{dir + "/01.mp3", dir + "/02.mp3", dir + "/10.mp3"};
+  const auto restoreTrack = [](const QString& path) {
+   QFile file(path);
+   return file.open(QIODevice::WriteOnly) && file.write("ID3fixture") == 10;
+  };
+  for (const auto& path : files) QVERIFY(restoreTrack(path));
+  const QJsonObject entry{{"pairKey",pairKey},{"dir",dir},{"sourceKind","abb"},
+                          {"files",QJsonArray::fromStringList(files)}};
+  QFile index(root + "/index.json");
+  QVERIFY(index.open(QIODevice::WriteOnly));
+  QVERIFY(index.write(QJsonDocument(QJsonObject{{key,entry}}).toJson()) > 0);
+  index.close();
+
+  for (const auto& missing : files) {
+   QVERIFY(QFile::remove(missing));
+   AudiobookDownloader restarted(nullptr,nullptr);
+   QVERIFY(!restarted.isDownloaded(key));
+   QVERIFY(restarted.localFiles(key).isEmpty());
+   QCOMPARE(restarted.statusOf(key).value("state").toString(), QStringLiteral("none"));
+   const auto rows = restarted.recordingsForWork(pairKey);
+   QCOMPARE(rows.size(), 1);
+   QVERIFY(!rows.first().toMap().value("local").toBool());
+   const auto downloads = restarted.downloadedAudiobooks();
+   QCOMPARE(downloads.size(), 1);
+   const auto download = downloads.first().toMap();
+   QVERIFY(download.value("missing").toBool());
+   QCOMPARE(download.value("fileCount").toInt(), 3);
+   QFile empty(missing);
+   QVERIFY(empty.open(QIODevice::WriteOnly));
+   empty.close();
+   QVERIFY(!restarted.isDownloaded(key));
+   QVERIFY(restoreTrack(missing));
+   QVERIFY(restarted.isDownloaded(key));
+   QCOMPARE(restarted.localFiles(key), files);
+  }
+ }
  void nativeNestedSuccessPreservesIndexAndPairing() {
   QTemporaryDir root(evidence+"/success-XXXXXX");QVERIFY(root.isValid());
   FakeEngine engine;engine.manifests[A]=FakeEngine::mixed();engine.autoComplete=true;

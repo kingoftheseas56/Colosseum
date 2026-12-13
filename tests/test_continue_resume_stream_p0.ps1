@@ -15,7 +15,7 @@ function Assert-Matches($text, $pattern, $message) {
     }
 }
 
-Assert-Matches $main "win\.openMovieSession\([^\r\n]*r\.position" `
+Assert-Matches $main "win\.openMovieSession\([^)]*playbackContext, position\)" `
     "resumeContinue must pass the saved position (r.position) into openMovieSession for streamed items."
 Assert-Matches $main "function openMovieSession\([^\)]*position" `
     "openMovieSession must accept a position parameter."

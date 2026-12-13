@@ -14,6 +14,48 @@
 
 #include <utility>
 
+#ifdef Q_OS_WIN
+#include <QtCore/qt_windows.h>
+#elif defined(Q_OS_UNIX)
+#include <sys/stat.h>
+#endif
+
+// Size and modification time only locate candidates. Keep a file identifier
+// with its volume and creation time to guard against recycled file numbers.
+static QString fileKeyForMove(const QString &path)
+{
+#ifdef Q_OS_WIN
+    const auto native = QDir::toNativeSeparators(path);
+    HANDLE handle = CreateFileW(reinterpret_cast<LPCWSTR>(native.utf16()), FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        return {};
+    BY_HANDLE_FILE_INFORMATION info{};
+    const bool ok = GetFileInformationByHandle(handle, &info);
+    CloseHandle(handle);
+    if (!ok || (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))
+        || !info.dwVolumeSerialNumber || !(info.nFileIndexHigh || info.nFileIndexLow)
+        || !(info.ftCreationTime.dwHighDateTime || info.ftCreationTime.dwLowDateTime))
+        return {};
+    return QStringLiteral("win:%1:%2:%3:%4:%5").arg(info.dwVolumeSerialNumber)
+        .arg(info.nFileIndexHigh).arg(info.nFileIndexLow)
+        .arg(info.ftCreationTime.dwHighDateTime).arg(info.ftCreationTime.dwLowDateTime);
+#elif defined(Q_OS_UNIX)
+    struct stat info{};
+    if (::lstat(QFile::encodeName(path).constData(), &info) || !S_ISREG(info.st_mode) || !info.st_ino)
+        return {};
+    const auto birth = QFileInfo(path).birthTime();
+    if (!birth.isValid())
+        return {};
+    return QStringLiteral("unix:%1:%2:%3").arg(quint64(info.st_dev)).arg(quint64(info.st_ino))
+        .arg(birth.toMSecsSinceEpoch());
+#else
+    Q_UNUSED(path);
+    return {};
+#endif
+}
+
 VaultIdentity::VaultIdentity(QString vaultDir, QObject* parent)
     : QObject(parent), m_dir(std::move(vaultDir))
 {
@@ -45,6 +87,7 @@ void VaultIdentity::load()
         Entry e;
         e.id = o.value(QStringLiteral("id")).toString();
         e.path = o.value(QStringLiteral("path")).toString();
+        e.fileKey = o.value(QStringLiteral("fileKey")).toString();
         e.size = o.value(QStringLiteral("size")).toVariant().toLongLong();
         e.mtimeMs = o.value(QStringLiteral("mtimeMs")).toVariant().toLongLong();
         if (!e.id.isEmpty())
@@ -111,6 +154,7 @@ void VaultIdentity::persist()
         o.insert(QStringLiteral("path"), e.path);
         o.insert(QStringLiteral("size"), e.size);
         o.insert(QStringLiteral("mtimeMs"), e.mtimeMs);
+        if (!e.fileKey.isEmpty()) o.insert(QStringLiteral("fileKey"), e.fileKey);
         entries.append(o);
     }
     doc.insert(QStringLiteral("entries"), entries);
@@ -376,7 +420,7 @@ QVariantMap VaultIdentity::observeFile(const QString& path, qint64 size, qint64 
             if (matchesPath(e)) break;
     }
     auto registerFresh = [&]() {
-        m_byId.insert(cid, Entry{cid, path, size, mtimeMs});
+        m_byId.insert(cid, Entry{cid, path, size, mtimeMs, fileKeyForMove(path)});
         noteBatchEntry(m_byId.value(cid));
     };
     if (hasPathEntry) {
@@ -385,6 +429,7 @@ QVariantMap VaultIdentity::observeFile(const QString& path, qint64 size, qint64 
             m_byId[pathEntry.id].path = path;
             m_byId[pathEntry.id].size = size;
             m_byId[pathEntry.id].mtimeMs = mtimeMs;
+            m_byId[pathEntry.id].fileKey = fileKeyForMove(path);
             noteBatchEntry(m_byId.value(pathEntry.id));
             persist();
             out[QStringLiteral("id")] = pathEntry.id;
@@ -397,6 +442,7 @@ QVariantMap VaultIdentity::observeFile(const QString& path, qint64 size, qint64 
             m_alias.insert(cid, pathEntry.id);
             m_byId[pathEntry.id].size = size;
             m_byId[pathEntry.id].mtimeMs = mtimeMs;
+            m_byId[pathEntry.id].fileKey = fileKeyForMove(path);
             noteBatchEntry(m_byId.value(pathEntry.id));
             persist();
             out[QStringLiteral("id")] = pathEntry.id;
@@ -630,6 +676,7 @@ bool VaultIdentity::decideCeremony(const QString& relationship, const QString& c
             m_byId.remove(newId);
         if (!keepOriginalPath && m_byId.contains(oldId)) {
             m_byId[oldId].path = it->at(5);
+            m_byId[oldId].fileKey = fileKeyForMove(it->at(5));
             if (candidateSize > 0 || candidateMtime > 0) {
                 m_byId[oldId].size = candidateSize;
                 m_byId[oldId].mtimeMs = candidateMtime;
@@ -675,13 +722,18 @@ VaultIdentity::ReconcileResult VaultIdentity::reconcile(
     // Fresh = current files whose id is neither a known canonical nor a known alias.
     QList<Item> fresh;
     for (const Item& it : items) {
-        if (m_byId.contains(it.cid)) {
-            m_byId[it.cid].path = it.f.path; // keep location current
-        } else if (m_alias.contains(it.cid)) {
-            // already migrated in a prior pass — nothing to do
-        } else {
+        auto known = m_byId.find(m_alias.value(it.cid, it.cid));
+        if (known == m_byId.end()) {
             fresh.append(it);
+            continue;
         }
+        if (known->id == it.cid)
+            known->path = it.f.path;
+        // An unchanged scan after upgrade can establish proof for later moves.
+        // A copy sharing state via an explicit alias must not supply that proof.
+        if (known->fileKey.isEmpty() && known->size == it.f.size && known->mtimeMs == it.f.mtimeMs
+            && normalizePath(known->path) == normalizePath(it.f.path))
+            known->fileKey = fileKeyForMove(it.f.path);
     }
 
     // Missing = registered canonical entries not present in this scan.
@@ -692,7 +744,7 @@ VaultIdentity::ReconcileResult VaultIdentity::reconcile(
             missing.append(e);
     }
 
-    // Re-attach each missing entry to a UNIQUE fresh file of the same signature.
+    // Narrow by metadata first, then require matching filesystem identity.
     auto signature = [](qint64 size, qint64 mtimeMs) {
         return QString::number(size) + QLatin1Char(':') + QString::number(mtimeMs);
     };
@@ -739,12 +791,14 @@ VaultIdentity::ReconcileResult VaultIdentity::reconcile(
                 m_byId[pathEntry.id].path = candidate.f.path;
                 m_byId[pathEntry.id].size = candidate.f.size;
                 m_byId[pathEntry.id].mtimeMs = candidate.f.mtimeMs;
+                m_byId[pathEntry.id].fileKey = fileKeyForMove(candidate.f.path);
                 migratedFresh.insert(i);
             } else if (choice == QLatin1String("same-media")) {
                 m_alias.insert(candidate.cid, pathEntry.id);
                 m_byId[pathEntry.id].path = candidate.f.path;
                 m_byId[pathEntry.id].size = candidate.f.size;
                 m_byId[pathEntry.id].mtimeMs = candidate.f.mtimeMs;
+                m_byId[pathEntry.id].fileKey = fileKeyForMove(candidate.f.path);
                 migratedFresh.insert(i);
             } else if (choice.isEmpty()) {
                 const QStringList fields{QStringLiteral("changed-content"), relationship,
@@ -789,6 +843,14 @@ VaultIdentity::ReconcileResult VaultIdentity::reconcile(
         if (oldIndexes.size() == 1 && newIndexes.size() == 1) {
             const Entry& oldEntry = missing.at(oldIndexes.first());
             const Item& candidate = fresh.at(newIndexes.first());
+            // Legacy records without proof stay parked. Never inherit history
+            // from a coincidental match, or supersede an explicit decision.
+            if (oldEntry.fileKey.isEmpty() || migratedFresh.contains(newIndexes.first())
+                || firstIdByPath.contains(normalizePath(candidate.f.path))
+                || oldEntry.fileKey != fileKeyForMove(candidate.f.path)) {
+                result.parked.append(oldEntry.id);
+                continue;
+            }
             m_alias.insert(candidate.cid, oldEntry.id);
             m_pathAliases.append({oldEntry.path, candidate.f.path});
             m_byId[oldEntry.id].path = candidate.f.path; // move the canonical entry's location
@@ -820,7 +882,7 @@ VaultIdentity::ReconcileResult VaultIdentity::reconcile(
         if (migratedFresh.contains(i))
             continue;
         const Item& it = fresh.at(i);
-        Entry e{it.cid, it.f.path, it.f.size, it.f.mtimeMs};
+        Entry e{it.cid, it.f.path, it.f.size, it.f.mtimeMs, fileKeyForMove(it.f.path)};
         m_byId.insert(it.cid, e);
         result.fresh.append(it.cid);
     }
@@ -865,6 +927,7 @@ void VaultIdentity::relocateVerifiedDownloads(const QList<QPair<QString, QString
             m_alias.insert(computed, id);
         m_pathAliases.append({entry->path, path.second});
         entry->path = path.second;
+        entry->fileKey = fileKeyForMove(path.second);
         entry->mtimeMs = mtime;
         changed = true;
     }

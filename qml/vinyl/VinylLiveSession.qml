@@ -47,6 +47,7 @@ Item {
     }
     function albumNeedsLookup(edition, track) {
         if(!edition || !track || edition.origin!=="youtube-music" || !/^[A-Za-z0-9_-]{11}$/.test(String(track.videoId || ""))) return false;
+        if(edition.sourceAlbum && edition.sourceAlbum.legacyDownloadedRecording) return false;
         var type=String(edition.sourceAlbum && edition.sourceAlbum.type || "");
         return type==="Song" || type==="Playlist" || type==="Single" || type==="EP"
             || albumTitleKey(edition.name)===albumTitleKey(track.title);
@@ -914,23 +915,6 @@ Item {
         browsing = false;
         browseError = qsTr("This album could not be requested. Select it again to retry.");
         return false;
-    }
-    // Local library albums reference their audio in place. Drop the albums whose every track lives
-    // under `folder` (a deleted download); albums that also hold files elsewhere are kept.
-    function forgetLocalAlbumsUnder(folder) {
-        if(!collectionStore || !profileActive || shuttingDown || !folder || typeof collectionStore.replaceItems!=="function") return 0;
-        var norm=function(path){return String(path || "").replace(/\\/g,"/").toLowerCase();};
-        var prefix=norm(folder).replace(/\/+$/,"")+"/";
-        refreshLibrary();
-        var ids=[];
-        library.forEach(function(entry){
-            var album=entry.payload && entry.payload.album;
-            var tracks=album && album.origin==="local" ? album.tracks || [] : [];
-            if(tracks.length && tracks.every(function(track){return norm(track.localPath).indexOf(prefix)===0;})) ids.push(entry.id);
-        });
-        if(!ids.length || !collectionStore.replaceItems("Vinyl",ids,[])) return 0;
-        libraryDirty=true;refreshLibrary();
-        return ids.length;
     }
     function updateShownSaved() {
         var selected=library.find(entry=>entry.id===shownAlbumId);

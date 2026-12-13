@@ -1,7 +1,8 @@
 #include "BookTorrentFilePicker.h"
+#include "../engine/BookFormat.h"
+
 #include <QFileInfo>
 #include <QRegularExpression>
-#include <QSet>
 
 static QString normName(QString s){
     s = s.toLower();
@@ -18,8 +19,7 @@ bool BookTorrentFilePicker::isEbook(const QString& name){
     // engine's mobi.js detects it by content (PalmDB 'BOOKMOBI' magic, not extension) and opens
     // it through the same reflowable MOBI/KF8 path as .mobi. NO djvu — picking one the reader
     // can't open would leave the download unreadable.
-    static const QSet<QString> exts{"epub","mobi","fb2","azw3","pdf"};
-    return exts.contains(extOf(name));
+    return BookFormat::supported(extOf(name));
 }
 
 int BookTorrentFilePicker::formatRank(const QString& ext){

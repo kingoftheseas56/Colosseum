@@ -163,10 +163,26 @@ Item {
             return { id: r.id, name: r.name, url: r.url, cover: r.cover, sizeMB: r.sizeMB }
         })
 
+    function dismissIssueRemoval() {
+        if (!issueRemoval.visible) return false
+        issueRemoval.close()
+        return true
+    }
+
+    TankobanChapterRemovalDialog {
+        id: issueRemoval
+        objectName: "tankobanIssueRemovalDialog"
+        downloader: page.comicsRef
+        comicIssue: true
+    }
+
     Theme { id: theme }
 
     onTagSlugChanged: resolve()
-    onSeriesIdChanged: page._invalidateReadIntent()
+    onSeriesIdChanged: {
+        page.dismissIssueRemoval()
+        page._invalidateReadIntent()
+    }
     Component.onCompleted: if (tagSlug.length || seriesTitle.length) resolve()
     Component.onDestruction: page._invalidateReadIntent()
 
@@ -902,7 +918,8 @@ Item {
                                         function activateTrailing() {
                                             var service = page.comicsRef
                                             if (!service) return
-                                            if (row.dlState === "done" && service.deleteIssue) service.deleteIssue(row.relId)
+                                            if (row.dlState === "done" && service.deleteIssue)
+                                                issueRemoval.request(row.relId, String(row.modelData.name || qsTr("this issue")), trailingKeyboard)
                                             else if (row.inFlight && service.cancelDownload) service.cancelDownload(row.relId)
                                             else row.downloadOnly()
                                         }
@@ -1016,9 +1033,10 @@ Item {
                                             }
                                         }
 
-                                        // trailing acquire-only utility: ✓→✕ delete · ✕ cancel · ↓/↻ download/retry
+                                        // trailing utility: downloaded status opens confirmation, active transfer cancels
                                         Item {
                                             id: trailing
+                                            z: 1
                                             visible: !row.catalogueOnly
                                             objectName: "comicDownloadAction_" + row.relId
                                             anchors.right: parent.right; anchors.rightMargin: 22
@@ -1029,11 +1047,10 @@ Item {
                                             Text {
                                                 anchors.centerIn: parent
                                                 text: row.dlState === "dead" ? ""
-                                                    : row.dlState === "done" ? (trMa.containsMouse ? "✕" : "✓")
+                                                    : row.dlState === "done" ? "✓"
                                                     : row.inFlight ? "✕"
                                                     : row.dlState === "error" ? "↻" : "↓"
-                                                color: (row.dlState === "done" && trMa.containsMouse) ? "#e6a3a3"
-                                                     : row.dlState === "done" ? theme.gold
+                                                color: row.dlState === "done" ? theme.gold
                                                      : trMa.containsMouse ? theme.gold : theme.inkDim
                                                 font.pixelSize: 16
                                                 font.weight: (row.dlState === "done" && !trMa.containsMouse) ? Font.Bold : Font.Normal
@@ -1042,16 +1059,17 @@ Item {
                                                 id: trMa; anchors.fill: parent; hoverEnabled: true; z: 5
                                                 enabled: row.dlState !== "dead"   // no usable source — no verb
                                                 cursorShape: Qt.PointingHandCursor
-                                                onClicked: trailing.activateTrailing()
+                                                onClicked: row.activateTrailing()
                                             }
                                             KeyboardAction {
                                                 id: trailingKeyboard
+                                                objectName: "comicDownloadKeyboard_" + row.relId
                                                 anchors.fill: parent
                                                 pointerEnabled: false
                                                 focusEnabled: row.dlState !== "dead"
-                                                accessibleName: row.dlState === "done" ? "Remove downloaded release"
-                                                    : row.inFlight ? "Cancel release download" : "Download release"
-                                                onTriggered: trailing.activateTrailing()
+                                                accessibleName: row.dlState === "done" ? qsTr("Remove issue download")
+                                                    : row.inFlight ? qsTr("Cancel release download") : qsTr("Download release")
+                                                onTriggered: row.activateTrailing()
                                             }
                                         }
 

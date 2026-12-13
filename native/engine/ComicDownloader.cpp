@@ -8,6 +8,8 @@
 #include "torrent/ComicTorrents.h"
 #include "torrent/ComicTorrentMagnet.h"
 
+#include <algorithm>
+
 #include <QCollator>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -702,7 +704,14 @@ bool ComicDownloader::isDownloaded(const QString& issueId) const
     auto it = m_index.constFind(issueId.trimmed());
     if (it == m_index.constEnd()) return false;
     const Entry& e = it.value();
-    return e.usesArchive() ? QFileInfo(e.archive).isFile() : QDir(e.dir).exists();
+    if (e.usesArchive())
+        return QFileInfo(e.archive).isFile();
+    if (e.dir.isEmpty())
+        return false;
+    const QDir dir(e.dir);
+    return std::any_of(e.files.cbegin(), e.files.cend(), [&dir](const QString& file) {
+        return !file.isEmpty() && QFileInfo(dir.filePath(file)).isFile();
+    });
 }
 
 void ComicDownloader::ingestLocalArchive(const QString& issueIdIn, const QString& seriesId,
@@ -1300,8 +1309,16 @@ QVariantMap ComicDownloader::deleteIssue(const QString& issueIdIn)
         qWarning() << "[downloads] delete failed" << id << result.message;
         return DownloadFileOps::toMap(result);
     }
+    const Entry previous = it.value();
     m_index.erase(it);
-    saveIndex();
+    if (!saveIndex()) {
+        m_index.insert(id, previous);
+        // The bytes are gone. Keep the missing entry for a later dismissal
+        // and refresh consumers so the issue no longer appears readable.
+        emit removed(id);
+        return DownloadFileOps::toMap({false,
+            tr("The local comic copy is gone. Its Downloads entry could not be cleared. Dismiss the missing entry in Downloads to retry.")});
+    }
     emit removed(id);
     return DownloadFileOps::toMap(result);
 }

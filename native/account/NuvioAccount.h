@@ -54,6 +54,7 @@ public:
     QVariantList preview() const { return m_preview; }
     bool previewBecomesPrimary() const { return m_primaryPreview; }
     int removalRevision() const { return m_removalRevision; }
+    Q_INVOKABLE QString removalProfileName(const QString &id, bool progress, bool singleEpisode = false) const;
 
     Q_INVOKABLE void signIn(const QString &email, const QString &password);
     Q_INVOKABLE void startDeviceSignIn();

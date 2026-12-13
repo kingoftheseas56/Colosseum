@@ -70,8 +70,77 @@ private slots:
             : QByteArray("HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nxyz");
         request(store,sameHash?hash:QString(40,'b'),file,response,received);
         QCOMPARE(received.contains("Range: bytes=3-"),expectRange);
-        if (!rangeValid) { QCOMPARE(row(store).value("state").toString(),QString("failed")); QVERIFY(!store.hasVideo("test")); QVERIFY(!QFile::exists(output()+".part")); }
+        if (!rangeValid) { QCOMPARE(row(store).value("state").toString(),QString("failed")); QVERIFY(!store.hasVideo("test")); QCOMPARE(read(output()+".part"), QByteArray("abc")); }
         else { QCOMPARE(read(output()),expectRange?QByteArray("abcdef"):QByteArray("xyz")); QVERIFY(store.hasVideo("test")); }
+    }
+    void resumedResponseIntegrity_data() {
+        QTest::addColumn<bool>("legacy");
+        QTest::addColumn<QByteArray>("response");
+        QTest::addColumn<QByteArray>("expected");
+        for (bool legacy : {false, true}) {
+            const QByteArray policy = legacy ? "legacy-" : "pinned-";
+            QTest::newRow((policy + "exact").constData()) << legacy
+                << QByteArray("HTTP/1.1 206 Partial Content\r\nContent-Length: 3\r\nContent-Range: bytes 3-5/6\r\n\r\ndef")
+                << QByteArray("abcdef");
+            QTest::newRow((policy + "short-valid-slice").constData()) << legacy
+                << QByteArray("HTTP/1.1 206 Partial Content\r\nContent-Length: 2\r\nContent-Range: bytes 3-4/6\r\n\r\nde")
+                << QByteArray();
+            QTest::newRow((policy + "wrong-start").constData()) << legacy
+                << QByteArray("HTTP/1.1 206 Partial Content\r\nContent-Length: 4\r\nContent-Range: bytes 2-5/6\r\n\r\ncdef")
+                << QByteArray();
+            QTest::newRow((policy + "unknown-range-total").constData()) << legacy
+                << QByteArray("HTTP/1.1 206 Partial Content\r\nContent-Length: 3\r\nContent-Range: bytes 3-5/*\r\n\r\ndef")
+                << QByteArray();
+            QTest::newRow((policy + "range-length-conflict").constData()) << legacy
+                << QByteArray("HTTP/1.1 206 Partial Content\r\nContent-Length: 2\r\nContent-Range: bytes 3-5/6\r\n\r\nde")
+                << QByteArray();
+            QTest::newRow((policy + "ignored-range-restarts").constData()) << legacy
+                << QByteArray("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nuvwxyz") << QByteArray("uvwxyz");
+            QTest::newRow((policy + "empty-full-response").constData()) << legacy
+                << QByteArray("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n") << QByteArray();
+        }
+    }
+    void resumedResponseIntegrity() {
+        QFETCH(bool, legacy);
+        QFETCH(QByteArray, response);
+        QFETCH(QByteArray, expected);
+        seed(false);
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QList<QByteArray> requests;
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, &server, [&, socket, buf = QByteArray()]() mutable {
+                buf += socket->readAll();
+                if (!buf.contains("\r\n\r\n"))
+                    return;
+                requests.append(buf);
+                if (requests.size() == 1) {
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nabc");
+                } else {
+                    socket->write(response);
+                    socket->disconnectFromHost();
+                }
+            });
+        });
+        DownloadStore store(nullptr, legacy ? Policy::Legacy : Policy::AndroidPinnedTorrent);
+        store.resumeJob("test");
+        store.feedUrl("test", QString("http://127.0.0.1:%1/video").arg(server.serverPort()));
+        QTRY_COMPARE_WITH_TIMEOUT(row(store).value("received").toLongLong(), 3, 3000);
+        store.pauseJob("test");
+        QCOMPARE(read(output()+".part"), QByteArray("abc"));
+        store.resumeJob("test");
+        QTRY_VERIFY_WITH_TIMEOUT(store.hasVideo("test") || row(store).value("state") == "failed", 3000);
+        QCOMPARE(requests.size(), 2);
+        QVERIFY(requests.last().contains("Range: bytes=3-"));
+        if (expected.isEmpty()) {
+            QVERIFY(!store.hasVideo("test"));
+            QVERIFY(!QFile::exists(output()));
+            QCOMPARE(read(output()+".part"), QByteArray("abc"));
+        } else {
+            QVERIFY(store.hasVideo("test"));
+            QCOMPARE(read(output()), expected);
+        }
     }
     void legacyDefaultDoesNotRecoverPinnedPartial() {
         seed(); DownloadStore store; store.setForeground(false); // must remain legacy, not lifecycle-paused

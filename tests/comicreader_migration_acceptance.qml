@@ -248,11 +248,9 @@ Item {
             ck(t.progressKind === "tankoban", "tankoban lane: progressKind must be 'tankoban'")
         }
 
-        // ===== 4. PROGRESS payload byte-identical to the recorded §4.1 shape =====
-        // Task 11: the position comes from PRESENTATION, not from the page the reader was sent to,
-        // so the fixture presents page 3 rather than merely navigating to it. `pageFraction` joins
-        // the resume block here (the within-page anchor Long Strip needs); every other key is the
-        // old reader's, unchanged.
+        // ===== 4. PROGRESS payload for a presented chapter =====
+        // Present page 3 so the fixture records the actual reading position. The resume payload
+        // carries the Long Strip within-page anchor and the manga chapter number.
         m.currentPage = 3
         m._onPresented(3, 0)
         m.recordProgress()
@@ -262,10 +260,10 @@ Item {
             "c1": "#3a2f55", "c2": "#15111f",
             "progress": 0.6,
             "resume": { "chapterId": "ch1", "page": 3, "scrollFrac": 0, "pageFraction": 0,
-                        "maxSeen": 3, "finished": false }
+                        "maxSeen": 3, "finished": false, "chapterNumber": "1" }
         }
         ck(deepEqual(progM.lastRecord, expect),
-           "progress: the Continue payload must be byte-identical to the old reader's — got "
+           "progress: the Continue payload must include the exact presented chapter and position, got "
            + JSON.stringify(progM.lastRecord))
         // SWITCHING MODE MUST NOT RESTART THE BOOK. Hemanth hit this on the first eyes-on of the
         // cutover: entering Strip dropped him back at page 1. Changing how pages are laid out is not
@@ -286,8 +284,8 @@ Item {
         // over the SAME stores.
         var sharedPrefs   = freshPrefs()
         var sharedSeries  = freshRecords()
-        var sharedEntries = freshRecords()
-        coreR.blob = { spreadOverrides: { "2": true }, bookmarks: [4], couplingMode: "manual" }
+        var sharedEntries = freshRecords('{"ch1":{"bookmarks":[4]}}')
+        coreR.blob = { spreadOverrides: { "2": true }, couplingMode: "manual" }
         storeR.pages = fivePages()
         var r1 = makeReader({
             "width": 640, "height": 480,
@@ -321,8 +319,11 @@ Item {
             var reopened = coreR.lastOpenEntry ? coreR.lastOpenEntry.persisted : null
             ck(reopened && reopened.spreadOverrides && reopened.spreadOverrides["2"] === true,
                "memory: a spread override must be handed back to the backend on reopen")
-            ck(reopened && reopened.bookmarks && reopened.bookmarks.length === 1,
-               "memory: bookmarks must be handed back to the backend on reopen")
+            ck(reopened && reopened.bookmarks === undefined
+                    && JSON.parse(sharedEntries.all).ch1.bookmarks[0] === 4,
+               "memory: preserved ownerless legacy marks must never be sent to the reader")
+            ck(reopened && reopened.bookmarkKey === JSON.stringify(["manga", "s-mem", "ch1"]),
+               "memory: bookmark key must identify exact kind, series and entry, got " + (reopened ? reopened.bookmarkKey : "<no state>"))
             ck(reopened && reopened.couplingMode === "manual",
                "memory: a manual coupling must be handed back to the backend on reopen")
         }

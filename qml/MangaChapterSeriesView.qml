@@ -362,6 +362,7 @@ Item {
                                 property int dlTotal: 0
                                 property string liveThumb: ""
                                 readonly property bool inFlight: dlState === "queued" || dlState === "downloading"
+                                readonly property bool needsDownload: dlState === "missing" || dlState === "partial" || dlState === "offline"
                                 readonly property string chapterLabel: String(modelData.name || modelData.label || ("Chapter " + (modelData.number || "")))
                                 readonly property string thumbUrl: dlState === "done" ? firstLocalUrl() : liveThumb
 
@@ -390,7 +391,7 @@ Item {
                                     target: root.downloader
                                     ignoreUnknownSignals: true
                                     function onProgress(id, done, total) { if (String(id) === row.chapterId) { row.dlState = "downloading"; row.dlDone = done; row.dlTotal = total } }
-                                    function onFinished(id) { if (String(id) === row.chapterId) row.dlState = "done" }
+                                    function onFinished(id) { if (String(id) === row.chapterId) row.refreshStatus() }
                                     function onFailed(id, reason) { if (String(id) === row.chapterId) row.dlState = "error" }
                                     function onRemoved(id) { if (String(id) === row.chapterId) { row.dlState = "none"; row.liveThumb = ""; row.requestThumb() } }
                                     function onThumbReady(id, url) { if (String(id) === row.chapterId) row.liveThumb = String(url || "") }
@@ -435,11 +436,15 @@ Item {
                                     Text {
                                         id: chapterStatus
                                         width: parent.width
+                                        textFormat: Text.PlainText
                                         text: row.chapterId === root.pendingReadChapterId
                                     ? (root.pendingReadChapterError.length
-                                        ? qsTr("Could not open · select the chapter to retry") : qsTr("Opening…"))
+                                        ? root.pendingReadChapterError : qsTr("Opening…"))
                                     : row.modelData.vaultSource ? qsTr("My Source")
                                     : row.dlState === "done" ? "Downloaded"
+                                            : row.dlState === "offline" ? qsTr("Download drive unavailable")
+                                            : row.dlState === "missing" ? qsTr("Download missing")
+                                            : row.dlState === "partial" ? qsTr("Download incomplete")
                                             : row.dlState === "queued" ? "Queued…"
                                             : row.dlState === "downloading" ? (row.dlTotal > 0 ? ("Downloading " + Math.round(row.dlDone / row.dlTotal * 100) + "%") : "Downloading…")
                                             : row.dlState === "error" ? "Failed · Retry"
@@ -460,7 +465,7 @@ Item {
                                     Text {
                                         anchors.centerIn: parent
                                         text: row.dlState === "done" ? "✓"
-                                            : row.inFlight ? "✕" : row.dlState === "error" ? "↻" : "↓"
+                                            : row.inFlight ? "✕" : (row.dlState === "error" || row.needsDownload) ? "↻" : "↓"
                                         color: row.dlState === "done" ? theme.gold : (trailingAction.interactionActive ? theme.gold : theme.inkDim)
                                         font.pixelSize: 16
                                     }
@@ -471,12 +476,14 @@ Item {
                                         focusRadius: 19
                                         accessibleName: row.dlState === "done" ? qsTr("Remove download of %1").arg(row.chapterLabel)
                                             : row.inFlight ? qsTr("Cancel download of %1").arg(row.chapterLabel)
+                                            : row.needsDownload ? qsTr("Download %1 again").arg(row.chapterLabel)
                                             : qsTr("Download %1").arg(row.chapterLabel)
                                         ToolTip.text: accessibleName
                                         ToolTip.visible: hovered && !pressed && !removalDialog.visible
                                         ToolTip.delay: 450
                                         onTriggered: {
                                             if (!root.downloader) return
+                                            row.refreshStatus()
                                             if (row.dlState === "done") removalDialog.request(row.chapterId, row.chapterLabel, trailingAction)
                                             else if (row.inFlight) root.downloader.cancelDownload(row.chapterId)
                                             else row.download()

@@ -195,7 +195,25 @@ void runDismissalSuite()
         restored.record(episode(second, 350));
         require(hasIdContaining(restored.recent(video), show), "new local progress restores the series tile");
         require(position(first) == 175 && position(second) == 350, "updates retain both episode positions");
-        restored.resetVideoProgress(second);
+        const auto scope = restored.videoResetScope(second);
+        require(scope.value("count").toInt() == 2 && scope.value("id").toString() == show
+                && scope.value("type") == "series" && scope.value("watched").toInt() == -1,
+                "preview matches the saved series, both positions and the manual mark");
+        const auto actionAt = restored.watchedMarkActionAt(show);
+        bool wholeSeries = false;
+        restored.setLocalVideoRemovalGuard([&](const QString &id, bool whole, const QVariantMap &entry) {
+            wholeSeries = whole && id == show && entry.value("type") == "series";
+            return false;
+        });
+        require(!restored.resetVideoProgress(show) && wholeSeries,
+                "the UI receives the provider's refusal to remove this group");
+        require(position(first) == 175 && position(second) == 350 && restored.watchedMark(show) == -1
+                && restored.watchedMarkActionAt(show) == actionAt && restored.watchedMarkIsManual(show),
+                "refusing a reset preserves both positions and the original manual mark");
+        restored.setLocalVideoRemovalGuard({});
+        require(restored.resetVideoProgress(second) && !restored.watchedMark(show),
+                "accepted series reset clears its watched status");
+        require(!restored.resetVideoProgress(show), "stale selection reports no reset");
         require(restored.get(video, first).isEmpty() && restored.get(video, second).isEmpty(),
                 "explicit reset still removes the whole series' positions");
         require(position(other) == 375, "explicit reset preserves unrelated series");

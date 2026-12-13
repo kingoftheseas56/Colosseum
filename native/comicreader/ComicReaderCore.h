@@ -112,8 +112,8 @@ public:
     // Open an entry. `pages` is a QVariantList of {index,url,group}; each url must
     // be a local file:// that exists (a remote/undownloaded page is rejected with
     // PageError::MissingFile and the entry is not analyzed). `persisted` carries
-    // spread overrides + coupling mode/phase + bookmarks + memory saver and
-    // round-trips losslessly (see persistedState()).
+    // spread overrides, coupling mode/phase, memory saver and the exact bookmark
+    // entry key. Personal marks are stored separately from persistedState().
     Q_INVOKABLE void openEntry(QString entryId, QVariantList pages, QString direction,
                                QVariantMap persisted);
     Q_INVOKABLE void closeEntry();
@@ -312,7 +312,9 @@ public:
     // or removes it if already present; out-of-range pages are ignored. bookmarks()
     // is the live view the HUD's scrub-bar ticks bind to (persistedState()'s
     // "bookmarks" entry is a point-in-time snapshot taken at load).
-    Q_INVOKABLE void toggleBookmark(int page);
+    void setBookmarkStorePath(const QString &path);
+    Q_INVOKABLE bool toggleBookmark(int page, const QString &entry);
+    Q_INVOKABLE bool clearBookmarks(const QString &entry);
     Q_INVOKABLE QVariantList bookmarks() const;
 
     // Additive observability / persistence (read-only, no state mutation).
@@ -446,6 +448,10 @@ private:
     // first few. Distinct from m_spreadOverrides, which is the user's explicit verdict and always
     // wins; this is only the machine's observation, replayed so the FIRST paint is already right.
     QVector<int> m_persistedDetectedSpreads;
+    void reloadBookmarks();
+    bool saveBookmarks(const QString &key, const QVector<int> &pages);
+    QString m_bookmarkStorePath;
+    QString m_bookmarkKey;
     QVector<int> m_bookmarks;
     bool m_memorySaver = false;
     qint64 m_cacheBudget = 512LL * 1024 * 1024;

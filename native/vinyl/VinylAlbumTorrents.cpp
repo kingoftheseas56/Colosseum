@@ -1,5 +1,7 @@
 #include "VinylAlbumTorrents.h"
 #include "VinylLocalSource.h"
+#include "CollectionStore.h"
+#include "engine/DownloadFileOps.h"
 #include "player/downloadstore.h"
 #include "torrent/TankorentSearchService.h"
 #include "torrent/engine/TorrentEngine.h"
@@ -8,11 +10,13 @@
 #include <QFileInfo>
 #include <QDateTime>
 #include <QFile>
+#include <QSaveFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimer>
 #include <QTemporaryDir>
+#include <algorithm>
 #include <utility>
 
 VinylAlbumTorrents::VinylAlbumTorrents(TankorentSearchService *search, TorrentEngine *engine,
@@ -54,7 +58,7 @@ VinylAlbumTorrents::VinylAlbumTorrents(TankorentSearchService *search, TorrentEn
     connect(engine, &TorrentEngine::metadataReady, this,
             [this](const QString &hash, const QString &, qint64 totalSize, const QJsonArray &) {
         auto job = m_jobs.find(hash);
-        if (job == m_jobs.end()) return;
+        if (job == m_jobs.end() || job->profileScope.isEmpty() || job->state == QStringLiteral("failed")) return;
         job->total = totalSize;
         notifyChanged();
     }, Qt::QueuedConnection);
@@ -63,11 +67,28 @@ VinylAlbumTorrents::VinylAlbumTorrents(TankorentSearchService *search, TorrentEn
     connect(engine, &TorrentEngine::torrentAddFailed, this, &VinylAlbumTorrents::failAlbum, Qt::QueuedConnection);
 }
 
+bool VinylAlbumTorrents::isCurrentOwner(const QString &scope) const
+{
+    return !scope.isEmpty() && scope == m_profileScope;
+}
+
+void VinylAlbumTorrents::setProfileScope(const QString &scope, CollectionStore *collection)
+{
+    m_collection = collection;
+    if (m_profileScope == scope) return;
+    for (const auto &handle : m_searches.keys()) cancelSearch(handle);
+    m_magnetHashes.clear();
+    m_lastError.clear();
+    m_profileScope = scope;
+    notifyChanged();
+    emit downloadedChanged();
+}
+
 int VinylAlbumTorrents::activeCount() const
 {
     int count = 0;
     for (const auto &job : m_jobs)
-        if (job.state != QStringLiteral("failed")) ++count;
+        if (isCurrentOwner(job.profileScope) && job.state != QStringLiteral("failed")) ++count;
     return count;
 }
 
@@ -86,7 +107,7 @@ QString VinylAlbumTorrents::startSearch(const QString &category, const QString &
     for (const auto &handle : m_searches.keys()) cancelSearch(handle);
     m_magnetHashes.clear();
     const auto text = query.simplified();
-    if (category != QStringLiteral("music") || text.isEmpty() || !m_enabled()) return {};
+    if (m_profileScope.isEmpty() || category != QStringLiteral("music") || text.isEmpty() || !m_enabled()) return {};
     const auto handle = m_search->startSearch(category, QStringLiteral("all"), text, 30);
     if (!handle.isEmpty()) m_searches.insert(handle, SearchState{});
     return handle;
@@ -101,18 +122,20 @@ bool VinylAlbumTorrents::downloadAlbum(const QVariantMap &row, const QString &pr
 {
     m_lastError.clear();
     const auto fail = [this](const QString &reason) { m_lastError = reason; return false; };
-    if (profileScope.isEmpty() || !m_enabled()) return fail(tr("Album downloads are not available right now."));
+    if (!isCurrentOwner(profileScope) || !m_enabled()) return fail(tr("Album downloads are not available right now."));
     const auto hash = canonicalizeInfoHash(row.value("infoHash").toString());
     const auto magnet = row.value("magnetUri").toString();
     // Accept only a row from the current, natively validated indexer results.
     if (hash.isEmpty() || m_magnetHashes.value(magnet) != hash) return fail(tr("This source is no longer available. Search again."));
-    if (m_jobs.contains(hash)) {
-        if (m_jobs.value(hash).state != QStringLiteral("failed"))
-            return m_jobs.value(hash).profileScope == profileScope ? true : fail(tr("This album is already downloading."));
-        dismissFailure(hash);   // a failed row is retried from scratch
+    const auto existingJob = m_jobs.constFind(hash);
+    if (existingJob != m_jobs.cend()) {
+        if (!isCurrentOwner(existingJob->profileScope))
+            return fail(tr("This torrent is already in use."));
+        if (existingJob->state != QStringLiteral("failed")) return true;
+        dismissFailure(hash, profileScope);
     }
     for (const auto &done : std::as_const(m_done))
-        if (done.id == hash) return fail(tr("This album is already in Downloads."));
+        if (isCurrentOwner(done.profileScope) && done.id == hash) return fail(tr("This album is already in Downloads."));
     // The shared engine can also be serving books/comics. Never adopt or move
     // an existing handle owned by another download.
     if (m_engine->hasTorrent(hash)) return fail(tr("This torrent is already downloading elsewhere."));
@@ -131,6 +154,7 @@ bool VinylAlbumTorrents::downloadAlbum(const QVariantMap &row, const QString &pr
     job.magnet = magnet;
     job.artist = row.value("albumArtist").toString().trimmed();
     job.title = row.value("albumTitle").toString().trimmed();
+    job.albumEditionId = row.value("albumEditionId").toString();
     if (job.title.isEmpty()) job.title = row.value("release").toString().trimmed();
     m_jobs.insert(hash, job);
     m_engine->startTorrent(hash, path);
@@ -142,8 +166,16 @@ bool VinylAlbumTorrents::downloadAlbum(const QVariantMap &row, const QString &pr
 void VinylAlbumTorrents::finishAlbum(const QString &hash)
 {
     auto it = m_jobs.find(hash);
-    if (it == m_jobs.end() || it->state == QStringLiteral("failed")) return;
+    if (it == m_jobs.end() || it->profileScope.isEmpty() || it->state == QStringLiteral("failed")) return;
     const auto job = it.value();
+    // Engine signals carry only a hash. A result queued for a retired job cannot
+    // settle a newer owner's download of the same torrent.
+    const auto statuses = m_engine->allStatuses();
+    const auto current = std::find_if(statuses.cbegin(), statuses.cend(), [&](const TorrentStatus &status) {
+        return status.infoHash == hash && status.savePath == job.folder
+            && (status.progress >= 1.f || status.stateString == QStringLiteral("seeding"));
+    });
+    if (current == statuses.cend()) return;
     QStringList paths;
     qint64 bytes = 0;
     const auto files = m_engine->torrentFiles(hash);
@@ -162,38 +194,39 @@ void VinylAlbumTorrents::finishAlbum(const QString &hash)
         it->error = tr("No supported local audio was found in this download.");
         saveLedger();
         notifyChanged();
-        emit albumFailed(job.profileScope, it->error);
+        if (isCurrentOwner(job.profileScope)) emit albumFailed(job.profileScope, it->error);
         return;
     }
     m_jobs.erase(it);
     DoneAlbum done;
     done.id = hash; done.folder = job.folder; done.profileScope = job.profileScope;
     done.title = job.title; done.artist = job.artist; done.paths = paths; done.bytes = bytes;
+    done.albumEditionId = job.albumEditionId;
     done.addedAt = QDateTime::currentSecsSinceEpoch();
     done.imported = false;   // durable until the Library import reports success
     m_done.prepend(done);
     saveLedger();
     notifyChanged();
     emit downloadedChanged();
-    emit albumReady(job.profileScope, paths);
+    if (isCurrentOwner(job.profileScope)) emit albumReady(job.profileScope, paths);
 }
 
 void VinylAlbumTorrents::failAlbum(const QString &hash)
 {
     auto it = m_jobs.find(hash);
-    if (it == m_jobs.end() || it->state == QStringLiteral("failed")) return;
+    if (it == m_jobs.end() || it->profileScope.isEmpty() || it->state == QStringLiteral("failed")) return;
     m_engine->removeTorrent(hash, false);
     it->state = QStringLiteral("failed");
     it->error = tr("The album download failed.");
     saveLedger();
     notifyChanged();
-    emit albumFailed(it->profileScope, it->error);
+    if (isCurrentOwner(it->profileScope)) emit albumFailed(it->profileScope, it->error);
 }
 
 void VinylAlbumTorrents::onProgress(const QString &hash, float progress, int dlSpeed)
 {
     auto it = m_jobs.find(hash);
-    if (it == m_jobs.end() || it->state == QStringLiteral("failed")) return;
+    if (it == m_jobs.end() || it->profileScope.isEmpty() || it->state == QStringLiteral("failed")) return;
     const qint64 knownTotal = it->total;
     // metadataReady fires once per handle; a job that rejoined the engine after a
     // restart can miss it, so ask the engine for the size instead of waiting forever.
@@ -217,7 +250,8 @@ bool VinylAlbumTorrents::ownedFolder(const QString &folder)
 {
     const QFileInfo info(folder);
     return !folder.isEmpty() && info.fileName().startsWith(QStringLiteral("Album-"))
-        && info.dir().dirName() == QStringLiteral("Music");
+        && info.dir().dirName() == QStringLiteral("Music") && !info.isSymLink()
+        && (!info.exists() || (info.isDir() && info.canonicalFilePath() == QDir::cleanPath(folder)));
 }
 
 QVariantList VinylAlbumTorrents::activeDownloads() const
@@ -225,11 +259,12 @@ QVariantList VinylAlbumTorrents::activeDownloads() const
     QVariantList out;
     for (auto it = m_jobs.cbegin(); it != m_jobs.cend(); ++it) {
         const auto &job = it.value();
+        if (!isCurrentOwner(job.profileScope)) continue;
         const bool failed = job.state == QStringLiteral("failed");
         const double ratio = job.total > 0 ? double(job.received) / double(job.total) : 0.0;
         out.append(QVariantMap{
             {"world", QStringLiteral("vinyl")}, {"id", it.key()}, {"title", job.title},
-            {"artist", job.artist}, {"state", job.state}, {"error", job.error},
+            {"profileScope", job.profileScope}, {"artist", job.artist}, {"state", job.state}, {"error", job.error},
             {"received", job.received}, {"total", job.total}, {"ratio", ratio},
             {"speed", job.speed},
             {"etaSec", job.speed > 0 && job.total > job.received ? (job.total - job.received) / job.speed : 0},
@@ -244,13 +279,15 @@ QVariantList VinylAlbumTorrents::downloadedAlbums() const
 {
     QVariantList out;
     for (const auto &album : m_done) {
-        bool missing = album.paths.isEmpty();
-        for (const auto &path : album.paths) if (!QFileInfo::exists(path)) { missing = true; break; }
+        if (!isCurrentOwner(album.profileScope)) continue;
+        const auto availability = DownloadFileOps::audioAvailability(album.folder, album.paths);
         out.append(QVariantMap{{"world", QStringLiteral("vinyl")}, {"id", album.id}, {"title", album.title},
-            {"artist", album.artist}, {"bytes", album.bytes}, {"addedAt", album.addedAt},
-            {"trackCount", album.paths.size()}, {"missing", missing}, {"path", album.folder},
+            {"profileScope", album.profileScope}, {"artist", album.artist}, {"bytes", album.bytes}, {"addedAt", album.addedAt},
+            {"albumEditionId", album.albumEditionId},
+            {"trackCount", album.paths.size()}, {"missing", !availability.ready()}, {"path", album.folder},
+            {"availability", availability.state}, {"availableCount", availability.availableCount},
             {"paths", album.paths}, {"imported", album.imported},
-            {"canRetry", !album.imported && !missing}});
+            {"canRetry", !album.imported && availability.ready()}});
     }
     return out;
 }
@@ -258,6 +295,7 @@ QVariantList VinylAlbumTorrents::downloadedAlbums() const
 QVariantList VinylAlbumTorrents::pendingImports(const QString &profileScope) const
 {
     QVariantList out;
+    if (!isCurrentOwner(profileScope)) return out;
     for (const auto &album : m_done) {
         if (album.imported || album.profileScope != profileScope || album.paths.isEmpty()) continue;
         bool present = true;
@@ -272,7 +310,7 @@ void VinylAlbumTorrents::markImported(const QStringList &paths)
     if (paths.isEmpty()) return;
     bool any = false;
     for (auto &album : m_done) {
-        if (album.imported) continue;
+        if (!isCurrentOwner(album.profileScope) || album.imported) continue;
         for (const auto &path : album.paths) {
             if (!paths.contains(path)) continue;
             album.imported = true;
@@ -286,22 +324,24 @@ void VinylAlbumTorrents::markImported(const QStringList &paths)
     emit downloadedChanged();
 }
 
-bool VinylAlbumTorrents::retryImport(const QString &id)
+bool VinylAlbumTorrents::retryImport(const QString &id, const QString &expectedProfileScope)
 {
+    if (!isCurrentOwner(expectedProfileScope)) return false;
     for (const auto &album : std::as_const(m_done)) {
-        if (album.id != id) continue;
-        if (album.imported || album.paths.isEmpty()) return false;
-        for (const auto &path : album.paths) if (!QFileInfo::exists(path)) return false;
+        if (!isCurrentOwner(album.profileScope) || album.id != id) continue;
+        if (album.imported || !DownloadFileOps::audioAvailability(album.folder, album.paths).ready())
+            return false;
         emit albumReady(album.profileScope, album.paths);
         return true;
     }
     return false;
 }
 
-void VinylAlbumTorrents::pauseDownload(const QString &id)
+void VinylAlbumTorrents::pauseDownload(const QString &id, const QString &expectedProfileScope)
 {
+    if (!isCurrentOwner(expectedProfileScope)) return;
     auto it = m_jobs.find(id);
-    if (it == m_jobs.end() || it->state != QStringLiteral("downloading")) return;
+    if (it == m_jobs.end() || !isCurrentOwner(it->profileScope) || it->state != QStringLiteral("downloading")) return;
     m_engine->pauseTorrent(id);
     it->state = QStringLiteral("paused");
     it->speed = 0;
@@ -309,55 +349,135 @@ void VinylAlbumTorrents::pauseDownload(const QString &id)
     notifyChanged();
 }
 
-void VinylAlbumTorrents::resumeDownload(const QString &id)
+void VinylAlbumTorrents::resumeDownload(const QString &id, const QString &expectedProfileScope)
 {
+    if (!isCurrentOwner(expectedProfileScope)) return;
     auto it = m_jobs.find(id);
-    if (it == m_jobs.end() || it->state != QStringLiteral("paused")) return;
+    if (it == m_jobs.end() || !isCurrentOwner(it->profileScope) || it->state != QStringLiteral("paused")) return;
     m_engine->resumeTorrent(id);
     it->state = QStringLiteral("downloading");
     saveLedger();
     notifyChanged();
 }
 
-void VinylAlbumTorrents::cancelDownload(const QString &id)
+void VinylAlbumTorrents::cancelDownload(const QString &id, const QString &expectedProfileScope)
 {
+    if (!isCurrentOwner(expectedProfileScope)) return;
     auto it = m_jobs.find(id);
-    if (it == m_jobs.end()) return;
+    if (it == m_jobs.end() || !isCurrentOwner(it->profileScope)) return;
     const auto folder = it->folder;
-    if (it->state != QStringLiteral("failed")) m_engine->removeTorrent(id, true);
+    if (it->state != QStringLiteral("failed")) m_engine->removeTorrent(id, ownedFolder(folder));
     m_jobs.erase(it);
     saveLedger();
     notifyChanged();
     if (!ownedFolder(folder)) return;
     QDir(folder).removeRecursively();
     // libtorrent can still hold handles for a moment after removal.
-    QTimer::singleShot(2000, this, [folder] { if (QDir(folder).exists()) QDir(folder).removeRecursively(); });
+    QTimer::singleShot(2000, this, [folder] {
+        if (ownedFolder(folder) && QDir(folder).exists()) QDir(folder).removeRecursively();
+    });
 }
 
-void VinylAlbumTorrents::dismissFailure(const QString &id)
+void VinylAlbumTorrents::dismissFailure(const QString &id, const QString &expectedProfileScope)
 {
+    if (!isCurrentOwner(expectedProfileScope)) return;
     const auto it = m_jobs.constFind(id);
-    if (it == m_jobs.cend() || it->state != QStringLiteral("failed")) return;
-    cancelDownload(id);
+    if (it == m_jobs.cend() || !isCurrentOwner(it->profileScope) || it->state != QStringLiteral("failed")) return;
+    cancelDownload(id, expectedProfileScope);
 }
 
-QVariantMap VinylAlbumTorrents::deleteAlbum(const QString &id)
+QVariantMap VinylAlbumTorrents::dismissMissingAlbum(const QString &id, const QString &expectedProfileScope,
+                                                    const QString &expectedFolder, qint64 expectedAddedAt)
 {
+    if (isCurrentOwner(expectedProfileScope)) {
+        for (qsizetype i = 0; i < m_done.size(); ++i) {
+            const auto &album = m_done.at(i);
+            if (album.id != id || album.profileScope != expectedProfileScope)
+                continue;
+            if (album.folder != expectedFolder || album.addedAt != expectedAddedAt
+                || DownloadMediaPaths::moving()
+                || !DownloadFileOps::audioAvailability(album.folder, album.paths).missing())
+                break;
+            const auto removed = m_done.takeAt(i);
+            if (!saveLedger()) {
+                m_done.insert(i, removed);
+                return DownloadFileOps::toMap({false, tr("The album entry could not be saved.")});
+            }
+            notifyChanged();
+            emit downloadedChanged();
+            return DownloadFileOps::toMap({true, {}});
+        }
+    }
+    return DownloadFileOps::toMap({false, tr("This album changed. Refresh files before dismissing it.")});
+}
+
+QVariantMap VinylAlbumTorrents::deleteAlbum(const QString &id, const QString &expectedProfileScope,
+                                           const QString &expectedFolder, qint64 expectedAddedAt,
+                                           bool allowIncomplete)
+{
+    if (!isCurrentOwner(expectedProfileScope))
+        return {{"success", false}, {"message", tr("The profile changed before this album could be deleted.")}};
     for (int i = 0; i < m_done.size(); ++i) {
-        if (m_done.at(i).id != id) continue;
-        const auto folder = m_done.at(i).folder;
+        const auto &album = m_done.at(i);
+        if (album.id != id || album.profileScope != expectedProfileScope)
+            continue;
+        const auto folder = album.folder;
+        const bool exactCopy = allowIncomplete || !expectedFolder.isEmpty() || expectedAddedAt >= 0;
+        if (exactCopy && (expectedFolder.isEmpty() || folder != expectedFolder
+                          || album.addedAt != expectedAddedAt))
+            return DownloadFileOps::toMap({false, tr("This album changed. Refresh files before deleting it.")});
+        const auto availability = DownloadFileOps::audioAvailability(folder, album.paths);
+        if (DownloadMediaPaths::moving() || availability.state == QStringLiteral("offline"))
+            return DownloadFileOps::toMap({false, tr("The download location is unavailable.")});
+        if (!allowIncomplete && !availability.ready())
+            return DownloadFileOps::toMap({false, tr("This album is incomplete. Refresh files before deleting it.")});
         if (!ownedFolder(folder))
             return {{"success", false}, {"message", tr("This album folder is outside the Vinyl download area.")}};
         if (QDir(folder).exists() && !QDir(folder).removeRecursively())
             return {{"success", false}, {"message", tr("The album files could not be deleted.")}};
-        m_done.removeAt(i);
-        saveLedger();
+        if (!forgetLocalAlbumsUnder(folder))
+            return {{"success", false}, {"message", tr("The deleted album could not be removed from your Library.")}};
+        const auto removed = m_done.takeAt(i);
+        if (!saveLedger()) {
+            m_done.insert(i, removed);
+            notifyChanged();
+            emit downloadedChanged();
+            return {{"success", false}, {"message", tr("The album entry could not be saved.")}};
+        }
         notifyChanged();
         emit downloadedChanged();
-        emit albumDeleted(folder);
         return {{"success", true}};
     }
     return {{"success", false}, {"message", tr("This download could not be found.")}};
+}
+
+bool VinylAlbumTorrents::forgetLocalAlbumsUnder(const QString &folder)
+{
+    if (!m_collection) return false;
+    const QString prefix = QDir::cleanPath(folder) + QLatin1Char('/');
+#ifdef Q_OS_WIN
+    constexpr auto pathCase = Qt::CaseInsensitive;
+#else
+    constexpr auto pathCase = Qt::CaseSensitive;
+#endif
+    QStringList removed;
+    for (const auto &value : m_collection->items(QStringLiteral("Vinyl"))) {
+        const auto entry = value.toMap();
+        const auto album = entry.value("payload").toMap().value("album").toMap();
+        if (album.value("origin").toString() != QStringLiteral("local")) continue;
+        const auto tracks = album.value("tracks").toList();
+        if (tracks.isEmpty()) continue;
+        bool underFolder = true;
+        for (const auto &track : tracks) {
+            const auto path = QDir::fromNativeSeparators(track.toMap().value("localPath").toString());
+            if (!QDir::cleanPath(path).startsWith(prefix, pathCase)) {
+                underFolder = false;
+                break;
+            }
+        }
+        if (underFolder) removed.append(entry.value("id").toString());
+    }
+    return removed.isEmpty() || m_collection->replaceItems(QStringLiteral("Vinyl"), removed, {});
 }
 
 void VinylAlbumTorrents::setLedgerPath(const QString &path)
@@ -381,6 +501,7 @@ void VinylAlbumTorrents::loadLedger()
         AlbumJob job;
         job.folder = o.value("folder").toString(); job.profileScope = o.value("scope").toString();
         job.title = o.value("title").toString(); job.artist = o.value("artist").toString();
+        job.albumEditionId = o.value("albumEditionId").toString();
         job.magnet = o.value("magnet").toString(); job.state = o.value("state").toString();
         job.error = o.value("error").toString();
         if (job.state != QStringLiteral("paused") && job.state != QStringLiteral("failed"))
@@ -393,6 +514,7 @@ void VinylAlbumTorrents::loadLedger()
         album.id = o.value("id").toString(); album.folder = o.value("folder").toString();
         album.profileScope = o.value("scope").toString(); album.title = o.value("title").toString();
         album.artist = o.value("artist").toString(); album.bytes = o.value("bytes").toInteger();
+        album.albumEditionId = o.value("albumEditionId").toString();
         album.addedAt = o.value("addedAt").toInteger();
         album.imported = o.value("imported").toBool(true);   // ledgers from before this flag were already filed
         for (const auto &path : o.value("paths").toArray()) album.paths.append(path.toString());
@@ -401,23 +523,25 @@ void VinylAlbumTorrents::loadLedger()
     m_lastActiveCount = activeCount();   // the initial QML read already sees these jobs
 }
 
-void VinylAlbumTorrents::saveLedger() const
+bool VinylAlbumTorrents::saveLedger() const
 {
-    if (m_ledgerPath.isEmpty()) return;
+    if (m_ledgerPath.isEmpty()) return false;
     QJsonArray active, done;
     for (auto it = m_jobs.cbegin(); it != m_jobs.cend(); ++it) {
         const auto &j = it.value();
         active.append(QJsonObject{{"id", it.key()}, {"folder", j.folder}, {"scope", j.profileScope},
-            {"title", j.title}, {"artist", j.artist}, {"magnet", j.magnet}, {"state", j.state}, {"error", j.error}});
+            {"title", j.title}, {"artist", j.artist}, {"albumEditionId", j.albumEditionId},
+            {"magnet", j.magnet}, {"state", j.state}, {"error", j.error}});
     }
     for (const auto &a : m_done)
         done.append(QJsonObject{{"id", a.id}, {"folder", a.folder}, {"scope", a.profileScope}, {"title", a.title},
-            {"artist", a.artist}, {"bytes", a.bytes}, {"addedAt", a.addedAt}, {"imported", a.imported},
+            {"artist", a.artist}, {"albumEditionId", a.albumEditionId},
+            {"bytes", a.bytes}, {"addedAt", a.addedAt}, {"imported", a.imported},
             {"paths", QJsonArray::fromStringList(a.paths)}});
     QDir().mkpath(QFileInfo(m_ledgerPath).absolutePath());
-    QFile file(m_ledgerPath);
-    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        file.write(QJsonDocument(QJsonObject{{"active", active}, {"done", done}}).toJson(QJsonDocument::Compact));
+    QSaveFile file(m_ledgerPath);
+    const auto bytes = QJsonDocument(QJsonObject{{"active", active}, {"done", done}}).toJson(QJsonDocument::Compact);
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
 }
 
 // After a restart the ledger's unfinished albums rejoin the shared engine; libtorrent
@@ -427,11 +551,10 @@ void VinylAlbumTorrents::restoreJobs()
 {
     bool started = false;
     for (auto it = m_jobs.begin(); it != m_jobs.end(); ++it) {
-        if (it->state == QStringLiteral("failed")) continue;
+        if (it->profileScope.isEmpty() || it->state == QStringLiteral("failed")) continue;
         if (!started) { if (!m_engine->isRunning()) m_engine->start(); started = true; }
         const bool paused = it->state == QStringLiteral("paused");
-        if (m_engine->hasTorrent(it.key())) continue;
-        if (m_engine->addMagnet(it->magnet, it->folder, paused) != it.key()) {
+        if (m_engine->hasTorrent(it.key()) || m_engine->addMagnet(it->magnet, it->folder, paused) != it.key()) {
             it->state = QStringLiteral("failed");
             it->error = tr("The album download could not be resumed.");
         } else if (!paused) {

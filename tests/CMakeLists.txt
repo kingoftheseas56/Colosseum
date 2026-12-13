@@ -956,7 +956,7 @@ if(TARGET UPNP::Static)
     target_link_libraries(tst_dlna_server PRIVATE Qt6::Core Qt6::Network Qt6::Test
         UPNP::Static)
     if(WIN32)
-        target_link_libraries(tst_dlna_server PRIVATE ws2_32 iphlpapi)
+        target_link_libraries(tst_dlna_server PRIVATE ws2_32 iphlpapi ole32)
     endif()
     set_target_properties(tst_dlna_server PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")

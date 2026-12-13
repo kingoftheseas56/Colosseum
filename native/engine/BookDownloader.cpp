@@ -1,4 +1,7 @@
 #include "BookDownloader.h"
+#include "BookFormat.h"
+#define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
+#include "../third_party/miniz/miniz.h"
 #include "DownloadFileOps.h"
 #include "DownloadMediaPaths.h"
 
@@ -20,6 +23,9 @@
 #include <QStorageInfo>
 #include <QTimer>
 #include <QUrl>
+#include <QXmlStreamReader>
+#include <QtEndian>
+#include <array>
 
 namespace {
 
@@ -104,7 +110,179 @@ QString filenameFromContentDisposition(const QString& cd)
     return {};
 }
 
+bool hasReadableSpineItem(mz_zip_archive& zip, const QByteArray& packagePath, const QByteArray& packageXml)
+{
+    QXmlStreamReader opf(packageXml);
+    if (!opf.readNextStartElement() || opf.name() != QLatin1String("package"))
+        return false;
+
+    QHash<QString, QString> manifest;
+    QStringList spine;
+    while (opf.readNextStartElement()) {
+        const bool isManifest = opf.name() == QLatin1String("manifest");
+        if (!isManifest && opf.name() != QLatin1String("spine")) {
+            opf.skipCurrentElement();
+            continue;
+        }
+        while (opf.readNextStartElement()) {
+            const auto attributes = opf.attributes();
+            if (isManifest && opf.name() == QLatin1String("item")) {
+                const QString id = attributes.value(QLatin1String("id")).toString();
+                if (!id.isEmpty() && !manifest.contains(id))
+                    manifest.insert(id, attributes.value(QLatin1String("href")).toString());
+            } else if (!isManifest && opf.name() == QLatin1String("itemref")) {
+                spine.append(attributes.value(QLatin1String("idref")).toString());
+            }
+            opf.skipCurrentElement();
+        }
+    }
+    while (!opf.atEnd()) opf.readNext();
+    if (opf.hasError())
+        return false;
+
+    const auto base = QUrl::fromLocalFile(QStringLiteral("/") + QString::fromUtf8(packagePath));
+    constexpr mz_uint64 maxCheckedSection = 64 * 1024 * 1024;
+    bool checkedSection = false;
+    for (const QString& id : spine) {
+        const QUrl href(manifest.value(id));
+        if (!href.isValid() || !href.isRelative() || !href.authority().isEmpty() || href.path().isEmpty())
+            return false;
+        const QByteArray member = base.resolved(href).path(QUrl::FullyDecoded).mid(1).toUtf8();
+        if (member.isEmpty() || member.contains('\0'))
+            return false;
+        const int index = mz_zip_reader_locate_file(&zip, member.constData(), nullptr, MZ_ZIP_FLAG_CASE_SENSITIVE);
+        mz_zip_archive_file_stat entry{};
+        if (index < 0 || !mz_zip_reader_file_stat(&zip, mz_uint(index), &entry)
+            || entry.m_is_directory || !entry.m_is_supported || entry.m_uncomp_size == 0)
+            return false;
+
+        // Every spine item must exist. Stream one section through the CRC
+        // checker without inflating unrelated media or buffering the section.
+        if (!checkedSection && entry.m_uncomp_size <= maxCheckedSection) {
+            if (!mz_zip_validate_file(&zip, mz_uint(index), 0))
+                return false;
+            checkedSection = true;
+        }
+    }
+    return checkedSection;
+}
+
+bool validEpub(QFile& file)
+{
+    mz_zip_archive zip{};
+    zip.m_pIO_opaque = &file;
+    zip.m_pRead = [](void* opaque, mz_uint64 offset, void* data, size_t size) -> size_t {
+        auto& source = *static_cast<QFile*>(opaque);
+        if (offset > mz_uint64(source.size()) || size > mz_uint64(source.size()) - offset
+            || !source.seek(qint64(offset)))
+            return 0;
+        const qint64 count = source.read(static_cast<char*>(data), qint64(size));
+        return count > 0 ? size_t(count) : 0;
+    };
+    if (!mz_zip_reader_init(&zip, mz_uint64(file.size()), 0))
+        return false;
+
+    const auto metadata = [&zip](const char* name, mz_uint64 limit) -> QByteArray {
+        const int index = mz_zip_reader_locate_file(&zip, name, nullptr, MZ_ZIP_FLAG_CASE_SENSITIVE);
+        mz_zip_archive_file_stat entry{};
+        if (index < 0 || !mz_zip_reader_file_stat(&zip, mz_uint(index), &entry)
+            || entry.m_uncomp_size == 0 || entry.m_uncomp_size > limit)
+            return {};
+        QByteArray bytes(qsizetype(entry.m_uncomp_size), Qt::Uninitialized);
+        return mz_zip_reader_extract_to_mem(&zip, mz_uint(index), bytes.data(), size_t(bytes.size()), 0)
+            ? bytes : QByteArray();
+    };
+    bool valid = false;
+    if (mz_zip_validate_archive(&zip, MZ_ZIP_FLAG_VALIDATE_HEADERS_ONLY)
+        && metadata("mimetype", 20) == "application/epub+zip") {
+        QXmlStreamReader container(metadata("META-INF/container.xml", 64 * 1024));
+        bool checkedPackage = false;
+        while (!container.atEnd()) {
+            container.readNext();
+            if (!checkedPackage && container.isStartElement() && container.name() == QLatin1String("rootfile")
+                && container.namespaceUri() == QLatin1String("urn:oasis:names:tc:opendocument:xmlns:container")
+                && container.attributes().value(QLatin1String("media-type")) == QLatin1String("application/oebps-package+xml")) {
+                checkedPackage = true;
+                const QByteArray package = container.attributes().value(QLatin1String("full-path")).toUtf8();
+                valid = hasReadableSpineItem(zip, package, metadata(package.constData(), 8 * 1024 * 1024));
+            }
+        }
+        valid = valid && !container.hasError();
+    }
+    mz_zip_reader_end(&zip);
+    return valid;
+}
+
+bool validPdf(QFile& file)
+{
+    if (!file.read(8).startsWith("%PDF-") || !file.seek(qMax<qint64>(0, file.size() - 4096)))
+        return false;
+    const QByteArray tail = file.readAll().trimmed();
+    if (!tail.endsWith("%%EOF"))
+        return false;
+    const qsizetype marker = tail.lastIndexOf("startxref");
+    if (marker < 0)
+        return false;
+    bool ok = false;
+    const qint64 offset = tail.mid(marker + 9, tail.size() - marker - 14).trimmed().toLongLong(&ok);
+    if (!ok || offset <= 0 || offset >= file.size() || !file.seek(offset))
+        return false;
+    const QByteArray xref = file.read(128).trimmed();
+    static const QRegularExpression objectHeader(QStringLiteral(R"(^\d+\s+\d+\s+obj\b)"));
+    return xref.startsWith("xref") || objectHeader.match(QString::fromLatin1(xref)).hasMatch();
+}
+
+bool validMobi(QFile& file)
+{
+    const QByteArray header = file.read(78);
+    if (header.size() != 78 || header.mid(60, 8) != "BOOKMOBI")
+        return false;
+    const auto records = qFromBigEndian<quint16>(header.constData() + 76);
+    if (records < 2)
+        return false;
+    const QByteArray table = file.read(qint64(records) * 8);
+    if (table.size() != qsizetype(records) * 8)
+        return false;
+    quint32 previous = 0;
+    for (quint16 i = 0; i < records; ++i) {
+        const auto offset = qFromBigEndian<quint32>(table.constData() + i * 8);
+        if (offset < 78u + unsigned(records) * 8u || offset <= previous || offset >= quint64(file.size()))
+            return false;
+        previous = offset;
+    }
+    const auto first = qFromBigEndian<quint32>(table.constData());
+    const auto second = qFromBigEndian<quint32>(table.constData() + 8);
+    return second - first >= 24 && file.seek(qint64(first) + 16) && file.read(4) == "MOBI";
+}
+
 } // namespace
+
+bool BookFormat::validatePayload(const QString& path, const QString& extension)
+{
+    const auto ext = extension.toLower();
+    if (!supported(ext))
+        return false;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() <= 0)
+        return false;
+    if (ext == QLatin1String("epub"))
+        return file.peek(4) == QByteArray("PK\x03\x04", 4) && validEpub(file);
+    if (ext == QLatin1String("pdf"))
+        return validPdf(file);
+    if (ext == QLatin1String("mobi") || ext == QLatin1String("azw3"))
+        return validMobi(file);
+
+    QXmlStreamReader fb2(&file);
+    if (!fb2.readNextStartElement() || fb2.name() != QLatin1String("FictionBook"))
+        return false;
+    bool hasBody = false;
+    while (!fb2.atEnd()) {
+        fb2.readNext();
+        if (fb2.isStartElement() && fb2.name() == QLatin1String("body"))
+            hasBody = true;
+    }
+    return hasBody && !fb2.hasError();
+}
 
 BookDownloader::BookDownloader(QNetworkAccessManager* nam, QObject* parent)
     : QObject(parent), m_nam(nam)
@@ -189,7 +367,7 @@ bool BookDownloader::saveIndex() const
     return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() && f.commit();
 }
 
-void BookDownloader::writeEntry(const InFlight& f)
+bool BookDownloader::writeEntry(const InFlight& f)
 {
     Entry e;
     e.path    = f.finalPath;
@@ -198,8 +376,13 @@ void BookDownloader::writeEntry(const InFlight& f)
     e.coverUrl = f.coverUrl;
     e.bytes   = f.receivedBytes;
     e.addedAt = QDateTime::currentMSecsSinceEpoch();
+    const auto previous = m_index.value(f.md5);
     m_index.insert(f.md5, e);
-    saveIndex();
+    if (saveIndex())
+        return true;
+    if (previous.path.isEmpty()) m_index.remove(f.md5);
+    else m_index.insert(f.md5, previous);
+    return false;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -260,10 +443,17 @@ void BookDownloader::downloadBook(const QString& md5In, const QString& suggested
                                   const QString& title, double expectedBytes,
                                   const QString& author)
 {
-    if (!author.isEmpty())
-        m_pendingAuthor.insert(md5In.trimmed().toLower(), author);
     const QString md5 = md5In.trimmed().toLower();
-    if (md5.isEmpty()) { emit failed(md5, QStringLiteral("empty md5")); return; }
+    static const QRegularExpression digestPattern(QStringLiteral("^[0-9a-f]{32}$"));
+    if (!digestPattern.match(md5).hasMatch()) {
+        emit failed(md5, tr("This book does not have a valid download identifier."));
+        return;
+    }
+    const QString name = suggestedName.isEmpty() ? (md5 + QStringLiteral(".epub")) : suggestedName;
+    if (!BookFormat::supported(QFileInfo(name).suffix())) {
+        emit failed(md5, tr("The reader on this device does not support this book format."));
+        return;
+    }
 
     // Idempotent: already on disk → just re-announce it.
     if (isDownloaded(md5)) { emit finished(md5, localBook(md5)); return; }
@@ -274,12 +464,13 @@ void BookDownloader::downloadBook(const QString& md5In, const QString& suggested
         return;
     }
 
+    if (!author.isEmpty()) m_pendingAuthor.insert(md5, author);
     InFlight job;
     job.generation = ++m_nextGeneration;
     job.md5 = md5;
     job.title = title;
     if (m_coverLookup) job.coverUrl = m_coverLookup(title, author);
-    job.suggestedName = suggestedName.isEmpty() ? (md5 + QStringLiteral(".epub")) : suggestedName;
+    job.suggestedName = name;
     job.expectedBytes = static_cast<qint64>(expectedBytes);
     m_queue.append(std::move(job));
     // Queued notifications use the existing signal; consumers read canonical state.
@@ -518,7 +709,8 @@ void BookDownloader::issueAttempt(InFlight& f)
         failAndCleanup(f, QStringLiteral("cannot open .part file: %1").arg(err));
         return;
     }
-    f.receivedBytes = 0; f.sanityChecked = false;
+    f.receivedBytes = 0; f.headersChecked = false;
+    m_digest.reset();
     f.lastProgressEmit = 0; f.lastProgressBytes = 0;
 
     QNetworkRequest req{QUrl(f.urls.value(f.urlIdx))};
@@ -541,23 +733,25 @@ void BookDownloader::onReadyRead()
     QNetworkReply* reply = f.reply.data();
     if (!reply) return;
 
-    const QByteArray chunk = reply->readAll();
-    if (chunk.isEmpty()) return;
+    drainReply(f, false);
+}
 
-    if (!f.sanityChecked) {
-        f.sanityChecked = true;
-        const QString ct = reply->header(QNetworkRequest::ContentTypeHeader).toString();
-        if (detectStaleHtml(chunk, ct)) {
-            qWarning() << "[BookDownloader] download returned HTML; trying next mirror";
-            f.lastFailure = QStringLiteral("Download returned an HTML page instead of a book; the provider link may have expired.");
-            reply->disconnect(this);
-            reply->abort();
-            reply->deleteLater();
-            f.reply.clear();
-            if (f.file) { f.file->close(); f.file->remove(); delete f.file; f.file = nullptr; }
-            startNextUrlOrFail(f);   // stale key is URL-level, skip this URL's retries
-            return;
+bool BookDownloader::drainReply(InFlight& f, bool finished)
+{
+    QNetworkReply* reply = f.reply.data();
+    if (!f.headersChecked) {
+        const QString type = reply->header(QNetworkRequest::ContentTypeHeader).toString();
+        const QByteArray prefix = reply->peek(4096).trimmed().toLower();
+        if (type.contains(QLatin1String("text/html"), Qt::CaseInsensitive)
+            || prefix.startsWith("<html") || prefix.startsWith("<!doctype")) {
+            f.lastFailure = tr("The provider returned an HTML page instead of a book.");
+            closeAndDeletePart(f);
+            startNextUrlOrFail(f);
+            return false;
         }
+        if (!finished && reply->bytesAvailable() < 4096)
+            return true;
+        f.headersChecked = true;
         // Honour a safe Content-Disposition filename (only finalPath; partPath
         // stays in sync with the already-open QFile, renamed at finalize).
         const QString cd = reply->header(QNetworkRequest::ContentDispositionHeader).toString();
@@ -580,11 +774,17 @@ void BookDownloader::onReadyRead()
         }
     }
 
-    if (f.file) {
-        const qint64 written = f.file->write(chunk);
-        if (written < 0) { failAndCleanup(f, QStringLiteral("disk write failed: %1").arg(f.file->errorString())); return; }
-        f.receivedBytes += written;
+    std::array<char, 64 * 1024> chunk;
+    while (reply->bytesAvailable() > 0) {
+        const qint64 count = reply->read(chunk.data(), chunk.size());
+        if (count <= 0 || f.file->write(chunk.data(), count) != count) {
+            failAndCleanup(f, tr("Could not write the complete book to the download folder."));
+            return false;
+        }
+        m_digest.addData(QByteArrayView(chunk.data(), count));
+        f.receivedBytes += count;
     }
+    return true;
 }
 
 void BookDownloader::onProgressFromReply(qint64 received, qint64 total)
@@ -612,16 +812,23 @@ void BookDownloader::onFinished()
     const QNetworkReply::NetworkError err = reply->error();
     const QString reason = networkFailure(QStringLiteral("Book download"), reply);
 
-    if (err == QNetworkReply::NoError) {
-        const QByteArray tail = reply->readAll();
-        if (!tail.isEmpty() && f.file) { f.file->write(tail); f.receivedBytes += tail.size(); }
-    }
-    reply->deleteLater();
-    f.reply.clear();
-
     if (err != QNetworkReply::NoError) {
         qWarning() << "[BookDownloader] download:" << reason;
         retryOrFailover(f, reason);
+        return;
+    }
+    if (!drainReply(f, true))
+        return;
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const auto contentLength = reply->header(QNetworkRequest::ContentLengthHeader);
+    const bool sizeMatches = !contentLength.isValid() || !reply->rawHeader("Content-Encoding").isEmpty()
+        || contentLength.toLongLong() == f.receivedBytes;
+    reply->deleteLater();
+    f.reply.clear();
+    if (status != 200 || !sizeMatches) {
+        f.lastFailure = tr("The provider returned an incomplete book.");
+        closeAndDeletePart(f);
+        startNextUrlOrFail(f);
         return;
     }
     finalizeSuccess(f);
@@ -629,13 +836,29 @@ void BookDownloader::onFinished()
 
 void BookDownloader::finalizeSuccess(InFlight& f)
 {
-    if (f.file) { f.file->close(); delete f.file; f.file = nullptr; }
-
-    if (f.receivedBytes <= 0) {
-        QFile::remove(f.partPath);
-        failAndCleanup(f, QStringLiteral("server returned empty body"));
+    if (!f.file->flush()) {
+        failAndCleanup(f, tr("Could not save the complete book to disk."));
         return;
     }
+    f.file->close();
+    if (f.file->error() != QFileDevice::NoError) {
+        failAndCleanup(f, tr("Could not close the downloaded book."));
+        return;
+    }
+    const QString ext = QFileInfo(f.finalPath).suffix();
+    if (m_digest.result().toHex() != f.md5.toLatin1()
+        || QFileInfo(*f.file).size() != f.receivedBytes
+        || !BookFormat::validatePayload(f.partPath, ext)) {
+        f.lastFailure = !BookFormat::supported(ext)
+            ? tr("The reader on this device does not support the downloaded format.")
+            : tr("The downloaded book failed verification.");
+        closeAndDeletePart(f);
+        startNextUrlOrFail(f);
+        return;
+    }
+    delete f.file;
+    f.file = nullptr;
+
     if (!QFile::rename(f.partPath, f.finalPath)) {
         const QString reason = QStringLiteral("rename %1 -> %2 failed").arg(f.partPath, f.finalPath);
         QFile::remove(f.partPath);
@@ -645,11 +868,14 @@ void BookDownloader::finalizeSuccess(InFlight& f)
 
     const QString md5 = f.md5;
     const QString finalPath = f.finalPath;
+    const double bytes = static_cast<double>(f.receivedBytes);
+    if (!writeEntry(f)) {
+        QFile::remove(finalPath);
+        failAndCleanup(f, tr("Could not record the completed book."));
+        return;
+    }
     qInfo() << "[BookDownloader] complete md5=" << md5 << "path=" << finalPath
             << "bytes=" << f.receivedBytes;
-
-    const double bytes = static_cast<double>(f.receivedBytes);
-    writeEntry(f);
     delete m_active; m_active = nullptr;
     QPointer<BookDownloader> guard(this);
     emit progress(md5, bytes, bytes);
@@ -728,20 +954,12 @@ void BookDownloader::closeAndDeletePart(InFlight& f)
     }
 }
 
-bool BookDownloader::detectStaleHtml(const QByteArray& firstChunk, const QString& contentType) const
-{
-    if (contentType.contains(QStringLiteral("text/html"), Qt::CaseInsensitive)) return true;
-    if (firstChunk.size() >= 5) {
-        const QByteArray head = firstChunk.left(512).trimmed().toLower();
-        if (head.startsWith("<!doctype html") || head.startsWith("<html") || head.startsWith("<!doctype"))
-            return true;
-    }
-    return false;
-}
-
 bool BookDownloader::pickTargetFilename(InFlight& f)
 {
     if (DownloadMediaPaths::enabled()) {
+        // Content-Disposition belongs to the current mirror. Restore the
+        // original allocation before retrying or starting a different URL.
+        f.finalPath = f.partPath.isEmpty() ? QString() : f.partPath.chopped(5); // remove ".part"
         return !f.finalPath.isEmpty() && !DownloadMediaPaths::waitingForDrive(f.finalPath)
             && DownloadMediaPaths::destinationParentsSafe(DownloadMediaPaths::root(), f.finalPath)
             && QDir().mkpath(QFileInfo(f.finalPath).absolutePath());

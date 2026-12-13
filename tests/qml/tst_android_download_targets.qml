@@ -39,7 +39,11 @@ TestCase {
             function retry(world, id) { calls.push({ "op": "retry", "world": world, "id": id }) }
             function pause(world, id) { calls.push({ "op": "pause", "world": world, "id": id }) }
             function resume(world, id) { calls.push({ "op": "resume", "world": world, "id": id }) }
-            function cancel(world, id) { calls.push({ "op": "cancel", "world": world, "id": id }) }
+            property string rejectId: ""
+            function cancel(world, id) {
+                calls.push({ "op": "cancel", "world": world, "id": id })
+                return id !== rejectId
+            }
             function dismissFailure(world, id) { calls.push({ "op": "dismissFailure", "world": world, "id": id }) }
         }
     }
@@ -191,6 +195,38 @@ TestCase {
         compare(env.api.calls.length, 2)
         compare(env.api.calls[1].op, "retry")
         compare(env.api.calls[1].id, "dl-retry")
+    }
+
+    function test_cancel_is_limited_to_confirmed_jobs() {
+        const fixture = buildPage(false)
+        const page = fixture.page
+        const api = fixture.api
+        const first = api.jobList[0]
+        const later = job("dl-later", first.groupKey, "queued", {title: "Later", canCancel: true})
+        actionNamed(page, "Cancel").triggered()
+        verify(page.confirmationOpen)
+        api.jobList = [first, later]
+        page.refresh()
+        page.runConfirmedAction()
+        compare(api.calls.length, 1)
+        compare(api.calls[0].id, first.id)
+
+        api.calls = []
+        page.requestCancellation("theatre", [first], first.title)
+        api.jobList = [later]
+        page.runConfirmedAction()
+        compare(api.calls.length, 0)
+        verify(page.mutationMessage.length > 0)
+        page.requestCancellation("theatre", [later], later.title)
+        page.closeConfirmation()
+        compare(api.calls.length, 0)
+
+        api.jobList = [first, later]
+        api.rejectId = later.id
+        page.requestCancellation("theatre", [first, later], "Two episodes")
+        page.runConfirmedAction()
+        compare(api.calls.length, 2)
+        verify(page.mutationMessage.includes("Later"))
     }
 
     function test_desktop_download_actions_keep_text_size() {

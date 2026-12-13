@@ -1,13 +1,8 @@
 #pragma once
-// VaultIdentity — the content-addressed file identity registry (Slice 2). Gives
-// every local file a stable id so its progress survives rename/move/restart
-// (spec §8). The id is `vault:` + SHA-1 of `normalizedPath::size::mtimeMs`
-// (Groundworks contract, decision 2 of the plan), so a plain rename yields a NEW
-// computed id — and reconcile() re-attaches it: a known id whose file has
-// vanished, matched by an UNIQUE fresh file of the same (size, mtimeMs)
-// signature, is aliased to the new file so progress follows. Ambiguous matches
-// (two candidates) are left parked, never silently merged — the "same content,
-// new location" ceremony is Slice 21.
+// Progress is keyed by a stable id. A rename changes the computed path-based
+// id, so reconcile() only carries the old id forward for a unique size and
+// timestamp match with the same filesystem identity. Older entries without
+// that evidence stay separate. Explicit copy decisions remain independent.
 //
 // File-backed JSON at <vaultDir>/identity.json via VaultStoreIo. Progress keys
 // to resolve(computeId(...)); the recorded path aliases are the Reader 2 bridge
@@ -51,8 +46,8 @@ public:
     Q_INVOKABLE bool knows(const QString& id) const;
 
     // Batch reconcile against a fresh scan's file facts. Migrates unambiguous
-    // renames/moves so progress follows; parks the ambiguous/vanished. Pure over
-    // (facts, registry) — the Qt Test drives it directly, no disk churn.
+    // renames/moves so progress follows; parks the ambiguous/vanished. Moving state requires
+    // a matching filesystem identity recorded before the original vanished.
     struct FileFacts {
         QString path;
         qint64 size = 0;
@@ -111,6 +106,7 @@ private:
         QString path;
         qint64 size = 0;
         qint64 mtimeMs = 0;
+        QString fileKey;
     };
 
     void load();
