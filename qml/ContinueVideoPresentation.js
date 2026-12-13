@@ -8,10 +8,11 @@ var knownRevision = -1
 function exactDetailId(entry) {
     if (typeof entry.id !== "string" || typeof entry.libraryId !== "string")
         return ""
+    var type = entry.type || (entry.resume && entry.resume.subType)
     var match
-    if (entry.type === "movie")
-        match = /^(tt[0-9]{1,12}|tmdb:[1-9][0-9]{0,9})$/.exec(entry.id)
-    else if (entry.type === "series")
+    if (type === "movie")
+        match = /^(tt[0-9]{1,12}|(?:tmdb:(?:movie:)?|kitsu:)[1-9][0-9]{0,9})$/.exec(entry.id)
+    else if (type === "series")
         match = /^(tt[0-9]{1,12}|tmdb:[1-9][0-9]{0,9}):(0|[1-9][0-9]{0,4}):[1-9][0-9]{0,4}$/.exec(entry.id)
     return match && match[0] === entry.id && match[1] === entry.libraryId ? match[1] : ""
 }
@@ -36,7 +37,8 @@ function forEntry(entry, catalog) {
     for (var i = 2; i < id.length; ++i) hue = (hue * 31 + id.charCodeAt(i)) % 360
     return {
         title: info && info.title ? String(info.title) : "",
-        type: detailId ? entry.type : info && info.type ? (info.type === "movie" ? "movie" : "series") : "",
+        type: detailId ? (entry.type || entry.resume.subType)
+                       : info && info.type ? (info.type === "movie" ? "movie" : "series") : "",
         detailId: detailId,
         cover: imdb ? "https://live.metahub.space/poster/small/" + id + "/img" : "",
         c1: Qt.hsla(hue / 360, 0.29, 0.30, 1),

@@ -4,10 +4,12 @@ const path = require('node:path');
 const vm = require('node:vm');
 const main = fs.readFileSync(path.join(__dirname, '../qml/Main.qml'), 'utf8');
 const pendingCalls = [];
-const shell = { vinylWorld: {}, Qt: { callLater: callback => pendingCalls.push(callback) } };
+const messages = [];
+const shell = { vinylWorld: {}, Qt: { callLater: callback => pendingCalls.push(callback) },
+  qsTr: text => text, localLaunchToast: { flash: message => messages.push(message) } };
 shell.win = shell;
 vm.createContext(shell);
-for (const name of ['openUniverseTrailer', 'startPendingUniverseTrailer', 'closeUniverseTrailer']) {
+for (const name of ['openUniverseTrailer', 'startPendingUniverseTrailer', 'failUniverseTrailer', 'closeUniverseTrailer']) {
   const start = main.indexOf('    function ' + name + '(');
   assert.ok(start >= 0, 'missing shell route ' + name);
   vm.runInContext(main.slice(start, main.indexOf('\n    }', start) + 6), shell);
@@ -84,15 +86,16 @@ shell.vinylWorld.session = session;
 shell.vinylWorld.canEnterVinyl = true;
 shell.universeTrailer = { active: false, title: '', invoker: null, request: null, playbackWorld: null,
   get item() { return this.active ? { surface, takeKeyboardFocus() {} } : null } };
-const playbackSignals = { win: shell, Qt: shell.Qt, target: session, universeTrailer: shell.universeTrailer,
+const playbackSignals = { win: shell, Qt: shell.Qt, qsTr: shell.qsTr, target: session, universeTrailer: shell.universeTrailer,
   get request() { return shell.universeTrailer.request; } };
 vm.createContext(playbackSignals);
-for (const name of ['dismissAfterPlaybackSignal', 'onSourceStateChanged']) {
+for (const name of ['dismissAfterPlaybackSignal', 'reportFailure', 'onSourceStateChanged']) {
   const declaration = main.slice(main.indexOf('id: universeTrailer')).match(new RegExp('^( +)function ' + name + '\\([^\\n]*\\n[\\s\\S]*?^\\1}', 'm'));
   assert.ok(declaration, 'missing trailer signal handler ' + name);
   vm.runInContext(declaration[0], playbackSignals);
 }
 shell.universeTrailer.dismissAfterPlaybackSignal = playbackSignals.dismissAfterPlaybackSignal;
+shell.universeTrailer.reportFailure = playbackSignals.reportFailure;
 shell.universeLayer = { parkedForVinyl: false, item: null };
 shell.openWorld = medium => assert.fail('a trailer must not open ' + medium);
 const trailer = { videoId: 'UrJmNU1GeMg', title: 'Percy Jackson trailer', cover: 'featured.jpg' };
@@ -154,6 +157,7 @@ assert.equal(session.activeQueueRow, selected, 'a clip that never started leaves
 session.rejectPlayback = true;
 shell.openUniverseTrailer(trailer);
 assert.equal(shell.universeTrailer.active, false, 'a rejected handoff closes the overlay');
+assert.equal(messages.at(-1), 'Trailer unavailable.');
 assert.equal(session.activeQueueRow, selected);
 session.rejectPlayback = false;
 seedMusic(false);
@@ -176,6 +180,7 @@ for (const state of ['error', 'ended']) {
   assert.equal(shell.universeTrailer.active, false, state + ' dismisses the trailer');
   assert.equal(session.activeQueueRow.queueId, 'music-1');
 }
+assert.deepEqual(messages, ['Trailer unavailable.', 'Trailer could not be played.']);
 seedMusic();
 shell.openUniverseTrailer(trailer);
 session.sourceState = 'error';
@@ -184,6 +189,7 @@ shell.closeUniverseTrailer();
 shell.openUniverseTrailer(trailer);
 pendingCalls.shift()();
 assert.equal(shell.universeTrailer.active, true, 'a deferred failure from an old clip cannot close a new clip');
+assert.equal(messages.length, 2, 'an old failure cannot report against a new clip');
 shell.closeUniverseTrailer();
 session.queue = [];
 session.queueIndex = -1;

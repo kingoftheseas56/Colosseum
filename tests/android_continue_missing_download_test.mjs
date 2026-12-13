@@ -28,6 +28,8 @@ for (const [type, id, title, position, root] of cases) {
         const calls = [];
         const c = {
             VideoPresentation: { forEntry: () => ({ type }) },
+            cancelCatalogueRoute() {},
+            cancelPendingVinylContinueOpen() {},
             EpisodeBrowser: episodes,
             Download: { localFileAvailable: path => { assert.equal(path, '/download/removed.mp4'); return exists; } },
             openLocalVideoSession: value => calls.push(['local', value]),
@@ -49,6 +51,7 @@ for (const [type, id, title, position, root] of cases) {
         if (exists) {
             assert.equal(calls[0][1].path, entry.resume.localPath);
             assert.equal(calls[0][1].position, position);
+            assert.equal(calls[0][1].playbackContext.resumePosition, position);
         } else {
             const target = calls[0][1];
             assert.equal(target.id, root);
@@ -68,7 +71,7 @@ for (const [type, id, title, position, root] of cases) {
                 assert.equal(sheetCalls[0][3].resumePosition, position);
             }
             const sessions = [];
-            const playback = { EpisodeBrowser: episodes, setGuiStallContext() {},
+            const playback = { EpisodeBrowser: episodes, setGuiStallContext() {}, cancelCatalogueRoute() {},
                 Sessions: { openOrSwitch: value => sessions.push(value) } };
             playback.win = playback;
             vm.createContext(playback);
@@ -92,12 +95,13 @@ for (const warm of [false, true]) {
         calls.push(intent);
     } };
     for (const name of ['backRequested', 'minimizeRequested', 'fullscreenRequested', 'closeRequested',
-                        'playLocalRequested', 'playArrivingRequested', 'openItemRequested', 'libraryRemovalRequested',
-                        'openExtensionsRequested'])
+                        'playLocalRequested', 'localMediaRequested', 'playArrivingRequested', 'openItemRequested', 'libraryRemovalRequested',
+                        'openExtensionsRequested', 'smartPickStarted', 'smartPickFailed'])
         item[name] = { connect() {} };
     item.playRequested = { connect() { playConnected = true; } };
     const c = { theatreSeriesLayer: { active: warm, item: warm ? item : null },
         cancelCatalogueRoute() {}, wall: {}, openMovieSession() {}, worldStack: { current: 'Theatre' },
+        prepareDockPickDetail() {}, attachDockPickDetail() {},
         Qt: { binding: f => f } };
     c.win = c;
     vm.createContext(c);
@@ -128,10 +132,12 @@ const p = { resumePromptMinSec: 30, resumeRestartThreshold: 0.8,
     resolveAdjacentContext: () => ({}), wakeChrome() {} };
 for (const name of ['clearActiveDirectHeaders', 'clearAbLoop', 'cancelSleepTimer',
     'resetSkipSegments', 'resetTrackAutomation', 'cancelUpNext', 'updateMediaSubtitle',
-    'fetchSubtitles', 'playStreamAt', 'maybeHydrateContext']) p[name] = () => {};
-const playerContext = { root: p, mpv: { duration: 5796.46, pause: false } };
+    'fetchSubtitles', 'playStreamAt', 'maybeHydrateContext', 'closeMenus',
+    'forceActiveFocus', 'resetRecoveryWatch']) p[name] = () => {};
+const playerContext = { root: p, mpv: { duration: 5796.46, pause: false, loadSource() {} },
+    Qt: { platform: { os: "android" } }, DirectSourcePolicy: { admitProviderUrl: () => "" } };
 vm.createContext(playerContext);
-for (const name of ['clearStreamRouteRestore', 'resetRecoveryResume', 'playTorrent', 'restoreState', 'shouldSkipResumePrompt', 'prepareResumeChoice'])
+for (const name of ['clearStreamRouteRestore', 'resetRecoveryResume', 'playTorrent', 'playLocalFile', 'restoreState', 'shouldSkipResumePrompt', 'prepareResumeChoice'])
     vm.runInContext(production(playerSource, name), playerContext);
 Object.assign(p, playerContext);
 for (const [position, explicit, prompt] of [[5132.649, true, true], [1200, true, true],
@@ -145,7 +151,22 @@ for (const [position, explicit, prompt] of [[5132.649, true, true], [1200, true,
     else assert.equal(p.pendingSeekSec, 0);
     checks++;
 }
-for (const name of ['playUrl', 'playLocalFile', 'playRemoteUrl'])
+for (const position of [29.5, 799, 800, 850, 899, 900]) {
+    for (const duration of [0, 1000]) {
+        for (const explicit of [true, false]) {
+            playerContext.mpv.duration = duration;
+            p.playLocalFile({ id: 'tt0063350', localPath: '/fixture.mp4', position,
+                playbackContext: explicit ? { resumePosition: position } : {} });
+            const ordinaryRestart = !explicit && duration > 0 && position / duration >= 0.8;
+            const prompt = position > 30 && !ordinaryRestart;
+            assert.equal(p.prepareResumeChoice(), prompt);
+            if (prompt) assert.equal(p.resumeChoiceSec, position);
+            else assert.equal(p.pendingSeekSec, ordinaryRestart ? 0 : position);
+            checks++;
+        }
+    }
+}
+for (const name of ['playUrl', 'playRemoteUrl'])
     assert.match(production(playerSource, name), /root\.explicitResumePosition = false/,
         `${name} cannot inherit an earlier explicit Continue intent`);
 console.log(`ANDROID_CONTINUE_MISSING_DOWNLOAD PASS cases=${checks}`);

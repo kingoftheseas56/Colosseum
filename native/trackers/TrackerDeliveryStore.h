@@ -232,7 +232,7 @@ public:
     std::optional<TrackerDeliveryOperation> operation(const QString &operationId) const;
     bool adoptPrivateStateFrom(const TrackerDeliveryStore &source,
                                QString *error = nullptr);
-    QList<TrackerDeliveryOperation> readyOperations(qint64 nowMs) const;
+    QList<TrackerDeliveryOperation> readyOperations(TrackerProviderId providerId, qint64 nowMs) const;
     bool resumeKnownUnsentAfterReconnect(TrackerProviderId providerId,
                                          const QString &remoteAccountId,
                                          quint64 connectionGeneration,
@@ -240,7 +240,8 @@ public:
     int discardKnownUnsent(TrackerProviderId providerId,
                            const QString &remoteAccountId,
                            QString *error = nullptr);
-    bool markDelivering(const QString &operationId,
+    bool markDelivering(TrackerProviderId providerId,
+                        const QString &operationId,
                         const TrackerDeliverySource *source,
                         qint64 nowMs,
                         QString *error = nullptr);

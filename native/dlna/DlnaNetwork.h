@@ -17,6 +17,7 @@ struct DlnaNetAdapter {
     QString ifName;  // pupnp UpnpInit2 argument (Windows: the adapter GUID)
     QString ip;      // the IPv4 address pupnp will bind
     QString label;   // UI text, e.g. "Wi-Fi · 192.168.1.20" (friendly name, may be Unicode)
+    QString networkId;
 };
 
 class DlnaNetwork
@@ -28,6 +29,9 @@ public:
     // The one home adapter per the network rules; nullopt when there is none (the server must
     // then refuse to start with "No home network found").
     static std::optional<DlnaNetAdapter> pickHomeAdapter();
+
+    // Stable connected network profile for this adapter. Empty means it cannot be identified.
+    static QString networkIdentity(const QString& ifName);
 
     // RFC1918 (10/8, 172.16/12, 192.168/16) dotted-quad check.
     static bool isPrivateIpv4(const QString& dottedQuad);

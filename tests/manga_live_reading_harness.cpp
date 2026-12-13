@@ -372,7 +372,55 @@ int main(int argc, char** argv) {
                   "move preview treats a chapter as one readable CBZ file");
             MangaDownloader reopened(&nam);
             CHECK(reopened.localPages(id) == d.localPages(id), "relaunch preserves the CBZ reader manifest");
-            CHECK(reopened.deleteChapter(id).value("success").toBool() && !QFileInfo::exists(archive),
+            QThreadPool::globalInstance()->waitForDone();
+            QFile replaced(archive);
+            const QDateTime originalModified = QFileInfo(archive).lastModified();
+            CHECK(replaced.open(QIODevice::ReadWrite), "fixture can open chapter bytes");
+            const qsizetype centralHeader = replaced.readAll().indexOf(QByteArray::fromHex("504b0102"));
+            // CDH+10 is the ZIP compression method. Method 14 (LZMA) leaves the
+            // existing file names and lengths visible but cannot be inflated by the reader.
+            CHECK(centralHeader >= 0 && replaced.seek(centralHeader + 10)
+                      && replaced.write(QByteArray::fromHex("0e00")) == 2,
+                  "fixture can set an unsupported compression method without changing the member list");
+            replaced.close();
+            CHECK(replaced.open(QIODevice::ReadWrite)
+                      && replaced.setFileTime(originalModified.addSecs(2), QFileDevice::FileModificationTime),
+                  "fixture can mark the same-size archive as changed");
+            replaced.close();
+            CHECK(QFileInfo(archive).lastModified() != originalModified
+                      && MangaTankoban::CbzArchive::imageEntries(archive).size() == 18,
+                  "replacement invalidates the cache while keeping every indexed member name");
+            CHECK(reopened.statusOf(id).value("state").toString() == "partial"
+                      && !reopened.isDownloaded(id) && reopened.localPages(id).isEmpty(),
+                  "matching names cannot make an unsupported archive locally ready");
+
+            CHECK(replaced.open(QIODevice::WriteOnly | QIODevice::Truncate)
+                      && replaced.write("not an archive") > 0, "fixture can replace chapter bytes");
+            replaced.close();
+            CHECK(reopened.statusOf(id).value("state").toString() == "partial"
+                      && !reopened.isDownloaded(id) && reopened.localPages(id).isEmpty(),
+                  "a same-path invalid replacement cannot retain local readiness");
+            CHECK(QFile::remove(archive), "fixture can remove the chapter payload");
+            CHECK(reopened.statusOf(id).value("state").toString() == "missing"
+                      && reopened.downloadedChapters().value(0).toMap().value("missing").toBool(),
+                  "reader readiness and the completed ledger agree when the archive disappears");
+            MangaDownloader repair(&nam, nullptr, [](const QString&, MangaImageHostResolver::LookupDone done) {
+                done(QStringLiteral("203.0.113.10"));
+            });
+            CHECK(repair.statusOf(id).value("state").toString() == "missing",
+                  "cold reload keeps a missing archive available for explicit repair");
+            int repaired = 0;
+            QObject::connect(&repair, &MangaDownloader::finished, &repair, [&](const QString&) { ++repaired; });
+            repair.downloadChapter(id, "series", "Fixture", "Chapter 1");
+            CHECK(repaired == 0, "repair does not report synchronous success from the stale index");
+            for (int turn = 0; turn < 10 && repaired == 0; ++turn) {
+                waitFor([&] { return nam.active > 0 || repaired > 0; });
+                nam.finishImages();
+            }
+            CHECK(repaired == 1 && repair.isDownloaded(id) && repair.localPages(id).size() == 18,
+                  "explicit repair completes with a readable chapter");
+            const QString repairedArchive = repair.localPages(id).value(0).toMap().value("archive").toString();
+            CHECK(repair.deleteChapter(id).value("success").toBool() && !QFileInfo::exists(repairedArchive),
                   "deleting a chapter removes the CBZ");
         }
     }

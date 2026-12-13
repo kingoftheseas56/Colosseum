@@ -11,6 +11,7 @@ import QtQuick.Controls
 import QtQuick.Effects
 import QtQuick.Window
 import "BiblioApi.js" as BiblioApi
+import "BiblioLibraryApi.js" as LibraryApi
 import "AbbApi.js" as Abb
 import "ExtensionsCatalog.js" as ExtensionCatalog
 import "EssentialInstall.js" as EssentialInstall
@@ -73,6 +74,13 @@ Item {
     property Item backdrop
     property bool androidHost: Qt.platform.os === "android"
         || !!(detail.Window.window && detail.Window.window.phonePreviewActive === true)
+    property bool epubOnly: Qt.platform.os === "android"
+    property bool unsupportedEditions: false
+    property bool unsupportedTorrents: false
+    property var localReadCopies: []
+    property var localReadCopy: null
+    property string selectedEditionId: ""
+    property string selectedEditionTransport: ""
     property real safeAreaLeft: detail.SafeArea.margins.left
     property real safeAreaRight: detail.SafeArea.margins.right
     readonly property bool narrowPortrait: !!(detail.Window.window && detail.Window.window.narrowPortrait === true)
@@ -262,6 +270,8 @@ Item {
     }
 
     onBookChanged: {
+        detail.selectedEditionId = String((detail.book && detail.book.editionId) || "")
+        detail.selectedEditionTransport = String((detail.book && detail.book.editionTransport) || "")
         detail.loadPinnedAppleDetails()
         detail.cancelVaultCatalogueRequest()
         detail.vaultCatalogueMetadata = null
@@ -340,23 +350,26 @@ Item {
     function loadLibgenEditions() {
         var gen = ++detail.libgenGeneration
         detail.editions = []
+        detail.unsupportedEditions = false
         detail.edLoading = false
         if (!detail.libgenEnabled || !detail.book || !detail.book.title) return
         detail.edLoading = true
         const queryBook = detail.currentBookDetails()
-        BiblioApi.searchLibgen(queryBook.title, queryBook.author, function(eds) {
+        BiblioApi.searchLibgen(queryBook.title, queryBook.author, function(eds, unsupported) {
             if (gen !== detail.libgenGeneration || !detail.libgenEnabled) return
+            detail.unsupportedEditions = !!unsupported
             detail.editions = eds
             detail.edLoading = false
             detail.refreshLocal()
             detail._resolvePendingLookup(detail.pendingReadGeneration)
-        })
+        }, detail.epubOnly)
     }
 
     // ── torrents: live federated indexer search for this book (BookTorrents facade) ──
     function loadTorrents() {
         var service = detail.bookTorrentsRef
         detail.torrents = []
+        detail.unsupportedTorrents = false
         detail.torExpanded = false       // a new book collapses the shelf back to the top matches
         if (!detail.tankorentEnabled || !service || !detail.book || !detail.book.title) {
             detail.torLoading = false
@@ -372,7 +385,9 @@ Item {
         ignoreUnknownSignals: true
         function onResultsReady(rows) {
             if (!detail.tankorentEnabled) return
-            detail.torrents = rows || []
+            const found = Array.from(rows || [])
+            detail.torrents = found.filter(row => detail.supportsTorrent(row))
+            detail.unsupportedTorrents = found.length > 0 && detail.torrents.length === 0
             detail.torLoading = false
             detail.refreshLocal()
             detail._resolvePendingLookup(detail.pendingReadGeneration)
@@ -407,9 +422,18 @@ Item {
         var base = (detail.book && detail.book.title) ? detail.book.title : "book"
         return base + "." + ((ed && ed.format) ? ed.format : "epub")
     }
+    function supportsEdition(row) {
+        return !detail.epubOnly || BiblioApi.libgenFormatTier(row.format, true) > 0
+    }
+    function supportsTorrent(row) {
+        // Unknown labels require the manifest; only the native picker can admit a file.
+        const format = String(row.format || "").toLowerCase()
+        return !detail.epubOnly || row.pack || format === "epub" || format === "ebook" || !format
+    }
+    function unsupportedBookMessage() { return qsTr("This device can only read EPUB editions.") }
     function bestEdition() {
-        for (var i = 0; i < detail.editions.length; i++) if (detail.editions[i].best) return detail.editions[i]
-        return detail.editions.length ? detail.editions[0] : null
+        const supported = detail.editions.filter(row => detail.supportsEdition(row))
+        return supported.find(row => row.best) || supported[0] || null
     }
     function collectionEntry() {
         return { "id": detail.pairKey, "type": "book",
@@ -421,18 +445,19 @@ Item {
             detail.collectionRef.add("biblio", detail.collectionEntry())
     }
     function _bookIdentity() { return String(detail.pairKey || "") }
-    function _progressIdentity() {
-        if (detail.book && detail.book.id !== undefined && String(detail.book.id).length)
-            return String(detail.book.id)
-        return detail.localPath || ""
-    }
     function readingProgress() {
-        var id = detail._progressIdentity()
-        if (!id.length || !detail.progressRef || !detail.progressRef.get) return -1
-        var rec = detail.progressRef.get("book", id) || ({})
-        var value = Number(rec.progress)
-        if (!isFinite(value)) return -1
-        return Math.max(0, Math.min(1, value))
+        if (!detail.progressRef || !detail.progressRef.get || !detail.localPath.length) return -1
+        const copy = detail.localReadCopy
+        const rec = detail.progressRef.get("book", copy ? copy.id : detail._progressIdentity()) || ({})
+        if (Number.isFinite(rec.progress)) return rec.progress
+        const legacyPath = detail.progressRef.get("book", detail.localPath) || ({})
+        if (Number.isFinite(legacyPath.progress)) return legacyPath.progress
+        const legacy = detail.progressRef.get("book", detail._progressIdentity()) || ({})
+        return legacy.resume && legacy.resume.path === detail.localPath && Number.isFinite(legacy.progress)
+            ? legacy.progress : -1
+    }
+    function _progressIdentity() {
+        return String((detail.book && detail.book.id) || detail.localPath || "")
     }
     function primaryReadLabel() {
         if (detail.pendingReadTransport === "books" || detail.pendingReadTransport === "torrent")
@@ -514,7 +539,7 @@ Item {
             for (var i = 0; i < detail.editions.length; i++) {
                 var ed = detail.editions[i]
                 var md5 = String(ed.md5 || "")
-                if (!md5.length) continue
+                if (!md5.length || !detail.supportsEdition(ed)) continue
                 var bs = detail._status(books, md5)
                 if (detail._inFlight(String(bs.state || "")))
                     out.push(detail._candidate("books", md5, detail.fmtLabel(ed), detail.edMeta(ed), ed))
@@ -525,7 +550,7 @@ Item {
             for (var j = 0; j < detail.torrents.length; j++) {
                 var tor = detail.torrents[j]
                 var hash = String(tor.infoHash || "").toLowerCase()
-                if (!hash.length) continue
+                if (!hash.length || !detail.supportsTorrent(tor)) continue
                 var ts = detail._status(torrents, hash)
                 if (detail._inFlight(String(ts.state || "")))
                     out.push(detail._candidate("torrent", hash, tor.format || "EBOOK",
@@ -539,7 +564,7 @@ Item {
         if (detail.booksRef) {
             for (var i = 0; i < detail.editions.length; i++) {
                 var ed = detail.editions[i]
-                if (!ed.md5) continue
+                if (!ed.md5 || !detail.supportsEdition(ed)) continue
                 out.push(detail._candidate("books", ed.md5, detail.fmtLabel(ed), detail.edMeta(ed), ed))
             }
         }
@@ -547,7 +572,7 @@ Item {
             var cap = Math.min(detail.torrents.length, detail.torCap)
             for (var j = 0; j < cap; j++) {
                 var tor = detail.torrents[j]
-                if (!tor.infoHash) continue
+                if (!tor.infoHash || !detail.supportsTorrent(tor)) continue
                 out.push(detail._candidate("torrent", String(tor.infoHash).toLowerCase(),
                                            tor.format || "EBOOK", tor.title || "Torrent", tor))
             }
@@ -612,6 +637,7 @@ Item {
         } else {
             service.download(id, detail.book.title || "", detail.book.author || "")
         }
+        if (!detail._readIntentCurrent(gen)) return true
         var fresh = detail._status(service, id)
         detail.pendingReadState = String(fresh.state || "resolving")
         detail.pendingReadReceived = Number(fresh.received || 0)
@@ -621,7 +647,12 @@ Item {
     function chooseReadSource(candidate) {
         var gen = detail.pendingReadGeneration
         if (detail.pendingReadTransport !== "choice" || !detail._readIntentCurrent(gen)) return
-        detail._targetReadCandidate(candidate, gen)
+        if (candidate.path) {
+            detail.selectDownloadedCopy(candidate.transport, candidate.id)
+            if (detail.localReadCopy) detail.openDownloadedCopy(detail.localReadCopy)
+        } else {
+            detail._targetReadCandidate(candidate, gen)
+        }
         detail.restoreReadChoiceFocus()
     }
     function cancelReadChoice() {
@@ -638,10 +669,11 @@ Item {
         if (String(state.state || "") !== "done") return false
         var path = transport === "books" ? service.localBook(id) : service.localFile(id)
         if (!path) return false
-        detail.localPath = path
-        detail._clearReadIntent()
-        detail.readError = ""
-        detail.readRequested(path, detail.book)
+        if (!BiblioApi.readableDownloadedPath(path, detail.epubOnly)) {
+            detail._failRead(transport, id, detail.unsupportedBookMessage())
+            return false
+        }
+        detail.openDownloadedCopy({ transport: transport, id: id, path: path })
         return true
     }
     function _failRead(transport, id, reason) {
@@ -653,18 +685,18 @@ Item {
     }
     function _resolvePendingLookup(gen) {
         if (!detail._readIntentCurrent(gen) || detail.pendingReadTransport !== "lookup") return false
-        if (detail.preferredVaultCopy && detail.preferredVaultCopy.available) {
+        if (!detail.selectedEditionId && detail.preferredVaultCopy && detail.preferredVaultCopy.available) {
             detail.readVaultCopy(detail.preferredVaultCopy)
             return true
         }
         detail.refreshLocal()
         if (detail.localPath.length) {
-            var path = detail.localPath
-            detail._clearReadIntent()
-            detail.readRequested(path, detail.book)
+            detail.openDownloadedCopy(detail.localReadCopy)
             return true
         }
 
+        if (detail.localReadCopies.length > 1)
+            return detail._openReadChoice(detail.localReadCopies, gen)
         var active = detail._activeReadCandidates()
         if (active.length === 1) return detail._targetReadCandidate(active[0], gen)
         if (active.length > 1) return detail._openReadChoice(active, gen)
@@ -694,8 +726,8 @@ Item {
 
         // No LibGen edition exists. The torrent list is already ranked by BookTorrentRanker,
         // so its first row is the current product policy rather than a new QML heuristic.
-        if (detail.bookTorrentsRef && detail.torrents.length) {
-            var tor = detail.torrents[0]
+        var tor = detail.torrents.find(row => detail.supportsTorrent(row))
+        if (detail.bookTorrentsRef && tor) {
             return detail._targetReadCandidate(
                 detail._candidate("torrent", String(tor.infoHash || "").toLowerCase(),
                                   tor.format || "EBOOK", tor.title || "Torrent", tor), gen)
@@ -703,15 +735,20 @@ Item {
         var fallbackChoices = detail._trackedReadChoices()
         if (detail._openReadChoice(fallbackChoices, gen)) return true
         detail._invalidateReadIntent()
+        if (detail.unsupportedEditions || detail.unsupportedTorrents
+                || (detail.epubOnly && (detail.editions.length || detail.torrents.length))) {
+            detail.readError = detail.unsupportedBookMessage()
+            return false
+        }
         if (!detail.libgenEnabled && detail.booksRef
                 && detail.requestSource("colosseum.well.libgen", detail.readBook)) return true
-        detail.readError = "No tracked readable source yet"
+        detail.readError = qsTr("No tracked readable source yet")
         return false
     }
     function readBook() {
         detail.explicitEditionMd5 = ""
         const local = detail.preferredVaultCopy
-        if (local && local.available) {
+        if (!detail.selectedEditionId && local && local.available) {
             detail.readVaultCopy(local)
             return
         }
@@ -721,12 +758,19 @@ Item {
         }
         detail.refreshLocal()
         if (detail.localPath.length) {
-            detail._invalidateReadIntent()
-            detail.readError = ""
-            detail.readRequested(detail.localPath, detail.book)
+            detail.openDownloadedCopy(detail.localReadCopy)
             return
         }
         var gen = detail._beginReadIntent()
+        if (detail.selectedEditionId) {
+            const alternatives = detail.localReadCopies.concat(detail._trackedReadChoices().filter(candidate =>
+                !detail.localReadCopies.some(copy => copy.id === candidate.id && copy.transport === candidate.transport)))
+            if (!detail._openReadChoice(alternatives, gen)) {
+                detail._invalidateReadIntent()
+                detail.readError = qsTr("This edition is unavailable. Reconnect its drive or choose another edition.")
+            }
+            return
+        }
         detail._resolvePendingLookup(gen)
     }
 
@@ -761,6 +805,10 @@ Item {
     // Each download keeps its own edition. Deleting a copy is a separate Downloads action.
     function downloadEdition(ed) {
         if (!ed) return
+        if (!detail.supportsEdition(ed)) {
+            detail.readError = detail.unsupportedBookMessage()
+            return
+        }
         detail.explicitEditionMd5 = ""
         detail._invalidateReadIntent()
         detail.readError = ""
@@ -801,6 +849,10 @@ Item {
     }
     function downloadTorrent(row) {
         if (!row || !row.infoHash || !detail.bookTorrentsRef) return
+        if (!detail.supportsTorrent(row)) {
+            detail.readError = detail.unsupportedBookMessage()
+            return
+        }
         if (!detail.tankorentEnabled) {
             if (!detail.requestSource("colosseum.well.indexers", function() { detail.downloadTorrent(row) }))
                 detail.readError = qsTr("Tankorent is needed to download this edition.")
@@ -825,14 +877,20 @@ Item {
     function activateTorrentRow(row) {
         if (!row) return
         var st=detail._status(detail.bookTorrentsRef,String(row.infoHash||"").toLowerCase())
-        if (String(st.state||"") === "done" || detail._inFlight(String(st.state||""))) return
-        detail.downloadTorrent(row)
+        if (String(st.state || "") === "done") {
+            detail.selectDownloadedCopy("torrent", row.infoHash)
+            return
+        }
+        if (!detail._inFlight(String(st.state || ""))) detail.downloadTorrent(row)
     }
     function activateEditionRow(row) {
         if (!row) return
         var st=detail._status(detail.booksRef,String(row.md5||""))
-        if (String(st.state||"") === "done" || detail._inFlight(String(st.state||""))) return
-        detail.downloadEdition(row)
+        if (String(st.state || "") === "done") {
+            detail.selectDownloadedCopy("books", row.md5)
+            return
+        }
+        if (!detail._inFlight(String(st.state || ""))) detail.downloadEdition(row)
     }
     function audiobookBusy(state) {
         return state === "resolving" || state === "queued" || state === "downloading"
@@ -870,49 +928,86 @@ Item {
         })
     }
 
-    // "Do I have a readable copy?" remains one book-level question across BOTH transports.
+    function selectDownloadedCopy(transport, id) {
+        detail._invalidateReadIntent()
+        detail.selectedEditionId = String(id || "").toLowerCase()
+        detail.selectedEditionTransport = transport
+        detail.refreshLocal()
+        detail.readError = detail.localPath ? "" : qsTr("This edition is unavailable on this device.")
+    }
+    function openDownloadedCopy(copy) {
+        if (!copy || !copy.path) return
+        detail.selectedEditionId = copy.id
+        detail.selectedEditionTransport = copy.transport
+        detail.localReadCopy = copy
+        detail.localPath = copy.path
+        detail._invalidateReadIntent()
+        detail.readError = ""
+        detail.readRequested(copy.path, Object.assign({}, detail.book, {
+            editionId: copy.id, editionTransport: copy.transport
+        }))
+    }
     function refreshLocal() {
         const local = detail.preferredVaultCopy
-        if (detail.selectedVaultFileId || local) {
+        detail.localReadCopy = null
+        detail.localReadCopies = []
+        detail.localPath = ""
+        if (detail.selectedVaultFileId) {
             detail.localPath = local && local.available ? local.path : ""
             return
         }
-        var p = ""
-        var books = detail.booksRef
-        if (books)
-            for (var i = 0; i < detail.editions.length; i++) {
-                var md5 = String(detail.editions[i].md5 || "")
-                if (!md5.length) continue
-                var lp = books.localBook(md5)
-                if (lp) { p = lp; break }
-            }
-        // Source search is ephemeral, but the Books index is durable. A source can vanish,
-        // reorder, or return a different md5 on a later visit; recover the already-downloaded
-        // copy by the same normalized title+author identity Biblio uses for pairing.
-        if (!p && books && books.downloadedBooks) {
-            var wanted = BiblioApi.pairKey(detail.book ? detail.book.title : "",
-                                           detail.book ? detail.book.author : "")
-            if (wanted.length && wanted !== "|") {
-                var landed = books.downloadedBooks() || []
-                for (var k = 0; k < landed.length; k++) {
-                    var row = landed[k] || ({})
-                    if (row.missing || !String(row.path || "").length) continue
-                    if (BiblioApi.pairKey(row.title || "", row.author || "") === wanted) {
-                        p = String(row.path)
-                        break
-                    }
-                }
+
+        const copies = []
+        const wanted = detail.pairKey
+        function add(transport, id, path) {
+            id = String(id || "").toLowerCase()
+            if (!id || !BiblioApi.readableDownloadedPath(path, detail.epubOnly)
+                    || copies.some(copy => copy.id === id && copy.transport === transport)) return
+            const name = String(path).replace(/\\/g, "/").split("/").pop()
+            copies.push({ transport: transport, id: id, path: String(path), label: name,
+                          meta: transport === "books" ? qsTr("Downloaded from LibGen") : qsTr("Downloaded torrent") })
+        }
+        function addInventory(transport, service) {
+            if (!service || !service.downloadedBooks || !detail.book.author) return
+            const rows = service.downloadedBooks() || []
+            for (const row of rows) {
+                if (!row.missing && BiblioApi.pairKey(row.title, row.author) === wanted)
+                    add(transport, row.id, row.path)
             }
         }
-        var torrents = detail.bookTorrentsRef
-        if (!p && torrents)
-            for (var j = 0; j < detail.torrents.length; j++) {
-                var hash = String(detail.torrents[j].infoHash || "").toLowerCase()
-                if (!hash.length) continue
-                var lf = torrents.localFile(hash)
-                if (lf) { p = lf; break }
+        const books = detail.booksRef
+        const torrents = detail.bookTorrentsRef
+        for (const edition of detail.editions)
+            if (books && edition.md5) add("books", edition.md5, books.localBook(edition.md5))
+        for (const torrent of detail.torrents)
+            if (torrents && torrent.infoHash) add("torrent", torrent.infoHash, torrents.localFile(torrent.infoHash))
+        addInventory("books", books)
+        addInventory("torrent", torrents)
+
+        let last = null
+        if (!detail.selectedEditionId && detail.progressRef && detail.progressRef.recent) {
+            last = LibraryApi.matchBookProgress(detail.collectionEntry(), detail.progressRef.recent("book", 0, true))
+            const saved = last && last.resume && last.resume.book
+            if (saved && saved.editionId) {
+                detail.selectedEditionId = String(saved.editionId)
+                detail.selectedEditionTransport = String(saved.editionTransport || "")
             }
-        detail.localPath = p
+        }
+
+        if (detail.selectedEditionId) {
+            const selected = { editionId: detail.selectedEditionId, editionTransport: detail.selectedEditionTransport }
+            const path = BiblioApi.downloadedEditionPath(selected, books, torrents, detail.epubOnly)
+            add(selected.editionTransport, selected.editionId, path)
+            detail.localReadCopy = copies.find(copy => copy.id === detail.selectedEditionId
+                && copy.transport === detail.selectedEditionTransport) || null
+        } else if (last && last.resume && last.resume.path) {
+            detail.localReadCopy = copies.find(copy => copy.path === last.resume.path) || null
+        } else if (copies.length === 1) {
+            detail.localReadCopy = copies[0]
+        }
+        detail.localReadCopies = copies
+        detail.localPath = detail.localReadCopy ? detail.localReadCopy.path
+            : (!detail.selectedEditionId && local && local.available ? local.path : "")
     }
     Connections {
         target: detail.booksRef
@@ -1303,7 +1398,8 @@ Item {
                             Text {
                                 anchors.left: parent.left; anchors.leftMargin: 18
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: detail.torLoading ? qsTr("Searching Tankorent…") : qsTr("No Tankorent sources found")
+                                text: detail.torLoading ? qsTr("Searching Tankorent…")
+                                    : detail.unsupportedTorrents ? detail.unsupportedBookMessage() : qsTr("No Tankorent sources found")
                                 color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
                             }
                         }
@@ -1363,7 +1459,9 @@ Item {
                                     id: torInd
                                     anchors.right: parent.right; anchors.rightMargin: 18
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: torRow.dlState === "done" ? "✓"
+                                    text: torRow.dlState === "done"
+                                        ? (detail.selectedEditionTransport === "torrent" && detail.selectedEditionId === torRow.modelData.infoHash
+                                           ? qsTr("Selected") : qsTr("Ready"))
                                         : torRow.dlState === "downloading" ? (Math.round(torRow.dlPct * 100) + "%")
                                         : torRow.dlState === "resolving" ? "…"
                                         : torRow.dlState === "failed" ? "retry" : "↓"
@@ -1372,7 +1470,7 @@ Item {
                                     font.pixelSize: (torRow.dlState === "downloading" || torRow.dlState === "failed") ? 12 : 16
                                 }
                                 MouseArea { id: torMa; anchors.fill: parent; hoverEnabled: true
-                                    cursorShape: torRow.dlState === "done" ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                    cursorShape: Qt.PointingHandCursor
                                     onClicked: {
                                         torrentList.currentIndex = torRow.index
                                         torrentList.forceActiveFocus(Qt.MouseFocusReason)
@@ -1434,7 +1532,8 @@ Item {
                             Text {
                                 anchors.left: parent.left; anchors.leftMargin: 18
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: detail.edLoading ? "Searching LibGen…" : "No editions found"
+                                text: detail.edLoading ? qsTr("Searching LibGen…")
+                                    : detail.unsupportedEditions ? detail.unsupportedBookMessage() : qsTr("No editions found")
                                 color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
                             }
                         }
@@ -1497,7 +1596,9 @@ Item {
                                 Text {
                                     anchors.right: parent.right; anchors.rightMargin: 18
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: edRow.dlState === "done" ? "✓"
+                                    text: edRow.dlState === "done"
+                                        ? (detail.selectedEditionTransport === "books" && detail.selectedEditionId === edRow.modelData.md5
+                                           ? qsTr("Selected") : qsTr("Ready"))
                                         : edRow.dlState === "downloading" ? (Math.round(edRow.dlPct * 100) + "%")
                                         : edRow.dlState === "queued" ? "queued"
                                         : edRow.dlState === "resolving" ? "…"
@@ -1505,10 +1606,10 @@ Item {
                                         : (edRow.modelData.md5 ? "↓" : "↗")
                                     color: edRow.dlState === "done" ? theme.gold : (edMa.containsMouse ? theme.gold : theme.inkDimmer)
                                     font.family: theme.ui
-                                    font.pixelSize: (edRow.dlState === "downloading" || edRow.dlState === "failed" || edRow.dlState === "queued") ? 12 : 16
+                                    font.pixelSize: edRow.dlState === "idle" ? 16 : 12
                                 }
                                 MouseArea { id: edMa; anchors.fill: parent; hoverEnabled: true
-                                    cursorShape: edRow.dlState === "done" ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                    cursorShape: Qt.PointingHandCursor
                                     onClicked: {
                                         editionList.currentIndex = edRow.index
                                         editionList.forceActiveFocus(Qt.MouseFocusReason)

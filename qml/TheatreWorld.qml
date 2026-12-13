@@ -29,7 +29,7 @@ WorldPage {
     // Library tab (Stage 2) — the ⋮ menu's Resume / Mark-watched bubble up to Main's handlers.
     signal libraryResumeRequested(var entry)
     signal libraryMarkWatchedRequested(var entry, bool watched)
-    signal libraryRemovalRequested(var entry)
+    signal libraryRemovalRequested(var entry, bool clearProgress)
     // Next Up direct play — the exact TheatreSeries.playRequested shape, wired in Main
     // to the same openMovieSession door (spec 2026-07-18, Jellyfin library inheritance).
     signal nextUpPlayStarted()
@@ -330,9 +330,9 @@ WorldPage {
         height: visible ? libraryPage.flowHeight : 0
         onResumeRequested: (e) => theatre.libraryResumeRequested(e)
         onDetailRequested: (e) => theatre.collectionOpenRequested(e)
-        onDismissRequested: (e) => { if (typeof Progress !== "undefined") Progress.resetVideoProgress(String(e.id)) }
+        onDismissRequested: (e) => theatre.libraryRemovalRequested(e, true)
         onMarkWatchedRequested: (e, w) => theatre.libraryMarkWatchedRequested(e, w)
-        onRemoveRequested: (e) => theatre.libraryRemovalRequested(e)
+        onRemoveRequested: (e) => theatre.libraryRemovalRequested(e, false)
     }
 
     // ── See-all overlay: parented to the world root (NOT the scrolling board) so it floats

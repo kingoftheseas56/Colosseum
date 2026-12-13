@@ -71,16 +71,11 @@ Item {
     property var albumTorrentService: typeof VinylAlbumTorrents !== "undefined" ? VinylAlbumTorrents : null
     property var pendingAlbumImports: []
     property bool downloadImportActive: false
-    // "artist|title" keys of finished Tankorent album downloads: the album page shows its Downloaded state.
-    property var downloadedAlbumKeys: []
-    property var downloadedPaths: []
+    property var downloadedAlbums: []
+    property string albumSourcesEditionId: ""
     function refreshDownloadedAlbums() {
         const service = albumTorrentService;
-        const rows = service && service.downloadedAlbums ? (service.downloadedAlbums() || []) : [];
-        downloadedAlbumKeys = rows.filter(row => !row.missing)
-            .map(row => (String(row.artist || "") + "|" + String(row.title || "")).replace(/\s+/g, " ").trim().toLowerCase());
-        downloadedPaths = rows.filter(row => !row.missing).reduce((all, row) => all.concat(row.paths || []), [])
-            .map(path => String(path || "").replace(/\\/g, "/").toLowerCase());
+        downloadedAlbums = service && service.downloadedAlbums ? (service.downloadedAlbums() || []) : [];
     }
     readonly property bool albumSourcesOpen: !!albumSources.item && albumSources.item.open
     readonly property bool albumSourcesAllowed: root.lifecycleActive && root.canEnterVinyl
@@ -103,13 +98,31 @@ Item {
         const album = music.album;
         const index = Number(music.trackIndex);
         const track = album && album.tracks && album.tracks[index];
+        const selectedRecording = LibraryProjection.downloadRecordingId(track);
         if (!track || track.available === false || album.origin !== "youtube-music"
-            || (track.videoId !== music.videoId && LibraryProjection.downloadRecordingId(track) !== music.videoId)
+            || (track.videoId !== music.videoId && selectedRecording !== music.videoId)
             || !session.hasDownloadedRecording(music.videoId)) {
             showLibrary();
             return false;
         }
-        showBrowseSong(album,index);
+        if (music.videoId === selectedRecording) {
+            showBrowseSong(album, index);
+        } else {
+            // Older jobs may contain the video's audio instead of the paired album recording.
+            const id = "ytm:video:" + music.videoId;
+            const exactTrack = Object.assign({}, track, {id: id, audioVideoId: ""});
+            showBrowseSong({
+                id: id,
+                title: track.title,
+                type: "Song",
+                origin: album.origin,
+                cover: track.cover || album.cover,
+                artists: track.artists || album.artists,
+                artistIds: track.artistIds || album.artistIds,
+                tracks: [exactTrack],
+                legacyDownloadedRecording: true
+            }, 0);
+        }
         return true;
     }
     function openAlbumSources(invoker) {
@@ -118,7 +131,7 @@ Item {
         const editionId = session.shownEditionId;
         const artist = String((release.artists || []).join(" ") || release.artist || "").trim();
         const title = String(release.name || "").trim();
-        if (!artist || !title) return;
+        if (!editionId || !artist || !title) return;
         if (!ExtensionCatalog.sourceEnabled(typeof Extensions !== "undefined" ? Extensions : null,
                                                 "colosseum.well.indexers")
                 && EssentialInstall.request(root, root.Window.window, "colosseum.well.indexers", function() {
@@ -130,6 +143,7 @@ Item {
         }).trim();
         albumSources.active = true;
         if (!albumSources.item) return;
+        albumSourcesEditionId = editionId;
         albumSources.item.show("music", "", title, {title: title, metaLine: artist}, "download", {
             provider: "Tankorent", text: artist + " " + title,
             fallback: base && base !== title ? artist + " " + base : ""
@@ -1309,6 +1323,8 @@ Item {
             recommendations.refillHomeRadio(root.queuedAudioIds());
     }
     function requestOverlayBack() {
+        if (worldVisible && world && typeof world.dismissPlaylistDialog === "function"
+                && world.dismissPlaylistDialog()) return true;
         if (playlistPicker.visible) {
             playlistPicker.close();
             return true;
@@ -1648,6 +1664,10 @@ Item {
             if (root.albumSourcesOpen) albumSources.item.hide();
             Qt.callLater(root.queuePendingAlbumImports);
         }
+        function onShownEditionIdChanged() {
+            if (root.albumSourcesOpen && session.shownEditionId !== root.albumSourcesEditionId)
+                albumSources.item.hide();
+        }
     }
     VinylLiveArtistData {id:artistData;session:session}
     VinylBrowseSongData {id:browseSong;session:session}
@@ -1783,8 +1803,7 @@ Item {
         opening: root.openingAlbum
         enabled: !root.albumSourcesOpen
         tankorentEnabled: !!root.albumTorrentService
-        downloadedAlbumKeys: root.downloadedAlbumKeys
-        downloadedPaths: root.downloadedPaths
+        downloadedAlbums: root.downloadedAlbums
         vaultFileIdForTrack: root.vaultFileIdForTrack
         onVaultCopyRequested: fileId => {
             if (!root.vaultMusicRoute) return
@@ -1911,12 +1930,14 @@ Item {
             onDownloadRequested: row => {
                 const release = session.shownEdition;
                 const named = Object.assign({}, row, {
+                    albumEditionId: root.albumSourcesEditionId,
                     albumTitle: String(release.name || "").trim(),
                     albumArtist: String((release.artists || []).join(", ") || release.artist || "").trim()
                 });
                 // A refused start leaves the Sources sheet open on the same rows, with no sentence
                 // (downloadError only keeps the sheet open; showDownloadError hides its text).
-                const started = root.albumSourcesAllowed && querySource.downloadAlbum(named, session.profileScope);
+                const started = root.albumSourcesAllowed && root.albumSourcesEditionId === session.shownEditionId
+                    && querySource.downloadAlbum(named, session.profileScope);
                 if (!started) downloadError = "refused";
                 // Success says nothing: the sheet closes (SourcesSheet.activateSource) and the dock pops
                 // with the gold Downloads chip, like every other download (win.totalActiveDownloads).
@@ -1931,9 +1952,6 @@ Item {
             root.importNextDownloadedAlbum();
         }
         function onDownloadedChanged() { root.refreshDownloadedAlbums(); }
-        // Library albums are references to the downloaded files (imports never copy), so deleting
-        // the local copy also removes the albums it backed rather than leaving dead tracks.
-        function onAlbumDeleted(folder) { session.forgetLocalAlbumsUnder(folder); }
         ignoreUnknownSignals: true
         // A failed album download is shown where it lives: its failed row on the Downloads page.
     }

@@ -45,6 +45,14 @@ Item {
         function cancelDownload(id) { note("cancel", id); active = active.filter(j => j.id !== id); changed() }
         function dismissFailure(id) { note("dismiss", id); active = active.filter(j => j.id !== id); changed() }
         function deleteAlbum(id) { note("delete", id); done = done.filter(a => a.id !== id); changed(); return { success: true } }
+        function dismissMissingAlbum(id, profile, folder, addedAt) {
+            calls = calls.concat([[id, profile, folder, addedAt]])
+            if (!done.some(album => album.id === id && album.availability === "missing"))
+                return { success: false, message: "The album changed." }
+            done = done.filter(album => album.id !== id)
+            changed()
+            return { success: true }
+        }
     }
 
     QtObject {
@@ -74,10 +82,11 @@ Item {
 
     readonly property string hashA: "a".repeat(40)
     readonly property var liveJob: ({ world: "vinyl", id: host.hashA, title: "All Eyez On Me", artist: "2Pac",
-        state: "downloading", received: 485 * 1048576, total: 971 * 1048576, ratio: 0.4995,
+        profileScope: "music-a", state: "downloading", received: 485 * 1048576, total: 971 * 1048576, ratio: 0.4995,
         speed: 2 * 1048576, etaSec: 240, error: "", canPause: true, canResume: false, canCancel: true, canDismiss: false })
     readonly property var doneAlbum: ({ world: "vinyl", id: "b".repeat(40), title: "Illmatic", artist: "Nas",
-        bytes: 310 * 1048576, addedAt: Math.floor(Date.now() / 1000), trackCount: 10, missing: false })
+        bytes: 310 * 1048576, addedAt: Math.floor(Date.now() / 1000), trackCount: 10, missing: false,
+        profileScope: "music-a", path: "C:/Music/Album-AAA" })
 
     Component {
         id: pageComponent
@@ -253,6 +262,36 @@ Item {
             compare(page.liveJobCount,1);
             page.musicProfileScope = "music-b";
             compare(page.liveJobCount,0);
+        }
+
+        function test_incompleteAlbumUsesMetadataOnlyDismissal() {
+            const id = host.doneAlbum.id
+            const partial = Object.assign({}, host.doneAlbum, {missing: true, availability: "partial", availableCount: 2})
+            fakeVinyl.done = [partial]
+            fakeVinyl.changed()
+            compare(page.audioFilesStatus(partial, 10), "2 of 10 audio files available")
+            verify(!node("downloadsVinylDelete_" + id).visible)
+            verify(!node("downloadsVinylDismiss_" + id).visible)
+
+            const missing = Object.assign({}, partial, {availability: "missing", availableCount: 0})
+            fakeVinyl.done = [missing]
+            fakeVinyl.changed()
+            verify(node("downloadsVinylDismiss_" + id).visible)
+            node("downloadsVinylDismiss_" + id).triggered()
+            verify(page.confirmationOpen)
+            compare(fakeVinyl.calls.length, 0)
+
+            fakeVinyl.done = [partial]
+            fakeVinyl.changed()
+            page.confirmationCallback()
+            compare(fakeVinyl.calls[0], [id, "music-a", host.doneAlbum.path, host.doneAlbum.addedAt])
+            compare(page.vnDone.length, 1)
+
+            fakeVinyl.done = [missing]
+            fakeVinyl.changed()
+            node("downloadsVinylDismiss_" + id).triggered()
+            page.confirmationCallback()
+            compare(page.vnDone.length, 0)
         }
 
         function test_finishedAlbumListedAndDeletable() {

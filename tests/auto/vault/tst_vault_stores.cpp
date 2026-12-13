@@ -2,10 +2,9 @@
 //   VaultConfig   — user-intent round-trip, atomic-write recovery from the
 //                   last-known-good .bak, and path normalization;
 //   VaultIdentity — content-addressed id stability + path normalization, the
-//                   unique-signature rename re-attachment, and the two-candidate
+//                   proven same-file rename re-attachment, and the two-candidate
 //                   ambiguity guard that refuses to silently merge.
-// Pure QtCore, GUILESS. Config uses a QTemporaryDir for real atomic-IO; identity
-// reconciliation is pure over file facts, no disk churn.
+// Pure QtCore, GUILESS. Atomic writes and real file renames use temporary directories.
 
 #include "engine/VaultConfig.h"
 #include "engine/VaultBookStateMigrator.h"
@@ -18,6 +17,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QTemporaryDir>
 #include <QStandardPaths>
 #include <QtTest>
@@ -55,6 +55,8 @@ private slots:
     void id_normalizes_path();
     void id_preserves_android_content_uri();
     void reconcile_rename_reattaches_progress();
+    void unrelatedFileMustNotInheritMissingIdentity();
+    void unchangedScanEstablishesMoveProofForLegacyEntry();
     void reconcile_two_candidate_ambiguity_does_not_migrate();
     void reconcile_two_old_one_new_ambiguity_does_not_migrate();
     void reconcile_persists_across_reload();
@@ -358,22 +360,71 @@ void tst_vault_stores::reconcile_rename_reattaches_progress()
 {
     QTemporaryDir tmp;
     QVERIFY(tmp.isValid());
+    const auto a = tmp.filePath(QStringLiteral("a.cbz"));
+    const auto b = tmp.filePath(QStringLiteral("b.cbz"));
+    writeRaw(a, QByteArray(100, 'a'));
+    const auto mtime = QFileInfo(a).lastModified().toMSecsSinceEpoch();
     VaultIdentity id(tmp.path());
 
-    const auto r1 = id.reconcile({ {QStringLiteral("D:/lib/a.cbz"), 100, 5} });
+    const auto r1 = id.reconcile({ {a, 100, mtime} });
     QCOMPARE(r1.fresh.size(), 1);
-    const QString idA = VaultIdentity::computeId(QStringLiteral("D:/lib/a.cbz"), 100, 5);
+    const QString idA = VaultIdentity::computeId(a, 100, mtime);
     QVERIFY(id.knows(idA));
 
     // Rename a.cbz -> b.cbz (size + mtime preserved) — the unique-signature case.
-    const auto r2 = id.reconcile({ {QStringLiteral("D:/lib/b.cbz"), 100, 5} });
+    QVERIFY(QFile::rename(a, b));
+    const auto r2 = id.reconcile({ {b, 100, mtime} });
     QCOMPARE(r2.migrated.size(), 1);
-    const QString cidB = VaultIdentity::computeId(QStringLiteral("D:/lib/b.cbz"), 100, 5);
+    const QString cidB = VaultIdentity::computeId(b, 100, mtime);
     QCOMPARE(r2.migrated.first().at(0), idA);  // oldId
     QCOMPARE(r2.migrated.first().at(1), cidB); // newComputedId
     QCOMPARE(id.resolve(cidB), idA);           // progress follows the rename
-    QCOMPARE(id.idForFile(QStringLiteral("D:/lib/b.cbz"), 100, 5), idA);
+    QCOMPARE(id.idForFile(b, 100, mtime), idA);
     QCOMPARE(id.pathAliases().size(), 1);       // Reader 2 bridge record
+}
+
+void tst_vault_stores::unchangedScanEstablishesMoveProofForLegacyEntry()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const auto a = tmp.filePath("a.epub");
+    const auto b = tmp.filePath("b.epub");
+    writeRaw(a, "book");
+    const auto mtime = QFileInfo(a).lastModified().toMSecsSinceEpoch();
+    const QString oldId = VaultIdentity::computeId(a, 4, mtime);
+    const QJsonObject entry{{"id", oldId}, {"path", a}, {"size", 4}, {"mtimeMs", mtime}};
+    const QJsonObject legacy{{"version", 1}, {"entries", QJsonArray{entry}}};
+    writeRaw(tmp.filePath("identity.json"), QJsonDocument(legacy).toJson());
+    VaultIdentity(tmp.path()).reconcile({{a, 4, mtime}});
+    QVERIFY(QFile::rename(a, b));
+    VaultIdentity reloaded(tmp.path());
+    QCOMPARE(reloaded.reconcile({{b, 4, mtime}}).migrated.size(), 1);
+    QCOMPARE(reloaded.resolve(VaultIdentity::computeId(b, 4, mtime)), oldId);
+}
+
+void tst_vault_stores::unrelatedFileMustNotInheritMissingIdentity()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const auto a = tmp.filePath(QStringLiteral("a.cbz"));
+    const auto b = tmp.filePath(QStringLiteral("b.cbz"));
+    writeRaw(a, QByteArray(100, 'a'));
+    writeRaw(b, QByteArray(100, 'b'));
+    const auto when = QFileInfo(a).lastModified();
+    QFile replacement(b);
+    QVERIFY(replacement.open(QIODevice::ReadWrite));
+    QVERIFY(replacement.setFileTime(when, QFileDevice::FileModificationTime));
+    replacement.close();
+    const auto mtime = when.toMSecsSinceEpoch();
+    QCOMPARE(QFileInfo(b).lastModified().toMSecsSinceEpoch(), mtime);
+    const auto oldId = VaultIdentity(tmp.path()).idForFile(a, 100, mtime);
+    QVERIFY(QFile::remove(a));
+    VaultIdentity reloaded(tmp.path());
+    const auto result = reloaded.reconcileVerifiedMoves({{b, 100, mtime}}, {oldId});
+    QVERIFY(result.migrated.isEmpty());
+    QVERIFY(result.parked.contains(oldId));
+    QVERIFY(reloaded.pathAliases().isEmpty());
+    QVERIFY(reloaded.idForFile(b, 100, mtime) != oldId);
 }
 
 void tst_vault_stores::reconcile_two_candidate_ambiguity_does_not_migrate()
@@ -422,12 +473,17 @@ void tst_vault_stores::reconcile_persists_across_reload()
 {
     QTemporaryDir tmp;
     QVERIFY(tmp.isValid());
-    const QString idA = VaultIdentity::computeId(QStringLiteral("D:/lib/a.cbz"), 100, 5);
-    const QString cidB = VaultIdentity::computeId(QStringLiteral("D:/lib/b.cbz"), 100, 5);
+    const auto a = tmp.filePath(QStringLiteral("a.cbz"));
+    const auto b = tmp.filePath(QStringLiteral("b.cbz"));
+    writeRaw(a, QByteArray(100, 'a'));
+    const auto mtime = QFileInfo(a).lastModified().toMSecsSinceEpoch();
+    const QString idA = VaultIdentity::computeId(a, 100, mtime);
+    const QString cidB = VaultIdentity::computeId(b, 100, mtime);
     {
         VaultIdentity id(tmp.path());
-        id.reconcile({ {QStringLiteral("D:/lib/a.cbz"), 100, 5} });
-        id.reconcile({ {QStringLiteral("D:/lib/b.cbz"), 100, 5} }); // migrate
+        id.reconcile({ {a, 100, mtime} });
+        QVERIFY(QFile::rename(a, b));
+        id.reconcile({ {b, 100, mtime} }); // migrate
     }
     {
         VaultIdentity id(tmp.path()); // reload from identity.json

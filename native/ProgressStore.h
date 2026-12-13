@@ -908,8 +908,19 @@ public:
         return true;
     }
 
-    Q_INVOKABLE void resetVideoProgress(const QString &id) {
-        forgetGroup(QStringLiteral("video"), id, true);
+    Q_INVOKABLE QVariantMap videoResetScope(const QString &id) const {
+        if (id.isEmpty() || !healthy())
+            return {};
+        const auto keys = groupKeys(QStringLiteral("video"), id);
+        if (keys.isEmpty())
+            return {};
+        const QString root = seriesRootId(id);
+        return {{"id", root}, {"count", keys.size()}, {"watched", watchedMark(root)},
+                {"type", videoGroupType(root, keys)}};
+    }
+
+    Q_INVOKABLE bool resetVideoProgress(const QString &id) {
+        return forgetGroup(QStringLiteral("video"), id, true);
     }
 
     Q_INVOKABLE bool clearVideoResume(const QString &id) {
@@ -936,41 +947,54 @@ public:
     }
 
 private:
-    void forgetGroup(const QString &kind, const QString &id, bool notifyVideoProvider) {
-        if (kind.isEmpty() || id.isEmpty())
-            return;
-        if (!healthy())
-            return;
+    QStringList groupKeys(const QString &kind, const QString &id) const {
         const QString targetGroup = continueGroupKey(kind, id);
-
-        QStringList doomed;
+        QStringList keys;
         for (auto it = m_map.constBegin(); it != m_map.constEnd(); ++it) {
             if (continueGroupKey(it.value().toMap()) == targetGroup)
-                doomed.append(it.key());
+                keys.append(it.key());
         }
+        return keys;
+    }
+
+    QString videoGroupType(const QString &root, const QStringList &keys) const {
+        const auto entry = m_map.value(keys.first()).toMap();
+        const bool series = keys.size() > 1 || entry.value("id").toString() != root
+            || entry.value("type") == QLatin1String("series")
+            || entry.value("resume").toMap().value("subType") == QLatin1String("series");
+        return series ? QStringLiteral("series") : QStringLiteral("movie");
+    }
+
+    bool forgetGroup(const QString &kind, const QString &id, bool notifyVideoProvider) {
+        if (kind.isEmpty() || id.isEmpty() || !healthy())
+            return false;
+        const auto doomed = groupKeys(kind, id);
         if (doomed.isEmpty())
-            return;
-        if (notifyVideoProvider && kind == QLatin1String("video") && m_localVideoRemovalGuard
-            && !m_localVideoRemovalGuard(id, true, m_map.value(doomed.first()).toMap())) {
-            return;
-        }
+            return false;
         const QString watchedId = seriesRootId(id);
-        const QString watchedKey = QStringLiteral("video/watchedMark/") + watchedId;
-        const bool hadWatchedMark = m_settings->contains(watchedKey);
-        bool watchedMarkRemoved = true;
-        if (hadWatchedMark) {
-            watchedMarkRemoved = removeWatchMarkSettings(watchedId);
-            if (!watchedMarkRemoved)
-                return;
+        const int mark = kind == QLatin1String("video") ? watchedMark(watchedId) : 0;
+        const qint64 actionAt = mark ? watchedMarkActionAt(watchedId) : 0;
+        const bool manual = mark && watchedMarkIsManual(watchedId);
+        if (mark && !removeWatchMarkSettings(watchedId))
+            return false;
+        if (notifyVideoProvider && m_localVideoRemovalGuard) {
+            auto entry = m_map.value(doomed.first()).toMap();
+            entry.insert("type", videoGroupType(watchedId, doomed));
+            if (!m_localVideoRemovalGuard(watchedId, true, entry)) {
+                if (mark)
+                    syncWatchMarkSettings(watchedId, mark, actionAt, manual);
+                return false;
+            }
         }
         for (const QString &key : doomed)
             m_map.remove(key);
         scheduleSave();
         emit syncDirty();
         bump();
-        if (hadWatchedMark && watchedMarkRemoved)
+        if (mark)
             emit watchStateChanged();
         emit localMutationChanged();
+        return true;
     }
 
 public:

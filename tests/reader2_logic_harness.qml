@@ -607,6 +607,27 @@ QtObject {
                 check(L.durableBookKey("path-key", {id: "catalog-title"}, "android") === "path-key",
                       "non-Vault sources keep existing identity")
             }
+            const edition = { editionId: "edition-a", editionTransport: "books" }
+            const movedPath = "E:/books/a.epub"
+            const oldPath = "D:/books/a.epub"
+            const movedProgress = { resume: { book: edition, path: oldPath } }
+            const resolveMove = function(path) { return path === oldPath ? movedPath : path }
+            check(L.movedEditionResumePath(edition, movedProgress, movedPath, movedPath, resolveMove) === oldPath,
+                  "resume may use the old key for an exact edition with a verified local move")
+            check(L.movedEditionResumePath({ editionId: "edition-b", editionTransport: "books" },
+                      movedProgress, movedPath, movedPath, resolveMove) === "",
+                  "a different edition cannot reuse the old reader key")
+            check(L.movedEditionResumePath({ editionId: "edition-a", editionTransport: "torrent" },
+                      movedProgress, movedPath, movedPath, resolveMove) === "",
+                  "edition transport participates in the move check")
+            check(L.movedEditionResumePath(edition, movedProgress, movedPath, "E:/books/b.epub", resolveMove) === "",
+                  "the opened file must match the downloader's exact edition")
+            check(L.movedEditionResumePath(edition, { resume: { book: edition, path: "Z:/other.epub" } },
+                      movedPath, movedPath, resolveMove) === "",
+                  "a foreign path without a matching local alias cannot supply a CFI")
+            check(L.movedEditionResumePath(edition, movedProgress, movedPath, movedPath,
+                      function(path) { return path }) === "",
+                  "a persisted old path requires verification by Download Location")
             console.log(fails ? "VERDICT: FAIL" : "VERDICT: PASS")
             Qt.exit(fails ? 1 : 0)
         } catch (e) {

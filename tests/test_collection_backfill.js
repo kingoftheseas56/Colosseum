@@ -34,4 +34,39 @@ var enriched = lib.withProgressCovers(
 assert(enriched[0].cover === "http://jc.jpg", "fills missing cover from progress by title")
 assert(enriched[1].cover === "", "no progress match -> stays blank")
 assert(enriched[2].cover === "http://have.jpg", "existing cover preserved")
+const main = fs.readFileSync(path.join(__dirname, "..", "qml", "Main.qml"), "utf8");
+const backfillStart = main.indexOf("    function runCollectionBackfill() {");
+const backfillEnd = main.indexOf("    // Fill covers for backfilled books", backfillStart);
+assert(backfillStart >= 0 && backfillEnd > backfillStart, "locate the actual startup backfill");
+const runBackfill = new Function("Collection", "LocalDownloads", "CollectionBackfill", "Books", "Audiobooks", "BiblioApi",
+    main.slice(backfillStart, backfillEnd) + "\nrunCollectionBackfill();");
+for (const alreadyBackfilled of [false, true]) {
+    const saved = [
+        bk,
+        { id: "audiobook:work-1", title: bk.title, payload: { kind: "audiobook", recordingId: "recording-1" } },
+        { id: "joe country|another author", title: bk.title, payload: { book: { author: "Another Author" } } },
+        { id: "joe country|", title: bk.title, payload: { book: { author: "" } } }
+    ];
+    let marker = alreadyBackfilled;
+    let writes = 0;
+    const collection = {
+        items: () => saved,
+        has: (world, id) => world === "_meta" ? marker : saved.some(entry => entry.id === id),
+        remove: (world, id) => { throw Error("backfill tried to delete " + world + " " + id); },
+        add: (world, entry) => {
+            ++writes;
+            if (world === "_meta") marker = true;
+            else saved.push(entry);
+        }
+    };
+    const localDownloads = { series: () => [] };
+    const books = { downloadedBooks: () => [{ title: bk.title, author: bk.payload.book.author }] };
+    const biblio = { pairKey: (title, author) => lib.titleKey(title) + "|" + lib.titleKey(author) };
+    const audiobooks = { downloadedAudiobooks: () => [{ title: bk.title, id: "audiobook:local" }] };
+    runBackfill(collection, localDownloads, lib, books, audiobooks, biblio);
+    runBackfill(collection, localDownloads, lib, books, audiobooks, biblio);
+    assert(saved.length === 4 && saved[1].payload.recordingId === "recording-1",
+        "backfill preserves the saved audiobook, both authored books and the ambiguous legacy entry");
+    assert(writes === (alreadyBackfilled ? 0 : 1), "backfill sets the marker once without duplicating entries");
+}
 console.log("CollectionBackfill contract passed.")

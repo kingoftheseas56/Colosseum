@@ -326,12 +326,8 @@ void MangaDownloader::loadIndex()
         for (const QJsonValue v : o.value(QStringLiteral("files")).toArray())
             e.files.append(v.toString());
         if (!e.archive.isEmpty()) {
-            if (QFileInfo(e.archive).isFile() || DownloadMediaPaths::waitingForDrive(e.archive)) {
-                if (!e.files.isEmpty())
-                    m_index.insert(it.key(), e);
-            } else {
-                healed = true;
-            }
+            if (!e.files.isEmpty())
+                m_index.insert(it.key(), e);
             continue;
         }
         // self-heal, REPAIR-then-prune (2026-07-12): a dir that no longer exists is
@@ -465,6 +461,9 @@ void MangaDownloader::writeEntry(Job* job, qint64 archiveBytes)
     e.files        = job->files;
     e.bytes        = archiveBytes;
     e.addedAt      = QDateTime::currentMSecsSinceEpoch();
+    const auto previous = m_index.constFind(job->chapterId);
+    if (previous != m_index.constEnd())
+        job->replacedEntry = std::make_unique<Entry>(previous.value());
     m_index.insert(job->chapterId, e);
     m_pendingArchiveCommits.append(job->lifetime);
     saveIndex();
@@ -601,6 +600,10 @@ void MangaDownloader::downloadChapter(const QString& chapterId, const QString& s
         emit failed(chapterId, tr("Downloads are moving. Try again when the move finishes."));
         return;
     }
+    if (hasIndexedChapter(chapterId) && !DownloadMediaPaths::ready()) {
+        emit failed(chapterId, tr("The download drive is unavailable. Reconnect it and try again."));
+        return;
+    }
 
     Job* job = new Job;
     job->lifetime = std::make_shared<JobLifetime>();
@@ -610,11 +613,78 @@ void MangaDownloader::downloadChapter(const QString& chapterId, const QString& s
     job->seriesTitle  = seriesTitle;
     if (m_seriesCoverLookup) job->coverUrl = m_seriesCoverLookup(seriesId);
     job->chapterLabel = chapterLabel;
-    if (!DownloadMediaPaths::enabled())
+    if (!DownloadMediaPaths::enabled()) {
         job->dir = chapterDir(seriesId, chapterId);
+        const auto previous = m_index.constFind(chapterId);
+        if (previous != m_index.constEnd() && previous->archive.isEmpty() && previous->dir == job->dir)
+            job->dir += QStringLiteral("-repair");
+    }
     m_queue.enqueue(job);
     emit progress(chapterId, 0, 0);    // surfaces "queued" immediately
     pumpQueue();
+}
+
+MangaDownloader::Readiness MangaDownloader::readiness(const Entry& entry)
+{
+    const QString& payload = entry.archive.isEmpty() ? entry.dir : entry.archive;
+    if (DownloadMediaPaths::waitingForDrive(payload)) {
+        entry.checkedArchive.clear();
+        return Readiness::Offline;
+    }
+    if (payload.isEmpty())
+        return Readiness::Missing;
+    if (entry.files.isEmpty())
+        return Readiness::Partial;
+
+    if (entry.archive.isEmpty()) {
+        const QDir dir(payload);
+        if (!dir.exists())
+            return Readiness::Missing;
+        for (const QString& file : entry.files) {
+            const QFileInfo page(dir.filePath(file));
+            if (file.isEmpty() || !page.isFile() || page.size() <= 0)
+                return Readiness::Partial;
+        }
+        return Readiness::Ready;
+    }
+
+    const QFileInfo archive(payload);
+    if (!archive.isFile()) {
+        entry.checkedArchive.clear();
+        return Readiness::Missing;
+    }
+    const qint64 size = archive.size();
+    const qint64 modified = archive.lastModified().toMSecsSinceEpoch();
+    if (entry.checkedArchive != payload || entry.checkedSize != size || entry.checkedModified != modified) {
+        entry.checkedArchive = payload;
+        entry.checkedSize = size;
+        entry.checkedModified = modified;
+        const auto probe = MangaTankoban::CbzArchive::probe(payload);
+        if (!probe.nativelyReadable) {
+            entry.checkedComplete = false;
+            return Readiness::Partial;
+        }
+        QSet<QString> names;
+        for (const auto& member : probe.entries) {
+            if (member.uncompressedBytes > 0)
+                names.insert(member.name);
+        }
+        entry.checkedComplete = probe.entries.size() == entry.files.size() && names.size() == entry.files.size();
+        for (const QString& file : entry.files)
+            entry.checkedComplete = entry.checkedComplete && names.remove(file);
+    }
+    return entry.checkedComplete ? Readiness::Ready : Readiness::Partial;
+}
+
+QString MangaDownloader::readinessState(Readiness value)
+{
+    switch (value) {
+    case Readiness::Ready: return QStringLiteral("done");
+    case Readiness::Missing: return QStringLiteral("missing");
+    case Readiness::Offline: return QStringLiteral("offline");
+    case Readiness::Partial: return QStringLiteral("partial");
+    }
+    return QStringLiteral("none");
 }
 
 QString MangaDownloader::pageUrl(const Entry& entry, const QString& file)
@@ -630,9 +700,7 @@ QVariantList MangaDownloader::localPages(const QString& chapterId) const
     const auto it = m_index.constFind(chapterId);
     if (it == m_index.constEnd() || m_active.contains(chapterId)) return out;
     const Entry& e = it.value();
-    const QString& payload = e.archive.isEmpty() ? e.dir : e.archive;
-    if (DownloadMediaPaths::waitingForDrive(payload)
-        || (!e.archive.isEmpty() && !QFileInfo(payload).isFile()))
+    if (readiness(e) != Readiness::Ready)
         return out;
     for (int i = 0; i < e.files.size(); ++i) {
         if (e.files[i].isEmpty()) continue;
@@ -652,16 +720,11 @@ QVariantList MangaDownloader::localPages(const QString& chapterId) const
 bool MangaDownloader::isDownloaded(const QString& chapterId) const
 {
     const auto it = m_index.constFind(chapterId);
-    return it != m_index.constEnd() && !it.value().files.isEmpty() && !m_active.contains(chapterId);
+    return it != m_index.constEnd() && !m_active.contains(chapterId) && readiness(it.value()) == Readiness::Ready;
 }
 
 QVariantMap MangaDownloader::statusOf(const QString& chapterId) const
 {
-    if (isDownloaded(chapterId)) {
-        const int n = m_index.value(chapterId).files.size();
-        return {{QStringLiteral("state"), QStringLiteral("done")},
-                {QStringLiteral("done"), n}, {QStringLiteral("total"), n}};
-    }
     if (const Job* job = m_active.value(chapterId, nullptr)) {
         const bool started = job->total > 0;
         return {{QStringLiteral("state"),
@@ -672,6 +735,14 @@ QVariantMap MangaDownloader::statusOf(const QString& chapterId) const
         if (q->chapterId == chapterId)
             return {{QStringLiteral("state"), QStringLiteral("queued")},
                     {QStringLiteral("done"), 0}, {QStringLiteral("total"), 0}};
+    const auto it = m_index.constFind(chapterId);
+    if (it != m_index.constEnd()) {
+        const auto state = readiness(it.value());
+        const int total = it->files.size();
+        return {{QStringLiteral("state"), readinessState(state)},
+                {QStringLiteral("done"), state == Readiness::Ready ? total : 0},
+                {QStringLiteral("total"), total}};
+    }
     return {{QStringLiteral("state"), QStringLiteral("none")},
             {QStringLiteral("done"), 0}, {QStringLiteral("total"), 0}};
 }
@@ -684,10 +755,8 @@ QVariantList MangaDownloader::downloadedChapters() const
         if (m_active.contains(it.key()))
             continue;
         const Entry& e = it.value();
-        const QString payload = e.archive.isEmpty()
-            ? QDir(e.dir).filePath(e.files.value(0)) : e.archive;
-        const bool missing = e.files.value(0).isEmpty() || DownloadMediaPaths::waitingForDrive(payload)
-            || !QFileInfo(payload).isFile();
+        const auto state = readiness(e);
+        const bool missing = state != Readiness::Ready;
         out.append(QVariantMap{
             {QStringLiteral("id"), it.key()},
             {QStringLiteral("seriesId"), e.seriesId},
@@ -697,6 +766,7 @@ QVariantList MangaDownloader::downloadedChapters() const
             {QStringLiteral("bytes"), e.bytes},
             {QStringLiteral("addedAt"), e.addedAt},
             {QStringLiteral("missing"), missing},
+            {QStringLiteral("localState"), readinessState(state)},
             {QStringLiteral("dismissPath"), e.archive.isEmpty() ? e.dir : e.archive},
             // Legacy chapters keep their local first-page cover.
             {QStringLiteral("art"), !e.coverUrl.isEmpty() ? e.coverUrl : missing
@@ -1881,7 +1951,10 @@ void MangaDownloader::finishJob(Job* job)
 void MangaDownloader::finishArchiveCommit(Job* job, bool committed)
 {
     if (!committed) {
-        m_index.remove(job->chapterId);
+        if (job->replacedEntry)
+            m_index.insert(job->chapterId, *job->replacedEntry);
+        else
+            m_index.remove(job->chapterId);
         if (!DownloadFileOps::removeFile(job->archive).success)
             qWarning("[downloads] could not remove an unindexed chapter archive");
         failJob(job, tr("Colosseum could not save the chapter in the download index."));
@@ -1904,6 +1977,7 @@ void MangaDownloader::finishArchiveCommit(Job* job, bool committed)
         QDir().rmdir(dir);
     }).then(this, [] {});
     const QString id = job->chapterId;
+    m_thumbCache.remove(id);
     qInfo("[downloads] finished '%s' - %d pages in CBZ",
           qUtf8Printable(id), job->total);
     cleanupJob(job);

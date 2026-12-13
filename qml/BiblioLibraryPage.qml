@@ -168,7 +168,7 @@ Item {
     function computeRows(cr, pr, local, isActive) {
         if (!isActive) return []
         var entries = collectionStore ? collectionStore.items("biblio") : []
-        var plist = progressStore ? progressStore.recent("book", 200, true) : []
+        var plist = progressStore ? progressStore.recent("book", 0, true) : []
         return Api.buildBiblioRows(entries, plist, local, progressStore
             ? function(key) { return root.progressStore.get("audiobook", key) } : null)
     }

@@ -284,12 +284,15 @@ public:
         const QString key = mapKey(world, id);
         if (!m_map.contains(key))
             return true;
-        if (m_localRemovalGuard && !m_localRemovalGuard(m_map.value(key).toMap()))
-            return false;
         QHash<QString, QVariant> next = m_map;
         next.remove(key);
+        // A failed local write must never leave a queued remote deletion.
         if (!save(next))
             return false;
+        if (m_localRemovalGuard && !m_localRemovalGuard(m_map.value(key).toMap())) {
+            save(m_map);
+            return false;
+        }
         m_map = next;
         bump();
         emit syncDirty();
@@ -397,6 +400,10 @@ public:
 
     Q_INVOKABLE bool has(const QString &world, const QString &id) const {
         return m_map.contains(mapKey(world, id));
+    }
+
+    QString itemType(const QString &world, const QString &id) const {
+        return m_map.value(mapKey(world, id)).toMap().value(QStringLiteral("type")).toString();
     }
 
     Q_INVOKABLE QVariantList items(const QString &world) const {

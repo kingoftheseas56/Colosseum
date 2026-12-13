@@ -18,10 +18,14 @@ Item {
     // The one place the context property is touched (absent when the feature is compiled out).
     readonly property var sharing: typeof dlnaSharing !== "undefined" ? dlnaSharing : null
     readonly property bool available: !!sharing
+    readonly property bool networkIdentificationSupported: available && sharing.networkIdentificationSupported !== false
     readonly property bool isOn: available && sharing.enabled === true
     readonly property bool isRunning: available && sharing.running === true
     readonly property bool isBusy: available && sharing.busy === true
-    readonly property string errorText: available && sharing.error ? String(sharing.error) : ""
+    readonly property bool approvalRequired: available && sharing.approvalRequired === true
+    readonly property string errorText: !available ? ""
+        : !networkIdentificationSupported ? qsTr("This build cannot identify the active network. Sharing is unavailable.")
+        : sharing.error ? String(sharing.error) : ""
     readonly property string friendlyName: available && sharing.friendlyName
                                            ? String(sharing.friendlyName) : ""
     readonly property string networkLabel: available && sharing.networkLabel
@@ -71,8 +75,12 @@ Item {
             rememberInvoker()
         root.visible = true
         Qt.callLater(function() {
-            if (root.visible)
-                shareSwitch.forceActiveFocus(Qt.PopupFocusReason)
+            if (root.visible) {
+                if (shareSwitch.enabled)
+                    shareSwitch.forceActiveFocus(Qt.PopupFocusReason)
+                else
+                    root.forceActiveFocus(Qt.PopupFocusReason)
+            }
         })
     }
     function close(restoreFocus) {
@@ -89,7 +97,7 @@ Item {
         root.toggle()
     }
     function flip() {
-        if (root.available)
+        if (root.networkIdentificationSupported)
             root.sharing.setEnabled(!root.isOn)
     }
 
@@ -105,7 +113,7 @@ Item {
             root.close()
             event.accepted = true
         } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
-            // One focusable control: keep focus inside the card while it is open.
+            // Keep focus inside the card while it is open.
             event.accepted = true
         }
     }
@@ -169,9 +177,12 @@ Item {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     width: 36; height: 20
-                    enabled: root.available
+                    enabled: root.networkIdentificationSupported
                     accessibleName: qsTr("Share on your Wi-Fi")
-                    accessibleDescription: root.isOn ? qsTr("On") : qsTr("Off")
+                    accessibleDescription: root.approvalRequired ? qsTr("Sharing paused")
+                                                                    : root.isOn ? qsTr("On") : qsTr("Off")
+                    KeyNavigation.tab: approveNetwork.visible ? approveNetwork : shareSwitch
+                    KeyNavigation.backtab: KeyNavigation.tab
                     focusRadius: 10
                     onTriggered: root.flip()
                     Accessible.role: Accessible.CheckBox
@@ -199,7 +210,7 @@ Item {
             Text {
                 width: parent.width
                 topPadding: 10
-                text: qsTr("Anyone on this network can see and download what's shared.")
+                text: qsTr("Anyone on this network can see and download eligible local media, including downloaded audiobooks. Sharing resumes automatically on the approved network.")
                 color: theme.inkDim
                 font.family: theme.ui
                 font.pixelSize: 13
@@ -296,6 +307,28 @@ Item {
                     font.pixelSize: 12
                     lineHeight: 1.2
                     wrapMode: Text.WordWrap
+                }
+
+                KeyboardAction {
+                    id: approveNetwork
+                    objectName: "dlnaApproveNetwork"
+                    visible: root.approvalRequired && !root.isRunning && !root.isBusy
+                    width: parent.width
+                    height: 26
+                    accessibleName: qsTr("Share on this network")
+                    KeyNavigation.tab: shareSwitch
+                    KeyNavigation.backtab: shareSwitch
+                    onTriggered: {
+                        root.sharing.setEnabled(true)
+                        shareSwitch.forceActiveFocus(Qt.PopupFocusReason)
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: approveNetwork.accessibleName
+                        color: approveNetwork.interactionActive ? theme.ink : theme.gold
+                        font.family: theme.ui
+                        font.pixelSize: 13
+                    }
                 }
 
                 Text {

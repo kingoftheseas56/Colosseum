@@ -40,6 +40,7 @@ TestCase {
         property int count: 0
         property var readyPages: ({})
         property var downloaded: ({})
+        property var missing: ({})
         property var focuses: []
         signal progress(string id, int done, int total)
         signal finished(string id)
@@ -49,7 +50,7 @@ TestCase {
         signal liveManifestReady(string id, int count, double token)
         signal livePageReady(string id, int index, string url, double token)
         signal liveFailed(string id, int index, string reason, double token)
-        function statusOf(id) { return {state: downloaded[id] ? "done" : "none"} }
+        function statusOf(id) { return {state: downloaded[id] ? "done" : missing[id] ? "missing" : "none"} }
         function localPages(id) { return downloaded[id] ? [{index:0,url:Qt.resolvedUrl("comicreader_fixtures/page-200x300.png")}] : [] }
         function downloadedChapters() { return [] }
         function fetchThumb(sid,id) { thumbReady(id, "") }
@@ -71,7 +72,14 @@ TestCase {
         }
         function manifest() { count=18; liveManifestReady(currentId,count,token) }
         function deliver(index) { var a=Object.assign({},readyPages);a[index]=true;readyPages=a;livePageReady(currentId,index,String(Qt.resolvedUrl("comicreader_fixtures/page-200x300.png")),token) }
-        function reset() { starts=0;permanent=0;stops=0;currentId="";count=0;readyPages=({});downloaded=({});focuses=[] }
+        function reset() { starts=0;permanent=0;stops=0;currentId="";count=0;readyPages=({});downloaded=({});missing=({});focuses=[] }
+    }
+    QtObject {
+        id: volumeStore
+        property string state: "none"
+        function statusOf(id) { return {state: state} }
+        function volumesForSeries(id) { return [] }
+        function localPages(id) { return [] }
     }
     QtObject {
         id: progress
@@ -236,6 +244,50 @@ TestCase {
         tryCompare(test, "finished", true, 30000)
         compare(failure, "")
         compare(variant, 2, "both production title pages were exercised")
+    }
+    function test_savedDownloadsRouting_data() {
+        return [{tag: "default", file: "MangaSeries.qml"},
+                {tag: "rebuilt", file: "TankobanSeriesView.qml"}]
+    }
+    function test_savedDownloadsRouting(row) {
+        backend.reset()
+        manga.liveReadingEnabled = true
+        const component = Qt.createComponent("../qml/" + row.file)
+        compare(component.status, Component.Ready, component.errorString())
+        const view = createTemporaryObject(component, test, {
+            width: 1280, height: 850, mangaEngineRef: manga, downloadsRef: backend,
+            tankobanVolumesRef: volumeStore, extensionsRef: extensions, progressRef: progress
+        })
+        verify(view)
+        view.seriesTitle = "Fixture"
+        view.seriesId = "fixture-series"
+        backend.downloaded = ({first:true})
+        view.openSavedChapter("first")
+        compare(view.openChapterId, "first")
+        compare(view.openEntryKind, "manga")
+        compare(backend.starts, 0)
+        compare(backend.permanent, 0)
+
+        manga.liveReadingEnabled = false
+        backend.missing = ({second:true})
+        view.openSavedChapter("second")
+        compare(view.openChapterId, "")
+        compare(view.chapterMode, true)
+        compare(backend.permanent, 0)
+
+        const volumeId = "tankoban:fixture-series:volume:2"
+        volumeStore.state = "ready"
+        view.resumeTankobanVolume(volumeId)
+        compare(view.openChapterId, volumeId)
+        compare(view.openEntryKind, "tankoban")
+        compare(backend.starts, 0)
+
+        volumeStore.state = "none"
+        view.resumeTankobanVolume(volumeId)
+        compare(view.openChapterId, "")
+        const sources = find(view, "tankobanSourcesSheet")
+        verify(sources && sources.visible)
+        compare(sources.context.volumeId, volumeId)
     }
     function cleanup() {
         if (page) { page.destroy(); page=null }

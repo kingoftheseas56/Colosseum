@@ -110,6 +110,18 @@ function progressResume(context, relocated) {
     return resume
 }
 
+// The downloader identifies this copy and the local move registry verifies the
+// old path. A saved path alone is insufficient, including on another device.
+function movedEditionResumePath(book, record, currentPath, downloadedPath, resolvePath) {
+    var resume = record && record.resume;
+    var saved = resume && resume.book;
+    if (!currentPath || currentPath !== downloadedPath || !book || !book.editionId || !saved
+            || saved.editionId !== book.editionId || saved.editionTransport !== book.editionTransport)
+        return "";
+    var oldPath = String(resume.path || "");
+    return oldPath && oldPath !== currentPath && resolvePath(oldPath) === currentPath ? oldPath : "";
+}
+
 // resumeCfiOf(entry) → the CFI to open the book at ("" = open at the start).
 function resumeCfiOf(entry) {
     return (entry && entry.locator && entry.locator.cfi) ? entry.locator.cfi : ""

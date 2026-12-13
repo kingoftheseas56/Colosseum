@@ -4,9 +4,7 @@
 # key by seriesId + one-shot legacy re-file), and the resume-vs-Details tap branch; TB-003
 # adds the volume-lane (kind:"tankoban") + comic-lane (kind:"comic") joins and picks the
 # most-recent lane when a manga series holds both a chapter and a volume record; TB-004
-# adds the download badge — a row whose resume-target chapter is on disk is badged, with
-# the volume-lane deliberately left unbadged (its on-disk state lives in TankobanVolumes,
-# not Downloads, so a chapter-id lookup there would be dishonest); TB-005 adds search +
+# adds the download badge for a ready resume target in its reading lane; TB-005 adds search +
 # 3 filters (All / In Progress / Downloaded) + 3 sorts (Last Read / Recently Added / A-Z)
 # + the card ⋮ menu with Remove from Library.
 #
@@ -77,7 +75,7 @@ Assert-Contains $tab "handleCardTap" "page must route card taps through handleCa
 #     most-recent lane when a manga series holds both chapter and volume progress ---
 Assert-Contains $tab "Progress.recent(`"tankoban`", 0, true)" "page must feed the volume-lane Progress list into buildRows"
 Assert-Contains $tab "Progress.recent(`"comic`", 0, true)" "page must feed the comic-lane Progress list into buildRows"
-Assert-Contains $api "_matchProgressOfKind" "buildRows must use the kind-filtered matcher for all three lanes"
+Assert-Contains $api "record.kind !== kind" "buildRows must keep the three reading lanes isolated"
 Assert-Contains $api '"tankoban"' "buildRows must recognize the tankoban (volume) lane"
 Assert-Contains $api '"comic"' "buildRows must recognize the comic lane"
 Assert-Contains $api "_newerOf" "buildRows must pick the newer of two lane records (most-recent lane rule)"
@@ -107,21 +105,13 @@ Assert-Contains $world 'source: tanko.activeTab === "comics" ? "TankobanComicsTa
     "Manga/Comics Loader-swap wiring must remain unchanged"
 Assert-Absent $world '"TankobanLibraryTab.qml"' "Library must NOT go through the Manga/Comics Loader (retained child, not Loader-swapped)"
 
-# --- TB-004: download badge — the page computes a per-chapter-id on-disk map (typeof-guarded
-#     Downloads + finished/removed Connections that bump dlRev) and feeds it to buildRows,
-#     which badges a row whose resume-target chapter id is in the map. Volume-lane rows are
-#     deliberately unbadged (no honest per-volume on-disk state without a new seam). ---
-Assert-Contains $api 'row.resumeTarget && row.resumeLane !== "tankoban"' `
-    "buildRows must only badge a row that has a resume target on a non-volume lane"
-Assert-Contains $api "onDisk[chId] === true" "buildRows must look up the resume chapter id in the on-disk map"
-Assert-Contains $api "row.downloadSeriesKey = chId" "buildRows must set downloadSeriesKey to the resume chapter id when badged"
-Assert-Contains $tab "typeof Downloads" "page must typeof-guard Downloads so it constructs offscreen"
-Assert-Contains $tab "Downloads.isDownloaded" "page must probe Downloads.isDownloaded per distinct resume chapter id"
-Assert-Contains $tab "function onFinished(cid)" "page must bump dlRev on Downloads.finished (badge refresh)"
-Assert-Contains $tab "function onRemoved(cid)" "page must bump dlRev on Downloads.removed (badge refresh)"
-Assert-Contains $tab "Api.buildRows(entries, mp, vp, cp, onDisk)" "page must feed the on-disk map as buildRows' 5th arg"
-# the pure module still must not touch Downloads directly (the page owns the seam)
-Assert-Absent $api "Downloads." "TankobanLibraryApi must not touch the Downloads singleton (pure module; page owns the seam)"
+# --- TB-004: the tab checks the owning index for the selected resume target. ---
+Assert-Contains $api 'isReady(lane, unitId)' "buildRows must check the selected lane and unit"
+Assert-Contains $tab "Downloads.statusOf(id)" "use the chapter download index for chapter readiness"
+Assert-Contains $tab "TankobanVolumes.statusOf(id)" "use the volume download index for volume readiness"
+Assert-Contains $tab "Comics.localPages(id)" "use the comic reader page list for issue readiness"
+Assert-Contains $tab "Api.buildRows(entries, mp, vp, cp, root.resumeUnitReady, aliases)" "the tab must supply readiness and verified aliases"
+Assert-Absent $api "Downloads." "TankobanLibraryApi must not touch the Downloads singleton"
 
 # --- TB-005: search + 3 filters + 3 sorts live as pure functions in the api module; the
 #     page owns the toolbar state (filter/sortMode/query) + the visibleRows pipeline +

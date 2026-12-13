@@ -121,6 +121,24 @@ Item {
             ok(xrows[0].resumeTarget === canonicalRec, "outrank: canonical id match beats title fallback (canonicalRec expected)");
             ok(xrows[0].lastActivityAt === 1111, "outrank: used canonical record's updatedAt, not the lure's");
 
+            // Same-title stable IDs are independent, even when only the other edition was read.
+            var editionA = ent("mal:1", "One Story", "manga", 1);
+            var editionB = ent("mal:2", "One Story", "manga", 2);
+            var editionProgress = prog("mal:1", "One Story", "Chapter 1", 0.5, 10, "a1", 4);
+            var onlyB = Api.buildRows([editionB], [editionProgress], [], []);
+            ok(onlyB.length === 1 && !onlyB[0].resumeTarget, "edition B never borrows A's resume");
+            [[editionA, editionB], [editionB, editionA]].forEach(function (saved) {
+                var bothEditions = Api.buildRows(saved, [editionProgress], [], []);
+                ok(bothEditions.length === 2 && !bothEditions[0].resumeTarget
+                   && bothEditions[1].resumeTarget === editionProgress,
+                   "both stable same-title cards survive in either input order");
+            });
+            var legacyStory = ent("One Story", "One Story", "manga", 3);
+            var otherVolume = progKind("tankoban", "mal:2", "One Story", "Vol. 1", 0.2, 20, "b1", 1);
+            var ambiguous = Api.buildRows([legacyStory], [editionProgress], [otherVolume], []);
+            ok(ambiguous.length === 1 && !ambiguous[0].resumeTarget,
+               "legacy fallback cannot choose between chapter and volume editions with the same title");
+
             // --- unrelated title does NOT match a canonical entry (no false joins) ---
             var ue = ent("solo-id", "Solo Leveling", "manga", 4400);
             var urec = prog("monster-id", "Monster", "Ch. 1", 0.3, 3333, "m1", 0);
@@ -178,6 +196,13 @@ Item {
             ok(cRows[0].lastActivityAt === 6666, "comic: lastActivityAt = record.updatedAt");
             ok(cRows[0].progress === 0.7, "comic: progress from the comic record");
 
+            var curated = ent("locg:spawn", "Spawn", "comic", 4701);
+            var noAlias = Api.buildRows([curated], [], [], [cRec]);
+            ok(!noAlias[0].resumeTarget, "same comic title is insufficient for a namespace alias");
+            var withAlias = Api.buildRows([curated, cEntry], [], [], [cRec], null, {"locg:spawn": "gc:spawn"});
+            ok(withAlias.length === 2 && withAlias[0].resumeTarget === cRec && withAlias[1].resumeTarget === cRec,
+               "explicit curated alias shares the reader identity and preserves both saved IDs");
+
             // --- most-recent lane: a manga entry with BOTH a chapter record and a volume
             //     record picks the NEWER one and emits exactly one resume lane. ---
             // case A: volume is newer -> tankoban lane wins
@@ -205,6 +230,15 @@ Item {
             var tieRows = Api.buildRows([ent("tie-id", "Tie", "manga", 4900)], [chTie], [volTie], [], []);
             ok(tieRows.length === 1 && tieRows[0].resumeLane === "manga" && tieRows[0].resumeTarget === chTie,
                "both: updatedAt tie -> chapter (manga) lane wins for determinism");
+
+            var invalid = progKind("manga", "berserk-id", "Berserk", "Chapter 359", 0.4, 9500, "", 3);
+            var validRows = Api.buildRows([bothEntry], [invalid], [volOlder], []);
+            ok(validRows[0].resumeTarget === volOlder, "missing chapter id cannot displace a valid volume");
+            volOlder.resume.finished = true;
+            var finishedRows = Api.buildRows([bothEntry], [], [volOlder], []);
+            ok(finishedRows[0].state === "completed" && finishedRows[0].resumeTarget === volOlder
+               && Api.applyFilters(finishedRows, {filter:"inProgress"}).length === 0,
+               "finished volume retains its position and drops out of In Progress");
 
             // --- comic never matches manga/tankoban records even on identical ids/titles ---
             // A manga record exists for the same id, but the entry is a comic: comic lane
@@ -238,42 +272,46 @@ Item {
 
             // helper: build a one-row case and return the row, or null
             function badgeRow(entry, mp, vp, cp, onDisk) {
-                var rs = Api.buildRows([entry], mp || [], vp || [], cp || [], onDisk || {});
+                var rs = Api.buildRows([entry], mp || [], vp || [], cp || [], function (lane, id) {
+                    return !!(onDisk[lane] && onDisk[lane][id]);
+                });
                 return rs.length === 1 ? rs[0] : null;
             }
 
             // --- manga resume target on disk → badged, key = resume chapter id ---
             var be = ent("dl-id", "DL Manga", "manga", 6000);
             var brec = prog("dl-id", "DL Manga", "Ch. 4", 0.4, 7000, "dl-ch-4", 1);
-            var bOn = badgeRow(be, [brec], [], [], { "dl-ch-4": true });
+            var bOn = badgeRow(be, [brec], [], [], { manga: { "dl-ch-4": true } });
             ok(bOn !== null && bOn.downloaded === true, "TB-004: manga resume chapter on disk -> downloaded true");
             ok(bOn.downloadSeriesKey === "dl-ch-4", "TB-004: downloadSeriesKey = resume chapter id: " + bOn.downloadSeriesKey);
 
             // --- manga resume target NOT on disk → not badged ---
-            var bOff = badgeRow(be, [brec], [], [], { "some-other-chapter": true });
+            var bOff = badgeRow(be, [brec], [], [], { manga: { "some-other-chapter": true } });
             ok(bOff !== null && bOff.downloaded === false, "TB-004: resume chapter absent from on-disk map -> downloaded false");
             ok(bOff.downloadSeriesKey === "", "TB-004: downloadSeriesKey empty when not on disk");
 
             // --- no resume target at all → not badged (no resume chapter to look up) ---
-            var bNone = badgeRow(be, [], [], [], { "dl-ch-4": true });
+            var bNone = badgeRow(be, [], [], [], { manga: { "dl-ch-4": true } });
             ok(bNone !== null && bNone.downloaded === false, "TB-004: no resume target -> downloaded false regardless of on-disk map");
 
             // --- comic resume target on disk → badged (comics use the same resume.chapterId key) ---
             var bcEnt = ent("gc:batman", "Batman", "comic", 6100);
             var bcRec = progKind("comic", "gc:batman", "Batman", "Issue #1", 0.5, 8000, "bat-1", 0);
-            var bcRow = badgeRow(bcEnt, [], [], [bcRec], { "bat-1": true });
+            var bcRow = badgeRow(bcEnt, [], [], [bcRec], { comic: { "bat-1": true } });
             ok(bcRow !== null && bcRow.downloaded === true && bcRow.downloadSeriesKey === "bat-1",
                "TB-004: comic resume chapter on disk -> badged (comic + manga share resume.chapterId key)");
 
-            // --- volume-lane resume is deliberately NOT badged (no honest per-volume on-disk state) ---
-            // The volume lane resume lives in TankobanVolumes, not Downloads; the on-disk map is
-            // chapter-id keyed and a volume id would be a false lookup. Volume-lane rows stay
-            // unbadged as an explicit scoped gap, not a bug.
+            // Volume readiness belongs to the volume index even if a chapter shares its ID.
             var bvEnt = ent("bv-id", "BV Manga", "manga", 6200);
             var bvRec = progKind("tankoban", "bv-id", "BV Manga", "Vol. 2", 0.3, 9000, "vol-2-id", 0);
-            var bvRow = badgeRow(bvEnt, [], [bvRec], [], { "vol-2-id": true });   // volume id IS in the map
-            ok(bvRow !== null && bvRow.downloaded === false, "TB-004: volume-lane resume is NOT badged even if its volume id appears in the on-disk map (explicit gap)");
-            ok(bvRow.downloadSeriesKey === "", "TB-004: volume-lane row keeps empty downloadSeriesKey");
+            var bvRow = badgeRow(bvEnt, [], [bvRec], [], { tankoban: { "vol-2-id": true } });
+            ok(bvRow && bvRow.downloaded && bvRow.downloadSeriesKey === "vol-2-id",
+               "a local volume resume target is badged");
+            var bvWrong = badgeRow(bvEnt, [], [bvRec], [], { manga: { "vol-2-id": true } });
+            ok(bvWrong && !bvWrong.downloaded && bvWrong.downloadSeriesKey === "",
+               "a matching chapter id is insufficient for a volume badge");
+            ok(Api.applyFilters([bOn, bcRow, bvRow, bvWrong], {filter:"downloaded"}).length === 3,
+               "all three local lanes count in Downloaded, only within their own index");
 
             // --- empty/null on-disk map → no badge anywhere (TB-001/002/003 rows unaffected) ---
             var allLegacy = Api.buildRows(
@@ -307,12 +345,6 @@ Item {
             // internal dedupe key must not leak into the returned row contract
             var cleanRows = Api.buildRows([ent("c-id", "Gamma", "manga", 300)], [prog("c-id", "Gamma", "Ch. 1", 0.2, 600, "c1", 0)], [], [], {});
             ok(!cleanRows[0].hasOwnProperty("_matchedProgressId"), "internal _matchedProgressId stripped from returned rows");
-
-            // TB-004 purity: the on-disk map is not mutated by buildRows (it is only read)
-            var purityMap = { "pm-ch": true };
-            var beforeMap = JSON.stringify(purityMap);
-            Api.buildRows([ent("pm-id", "PM", "manga", 301)], [prog("pm-id", "PM", "Ch. 1", 0.2, 601, "pm-ch", 0)], [], [], purityMap);
-            ok(JSON.stringify(purityMap) === beforeMap, "TB-004 purity: buildRows does not mutate the on-disk map");
 
             // ─────────────────────────────────────────────────────────────────────
             // TB-005: applyFilters + sortRows (search + 3 filters + 3 sorts)

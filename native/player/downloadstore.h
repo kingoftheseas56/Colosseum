@@ -69,7 +69,7 @@ public:
                                     const QString &infoHash, int fileIdx);
     Q_INVOKABLE void setForeground(bool foreground);
     Q_INVOKABLE void setBackgroundExecutionAllowed(bool allowed);
-    Q_INVOKABLE void failJob(const QString &id, const QString &reason);
+    Q_INVOKABLE void failJob(const QString &id, const QString &reason, bool keepPartial = false);
 
     // ── downloaded-videos library ──
     Q_INVOKABLE QVariantList downloadedVideos() const;
@@ -113,8 +113,9 @@ private:
         qint64 lastSampleBytes = 0;
         qint64 baseOffset = 0;       // resume: bytes already in .part before this reply
         bool resumeFromPart = false;   // set by resumeJob when the paused url is still valid
-        bool resumeRangeValidated = false;
-        bool resumeRangeRejected = false;
+        bool responseValidated = false;
+        qint64 responseBytes = 0;
+        qint64 expectedResponseBytes = -1;
         bool lifecyclePaused = false;
         QString partialInfoHash;
         int partialFileIdx = -1;
@@ -148,6 +149,8 @@ private:
     void transitionExecutionAvailability(bool available);
     void pump();                             // promote oldest queued while under cap
     void startHttp(Job &job);
+    QString writeHttpBody(Job &job);
+    void failHttp(Job &job, const QString &reason);
     void finishHttp(Job &job);
     void sampleProgress(Job &job, qint64 received, qint64 total, qint64 nowMs);
     void pruneGroupIfSettled(const QString &groupKey);

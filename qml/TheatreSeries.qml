@@ -24,7 +24,7 @@ Item {
     readonly property real backBandHeight: backBtn.y + backBtn.height + 6
     readonly property int bodyInset: page.phoneNarrow ? 20 : theme.margin
     readonly property int phoneArtHeight: 216
-    signal libraryRemovalRequested(var entry)
+    signal libraryRemovalRequested(var entry, bool clearProgress)
     objectName: "theatreSeriesPage"
     property Item backdrop
     property var itemData: ({})
@@ -555,7 +555,11 @@ Item {
             actions.push({ key: "unwatch", label: qsTr("Mark unwatched"), activate: () => nuvio.unwatchEpisode(sid) })
         if (typeof Progress !== "undefined" && Progress && typeof Progress.clearVideoResume === "function"
                 && page.progressEntry(episode).id === sid)
-            actions.push({ key: "clearResume", label: qsTr("Clear resume point"), activate: () => Progress.clearVideoResume(sid) })
+            actions.push({ key: "clearResume", label: qsTr("Clear episode progress…"),
+                activate: () => page.libraryRemovalRequested({
+                    id: sid, type: "episode",
+                    title: page.title + " · S" + page.episodeSeason(episode) + "E" + page.episodeNumber(episode)
+                }, true) })
         return actions
     }
     function openEpisodeContext(index) {
@@ -579,6 +583,12 @@ Item {
 
     function activateEpisodeContext(choice) {
         const action = page.episodeContextActions.find(candidate => candidate.key === choice)
+        if (action && choice === "clearResume") {
+            page.closeEpisodeContext(false)
+            episodeVirtualSpace.forceActiveFocus(Qt.PopupFocusReason)
+            action.activate()
+            return
+        }
         if (action)
             action.activate()
         page.closeEpisodeContext(true)
@@ -863,7 +873,7 @@ Item {
             if (nuvio.episodeUnwatched(episodeStreamId(v)))
                 return false;
         }
-        if (entry.watched === true || episodeProgressRatio(v) >= 0.85)
+        if (entry.watched === true || episodeProgressRatio(v) >= 0.90)
             return true;
         if (!historyStore)
             return false;
@@ -1480,7 +1490,7 @@ Item {
                             id: libraryAction
                             world: "theatre"
                             entry: page.collectionEntry()
-                            onRemoveRequested: (entry) => page.libraryRemovalRequested(entry)
+                            onRemoveRequested: (entry) => page.libraryRemovalRequested(entry, false)
                         }
                         CollectionsUi.AddToCollectionsButton {
                             id: collectionsAction

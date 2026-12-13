@@ -268,7 +268,7 @@ Item {
     // --- resume choice (Feature 3): first-load-only Resume / Start over overlay ---
     property real resumePromptMinSec: 30       // only prompt after meaningful progress
     property real resumeRestartThreshold: 0.80 // at/over this fraction of duration, start over silently
-    property bool explicitResumePosition: false // a Continue source pick keeps its requested position (PF-04)
+    property bool explicitResumePosition: false // Continue keeps its requested position, even near the end
     property bool resumeChoiceOpen: false      // is the overlay visible
     property var resumeChoiceFocusReturnItem: null
     onResumeChoiceOpenChanged: {
@@ -1936,11 +1936,13 @@ Item {
         root.mediaYear = String((playbackContext || ({})).year || "")
         root.mediaMetadata = (playbackContext || ({})).metadata || ({})
         root.mediaArt = posterUrl || ""
-        // Stable id: series episodes use the exact stream id (tt:season:episode) so the
-        // detail page can paint per-episode progress; movies keep the base Cinemeta id.
-        var m = String(posterUrl || "").match(/\/(tt\d+)\//)
-        root.mediaId = (subType === "series" && subId) ? subId
-                     : ((m && m[1]) ? m[1] : (infoHash + ":" + fileIdx))
+        // Artwork can belong to a different title. Keep anonymous streams
+        // separate until the title route supplies a known movie identity.
+        const movieId = subType === "movie" ? String(subId || "") : ""
+        const knownMovie = /^(?:tt\d{1,12}|(?:tmdb:(?:movie:)?|kitsu:)[1-9]\d{0,9})$/.test(movieId)
+        root.mediaId = subType === "series" && subId ? subId
+                     : knownMovie ? movieId
+                     : infoHash + ":" + fileIdx
         var selectedHomeSource = (streamCandidates || []).find(function(candidate) {
             return candidate && candidate.homeServer && candidate.infoHash === infoHash
                     && Number(candidate.fileIdx || 0) === Number(fileIdx || 0)
@@ -3260,7 +3262,9 @@ Item {
         root.adjacentResolveGen += 1
         root.homePlaybackActive = false
         if (root.homePlaybackKey) root.invalidateHomeServerRoute()
-        root.explicitResumePosition = false
+        var t = target || ({})
+        var localCtx = t.playbackContext || ({})
+        root.explicitResumePosition = Number(localCtx.resumePosition) > 0
         if (Qt.platform.os === "android" && typeof Stream !== "undefined" && Stream.stopDemand)
             Stream.stopDemand()
         root.streamDemandActive = false
@@ -3268,8 +3272,6 @@ Item {
         root.streamRouteUrl = ""
         root.clearStreamRouteRestore()
         root.resetRecoveryResume()
-        var t = target || ({})
-        var localCtx = t.playbackContext || ({})
         var arrivingUrl = DirectSourcePolicy.admitProviderUrl(t.arrivingUrl)
         root.arrivingStreamUrl = arrivingUrl
         root.arrivingStreamHeaders = arrivingUrl.length ? DirectSourcePolicy.copyHeaders(t.headers) : ({})

@@ -201,7 +201,7 @@ FocusScope {
         const owned = downloads.downloadedAudiobooks().find(row => row.recordingKey === recordingKey)
         const route = Object.assign({}, item || {}, owned || {}, { recordingKey: recordingKey })
         const work = !route.bundle && route.workId && catalog ? catalog.work(route.workId) : {}
-        if (!session.ready || session.activePairKey !== recordingKey)
+        if (!session.ready || session.activePairKey !== recordingKey || session.loadError)
             session.openFor(recordingKey, FlowData.playerBook(route, work))
         if (!session.ready || session.activePairKey !== recordingKey) return false
         if (currentPage && currentPage.objectName === "audiobookListenPage") {

@@ -184,9 +184,15 @@ TestCase {
         verify(slot && slot.visible);
         verify(!page.albumDownloaded, "an undownloaded album keeps its Tankorent action");
         compare(slot.accessibleName, "Find lossless releases on Tankorent");
-        const edition = page.pageData.shownEdition;
-        page.downloadedAlbumKeys = [page.downloadedKey((edition.artists || []).join(", ") || edition.artist, edition.name)];
-        verify(page.albumDownloaded, "ledger match marks the album downloaded");
+        const edition = Object.assign({}, page.pageData.shownEdition, {origin: "youtube-music"});
+        page.pageData.snapshotEdition = edition;
+        page.pageData.shownEditionId = edition.id;
+        const completed = {artist: edition.artist, title: edition.name, albumEditionId: edition.id, availability: "ready"};
+        const legacy = {artist: edition.artist, title: edition.name, availability: "ready"};
+        page.downloadedAlbums = [legacy];
+        verify(!page.albumDownloaded, "an ambiguous old row leaves acquisition available");
+        page.downloadedAlbums = [completed];
+        verify(page.albumDownloaded, "the exact edition is marked downloaded");
         compare(slot.accessibleName, "Downloaded");
         verify(findChild(slot, "vinylAlbumDownloadedIcon").visible);
         verify(!findChild(slot, "vinylAlbumTankorentIcon").visible, "the Tankorent logo yields to the state");
@@ -195,8 +201,31 @@ TestCase {
         page.tankorentRequested.connect(() => requests++);
         slot.activate();
         compare(requests, 0, "Downloaded is inert: it must not reopen the sources sheet");
-        page.downloadedAlbumKeys = [];
-        verify(!page.albumDownloaded, "a local library album is not 'downloaded' unless the ledger says so");
+        page.pageData.snapshotEdition = Object.assign({}, edition, {id: "another-edition"});
+        page.pageData.shownEditionId = "another-edition";
+        verify(!page.albumDownloaded, "a release with the same artist and title can still be acquired");
+        compare(slot.accessibleName, "Find lossless releases on Tankorent");
+        verify(slot.activate());
+        compare(requests, 1);
+        page.pageData.snapshotEdition = edition;
+        page.pageData.shownEditionId = edition.id;
+        page.downloadedAlbums = [Object.assign({}, completed, {availability: "partial"})];
+        verify(!page.albumDownloaded, "a partial copy clears the Downloaded state");
+        page.downloadedAlbums = [];
+        verify(!page.albumDownloaded, "a deleted row clears the Downloaded state");
+    }
+    function test_localAlbumRequiresOneCompleteDownloadCopy() {
+        const page = createTemporaryObject(albumWithActions, host.contentItem);
+        verify(page);
+        const shared = "/music/Album-test/shared.flac";
+        const other = "/music/Album-test/other.flac";
+        page.pageData.snapshotEdition = Object.assign({}, page.pageData.shownEdition, {
+            origin: "local", discs: [[{localPath: shared}, {localPath: other}]]
+        });
+        page.downloadedAlbums = [{paths: [shared], availability: "ready"}, {paths: [other], availability: "ready"}];
+        verify(!page.albumDownloaded, "one shared track or paths from unrelated copies do not prove the album");
+        page.downloadedAlbums = [{paths: [other, shared], availability: "ready"}];
+        verify(page.albumDownloaded, "a complete matching copy is marked downloaded");
     }
     function backdropNode(node, name) {
         if (node.objectName === name)

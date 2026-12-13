@@ -170,20 +170,25 @@ TestCase {
         mouseClick(page, Math.round(at.x), Math.round(at.y));
     }
 
-    function test_albumPlaylistIconAndPicker_data() {
+    function test_albumPlaylistMenuAndPicker_data() {
         return [{tag: "first-playlist", existing: false, partial: false},
                 {tag: "existing-playlist-with-unavailable-track", existing: true, partial: true}];
     }
 
-    function test_albumPlaylistIconAndPicker(data) {
+    function test_albumPlaylistMenuAndPicker(data) {
         if (data.existing) verify(world.personalLibrary.createPlaylist("Existing", []) !== "");
         if (data.partial) rawAlbum.tracks[1].available = false;
         const page = openAlbumFixture(rawAlbum);
-        const playlistIcon = findChild(page, "vinylAlbumPlaylistIcon");
-        const queueIcon = findChild(page, "vinylAlbumQueueIcon");
-        verify(playlistIcon && queueIcon);
-        verify(playlistIcon.iconMarkup !== queueIcon.iconMarkup, "Playlist and queue glyphs must differ");
-        clickAlbumAction(page, "vinylAlbumPlaylist");
+        clickAlbumAction(page, "vinylAlbumMore");
+        const menu = findChild(page, "vinylAlbumMenu");
+        tryCompare(menu, "opened", true);
+        const playlist = findChild(menu, "vinylAlbumPlaylist");
+        const queue = findChild(menu, "vinylAlbumQueue");
+        verify(playlist && playlist.visible && playlist.enabled && queue);
+        verify(playlist.text !== queue.text, "Playlist and queue actions must differ");
+        playlist.click();
+        tryCompare(menu, "opened", false);
+        verify(world.personalLibrary.pendingRows.length > 0, world.session.personalError || world.personalLibrary.personalError);
         const picker = findChild(world, "vinylPlaylistPicker");
         tryCompare(picker, "opened", true);
         compare(picker.pendingRows.length, data.partial ? 1 : 2);
@@ -217,7 +222,6 @@ TestCase {
             signal searchFinished(string handle, string error)
             signal albumReady(string profileScope, var paths)
             signal albumFailed(string profileScope, string error)
-            signal albumDeleted(string folder)
             signal downloadedChanged()
             property var downloadedRows: []
             property var marked: []          // markImported(paths) calls: the ledger's imported:true
@@ -320,10 +324,7 @@ TestCase {
         verify(!world.session.isSongDownloaded(gone, 0), "an unavailable local track is not");
     }
 
-    function test_deletingADownloadForgetsTheLibraryAlbumsItBacked() {
-        const service = createTemporaryObject(albumTorrentsFixture, test);
-        world.albumTorrentService = service;
-        const folder = audioPath.replace(/[\\/][^\\/]*$/, "");
+    function test_libraryRefreshesAfterNativeDownloadReconciliation() {
         const keeper = {id: "elsewhere-album", title: "Elsewhere", origin: "local", artists: ["Else"], artistIds: ["else"], cover: "",
             tracks: [{id: "elsewhere-track", title: "E1", artists: ["Else"], seconds: 10, disc: 1, number: 1, available: true,
                       localPath: "D:/Music/Elsewhere/e1.flac"},
@@ -333,10 +334,9 @@ TestCase {
         world.session.libraryDirty = true;
         world.session.refreshLibrary();
         compare(world.session.library.length, 2);
-        service.albumDeleted(folder);
+        verify(collection.replaceItems("Vinyl", [rawAlbum.id], []));
         tryCompare(world.session.library, "length", 1);
-        compare(world.session.library[0].id, "elsewhere-album", "an album with files elsewhere is kept");
-        compare(world.session.forgetLocalAlbumsUnder(folder), 0, "idempotent");
+        compare(world.session.library[0].id, "elsewhere-album");
     }
 
     function test_openInVinylOpensTheLibraryAlbumOfTheDownload() {
@@ -351,7 +351,7 @@ TestCase {
         world.albumTorrentService = service;
         const page = openAlbumFixture(rawAlbum);
         compare(page.albumDownloaded, false, "an own-folder local album stays a normal album");
-        service.downloadedRows = [{id: "b".repeat(40), title: "Different Name", artist: "Other", missing: false, paths: [audioPath]}];
+        service.downloadedRows = [{id: "b".repeat(40), title: "Different Name", artist: "Other", availability: "ready", paths: [audioPath]}];
         service.downloadedChanged();
         tryCompare(page, "albumDownloaded", true);
     }
@@ -362,10 +362,18 @@ TestCase {
         rawAlbum.title = "Personal Test Album";
         const page = openAlbumFixture(Object.assign({}, rawAlbum, {origin: "youtube-music", id: "MPREb_dl", browseId: "MPREb_dl"}));
         compare(page.albumDownloaded, false);
-        service.downloadedRows = [{id: "a".repeat(40), title: "Personal Test Album", artist: "Personal Test Artist", missing: false}];
+        const row = {id: "a".repeat(40), title: rawAlbum.title, artist: rawAlbum.artists[0], availability: "ready"};
+        service.downloadedRows = [row];
+        service.downloadedChanged();
+        compare(page.albumDownloaded, false, "artist and title alone cannot identify an edition");
+        service.downloadedRows = [Object.assign({}, row, {albumEditionId: "another-edition"})];
+        service.downloadedChanged();
+        compare(page.albumDownloaded, false, "another release of the same title is separate");
+        const exact = Object.assign({}, row, {albumEditionId: page.shownEditionId});
+        service.downloadedRows = [exact];
         service.downloadedChanged();
         tryCompare(page, "albumDownloaded", true);
-        service.downloadedRows = [{id: "a".repeat(40), title: "Personal Test Album", artist: "Personal Test Artist", missing: true}];
+        service.downloadedRows = [Object.assign({}, exact, {availability: "missing"})];
         service.downloadedChanged();
         tryCompare(page, "albumDownloaded", false, 2000, "a vanished download no longer counts");
     }

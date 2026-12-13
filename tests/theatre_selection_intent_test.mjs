@@ -187,12 +187,14 @@ test("Player Close and replacement discard pending episode replies", () => {
 });
 
 test("A delayed Continue probe and its timeout cannot open after a newer title or Back", () => {
-    const replies = [], opens = [];
+    const replies = [], opens = [], notices = [];
     const timer = { running: false, settle: null,
         stop() { this.running = false; }, restart() { this.running = true; } };
     const scope = {
         _catalogueRouteGeneration: 0, _catalogueRouteCancel: null,
         continueKindFloor: timer,
+        qsTr: text => text,
+        localLaunchToast: { flash: text => notices.push(text) },
         biblioMatchPicker: { visible: false },
         VideoPresentation: { forEntry: entry => entry.presentation || {} },
         TheatreApi: { loadMeta: (type, id, done) => replies.push({ type, id, done }) },
@@ -228,4 +230,12 @@ test("A delayed Continue probe and its timeout cannot open after a newer title o
     replies[5].done({ id: "tt11" });
     replies[4].done({ id: "tt11" });
     assert.deepEqual(opens, ["tt22", "tt11"]);
+
+    scope.detailContinue(legacy);
+    timer.settle();
+    assert.equal(notices.length, 1, "an unresolved title stays in place with a retry message");
+    assert.equal(timer.running, false);
+    replies[6].done({ id: "tt11" });
+    replies[7].done({ id: "tt11" });
+    assert.deepEqual(opens, ["tt22", "tt11"], "late metadata after timeout cannot open the title");
 });

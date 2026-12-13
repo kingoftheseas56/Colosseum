@@ -378,18 +378,15 @@ void TraktSyncRuntime::dispatchNextDelivery()
                            this, &TraktSyncRuntime::dispatchNextDelivery);
         return;
     }
-    const QList<TrackerDeliveryOperation> ready = m_delivery->readyOperations(now);
-    const auto found = std::find_if(ready.cbegin(), ready.cend(), [](const TrackerDeliveryOperation &op) {
-        return op.providerId == TrackerProviderId::Trakt;
-    });
-    if (found == ready.cend()) { if (m_syncCenter) m_syncCenter->refresh(); return; }
-    const TrackerDeliveryOperation operation = *found;
+    const auto ready = m_delivery->readyOperations(TrackerProviderId::Trakt, now);
+    if (ready.isEmpty()) { if (m_syncCenter) m_syncCenter->refresh(); return; }
+    const TrackerDeliveryOperation operation = ready.first();
     const auto connection = m_connections ? m_connections->connection(TrackerProviderId::Trakt) : std::nullopt;
     if (!connection || !isCurrentConnection(*connection)
         || operation.remoteAccountId != connection->remoteAccountId
         || operation.connectionGeneration != connection->connectionGeneration) return;
     QString error;
-    if (!m_delivery->markDelivering(operation.operationId, m_deliverySource, now, &error)) {
+    if (!m_delivery->markDelivering(TrackerProviderId::Trakt, operation.operationId, m_deliverySource, now, &error)) {
         if (m_syncCenter) m_syncCenter->refresh();
         return;
     }

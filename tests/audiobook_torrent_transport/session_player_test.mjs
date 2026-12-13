@@ -49,7 +49,7 @@ function harness() {
     const evaluate = code => vm.runInNewContext(code, context);
     for (const name of ["chapterIndex", "chapterStart", "chapterEnd", "chapterPosition", "chapterDuration", "bookFraction", "canGoBack", "sleepMinutesLeft", "speedLadder"])
         Object.defineProperty(session, name, { get: () => evaluate(qmlProperty(name)) });
-    for (const name of ["seekInChapter", "skipBook", "markJumpOrigin", "backToPrevious", "openFor", "cycleSpeed", "seekTo", "seekToFilePosition", "playIndexKeepState", "playIndex", "overallProgress", "requestAudioPlayback", "stop"])
+    for (const name of ["seekInChapter", "skipBook", "markJumpOrigin", "backToPrevious", "openFor", "loadIndex", "cycleSpeed", "seekTo", "seekToFilePosition", "playIndexKeepState", "playIndex", "overallProgress", "requestAudioPlayback", "stop"])
         session[name] = (...args) => evaluate(qmlFunction(name))(...args);
     return {
         session, mpv, seeks, loads, records, evaluate,
@@ -149,7 +149,7 @@ test("skipBook crosses into previous file using from-end pending seek", () => {
     h.loaded(600);
     assert.deepEqual(h.seeks, [560]);
     assert.equal(h.session.pendingResumeFromEndSec, -1);
-    assert.equal(h.records.length, 0, "loading must not save the pre-seek zero");
+    assert.deepEqual(h.records, [20], "the outgoing file saves, and the loading file never saves pre-seek zero");
 });
 
 test("skipBook clamps at recording start", () => {

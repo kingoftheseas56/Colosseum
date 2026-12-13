@@ -117,7 +117,10 @@ public:
     Q_INVOKABLE QVariantList activeDownloads() const;
     int activeCount() const { return (m_active ? 1 : 0) + m_queue.size(); }
     Q_INVOKABLE void cancelDownload(const QString& pairKey);
-    Q_INVOKABLE QVariantMap deleteAudiobook(const QString& pairKey);
+    Q_INVOKABLE QVariantMap deleteAudiobook(const QString& key, const QString& expectedDir = {},
+                                        qint64 expectedAddedAt = -1, bool allowIncomplete = false);
+    Q_INVOKABLE QVariantMap dismissMissingAudiobook(const QString& recordingKey, const QString& expectedDir,
+                                                     qint64 expectedAddedAt);
     Q_INVOKABLE QVariantMap removeIncompleteDownloads();
     Q_INVOKABLE void dismissFailure(const QString& pairKey);
 

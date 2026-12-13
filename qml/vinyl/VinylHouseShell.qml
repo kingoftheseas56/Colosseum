@@ -215,6 +215,9 @@ WorldPage {
         if(!playlistDetail.active || !playlistDetail.item)return false;
         playlistDetail.item.showPlaylistList();return true;
     }
+    function dismissPlaylistDialog() {
+        return playlistDetail.status === Loader.Ready && playlistDetail.item.dismissPlaylistDialog();
+    }
     onNavigationEnabledChanged: if (componentReady) resetUnavailableNavigation()
     onCurrentTabChanged: {
         if(currentTab==="discover")discoverVisited=true;

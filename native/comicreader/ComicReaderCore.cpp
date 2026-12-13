@@ -6,7 +6,9 @@
 #include "comicreader/ComicReaderProvider.h"
 #include "comicreader/ComicReaderStripModel.h"
 
+#include <QCryptographicHash>
 #include <QFileInfo>
+#include <QSettings>
 #include <QUrl>
 
 #include <algorithm>
@@ -15,6 +17,12 @@
 namespace comicreader {
 
 namespace {
+
+QString bookmarkStorageKey(const QString &entry) {
+    return entry.isEmpty() ? QString() : QString::fromLatin1(
+        QCryptographicHash::hash(entry.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+
 // LATEST-WINS wave priorities. Each setVisible wave sits kVisibleWaveStep above the last, and the
 // offsets below rank the requests WITHIN one wave. The whole scheme is correct only while every
 // offset is smaller than the step — otherwise a wave's prefetch would sink beneath the PREVIOUS
@@ -135,6 +143,7 @@ void ComicReaderCore::resetEntryState() {
 
     m_spreadOverrides.clear();
     m_persistedDetectedSpreads.clear();
+    m_bookmarkKey.clear();
     m_bookmarks.clear();
     m_memorySaver = false;
 
@@ -203,13 +212,6 @@ void ComicReaderCore::applyPersisted(const QVariantMap& persisted) {
     if (persisted.contains(QStringLiteral("memorySaver")))
         m_memorySaver = persisted.value(QStringLiteral("memorySaver")).toBool();
 
-    if (persisted.contains(QStringLiteral("bookmarks"))) {
-        m_bookmarks.clear();
-        const QVariantList bm = persisted.value(QStringLiteral("bookmarks")).toList();
-        for (const QVariant& v : bm)
-            m_bookmarks.append(v.toInt());
-    }
-
     if (persisted.contains(QStringLiteral("spreadOverrides"))) {
         m_spreadOverrides.clear();
         const QVariantMap so = persisted.value(QStringLiteral("spreadOverrides")).toMap();
@@ -267,6 +269,8 @@ void ComicReaderCore::openEntry(QString entryId, QVariantList pages, QString dir
 
     parsePages(pages);
     applyPersisted(persisted);
+    m_bookmarkKey = bookmarkStorageKey(persisted.value(QStringLiteral("bookmarkKey")).toString());
+    reloadBookmarks();
 
     // MANGA PAIRING IS DETERMINISTIC (Hemanth 2026-08-01: "make my rule the hard law for manga
     // order"). In RTL manga the pairing is the plain canonical law and nothing else — cover alone,
@@ -580,10 +584,6 @@ QVariantMap ComicReaderCore::persistedState() const {
                                                        : QStringLiteral("normal"));
     m.insert(QStringLiteral("couplingResolved"), m_couplingResolved);
     m.insert(QStringLiteral("couplingConfidence"), m_couplingConfidence);
-    QVariantList bm;
-    for (int b : m_bookmarks)
-        bm.append(b);
-    m.insert(QStringLiteral("bookmarks"), bm);
     m.insert(QStringLiteral("memorySaver"), m_memorySaver);
     return m;
 }
@@ -956,23 +956,81 @@ void ComicReaderCore::setMemorySaver(bool on) {
     emit cacheChanged();
 }
 
-void ComicReaderCore::toggleBookmark(int page) {
-    if (page < 0 || page >= m_pages.size())
+void ComicReaderCore::setBookmarkStorePath(const QString &path) {
+    if (m_bookmarkStorePath == path)
         return;
-    const int i = m_bookmarks.indexOf(page);
-    if (i >= 0)
-        m_bookmarks.removeAt(i);
-    else {
-        m_bookmarks.append(page);
-        std::sort(m_bookmarks.begin(), m_bookmarks.end());
-    }
+    m_bookmarkStorePath = path;
+    reloadBookmarks();
     emit bookmarksChanged();
+}
+
+void ComicReaderCore::reloadBookmarks() {
+    m_bookmarks.clear();
+    if (m_bookmarkStorePath.isEmpty() || m_bookmarkKey.isEmpty())
+        return;
+    QSettings store(m_bookmarkStorePath, QSettings::IniFormat);
+    const auto pages = store.value(m_bookmarkKey).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (const auto &value : pages) {
+        bool valid = false;
+        const int page = value.toInt(&valid);
+        if (valid && page >= 0 && !m_bookmarks.contains(page))
+            m_bookmarks.append(page);
+    }
+    std::sort(m_bookmarks.begin(), m_bookmarks.end());
+}
+
+bool ComicReaderCore::saveBookmarks(const QString &key, const QVector<int> &pages) {
+    if (m_bookmarkStorePath.isEmpty() || key.isEmpty())
+        return false;
+    QSettings store(m_bookmarkStorePath, QSettings::IniFormat);
+    const auto previous = store.value(key);
+    if (pages.isEmpty()) {
+        store.remove(key);
+    } else {
+        QStringList values;
+        for (int page : pages)
+            values.append(QString::number(page));
+        store.setValue(key, values.join(QLatin1Char(',')));
+    }
+    store.sync();
+    if (store.status() != QSettings::NoError) {
+        if (previous.isValid())
+            store.setValue(key, previous);
+        else
+            store.remove(key);
+        return false;
+    }
+    if (key == m_bookmarkKey) {
+        m_bookmarks = pages;
+        emit bookmarksChanged();
+    }
+    return true;
+}
+
+bool ComicReaderCore::toggleBookmark(int page, const QString &entry) {
+    if (bookmarkStorageKey(entry) != m_bookmarkKey || page < 0 || page >= m_pages.size())
+        return false;
+    auto updated = m_bookmarks;
+    const auto position = std::lower_bound(updated.begin(), updated.end(), page);
+    if (position != updated.end() && *position == page)
+        updated.erase(position);
+    else
+        updated.insert(position, page);
+    return saveBookmarks(m_bookmarkKey, updated);
+}
+
+bool ComicReaderCore::clearBookmarks(const QString &entry) {
+    const QString key = bookmarkStorageKey(entry);
+    if (m_bookmarkStorePath.isEmpty() || key.isEmpty())
+        return false;
+    return (key == m_bookmarkKey && m_bookmarks.isEmpty()) || saveBookmarks(key, {});
 }
 
 QVariantList ComicReaderCore::bookmarks() const {
     QVariantList out;
-    for (int b : m_bookmarks)
-        out.append(b);
+    for (int page : m_bookmarks)
+        if (page < m_pages.size())
+            out.append(page);
     return out;
 }
 

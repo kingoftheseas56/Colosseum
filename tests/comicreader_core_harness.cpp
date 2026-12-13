@@ -499,10 +499,6 @@ int main(int argc, char** argv) {
         persisted.insert(QStringLiteral("couplingPhase"), QStringLiteral("shifted"));
         persisted.insert(QStringLiteral("couplingResolved"), true);
         persisted.insert(QStringLiteral("couplingConfidence"), 0.42);
-        QVariantList bm;
-        bm.append(2);
-        bm.append(7);
-        persisted.insert(QStringLiteral("bookmarks"), bm);
         persisted.insert(QStringLiteral("memorySaver"), true);
 
         // LTR, not RTL: T12b makes manga HEAL a shifted verdict to normal on open, so a lossless
@@ -826,40 +822,53 @@ int main(int argc, char** argv) {
               "T16 an entry-less core's stripPageHeight is 0, never a crash");
     }
 
-    // ── Test 17: toggleBookmark writes, sorts, de-dupes, persists ────────────────
+    // Test 17: exact entry bookmarks persist only under the profile that wrote them.
     {
-        ComicReaderCore core;
-        core.openEntry(QStringLiteral("bm"), plainPages, QStringLiteral("ltr"), manualNormal());
-        core.toggleBookmark(4);
-        core.toggleBookmark(1);
-        QVariantList bm = core.bookmarks();
-        CHECK(bm.size() == 2 && bm[0].toInt() == 1 && bm[1].toInt() == 4,
-              "T17 bookmarks are stored SORTED regardless of the order they were added");
-        core.toggleBookmark(4);
-        CHECK(core.bookmarks().size() == 1, "T17 a second toggle on the same page REMOVES it");
-        core.toggleBookmark(999);
-        CHECK(core.bookmarks().size() == 1, "T17 an out-of-range page is ignored, never appended");
-        core.toggleBookmark(-1);
-        CHECK(core.bookmarks().size() == 1, "T17 a negative page is ignored");
-        CHECK(core.persistedState().value(QStringLiteral("bookmarks")).toList().size() == 1,
-              "T17 the persisted blob carries the LIVE bookmarks");
-    }
-
-    // ── Test 17b: opening an entry with persisted bookmarks makes them visible via
-    //    the new live getter too — the backend already read that key (T12 covers the
-    //    lossless round-trip of persistedState()); this pins that bookmarks() itself
-    //    sees them, not just the blob.
-    {
-        ComicReaderCore core;
+        const auto profileA = dir.filePath(QStringLiteral("bookmark-A.ini"));
+        const auto profileB = dir.filePath(QStringLiteral("bookmark-B.ini"));
+        const auto editionA = QStringLiteral("manga:edition-a:volume-42");
+        const auto editionB = QStringLiteral("manga:edition-b:volume-42");
+        const auto volume = QStringLiteral("volume-42");
+        const auto ltr = QStringLiteral("ltr");
         QVariantMap persisted = manualNormal();
-        QVariantList bm;
-        bm.append(2);
-        bm.append(5);
-        persisted.insert(QStringLiteral("bookmarks"), bm);
-        core.openEntry(QStringLiteral("bm2"), plainPages, QStringLiteral("ltr"), persisted);
-        QVariantList out = core.bookmarks();
-        CHECK(out.size() == 2 && out[0].toInt() == 2 && out[1].toInt() == 5,
-              "T17b bookmarks() reflects a persisted-on-open bookmark set");
+        persisted.insert(QStringLiteral("bookmarkKey"), editionA);
+        persisted.insert(QStringLiteral("bookmarks"), QVariantList{2, 3});
+        {
+            ComicReaderCore core;
+            core.setBookmarkStorePath(profileA);
+            core.openEntry(volume, plainPages, ltr, persisted);
+            CHECK(core.bookmarks().isEmpty(), "T17 ownerless bookmarks never open under a profile");
+            CHECK(core.toggleBookmark(4, editionA) && core.toggleBookmark(1, editionA), "T17 bookmark writes succeed");
+            CHECK((core.bookmarks() == QVariantList{1, 4}), "T17 bookmarks are sorted");
+            CHECK(core.toggleBookmark(4, editionA), "T17 a second toggle removes a bookmark");
+            CHECK(!core.toggleBookmark(999, editionA) && !core.toggleBookmark(-1, editionA), "T17 invalid pages are ignored");
+            CHECK((core.bookmarks() == QVariantList{1}), "T17 only the remaining page is marked");
+            CHECK(!core.persistedState().contains(QStringLiteral("bookmarks")), "T17 shared layout excludes bookmarks");
+
+            core.setBookmarkStorePath({});
+            CHECK(core.bookmarks().isEmpty() && !core.toggleBookmark(0, editionA), "T17 sealed profile cannot read or write marks");
+            core.setBookmarkStorePath(profileB);
+            CHECK(core.bookmarks().isEmpty(), "T17 B cannot see A's mark on the same open volume");
+            CHECK(core.toggleBookmark(3, editionA) && core.clearBookmarks(editionA), "T17 B may reset its own marks");
+            core.setBookmarkStorePath(profileA);
+            CHECK((core.bookmarks() == QVariantList{1}), "T17 immediate switch and B reset preserve A's mark");
+
+            auto otherEdition = persisted;
+            otherEdition.insert(QStringLiteral("bookmarkKey"), editionB);
+            core.openEntry(volume, plainPages, ltr, otherEdition);
+            CHECK(core.bookmarks().isEmpty(), "T17 equal volume IDs across editions remain distinct");
+            CHECK(!core.toggleBookmark(0, editionA), "T17 a delayed toggle cannot target the newly opened edition");
+            CHECK(core.toggleBookmark(0, editionB), "T17 the second edition has its own marks");
+            CHECK(core.clearBookmarks(editionA), "T17 reset addresses the requested edition even while another is open");
+            CHECK((core.bookmarks() == QVariantList{0}), "T17 resetting one edition leaves the other live marks alone");
+            core.openEntry(volume, plainPages, ltr, persisted);
+            CHECK(core.bookmarks().isEmpty() && core.toggleBookmark(1, editionA), "T17 reset cleared only the intended entry");
+        }
+
+        ComicReaderCore reopened;
+        reopened.setBookmarkStorePath(profileA);
+        reopened.openEntry(volume, plainPages, ltr, persisted);
+        CHECK((reopened.bookmarks() == QVariantList{1}), "T17 one mark persists after reopening the profile store");
     }
 
     // ── Test 18: stripDecodePriority — priority peaks AT the viewport centre and falls off

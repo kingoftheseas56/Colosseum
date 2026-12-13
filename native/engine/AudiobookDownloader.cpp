@@ -46,10 +46,12 @@ bool isLegacyLibriVox(const QString& sourceKind, const QString& recordingKey)
     return sourceKind == QLatin1String("librivox") || !legacyLibriVoxPairKey(recordingKey).isEmpty();
 }
 
-bool allFilesPresent(const QStringList& files)
+bool recordingFilesAvailable(const QString& dir, const QStringList& files)
 {
-    return !files.isEmpty() && std::all_of(files.begin(), files.end(), [](const QString& path) {
-        return QFileInfo(path).isFile();
+    return !files.isEmpty() && !DownloadMediaPaths::waitingForDrive(dir)
+        && std::all_of(files.cbegin(), files.cend(), [](const QString& path) {
+            const QFileInfo file(path);
+            return file.isFile() && file.size() > 0;
     });
 }
 
@@ -226,8 +228,9 @@ void AudiobookDownloader::loadIndex()
         e.lastPlayedAt = static_cast<qint64>(o.value(QStringLiteral("lastPlayedAt")).toDouble());
         e.preferred = o.value(QStringLiteral("preferred")).toBool();
         for (const QJsonValue& v : o.value(QStringLiteral("files")).toArray())
-            if (v.isString()) e.files << DownloadMediaPaths::resolved(v.toString());
-        if (!e.files.isEmpty() && (QFileInfo::exists(e.files.first()) || DownloadMediaPaths::waitingForDrive(e.dir)))
+            e.files << (v.isString() ? DownloadMediaPaths::resolved(v.toString()) : QString());
+        // A missing track can return later. Keep its slot and the recording's key.
+        if (!e.files.isEmpty())
             m_index.insert(it.key(), e);
     }
 }
@@ -336,9 +339,7 @@ QVariantList AudiobookDownloader::recordingsForWork(const QString& pairKey) cons
             {QStringLiteral("sourceKind"),e.sourceKind},
             {QStringLiteral("sourceRef"),e.sourceRef},
             {QStringLiteral("audiosiloRecordingId"),e.audiosiloRecordingId},
-            {QStringLiteral("local"),!DownloadMediaPaths::waitingForDrive(e.dir)
-                && (isLegacyLibriVox(e.sourceKind, it.key()) ? allFilesPresent(e.files)
-                    : !e.files.isEmpty() && QFileInfo::exists(e.files.first()))},
+            {QStringLiteral("local"),recordingFilesAvailable(e.dir, e.files)},
             {QStringLiteral("bundle"),false},
             {QStringLiteral("preferred"),e.preferred},
             {QStringLiteral("lastPlayedAt"),e.lastPlayedAt}
@@ -356,10 +357,8 @@ QVariantList AudiobookDownloader::recordingsForWork(const QString& pairKey) cons
 QString AudiobookDownloader::localAudiobook(const QString& key) const
 {
     const auto it = m_index.constFind(resolveRecordingKey(key));
-    if (it == m_index.constEnd() || it->files.isEmpty() || DownloadMediaPaths::waitingForDrive(it->dir)) return {};
-    const bool available = isLegacyLibriVox(it->sourceKind, it.key())
-        ? allFilesPresent(it->files) : QFileInfo::exists(it->files.first());
-    return available ? it->dir : QString();
+    return it != m_index.constEnd() && recordingFilesAvailable(it->dir, it->files)
+        ? it->dir : QString();
 }
 
 bool AudiobookDownloader::isDownloaded(const QString& key) const
@@ -370,12 +369,8 @@ bool AudiobookDownloader::isDownloaded(const QString& key) const
 QStringList AudiobookDownloader::localFiles(const QString& key) const
 {
     const auto it = m_index.constFind(resolveRecordingKey(key));
-    if (it == m_index.constEnd() || DownloadMediaPaths::waitingForDrive(it->dir)) return {};
-    if (isLegacyLibriVox(it->sourceKind, it.key()) && !allFilesPresent(it->files)) return {};
-    QStringList out;
-    for (const QString& p : it->files)
-        if (QFileInfo::exists(p)) out << p;
-    return out;
+    return it != m_index.constEnd() && recordingFilesAvailable(it->dir, it->files)
+        ? it->files : QStringList();
 }
 
 QVariantMap AudiobookDownloader::statusOf(const QString& key) const
@@ -436,6 +431,7 @@ QVariantList AudiobookDownloader::downloadedAudiobooks() const
     QVariantList out;
     for (auto it = m_index.constBegin(); it != m_index.constEnd(); ++it) {
         const Entry& e = it.value();
+        const auto availability = DownloadFileOps::audioAvailability(e.dir, e.files);
         QVariantMap row{
             {QStringLiteral("id"),it.key()},
             {QStringLiteral("recordingKey"),it.key()},
@@ -456,9 +452,9 @@ QVariantList AudiobookDownloader::downloadedAudiobooks() const
             {QStringLiteral("sourceKind"),e.sourceKind},
             {QStringLiteral("sourceRef"),e.sourceRef},
             {QStringLiteral("bundle"),e.bundle},
-            {QStringLiteral("missing"),DownloadMediaPaths::waitingForDrive(e.dir)
-                || (isLegacyLibriVox(e.sourceKind, e.recordingKey)
-                    ? !allFilesPresent(e.files) : e.files.isEmpty() || !QFileInfo::exists(e.files.first()))}
+            {QStringLiteral("missing"),!availability.ready()},
+            {QStringLiteral("availability"),availability.state},
+            {QStringLiteral("availableCount"),availability.availableCount}
         };
         if (!e.coverUrl.isEmpty()) row.insert(QStringLiteral("coverUrl"), e.coverUrl);
         if (!e.workId.isEmpty()) row.insert(QStringLiteral("workId"), e.workId);
@@ -1104,10 +1100,35 @@ void AudiobookDownloader::cancelDownload(const QString& key)
     cancelJob(target);
 }
 
-QVariantMap AudiobookDownloader::deleteAudiobook(const QString& key)
+QVariantMap AudiobookDownloader::dismissMissingAudiobook(const QString& key, const QString& expectedDir,
+                                                         qint64 expectedAddedAt)
 {
-    const QString resolved = resolveRecordingKey(key);
+    const auto it = m_index.constFind(key);
+    if (it == m_index.cend() || it->dir != expectedDir || it->addedAt != expectedAddedAt
+        || DownloadMediaPaths::moving()
+        || !DownloadFileOps::audioAvailability(it->dir, it->files).missing())
+        return DownloadFileOps::toMap({false, tr("This audiobook changed. Refresh files before dismissing it.")});
+
+    const Entry removedEntry = m_index.take(key);
+    if (!saveIndex()) {
+        m_index.insert(key, removedEntry);
+        return DownloadFileOps::toMap({false, tr("The audiobook entry could not be saved.")});
+    }
+    m_bookIdFor.remove(key);
+    m_bookPathFor.remove(key);
+    emit removed(key);
+    return DownloadFileOps::toMap({true, {}});
+}
+
+QVariantMap AudiobookDownloader::deleteAudiobook(const QString& key, const QString& expectedDir,
+                                                 qint64 expectedAddedAt, bool allowIncomplete)
+{
+    const bool exactCopy = allowIncomplete || !expectedDir.isEmpty() || expectedAddedAt >= 0;
+    const QString resolved = exactCopy ? key : resolveRecordingKey(key);
     auto it = m_index.find(resolved);
+    if (exactCopy && (expectedDir.isEmpty() || it == m_index.end()
+                     || it->dir != expectedDir || it->addedAt != expectedAddedAt))
+        return DownloadFileOps::toMap({false, tr("This audiobook changed. Refresh files before deleting it.")});
     if (it == m_index.end()) {
         for (const Entry& e : m_index)
             if (e.pairKey == key)
@@ -1115,13 +1136,18 @@ QVariantMap AudiobookDownloader::deleteAudiobook(const QString& key)
         return DownloadFileOps::toMap({true,QString()});
     }
     const QString dir = it.value().dir;
-    if (DownloadMediaPaths::moving() || DownloadMediaPaths::waitingForDrive(dir))
+    const auto availability = DownloadFileOps::audioAvailability(dir, it->files);
+    if (DownloadMediaPaths::moving() || availability.state == QStringLiteral("offline"))
         return DownloadFileOps::toMap({false, tr("The download location is unavailable.")});
+    if (!allowIncomplete && !availability.ready())
+        return DownloadFileOps::toMap({false, tr("This audiobook is incomplete. Refresh files before deleting it.")});
     auto result = DownloadFileOps::Result{true, QString()};
     if (DownloadMediaPaths::enabled() && DownloadMediaPaths::isWithin(DownloadMediaPaths::root(), dir)) {
         for (const QString &file : it.value().files) {
             if (!DownloadMediaPaths::destinationParentsSafe(dir, file))
                 return DownloadFileOps::toMap({false, tr("A download path is no longer safe to remove.")});
+        }
+        for (const QString &file : it.value().files) {
             result = DownloadFileOps::removeFile(file);
             if (!result.success)
                 break;
@@ -1135,11 +1161,14 @@ QVariantMap AudiobookDownloader::deleteAudiobook(const QString& key)
         qWarning() << "[downloads] delete failed" << resolved << result.message;
         return DownloadFileOps::toMap(result);
     }
-    m_index.erase(it);
+    const Entry removedEntry = m_index.take(resolved);
+    if (!saveIndex()) {
+        m_index.insert(resolved, removedEntry);
+        return DownloadFileOps::toMap({false, tr("The audiobook files were deleted, but its download entry could not be saved.")});
+    }
     m_failures.remove(resolved);
     m_bookIdFor.remove(resolved);
     m_bookPathFor.remove(resolved);
-    saveIndex();
     emit removed(key);
     return DownloadFileOps::toMap(result);
 }

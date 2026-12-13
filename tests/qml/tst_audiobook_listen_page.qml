@@ -21,6 +21,7 @@ TestCase {
         QtObject {
             property bool ready: true
             property bool completed: false
+            property string loadError: ""
             property var chapterModel: [
                 { label: "Opening Credits", kind: "file", index: 0, time: 0 },
                 { label: "Chapter One", kind: "file", index: 1, time: 0 },
@@ -54,6 +55,7 @@ TestCase {
             property var calls: []
             function log(name, arg) { var c = calls.slice(); c.push([name, arg]); calls = c }
             function togglePlay() { log("togglePlay"); paused = !paused }
+            function retryPlayback() { log("retryPlayback"); loadError = "" }
             function seekInChapter(fraction) { log("seekInChapter", fraction) }
             function markJumpOrigin() { log("markJumpOrigin") }
             function skipBook(d) { log("skipBook", d) }
@@ -87,6 +89,19 @@ TestCase {
     }
 
     function cleanup() { destroyPage() }
+
+    function test_playbackFailureExposesRetryAndBack() {
+        makePage({}, { loadError: "Couldn’t play chapter 2." })
+        compare(page.playbackError, "Couldn’t play chapter 2.")
+        verify(find("audiobookBack").enabled)
+        const retry = find("audiobookRetryPlayback")
+        verify(retry.visible)
+        compare(find("audiobookListenBar").playbackAvailable, false)
+        mouseClick(retry, retry.width / 2, retry.height / 2)
+        compare(stub.callNames(), ["retryPlayback"])
+        compare(retry.visible, false)
+        compare(find("audiobookListenBar").playbackAvailable, true)
+    }
 
     function test_android_dock_reserves_space_above_the_playback_controls() {
         makePage()

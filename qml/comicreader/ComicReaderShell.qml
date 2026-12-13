@@ -98,9 +98,9 @@ Item {
     // persistent truth — one direction of flow, resolved by _applySeriesPrefs() through the single
     // tested migration. The seams existed only because the combined readingMode identity had to be
     // re-derived on every crossing; there is nothing left to re-derive.
-    // the backend openEntry() persisted-state map (spread overrides + coupling + bookmarks). None
-    // of that is managed by orchestration yet, so it rides as an empty seam the surfaces/overlays fill.
+    // The backend openEntry() layout state and the exact entry key for personal bookmarks.
     property var persistedState: ({})
+    function _bookmarkKey() { return JSON.stringify([entryKind, seriesId, curChapterId]) }
     // per-page-change Progress recording is DEBOUNCED: Progress.record syncs QSettings to disk, and
     // Task 10's strip surface pushes currentPage many times a second during a scroll — recording on
     // every tick would be a disk-sync storm (MangaReader.qml:236 "don't do that per page-turn").
@@ -264,6 +264,7 @@ Item {
     function startAutoScroll() {
         if (layout !== "long_strip") return
         if (max <= 0) return
+        if (_clearedResume) _clearedResume.navigation = true
         autoScrollRunning = true
     }
     function pauseAutoScroll() { autoScrollRunning = false }
@@ -279,6 +280,7 @@ Item {
     // bug from the resume-race fix above: a hand on the reader means the machine's own idea of
     // "where to put you" is moot from that moment on.
     function manualActivity() {
+        if (_clearedResume) _clearedResume.navigation = true
         pauseAutoScroll()
         if (_stripRestorePending) {
             stripRestore.stop()
@@ -398,6 +400,7 @@ Item {
     // --- lifecycle guards ---
     property bool _ready: false                 // construction finished — runtime chapterId changes are live
     property bool _resumeArmed: false           // the next load may restore the saved Continue spot
+    property var _clearedResume: null
     property string _entryChapterNumber: ""
     property bool _pendingAtLast: false         // open the entry at its last page (previous-crossing)
     property bool _suspendRecord: false         // mutating state during load() must not emit records
@@ -659,6 +662,7 @@ Item {
             entrySave.stop()
             _saveEntryBlob()
         }
+        if (_clearedResume && String(id) !== curChapterId) _clearedResume.navigation = true
         _pendingAtLast = !!atLast
         _resumeArmed = true
         curChapterId = String(id)                   // -> onCurChapterIdChanged -> load()
@@ -865,9 +869,12 @@ Item {
     // (below), never to the load-time persistedState snapshot — so a toggle actually moves them.
     onBookmarkToggleRequested: {
         if (!core || !core.toggleBookmark || max <= 0) return
-        core.toggleBookmark(currentPage - 1)
-        var on = core.bookmarks().indexOf(currentPage - 1) >= 0
-        hud.showToast(on ? "Bookmarked p." + currentPage : "Bookmark removed")
+        if (core.toggleBookmark(currentPage - 1, _bookmarkKey()) === false) {
+            hud.showToast(qsTr("Could not save bookmark"))
+            return
+        }
+        var marked = core.bookmarks().indexOf(currentPage - 1) >= 0
+        hud.showToast(marked ? qsTr("Bookmarked p. %1").arg(currentPage) : qsTr("Bookmark removed"))
     }
 
     // Live bookmark list — the backend's own bookmarks(), refreshed off the core's bookmarksChanged
@@ -1056,9 +1063,13 @@ Item {
     // Clear resume: forget THIS series' Continue spot. The book keeps its bookmarks, spread
     // overrides and coupling — only "where you were" is dropped, so the next open starts at page 1.
     function clearResume() {
+        saveSoon.stop()
+        manualActivity() // Stop auto-scroll and any pending strip restore before clearing.
+        _resumeArmed = false
+        _clearedResume = { chapterId: curChapterId, page: presentedPage,
+                           fraction: presentedPageFraction, navigation: false }
         if (progress && seriesId.length)
             progress.forget(progressKind, seriesId)
-        _resumeArmed = false
     }
     // Reset series: the bigger hammer — resume AND every remembered reader decision for this book
     // (mode/direction override, spread overrides, bookmarks, coupling), then reopen from scratch so
@@ -1070,7 +1081,11 @@ Item {
         // Global taste (night veil, gutter, strip measure, memory saver) is deliberately NOT reset:
         // "Reset series" is about this book, not about your reader.
         entrySave.stop()
-        entryRecords.all = ComicReaderState.storePut(entryRecords.all, curChapterId, null)
+        if (core && core.clearBookmarks && !core.clearBookmarks(_bookmarkKey()))
+            hud.showToast(qsTr("Could not clear bookmarks"))
+        const legacy = ComicReaderState.storeGet(entryRecords.all, curChapterId)
+        entryRecords.all = ComicReaderState.storePut(entryRecords.all, curChapterId,
+            legacy && legacy.bookmarks !== undefined ? { bookmarks: legacy.bookmarks } : null)
         seriesRecords.all = ComicReaderState.storePut(seriesRecords.all, seriesId, null)
         persistedState = ({})
         // no seams to clear any more: the record IS the memory, and load() -> _applySeriesPrefs()
@@ -1085,7 +1100,7 @@ Item {
     // The cover is back-filled from the last saved record so a cover-less save never wipes a good
     // cover (MangaReader lines 214-219). This is the IMMEDIATE record (crossing + close use it directly).
     function recordProgress() {
-        if (_suspendRecord) return
+        if (_suspendRecord || _clearedResume) return
         // Arc 74-D: a Long Strip resume is not committed until the column has
         // reached its saved anchor. Minimize, hide, teardown and the eager-open
         // path all call this directly, bypassing the normal debounce. A provisional
@@ -1174,6 +1189,21 @@ Item {
         // logic sees the live anchor), but the write to disk waits for the restore door to be
         // done — a presentation that arrives mid-restore is, by construction, reporting a
         // position the shell has already decided is provisional.
+        if (_clearedResume) {
+            // A repaint can arrive even as the reader is closing. Only a different
+            // rendered position reached after reading input may replace an explicit clear.
+            if (hasPixels === false) return
+            if (!_clearedResume.navigation) {
+                _clearedResume.chapterId = curChapterId
+                _clearedResume.page = presentedPage
+                _clearedResume.fraction = presentedPageFraction
+                return
+            }
+            if (curChapterId === _clearedResume.chapterId && presentedPage === _clearedResume.page
+                    && (layout !== "long_strip"
+                        || Math.abs(presentedPageFraction - _clearedResume.fraction) < 0.001)) return
+            _clearedResume = null
+        }
         if (!_stripRestorePending) recordProgressSoon()
     }
 
@@ -1479,8 +1509,8 @@ Item {
     //                      follow you to every book; nobody wants to re-dim the page per volume.
     //   comicReaderSeries  PER-SERIES — which identity a series reads as. THIS is the one that
     //                      really varies per book (One Piece is Manga, a webtoon is Strip).
-    //   comicReaderEntries PER-ENTRY — the backend's own persisted blob (spread overrides, coupling
-    //                      verdict, bookmarks). Per chapter/volume, not per series: a spread
+    //   comicReaderEntries PER-ENTRY — spread overrides and coupling verdict.
+    //                      Per chapter/volume, not per series: a spread
     //                      override is about the pages in THAT book.
     //
     // The Settings elements are dumb sinks; every map decision is a tested pure function in
@@ -1601,6 +1631,9 @@ Item {
     // on the way in and stripped on the way out — see _saveEntryBlob.
     function _applyEntryPrefs() {
         var blob = ComicReaderState.storeGet(entryRecords.all, curChapterId) || ({})
+        // Old shared marks have no recorded owner. Keep them on disk without assigning them.
+        delete blob.bookmarks
+        blob.bookmarkKey = _bookmarkKey()
         // F3: a chapter you have never opened inherits the SERIES' hand-set pairing phase. Without
         // this, every new chapter re-ran the auto probe from scratch and could land on the opposite
         // phase from the one you just fixed by hand — so a series read in order made you re-nudge
@@ -1647,7 +1680,14 @@ Item {
     function _saveEntryBlob() {
         if (!curChapterId.length || !core || !core.persistedState) return
         var blob = core.persistedState()
-        if (blob) delete blob.memorySaver          // a global has no business in a per-book record
+        if (blob) {
+            delete blob.memorySaver
+            const legacy = ComicReaderState.storeGet(entryRecords.all, curChapterId)
+            if (legacy && legacy.bookmarks !== undefined)
+                blob.bookmarks = legacy.bookmarks
+            else
+                delete blob.bookmarks
+        }
         entryRecords.all = ComicReaderState.storePut(entryRecords.all, curChapterId, blob)
     }
     // Spread overrides and the coupling verdict land in bursts (a probe resolving, a P nudge), so
@@ -1750,8 +1790,7 @@ Item {
         ignoreUnknownSignals: true
         // a spread override, a nudge or a resolved probe changed the book's pairing record
         function onPairingChanged() { if (reader._ready) entrySave.restart() }
-        // a bookmark toggle: refresh the live list the HUD's ticks bind to, then persist it
-        function onBookmarksChanged() { reader._refreshBookmarks(); if (reader._ready) entrySave.restart() }
+        function onBookmarksChanged() { reader._refreshBookmarks() }
         // a fresh open/crossing: the new entry's bookmarks replace the old entry's live list
         function onEntryChanged() { reader._refreshBookmarks() }
     }

@@ -15,6 +15,7 @@
 // [Agent 2 (Claude), biblio]
 import QtQuick
 import "Reader2Logic.js" as L
+import "../BiblioApi.js" as BiblioApi
 import "../AudiobookBridgeData.js" as Bridge
 import "../audiobook/ChapterMatch.js" as ChapterMatch
 import "../audiobook/AudiobookChapterLabels.js" as ChapterLabels
@@ -1030,7 +1031,7 @@ FocusScope {
             var m = ctx.bookMeta || ({})
             var fraction = Number.isFinite(pend.fraction) ? Math.min(1, Math.max(0, pend.fraction)) : 0
             Progress.record({
-                "id": (m.id !== undefined && ("" + m.id).length) ? ("" + m.id) : ctx.bookPath,
+                "id": String(m.editionId || m.id || ctx.bookPath),
                 "kind": "book",
                 "caption": m.title || "Book",
                 "title": m.title || "Book",
@@ -1677,6 +1678,21 @@ FocusScope {
         }
     }
 
+    function movedEditionProgress(path) {
+        const book = shell.bookMeta
+        if (!book || !book.editionId || typeof Progress === "undefined" || typeof LocalDownloads === "undefined")
+            return ({})
+        const location = LocalDownloads && LocalDownloads.location
+        if (!location) return ({})
+        const indexedPath = BiblioApi.downloadedEditionPath(book, typeof Books !== "undefined" ? Books : null,
+            typeof BookTorrents !== "undefined" ? BookTorrents : null, Qt.platform.os === "android")
+        const oldPath = L.movedEditionResumePath(book, Progress.get("book", book.editionId), path, indexedPath,
+            function(previousPath) { return location.resolveLocalPath(previousPath) })
+        if (!oldPath) return ({})
+        const entry = Reader2Bridge.progressGet(Reader2Bridge.bookKey(oldPath))
+        return entry && Object.keys(entry).length ? entry : Reader2Bridge.progressGet(oldPath)
+    }
+
     // Resolve the saved resume position and open the book there. Read by the derived
     // key first; if that's empty, fall back to the RAW PATH key — the old reader wrote
     // some legacy entries under the literal path (get(book.id) then get(book.path)), so
@@ -1686,6 +1702,8 @@ FocusScope {
         var entry = Reader2Bridge.progressGet(shell.bookId)
         if (!entry || Object.keys(entry).length === 0)
             entry = Reader2Bridge.progressGet(path)       // raw-path fallback (old-reader parity)
+        if (!entry || Object.keys(entry).length === 0)
+            entry = shell.movedEditionProgress(path)
         // ISSUE this open's generation (re-review #2 rework): QML owns the counter and hands it
         // to the glue, which echoes it on every book-scoped emit. From this line on, the only
         // 'ready' this shell will honor is one stamped with exactly this gen — a queued 'ready'

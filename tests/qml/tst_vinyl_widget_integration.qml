@@ -46,6 +46,77 @@ TestCase {
     Component { id: libraryFactory; Vinyl.VinylPersonalLibraryPage {
         width: test.width; libraryData: libraryStub; backdrop: null
     } }
+    Component {
+        id: playlistLibrary
+        QtObject {
+            property string section: "playlists"
+            property string selectedPlaylistId: "target"
+            property var playlists: [{id: "target", name: "Repeated tracks"}, {id: "other", name: "Keep"}]
+            property var selectedPlaylist: ({
+                id: "target", name: "Repeated tracks", items: [
+                    {itemId: "occurrence-b", title: "B"},
+                    {itemId: "occurrence-a1", title: "A"},
+                    {itemId: "occurrence-a2", title: "A"}
+                ]
+            })
+            property bool failWrite: false
+            property var attempts: []
+            function deletePlaylist(id) {
+                attempts = attempts.concat([id]);
+                if (failWrite) return false;
+                playlists = playlists.filter(playlist => playlist.id !== id);
+                selectedPlaylistId = "";
+                return true;
+            }
+            function restoreViewState(state) { selectedPlaylistId = state.selectedPlaylistId; }
+        }
+    }
+    function test_playlistDeleteRequiresConfirmationAndRetainsDetailOnFailure() {
+        const data = createTemporaryObject(playlistLibrary, test);
+        const page = createTemporaryObject(libraryFactory, test, {libraryData: data});
+        verify(page);
+        const trash = findChild(page, "vinylPlaylistDelete");
+        const dialog = findChild(page, "vinylLibraryPlaylistDialog");
+        const confirm = findChild(page, "vinylLibraryPlaylistConfirm");
+        const cancel = findChild(page, "vinylLibraryPlaylistCancel");
+        verify(trash && dialog && confirm && cancel);
+
+        trash.forceActiveFocus(Qt.TabFocusReason);
+        verify(trash.activate());
+        tryCompare(dialog, "opened", true);
+        tryCompare(cancel, "activeFocus", true);
+        compare(page.deletePlaylistName, "Repeated tracks");
+        compare(page.deletePlaylistCount, 3);
+        keyClick(Qt.Key_Escape);
+        tryCompare(dialog, "opened", false);
+        tryCompare(trash, "activeFocus", true);
+        verify(trash.activate());
+        tryCompare(dialog, "opened", true);
+        keyClick(Qt.Key_Back);
+        tryCompare(dialog, "opened", false);
+        verify(trash.activate());
+        tryCompare(dialog, "opened", true);
+        verify(cancel.activate());
+        tryCompare(dialog, "opened", false);
+        compare(data.attempts, []);
+        compare(data.selectedPlaylistId, "target");
+        compare(data.selectedPlaylist.items.map(item => item.itemId), ["occurrence-b", "occurrence-a1", "occurrence-a2"]);
+
+        data.failWrite = true;
+        verify(trash.activate());
+        tryCompare(dialog, "opened", true);
+        verify(confirm.activate());
+        compare(data.attempts, ["target"]);
+        verify(page.deletePlaylistError.length > 0);
+        verify(dialog.opened);
+        compare(data.selectedPlaylistId, "target");
+        data.failWrite = false;
+        verify(confirm.activate());
+        tryCompare(dialog, "opened", false);
+        compare(data.attempts, ["target", "target"]);
+        compare(data.selectedPlaylistId, "");
+        compare(data.playlists.map(playlist => playlist.id), ["other"]);
+    }
     function labelCount(node, value) {
         var count = node.visible && node.text === value ? 1 : 0;
         for (var i = 0; node.children && i < node.children.length; ++i)

@@ -250,6 +250,7 @@ private slots:
     void startupRecoveryFindsTheLocalSaveToOutboxGapExactlyOnce();
     void changedLocalFactCannotCrossTheDeliveryBoundary();
     void interruptedDeliveryRequiresReadbackBeforeItCanBeSentAgain();
+    void eachTrackerCanClaimOnlyItsOwnWork();
     void providerFailuresRemainItemScopedAndRespectRetryAfter();
     void terminalProviderRefusalSurvivesReopenWithoutBecomingRetryable();
     void malCannotReceiveTelevisionOperationsEvenWithForgedCapabilities();
@@ -547,7 +548,7 @@ void TrackerDeliveryTest::corruptJournalFailsClosed()
     QVERIFY(!corrupt.healthy(&error));
     QVERIFY(!error.isEmpty());
     QVERIFY(corrupt.operations().isEmpty());
-    QVERIFY(corrupt.readyOperations(100'000).isEmpty());
+    QVERIFY(corrupt.readyOperations(TrackerProviderId::Simkl, 100'000).isEmpty());
 }
 
 void TrackerDeliveryTest::nativeWritesQueueOnlyAfterConsentAndProgressCoalescesOnlyBeforeSend()
@@ -590,7 +591,7 @@ void TrackerDeliveryTest::nativeWritesQueueOnlyAfterConsentAndProgressCoalescesO
     QCOMPARE(store.operations().first().fact.progress, 3);
     QCOMPARE(store.operations().first().fact.sourceRevision, quint64(2));
 
-    QVERIFY(store.markDelivering(operationId, &source, 3000));
+    QVERIFY(store.markDelivering(TrackerProviderId::Simkl, operationId, &source, 3000));
     const auto third = progressFact(QStringLiteral("canonical-a"), 3, 4, QStringLiteral("sha-3"));
     source.commit(third);
     QVERIFY(store.observeCommittedFact(third, &source));
@@ -676,7 +677,7 @@ void TrackerDeliveryTest::changedLocalFactCannotCrossTheDeliveryBoundary()
     const QString id = store.operations().first().operationId;
     source.commit(newer);
 
-    QVERIFY(!store.markDelivering(id, &source, 3000));
+    QVERIFY(!store.markDelivering(TrackerProviderId::Simkl, id, &source, 3000));
     QCOMPARE(store.operation(id)->state, TrackerDeliveryState::NeedsAttention);
     QCOMPARE(store.operation(id)->reason, TrackerDeliveryReason::StaleLocalFact);
 }
@@ -708,41 +709,79 @@ void TrackerDeliveryTest::interruptedDeliveryRequiresReadbackBeforeItCanBeSentAg
         QVERIFY(store.confirmExport(preview->previewId, {preview->items.first().itemId},
                                     remote, &source, 2000));
         operationId = store.operations().first().operationId;
-        QVERIFY(store.markDelivering(operationId, &source, 3000));
+        QVERIFY(store.markDelivering(TrackerProviderId::Simkl, operationId, &source, 3000));
     }
 
     TrackerDeliveryStore reopened(*profile, &mappings, &connections);
     QVERIFY(reopened.healthy());
     QCOMPARE(reopened.operations().first().state, TrackerDeliveryState::UnknownOutcome);
-    QVERIFY(reopened.readyOperations(10'000).isEmpty());
+    QVERIFY(reopened.readyOperations(TrackerProviderId::Simkl, 10'000).isEmpty());
     QCOMPARE(reopened.operations().first().attemptCount, 1);
-    QVERIFY(!reopened.markDelivering(operationId, &source, 10'000));
+    QVERIFY(!reopened.markDelivering(TrackerProviderId::Simkl, operationId, &source, 10'000));
     QCOMPARE(reopened.operation(operationId)->state, TrackerDeliveryState::UnknownOutcome);
     QCOMPARE(reopened.operation(operationId)->attemptCount, 1);
     QVERIFY(reopened.reconcileUnknown(operationId, TrackerDeliveryReadback::Indeterminate, 10'001));
     QCOMPARE(reopened.operations().first().state, TrackerDeliveryState::UnknownOutcome);
-    QVERIFY(reopened.readyOperations(10'002).isEmpty());
+    QVERIFY(reopened.readyOperations(TrackerProviderId::Simkl, 10'002).isEmpty());
     QVERIFY(reopened.reconcileUnknown(operationId, TrackerDeliveryReadback::Absent, 10'003));
     QCOMPARE(reopened.operations().first().state, TrackerDeliveryState::Pending);
-    QCOMPARE(reopened.readyOperations(10'003).size(), 1);
-    QVERIFY(reopened.markDelivering(operationId, &source, 10'003));
+    QCOMPARE(reopened.readyOperations(TrackerProviderId::Simkl, 10'003).size(), 1);
+    QVERIFY(reopened.markDelivering(TrackerProviderId::Simkl, operationId, &source, 10'003));
     QVERIFY(reopened.recordAttemptResult(operationId, TrackerDeliveryAttemptResult::UnknownOutcome,
                                          10'004));
     QCOMPARE(reopened.operations().first().state, TrackerDeliveryState::UnknownOutcome);
     QVERIFY(reopened.reconcileUnknown(operationId, TrackerDeliveryReadback::ExactPresent, 10'005));
     QCOMPARE(reopened.operations().first().state, TrackerDeliveryState::Succeeded);
-    QVERIFY(reopened.readyOperations(20'000).isEmpty());
+    QVERIFY(reopened.readyOperations(TrackerProviderId::Simkl, 20'000).isEmpty());
 
     const auto newer = progressFact(QStringLiteral("canonical-a"), 2, 9, QStringLiteral("sha-2"));
     source.commit(newer);
     QVERIFY(reopened.observeCommittedFact(newer, &source));
     const QString newerId = reopened.operations().last().operationId;
-    QVERIFY(reopened.markDelivering(newerId, &source, 20'001));
+    QVERIFY(reopened.markDelivering(TrackerProviderId::Simkl, newerId, &source, 20'001));
     QVERIFY(reopened.recordAttemptResult(newerId, TrackerDeliveryAttemptResult::UnknownOutcome,
                                          20'002));
     QVERIFY(reopened.reconcileUnknown(newerId, TrackerDeliveryReadback::PresentDifferent, 20'003));
     QCOMPARE(reopened.operation(newerId)->state, TrackerDeliveryState::NeedsAttention);
     QCOMPARE(reopened.operation(newerId)->reason, TrackerDeliveryReason::ReadbackDifferent);
+}
+
+void TrackerDeliveryTest::eachTrackerCanClaimOnlyItsOwnWork()
+{
+    QTemporaryDir root;
+    const auto profile = testProfile(root);
+    QVERIFY(profile.has_value());
+    TrackerConnectionStore connections(*profile);
+    TrackerMappingStore mappings(*profile);
+    TrackerDeliveryStore store(*profile, &mappings, &connections);
+    FakeDeliverySource source;
+    const auto fact = progressFact(QStringLiteral("canonical"), 1, 4, QStringLiteral("sha"));
+    source.commit(fact);
+    const auto account = QStringLiteral("42");
+    // Queue Trakt first, with an account ID that also exists on SIMKL.
+    for (auto provider : {TrackerProviderId::Trakt, TrackerProviderId::Simkl}) {
+        const auto key = provider == TrackerProviderId::Trakt
+            ? QStringLiteral("episode:123") : QStringLiteral("episode:6804:1:4");
+        QVERIFY(installConnection(&connections, provider, account));
+        QVERIFY(installMapping(&mappings, provider, account, key, fact.canonicalMediaId));
+        const auto remote = remoteSnapshot(provider, account, 1, key, {remoteAbsent(key)});
+        const auto preview = store.createExportPreview(provider, account, 1, {fact}, remote, &source);
+        QVERIFY(preview.has_value());
+        QCOMPARE(preview->items.size(), 1);
+        QVERIFY(store.confirmExport(preview->previewId, {preview->items.first().itemId},
+                                    remote, &source, 2000));
+    }
+    const auto simkl = store.readyOperations(TrackerProviderId::Simkl, 3000);
+    const auto trakt = store.readyOperations(TrackerProviderId::Trakt, 3000);
+    QCOMPARE(simkl.size(), 1);
+    QCOMPARE(trakt.size(), 1);
+    QCOMPARE(simkl.first().providerId, TrackerProviderId::Simkl);
+    QCOMPARE(trakt.first().providerId, TrackerProviderId::Trakt);
+    QVERIFY(store.readyOperations(TrackerProviderId::Mal, 3000).isEmpty());
+    QVERIFY(!store.markDelivering(TrackerProviderId::Simkl, trakt.first().operationId, &source, 3000));
+    QCOMPARE(store.operation(trakt.first().operationId)->attemptCount, 0);
+    QVERIFY(store.markDelivering(TrackerProviderId::Simkl, simkl.first().operationId, &source, 3000));
+    QVERIFY(store.markDelivering(TrackerProviderId::Trakt, trakt.first().operationId, &source, 3000));
 }
 
 void TrackerDeliveryTest::providerFailuresRemainItemScopedAndRespectRetryAfter()
@@ -812,15 +851,15 @@ void TrackerDeliveryTest::providerFailuresRemainItemScopedAndRespectRetryAfter()
     QVERIFY(!secondId.isEmpty());
     QVERIFY(!waitingId.isEmpty());
 
-    QVERIFY(store.markDelivering(simklId, &source, 3000));
+    QVERIFY(store.markDelivering(TrackerProviderId::Simkl, simklId, &source, 3000));
     QVERIFY(store.recordAttemptResult(simklId, TrackerDeliveryAttemptResult::RateLimitedKnownNotApplied,
                                       3001, 9000, TrackerDeliveryReason::ProviderRateLimited));
-    QVERIFY(!store.markDelivering(secondId, &source, 3002));
+    QVERIFY(!store.markDelivering(TrackerProviderId::Simkl, secondId, &source, 3002));
     QCOMPARE(store.operation(simklId)->state, TrackerDeliveryState::Retrying);
     QCOMPARE(store.operation(simklId)->nextAttemptAtMs, qint64(9000));
-    QVERIFY(store.readyOperations(8999).isEmpty());
-    QCOMPARE(store.readyOperations(9000).size(), 3);
-    QVERIFY(store.markDelivering(secondId, &source, 9000));
+    QVERIFY(store.readyOperations(TrackerProviderId::Simkl, 8999).isEmpty());
+    QCOMPARE(store.readyOperations(TrackerProviderId::Simkl, 9000).size(), 3);
+    QVERIFY(store.markDelivering(TrackerProviderId::Simkl, secondId, &source, 9000));
     QVERIFY(store.recordAttemptResult(secondId, TrackerDeliveryAttemptResult::Succeeded, 9001));
     QCOMPARE(store.operation(secondId)->state, TrackerDeliveryState::Succeeded);
     TrackerDeliveryStore afterPartialBatch(*profile, &mappings, &connections);
@@ -831,7 +870,7 @@ void TrackerDeliveryTest::providerFailuresRemainItemScopedAndRespectRetryAfter()
     qint64 finalRetryAfter = 0;
     for (int attempt = 2; attempt <= 5; ++attempt) {
         const qint64 sendAt = store.operation(simklId)->nextAttemptAtMs;
-        QVERIFY(store.markDelivering(simklId, &source, sendAt));
+        QVERIFY(store.markDelivering(TrackerProviderId::Simkl, simklId, &source, sendAt));
         const auto result = attempt == 5
             ? TrackerDeliveryAttemptResult::RateLimitedKnownNotApplied
             : TrackerDeliveryAttemptResult::RetryableKnownNotApplied;
@@ -844,7 +883,7 @@ void TrackerDeliveryTest::providerFailuresRemainItemScopedAndRespectRetryAfter()
         } else {
             QCOMPARE(store.operation(simklId)->state, TrackerDeliveryState::NeedsAttention);
             QCOMPARE(store.operation(simklId)->reason, TrackerDeliveryReason::RetryLimitReached);
-            QVERIFY(!store.markDelivering(waitingId, &source, sendAt + 2));
+            QVERIFY(!store.markDelivering(TrackerProviderId::Simkl, waitingId, &source, sendAt + 2));
         }
     }
     TrackerDeliveryStore afterRetryLimit(*profile, &mappings, &connections);
@@ -852,8 +891,8 @@ void TrackerDeliveryTest::providerFailuresRemainItemScopedAndRespectRetryAfter()
     QCOMPARE(afterRetryLimit.operation(simklId)->state, TrackerDeliveryState::NeedsAttention);
     QCOMPARE(afterRetryLimit.operation(simklId)->reason, TrackerDeliveryReason::RetryLimitReached);
     QCOMPARE(afterRetryLimit.operation(secondId)->state, TrackerDeliveryState::Succeeded);
-    QVERIFY(!afterRetryLimit.markDelivering(waitingId, &source, finalRetryAfter - 1));
-    QVERIFY(afterRetryLimit.markDelivering(waitingId, &source, finalRetryAfter));
+    QVERIFY(!afterRetryLimit.markDelivering(TrackerProviderId::Simkl, waitingId, &source, finalRetryAfter - 1));
+    QVERIFY(afterRetryLimit.markDelivering(TrackerProviderId::Simkl, waitingId, &source, finalRetryAfter));
     QVERIFY(afterRetryLimit.recordAttemptResult(waitingId, TrackerDeliveryAttemptResult::Succeeded,
                                                 finalRetryAfter + 1));
 }
@@ -884,7 +923,7 @@ void TrackerDeliveryTest::terminalProviderRefusalSurvivesReopenWithoutBecomingRe
         QVERIFY(store.confirmExport(preview->previewId, {preview->items.first().itemId},
                                     remote, &source, 2000));
         operationId = store.operations().first().operationId;
-        QVERIFY(store.markDelivering(operationId, &source, 3000));
+        QVERIFY(store.markDelivering(TrackerProviderId::Simkl, operationId, &source, 3000));
         QVERIFY(store.recordAttemptResult(operationId, TrackerDeliveryAttemptResult::FailedTerminal,
                                           3001));
     }
@@ -892,7 +931,7 @@ void TrackerDeliveryTest::terminalProviderRefusalSurvivesReopenWithoutBecomingRe
     QVERIFY(reopened.healthy());
     QCOMPARE(reopened.operation(operationId)->state, TrackerDeliveryState::FailedTerminal);
     QCOMPARE(reopened.operation(operationId)->reason, TrackerDeliveryReason::TerminalProviderRefusal);
-    QVERIFY(reopened.readyOperations(100'000).isEmpty());
+    QVERIFY(reopened.readyOperations(TrackerProviderId::Simkl, 100'000).isEmpty());
 }
 
 void TrackerDeliveryTest::malCannotReceiveTelevisionOperationsEvenWithForgedCapabilities()
@@ -2065,13 +2104,13 @@ void TrackerDeliveryTest::disconnectDiscardNeverDeletesUnknownOutcomes()
     QVERIFY(delivery.confirmExport(preview->previewId, selected, remote, &source, 2000));
     QCOMPARE(delivery.operations().size(), 3);
     const QString uncertainDeliveryId = delivery.operations().first().operationId;
-    QVERIFY(delivery.markDelivering(uncertainDeliveryId, &source, 3000));
+    QVERIFY(delivery.markDelivering(TrackerProviderId::Simkl, uncertainDeliveryId, &source, 3000));
     QVERIFY(delivery.recordAttemptResult(
         uncertainDeliveryId, TrackerDeliveryAttemptResult::UnknownOutcome, 3001));
     const QString exhaustedDeliveryId = delivery.operations().last().operationId;
     qint64 retryAt = 100000;
     while (delivery.operation(exhaustedDeliveryId)->state != TrackerDeliveryState::NeedsAttention) {
-        QVERIFY(delivery.markDelivering(exhaustedDeliveryId, &source, retryAt));
+        QVERIFY(delivery.markDelivering(TrackerProviderId::Simkl, exhaustedDeliveryId, &source, retryAt));
         QVERIFY(delivery.recordAttemptResult(
             exhaustedDeliveryId, TrackerDeliveryAttemptResult::RetryableKnownNotApplied, retryAt));
         retryAt += 100000;

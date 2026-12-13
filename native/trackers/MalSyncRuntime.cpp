@@ -555,29 +555,23 @@ void MalSyncRuntime::dispatchNextDelivery()
         return;
     }
 
-    const QList<TrackerDeliveryOperation> ready =
-        m_delivery->readyOperations(now);
-    const auto found = std::find_if(
-        ready.cbegin(), ready.cend(),
-        [](const TrackerDeliveryOperation &operation) {
-            return operation.providerId == TrackerProviderId::Mal;
-        });
-    if (found == ready.cend()) {
+    const auto ready = m_delivery->readyOperations(TrackerProviderId::Mal, now);
+    if (ready.isEmpty()) {
         if (m_syncCenter)
             m_syncCenter->refresh();
         return;
     }
 
     QString error;
-    if (!m_delivery->markDelivering(
-            found->operationId, m_deliverySource,
+    if (!m_delivery->markDelivering(TrackerProviderId::Mal,
+            ready.first().operationId, m_deliverySource,
             now, &error)) {
         if (m_syncCenter)
             m_syncCenter->refresh();
         return;
     }
     m_deliveryInFlight = true;
-    sendDelivery(*found);
+    sendDelivery(ready.first());
 }
 
 void MalSyncRuntime::sendDelivery(

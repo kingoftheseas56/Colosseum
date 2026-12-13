@@ -14,7 +14,7 @@
 // book Progress (Progress.recent("book", N)). Input-pure: the QML call site fetches both
 // and passes them in alongside downloaded audiobook records and their progress lookup.
 //   entries      = Collection.items("biblio")           (each carries id, title, cover, payload, world, addedAt)
-//   progressList = Progress.recent("book", 200)          (each carries id, kind, progress, updatedAt, resume?)
+//   progressList = Progress.recent("book", 0, true)          (each carries id, kind, progress, updatedAt, resume?)
 // A row is a read-only projection — the page never persists it. Fields:
 //   { entry, progressRecord, title, author, cover, progress, downloaded, canResume, lastReadAt, addedAt }
 function buildBiblioRows(entries, progressList, downloads, audiobookProgress) {
@@ -29,7 +29,7 @@ function buildBiblioRows(entries, progressList, downloads, audiobookProgress) {
             savedAudiobooks.push(e);
             continue;
         }
-        var pm = _matchProgress(String(e.id), progressList);
+        var pm = matchBookProgress(e, progressList);
         var rawProgress = pm ? Number(pm.progress || 0) : 0;
         if (isNaN(rawProgress)) rawProgress = 0;
         var lastReadAt = pm ? Number(pm.updatedAt || 0) : 0;
@@ -138,43 +138,44 @@ function listeningState(record) {
     return "started";
 }
 
-// Conservative match, first wins:
-//  (1) exact entry.id === progress.id;
-//  (2) a stable book/work id present in progress metadata (progress.workId / progress.bookId)
-//      matching entry.id — only if the Progress record already carries one;
-//  (3) title AND author equality on both sides — only if BOTH sides carry BOTH fields.
-// No match → null (row keeps progressRecord:null, canResume:false, progress:0).
-// Conservative by design (plan §6): uncertain identity falls back to Details, not new infra.
-function _matchProgress(entryId, progressList) {
+// The saved card represents a work. Progress retains the exact copy in its resume payload.
+function matchBookProgress(entry, progressList) {
+    var book = (entry.payload && entry.payload.book) || {};
+    var entryId = String(entry.id || "");
+    var workId = String(book.id || book.canonicalId || book.appleBookId || "");
+    var title = normalizedCredit(entry.title);
+    var author = normalizedCredit(_authorOf(entry));
+    var legacy = null;
     for (var i = 0; i < progressList.length; i++) {
         var p = progressList[i];
         if (!p) continue;
+        var readBook = (p.resume && p.resume.book) || {};
         var pid = String(p.id || "");
-        // (1) exact id
-        if (pid === entryId) return p;
-        // (2) stable work id carried in progress metadata
-        var workId = String(p.workId || p.bookId || "");
-        if (workId && workId === entryId) return p;
+        var readWorkId = String((readBook.id !== readBook.editionId ? readBook.id : "")
+            || readBook.canonicalId || readBook.appleBookId || p.workId || p.bookId || "");
+        // Earlier Downloads sessions used the raw acquisition hash as the book ID.
+        if (readWorkId === (p.resume && p.resume.path) || /^(?:[0-9a-f]{32}|[0-9a-f]{40})$/i.test(readWorkId))
+            readWorkId = "";
+        if (pid === entryId || readWorkId === entryId
+                || (workId && (readWorkId === workId || pid === workId)))
+            return p;
+        // Old Downloads opens, and old backfilled cards, can have only title and author.
+        // Never apply a title-only match or override conflicting known work identities.
+        if (workId && readWorkId) continue;
+        if (!legacy && title && author && normalizedCredit(p.title || readBook.title) === title
+                && normalizedCredit(p.author || readBook.author) === author)
+            legacy = p;
     }
-    return null;
+    return legacy;
 }
 
-// (3) title+author fallback — invoked explicitly by the page ONLY when an id match misses
-// AND both sides carry both fields. Kept as a separate function so the harness can prove the
-// id-match branch never accidentally triggers it, and the page can opt IN deliberately.
+// Standalone credit lookup for callers without a saved work identity.
 function matchByTitleAuthor(entry, progressList) {
-    if (!entry) return null;
-    var et = String(entry.title || "").trim().toLowerCase();
-    var ea = _authorOf(entry).trim().toLowerCase();
-    if (!et || !ea) return null;            // both fields required on the entry side
-    for (var i = 0; i < progressList.length; i++) {
-        var p = progressList[i];
-        if (!p) continue;
-        var pt = String(p.title || "").trim().toLowerCase();
-        var pa = String((p.author || (p.resume && p.resume.book && p.resume.book.author)) || "").trim().toLowerCase();
-        if (pt && pa && pt === et && pa === ea) return p;
-    }
-    return null;
+    const title = normalizedCredit(entry && entry.title);
+    const author = normalizedCredit(_authorOf(entry));
+    if (!title || !author) return null;
+    return progressList.find(p => p && normalizedCredit(p.title) === title
+        && normalizedCredit(p.author || (p.resume && p.resume.book && p.resume.book.author)) === author) || null;
 }
 
 // Resume is honest only when a matched record carries a reopen payload the existing route can use:
@@ -206,7 +207,7 @@ function applyBiblioFilters(rows, state) {
     for (var i = 0; i < (rows || []).length; i++) {
         var r = rows[i];
         if (medium && (r.medium || "book") !== medium) continue;
-        if (sf === "inProgress" && !(r.medium === "audiobook" ? r.listeningState === "started" : r.progress > 0))
+        if (sf === "inProgress" && !(r.medium === "audiobook" ? r.listeningState === "started" : (r.progress > 0 && r.progress < 1)))
             continue;
         if (sf === "downloaded" && !r.downloaded) continue;
         if (q) {

@@ -30,6 +30,8 @@ Item {
     signal playbackRequested()
     property bool ready: false
     property bool fileReady: false
+    property string loadError: ""
+    property bool vaultSource: false
     // ready keeps the selected book available to reader controls; completed means
     // its final file has unloaded and Play must explicitly load a fresh session.
     property bool completed: false
@@ -67,6 +69,9 @@ Item {
     // (PlayerPage's pendingSeekSec lesson) — park it here, apply in onFileLoaded.
     property real pendingResumeSec: -1
     property real pendingResumeFromEndSec: -1
+    property real resumeSeekTarget: -1
+    property real confirmedPosition: -1
+    property real confirmedDuration: 0
     readonly property bool syncPositionReady: session.ready && session.fileReady
         && !session.completed && session.duration > 0
 
@@ -123,7 +128,7 @@ Item {
     function activitySample() {
         if (!session.activityActiveKey.length) return
         var rateMilli = (mpv.speed && mpv.speed > 0) ? Math.round(mpv.speed * 1000) : 1000
-        var consuming = session.ready && !mpv.pause
+        var consuming = session.syncPositionReady && !mpv.pause
         activityTracker.sample(Math.round(mpv.position * 1000), Math.round(mpv.duration * 1000),
                                 rateMilli, consuming)
     }
@@ -197,55 +202,76 @@ Item {
         if (!key) return                  // ambiguous work: never resume an arbitrary narration
         if (session.ready && session.activePairKey === key
                 && (!filesFromVault || JSON.stringify(session.files) === JSON.stringify(filesFromVault)))
-            return true
+            return session.loadError ? session.retryPlayback(startPaused) : true
         var nextFiles = filesFromVault || ((typeof Audiobooks !== 'undefined') ? Audiobooks.localFiles(key) : [])
         if (!nextFiles || nextFiles.length === 0) return false
-        if (session.ready) session.recordProgress()
+        session.recordProgress()
+        // The stored index refers to the original ordered manifest. Refuse an invalid
+        // slot before making any changes to the selected recording or reusing its offset.
+        var idx = 0, pos = 0
+        if (typeof Progress !== 'undefined') {
+            var pg = Progress.get("audiobook", key)
+            if (pg && pg.resume) {
+                idx = Number(pg.resume.fileIndex ?? 0)
+                pos = Number(pg.resume.position) || 0
+            }
+        }
+        if (!Number.isInteger(idx) || idx < 0 || idx >= nextFiles.length) return false
         if (session.activePairKey !== key) session.jumpHistory = []
         session.fileReady = false
-        session.pendingResumeFromEndSec = -1
-        session.completed = false
         session.activePairKey = key
         session.book = b || ({})
         session.files = nextFiles
-        session.currentIndex = 0
+        session.vaultSource = !!filesFromVault
         session.ready = true
         session.rebuildChapters()
         if (!filesFromVault && typeof Audiobooks !== 'undefined' && Audiobooks.markRecordingPlayed)
             Audiobooks.markRecordingPlayed(key)
         session.activityBeginIfNeeded()
-        // Continue resume: the saved listening spot rides in from ProgressStore
-        var idx = 0, pos = 0
-        if (typeof Progress !== 'undefined') {
-            var pg = Progress.get("audiobook", key)
-            if (pg && pg.resume) {
-                idx = Number(pg.resume.fileIndex) || 0
-                pos = Number(pg.resume.position) || 0
+        if (startPaused !== true) session.requestAudioPlayback()
+        session.loadIndex(idx, startPaused === true, pos > 0 ? pos : -1, -1)
+        return true
+    }
+    function loadIndex(index, paused, resumeSec, resumeFromEndSec) {
+        session.fileReady = false
+        session.completed = false
+        session.loadError = ""
+        session.confirmedPosition = -1
+        session.confirmedDuration = 0
+        session.resumeSeekTarget = -1
+        session.pendingResumeSec = resumeSec
+        session.pendingResumeFromEndSec = resumeFromEndSec
+        session.currentIndex = index
+        session.activityDiscontinuity(0)
+        mpv.loadSource(session.files[index])
+        mpv.pause = paused || !!session.loadError
+    }
+    function retryPlayback(startPaused) {
+        if (!session.ready || !session.loadError) return false
+        if (!session.vaultSource && typeof Audiobooks !== 'undefined') {
+            const nextFiles = Audiobooks.localFiles(session.activePairKey)
+            if (nextFiles.length !== session.files.length
+                    || nextFiles[session.currentIndex] !== session.files[session.currentIndex]) {
+                session.loadError = qsTr("Audiobook files are missing. Restore them and try again.")
+                return false
             }
         }
-        if (idx < 0 || idx >= session.files.length) idx = 0
-        session.currentIndex = idx
-        session.pendingResumeSec = (pos > 0) ? pos : -1   // applied in onFileLoaded — a pre-load seek no-ops
+        const resumeSec = session.pendingResumeSec >= 0 ? session.pendingResumeSec
+            : session.resumeSeekTarget >= 0 ? session.resumeSeekTarget : session.confirmedPosition
         if (startPaused !== true) session.requestAudioPlayback()
-        mpv.loadSource(session.files[idx])
-        mpv.pause = (startPaused === true)    // summon-on-open loads paused at last spot; else plays
+        session.loadIndex(session.currentIndex, startPaused === true, resumeSec, session.pendingResumeFromEndSec)
         return true
     }
     function playIndex(i, automatic) {
         if (i < 0 || i >= session.files.length) return
         if (automatic === true && session.audioHandoffPaused) return
-        session.fileReady = false
-        session.completed = false
+        session.recordProgress()
         if (automatic !== true) session.requestAudioPlayback()
         session.activityBeginIfNeeded()
-        session.pendingResumeFromEndSec = -1
-        session.pendingResumeSec = -1         // a deliberate jump cancels any in-flight resume seek
-        session.currentIndex = i
-        session.activityDiscontinuity(0)   // Activity (Lane E): file/chapter source switch
-        mpv.loadSource(session.files[i])
-        mpv.pause = false
+        session.loadIndex(i, false, -1, -1)
     }
     function togglePlay() {
+        if (session.loadError) { session.retryPlayback(); return }
         if (session.completed) { session.playIndex(0); return }
         if (mpv.pause) session.requestAudioPlayback()
         mpv.pause = !mpv.pause
@@ -255,6 +281,7 @@ Item {
     // carries a `play` flag — a double-click-to-seek wants the narration PLAYING, not toggled
     // (togglePlay would pause an already-playing stream). Idempotent: a no-op if already playing.
     function play() {
+        if (session.loadError) { session.retryPlayback(); return }
         if (session.completed) { session.playIndex(0); return }
         if (mpv.pause) {
             session.requestAudioPlayback()
@@ -273,7 +300,7 @@ Item {
     function skipBook(deltaSec: real) {
         // While a file is still loading mpv reports duration 0; a skip then must not read as
         // "past the end" and jump a whole file. Ignore it until the length is known.
-        if (!(mpv.duration > 0) || session.pendingResumeSec >= 0 || session.pendingResumeFromEndSec >= 0) return
+        if (!session.fileReady || !(mpv.duration > 0) || session.pendingResumeSec >= 0 || session.pendingResumeFromEndSec >= 0) return
         var target = mpv.position + deltaSec
         if (session.multiFile && target < 0 && session.currentIndex > 0) {
             session.playIndexKeepState(session.currentIndex - 1)
@@ -318,7 +345,8 @@ Item {
     }
     function seekTo(t) {
         var target = Math.max(0, t)
-        if (session.pendingResumeSec >= 0 || session.pendingResumeFromEndSec >= 0) {
+        if ((!session.fileReady && !session.completed)
+                || session.pendingResumeSec >= 0 || session.pendingResumeFromEndSec >= 0) {
             session.pendingResumeFromEndSec = -1
             // ReaderShell selects a chapter then seeks to a passage before load
             // completes. The latest request owns the eventual native seek.
@@ -332,6 +360,7 @@ Item {
             session.pendingResumeSec = target
             return
         }
+        session.resumeSeekTarget = mpv.duration > 0 ? Math.min(target, mpv.duration) : target
         session.activityDiscontinuity(target)   // Activity (Lane E): explicit seek
         mpv.seekExact(target)
     }
@@ -351,16 +380,9 @@ Item {
     // stream (or pausing a playing one). Used by the reader's page-turn sync.
     function playIndexKeepState(i) {
         if (i < 0 || i >= session.files.length) return
-        var wasPaused = mpv.pause
-        session.fileReady = false
-        session.completed = false
+        session.recordProgress()
         session.activityBeginIfNeeded()
-        session.pendingResumeSec = -1
-        session.pendingResumeFromEndSec = -1
-        session.currentIndex = i
-        session.activityDiscontinuity(0)   // Activity (Lane E): file/chapter source switch
-        mpv.loadSource(session.files[i])
-        mpv.pause = wasPaused
+        session.loadIndex(i, mpv.pause, -1, -1)
     }
     function goToChapterKeepState(index) {
         if (!session.ready || index < 0 || index >= session.chapterModel.length) return
@@ -393,8 +415,12 @@ Item {
         mpv.stopPlayback()
         session.pendingResumeSec = -1
         session.pendingResumeFromEndSec = -1
+        session.resumeSeekTarget = -1
         session.jumpHistory = []
         session.fileReady = false
+        session.confirmedPosition = -1
+        session.confirmedDuration = 0
+        session.loadError = ""
         session.ready = false
         session.completed = false
         session.activePairKey = ""
@@ -408,22 +434,32 @@ Item {
     Connections {
         target: mpv
         function onEndFile(reason) {
-            session.fileReady = false
-            if (!session.ready || session.audioHandoffPaused || session.completed) return
-            if (reason === "eof" && session.multiFile && session.currentIndex + 1 < session.files.length)
+            if (!session.ready || session.completed || session.loadError) return
+            if (reason === "error") {
+                session.recordProgress()
+                session.fileReady = false
+                session.loadError = session.multiFile ? qsTr("Couldn’t play chapter %1.").arg(session.currentIndex + 1)
+                    : qsTr("Couldn’t play this audiobook.")
+                mpv.pause = true
+                return
+            }
+            if (reason !== "eof" || !session.fileReady || session.audioHandoffPaused) return
+            if (session.multiFile && session.currentIndex + 1 < session.files.length)
                 session.playIndex(session.currentIndex + 1, true)   // intermediate EOF: discontinuity, same session
-            else if (reason === "eof") {
+            else {
+                session.fileReady = false
                 session.activityNaturalEof()   // Activity (Lane E): final-file EOF completes once
                 session.completed = true
                 session.pendingResumeSec = -1
                 session.pendingResumeFromEndSec = -1
+                session.resumeSeekTarget = -1
                 session.sleepMinutes = 0
                 mpv.pause = true
                 session.recordProgress()       // preserve completion after mpv unloads duration/position
             }
         }
         function onFileLoaded() {
-            if (!session.ready) return
+            if (!session.ready || session.completed || session.loadError) return
             session.fileReady = true
             if (session.audioHandoffPaused) mpv.pause = true
             if (session.pendingResumeFromEndSec >= 0) {
@@ -431,22 +467,27 @@ Item {
                 session.pendingResumeFromEndSec = -1
             }
             if (session.pendingResumeSec >= 0) {
-                // apply the parked resume seek — and SKIP this heartbeat: mpv.position is
-                // still ~0 here (the seek lands async), so recording now would overwrite
-                // the saved Continue spot with 0. The 10s Timer records the true spot.
-                // Activity: pass the KNOWN resume target explicitly — mpv.position has not
-                // caught up to the async seek yet, so reading it here would anchor the
-                // tracker's baseline at ~0 and later misread the resume jump as watched time.
-                session.activityDiscontinuity(session.pendingResumeSec)
-                mpv.seekExact(session.pendingResumeSec)
+                const target = session.pendingResumeSec
                 session.pendingResumeSec = -1
+                session.seekTo(mpv.duration > 0 ? Math.min(target, mpv.duration) : target)
             } else {
-                session.recordProgress()
                 session.activityDiscontinuity()   // Activity (Lane E): ordinary (re)load / abnormal-recovery reset
             }
         }
+        function onPositionChanged() {
+            if (!session.fileReady || !(mpv.duration > 0) || !Number.isFinite(mpv.position) || mpv.position < 0) return
+            // The backend can report zero while loading or tearing down. Accept zero
+            // only when it confirms an explicit seek to the start of a loaded file.
+            if (mpv.position === 0 && session.resumeSeekTarget !== 0) return
+            if (session.resumeSeekTarget >= 0) {
+                if (Math.abs(mpv.position - session.resumeSeekTarget) > 1) return
+                session.resumeSeekTarget = -1
+            }
+            session.confirmedPosition = mpv.position
+            session.confirmedDuration = mpv.duration
+        }
         function onPauseChanged() {
-            if ((session.audioHandoffPaused || session.completed) && !mpv.pause) { mpv.pause = true; return }
+            if ((session.audioHandoffPaused || session.completed || session.loadError) && !mpv.pause) { mpv.pause = true; return }
             session.activityDiscontinuity()
         }   // Activity: pause/sleep-timer pause
         function onSpeedChanged() { session.activityDiscontinuity() }   // Activity: speed change
@@ -478,19 +519,21 @@ Item {
         return (session.currentIndex + frac) / session.files.length
     }
     function recordProgress() {
-        if (session.pendingResumeSec >= 0 || session.pendingResumeFromEndSec >= 0) return   // resume not applied yet — the store's spot is still the truth
         if (!session.ready || typeof Progress === 'undefined' || !session.activePairKey) return
+        if (!session.completed && (!session.fileReady || session.confirmedPosition < 0)) return
+        const progress = session.completed ? 1
+            : (session.currentIndex + Math.min(1, session.confirmedPosition / session.confirmedDuration)) / session.files.length
         Progress.record({
             "kind": "audiobook", "id": session.activePairKey,
             "caption": (session.book && session.book.title) ? session.book.title : "Audiobook",
             "title": (session.book && session.book.title) ? session.book.title : "Audiobook",
             "sub": (session.book && session.book.author) ? session.book.author : "",
             "cover": (session.book && session.book.cover) ? session.book.cover : "",
-            "progress": session.overallProgress(),
+            "progress": progress,
             "resume": { "pairKey": (session.book && session.book.pairKey) ? session.book.pairKey : session.activePairKey,
                         "recordingKey": session.activePairKey,
                         "fileIndex": session.completed ? 0 : session.currentIndex,
-                        "position": session.completed ? 0 : mpv.position, "book": session.book }
+                        "position": session.completed ? 0 : session.confirmedPosition, "book": session.book }
         })
     }
     Timer {

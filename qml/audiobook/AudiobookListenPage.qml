@@ -31,6 +31,7 @@ Item {
     signal quitRequested()
 
     readonly property bool playbackReady: !!session && session.ready
+    readonly property string playbackError: session && session.loadError ? session.loadError : ""
     readonly property var chapterList: session && session.chapterModel ? session.chapterModel : []
     readonly property bool hasChapters: chapterList.length > 0
     readonly property int chapterIndex: playbackReady && hasChapters ? session.chapterIndex : -1
@@ -349,10 +350,41 @@ Item {
         anchors.bottom: bar.top
         anchors.bottomMargin: 26
         width: Math.min(implicitWidth, parent.width - 32)
-        label: root.listeningJumpOffer
+        label: root.playbackError ? "" : root.listeningJumpOffer
         z: 2
         onAccepted: root.acceptListeningJump()
         onDismissed: root.listeningJump = null
+    }
+
+    Row {
+        id: playbackRecovery
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: bar.top
+        anchors.bottomMargin: 26
+        spacing: 12
+        width: Math.min(parent.width - 32, playbackErrorLabel.implicitWidth + retryPlayback.width + spacing)
+        visible: !!root.playbackError
+        z: 2
+
+        Text {
+            id: playbackErrorLabel
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(0, parent.width - retryPlayback.width - playbackRecovery.spacing)
+            text: root.playbackError
+            wrapMode: Text.WordWrap
+            color: theme.ink
+            font.family: theme.ui
+            font.pixelSize: theme.fontSize(14)
+        }
+        PageAction {
+            id: retryPlayback
+            objectName: "audiobookRetryPlayback"
+            anchors.verticalCenter: parent.verticalCenter
+            label: qsTr("Retry")
+            path: "M3 12a9 9 0 1 1 2.7 6.4M3 12V6m0 6h6"
+            accessibleName: label
+            onTriggered: root.session.retryPlayback()
+        }
     }
 
     AudiobookControlBar {
@@ -366,7 +398,7 @@ Item {
         anchors.bottomMargin: 18 + root.contentBottomInset
         session: root.session
         wide: true
-        playbackAvailable: root.playbackReady
+        playbackAvailable: root.playbackReady && !root.playbackError
         bookTitle: root.bookTitle
         coverSource: root.coverSource
     }

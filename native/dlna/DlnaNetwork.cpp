@@ -1,6 +1,8 @@
 #include "DlnaNetwork.h"
 
 #include <QNetworkInterface>
+#include <QScopeGuard>
+#include <QUuid>
 
 #ifdef Q_OS_WIN
 #define WIN32_LEAN_AND_MEAN
@@ -8,6 +10,8 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include <winioctl.h>
+#include <netlistmgr.h>
+#include <wrl/client.h>
 #else
 #include <QHostAddress>
 #endif
@@ -231,9 +235,59 @@ QList<DlnaNetAdapter> DlnaNetwork::enumerateAdapters()
 std::optional<DlnaNetAdapter> DlnaNetwork::pickHomeAdapter()
 {
 #ifdef Q_OS_WIN
-    return pickHomeWin();
+    auto adapter = pickHomeWin();
+    if (adapter)
+        adapter->networkId = networkIdentity(adapter->ifName);
+    return adapter;
 #else
     return pickHomeGeneric();
+#endif
+}
+
+QString DlnaNetwork::networkIdentity(const QString& ifName)
+{
+#ifdef Q_OS_WIN
+    const QUuid adapterId(ifName);
+    if (adapterId.isNull())
+        return {};
+
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    if (FAILED(com) && com != RPC_E_CHANGED_MODE)
+        return {};
+    const auto uninitialize = qScopeGuard([com] {
+        if (SUCCEEDED(com))
+            CoUninitialize();
+    });
+    Microsoft::WRL::ComPtr<INetworkListManager> manager;
+    if (FAILED(CoCreateInstance(__uuidof(NetworkListManager), nullptr, CLSCTX_ALL,
+                                IID_PPV_ARGS(manager.GetAddressOf()))))
+        return {};
+    Microsoft::WRL::ComPtr<IEnumNetworkConnections> connections;
+    if (FAILED(manager->GetNetworkConnections(connections.GetAddressOf())))
+        return {};
+
+    QUuid networkId;
+    Microsoft::WRL::ComPtr<INetworkConnection> connection;
+    ULONG fetched = 0;
+    HRESULT next = S_OK;
+    while ((next = connections->Next(1, connection.ReleaseAndGetAddressOf(), &fetched)) == S_OK) {
+        GUID id{};
+        if (FAILED(connection->GetAdapterId(&id)) || QUuid(id) != adapterId)
+            continue;
+        VARIANT_BOOL connected = VARIANT_FALSE;
+        if (FAILED(connection->get_IsConnected(&connected)) || connected != VARIANT_TRUE)
+            continue;
+        Microsoft::WRL::ComPtr<INetwork> network;
+        if (FAILED(connection->GetNetwork(network.GetAddressOf()))
+            || FAILED(network->GetNetworkId(&id)) || QUuid(id).isNull()
+            || (!networkId.isNull() && networkId != QUuid(id)))
+            return {};
+        networkId = QUuid(id);
+    }
+    return next == S_FALSE && !networkId.isNull() ? networkId.toString(QUuid::WithoutBraces) : QString();
+#else
+    Q_UNUSED(ifName);
+    return {};
 #endif
 }
 

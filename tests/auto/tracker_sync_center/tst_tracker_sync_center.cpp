@@ -2457,7 +2457,7 @@ void TrackerSyncCenterTest::connectionServiceCountsOnlyCurrentSupportedReceipts(
         {preview->items.first().itemId}, remoteSnapshot, &source, 8765002));
 
     const QString operationId = fixture.delivery->operations().first().operationId;
-    QVERIFY(fixture.delivery->markDelivering(operationId, &source, 8765003));
+    QVERIFY(fixture.delivery->markDelivering(TrackerProviderId::Simkl, operationId, &source, 8765003));
     QVERIFY(fixture.delivery->recordAttemptResult(operationId,
         TrackerDeliveryAttemptResult::Succeeded, 8765004));
 
@@ -2650,7 +2650,7 @@ void TrackerSyncCenterTest::diagnoseRouteIsCurrentAndSanitized()
         {preview->items.first().itemId}, remoteSnapshot, &source, 9765002));
 
     const QString operationId = fixture.delivery->operations().first().operationId;
-    QVERIFY(fixture.delivery->markDelivering(operationId, &source, 9765003));
+    QVERIFY(fixture.delivery->markDelivering(TrackerProviderId::Simkl, operationId, &source, 9765003));
     QVERIFY(fixture.delivery->recordAttemptResult(operationId,
         TrackerDeliveryAttemptResult::UnknownOutcome, 9765004, 0,
         TrackerDeliveryReason::AcknowledgementLost));
@@ -2824,7 +2824,7 @@ void TrackerSyncCenterTest::retryingDeliveryOutageNeverProjectsHealthy()
     QVERIFY(fixture.delivery->confirmExport(preview->previewId,
         {preview->items.first().itemId}, remoteSnapshot, &source, 7654323));
     const QString operationId = fixture.delivery->operations().first().operationId;
-    QVERIFY(fixture.delivery->markDelivering(operationId, &source, 7654324));
+    QVERIFY(fixture.delivery->markDelivering(TrackerProviderId::Simkl, operationId, &source, 7654324));
     QVERIFY(fixture.delivery->recordAttemptResult(operationId,
         TrackerDeliveryAttemptResult::RetryableKnownNotApplied, 7654325, 0,
         TrackerDeliveryReason::ProviderRetryable));

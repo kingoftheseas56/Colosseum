@@ -197,14 +197,12 @@ void NuvioAccount::activate(const QString &profileId, CollectionStore *collectio
                     record.value("type").toString());
         });
         progress->setLocalVideoRemovalGuard([self](const QString &id, bool whole, const QVariantMap &entry) {
-            const QString root = seriesRoot(id);
-            const QString storedId = entry.value("id").toString();
-            const bool series = root != id || seriesRoot(storedId) != storedId
-                || entry.value("type") == QLatin1String("series")
-                || entry.value("resume").toMap().value("subType") == QLatin1String("series");
+            // For group resets ProgressStore supplies the same root and type as its preview.
+            const bool series = entry.value("type") == QLatin1String("series")
+                || (!whole && (seriesRoot(id) != id
+                    || entry.value("resume").toMap().value("subType") == QLatin1String("series")));
             const QString type = series ? QStringLiteral("series") : QStringLiteral("movie");
-            return !self || self->queueRemoval(RemovalKind::Progress, whole ? root : id, type,
-                whole && type == QLatin1String("series"));
+            return !self || self->queueRemoval(RemovalKind::Progress, id, type, whole && series);
         });
         m_ownerConnections = {
             connect(collection, &CollectionStore::syncDirty, this, &NuvioAccount::scheduleSync),
@@ -1283,6 +1281,23 @@ bool NuvioAccount::saveRemovals(QList<Removal> next) {
     ++m_removalRevision;
     emit removalsChanged();
     return true;
+}
+
+QString NuvioAccount::removalProfileName(const QString &id, bool progress, bool singleEpisode) const {
+    if (!m_available || primaryProvider() != kNuvio || m_removalAccount.isEmpty()
+        || m_removalProfile.isEmpty() || !m_collection || !m_progress)
+        return {};
+    const bool group = progress && !singleEpisode;
+    const auto scope = group ? m_progress->videoResetScope(id) : QVariantMap();
+    const auto type = group ? scope.value("type").toString() : singleEpisode
+        ? QStringLiteral("series") : m_collection->itemType(kTheatre, id);
+    // Local data only enriches aliases after makeRemoval has checked portability.
+    if (!NuvioTheatre::makeRemoval(progress ? RemovalKind::Progress : RemovalKind::Library,
+            group ? scope.value("id").toString() : id, type,
+            group && type == QLatin1String("series"), QDateTime::currentMSecsSinceEpoch(), {}))
+        return {};
+    const QString name = connectedProfileName().trimmed();
+    return name.isEmpty() ? tr("Profile %1").arg(m_api.selectedProfileIndex()) : name;
 }
 
 bool NuvioAccount::queueRemoval(RemovalKind kind, const QString &id, const QString &type, bool wholeTitle) {

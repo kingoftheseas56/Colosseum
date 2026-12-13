@@ -490,25 +490,39 @@ function cellsOf(rowHtml) {
 // can't open (no engine path exists for DJVU at all) score 0 and are hidden. LibGen shows
 // only the best-available tier.
 var LIBGEN_FORMAT_TIER = { epub: 3, mobi: 2, fb2: 2, azw3: 2, pdf: 1 };   // absent = not renderable → hidden
-function libgenFormatTier(fmt) { return LIBGEN_FORMAT_TIER[String(fmt || '').toLowerCase().trim()] || 0; }
+function libgenFormatTier(fmt, epubOnly) {
+    var ext = String(fmt || '').toLowerCase().trim();
+    return epubOnly && ext !== 'epub' ? 0 : (LIBGEN_FORMAT_TIER[ext] || 0);
+}
+
+function readableDownloadedPath(path, epubOnly) {
+    return !!path && (!epubOnly || /\.epub$/i.test(String(path)));
+}
+
+function downloadedEditionPath(book, books, torrents, epubOnly) {
+    if (!book || !book.editionId) return '';
+    var path = book.editionTransport === 'books' && books ? books.localBook(book.editionId)
+        : book.editionTransport === 'torrent' && torrents ? torrents.localFile(book.editionId) : '';
+    return readableDownloadedPath(path, epubOnly) ? String(path) : '';
+}
 // Keep only the highest-preference tier present (epub → mobi/fb2 → pdf), dropping the rest
 // and every non-renderable format. Returns [] when nothing is readable.
-function cascadeEditions(editions) {
+function cascadeEditions(editions, epubOnly) {
     var renderable = [];
     for (var i = 0; i < editions.length; i++)
-        if (libgenFormatTier(editions[i].format) > 0) renderable.push(editions[i]);
+        if (libgenFormatTier(editions[i].format, epubOnly) > 0) renderable.push(editions[i]);
     if (!renderable.length) return [];
     var top = 0;
     for (var j = 0; j < renderable.length; j++) {
-        var t = libgenFormatTier(renderable[j].format);
+        var t = libgenFormatTier(renderable[j].format, epubOnly);
         if (t > top) top = t;
     }
-    return renderable.filter(function (e) { return libgenFormatTier(e.format) === top; });
+    return renderable.filter(function (e) { return libgenFormatTier(e.format, epubOnly) === top; });
 }
 
 // search libgen for a book → its available editions (one row = one downloadable file)
 // columns (verified 2026-06-27): [3]=year [4]=language [6]=size [7]=extension [8]=mirrors(md5)
-function searchLibgen(title, author, done) {
+function searchLibgen(title, author, done, epubOnly) {
     var term = (title || "") + (author ? " " + author : "");
     if (!term.trim()) { done([]); return; }
     // &nc= cache-buster: the app's shared NAM prefers-cache (built for images) — without a unique
@@ -528,7 +542,7 @@ function searchLibgen(title, author, done) {
             var c = cellsOf(rows[i]);
             if (c.length < 9) continue;
             var ed = {
-                md5: md5m[1],
+                md5: md5m[1].toLowerCase(),
                 format: stripHtml(c[7]).toLowerCase(),
                 size: stripHtml(c[6]),
                 year: stripHtml(c[3]),
@@ -540,8 +554,8 @@ function searchLibgen(title, author, done) {
             if (out.length >= 40) break;   // gather generously; the cascade filters down a tier
         }
         // Cascade to the best-available renderable tier, then recommend the first of it.
-        var shown = cascadeEditions(out).slice(0, 12);
+        var shown = cascadeEditions(out, epubOnly).slice(0, 12);
         for (var k = 0; k < shown.length; k++) shown[k].best = (k === 0);
-        done(shown);
+        done(shown, !!epubOnly && shown.length === 0 && out.length > 0);
     });
 }

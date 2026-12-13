@@ -61,7 +61,7 @@ public:
     Q_INVOKABLE QVariantMap redownload(const QVariantMap &item);
     void setDownloadIntentStore(DownloadIntentStore *store);
 
-    Q_INVOKABLE void cancel(const QString &world, const QString &id);
+    Q_INVOKABLE bool cancel(const QString &world, const QString &id);
     Q_INVOKABLE QVariantMap remove(const QString &world, const QString &id);
     Q_INVOKABLE QVariantMap dismissMissing(const QString &world, const QString &itemKind,
                                          const QString &id, const QString &expectedPath, qint64 expectedAddedAt);

@@ -8,6 +8,7 @@ Window {
     width: 1280
     height: 820
     visible: true
+    property bool phonePreviewActive: false
 
     component FakeBooks: QtObject {
         property var states: ({})
@@ -171,6 +172,8 @@ Window {
         page._invalidateReadIntent()
         page.readError = ""
         page.localPath = ""
+        page.selectedEditionId = ""
+        page.selectedEditionTransport = ""
         page.edLoading = false
         page.torLoading = false
         page.editions = []
@@ -182,7 +185,7 @@ Window {
     function makePage() {
         var comp = Qt.createComponent("../qml/BiblioBook.qml")
         if (comp.status === Component.Error) throw new Error(comp.errorString())
-        var p = comp.createObject(harness, {
+        var p = comp.createObject(harness.contentItem, {
             width: harness.width,
             height: harness.height,
             extensionsRef: { revision: 0, installed: function() {
@@ -206,6 +209,13 @@ Window {
     function runChecks() {
         try {
             page = makePage()
+            ck(!page.androidHost && !page.epubOnly, "desktop starts with desktop presentation and formats")
+            phonePreviewActive = true
+            ck(page.androidHost && !page.epubOnly && page.supportsEdition(ed2) && page.supportsTorrent(tor2),
+               "phone preview changes presentation and keeps desktop PDF support")
+            ck(page.selectedEditionTransport === "", "phone preview does not set an edition transport")
+            phonePreviewActive = false
+            ck(!page.androidHost, "ending phone preview restores desktop presentation")
 
             // Acquiring another edition must preserve every completed copy in the results.
             const oldEpub = "C:/arc19/old.epub"
@@ -215,6 +225,11 @@ Window {
             page.torrents = [tor1, tor2]
             books.setState(ed1.md5, "done", oldEpub, 100, 100)
             torrents.setState(hash1, "done", oldTorrent, 100, 100)
+            page.readBook()
+            ck(page.readChoiceRows.length === 2 && openedCount === 0,
+               "multiple available copies without a saved selection must require a choice")
+            page.cancelReadChoice()
+            page.activateEditionRow(ed1)
 
             page.activateEditionRow(ed2)
             ck(books.statusOf(ed2.md5).state === "resolving", "new direct edition must start")
@@ -237,6 +252,19 @@ Window {
                && torrents.localFile(hash1) === oldTorrent && books.deleteCalls === 0 && torrents.deleteCalls === 0,
                "retry must acquire the new edition without deleting existing results")
             ck(openedCount === 0, "explicit edition downloads must not open Reader2")
+            page.activateTorrentRow(tor2)
+            ck(openedCount === 0 && page.selectedEditionId === hash2,
+               "a ready torrent selects the exact copy without opening it")
+            page.torrents = [tor2, tor1]
+            page.readBook()
+            ck(openedCount === 1 && openedPath === newTorrent && openedBook.editionId === hash2
+                 && openedBook.editionTransport === "torrent", "Read must keep the selected torrent across a reordered inventory")
+            clearOpen()
+            torrents.setState(hash2, "none", "", 0, 0)
+            page.readBook()
+            ck(page.readChoiceOpen && openedCount === 0,
+               "a missing selected edition must not silently switch to another local copy")
+            page.cancelReadChoice()
             torrents.setState(hash1, "none", "", 0, 0)
             torrents.setState(hash2, "none", "", 0, 0)
 
@@ -449,6 +477,30 @@ Window {
                "persisted EPUB recovery must not start a replacement download")
             books.downloadedRows = []
             page.book = ({})
+
+            // Android refuses a known unsupported acquisition and checks the completion path.
+            resetPageState()
+            page.epubOnly = true
+            page.editions = [ed2]
+            page.torrents = [tor2]
+            bookCalls = books.downloadCalls
+            torrentCalls = torrents.downloadCalls
+            page.downloadEdition(ed2)
+            page.downloadTorrent(tor2)
+            page.readBook()
+            ck(books.downloadCalls === bookCalls && torrents.downloadCalls === torrentCalls
+                 && openedCount === 0 && page.readError.indexOf("EPUB") >= 0,
+               "Android must explain the unsupported formats without starting a job")
+            resetPageState()
+            page.editions = [ed2, ed1]
+            books.setState(ed1.md5, "none", "", 0, 0)
+            page.readBook()
+            ck(page.pendingReadAcquisitionId === ed1.md5, "Android must rank only readable editions")
+            books.finish(ed1.md5, "C:/arc19/mislabeled.pdf")
+            ck(openedCount === 0 && page.readError.indexOf("EPUB") >= 0,
+               "Android must refuse to open an unsupported completion")
+            page.epubOnly = false
+            resetPageState()
             // Book-context identity is part of the completion guard, not just the acquisition id.
             resetPageState()
             page.editions = [ed1]

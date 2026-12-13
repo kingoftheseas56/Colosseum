@@ -44,24 +44,23 @@ bool hasExactTorrentIdentity(const QString &infoHash, int fileIdx) {
     return fileIdx >= 0 && validHash.match(infoHash.trimmed().toLower()).hasMatch();
 }
 
-bool contentRangeStartsAt(const QByteArray &header, qint64 expectedStart) {
+qint64 completeRangeLength(const QByteArray &header, qint64 expectedStart) {
     static const QRegularExpression contentRange(
-        QStringLiteral("^bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)$"),
+        QStringLiteral("^bytes\\s+(\\d+)-(\\d+)/(\\d+)$"),
         QRegularExpression::CaseInsensitiveOption);
     const auto match = contentRange.match(QString::fromLatin1(header).trimmed());
     if (!match.hasMatch())
-        return false;
+        return -1;
     bool startOk = false;
     bool endOk = false;
+    bool totalOk = false;
     const qint64 start = match.captured(1).toLongLong(&startOk);
     const qint64 end = match.captured(2).toLongLong(&endOk);
-    if (!startOk || !endOk || start != expectedStart || end < start)
-        return false;
-    if (match.captured(3) == QStringLiteral("*"))
-        return true;
-    bool totalOk = false;
     const qint64 total = match.captured(3).toLongLong(&totalOk);
-    return totalOk && total > end;
+    if (!startOk || !endOk || !totalOk || start != expectedStart || end < start
+        || total <= end || end != total - 1)
+        return -1;
+    return total - start;
 }
 
 QString musicJobId(const QString &scope, const QString &videoId) {
@@ -429,13 +428,14 @@ void DownloadStore::feedSource(const QString &id, const QString &url, const QVar
     startHttp(j);
 }
 
-void DownloadStore::failJob(const QString &id, const QString &reason) {
+void DownloadStore::failJob(const QString &id, const QString &reason, bool keepPartial) {
     const int i = jobIndex(id);
     if (i < 0)
         return;
     Job &j = m_jobs[i];
     cleanupJob(j);
-    QFile::remove(j.partPath);
+    if (!keepPartial)
+        QFile::remove(j.partPath);
     j.state = QStringLiteral("failed");
     j.error = reason.isEmpty() ? QStringLiteral("Download failed") : reason;
     j.speed = 0.0;
@@ -517,17 +517,20 @@ void DownloadStore::startHttp(Job &job) {
     saveQueue();
 
     job.baseOffset = 0;
-    job.resumeRangeValidated = false;
-    job.resumeRangeRejected = false;
+    job.responseValidated = false;
+    job.responseBytes = 0;
+    job.expectedResponseBytes = -1;
     const qint64 partSize = QFile::exists(job.partPath) ? QFileInfo(job.partPath).size() : 0;
     const bool tryResume = job.resumeFromPart && partSize > 0;
     job.resumeFromPart = false;
 
     job.file = new QFile(job.partPath, this);
-    if (!job.file->open(tryResume ? (QIODevice::WriteOnly | QIODevice::Append)
-                                  : QIODevice::WriteOnly)) {
+    QIODevice::OpenMode openMode = QIODevice::WriteOnly | QIODevice::Unbuffered;
+    if (tryResume)
+        openMode |= QIODevice::Append;
+    if (!job.file->open(openMode)) {
         const QString message = QStringLiteral("open: %1").arg(job.file->errorString());
-        failJob(job.id, message);
+        failJob(job.id, message, tryResume);
         return;
     }
 
@@ -540,6 +543,7 @@ void DownloadStore::startHttp(Job &job) {
         if (!name.isEmpty() && !value.isEmpty())
             req.setRawHeader(name, value);
     }
+    req.setRawHeader(QByteArrayLiteral("Accept-Encoding"), QByteArrayLiteral("identity"));
     if (tryResume) {
         job.baseOffset = partSize;
         req.setRawHeader(QByteArrayLiteral("Range"),
@@ -549,59 +553,19 @@ void DownloadStore::startHttp(Job &job) {
     }
     job.reply = m_network.get(req);
     const QString id = job.id;
-    if (tryResume) {
-        // Server ignored the Range (200, not 206) → restart the file honestly.
-        connect(job.reply, &QNetworkReply::metaDataChanged, this, [this, id]() {
-            const int i = jobIndex(id);
-            if (i < 0 || !m_jobs.at(i).reply || !m_jobs.at(i).file)
-                return;
-            Job &j = m_jobs[i];
-            const int code = j.reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            if (code == 200 && j.baseOffset > 0) {
-                j.baseOffset = 0;
-                j.file->close();
-                if (!j.file->open(QIODevice::WriteOnly)) {   // truncate
-                    failJob(id, QStringLiteral("reopen: %1").arg(j.file->errorString()));
-                    return;
-                }
-            } else if (pinnedRecovery() && code == 206 && j.baseOffset > 0) {
-                const QByteArray contentRange = j.reply->rawHeader(
-                    QByteArrayLiteral("Content-Range"));
-                j.resumeRangeValidated = contentRangeStartsAt(contentRange, j.baseOffset);
-                if (!j.resumeRangeValidated) {
-                    j.resumeRangeRejected = true;
-                    qWarning() << "[videoq] rejecting mismatched Range response" << id
-                               << "expected offset" << j.baseOffset
-                               << "Content-Range" << contentRange;
-                    j.reply->abort();
-                }
-            }
-        });
-    }
     connect(job.reply, &QNetworkReply::readyRead, this, [this, id]() {
-        const int i = jobIndex(id);
-        if (i < 0 || !m_jobs.at(i).file || !m_jobs.at(i).reply)
-            return;
-        Job &j = m_jobs[i];
-        if (j.resumeRangeRejected)
-            return;
-        const int code = j.reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (pinnedRecovery() && j.baseOffset > 0 && code == 206 && !j.resumeRangeValidated) {
-            // Fail closed if a backend delivers body bytes before its metadata
-            // signal. A 206 response is appendable only after its exact offset
-            // has been checked.
-            j.resumeRangeRejected = true;
-            j.reply->abort();
-            return;
-        }
-        j.file->write(j.reply->readAll());
-    });
-    connect(job.reply, &QNetworkReply::downloadProgress, this,
-            [this, id](qint64 received, qint64 total) {
         const int i = jobIndex(id);
         if (i < 0)
             return;
-        sampleProgress(m_jobs[i], received, total, QDateTime::currentMSecsSinceEpoch());
+        Job &j = m_jobs[i];
+        if (j.reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() >= 300)
+            return; // Redirect or error body.
+        const QString error = writeHttpBody(j);
+        if (!error.isEmpty()) {
+            failHttp(j, error);
+            return;
+        }
+        sampleProgress(j, j.responseBytes, j.expectedResponseBytes, QDateTime::currentMSecsSinceEpoch());
         emit changed();
     });
     connect(job.reply, &QNetworkReply::finished, this, [this, id]() {
@@ -612,60 +576,108 @@ void DownloadStore::startHttp(Job &job) {
     touch();
 }
 
+QString DownloadStore::writeHttpBody(Job &job) {
+    if (!job.responseValidated) {
+        const int status = job.reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray lengthHeader = job.reply->rawHeader(QByteArrayLiteral("Content-Length"));
+        bool lengthOk = false;
+        const qint64 length = lengthHeader.toLongLong(&lengthOk);
+        if (job.reply->hasRawHeader(QByteArrayLiteral("Content-Length")) && (!lengthOk || length <= 0))
+            return tr("The server returned an invalid download length.");
+        const QByteArray encoding = job.reply->rawHeader(QByteArrayLiteral("Content-Encoding"));
+        if (!encoding.isEmpty() && encoding.trimmed().toLower() != QByteArrayLiteral("identity"))
+            return tr("The server returned an encoded download.");
+        if (status == 206) {
+            const qint64 rangeLength = completeRangeLength(
+                job.reply->rawHeader(QByteArrayLiteral("Content-Range")), job.baseOffset);
+            if (rangeLength < 0 || (lengthOk && length != rangeLength))
+                return tr("The server did not return the complete requested download range.");
+            job.expectedResponseBytes = rangeLength;
+        } else if (status == 200) {
+            if (job.reply->hasRawHeader(QByteArrayLiteral("Content-Range")))
+                return tr("The server returned an unexpected download range.");
+            if (job.baseOffset > 0) {
+                // The server ignored Range. A full response replaces the prefix.
+                job.file->close();
+                if (!job.file->open(QIODevice::WriteOnly | QIODevice::Unbuffered))
+                    return job.file->errorString();
+                job.baseOffset = 0;
+            }
+            job.expectedResponseBytes = lengthOk ? length : -1;
+        } else {
+            return tr("The server did not return a downloadable response.");
+        }
+        job.responseValidated = true;
+    }
+
+    const QByteArray bytes = job.reply->readAll();
+    if (job.expectedResponseBytes >= 0 && bytes.size() > job.expectedResponseBytes - job.responseBytes)
+        return tr("The server sent more bytes than the declared download length.");
+    if (!bytes.isEmpty() && job.file->write(bytes) != bytes.size())
+        return tr("Could not write the download: %1").arg(job.file->errorString());
+    job.responseBytes += bytes.size();
+    return {};
+}
+
+void DownloadStore::failHttp(Job &job, const QString &reason) {
+    cleanupJob(job);
+    // Roll back bytes from a response whose length or disk writes could not be trusted.
+    bool keepPrefix = job.baseOffset > 0;
+    if (keepPrefix && QFileInfo(job.partPath).size() != job.baseOffset) {
+        QFile partial(job.partPath);
+        keepPrefix = partial.size() >= job.baseOffset && partial.resize(job.baseOffset);
+    }
+    if (!keepPrefix) {
+        job.partialInfoHash.clear();
+        job.partialFileIdx = -1;
+    }
+    failJob(job.id, reason, keepPrefix);
+}
+
 void DownloadStore::finishHttp(Job &job) {
     if (!job.reply)
         return;
-    const QNetworkReply::NetworkError err = job.reply->error();
+    const auto err = job.reply->error();
     const QString errText = job.reply->errorString();
-    const int httpStatus = job.reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const QByteArray contentRange = job.reply->rawHeader(QByteArrayLiteral("Content-Range"));
-    const qint64 expectedRangeOffset = job.baseOffset;
-    const bool resumeRangeRejected = job.resumeRangeRejected;
-    if (job.file && !resumeRangeRejected) {
-        job.file->write(job.reply->readAll());
-        job.file->flush();
-        job.file->close();
-    } else if (job.file) {
-        job.file->close();
-    }
-    job.reply->deleteLater();
-    job.reply = nullptr;
-    delete job.file;
-    job.file = nullptr;
+    const int status = job.reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 
-    if (resumeRangeRejected) {
-        failJob(job.id, QStringLiteral("Server returned an invalid Content-Range for resume"));
-        return;
-    }
-
-    if (err != QNetworkReply::NoError) {
-        const bool exactPinnedFile = hasExactTorrentIdentity(job.partialInfoHash,
-                                                              job.partialFileIdx);
-        const bool responsePreservesPrefix =
-            (httpStatus == 0 && expectedRangeOffset > 0)
-            || (httpStatus == 200 && expectedRangeOffset == 0)
-            || (httpStatus == 206 && contentRangeStartsAt(contentRange, expectedRangeOffset));
-        const bool keepPartial = pinnedRecovery() && isTransientTransportError(err) && exactPinnedFile
-            && QFileInfo(job.partPath).size() > 0 && responsePreservesPrefix;
-        if (!keepPartial) {
-            failJob(job.id, errText);
+    if (status == 200 || status == 206) {
+        const QString error = writeHttpBody(job);
+        if (!error.isEmpty()) {
+            failHttp(job, error);
             return;
         }
-
-        // The current torrent identity is exact, and this response either
-        // started at byte zero or matched the requested Range offset. Keep the
-        // verified prefix for a manual retry, which will resolve a fresh URL.
-        job.state = QStringLiteral("failed");
-        job.error = errText.isEmpty() ? QStringLiteral("Download interrupted") : errText;
-        job.url.clear(); // the interrupted route is session-ephemeral; Retry must resolve again
-        job.resumeFromPart = true;
-        job.speed = 0.0;
-        job.etaSec = -1;
-        job.lastSampleMs = 0;
-        job.lastSampleBytes = 0;
-        saveQueue();
-        touch();
-        pump();
+    }
+    if (job.responseValidated && !job.file->flush()) {
+        failHttp(job, tr("Could not flush the download: %1").arg(job.file->errorString()));
+        return;
+    }
+    const qint64 bytes = job.file->size();
+    if (bytes < job.baseOffset || bytes - job.baseOffset != job.responseBytes) {
+        failHttp(job, tr("The downloaded file size does not match the bytes received."));
+        return;
+    }
+    const bool incomplete = job.expectedResponseBytes >= 0
+        && job.responseBytes != job.expectedResponseBytes;
+    if (err != QNetworkReply::NoError || incomplete || !job.responseValidated || bytes <= 0) {
+        const bool verifiedPrefix = pinnedRecovery() && bytes > 0
+            && hasExactTorrentIdentity(job.partialInfoHash, job.partialFileIdx)
+            && (job.responseValidated || job.baseOffset > 0)
+            && (isTransientTransportError(err) || (err == QNetworkReply::NoError && incomplete));
+        if (!verifiedPrefix && (job.baseOffset > 0 || err == QNetworkReply::NoError)) {
+            failHttp(job, err == QNetworkReply::NoError
+                ? tr("The download ended before a complete file was received.") : errText);
+            return;
+        }
+        if (verifiedPrefix)
+            job.url.clear(); // the interrupted route is session-ephemeral
+        failJob(job.id, err == QNetworkReply::NoError
+            ? tr("The download ended before a complete file was received.") : errText, verifiedPrefix);
+        return;
+    }
+    cleanupJob(job);
+    if (QFileInfo(job.partPath).size() != bytes) {
+        failHttp(job, tr("The downloaded file size changed before completion."));
         return;
     }
     if (!DownloadMediaPaths::enabled())
@@ -674,7 +686,6 @@ void DownloadStore::finishHttp(Job &job) {
         failJob(job.id, QStringLiteral("rename failed"));
         return;
     }
-    const qint64 bytes = QFileInfo(job.outputPath).size();
     m_lastDonePath = job.outputPath;
     recordFinished(job, bytes);
     job.state = QStringLiteral("done");

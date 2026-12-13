@@ -13,7 +13,12 @@ Assert-Contains $m 'Collection.add("_meta"' "backfill sets the run-once marker"
 Assert-Contains $m 'CollectionBackfill.entryForTheatreSeries' "driver uses the mapper"
 Assert-Contains $bf "function titleKey" "backfill has title dedup helper"
 Assert-Contains $m 'backfill_v3' "run-once marker bumped to v3"
-Assert-Contains $m "authoredTitles" "backfill cleans authorless duplicate books"
+$start = $m.IndexOf("function runCollectionBackfill(")
+$end = $m.IndexOf("function enrichBiblioCovers", $start)
+if ($end -lt 0 -or $m.Substring($start, $end - $start).Contains("Collection.remove(")) {
+    Write-Host "FAIL: backfill must preserve saved membership"
+    exit 1
+}
 Assert-Contains $m "function enrichBiblioCovers" "biblio cover enrichment exists"
 Assert-Contains $m "BiblioApi.lookupBook" "cover enrichment fetches from Apple by title"
 Assert-Contains $m "win.enrichBiblioCovers()" "cover enrichment runs at startup"
