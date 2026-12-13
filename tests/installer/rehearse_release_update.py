@@ -24,13 +24,13 @@ from packaged_ui import continue_local, open_vinyl, query, ready_to_click, wait_
 
 
 REPO = 'kingoftheseas56/Colosseum'
-OLD, NEW = '1.6.0', '1.6.1'
+OLD, NEW = '1.6.4', '1.7.0'
 FORMATS = {
-    'android': ('Colosseum-Android-{}-arm64-v8a.apk', '209af86a01e2809ceaa03144ac19a0dfb14a722130c1849df3ec6dc658d025b1'),
-    'windows': ('Colosseum-{}-setup.exe', 'e6185f0856f9dfbbf7119dba231d2d37d192daf553307f155aeb87d3087e0b63'),
-    'macos': ('Colosseum-{}-macOS-arm64.dmg', 'b958a714d0074be11c145a9fbdb181dc74d31a00e8cd4fc816e927203284126b'),
-    'deb': ('Colosseum-{}-linux-amd64.deb', 'cf67b8e6c9d20175fa09ba96b43fc3e7bc6ec2713fb2920f904a2e5c44f0f8cd'),
-    'appimage': ('Colosseum-{}-x86_64.AppImage', '8fb355c5fdefb220b4aab7ae45e84ed6f829eac591bce3765713da5e179346ec'),
+    'android': ('Colosseum-Android-{}-arm64-v8a.apk', '09cf8066b01b1f8f393b7aebbb463b0b5df8d769b06e79b89616de91e475126e'),
+    'windows': ('Colosseum-{}-setup.exe', 'b7e1012134ba2bb41d6c980bd3e81c4eae340740f8f255cf1b7c133f4a8cebcc'),
+    'macos': ('Colosseum-{}-macOS-arm64.dmg', 'a6ecd2f45dd02236b98b20769c62acb7c00fb537e96cb38a76bca2ea8a181f9f'),
+    'deb': ('Colosseum-{}-linux-amd64.deb', '934e291f9025e2e633bdfeb7bf54cc0a074738f15b9e58d7d6ecf239f4d1c817'),
+    'appimage': ('Colosseum-{}-x86_64.AppImage', 'bdc99fea1469bb1692344a416a991d43d03d3e83e424d1a789bd7eee0ea73819'),
 }
 MANIFESTS = [f'colosseum-update-v{schema}.json{extension}'
              for schema in (1, 2) for extension in ('', '.sig')]
@@ -561,13 +561,15 @@ def exercise(stage, kind):
                'profile_preserved': True, 'badge_cleared': True}
     (stage / 'upgrade-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
     try:
-        if kind in ('macos', 'deb', 'appimage'):
+        if kind in ('macos', 'deb', 'appimage') and os.environ.get('COLOSSEUM_REHEARSAL_UPDATER_ONLY') != 'true':
             app.call('ui-keypress', {'key': 'Escape'})
             vinyl = exercise_vinyl(app, profile, kind, executable)
             (stage / 'vinyl-playback-receipt.json').write_text(json.dumps(vinyl, indent=2) + '\n')
             app.quit(process, executable)
-        else:
+        elif kind == 'windows':
             app.call('ui-keypress', {'key': 'Ctrl+Q'})
+        else:
+            app.quit(process, executable)
     finally:
         if process.poll() is None:
             process.terminate()

@@ -57,7 +57,13 @@ def open_app():
 
 
 def screen_nodes(stage, step):
-    response = adb('exec-out', 'uiautomator', 'dump', '/dev/tty', timeout=30)
+    try:
+        response = adb('exec-out', 'uiautomator', 'dump', '--compressed', '/dev/tty', timeout=24)
+    except subprocess.TimeoutExpired:
+        # The emulator's accessibility dump can stall during Home startup.
+        # Clear the abandoned probe so the next poll can request a fresh tree.
+        shell('pkill -x uiautomator || true')
+        return ()
     start, end = response.find(b'<?xml'), response.rfind(b'</hierarchy>')
     if start < 0 or end < 0:
         return ()
@@ -66,21 +72,49 @@ def screen_nodes(stage, step):
     return ElementTree.fromstring(xml).iter('node')
 
 
-def wait_for_label(stage, step, labels, *, click=False, timeout=90):
+def bounds_of(node):
+    bounds = [int(value) for value in re.findall(r'-?\d+', node.get('bounds', ''))]
+    if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
+        return bounds
+    return None
+
+
+def scroll_account_form(nodes):
+    username = next((bounds_of(node) for node in nodes
+                     if node.get('resource-id', '').endswith('.accountSignInUsername')
+                     and bounds_of(node)), None)
+    scrollbar = next((bounds_of(node) for node in reversed(nodes)
+                      if node.get('scrollable') == 'true'
+                      and 'ScrollBar' in node.get('resource-id', '')
+                      and bounds_of(node)), None)
+    if username and scrollbar:
+        x = min(username[2] + 24, scrollbar[0] - 24)
+        top, bottom = scrollbar[1], scrollbar[3]
+        start, end = top + 4 * (bottom - top) // 5, top + (bottom - top) // 4
+        shell('input', 'swipe', str(x), str(start), str(x), str(end), '480')
+        return True
+    return False
+
+
+def wait_for_label(stage, step, labels, *, click=False, timeout=90, scroll_account=False):
     deadline = time.monotonic() + timeout
     labels = {label.casefold() for label in labels}
+    scrolls = 0
     while time.monotonic() < deadline:
-        for node in screen_nodes(stage, step):
+        nodes = list(screen_nodes(stage, step))
+        for node in nodes:
             names = {node.get(key, '').split(',', 1)[0].strip().casefold() for key in ('text', 'content-desc')}
             if not labels.intersection(names):
                 continue
             if click:
-                bounds = [int(value) for value in re.findall(r'-?\d+', node.get('bounds', ''))]
-                if len(bounds) != 4 or bounds[2] <= bounds[0] or bounds[3] <= bounds[1]:
+                bounds = bounds_of(node)
+                if not bounds:
                     continue
                 x, y = (bounds[0] + bounds[2]) // 2, (bounds[1] + bounds[3]) // 2
                 shell('input', 'tap', str(x), str(y))
             return
+        if scroll_account and scrolls < 3 and scroll_account_form(nodes):
+            scrolls += 1
         time.sleep(1)
     raise RuntimeError(f'Android screen did not contain {step}')
 
@@ -126,7 +160,8 @@ def exercise_android(stage: Path):
             before = package_identity()
             need(before['versionName'] == OLD, 'Android did not install the public baseline')
             open_app()
-            wait_for_label(stage, 'continue-locally', ('Continue without an account', 'Continue without account'), click=True)
+            wait_for_label(stage, 'continue-locally', ('Continue without an account', 'Continue without account'),
+                           click=True, scroll_account=True, timeout=150)
             sentinel = before['dataDir'] + '/files/colosseum-update-rehearsal'
             need(sentinel == f'/data/user/0/{PACKAGE}/files/colosseum-update-rehearsal',
                  'Unexpected Android profile directory')
@@ -156,6 +191,8 @@ def exercise_android(stage: Path):
                 'prior_sha256': prior_digest, 'candidate_sha256': sha(new), 'download_url': apk_url,
                 'profile_preserved': True, 'badge_cleared': True, 'environment': 'Android emulator',
             }, indent=2) + '\n')
+            if os.environ.get('COLOSSEUM_REHEARSAL_UPDATER_ONLY') == 'true':
+                return
             wait_for_label(stage, 'vinyl', ('Vinyl',), click=True)
             # The shared tab strip is keyboard-navigable and has no labelled
             # accessibility nodes for its pills in the candidate.
