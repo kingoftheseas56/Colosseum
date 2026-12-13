@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Window
 
 // Stremio-style per-show startup loader. Reference = Stremio's Player (stremio-web): a FULL-BLEED
 // backdrop shown CLEARLY (not blurred; only subtle top/bottom gradients) with the show's CINEMETA
@@ -24,6 +25,8 @@ Item {
     property string hudFamily: "Segoe UI"
     property string errorText: ""
     property bool allowManual: false
+
+    readonly property bool portraitLoading: !errored && root.Window.window?.narrowPortrait === true
 
     signal cancelRequested()
     signal manualRequested()
@@ -112,20 +115,24 @@ Item {
             style: Text.Raised
             styleColor: Qt.rgba(0, 0, 0, 0.55)
             horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
+            wrapMode: root.portraitLoading ? Text.Wrap : Text.WordWrap
             maximumLineCount: 3
             elide: Text.ElideRight
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: root.episodeLine.length > 0
+            width: root.portraitLoading ? identity.width : undefined
             text: root.episodeLine.toUpperCase()
             color: "#e2e2e6"
             font.family: root.hudFamily
             font.pixelSize: 13
             font.weight: Font.DemiBold
-            font.letterSpacing: 4
+            font.letterSpacing: root.portraitLoading ? 2 : 4
             horizontalAlignment: Text.AlignHCenter
+            wrapMode: root.portraitLoading ? Text.Wrap : Text.NoWrap
+            maximumLineCount: root.portraitLoading ? 3 : undefined
+            elide: root.portraitLoading ? Text.ElideRight : Text.ElideNone
         }
     }
 
@@ -141,7 +148,15 @@ Item {
             objectName: "playerLoadingStatus"
             anchors.horizontalCenter: parent.horizontalCenter
             visible: root.errored ? (root.errorText.length > 0) : (root.statusText.length > 0)
-            text: root.errored ? root.errorText : root.statusText.toUpperCase()
+            text: {
+                if (root.errored)
+                    return root.errorText
+                const status = root.statusText.toUpperCase()
+                if (!root.portraitLoading || !status.includes(" · "))
+                    return status
+                // Keep each metric (and its following separator) together on one line.
+                return status.split(" · ").map(part => part.replace(/ /g, "\u00a0")).join("\u00a0· ")
+            }
             color: root.errored ? "#e6b8b0" : "#c8c8ce"
             font.family: root.hudFamily
             font.pixelSize: 12
@@ -149,7 +164,7 @@ Item {
             font.letterSpacing: 3
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            width: parent.width
+            width: root.portraitLoading ? identity.width : parent.width
         }
 
         // Thin INDETERMINATE bar: a 40% white segment sweeps across a muted track, continuously.

@@ -164,6 +164,8 @@ TestCase {
         }
         mouseClick(lyricsTool);
         verify(lyrics.visible);
+        // Wait for the portrait relayout before targeting the moving pills again.
+        tryCompare(page, "centerWidth", 216);
         mouseClick(notesTool);
         tryVerify(() => notes.visible);
         verify(!lyrics.visible);

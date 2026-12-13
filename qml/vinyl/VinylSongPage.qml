@@ -32,8 +32,10 @@ Item {
     property real contentBottomInset: 0
     property real portraitPlayerHeight: 0
     readonly property bool portraitStage: portraitPlayerHeight > 0
-    readonly property real portraitPlayerTop: coverTop + cardHeight + metadataGap + songMetadata.implicitHeight + 16
-    readonly property real portraitToolsTop: portraitPlayerTop + portraitPlayerHeight + 12
+    readonly property real portraitPlayerOffset: metadataGap + songMetadata.implicitHeight + 16
+    readonly property real portraitToolsOffset: portraitPlayerOffset + portraitPlayerHeight + 12
+    readonly property real portraitPlayerTop: coverTop + cardHeight + portraitPlayerOffset
+    readonly property real portraitToolsTop: coverTop + cardHeight + portraitToolsOffset
     property bool portraitAnnotationsSelected: false
     readonly property bool portraitNotesVisible: portraitStage && portraitAnnotationsSelected && annotationsShown
     onSongTitleChanged: portraitAnnotationsSelected = false
@@ -53,9 +55,26 @@ Item {
     // The title block under the cover must also fit between the header and the player.
     readonly property real metadataLineHeight: titleMetrics.height + songMetadata.spacing + songByline.height
     readonly property real fitReserve: headerBottom + metadataGap + metadataLineHeight
-    readonly property real portraitArtBudget: Math.max(0, stageHeight - 18 - metadataGap
-        - songMetadata.implicitHeight - portraitPlayerHeight - 80 - (lyricsShown ? 158 : 0))
-    readonly property real centerWidth: portraitStage ? Math.min(centerColumnWidth, portraitArtBudget, lyricsShown ? 216 : 324)
+    readonly property real portraitArtSpace: stageHeight - 18 - metadataGap
+        - songMetadata.implicitHeight - portraitPlayerHeight - 80
+    readonly property real portraitArtBudget: Math.max(0, portraitArtSpace - (lyricsShown ? 158 : 0))
+    readonly property bool balancedPortrait: narrowPortrait && portraitStage && !videoShown
+    readonly property real artworkAspect: pageData.playingEdition.id === "mounamela" ? 0.667 : 1
+    readonly property real portraitStackChrome: portraitToolsOffset + lyricsHeading.height
+    readonly property real closedPortraitArtHeight: Math.max(0, Math.min(
+        (width - 2 * sideInset) / artworkAspect, stageHeight - portraitStackChrome))
+    readonly property real openPortraitArtHeight: Math.max(0, Math.min(centerColumnWidth, portraitArtSpace - 158, 216))
+    readonly property real closedPortraitTop: headerBottom + Math.max(0,
+        (stageHeight - closedPortraitArtHeight - portraitStackChrome) / 2)
+    // Drive the cover and its offset together; the HUD, pills and reader follow them.
+    property real portraitLyricsProgress: lyricsShown ? 1 : 0
+    Behavior on portraitLyricsProgress {
+        enabled: root.balancedPortrait && root.visible
+        NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
+    }
+    readonly property real centerWidth: balancedPortrait ? closedPortraitArtHeight
+            + (openPortraitArtHeight - closedPortraitArtHeight) * portraitLyricsProgress
+        : portraitStage ? Math.min(centerColumnWidth, portraitArtBudget, lyricsShown ? 216 : 324)
         : artworkBesideMetadata ? Math.max(0, Math.min(84, stageHeight - 12))
         : compactLandscape ? Math.max(0, Math.min(centerColumnWidth, viewportHeight - fitReserve))
         : Math.max(96, Math.min(centerColumnWidth,
@@ -65,7 +84,9 @@ Item {
     // bar and the player; the viewport already ends above the player's gap.
     readonly property real stageBottom: viewportHeight
     readonly property real metadataGap: 10
-    readonly property real coverTop: stackedReaders ? artworkTop
+    readonly property real coverTop: balancedPortrait ? closedPortraitTop
+            + (artworkTop - closedPortraitTop) * portraitLyricsProgress
+        : stackedReaders ? artworkTop
         : headerBottom + Math.max(0, (stageHeight - cardHeight
             - (artworkBesideMetadata ? 0 : metadataGap + songMetadata.implicitHeight)) / 2)
     readonly property real videoFrameHeight: Math.max(0, Math.min(viewportHeight - titleBarHeight, width * 9 / 16))
@@ -229,7 +250,7 @@ Item {
                 : (root.width - width) / 2
             y: root.videoShown ? 0 : root.coverTop
             width: root.videoShown ? root.videoFrameHeight * 16 / 9
-                : root.cardHeight * (root.pageData.playingEdition.id === "mounamela" ? 0.667 : 1)
+                : root.cardHeight * root.artworkAspect
             height: root.videoShown ? root.videoFrameHeight : root.cardHeight
             Rectangle {
                 anchors.fill: parent
