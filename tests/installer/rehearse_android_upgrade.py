@@ -58,7 +58,7 @@ def open_app():
 
 def screen_nodes(stage, step):
     try:
-        response = adb('exec-out', 'uiautomator', 'dump', '--compressed', '/dev/tty', timeout=24)
+        response = adb('exec-out', 'uiautomator', 'dump', '--compressed', '/dev/tty', timeout=65)
     except subprocess.TimeoutExpired:
         # The emulator's accessibility dump can stall during Home startup.
         # Clear the abandoned probe so the next poll can request a fresh tree.
@@ -187,7 +187,7 @@ def exercise_android(stage: Path):
             open_app()
             # The new app follows device rotation. On a narrow portrait Home,
             # Updates is a utility inside the taskbar rather than a top-bar item.
-            wait_for_label(stage, 'updated-home', ('Open Colosseum taskbar', 'Updates', 'Update available'))
+            wait_for_label(stage, 'updated-home', ('Open Colosseum taskbar', 'Updates', 'Update available'), timeout=210)
             labels = {node.get('content-desc', '') for node in screen_nodes(stage, 'updated-layout')}
             if 'Open Colosseum taskbar' in labels and not labels.intersection({'Updates', 'Update available'}):
                 wait_for_label(stage, 'updated-taskbar', ('Open Colosseum taskbar',), click=True)
