@@ -22,6 +22,47 @@ def emit(**fields):
     print(json.dumps(fields, allow_nan=False), flush=True)
 
 
+class TestProfile:
+    """Only remove a fresh, identity-verified launch after its process stops."""
+
+    def prepare(self, tag):
+        import winreg
+
+        self.verified = False
+        marker = "Colosseum-dltest-" + tag
+        self.roots = []
+        for key in ("APPDATA", "LOCALAPPDATA"):
+            parent = (Path(os.environ[key]) / "Brotherhood").resolve()
+            root = parent / marker
+            try:
+                root.lstat()
+            except FileNotFoundError:
+                self.roots.append(root)
+            else:
+                raise RuntimeError(f"Refusing existing profile: {root}")
+        self.registry = "Software\\Brotherhood\\" + marker
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.registry):
+                raise RuntimeError(f"Refusing existing profile: {self.registry}")
+        except FileNotFoundError:
+            pass
+
+    def verify(self, storage):
+        for key, root in zip(("appDataRoot", "cacheRoot"), self.roots):
+            if not Path(storage[key]).resolve().is_relative_to(root):
+                raise RuntimeError(f"Unexpected profile location for {key}")
+        self.verified = True
+
+    def cleanup(self):
+        if self.verified:
+            from harness.runtime import _delete_registry_tree, _remove_profile, _retry_cleanup
+
+            self.verified = False
+            for root in self.roots:
+                _retry_cleanup(lambda: _remove_profile(root))
+            _retry_cleanup(lambda: _delete_registry_tree(self.registry))
+
+
 def agent(app, commands, error_type):
     names = {entry["name"] for entry in commands}
     emit(ready=True, commands=commands)
@@ -94,12 +135,13 @@ def main():
             emit(ok=True, **verify(ROOT))
             return 0
         if args.mode == "smoke" and args.video:
-            return client.main(["--lanista", str(LANISTA), "smoke", "--exe", str(APP),
-                                "--", str(args.video.absolute())])
+            options = argparse.Namespace(exe=APP, lanista=LANISTA, qml=None, media_root=None, path=args.video)
+            emit(**client._smoke(options, profile=TestProfile()))
+            return 0
 
         with tempfile.TemporaryDirectory(prefix="ColosseumDev-") as empty:
             media_root = args.media_root if args.mode == "agent" and args.media_root else empty
-            with client.LanistaPlayback(exe=APP, lanista=LANISTA, media_root=media_root) as app:
+            with client.LanistaPlayback(exe=APP, lanista=LANISTA, media_root=media_root, profile=TestProfile()) as app:
                 commands = app.app_commands()
                 if not commands:
                     raise ValueError("No app commands available")

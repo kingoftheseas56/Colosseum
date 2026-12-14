@@ -86,7 +86,8 @@ def _seek_seconds(value):
 class LanistaPlayback:
     """Launch and control one isolated desktop Colosseum process in a with block."""
 
-    def __init__(self, *, media_root, exe=None, lanista=None, qml=None):
+    def __init__(self, *, media_root, exe=None, lanista=None, qml=None, profile=None):
+        self._profile = profile
         if exe is None:
             exe = _default_build() / _exe_name("colosseum")
             qml = qml or REPO / "qml" / "Main.qml"
@@ -106,6 +107,8 @@ class LanistaPlayback:
         if self._process is not None:
             raise RuntimeError("the playback context is already active")
         tag = f"playback-{uuid.uuid4().hex}"
+        if self._profile is not None:
+            self._profile.prepare(tag)
         self.pipe = f"ColosseumLanista-{tag}"
         env = _runtime_env(self.exe, self.qml)
         for key in ("COLOSSEUM_LANISTA_WRITE", "COLOSSEUM_LANISTA_SELFTEST", "COLOSSEUM_LIVEPP_RUNTIME"):
@@ -128,6 +131,8 @@ class LanistaPlayback:
             marker = f"Colosseum-dltest-{tag}"
             if any(marker not in Path(storage.get(key, "")).parts for key in ("appDataRoot", "cacheRoot")):
                 raise LanistaError("ISOLATION_FAILED", "app did not report isolated data and cache roots")
+            if self._profile is not None:
+                self._profile.verify(storage)
             deadline = time.monotonic() + 15
             while True:
                 discovery = self.commands()
@@ -153,6 +158,9 @@ class LanistaPlayback:
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=5)
+
+        if process is not None and self._profile is not None:
+            self._profile.cleanup()
 
     def _wait_for_ping(self):
         # A cold disk can take more than two 15-second pings. Retry only
@@ -231,10 +239,10 @@ class LanistaPlayback:
             time.sleep(0.2)
 
 
-def _smoke(args):
+def _smoke(args, *, profile=None):
     video = Path(args.path).resolve(strict=True)
     with LanistaPlayback(exe=args.exe, lanista=args.lanista, qml=args.qml,
-                         media_root=args.media_root or video.parent) as player:
+                         media_root=args.media_root or video.parent, profile=profile) as player:
         opened = player.open(video)
         session = opened["sessionId"]
         playing = player.wait_for_state(
