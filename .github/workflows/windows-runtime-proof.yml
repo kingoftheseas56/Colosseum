@@ -41,7 +41,7 @@ jobs:
           import json, os
           from pathlib import Path
           plan = json.loads(Path(os.environ["PROOF_PLAN"]).read_text())["data"]
-          if plan["status"] not in {"PLANNED", "SOURCE_ONLY"}:
+          if plan["status"] not in {"PLANNED", "NO_WINDOWS_RUNTIME_CHANGES"}:
               raise SystemExit(f"Unexpected runtime plan state: {plan['status']}")
           with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
               output.write(f"base={plan['base']}\n")

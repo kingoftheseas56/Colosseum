@@ -90,7 +90,7 @@ Use native Codex IDE-to-Cloud delegation for suitable real implementation, inves
 ## Working-tree safety
 - Preserve unrelated modified, staged, and untracked work.
 - Commit only changes belonging to the current task, using a branch or fork authorized for the work.
-- Always push task commits to `origin` on the authorized working branch, including `master` when working there, unless Hemanth explicitly asks to keep them local or not push. This is standing authorization; do not ask for separate push confirmation. Never force-push.
+- Always push task commits to `origin` on the authorized working branch unless Hemanth explicitly asks to keep them local or not push. This is standing authorization. When GitHub requires checks for `master`, push a task branch and use a pull request into `master`. Never force-push.
 - Do not reset, clean, stash, rewrite history, or discard unrelated changes to simplify a task.
 - Do not commit credentials, tokens, machine-specific paths, local databases, caches, logs, screenshots, or build output unless they are intentional repository artifacts.
 
@@ -100,7 +100,7 @@ each touches different files; do not stop, warn, or ask for a worktree because a
 (Hemanth, 2026-12-02). Another agent's uncommitted files are simply "unrelated work": leave them alone.
 - Commit by path, only your files: `git commit -m "..." -- path/a.qml path/b.js`. Never `git add -A`, `git add .`,
   `git commit -a`, or a bare `git commit` after staging: the index is shared and would sweep up another agent's work.
-- Get others' commits without stashing: `git pull --no-rebase --no-edit origin master`, then `git push origin master`.
+- Get others' commits without stashing with `git pull --no-rebase --no-edit origin master`. Direct pushes to `master` apply only while the branch permits them.
   (A merge works with other agents' uncommitted files in place; rebase and `--autostash` would move them.)
 - Never `stash`, `reset`, `checkout -- <file>`, `restore`, `clean`, or switch branches in this checkout; each of those
   rewrites files another agent may be editing.

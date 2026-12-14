@@ -49,9 +49,10 @@ Extend a relevant scenario or add a focused one for a new path. A ping or succes
 code alone cannot cover a path. JSON plan output lists any uncovered files.
 
 GitHub's **Windows runtime proof** check applies the same plan to the proposed merge commit
-and runs its journeys on a fresh hosted Windows build. Documentation and other source-only
-changes skip the Windows build. This check establishes the listed scenarios and supplements
-the task receipt below, including any needed desktop, device, or provider checks.
+and runs its journeys on a fresh hosted Windows build. Source-only changes and changes limited
+to Android platform directories skip the Windows build. The check establishes the listed
+scenarios and supplements the task receipt below, including any needed desktop, device, or
+provider checks.
 
 ## Task, edit, verify, prove
 

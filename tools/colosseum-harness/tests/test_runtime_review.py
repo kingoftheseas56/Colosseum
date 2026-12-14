@@ -15,11 +15,9 @@ from harness.runtime_review import review_plan, runtime_review
 
 class RuntimeReviewTests(unittest.TestCase):
     def setUp(self):
-        isolated_git = patch.dict(os.environ)
-        isolated_git.start()
-        self.addCleanup(isolated_git.stop)
         for key in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
-            os.environ.pop(key, None)
+            if key in os.environ:
+                self.addCleanup(os.environ.__setitem__, key, os.environ.pop(key))
         self.temp = TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
@@ -53,8 +51,21 @@ class RuntimeReviewTests(unittest.TestCase):
         self.write("native/README.md", "Docs only")
         self.commit()
         with patch("harness.runtime_review.verify_review") as verify:
-            self.assertEqual(runtime_review(self.root, self.base, dry_run=False)["status"], "SOURCE_ONLY")
+            status = runtime_review(self.root, self.base, dry_run=False)["status"]
+        self.assertEqual(status, "NO_WINDOWS_RUNTIME_CHANGES")
         verify.assert_not_called()
+
+    def test_android_only_paths_skip_windows_but_shared_qml_still_requires_proof(self):
+        self.write("qml/+android/Page.qml", "phone-only override")
+        self.write("native/platform/android/example.java", "Android-only service")
+        self.commit()
+        status = runtime_review(self.root, self.base, dry_run=True)["status"]
+        self.assertEqual(status, "NO_WINDOWS_RUNTIME_CHANGES")
+
+        self.write("qml/Page.qml", "shared change")
+        self.scenario("qml/Page.qml")
+        self.commit()
+        self.assertEqual(review_plan(self.root, self.base)["paths"], ["qml/Page.qml"])
 
     def test_coverage_is_exact_and_must_assert_app_state(self):
         self.write("qml/Page.qml", "changed")

@@ -16,6 +16,7 @@ from .verification import execute
 
 
 RUNTIME_ROOTS = ("native/", "qml/", "assets/", "resources/")
+ANDROID_RUNTIME_ROOTS = ("native/platform/android/", "qml/+android/")
 RUNTIME_ENTRY_POINTS = {
     "dev.bat", "launch.bat",
     ".github/workflows/windows-runtime-proof.yml",
@@ -35,7 +36,8 @@ def review_plan(root: Path, base: str) -> dict:
     changed = git(root, "diff", "--name-only", "--no-renames", "-z", merge_base, head, "--")
     paths = sorted(path for path in changed.split("\0") if
                    path in RUNTIME_ENTRY_POINTS or
-                   (path.startswith(RUNTIME_ROOTS) and not path.lower().endswith(".md")))
+                   (path.startswith(RUNTIME_ROOTS) and not path.startswith(ANDROID_RUNTIME_ROOTS)
+                    and not path.lower().endswith(".md")))
     journeys = []
     covered = set()
     for path in sorted((root / "tests/lanista_scenarios").glob("*.json")) if paths else ():
@@ -166,7 +168,7 @@ def runtime_review(root, base, *, dry_run, build_dir=None, desktop=False):
                            "Add or extend a Lanista scenario with assertions and exact covers paths.",
                            {"uncoveredPaths": plan["uncoveredPaths"]})
     if not plan["paths"]:
-        return {**plan, "status": "SOURCE_ONLY"}
+        return {**plan, "status": "NO_WINDOWS_RUNTIME_CHANGES"}
     if dry_run:
         return {**plan, "status": "PLANNED"}
     try:
