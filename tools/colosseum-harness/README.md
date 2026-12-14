@@ -39,7 +39,8 @@ python harness.py verify-runtime --base origin/master --build-dir native/build-m
 Use the review base commit if the remote branch has moved. To configure a new local tree,
 use the [Windows build guide](../../docs/build/windows.md). The runtime command builds the
 selected Developer Edition and its Lanista CLI, checks the QML manifest, runs each selected
-journey on its own isolated pipe and profile, and queries the running app's shell API. The
+journey on its own isolated pipe and profile, and discovers the running app's API. A scenario
+can add a `shellState` object to assert values returned by the live shell API. The
 result records the commit, executable hashes, scenario hashes, and check logs. The default
 run is offscreen. Use `--desktop` on Windows for a journey that needs a visible window.
 

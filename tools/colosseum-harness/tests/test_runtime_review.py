@@ -10,7 +10,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from harness.repo import HarnessError
-from harness.runtime_review import review_plan, runtime_review
+from harness.runtime import AppRunner
+from harness.runtime_review import _observe_shell, review_plan, runtime_review
 
 
 class RuntimeReviewTests(unittest.TestCase):
@@ -96,6 +97,17 @@ class RuntimeReviewTests(unittest.TestCase):
         self.git("mv", "qml/Page.qml", "Page-example.txt")
         self.commit()
         self.assertEqual(review_plan(self.root, self.base)["uncoveredPaths"], ["qml/Page.qml"])
+
+    def test_application_api_uses_accepted_profile_tag_and_bound_session(self):
+        self.assertRegex(AppRunner(self.root).tag, r"^harness-[0-9a-f]{32}$")
+        app = AppRunner(self.root, media_root=self.root / "local-media")
+        self.assertRegex(app.tag, r"^playback-[0-9a-f]{32}$")
+        app.identity["sessionId"] = "owned-launch"
+        with patch.object(app, "ask", return_value={"result": {"world": "Home"}}) as request:
+            self.assertEqual(_observe_shell(app, {"world": "Home"}), {"world": "Home"})
+        request.assert_called_once_with("app.call", {
+            "action": "shell.state", "args": {}, "expectedSessionId": "owned-launch",
+        })
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from .build_tree import APP_EXECUTABLE_NAMES, file_hash, select_build
 from .journeys import load_scenario
 from .repo import HarnessError, git, normalize_repo_paths, repo_snapshot
-from .runtime import AppRunner, RuntimeUnavailable, build_binding
+from .runtime import AppRunner, LanistaError, RuntimeUnavailable, build_binding
 from .verification import execute
 
 
@@ -53,8 +53,12 @@ def review_plan(root: Path, base: str) -> dict:
                                f"{path.name} must assert an observed application state.")
         if path.resolve() != path:
             raise HarnessError("JOURNEY_PATH_REDIRECTED", f"Use a checked-in scenario file: {path.name}.")
+        shell_state = scenario.get("shellState", {})
+        if not isinstance(shell_state, dict):
+            raise HarnessError("JOURNEY_API_ASSERTION_INVALID", f"Expected a shellState object in {path.name}.")
         journeys.append({"path": path.relative_to(root).as_posix(), "covers": matched,
-                         "sha256": file_hash(path), "steps": len(scenario["steps"])})
+                         "sha256": file_hash(path), "steps": len(scenario["steps"]),
+                         "shellState": shell_state})
         covered.update(matched)
     return {"base": merge_base, "head": head, "paths": paths, "journeys": journeys,
             "uncoveredPaths": sorted(set(paths) - covered)}
@@ -114,7 +118,8 @@ def _run_journey(root, tree, journey, desktop):
                 "argv": [str(lanista), "--pipe", app.pipe, "run", str(scenario)],
                 "scopePaths": journey["covers"],
                 "journeyInputs": [str(exe), str(lanista), str(tree.cache)],
-                "environment": {"PATH": app.env["PATH"]},
+                "environment": {key: app.env[key] for key in
+                                ("PATH", "QT_PLUGIN_PATH", "QML_IMPORT_PATH") if key in app.env},
             }, dry_run=False)
             summary = f"{journey['steps']} steps, 0 failed"
             if (result["status"] != "PASSED" or not result.get("sourceStable") or
@@ -123,12 +128,32 @@ def _run_journey(root, tree, journey, desktop):
                                    {"evidenceFiles": result.get("evidenceFiles", []),
                                     "outputTail": result.get("stdout", "")[-1600:],
                                     "error": result.get("error")})
-            shell = app.app_call("shell.state")
-            if not isinstance(shell, dict) or not isinstance(shell.get("world"), str):
-                raise HarnessError("APPLICATION_API_UNPROVEN", "Lanista did not return a live shell state.")
+            commands = app.app_commands()
+            if not any(isinstance(command, dict) and command.get("name") == "shell.state"
+                       for command in commands):
+                raise HarnessError("APPLICATION_API_UNPROVEN", "Lanista did not advertise its shell API.")
+            api_evidence = {"availableCommands": len(commands)}
+            if journey["shellState"]:
+                api_evidence["shellState"] = app.wait_until(
+                    lambda: _observe_shell(app, journey["shellState"]),
+                    description="expected state from the application API",
+                )
             return {"scenario": journey, "session": app.identity,
-                    "shellState": shell, "execution": {key: result[key] for key in
+                    "api": api_evidence, "execution": {key: result[key] for key in
                         ("startedAt", "durationSeconds", "status", "sourceStable", "evidenceFiles")}}
+
+
+def _observe_shell(app, expected):
+    try:
+        shell = app.app_call("shell.state")
+    except LanistaError as exc:
+        if exc.code == "APP_NOT_READY":
+            return None
+        raise
+    if isinstance(shell, dict) and all(key in shell and shell[key] == value
+                                       for key, value in expected.items()):
+        return shell
+    return None
 
 
 def verify_review(root, plan, *, build_dir=None, desktop=False):

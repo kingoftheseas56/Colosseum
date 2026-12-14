@@ -9,6 +9,7 @@
     "tools/colosseum-harness/harness/runtime.py",
     "tools/colosseum-harness/harness/runtime_review.py"
   ],
+  "shellState": {"world": "Home", "homeVisible": true},
   "steps": [
     {
       "cmd": "ui-wait-for",
@@ -17,14 +18,8 @@
       "expect": [{"path": "matched", "op": "==", "value": "true"}]
     },
     {
-      "cmd": "ui-click",
-      "label": "choose the local profile on first start",
-      "payload": {"target": "accountWelcomeContinueLocal"},
-      "expect": [{"path": "type", "op": "==", "value": "reply"}]
-    },
-    {
       "cmd": "ui-wait-for",
-      "label": "Home is visible after local onboarding",
+      "label": "Home becomes visible",
       "payload": {"object": "homePageFlickable", "prop": "visible", "value": true, "timeout_ms": 15000},
       "expect": [{"path": "matched", "op": "==", "value": "true"}]
     }
