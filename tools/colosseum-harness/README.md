@@ -26,6 +26,33 @@ The CLI has no external Python dependencies. MCP installation and client project
 are in [CLIENTS.md](CLIENTS.md). ChatGPT's read-only connection is documented in
 [agent_bridge/HTTP.md](agent_bridge/HTTP.md).
 
+## Windows runtime proof for a change
+
+Start your task with the Harness consultation above. For a committed Windows application
+change, preview the diff-scoped plan, then run it from a clean checkout:
+
+```sh
+python harness.py verify-runtime --base origin/master --dry-run
+python harness.py verify-runtime --base origin/master --build-dir native/build-msvc --run --json
+```
+
+Use the review base commit if the remote branch has moved. To configure a new local tree,
+use the [Windows build guide](../../docs/build/windows.md). The runtime command builds the
+selected Developer Edition and its Lanista CLI, checks the QML manifest, runs each selected
+journey on its own isolated pipe and profile, and queries the running app's shell API. The
+result records the commit, executable hashes, scenario hashes, and check logs. The default
+run is offscreen. Use `--desktop` on Windows for a journey that needs a visible window.
+
+Each changed application file needs an exact repo-relative `covers` entry in a
+`tests/lanista_scenarios/*.json` scenario whose assertions exercise the changed behavior.
+Extend a relevant scenario or add a focused one for a new path. A ping or successful return
+code alone cannot cover a path. JSON plan output lists any uncovered files.
+
+GitHub's **Windows runtime proof** check applies the same plan to the proposed merge commit
+and runs its journeys on a fresh hosted Windows build. Documentation and other source-only
+changes skip the Windows build. This check establishes the listed scenarios and supplements
+the task receipt below, including any needed desktop, device, or provider checks.
+
 ## Task, edit, verify, prove
 
 For a known file, create a scoped run at consultation time:

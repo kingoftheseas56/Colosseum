@@ -178,13 +178,16 @@ class AppRunner:
     Use as a context manager. No attach mode, no daily pipe, no write gate.
     Checks must assert observed state, not just successful command replies.
     """
-    def __init__(self, root: Path, *, build_dir=None, desktop=False, ready_timeout=90, check_env=None):
+    def __init__(self, root: Path, *, build_dir=None, desktop=False, ready_timeout=90, check_env=None,
+                 media_root=None, runtime_env=None):
         self.root = Path(root).resolve()
         self.build_dir = build_dir
         self.exe = None
         self.desktop = desktop
         self.ready_timeout = ready_timeout
         self.check_env = validate_env({} if check_env is None else check_env)
+        self.media_root = media_root
+        self.runtime_env = dict(runtime_env or {})
         self.tag = "harness-" + uuid.uuid4().hex
         self.pipe = "ColosseumLanista-" + self.tag
         self.proc = None
@@ -230,6 +233,7 @@ class AppRunner:
         self.registry = registry
         self.profile_roots = list(dict.fromkeys(roots))
         env = os.environ.copy()
+        env.update(self.runtime_env)
         # Do not inherit an existing automation or fixture's application settings.
         for key in list(env):
             if key.startswith("COLOSSEUM_") and key not in {"COLOSSEUM_RUNTIME_PATH", "COLOSSEUM_BUILD_DIR"}:
@@ -241,6 +245,8 @@ class AppRunner:
             QT_FORCE_STDERR_LOGGING="1", COLOSSEUM_AUTOMATION_FOCUS_SEAMS="0",
         )
         env.update(self.check_env)
+        if self.media_root is not None:
+            env["COLOSSEUM_PLAYBACK_MEDIA_ROOT"] = str(self.media_root)
         if not self.desktop:
             env["QT_QUICK_BACKEND"] = "software"
         env["PATH"] = os.pathsep.join(filter(None, [
@@ -266,6 +272,7 @@ class AppRunner:
                     raise RuntimeError(f"Isolation mismatch: {key}={reported}, expected {expected}")
             self._ready = True
             self.identity = {"pid": self.proc.pid, "pipe": self.pipe, "tag": self.tag,
+                             "sessionId": ping.get("sessionId"),
                              "exe": str(self.exe), **self.binding,
                              "mode": "desktop" if self.desktop else "offscreen",
                              "focusSeams": env["COLOSSEUM_AUTOMATION_FOCUS_SEAMS"],
@@ -307,6 +314,12 @@ class AppRunner:
 
     def ping(self, *, timeout=10):
         return self.ask("ping", timeout=timeout)
+
+    def app_call(self, action, **args):
+        session = self.identity.get("sessionId")
+        if not session or self.media_root is None:
+            raise RuntimeError("The application API requires a verified isolated session and media root")
+        return self.ask("app.call", {"action": action, "args": args, "expectedSessionId": session})["result"]
 
     def wait_for(self, target, prop, value, *, timeout=30):
         reply = self.ask("ui-wait-for", {"object": target, "prop": prop, "value": value,

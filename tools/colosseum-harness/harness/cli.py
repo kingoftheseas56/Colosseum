@@ -102,6 +102,12 @@ def build_parser() -> argparse.ArgumentParser:
     add_execution_mode(verify_p)
     verify_p.add_argument("--build-dir")
     verify_p.add_argument("--desktop", action="store_true")
+    review = sub.add_parser("verify-runtime", parents=[common],
+                            help="Prove committed Windows application changes through Developer Edition and Lanista.")
+    review.add_argument("--base", required=True, help="Base ref or commit for the changed source paths.")
+    review.add_argument("--build-dir")
+    review.add_argument("--desktop", action="store_true")
+    add_execution_mode(review)
     return parser
 
 def command_text(argv: Any) -> str:
@@ -200,6 +206,8 @@ def emit(payload: dict[str, Any], json_mode: bool) -> None:
         )
         details = error.get("details")
         if isinstance(details, dict):
+            for path in details.get("uncoveredPaths", []):
+                print(f"  no runtime journey: {path}", file=sys.stderr)
             suggestions = details.get("suggestions", [])
             if suggestions:
                 print("suggestions:", file=sys.stderr)
@@ -221,7 +229,11 @@ def emit(payload: dict[str, Any], json_mode: bool) -> None:
 
     state = "PREREQUISITES MISSING" if command == "doctor" and data.get("blockers") else "OK"
     print(f"{command}: {state}")
-    if command == "edit-check":
+    if command == "verify-runtime":
+        print(f"{data['status']}: {len(data['paths'])} changed runtime paths, {len(data['journeys'])} Lanista journeys")
+        for journey in data["journeys"]:
+            print(f"  {journey['path']}")
+    elif command == "edit-check":
         print(f"{data.get('status')}: {data.get('reason')}")
         print(f"allowed: {data.get('allowed')} (fail-open: {data.get('failOpen')})")
     elif command == "doctor":
