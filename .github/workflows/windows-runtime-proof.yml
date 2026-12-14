@@ -1,0 +1,124 @@
+name: Colosseum change verification
+
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-runtime-proof-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Scope Windows runtime changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base: ${{ steps.scope.outputs.base }}
+      runtime: ${{ steps.scope.outputs.runtime }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Require a journey for each changed runtime path
+        id: scope
+        shell: bash
+        run: |
+          base=$(git rev-parse 'HEAD^1')
+          status=0
+          python -B harness.py verify-runtime --base "$base" --dry-run --json > "$RUNNER_TEMP/plan.json" || status=$?
+          cat "$RUNNER_TEMP/plan.json"
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
+          export PROOF_PLAN="$RUNNER_TEMP/plan.json"
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          plan = json.loads(Path(os.environ["PROOF_PLAN"]).read_text())["data"]
+          if plan["status"] not in {"PLANNED", "NO_WINDOWS_RUNTIME_CHANGES"}:
+              raise SystemExit(f"Unexpected runtime plan state: {plan['status']}")
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+              output.write(f"base={plan['base']}\n")
+              output.write(f"runtime={'true' if plan['status'] == 'PLANNED' else 'false'}\n")
+          PY
+
+  qualify:
+    name: Build and exercise Developer Edition
+    needs: plan
+    if: needs.plan.outputs.runtime == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 150
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: "2"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: ./.github/actions/windows-desktop-kit
+      - name: Configure a fresh Developer Edition
+        shell: pwsh
+        run: |
+          $build = Join-Path $env:RUNNER_TEMP 'colosseum-dev-proof'
+          $prefix = "$env:QT_ROOT_DIR;$env:MPVQT_ROOT;$env:VCPKG_ROOT/installed/x64-windows"
+          cmake -S native -B $build -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release -DCOLOSSEUM_DEVELOPER_EDITION=ON -DBUILD_TESTING=OFF `
+            "-DQt6_ROOT=$env:QT_ROOT_DIR" `
+            "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            "-DCMAKE_PREFIX_PATH=$prefix" "-DMPVQT_PREFIX=$env:MPVQT_ROOT" "-DLIBMPV_PREFIX=$env:LIBMPV_ROOT"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "PROOF_BUILD=$build" >> $env:GITHUB_ENV
+      - name: Run the exact-source Lanista journeys
+        shell: pwsh
+        env:
+          PROOF_BASE: ${{ needs.plan.outputs.base }}
+        run: |
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          python -B harness.py verify-runtime --base $env:PROOF_BASE --build-dir $env:PROOF_BUILD --run --json > artifacts/windows-runtime-proof.json
+          $status = $LASTEXITCODE
+          Get-Content -LiteralPath artifacts/windows-runtime-proof.json
+          exit $status
+      - name: Retain the proof and check logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-runtime-proof-${{ github.run_attempt }}
+          path: |
+            artifacts/windows-runtime-proof.json
+            artifacts/harness-checks/
+
+  proof:
+    name: Windows runtime proof
+    if: always()
+    needs: [plan, qualify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PLAN_RESULT: ${{ needs.plan.result }}
+      RUNTIME_REQUIRED: ${{ needs.plan.outputs.runtime }}
+      PROOF_RESULT: ${{ needs.qualify.result }}
+    steps:
+      - name: Check the qualification result
+        shell: bash
+        run: |
+          if [ "$PLAN_RESULT" != success ]; then
+            echo 'Windows runtime scope could not be established.'
+            exit 1
+          fi
+          if [ "$RUNTIME_REQUIRED" = false ]; then
+            echo 'This change has no Windows runtime paths.'
+            exit 0
+          fi
+          if [ "$RUNTIME_REQUIRED" != true ] || [ "$PROOF_RESULT" != success ]; then
+            echo 'The required Windows Developer Edition journeys did not pass.'
+            exit 1
+          fi

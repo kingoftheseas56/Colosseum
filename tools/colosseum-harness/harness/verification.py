@@ -605,6 +605,7 @@ def _execution_sources(root: Path, item: dict[str, Any]) -> list[dict[str, Any]]
             paths.add(cache)
     if item.get("kind") == "journey" and isinstance(item.get("path"), str):
         paths.add(item["path"])
+        paths.update(item.get("journeyInputs", []))
     if item.get("kind") == "ctest":
         registration = item.get("registration", {})
         paths.update(registration.get("registryFiles", []))

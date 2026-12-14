@@ -51,6 +51,7 @@ from harness.cli import (
 from harness.consultations import edit_check, record_consultation
 from harness.doctor import doctor
 from harness.build_tree import validate_build
+from harness.runtime_review import runtime_review
 
 
 def execution_ok(data: dict[str, Any], dry_run: bool) -> bool:
@@ -652,6 +653,10 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
             command, root, ok=ok, data=data, warnings=warnings,
             evidence=[{"kind": "lanista-scenario", "path": journey["path"]}],
         )
+    if command == "verify-runtime":
+        data = runtime_review(root, ns.base, dry_run=ns.dry_run,
+                              build_dir=ns.build_dir, desktop=ns.desktop)
+        return envelope(command, root, data=data)
     if command == "verify":
         run_id = getattr(ns, "run_id", None)
         requested_paths = getattr(ns, "paths", None)
@@ -750,7 +755,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     json_requested = "--json" in argv
     root_hint = option_value(argv, "--root")
-    commands = {"status", "doctor", "build", "prepare", "check", "edit-check", "completion", "bind-session", "inspect", "context-for-task", "test", "journeys", "journey", "verify"}
+    commands = {"status", "doctor", "build", "prepare", "check", "edit-check", "completion", "bind-session", "inspect", "context-for-task", "test", "journeys", "journey", "verify", "verify-runtime"}
     command = next((arg for arg in argv if arg in commands), "unknown")
     try:
         ns = build_parser().parse_args(argv)

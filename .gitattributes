@@ -34,6 +34,7 @@ assets/universes/star-wars/marks/republic.svg text eol=crlf
 # Dependency patches apply to upstream LF sources (cloned with core.autocrlf=false).
 scripts/deps/patches/** -text
 native/third_party/nuvio-engine/patches/0001-android-hardening.patch -text
+patches/mpvqt-1.2.0-windows-native-video.patch text eol=lf
 
 # Source-archive-only media exclusions. Git clones retain every original byte.
 # Source ZIP/TAR users can restore pinned, SHA-256-verified media via

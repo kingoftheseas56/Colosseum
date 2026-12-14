@@ -58,3 +58,4 @@ jobs:
       - run: python -B tools/colosseum-harness/tests/test_session_edit_gate.py
       - run: python -B tools/colosseum-harness/tests/test_clients.py
       - run: python -B tools/colosseum-harness/tests/test_verification_evidence.py
+      - run: python -B tools/colosseum-harness/tests/test_runtime_review.py
