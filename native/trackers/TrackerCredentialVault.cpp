@@ -15,7 +15,11 @@
 
 namespace {
 
+#ifdef COLOSSEUM_DEVELOPER_EDITION
+constexpr auto kCredentialPrefix = "Brotherhood.ColosseumDeveloper.TrackerCredential.v1.";
+#else
 constexpr auto kCredentialPrefix = "Brotherhood.Colosseum.TrackerCredential.v1.";
+#endif
 constexpr qsizetype kMaximumTokenBytes = 16 * 1024;
 constexpr qsizetype kMaximumScopeCount = 8;
 

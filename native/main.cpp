@@ -509,7 +509,11 @@ int main(int argc, char *argv[]) {
     // GUI-thread event and ranks what blocks the thread. Frame pacing proved the stutter is a
     // GUI-thread stall, not the video engine; this names the work. See native/GuiStallProbe.h.
     ProbedGuiApplication app(argc, argv);
+#ifdef COLOSSEUM_DEVELOPER_EDITION
+    app.setApplicationName(QStringLiteral("Colosseum Developer"));
+#else
     app.setApplicationName(QStringLiteral("Colosseum"));
+#endif
     app.setApplicationVersion(QStringLiteral(COLOSSEUM_VERSION));
     // App identity on the Windows taskbar / alt-tab / title: the amphitheatre glyph on a
     // dark tile (embedded via app_resources.qrc). The .exe file icon comes from app_icon.rc.
@@ -707,6 +711,10 @@ int main(int argc, char *argv[]) {
     auto *catalogNam = new QNetworkAccessManager(&app);
 
     const QString updateCacheRoot = Colosseum::Update::UpdateCache::productionRoot();
+    Colosseum::Update::UpdateServiceHooks updateHooks;
+    // Developer builds retain the installed chronicle but never connect to
+    // release discovery, package downloads or the consumer installation.
+#ifndef COLOSSEUM_DEVELOPER_EDITION
 #ifdef Q_OS_WIN
     Colosseum::Update::UpdateInstallBridge updateBridgeStorage(&app);
     auto *updateBridge = &updateBridgeStorage;
@@ -734,7 +742,6 @@ int main(int argc, char *argv[]) {
                                         Colosseum::Update::embeddedUpdatePublicKey().size());
     Colosseum::Update::UpdateReleaseClient updateClientStorage(catalogNam, updateConfig, &app);
     auto *updateClient = &updateClientStorage;
-    Colosseum::Update::UpdateServiceHooks updateHooks;
     updateHooks.checkLatest = [updateClient](const QString& priorEtag,
                                               Colosseum::Update::UpdateReleaseClient::Callback done) {
         updateClient->checkLatest(priorEtag, std::move(done));
@@ -856,6 +863,7 @@ int main(int argc, char *argv[]) {
         });
     };
 
+#endif // !COLOSSEUM_DEVELOPER_EDITION
     QString installedVersionText = QStringLiteral(COLOSSEUM_VERSION);
 #ifdef COLOSSEUM_UPDATE_TESTING
     // Lanista's UpToDate fixture uses the same signed release chronicle as the
@@ -935,7 +943,9 @@ int main(int argc, char *argv[]) {
     }
 #endif
     engine.rootContext()->setContextProperty(QStringLiteral("Updates"), updates);
-#ifdef Q_OS_WIN
+#ifdef COLOSSEUM_DEVELOPER_EDITION
+    constexpr bool updateDiscoveryEligible = false;
+#elif defined(Q_OS_WIN)
     const bool updateDiscoveryEligible = updateBridge->installedBuildEligible();
 #else
     constexpr bool updateDiscoveryEligible = true;
@@ -2885,7 +2895,7 @@ int main(int argc, char *argv[]) {
         });
     }
 
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) && !defined(COLOSSEUM_DEVELOPER_EDITION)
     const QStringList launchArguments = QCoreApplication::arguments();
 #endif
     QObject* rootObject = engine.rootObjects().constFirst();
@@ -2913,14 +2923,14 @@ int main(int argc, char *argv[]) {
     const bool scheduleUpdateChecks = updateDiscoveryEligible && updateDiscoveryConfigured
         && !hasQmlOverride;
     const auto acknowledgeFirstFrame = [&, biblioCatalog, updates, scheduleUpdateChecks
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) && !defined(COLOSSEUM_DEVELOPER_EDITION)
                                         , updateBridge
 #endif
                                        ](const QString &context) {
         app.setStallContext(QStringLiteral("startup"), context);
         app.markFirstFrame();
         guiStallProbe.notifyFirstFrame();
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) && !defined(COLOSSEUM_DEVELOPER_EDITION)
         updateBridge->acknowledgeHealthyBoot(launchArguments);
         if (context == QStringLiteral("first-frame"))
             updateBridge->notifyWindowsDeltaBoot(true);
@@ -2931,6 +2941,9 @@ int main(int argc, char *argv[]) {
     };
 
     if (auto* rootWindow = qobject_cast<QQuickWindow*>(rootObject)) {
+#ifdef COLOSSEUM_DEVELOPER_EDITION
+        rootWindow->setTitle(QStringLiteral("Colosseum Developer"));
+#endif
 #ifdef Q_OS_ANDROID
         Colosseum::Platform::attachAndroidRootWindow(rootWindow);
 #endif
@@ -2953,13 +2966,13 @@ int main(int argc, char *argv[]) {
     // reveal fade, so this is the first point at which the shell is actually interactive.
     if (auto *bootSplash = rootObject->findChild<QQuickItem*>(QStringLiteral("bootSplash"))) {
         const auto reveal = [&app
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) && !defined(COLOSSEUM_DEVELOPER_EDITION)
                              , updateBridge
 #endif
                              ] {
             app.markShellInteractive();
             app.setStallContext({}, {});
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) && !defined(COLOSSEUM_DEVELOPER_EDITION)
             updateBridge->notifyWindowsDeltaBoot(false);
 #endif
         };

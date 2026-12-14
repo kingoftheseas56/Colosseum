@@ -178,6 +178,7 @@ endif()
 
 find_package(Qt6 REQUIRED COMPONENTS Quick Network Qml Gui Sql WebSockets Concurrent)
 add_subdirectory(stream)
+option(COLOSSEUM_DEVELOPER_EDITION "Build the separate Windows Developer Edition" OFF)
 add_subdirectory(account/credentials)
 add_subdirectory(homeserver)
 if(NOT ANDROID)
@@ -959,6 +960,19 @@ target_sources(colosseum PRIVATE
     update/UpdateService.h
 )
 target_link_libraries(colosseum PRIVATE colosseum_update_crypto)
+if(COLOSSEUM_DEVELOPER_EDITION)
+    if(NOT WIN32)
+        message(FATAL_ERROR "Developer Edition currently requires Windows")
+    endif()
+    target_compile_definitions(colosseum_account_credentials PRIVATE COLOSSEUM_DEVELOPER_EDITION=1)
+    target_compile_definitions(colosseum PRIVATE COLOSSEUM_DEVELOPER_EDITION=1)
+    set_target_properties(colosseum PROPERTIES OUTPUT_NAME "colosseum-developer")
+    if(NOT COLOSSEUM_CONTENT_API_URL)
+        set_property(SOURCE main.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+            COLOSSEUM_CONTENT_API_URL="https://colosseum-content-api.colosseum-watchparty-relay.workers.dev")
+    endif()
+endif()
+
 
 if(WIN32)
     target_sources(colosseum PRIVATE update/UpdateInstallBridge.cpp update/UpdateInstallBridge.h)

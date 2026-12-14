@@ -24,6 +24,10 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # so the shipped exe is reproducible from the release tag. Defaults to the daily dir for
 # local smoke-packaging only.
 BUILD_DIR="${BUILD_DIR:-$REPO/native/build-msvc}"
+if [[ -e "$BUILD_DIR/colosseum-developer.exe" ]] || grep -q '^COLOSSEUM_DEVELOPER_EDITION:BOOL=ON' "$BUILD_DIR/CMakeCache.txt"; then
+  echo "Refusing to stage a Developer Edition build in a consumer installer" >&2
+  exit 1
+fi
 STREMIO_SRC="${STREMIO_SRC:-}"
 MAKENSIS="/c/Program Files (x86)/NSIS/makensis.exe"
 DIST="$REPO/dist"
@@ -98,7 +102,7 @@ rm -rf "$STAGE"; mkdir -p "$STAGE"
 
 echo "[2/6] source tree at HEAD (tracked files)"
 # The same-named WebP overrides are build inputs for Android only.
-git -C "$REPO" archive --format=tar "$SOURCE_COMMIT" | tar -x -C "$STAGE" --exclude=packaging/android/asset-overrides
+git -C "$REPO" archive --format=tar "$SOURCE_COMMIT" | tar -x -C "$STAGE" --exclude=packaging/android/asset-overrides --exclude=tools/developer-edition --exclude=tools/colosseum-harness/harness/installed.py
 # Fill the gaps left by the source ZIP exclusions. Keep files already staged
 # from the root archive, which applies the root's line-ending attributes.
 git -C "$REPO" archive --format=tar --prefix=assets/universes/ "$SOURCE_COMMIT:assets/universes" \

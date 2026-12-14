@@ -464,7 +464,9 @@ Window {
     }
     readonly property bool phonePreviewActive: phoneShell.preview.enabled
     // Three older settings files otherwise write beside qml/ regardless of the AppData tag.
-    readonly property string phonePreviewSettingsRoot: phonePreviewActive
+    readonly property bool profileSettings: phonePreviewActive || Qt.application.name === "Colosseum Developer"
+        || Qt.application.name.indexOf("Colosseum-dltest-") === 0
+    readonly property string phonePreviewSettingsRoot: profileSettings
         ? String(StandardPaths.writableLocation(StandardPaths.AppDataLocation)) + "/" : ""
     readonly property real browseBottomInset: win.androidHost ? phoneShell.contentBottomInset : 0
     AdaptiveLayout {
@@ -788,14 +790,14 @@ Window {
     // selects them: [views] rebuiltTitlePages=true.
     Settings {
         id: viewSettings
-        location: win.phonePreviewActive ? win.phonePreviewSettingsRoot + "views.ini" : Qt.resolvedUrl("../views.ini")
+        location: win.profileSettings ? win.phonePreviewSettingsRoot + "views.ini" : Qt.resolvedUrl("../views.ini")
         category: "views"
         property bool rebuiltTitlePages: false
     }
 
     Settings {
         id: wallpaperSettings
-        location: win.phonePreviewActive ? win.phonePreviewSettingsRoot + "wallpapers.ini" : Qt.resolvedUrl("../wallpapers.ini")
+        location: win.profileSettings ? win.phonePreviewSettingsRoot + "wallpapers.ini" : Qt.resolvedUrl("../wallpapers.ini")
         category: "wallpapers"
         property string homePick: ""
         property string tankobanPick: ""

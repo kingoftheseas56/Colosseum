@@ -197,16 +197,20 @@ class AppRunner:
         self._closed = False
         self.binding = {}
 
-    def __enter__(self):
-        if os.name != "nt":
-            raise RuntimeUnavailable("Windows named-pipe runner is not qualified on this platform")
+    def resolve_build(self):
         self.exe = executable(self.root, self.build_dir)
         if not self.exe.is_file():
             raise RuntimeUnavailable(f"Built app not found: {self.exe}; set --build-dir")
         main = self.root / "qml" / "Main.qml"
         if not main.is_file():
             raise RuntimeUnavailable(f"Missing source QML: {main}")
-        self.binding = build_binding(self.root, self.exe)
+        return build_binding(self.root, self.exe)
+
+    def __enter__(self):
+        if os.name != "nt":
+            raise RuntimeUnavailable("Windows named-pipe runner is not qualified on this platform")
+        self.binding = self.resolve_build()
+        main = self.root / "qml" / "Main.qml"
         import winreg
         marker = "Colosseum-dltest-" + self.tag
         roots = []

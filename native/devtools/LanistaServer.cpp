@@ -319,17 +319,30 @@ void LanistaServer::Replier::send(QJsonObject line)
 QString LanistaServer::pipeName()
 {
     const QByteArray env = qgetenv("COLOSSEUM_LANISTA_PIPE");
-    return env.isEmpty() ? QStringLiteral("ColosseumLanista")
-                         : QString::fromUtf8(env);
+    if (!env.isEmpty())
+        return QString::fromUtf8(env);
+#ifdef COLOSSEUM_DEVELOPER_EDITION
+    return QStringLiteral("ColosseumDeveloperLanista");
+#else
+    return QStringLiteral("ColosseumLanista");
+#endif
 }
 
 bool LanistaServer::driveOpen()
 {
+#ifdef COLOSSEUM_DEVELOPER_EDITION
+    if (!qEnvironmentVariableIsSet("COLOSSEUM_APPDATA_TAG"))
+        return false;
+#endif
     return qEnvironmentVariableIntValue("COLOSSEUM_LANISTA_DRIVE") == 1;
 }
 
 bool LanistaServer::writeOpen()
 {
+#ifdef COLOSSEUM_DEVELOPER_EDITION
+    if (!qEnvironmentVariableIsSet("COLOSSEUM_APPDATA_TAG"))
+        return false;
+#endif
     return qEnvironmentVariableIntValue("COLOSSEUM_LANISTA_WRITE") == 1;
 }
 

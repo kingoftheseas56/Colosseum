@@ -663,9 +663,12 @@ PersonalStateSnapshot::fromJson(
 
 LegacyPersonalStateStorage
 LegacyPersonalStateStorage::forCurrentInstallation() {
-    const bool tagged =
-        qEnvironmentVariableIsSet(
-            "COLOSSEUM_APPDATA_TAG");
+#ifdef COLOSSEUM_DEVELOPER_EDITION
+    // Keep legacy personal data under this edition's AppData as well.
+    constexpr bool useProfileFiles = true;
+#else
+    const bool useProfileFiles = qEnvironmentVariableIsSet("COLOSSEUM_APPDATA_TAG");
+#endif
 
     Location progress;
     Location collection;
@@ -685,7 +688,7 @@ LegacyPersonalStateStorage::forCurrentInstallation() {
         QDir(activityRoot).filePath(
             QStringLiteral("activity.sqlite"));
 
-    if (tagged) {
+    if (useProfileFiles) {
         const QString root =
             QStandardPaths::writableLocation(
                 QStandardPaths::AppDataLocation);

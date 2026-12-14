@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -23,9 +24,11 @@ inline QString rootForSelection(const QUrl &folder)
     if (!folder.isLocalFile() || !QDir::isAbsolutePath(folder.toLocalFile()))
         return {};
     const QString path = QDir::cleanPath(folder.toLocalFile());
-    if (QFileInfo(path).fileName().compare(QStringLiteral("Colosseum"), Qt::CaseInsensitive) == 0)
+    const QString directory = QCoreApplication::applicationName() == QStringLiteral("Colosseum Developer")
+        ? QStringLiteral("Colosseum Developer") : QStringLiteral("Colosseum");
+    if (QFileInfo(path).fileName().compare(directory, Qt::CaseInsensitive) == 0)
         return path;
-    return QDir(path).filePath(QStringLiteral("Colosseum"));
+    return QDir(path).filePath(directory);
 }
 
 inline QString defaultRoot()

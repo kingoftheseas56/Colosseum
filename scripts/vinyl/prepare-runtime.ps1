@@ -231,7 +231,7 @@ print("VINYL_RUNTIME_OK", metadata.version("ytmusicapi"))
 '@
     Push-Location ([System.IO.Path]::GetTempPath())
     try {
-        $smokeOutput = & $runtimePython -I -c $smoke 2>&1
+        $smokeOutput = $smoke | & $runtimePython -I - 2>&1
         if ($LASTEXITCODE -ne 0) {
             throw "The isolated runtime import smoke failed: $($smokeOutput -join [Environment]::NewLine)"
         }
