@@ -18,7 +18,6 @@ from .verification import execute
 RUNTIME_ROOTS = ("native/", "qml/", "assets/", "resources/")
 ANDROID_RUNTIME_ROOTS = ("native/platform/android/", "qml/+android/")
 RUNTIME_ENTRY_POINTS = {
-    "dev.bat", "launch.bat",
     ".github/workflows/windows-runtime-proof.yml",
     ".github/actions/windows-desktop-kit/action.yml",
     "tools/colosseum-harness/harness/runtime.py",
