@@ -202,6 +202,10 @@ Item {
     property Item shellHudHost: null
     property bool shellHudOutsideWorld: false
     readonly property bool narrowPortrait: !!(root.Window.window && root.Window.window.narrowPortrait === true)
+    onNarrowPortraitChanged: {
+        if (narrowPortrait) exitVideoFullscreen();
+        else if (videoDisplayed) enterVideoFullscreen();
+    }
     readonly property bool hudAtShell: shellHudHost !== null && shellHudOutsideWorld
     signal shellHudSongRequested()
     property bool searchOpen: false
@@ -438,8 +442,10 @@ Item {
     // A song's video always fills the window, like Theatre's player: no separate
     // fullscreen toggle inside a fullscreen app (Hemanth 2026-12-01). Leaving the
     // video returns to the song page with the audio still playing.
+    // Upright phones keep the portrait song layout (video on top, Back and controls
+    // in view); turning the phone sideways goes full screen.
     function enterVideoFullscreen() {
-        if(!videoDisplayed || searchOpen || !visible || !lifecycleActive)return;
+        if(!videoDisplayed || searchOpen || !visible || !lifecycleActive || narrowPortrait)return;
         if(!videoFullscreen){
             videoReturnFocus=Window.window ? Window.window.activeFocusItem : null;
             videoFullscreen=true;

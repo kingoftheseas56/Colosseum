@@ -537,7 +537,8 @@ Flickable {
                     readonly property real baseTrackHeight: root.height < 600
                         ? (root.pageData.trackArtists(index) ? 58 : 50)
                         : (root.pageData.trackArtists(index) ? 62 : 57)
-                    readonly property bool compactTrackActions: trackActionWidth > 0 && trackList.width < 320 + trackActionWidth
+                    // Phones keep the buttons on the title line; only very narrow rows stack them.
+                    readonly property bool compactTrackActions: trackActionWidth > 0 && trackList.width < 240 + trackActionWidth
                     readonly property real trackActionWidth: root.personalTrackActionsWidth
                         + (vaultFileId ? vaultTrackAction.width + 8 : 0)
                     height: baseTrackHeight + (compactTrackActions ? 40 : 0)
