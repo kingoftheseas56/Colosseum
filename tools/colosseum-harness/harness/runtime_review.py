@@ -21,6 +21,7 @@ RUNTIME_ENTRY_POINTS = {
     ".github/workflows/windows-runtime-proof.yml",
     ".github/actions/windows-desktop-kit/action.yml",
     "tools/colosseum-harness/harness/runtime.py",
+    "tools/colosseum-harness/harness/runtime_process.py",
     "tools/colosseum-harness/harness/runtime_review.py",
 }
 OBSERVATIONS = {"qml-get", "ui-wait-for", "ui-query", "ui-snapshot", "dump-ui",

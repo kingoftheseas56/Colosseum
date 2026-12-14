@@ -124,7 +124,7 @@ class OwnedProcess:
                                                   C.sizeof(accounting), None))
         return accounting.ActiveProcesses
 
-    def stop(self, timeout=15):
+    def stop(self, timeout=45):
         """Terminate only our job; prove all job members exited before cleanup."""
         import _winapi as w
         if self.job is None:
@@ -133,15 +133,17 @@ class OwnedProcess:
             if self.active():
                 _require(self.k.TerminateJobObject(self.job, 1))
             deadline = time.monotonic() + timeout
+            # Job accounting can reach zero before Windows signals the root
+            # process handle. Require both signals within the shutdown budget.
+            wait_status = w.WaitForSingleObject(self.handle, int(timeout * 1000))
+            if wait_status != 0:
+                raise TimeoutError(f"Owned root process exit unproven (wait status {wait_status}, {timeout}s deadline)")
+            self.returncode = w.GetExitCodeProcess(self.handle)
             while self.active():
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError("Owned job still has live processes")
                 time.sleep(min(0.05, remaining))
-            # Job accounting reaches zero slightly before the root handle signals.
-            remaining_ms = max(0, int((deadline - time.monotonic()) * 1000))
-            if w.WaitForSingleObject(self.handle, remaining_ms) != 0 or self.poll() is None:
-                raise RuntimeError("Owned root process exit unproven")
         finally:
             # Kill-on-close is a last-resort guard, not a substitute for exit proof.
             self.k.CloseHandle(self.job)
