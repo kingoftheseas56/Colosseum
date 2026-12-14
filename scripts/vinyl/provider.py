@@ -5221,7 +5221,7 @@ def _hero_art_input(item):
 def resolve_catalogue_art(request):
     items = request.get("items")
     source = request.get("value")
-    if source not in ("lastfm", "kworb", "listenbrainz", "editorial", "hero") or not isinstance(items, list) or len(items) > 12:
+    if source not in ("lastfm", "kworb", "listenbrainz", "editorial", "hero") or not isinstance(items, list) or len(items) > (50 if source == "kworb" else 12):
         raise InvalidArgumentError("Invalid music catalogue artwork request.")
     if source != "lastfm":
         allowed_sources = {"kworb": ("kworb",), "listenbrainz": ("listenbrainz",),

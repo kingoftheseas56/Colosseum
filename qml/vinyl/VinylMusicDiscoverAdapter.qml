@@ -155,10 +155,11 @@ QtObject {
     function requestArt(request, items) {
         if(!items.length || !browser.active || browser.fetchGen!==request.generation || source!==request.source)
             return;
-        var batch=items.slice(0,12);
+        var batchSize=request.chartSource==="kworb" ? 50 : 12;
+        var batch=items.slice(0,batchSize);
         var id=source.request("catalogue-art","resolveCatalogueArt",request.chartSource || "lastfm",{items:batch});
         if(id>=0)
-            pendingArt=Object.assign({},request,{id:id,batch:batch,remaining:items.slice(12)});
+            pendingArt=Object.assign({},request,{id:id,batch:batch,remaining:items.slice(batchSize)});
     }
 
     function acceptArt(id, data, error) {

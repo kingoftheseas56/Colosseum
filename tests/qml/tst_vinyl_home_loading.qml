@@ -125,7 +125,7 @@ TestCase {
             tryCompare(shelf,"visible",true);
         } finally { if(shell) shell.destroy(); cold.destroy(); }
     }
-    function test_00_homeLoadingFollowsPendingWork() {
+    function test_00_homeLoadingEndsWhenContentArrives() {
         var loading=findChild(view,"vinylHomeLoading"),bar=findChild(view,"vinylHomeLoadingBar");
         verify(loading!==null); verify(bar!==null); verify(!loading.visible);
         gateData.tastePickerOpen=true; gateData.homeStatus="loading";
@@ -137,14 +137,9 @@ TestCase {
         verify(!findChild(view,"vinylFlowTabs").visible);
         verify(!findChild(view,"vinylHome").visible,"An empty Home must not appear underneath the loading view");
         gateData.crateItems=[{id:"ready-album",kind:"albums",title:"Ready album",artist:"Artist",cover:""}];
-        gateData.homeSourcePool={pendingCount:3}; gateData.homeStatus="ready";
-        verify(loading.visible,"Optional Home rows must finish too");
-        // ...but only for a bounded wait: optional provider work has no native deadline.
-        loading.optionalWaitMs=150;
-        tryCompare(loading,"visible",false,3000,"Slow optional rows cannot hold usable Home closed");
-        verify(findChild(view,"vinylCrate").visible);
-        loading.optionalWaitMs=8000;
-        gateData.homeSourcePool={pendingCount:0}; tryCompare(loading,"visible",false);
+        gateData.homeSourcePool={pendingCount:3};
+        compare(gateData.homeStatus,"loading");
+        verify(!loading.visible,"Available Home cards should display during provider work");
         verify(findChild(view,"vinylCrate").visible);
         verify(findChild(view,"vinylSpin").visible);
         gateData.crateItems=[]; gateData.homeStatus="error";
@@ -166,15 +161,17 @@ TestCase {
         // Main's data and native services are not linked by the QML runner.
         // Execute its actual Loader presentation bindings with controlled states.
         var main = source("Main.qml");
-        var start = main.indexOf("// Android reports loading outside Universes.");
+        var start = main.indexOf("readonly property bool continuousVinylLoading:");
         var end = main.indexOf("// Pass the initial activation state", start);
         verify(start >= 0 && end > start, "Find Main's production loading presentation");
         return Qt.createQmlObject('import QtQuick; import "../../qml"; Item {\n'
+            + 'component ShellLoadingText: Text {}\n'
             + 'id: worldLoader; property string mode: "Vinyl"; property int status: Loader.Loading; property Item item;\n'
-            + 'QtObject { id: win; property bool androidHost: false; property bool televisionMode: false;'
+            + 'QtObject { id: win; property bool androidHost: false; property bool phonePreviewActive: false; property bool televisionMode: false;'
             + 'property var pendingVinylResume: null; function hasPendingVinylResume() { return !!pendingVinylResume; }'
-            + 'function holdVinylResumePresentation(world) { return hasPendingVinylResume(); } }\n'
+            + 'function hasPendingUniverseVinyl() { return false; } }\n'
             + 'property alias pendingVinylResume: win.pendingVinylResume; property alias androidHost: win.androidHost;\n'
+            + 'QtObject { id: phoneShell; property bool nativeAndroid: win.androidHost }\n'
             + 'QtObject { id: topbar; property real implicitHeight: 56 }\n'
             + main.slice(start, end) + '\n}', test, "hostLoadingUnderTest.qml");
     }
@@ -186,13 +183,7 @@ TestCase {
         gateData.heroSlides=[{kind:"topAlbum",item:album,sideItems:[]}];
         gateData.v1HomeRows=[{key:"v1:albums-for-you",homeKey:"albums-for-you",title:"For you",items:[album]}];
         verify(waitForRendering(view));
-        // A visible load ends on the needle-drop beat: the record drops, Home waits, then shows.
-        if (loading.finishing) {
-            verify(loading.visible && loading.dropping, "The record drops before Home appears");
-            verify(!findChild(view,"vinylHero").visible, "Home waits for the needle drop");
-        }
-        tryCompare(loading,"visible",false,2000);
-        verify(!loading.finishing);
+        verify(!loading.visible);
         view.pageFlickable.contentY=100;
         var scrollY=view.pageFlickable.contentY;
         verify(scrollY>0);
@@ -210,30 +201,29 @@ TestCase {
         verifyContent();
         gateData.homeSourcePool={pendingCount:0}; gateData.homeStatus="error";
         verifyContent();
-        // Opening the picker is not a latch reset.
         gateData.tastePickerOpen=true; gateData.homeStatus="loading";
         gateData.tastePickerOpen=false;
         verifyContent();
         // Each source independently counts as content; empty rows do not.
         gateData.crateItems=[]; gateData.heroSlides=[];
-        verify(!loading.visible,"A populated Home row keeps the content latch");
+        verify(!loading.visible,"A populated Home row keeps Home visible");
         gateData.v1HomeRows=[{key:"v1:albums-for-you",homeKey:"albums-for-you",title:"For you",items:[]}];
         gateData.homeStatus="loading";
         tryCompare(loading,"visible",true);
         gateData.crateItems=[album];
-        verify(loading.visible,"After emptying, partial content must wait for first-load work again");
+        verify(!loading.visible,"Available content can reappear before first-load work ends");
         gateData.homeStatus="ready"; gateData.homeSourcePool={pendingCount:0};
         tryCompare(loading,"visible",false);
         verify(waitForRendering(view));
-        // A populated but still-loading replacement must not inherit the previous world's latch.
+        // A replacement with cards is ready to show during its own refresh.
         var replacement=dataFactory.createObject(test,{homeStatus:"loading",crateItems:[album]});
         try {
             view.worldData=replacement;
-            tryCompare(loading,"visible",true);
+            tryCompare(loading,"visible",false);
             replacement.homeStatus="ready";
             tryCompare(loading,"visible",false);
             replacement.homeStatus="loading";
-            verify(!loading.visible,"The replacement world can establish its own latch");
+            verify(!loading.visible,"The replacement world stays visible during refresh");
         } finally {
             view.worldData=gateData;
             replacement.destroy();
@@ -323,6 +313,9 @@ TestCase {
                 id: root
                 property string page: "home"
                 property bool canEnterVinyl: true
+                property bool openingAlbum: false
+                property Item browseShell: null
+                readonly property Item detailView: page === "artist" ? artist : page === "album" ? album : page === "song" ? song : null
                 readonly property bool fullWindowDetail: ["artist", "album", "song"].includes(page)
                 property bool searchOpen: false
                 property Item backdrop: wall
@@ -331,9 +324,10 @@ TestCase {
                 Theme { id: theme }
                 QtObject { id: win; property Item vinylWorld: root }
                 QtObject { id: worldStack; property string current: "Vinyl" }
-                QtObject { id: artist; property Item portraitBackdrop: portrait }
+                Item { id: artist; property Item portraitBackdrop: portrait }
+                Item { id: album }
                 Item { id: portrait; objectName: "portraitBackdrop" }
-                QtObject { id: song; property var pageData: ({playingEdition:{cover:"${songArt}"}}) }
+                Item { id: song; property var pageData: ({playingEdition:{cover:"${songArt}"}}) }
                 QtObject { id: session; property var shownEdition: ({cover:"${albumArt}"}) }
                 Item { id: dockScene; anchors.fill: parent }
                 Item { id: wall; objectName: "userWallpaper"; parent: dockScene }
