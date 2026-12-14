@@ -224,6 +224,7 @@ jobs:
           $prefix = "$env:QT_ROOT_DIR;$env:MPVQT_ROOT;$env:VCPKG_ROOT/installed/x64-windows"
           cmake -S native -B $build -G Ninja `
             -DCMAKE_BUILD_TYPE=Release `
+            -DCOLOSSEUM_DEVELOPER_EDITION=OFF `
             -DBUILD_TESTING=ON `
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON `
             "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `

@@ -14,6 +14,8 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from harness import evidence, runtime, verification
+from harness.build_tree import validate_app_executable
+from harness.repo import HarnessError
 from build_fixture import write_cache
 from runtime_check import metadata, main
 
@@ -248,6 +250,23 @@ class RuntimeChecks(unittest.TestCase):
         actual = {"selector": selector, "executionRoot": root, "inputSource": None}
         blockers = evidence._check_binding_blockers(actual, receipt)
         self.assertIn("RUN_CHECK_BUILD_MISMATCH", {blocker["code"] for blocker in blockers})
+
+    def test_developer_build_rejects_stale_consumer_executable(self):
+        build = self.root / "build"
+        cache = build / "CMakeCache.txt"
+        with cache.open("a", encoding="utf-8") as stream:
+            stream.write("COLOSSEUM_DEVELOPER_EDITION:BOOL=ON\n")
+        developer = build / "colosseum-developer.exe"
+        consumer = build / "colosseum.exe"
+        developer.touch()
+        consumer.touch()
+
+        item = verification.resolve_test(self.root, "alpha")
+        self.assertEqual(Path(item["registration"]["exe"]), developer)
+        self.assertEqual(runtime.executable(self.root), developer)
+        self.assertEqual(validate_app_executable(self.root, developer).directory, build)
+        with self.assertRaises(HarnessError):
+            validate_app_executable(self.root, consumer)
 
     def test_build_override(self):
         item = verification.resolve_test(self.root, "alpha")

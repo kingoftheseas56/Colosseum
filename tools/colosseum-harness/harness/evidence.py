@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .repo import HarnessError
-from .build_tree import file_hash, validate_app_executable
+from .build_tree import APP_EXECUTABLE_NAMES, file_hash, validate_app_executable
 from .verification import ctest_identity_is_current
 
 def load_lanista_session_manifest(path: Path | str) -> tuple[dict[str, Any], Path]:
@@ -259,7 +259,7 @@ def _check_binding_blockers(execution: dict[str, Any], receipt: dict[str, Any]) 
             if not isinstance(inputs, list):
                 raise ValueError("Runtime execution inputs are missing or invalid.")
             cached = {row["path"] for row in inputs if isinstance(row, dict) and isinstance(row.get("path"), str)}
-            executables = [Path(path) for path in cached if Path(path).name == "colosseum.exe"]
+            executables = [Path(path) for path in cached if Path(path).name in APP_EXECUTABLE_NAMES]
             if len(executables) != 1:
                 raise ValueError("Runtime executable is not uniquely bound to this execution.")
             tree = validate_app_executable(root, executables[0])

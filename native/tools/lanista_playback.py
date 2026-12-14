@@ -89,7 +89,7 @@ class LanistaPlayback:
     def __init__(self, *, media_root, exe=None, lanista=None, qml=None, profile=None):
         self._profile = profile
         if exe is None:
-            exe = _default_build() / _exe_name("colosseum")
+            exe = _default_build() / ("colosseum-developer.exe" if os.name == "nt" else "colosseum")
             qml = qml or REPO / "qml" / "Main.qml"
         lanista = lanista or Path(exe).parent / _exe_name("lanista")
         self.exe = Path(exe).resolve(strict=True)

@@ -39,7 +39,7 @@ class LaunchQmlManifestContract(unittest.TestCase):
     def test_launcher_surfaces_qt_startup_diagnostics(self):
         launcher = (ROOT / "launch.bat").read_text(encoding="utf-8")
         self.assertIn('set "QT_FORCE_STDERR_LOGGING=1"', launcher)
-        self.assertIn('%APPDATA%\\Brotherhood\\Colosseum\\logs\\colosseum.log', launcher)
+        self.assertIn('%APPDATA%\\Brotherhood\\Colosseum Developer\\logs\\colosseum.log', launcher)
 
 
 if __name__ == "__main__":

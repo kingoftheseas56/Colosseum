@@ -178,7 +178,7 @@ endif()
 
 find_package(Qt6 REQUIRED COMPONENTS Quick Network Qml Gui Sql WebSockets Concurrent)
 add_subdirectory(stream)
-option(COLOSSEUM_DEVELOPER_EDITION "Build the separate Windows Developer Edition" OFF)
+option(COLOSSEUM_DEVELOPER_EDITION "Build the separate Windows Developer Edition" ${WIN32})
 add_subdirectory(account/credentials)
 add_subdirectory(homeserver)
 if(NOT ANDROID)
@@ -3009,6 +3009,9 @@ add_executable(lanista
 )
 target_include_directories(lanista PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(lanista PRIVATE Qt6::Core Qt6::Gui Qt6::Network)
+if(COLOSSEUM_DEVELOPER_EDITION)
+    target_compile_definitions(lanista PRIVATE COLOSSEUM_DEVELOPER_EDITION=1)
+endif()
 
 # Pure-logic contract for Comick grouping + the tankoban completeness gate:
 # mirrors colosseum-volume-db's volume_builder tests case-for-case.

@@ -93,7 +93,7 @@ class LanistaError(RuntimeError):
 
 def executable(root, build_dir=None):
     try:
-        return select_build(root, build_dir).executable("colosseum.exe")
+        return select_build(root, build_dir).app_executable()
     except HarnessError as exc:
         raise RuntimeUnavailable(f"{exc.code}: {exc.message}") from exc
 

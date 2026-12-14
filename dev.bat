@@ -38,16 +38,16 @@ if not defined COLOSSEUM_LIVEPP_SDK echo Live++ SDK unavailable. Using the ordin
 set "DEV_CMAKE_INCLUDE=%~dp0native\cmake\WindowsDevLivePP.cmake"
 set "DEV_CMAKE_INCLUDE=%DEV_CMAKE_INCLUDE:\=/%"
 set "DEV_QT_ROOT=%QT_ROOT:\=/%"
-set "DEV_SDK_ROOT=%COLOSSEUM_LIVEPP_SDK:\=/%"
+set "DEV_SDK_ROOT="
+if defined COLOSSEUM_LIVEPP_SDK set "DEV_SDK_ROOT=%COLOSSEUM_LIVEPP_SDK:\=/%"
 set "DEV_CMAKE_CACHE=%COLOSSEUM_DEV_BUILD_DIR%\CMakeCache.txt"
-if not defined COLOSSEUM_CONTENT_API_URL set "COLOSSEUM_CONTENT_API_URL=https://colosseum-content-api.colosseum-watchparty-relay.workers.dev"
 call :check_config
 if not errorlevel 1 goto :configured
 
 set "DEV_TESTING="
 if defined COLOSSEUM_DEV_CONFIGURE_ONLY set "DEV_TESTING=-DBUILD_TESTING:BOOL=ON"
 cmake -S native -B "%COLOSSEUM_DEV_BUILD_DIR%" -G Ninja ^
-  -DCMAKE_BUILD_TYPE=Release "-DQt6_ROOT:PATH=%DEV_QT_ROOT%" ^
+  -DCMAKE_BUILD_TYPE=Release -DCOLOSSEUM_DEVELOPER_EDITION:BOOL=ON "-DQt6_ROOT:PATH=%DEV_QT_ROOT%" ^
   -DCOLOSSEUM_NO_COMPILER_CACHE=OFF "-DCOLOSSEUM_CONTENT_API_URL:STRING=%COLOSSEUM_CONTENT_API_URL%" ^
   "-DCMAKE_PROJECT_colosseum_INCLUDE:FILEPATH=%DEV_CMAKE_INCLUDE%" ^
   "-DCOLOSSEUM_LIVEPP_SDK:PATH=%DEV_SDK_ROOT%" %DEV_TESTING%
@@ -56,7 +56,7 @@ if errorlevel 1 exit /b 1
 :configured
 if defined COLOSSEUM_DEV_CONFIGURE_ONLY exit /b 0
 :build
-cmake --build "%COLOSSEUM_DEV_BUILD_DIR%" --target colosseum
+cmake --build "%COLOSSEUM_DEV_BUILD_DIR%" --target colosseum_runtime_ready lanista
 if errorlevel 1 (
   echo Build failed. Check the output above. 1>&2
   exit /b 1
@@ -77,7 +77,7 @@ if not defined COLOSSEUM_DEV_REBUILD if defined COLOSSEUM_LIVEPP_SDK (
   echo Save C++ changes and press Ctrl+Alt+F11 to patch this session.
 )
 echo QML and JavaScript reload on save.
-"%COLOSSEUM_DEV_BUILD_DIR%\colosseum.exe" "%~dp0qml\Main.qml"
+"%COLOSSEUM_DEV_BUILD_DIR%\colosseum-developer.exe" "%~dp0qml\Main.qml"
 exit /b %ERRORLEVEL%
 
 :build_targets
@@ -95,6 +95,7 @@ if defined COLOSSEUM_DEV_CONFIGURE_ONLY (
 for %%V in (
   "CMAKE_GENERATOR:INTERNAL=Ninja"
   "CMAKE_BUILD_TYPE:STRING=Release"
+  "COLOSSEUM_DEVELOPER_EDITION:BOOL=ON"
   "Qt6_ROOT:PATH=%DEV_QT_ROOT%"
   "COLOSSEUM_NO_COMPILER_CACHE:BOOL=OFF"
   "COLOSSEUM_CONTENT_API_URL:STRING=%COLOSSEUM_CONTENT_API_URL%"

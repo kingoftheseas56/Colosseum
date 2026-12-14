@@ -204,7 +204,7 @@ jobs:
             & scripts/vinyl/prepare-runtime.ps1 -Destination $vinylRuntime
             $vinylArgs = @('-DCOLOSSEUM_VINYL_IN_APP=ON', "-DCOLOSSEUM_VINYL_RUNTIME_DIR=$vinylRuntime")
           }
-          cmake -S native -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF `
+          cmake -S native -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCOLOSSEUM_DEVELOPER_EDITION=OFF -DBUILD_TESTING=OFF `
             -DCOLOSSEUM_UPDATE_TESTING=OFF `
             -DCOLOSSEUM_NO_ACCOUNT_EDITION=OFF `
             @vinylArgs -DCOLOSSEUM_FERIA_IN_APP=OFF `

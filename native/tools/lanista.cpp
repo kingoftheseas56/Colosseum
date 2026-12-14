@@ -47,7 +47,13 @@
 #include "tools/LanistaLayoutVerdict.h"
 #include "tools/LanistaTiming.h"
 
+#ifdef COLOSSEUM_DEVELOPER_EDITION
+static QString g_pipe = QStringLiteral("ColosseumDeveloperLanista");
+static const QString defaultAppPath = QStringLiteral("native/build-msvc/colosseum-developer.exe");
+#else
 static QString g_pipe = QStringLiteral("ColosseumLanista");
+static const QString defaultAppPath = QStringLiteral("native/build-msvc/colosseum.exe");
+#endif
 static int g_timeout = 5000;
 static bool g_timingEnabled = false;
 
@@ -213,7 +219,7 @@ static QString goldenDir() { return QStringLiteral("tests/lanista_goldens"); }
 // a session that would land on the default pipe refuses to start.
 
 struct SessionSpec {
-    QString exe = QStringLiteral("native/build-msvc/colosseum.exe");
+    QString exe = defaultAppPath;
     QString qml = QStringLiteral("qml/Main.qml");
     QString tag;                 // COLOSSEUM_APPDATA_TAG value; defaults to the session id
     QString seedDir;             // optional fixture tree copied into the AppData root pre-launch
@@ -296,7 +302,8 @@ static void startSession(Session& s)
     }
 
     // The daily-app safety line: the controller never lands on the default pipe.
-    if (s.pipe == QStringLiteral("ColosseumLanista")) {
+    if (s.pipe == QStringLiteral("ColosseumLanista")
+        || s.pipe == QStringLiteral("ColosseumDeveloperLanista")) {
         s.error = QStringLiteral("refusing the daily app's default pipe");
         return;
     }

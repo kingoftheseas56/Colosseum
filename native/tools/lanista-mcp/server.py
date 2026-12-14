@@ -7,7 +7,7 @@ into 8 typed tools with real deadlines PLUS the original 3, kept working
 unchanged in name and behavior:
 
   session_start / session_stop  — an INTERACTIVE session this adapter owns
-      (spawns colosseum.exe itself, on a unique generated pipe + tagged
+      (spawns colosseum-developer.exe itself, on a unique generated pipe + tagged
       AppData root; one live session at a time in v0).
   act / get / snapshot / wait_for / grab / warnings — drive/read the live
       session the way the Claude Code browser pane is driven: look, decide,
@@ -53,15 +53,15 @@ from datetime import datetime
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "..", ".."))
 LANISTA_EXE = os.path.join(REPO_ROOT, "native", "build-msvc", "lanista.exe")
-COLOSSEUM_EXE = os.path.join(REPO_ROOT, "native", "build-msvc", "colosseum.exe")
+COLOSSEUM_EXE = os.path.join(REPO_ROOT, "native", "build-msvc", "colosseum-developer.exe")
 QML_MAIN = "qml/Main.qml"                      # relative to REPO_ROOT, matches lanista.cpp's default
 SESSIONS_DIR = os.path.join(REPO_ROOT, "artifacts", "lanista-sessions")
 ACTIVE_POINTER = os.path.join(SESSIONS_DIR, "_mcp-active.json")
 WARNING_GATE_PS1 = os.path.join(REPO_ROOT, "tests", "warning_gate.ps1")
 
-# The legacy 3 tools' target — unchanged resolution from the original file:
-# whatever COLOSSEUM_LANISTA_PIPE names at call time, default the daily pipe.
-LEGACY_PIPE = os.environ.get("COLOSSEUM_LANISTA_PIPE", "ColosseumLanista")
+# The legacy 3 tools target the Developer Edition daily pipe by default.
+# COLOSSEUM_LANISTA_PIPE can select a different running instance.
+LEGACY_PIPE = os.environ.get("COLOSSEUM_LANISTA_PIPE", "ColosseumDeveloperLanista")
 
 DEFAULT_CMD_TIMEOUT_MS = 8000
 READY_TIMEOUT_MS = 60000        # ledger operational note: 30s default times out on a loaded box
@@ -290,7 +290,7 @@ def tool_session_start(args):
     pipe = force_pipe if force_pipe else "ColosseumLanista-{}".format(session_id)
 
     # 2. the daily-app safety line — BEFORE anything is spawned or touched.
-    if pipe == "ColosseumLanista":
+    if pipe in {"ColosseumLanista", "ColosseumDeveloperLanista"}:
         return _err("refusing the daily app's default pipe name — a test session "
                      "must never land on it", code="DEFAULT_PIPE_REFUSED")
 

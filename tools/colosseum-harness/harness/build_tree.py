@@ -25,6 +25,7 @@ _ADD_TEST = re.compile(r'^\s*add_test\(\s*(?:NAME\s+)?' + _CMAKE_ARGUMENT
 _SUBDIR = re.compile(r'^\s*subdirs\(\s*' + _CMAKE_ARGUMENT + r'\s*\)', re.I)
 _CONFIG_MATCH = re.compile(r'^(?:if|elseif)\(CTEST_CONFIGURATION_TYPE MATCHES "([^"]+)"\)$', re.I)
 _TARGET = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.+-]*$")
+APP_EXECUTABLE_NAMES = ("colosseum.exe", "colosseum-developer.exe")
 _DEFAULT_DIRS = ("native/build-msvc", "native/build", "build")
 _UNSCOPED_TARGETS = {"all", "all_build", "clean", "edit_cache", "install", "package",
                      "package_source", "rebuild_cache", "run_tests", "test", "zero_check"}
@@ -62,6 +63,11 @@ class BuildTree:
         if not path.is_relative_to(self.directory):
             raise HarnessError("BUILD_OUTPUT_OUTSIDE_TREE", f"Build output resolves outside {self.directory}: {path}")
         return path
+
+    def app_executable(self) -> Path:
+        edition = self.settings.get("COLOSSEUM_DEVELOPER_EDITION", "").upper()
+        consumer = edition in {"", "0", "OFF", "NO", "FALSE", "N", "IGNORE", "NOTFOUND"} or edition.endswith("-NOTFOUND")
+        return self.executable(APP_EXECUTABLE_NAMES[0] if consumer else APP_EXECUTABLE_NAMES[1])
 
     def command(self, key: str, default: str) -> str | None:
         cached = _cache_location(self.settings.get(key, ""))
@@ -218,6 +224,6 @@ def validate_app_executable(root: Path, exe: Path) -> BuildTree:
     multi = not (exe.parent / "CMakeCache.txt").is_file() and (exe.parent.parent / "CMakeCache.txt").is_file()
     tree = validate_build(root, exe.parent.parent if multi else exe.parent,
                           configuration=exe.parent.name if multi else None)
-    if tree.executable("colosseum.exe") != exe:
+    if tree.app_executable() != exe:
         raise HarnessError("BUILD_OUTPUT_OUTSIDE_TREE", f"Application path differs from its configured build output: {exe}")
     return tree

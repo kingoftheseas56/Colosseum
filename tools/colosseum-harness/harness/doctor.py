@@ -58,7 +58,7 @@ def doctor(root: Path, map_path: str | None, *, snapshot=None, build_dir=None) -
                "executable": None, "executablePresent": False, "qmlManifestPresent": False}
     if tree and os.name == "nt":
         try:
-            executable = tree.executable("colosseum.exe")
+            executable = tree.app_executable()
             runtime.update(executable=str(executable), executablePresent=executable.is_file(),
                            qmlManifestPresent=(executable.parent / "qml-build.manifest").is_file())
             if not runtime["executablePresent"]:

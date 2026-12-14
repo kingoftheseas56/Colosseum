@@ -4,7 +4,7 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 set "REPO_ROOT=%~dp0"
 set "BUILD_DIR=%REPO_ROOT%native\build-msvc"
-set "APP=%BUILD_DIR%\colosseum.exe"
+set "APP=%BUILD_DIR%\colosseum-developer.exe"
 
 if not exist "%REPO_ROOT%AGENTS.md" (
   echo.
@@ -37,7 +37,7 @@ if not "%~1"=="" if /I not "%~1"=="--build" if not defined FAST_REQUESTED goto :
 
 if not defined COLOSSEUM_ACCOUNT_SERVICE_URL set "COLOSSEUM_ACCOUNT_SERVICE_URL=https://colosseum-account-service.onrender.com"
 set "QT_FORCE_STDERR_LOGGING=1"
-set "APP_LOG=%APPDATA%\Brotherhood\Colosseum\logs\colosseum.log"
+set "APP_LOG=%APPDATA%\Brotherhood\Colosseum Developer\logs\colosseum.log"
 
 if not defined QT_ROOT set "QT_ROOT=C:\Qt\6.11.1\msvc2022_64"
 if exist "%QT_ROOT%\bin" set "PATH=%QT_ROOT%\bin;%PATH%"
@@ -84,7 +84,13 @@ if exist "C:\tools\mpvqt-feasibility\mpvqt-msvc-install\bin" set "PATH=C:\tools\
 if exist "C:\tools\mpvqt-feasibility\libmpv-prefix\bin" set "PATH=C:\tools\mpvqt-feasibility\libmpv-prefix\bin;%PATH%"
 if exist "C:\tools\ffmpeg-master-latest-win64-gpl-shared\bin" set "PATH=C:\tools\ffmpeg-master-latest-win64-gpl-shared\bin;%PATH%"
 
-"%CMAKE_EXE%" --build "%BUILD_DIR%" --target colosseum_runtime_ready --parallel 4
+findstr /x /l /c:"COLOSSEUM_DEVELOPER_EDITION:BOOL=ON" "%BUILD_DIR%\CMakeCache.txt" >nul 2>&1
+if errorlevel 1 (
+  set "COLOSSEUM_DEV_BUILD_DIR=%BUILD_DIR%"
+  call "%REPO_ROOT%dev.bat" --configure-only
+  if errorlevel 1 exit /b 1
+)
+"%CMAKE_EXE%" --build "%BUILD_DIR%" --target colosseum_runtime_ready lanista --parallel 4
 if errorlevel 1 (
   echo.
   echo   The current master checkout did not build successfully.
@@ -95,7 +101,7 @@ if errorlevel 1 (
 
 if not exist "%APP%" (
   echo.
-  echo   The build finished without producing colosseum.exe.
+  echo   The build finished without producing colosseum-developer.exe.
   echo.
   pause
   exit /b 1
@@ -131,6 +137,12 @@ if not "%EXIT_CODE%"=="0" (
 exit /b %EXIT_CODE%
 
 :fast_launch
+findstr /x /l /c:"COLOSSEUM_DEVELOPER_EDITION:BOOL=ON" "%BUILD_DIR%\CMakeCache.txt" >nul 2>&1
+if errorlevel 1 (
+  echo   This build directory is not configured for Developer Edition.
+  echo   Run launch.bat --build to configure it, then build and launch.
+  exit /b 1
+)
 if not exist "%APP%" (
   echo.
   echo   No compiled Colosseum executable was found.

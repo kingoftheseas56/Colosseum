@@ -7,7 +7,7 @@ REM  Tankoban 2's foliate EPUB reader (QWebEngineView + QWebChannel), which only
 REM  builds under Qt WebEngine = MSVC on Windows.  See the homeward-foundry recap.
 REM
 REM  Loads the MSVC 2022 toolchain, configures native\build-msvc, builds it.
-REM  Output -> build-msvc\colosseum.exe   (run it via launch.bat / dev.bat).
+REM  Output -> build-msvc\colosseum-developer.exe   (run it via launch.bat / dev.bat).
 REM ============================================================================
 setlocal
 cd /d "%~dp0"
@@ -23,7 +23,7 @@ REM 2) Configure (Release => /MD CRT, matches the Qt msvc kit + release-only Mpv
 REM    CMakeLists is toolchain-aware: MSVC picks mpvqt-msvc-install + mpv.lib.
 "%CMAKE%" -S . -B build-msvc -G Ninja ^
   -DCMAKE_MAKE_PROGRAM="%NINJA%" ^
-  -DCMAKE_BUILD_TYPE=Release ^
+  -DCMAKE_BUILD_TYPE=Release -DCOLOSSEUM_DEVELOPER_EDITION:BOOL=ON ^
   "-DCOLOSSEUM_CONTENT_API_URL:STRING=%COLOSSEUM_CONTENT_API_URL%" ^
   -DCMAKE_PREFIX_PATH="C:/Qt/6.11.1/msvc2022_64" || (echo CONFIGURE FAILED & exit /b 1)
 

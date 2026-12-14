@@ -236,7 +236,7 @@ def configure_runtime(root: Path, item: dict[str, Any], *, build_dir=None, deskt
     item["registration"].pop("cmakeCache", None)
     if tree is not None:
         try:
-            exe = tree.executable("colosseum.exe")
+            exe = tree.app_executable()
         except HarnessError as exc:
             issue = exc
         item["argv"] += ["--build-dir", str(tree.directory)]

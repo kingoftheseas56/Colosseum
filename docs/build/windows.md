@@ -84,14 +84,14 @@ Accounts remain optional for a normal desktop build. The public source intention
 ## Build
 
 ```powershell
-cmake --build native/build-msvc --target colosseum
+cmake --build native/build-msvc --target colosseum_runtime_ready lanista
 ```
 
-A successful compile produces `native/build-msvc/colosseum.exe`.
+Windows source builds default to Developer Edition and produce `native/build-msvc/colosseum-developer.exe`. For a Consumer Edition release build, configure a separate build directory with `-DCOLOSSEUM_DEVELOPER_EDITION=OFF`.
 
 ## Run from the source tree
 
-Run `.\dev.bat` from the repository root. It rebuilds the `colosseum` target as needed with Ninja, uses `sccache` if it is on PATH, and launches the checkout's QML and JavaScript with reload on save. Set `QT_ROOT` for a different Qt location and `COLOSSEUM_DEV_BUILD_DIR` to reuse another build directory configured for this checkout.
+Run `.\dev.bat` from the repository root. It builds Developer Edition and its Lanista CLI as needed with Ninja, uses `sccache` if it is on PATH, and launches the checkout's QML and JavaScript with reload on save. Set `QT_ROOT` for a different Qt location and `COLOSSEUM_DEV_BUILD_DIR` to reuse another build directory configured for this checkout.
 
 For a compile without opening a window, use `python harness.py build --run`. It runs `.\dev.bat --build-only` and saves a build log. The local agent hook directs common direct Windows app build commands to this route.
 
@@ -104,7 +104,7 @@ $env:PATH = "$QtRoot\bin;$env:PATH"
 $env:COLOSSEUM_DEV = '1'
 $env:QT_FORCE_STDERR_LOGGING = '1'
 $env:QML_DISABLE_DISK_CACHE = '1'
-& .\native\build-msvc\colosseum.exe .\qml\Main.qml
+& .\native\build-msvc\colosseum-developer.exe .\qml\Main.qml
 ```
 
 This is a development launch, not an installed-release simulation.
@@ -114,7 +114,7 @@ This is a development launch, not an installed-release simulation.
 `native/deploy-runtime.bat` currently assumes Qt is installed at `C:\Qt\6.11.1\msvc2022_64`. If your Qt prefix differs, run the equivalent commands directly:
 
 ```powershell
-& "$QtRoot\bin\windeployqt.exe" --qmldir qml native\build-msvc\colosseum.exe
+& "$QtRoot\bin\windeployqt.exe" --qmldir qml native\build-msvc\colosseum-developer.exe
 New-Item -ItemType Directory -Force native\build-msvc\imageformats | Out-Null
 Copy-Item "$QtRoot\plugins\imageformats\qwebp.dll" native\build-msvc\imageformats\qwebp.dll
 ```
