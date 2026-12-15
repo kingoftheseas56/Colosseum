@@ -1,16 +1,38 @@
 #include "LiveNarration.h"
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QFile>
+#include <QDateTime>
+#include <atomic>
+#include <cstdio>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QDebug>
 int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);
     auto args=app.arguments();
     if (args.size()<3) {
-        qWarning()<<"readalong_check <epub> <recording> [offset_ms] [seek_ms] [cached|cold]";
+        qWarning()<<"readalong_check <epub> <recording> [offset_ms] [seek_ms] [cached|cold|recover|transition]";
         return 2;
     }
     QElapsedTimer timer; timer.start();
+    const bool recover=args.value(5)=="recover";
+    static std::atomic_bool retryObserved=false;
+    QTemporaryDir fixture;
+    QString audio=args[2];
+    if (recover) {
+        // Use a fresh, disposable copy of a spoken excerpt at least 90s long.
+        audio=fixture.filePath("recording");
+        if (!fixture.isValid() || !QFile::copy(args[2],audio)) return 10;
+        // Copy can preserve the source timestamp. Avoid a fully cached run.
+        QFile copy(audio);
+        if (!copy.open(QFile::ReadWrite) ||
+            !copy.setFileTime(QDateTime::currentDateTimeUtc(),QFileDevice::FileModificationTime)) return 10;
+        qInstallMessageHandler([](QtMsgType type,const QMessageLogContext &,const QString &msg){
+            if (type==QtWarningMsg && msg.startsWith("Read Along retry in ms")) retryObserved=true;
+            std::fprintf(stderr,"%s\n",qPrintable(msg));
+        });
+    }
     LiveNarration live(&app);
     QObject::connect(&live,&LiveNarration::changed,&app,[&]{
         qInfo()<<timer.elapsed()<<live.scanned()<<live.buffered()<<live.error();
@@ -28,7 +50,7 @@ int main(int argc,char **argv) {
     awaitCues.setInterval(100);
     const auto target=args.value(4).toLongLong();
     QObject::connect(&awaitCues,&QTimer::timeout,&app,[&]{
-        if (live.buffered()>=22) {
+        if (!recover && live.buffered()>=22) {
             awaitCues.stop();
             checkPaint(target);
         }
@@ -50,6 +72,41 @@ int main(int argc,char **argv) {
     });
     QObject::connect(&live,&LiveNarration::readyAt,&app,[&](qint64 pos){
         qInfo()<<"ready"<<pos;
+        if (args.value(5)=="transition") {
+            if (!sought) {
+                sought=true;
+                seekClock.start();
+                live.begin("test",args[1],fixture.filePath("missing-track"),1,0);
+            } else {
+                if (pos!=0 || live.buffering() || seekClock.elapsed()>=6500) { app.exit(14); return; }
+                live.stop();
+                // Let the first pending retry expire. Stop must cancel it.
+                QTimer::singleShot(1500,&app,[&]{ app.exit(live.scanned() || count ? 15 : 0); });
+            }
+            return;
+        }
+        if (recover) {
+            // The next look-ahead decode is scheduled just after readyAt.
+            // No player callbacks or manual restart can rescue a latched error.
+            if (sought || !QFile::rename(audio,audio+".offline")) { app.exit(11); return; }
+            sought=true;
+            live.detachFollow();
+            const int initial=live.scanned();
+            QObject::connect(&awaitCues,&QTimer::timeout,&app,[&,pos,initial]{
+                if (!retryObserved) return;
+                if (!QFile::exists(audio) && !QFile::rename(audio+".offline",audio)) {
+                    app.exit(12); return;
+                }
+                if (live.scanned()<=initial) return;
+                awaitCues.stop();
+                if (count || holds || live.buffering()) { app.exit(13); return; }
+                live.returnToNarration();
+                checkPaint(pos);
+                live.stop();
+            });
+            awaitCues.start();
+            return;
+        }
         QTimer::singleShot(0,&app,[&,pos]{
             if (target>0 && !sought) {
                 sought=true;
@@ -69,6 +126,6 @@ int main(int argc,char **argv) {
         });
     });
     QTimer::singleShot(120000,&app,[&]{app.exit(4);});
-    live.begin("test",args[1],args[2],0,args.value(3).toLongLong());
+    live.begin("test",args[1],audio,0,args.value(3).toLongLong());
     return app.exec();
 }

@@ -757,7 +757,8 @@ FocusScope {
     // to an absolute-ish audiobook ms and skips an unchanged playhead (pure decisions in L.*).
     function feedPlayhead() {
         if (!shell.readAlongAvailable || !shell.followOn) return
-        if (shell.readAlongFollowState !== "following") return
+        // Manual browsing detaches page turns only. Keep matching the live
+        // audio so Return to narration can immediately find the current word.
         if (!shell.audioSessionLive) return
         // Reloading a stalled recording briefly reports zero. Only feed confirmed
         // positions so this transient value cannot start a seek to the opening.

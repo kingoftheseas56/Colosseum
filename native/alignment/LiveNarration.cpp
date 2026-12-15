@@ -246,7 +246,7 @@ QString decoder() {
 // Only the single alignment thread uses the model. The corpus becomes
 // immutable before the first completed window is published to the reader.
 struct SessionData {
-    Model model;
+    std::unique_ptr<Model> model;
     Corpus corpus;
 };
 struct Worker {
@@ -279,7 +279,11 @@ struct Worker {
             auto &corpus=data->corpus;
             auto &model=data->model;
             if (cache.isEmpty()) {
-                if (corpus.words.isEmpty()) corpus.index(epub);
+                if (corpus.words.isEmpty()) {
+                    Corpus indexed;
+                    indexed.index(epub);
+                    corpus=std::move(indexed);
+                }
                 QCryptographicHash hash(QCryptographicHash::Sha256);
                 for (auto path : {epub,audio}) {
                     QFile f(path);
@@ -310,7 +314,11 @@ struct Worker {
             }
             QString path=cache+QString::number(start);
             if (stale()) return {};
-            if (!model.session) model.load();
+            if (!model) {
+                auto fresh=std::make_unique<Model>();
+                fresh->load();
+                model=std::move(fresh);
+            }
             if (stale()) return {};
             int origin=qMax(0,start-2000);
             QProcess ff;
@@ -325,7 +333,8 @@ struct Worker {
                     throw QStringLiteral("Audio decoding stopped.");
                 }
             }
-            if (ff.exitCode()!=0) throw QStringLiteral("Couldn’t decode this recording.");
+            if (ff.exitStatus()!=QProcess::NormalExit || ff.exitCode()!=0)
+                throw QStringLiteral("Couldn’t decode this recording.");
             QByteArray pcm=ff.readAllStandardOutput();
             int samples=pcm.size()/4;
             result.end=samples<(start+hop-origin)*16;
@@ -333,8 +342,13 @@ struct Worker {
             for (int i=0;i+400<=samples;i+=102400) {
                 if (stale()) return {};
                 int left=qMax(0,i-51200);
-                model.infer(reinterpret_cast<float *>(pcm.data())+left,
-                            qMin(samples,i+102480)-left,(i-left)/320,frames);
+                try {
+                    model->infer(reinterpret_cast<float *>(pcm.data())+left,
+                                 qMin(samples,i+102480)-left,(i-left)/320,frames);
+                } catch (...) {
+                    model.reset(); // A failed inference session may remain unusable.
+                    throw;
+                }
             }
             if (stale()) return {};
             result.cues=corpus.align(frames,origin,start);
@@ -364,6 +378,12 @@ struct LiveNarration::State {
     int active=-1;
     QElapsedTimer wait;
     QTimer deadline;
+    QTimer retry;
+    int failures=0;
+    void resetRetry() {
+        retry.stop();
+        failures=0;
+    }
     bool nearby(int radius) const {
         for (int t=qMax(0,position-radius)/hop*hop; t<=position+radius; t+=hop) {
             auto it=windows.constFind(t);
@@ -383,6 +403,7 @@ struct LiveNarration::State {
     }
     void cancel() {
         deadline.stop();
+        resetRetry();
         worker->cancelled=true;
         if (upcoming) upcoming->worker->cancelled=true;
     }
@@ -421,10 +442,19 @@ void LiveNarration::begin(QString book, QString epub, QString audio, int file, q
     stop();
     auto s=m_state=prepared ? prepared : std::make_shared<State>();
     s->book=book; s->file=file; s->position=qMax<qint64>(0,ms);
-    s->continuation=bool(prepared);
+    s->continuation=same && old->file!=file;
     // The worker may be inside inference. Never tie the listening deadline to it.
     s->deadline.setTimerType(Qt::PreciseTimer);
     connect(&s->deadline,&QTimer::timeout,this,&LiveNarration::pump);
+    // Switching tracks in an active book must never wait indefinitely for
+    // a missing preview, a spoken intro or a temporarily unavailable file.
+    if (s->continuation) {
+        s->seeking=true;
+        s->wait.start();
+        s->deadline.start(100);
+    }
+    s->retry.setSingleShot(true);
+    connect(&s->retry,&QTimer::timeout,this,&LiveNarration::pump);
     if (!prepared) {
         s->worker->epub=epub; s->worker->audio=audio;
         s->worker->data=same ? old->worker->data : std::make_shared<SessionData>();
@@ -481,6 +511,9 @@ void LiveNarration::pump() {
     }
     m_scanned=(next-base)/1000;
     m_ahead=first<0 ? 0 : qMax(0,next-qMax(first,s->position))/1000;
+    // A short decoder read can look like EOF. Trust a confirmed playhead
+    // beyond that window over the earlier estimate.
+    if (s->last>=0 && base>s->last) s->last=-1;
     bool end=s->last>=0 && next>s->last;
     if (m_buffering && !s->seeking && first>=0 && (m_ahead>=25 || end)) {
         m_buffering=false;
@@ -494,6 +527,7 @@ void LiveNarration::pump() {
         emit changed(); return;
     }
     if (m_buffering || previous!=m_ahead) emit changed();
+    if (s!=m_state || s->retry.isActive() || s->busy) return;
     if (end || (!m_buffering && next-s->position>=65000)) {
         // Speculative work never competes with playback for a second model.
         // Warm at most three windows. A failed preview is retried on activation.
@@ -518,6 +552,20 @@ void LiveNarration::schedule(const std::shared_ptr<State>& s,int next) {
         if (!s->worker->saved.isEmpty()) s->windows.swap(s->worker->saved);
         if (ticket!=s->worker->generation) { pump(); return; }
         if (!slice.error.isEmpty()) {
+            if (s!=m_state) { m_state->upcoming.reset(); return; }
+            // Keep the initial setup error visible for an unreadable book.
+            // Once playing, never latch an error or restart the audio. Retry
+            // from the latest position, even if position notifications stop.
+            if (m_buffering && !s->seeking && s->failures>=3) {
+                m_error=slice.error;
+                emit changed();
+                return;
+            }
+            const int delay=qMin(30000,1000 << s->failures);
+            s->failures=qMin(5,s->failures+1);
+            s->retry.start(delay);
+            qWarning()<<"Read Along retry in ms"<<delay<<"window"<<next
+                      <<"playhead"<<s->position<<slice.error;
             if (s->seeking) {
                 s->deadline.stop();
                 s->seeking=false;
@@ -525,10 +573,11 @@ void LiveNarration::schedule(const std::shared_ptr<State>& s,int next) {
                 emit changed(); emit readyAt(s->position);
                 return;
             }
-            if (s!=m_state) { m_state->upcoming.reset(); return; }
-            m_error=slice.error;
-            emit changed();
             return;
+        }
+        if (s->failures) {
+            qInfo()<<"Read Along resumed at window"<<next<<"playhead"<<s->position;
+            s->resetRetry();
         }
         if (slice.end) s->last=next;
         s->windows.insert(next,slice.cues);
@@ -560,7 +609,8 @@ void LiveNarration::setPlayhead(QString book,int file,qint64 ms) {
     if (!s || book!=s->book || file!=s->file || m_buffering) return;
     const bool jump=qAbs(ms-s->position)>2000;
     s->position=qMax<qint64>(0,ms);
-    if (jump && m_follow) {
+    if (jump) {
+        s->resetRetry();
         m_error.clear();
         s->redirect();
     }
@@ -580,7 +630,12 @@ void LiveNarration::setPlayhead(QString book,int file,qint64 ms) {
 void LiveNarration::detachFollow() { m_follow=false; emit clearRequested(); emit followStateChanged(); }
 void LiveNarration::returnToNarration() {
     m_follow=true; emit followStateChanged();
-    if (m_state) { m_state->painted=-1; paint(); }
+    if (m_state) {
+        m_state->resetRetry();
+        m_state->painted=-1;
+        paint();
+        pump();
+    }
 }
 void LiveNarration::previewTime(QString book,int file,qint64 ms) {
     auto s=m_state;
@@ -596,6 +651,7 @@ void LiveNarration::commitTime(QString book,int file,qint64 ms) {
         // still cannot replace it, and the original play intent stays intact.
         s->position=qMax<qint64>(0,ms);
         s->wait.restart();
+        s->resetRetry();
         s->redirect();
         pump();
         return;
