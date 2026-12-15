@@ -165,66 +165,51 @@ function localEbookTitle(value) {
     return title;
 }
 
-function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
-
-// Publisher blurbs lead with marketing noise (bestseller badges, film tie-ins, copy counts,
-// asterisks). Scrub it so neither the tagline nor the drop-capped synopsis opens on a shout.
+// Keep cleanup at publisher paragraph boundaries. Cutting phrases out of
+// the middle of prose can remove plot details or leave sentence fragments.
 function cleanBlurb(s) {
-    var d = plainBookSynopsis(s).replace(/\*+/g, " ");
-    var noise = [
-        /^(?:a series\s*)?the book behind the [^.]{0,200}season of [^.]{0,200}\.\s*/i,
-        /(the\s+)?(instant\s+)?#?\s*1?\s*(international|new york times|usa today|sunday times|national|wall street journal)\s+bestsell\w*/ig,
-        /(instant\s+)?#?\s*1\s+bestsell\w*/ig,
-        /now a (major )?(motion picture|netflix|hbo|apple tv\+?|prime video|major series|tv series|film)[^.!?]*/ig,
-        /soon to be[^.!?]*/ig,
-        /over [\d,.]+\s*(million|thousand)?\s*copies sold[^.!?]*/ig,
-        /translated into[^.!?]*/ig,
-        /(a|an)?\s*(reese'?s|oprah'?s|today show|good morning america|gma|jenna'?s)\s*book club( pick)?/ig,
-        /(winner|finalist)\s+(of|for)\b[^.!?]*/ig,
-        /\b\d+\s+best books?\b[^.!?]*/ig,
-        /\bhugo award[^.!?]*/ig,
-        /\b(reader'?s?|readers?')\s+(pick|favorite)\b[^.!?]*/ig,
-        /\bworldwide phenomenon\b[^.!?]*/ig,
-        /\bnational book award[^.!?]*/ig,
-        /named (a|one of)[^.!?]*best book[^.!?]*/ig
-    ];
-    for (var i = 0; i < noise.length; i++) d = d.replace(noise[i], " ");
-    return d.replace(/^[\s•\-–—:#"'.,!]+/, "").replace(/\s{2,}/g, " ").trim();
-}
-
-// a candidate tagline that still smells of marketing (or SHOUTS in caps) isn't a hook — drop it
-function looksMarketing(s) {
-    if (/bestsell|motion picture|book club|copies sold|award|netflix|oprah|reese|#\s*1\b/i.test(s)) return true;
-    var caps = (s.match(/[A-Z]/g) || []).length, letters = (s.match(/[a-zA-Z]/g) || []).length;
-    return letters > 0 && caps / letters > 0.5;
-}
-
-// Lift the hero tagline out of the (cleaned) blurb. HIGH PRECISION ONLY: a clean hook clause that
-// follows a colon — "…award-winning author X: the girl who wouldn't die…. Story…" — which also strips
-// the marketing preamble so the synopsis opens at the story. Any other shape → no tagline (the layout
-// omits it gracefully). Better an honest title-page with no tagline than a garbage one.
-// Keep the synopsis to a readable paragraph — publisher blurbs run to half a page. Cut at a sentence
-// boundary near the cap, else a word boundary, and add an ellipsis.
-function clampSynopsis(s, max) {
-    s = String(s || "").trim();
-    if (s.length <= max) return s;
-    var cut = s.substring(0, max);
-    var end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
-    if (end > max * 0.55) return cut.substring(0, end + 1).trim();
-    var sp = cut.lastIndexOf(" ");
-    return cut.substring(0, sp > 0 ? sp : max).trim() + "…";
-}
-
-function splitTagline(desc) {
-    var d = cleanBlurb(desc);
-    if (!d) return { tagline: "", body: "" };
-    var colon = d.match(/^[^.!?:]{8,170}:\s+([A-Za-z“"'][^:;]{14,130}?[.!?])\s+(.+)$/);
-    if (colon) {
-        var hook = colon[1].trim();
-        if (!looksMarketing(hook) && !/\.\.\.$/.test(hook))
-            return { tagline: cap(hook), body: colon[2].trim() };
+    var blocks = String(s || "")
+        .replace(/<!--[^]*?-->/g, "")
+        .replace(/<(script|style)\b[^>]*>[^]*?<\/\1\s*>/gi, "")
+        .split(/<br\s*\/?>|<\/(?:p|div|li|h[1-6])\s*>|\r?\n/i)
+        .map(plainBookSynopsis).filter(Boolean);
+    var kept = [];
+    for (var i = 0; i < blocks.length; ++i) {
+        var line = blocks[i];
+        if (/^this (?:special|deluxe|anniversary|enhanced) edition\b.{0,90}\b(?:includes|features|contains)\b/i.test(line)
+                && !/[.!?]\s+\w/.test(line)) continue;
+        if (!kept.length) {
+            // Separate badges from a hook even when they share a single line.
+            var parts = line.split(/\s+[•★]\s+/);
+            while (parts.length > 1 && looksMarketing(parts[0])) parts.shift();
+            line = parts.join(" • ").replace(/^\*+\s*|\s*\*+$/g, "").trim();
+            line = line.replace(/^(?:the book behind the .{1,70} season of |now (?:a |an )?(?:major |hit )?(?:motion picture|netflix|hbo|apple tv\+?|prime video|tv series|film)\b)[^.!?]{0,240}(?:[.!?](?:\s+|$)|$)/i, "");
+            if (!line) continue;
+            if (i + 1 < blocks.length && (
+                    /^(?:(?:a|the|an|instant|international|national|#?\d+|new york times|usa today|sunday times|wall street journal|and)\s+)*bestsell(?:er|ing (?:series|novel|book))[!.]*$/i.test(line)
+                    || /^(?:winner (?:of|for)|shortlisted for|finalist for|a (?:reese.s|oprah.s) book club|over [\d,.]+ million copies sold)\b[^.!?]{0,130}[!.]?$/i.test(line)
+                    || (looksMarketing(line) && /(?:fan favorite characters|[“”] ?[—–-]|^praise for\b)/i.test(line))
+                    || /^(?:this |a |an )[^.!?]{0,110}\bnovel\b[^.!?]{0,60}\bat the top of (?:her|his|their) game\b/i.test(line))) continue;
+        }
+        kept.push(line);
     }
-    return { tagline: "", body: d };
+    return kept.join("\n\n");
+}
+
+function looksMarketing(s) {
+    return /bestsell|motion picture|book club|copies sold|award|netflix|oprah|reese.s|#\s*1\b|goodreads choice/i.test(s)
+        || (/[A-Z]/.test(s) && !/[a-z]/.test(s));
+}
+
+// Never invent a tagline or repeat it in the expanded synopsis.
+function splitTagline(desc) {
+    var text = cleanBlurb(desc);
+    var preamble = /^([^:\n]{8,170}):\s+/.exec(text);
+    if (preamble && looksMarketing(preamble[1])) text = text.slice(preamble[0].length);
+    var hook = /^([^\n]{12,159}?[.!?][”’"]?)(?:\s+)(?=\S)/.exec(text);
+    if (hook && !looksMarketing(hook[1]) && !/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|Jr|Sr)|\b[A-Z]|\.\.)\.$/.test(hook[1]))
+        return {tagline: hook[1], body: text.slice(hook[0].length)};
+    return {tagline: "", body: text};
 }
 
 // hi-res portrait cover for the detail hero
@@ -273,7 +258,7 @@ function fullBook(r) {
         genres: (r.genres || []).filter(function(g) { return g !== "Books"; }),
         genreLine: genreLine(r.genres, r.artistName, year),
         tagline: split.tagline,
-        synopsis: clampSynopsis(split.body || stripHtml(r.description), 400),
+        synopsis: split.body,
         cover: bigCover(r.artworkUrl100 || r.artworkUrl60 || ""),
         rating: r.averageUserRating || 0,
         ratingCount: r.userRatingCount || 0
@@ -413,7 +398,7 @@ function fullAudiobook(r) {
         genres: genres,
         genreLine: genreLine(genres, author, year),
         tagline: split.tagline,
-        synopsis: clampSynopsis(split.body || stripHtml(r.description), 400),
+        synopsis: split.body,
         cover: bigCover(r.artworkUrl100 || r.artworkUrl60 || ""),
         rating: r.averageUserRating || 0,
         ratingCount: r.userRatingCount || 0,

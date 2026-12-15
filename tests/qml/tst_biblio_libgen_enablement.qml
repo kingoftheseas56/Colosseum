@@ -150,6 +150,47 @@ TestCase {
         return item
     }
     function edition() { return { md5: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", format: "epub", best: true } }
+    function test_publisher_copy_keeps_the_full_story() {
+        const hook = "On a cold morning the last train left the station."
+        const story = "The winner of the race had no idea where to go. ".repeat(22).trim()
+        const finalLine = "Nobody knew who had bought the ticket."
+        const row = {trackName:"North", description:
+            "<b>A <i>New York Times</i> bestselling series<br /><br />THE BOOK BEHIND THE FIRST SEASON OF NORTH.</b>"
+            + "<br />" + hook + " " + story + "<br/><br/>" + finalLine}
+        for (const book of [BiblioApi.fullBook(row), BiblioApi.fullAudiobook(row)]) {
+            compare(book.tagline, hook)
+            compare(book.synopsis, story + "\n\n" + finalLine)
+        }
+        const item = page(extensions, promptHost.contentItem)
+        item.book = BiblioApi.fullBook(row)
+        const tagline = findChild(item, "biblioBookTagline")
+        const synopsis = findChild(item, "biblioBookSynopsis")
+        const toggle = findChild(item, "biblioSynopsisToggle")
+        compare(tagline.text, hook)
+        tryCompare(toggle, "visible", true)
+        compare(synopsis.maximumLineCount, 4)
+        toggle.clicked()
+        tryCompare(synopsis, "truncated", false)
+        verify(synopsis.text.endsWith(finalLine))
+        verify(!synopsis.text.includes(hook))
+        toggle.clicked()
+        tryCompare(synopsis, "truncated", true)
+        toggle.clicked()
+        item.book = {title:"Short",synopsis:"A short description."}
+        compare(synopsis.expanded, false)
+        verify(!tagline.visible)
+        tryCompare(toggle, "visible", false)
+    }
+    function test_badges_do_not_swallow_plot_or_require_a_tagline() {
+        const story = "She was the winner of the race and soon to be a detective."
+        const lead = "#1 NEW YORK TIMES AND USA TODAY BESTSELLER • GOODREADS CHOICE AWARD NOMINEE • "
+        const result = BiblioApi.splitTagline(lead + story)
+        compare(result.tagline, "")
+        compare(result.body, story)
+        const resultWithTitle = BiblioApi.splitTagline("Dr. Smith arrives in the morning. Everyone waits.")
+        compare(resultWithTitle.tagline, "Dr. Smith arrives in the morning.")
+        compare(resultWithTitle.body, "Everyone waits.")
+    }
     function test_series_volume_switch_retains_series_and_clears_previous_pair() {
         const item = page(extensions, promptHost.contentItem)
         const volumes = [{id:"one", title:"One", audiobookWorkId:"a",volumeNumber:"1"},

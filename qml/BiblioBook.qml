@@ -1,5 +1,5 @@
 // BiblioBook — the book "dust-jacket" detail page. Owner: A2. OUR OWN design (NOT the manga series
-// view): the cover as a physical object · the tagline as the hero · a drop-capped synopsis · an
+// view): the cover as a physical object · a tagline · an expandable synopsis · an
 // "Editions" panel. Opens as a layer over the Biblio world (Main.qml bookLayer). `book` is a full
 // Apple object from BiblioApi.fullBook.
 //
@@ -118,8 +118,8 @@ Item {
             bookDetails.author, String(bookDetails.year || bookDetails.canonicalFirstPublished || "").substring(0, 4))
     readonly property string bookTagline: (vaultCatalogueMetadata && vaultCatalogueMetadata.tagline) || bookDetails.tagline || ""
     readonly property string bookSynopsis: {
-        const synopsis = BiblioApi.plainBookSynopsis((vaultCatalogueMetadata && vaultCatalogueMetadata.synopsis) || bookDetails.synopsis)
-        return plainLocalSynopsis ? BiblioApi.clampSynopsis(synopsis, 600) : synopsis
+        const raw = vaultCatalogueMetadata?.synopsis || bookDetails.synopsis || ""
+        return String(raw).split(/\n\n+/).map(BiblioApi.plainBookSynopsis).filter(Boolean).join("\n\n")
     }
     readonly property var vaultCopies: vaultLibrary
         ? (vaultLibrary.revision, detail.currentVaultCopies()) : []
@@ -1380,7 +1380,20 @@ Item {
                         Accessible.ignored: true
                     }
                 }
-                Text {                                // synopsis with a raised initial
+                Text {
+                    objectName: "biblioBookTagline"
+                    width: Math.min(parent.width, 640)
+                    text: detail.bookTagline
+                    visible: !!text
+                    textFormat: Text.PlainText
+                    color: theme.ink
+                    font.family: theme.display
+                    font.italic: true
+                    font.pixelSize: body.stacked ? 20 : 23
+                    wrapMode: Text.Wrap
+                    lineHeight: 1.15
+                }
+                Text {
                     objectName: "biblioBookSynopsis"
                     width: Math.min(parent.width, 640)
                     textFormat: Text.PlainText
@@ -1394,9 +1407,13 @@ Item {
                     id: synopsis
                 }
                 Button {
+                    objectName: "biblioSynopsisToggle"
                     visible: synopsis.truncated || synopsis.expanded
                     text: synopsis.expanded ? qsTr("Show less") : qsTr("Read more")
-                    onClicked: synopsis.expanded = !synopsis.expanded
+                    onClicked: {
+                        synopsis.expanded = !synopsis.expanded
+                        if (!synopsis.expanded) Qt.callLater(() => detail.ensureBookItemVisible(synopsis))
+                    }
                 }
                 Row {
                     id: actions
