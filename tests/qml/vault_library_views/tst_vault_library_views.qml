@@ -225,6 +225,9 @@ TestCase {
         mouseClick(findChild(billboard,"featuredSecondaryAction_" + bookIndex))
         compare(spy.count,1); compare(spy.signalArguments[0][0].id,"book")
         spy.signalName="moveDown"; spy.clear()
+        // Down first enters the slide's actions (remote plan slice 2), then leaves the billboard.
+        keyClick(Qt.Key_Down)
+        compare(spy.count,0)
         keyClick(Qt.Key_Down)
         compare(spy.count,1)
         carousel.index=audioIndex; compare(billboard.currentIndex,audioIndex)

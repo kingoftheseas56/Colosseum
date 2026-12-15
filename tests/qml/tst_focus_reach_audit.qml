@@ -10,9 +10,8 @@ TestCase {
     name: "FocusReachAudit"
     when: windowShown
 
-    // Use the same window-level TV contract as tst_tv_dpad_navigation. Mount the
-    // actual worlds, not lookalike controls. Main (including Home and dock) is
-    // outside this fixture; those surfaces depend on the native app bootstrap.
+    // Use the same window-level TV contract as tst_tv_dpad_navigation.
+    // Mount production world components and Main's inline Home content.
     Window {
         id: tv
         width: 1280; height: 720
@@ -24,6 +23,78 @@ TestCase {
         Item { id: wallpaper; anchors.fill: parent }
     }
     QtObject { id: theme; readonly property real margin: 28 } // Theatre overlay context
+    readonly property var installedUniverses: [
+        { extensionId: "com.colosseum.universe.onepiece", name: "One Piece", banner: "", logo: "" },
+        { extensionId: "com.colosseum.universe.cosmere", name: "Cosmere", banner: "", logo: "" },
+        { extensionId: "com.colosseum.universe.dcau", name: "DC Animated Universe", banner: "", logo: "" },
+        { extensionId: "com.colosseum.universe.starwars", name: "Star Wars", banner: "", logo: "" }
+    ]
+    QtObject {
+        id: fixtureProgress // Same offline HomeContinueRail projection as UsefulLaunch.
+        property int revision: 0
+        property int homeContinueSnapshotRevision: 0
+        property var homeContinueRows: [{ id: "home-a", kind: "book", title: "Home Continue fixture" },
+                                        { id: "home-b", kind: "video", title: "Home Continue fixture 2" }]
+        signal changed()
+        signal homeContinueChanged()
+        function requestHomeContinue() {}
+    }
+
+    function mountHome() {
+        // Like the dock-boundary TV case, take the QML straight from Main so the
+        // fixture cannot silently diverge from the real Home layout and key handlers.
+        const request = new XMLHttpRequest()
+        request.open("GET", Qt.resolvedUrl("../../qml/Main.qml"), false)
+        request.send()
+        if (!request.responseText && /qmltestrunner(?:\.exe)?$/i.test(Qt.application.arguments[0]))
+            skip("Home source seam needs QML_XHR_ALLOW_FILE_READ=1 with stock qmltestrunner")
+        const source = request.responseText
+        function extract(pattern) {
+            const block = source.match(pattern)
+            verify(block, "Cannot extract Main Home block: " + pattern)
+            return block[0]
+        }
+        const top = extract(/^    TopBar \{\r?\n        onAccountClicked:[\s\S]*?^    \}/m)
+        const topNav = extract(/^    KeyboardSpatialNavigator \{\r?\n        id: homeTopSpatialNav\b[\s\S]*?^    \}/m)
+        const continueRail = extract(/^    Component \{\r?\n        id: homeContinueRailComponent\b[\s\S]*?^    \}/m)
+        const page = extract(/^    Flickable \{\r?\n        id: page\b[\s\S]*?^    \}/m)
+            .replace("progressOwner: typeof Progress !== \"undefined\" ? Progress : null", "progressOwner: fixtureProgress")
+            .replace("mangaBooks: Catalog.topManga", "mangaBooks: []")
+            .replace("comicsBooks: Catalog.topComics", "comicsBooks: []")
+            .replace('visible: typeof FeedbackRequests !== "undefined"', 'visible: true')
+        return Qt.createQmlObject([
+            'import QtQuick', 'import QtQuick.Controls', 'import "../../qml"',
+            'Item { id: win; anchors.fill: parent',
+            'readonly property Item dockScene: win; readonly property Item wall: wallpaper',
+            'readonly property alias pageFlickable: page; readonly property alias shellTopBar: topbar',
+            'readonly property alias pageGlide: homeGlide',
+            'readonly property alias pageNav: homePageSpatialNav; readonly property alias topNav: homeTopSpatialNav',
+            'readonly property alias widgets: homeWidgetCarousel; readonly property alias hall: homeUniverses',
+            'readonly property alias continueLoader: homeContinueRailLoader',
+            'readonly property bool televisionMode: true; readonly property bool androidHost: true',
+            'readonly property bool reducedMotion: true; readonly property alias narrowPortrait: presentationPolicy.narrowPortrait',
+            'readonly property bool immersiveSurfaceOpen: false; readonly property bool androidUniverseDetailReady: false',
+            'readonly property bool desktopPickerUtilities: false; readonly property bool pickerDlnaAvailable: false',
+            'readonly property bool startupRoutesResolved: true; readonly property bool homeWidgetForeground: true',
+            'readonly property bool vinylEnabled: false; readonly property bool active: true',
+            'property bool homeWidgetsRetained: false',
+            'readonly property real layoutWidth: width; readonly property real layoutHeight: height',
+            'readonly property real wideWorldNavigationLeftInset: 0; readonly property real browseBottomInset: 56',
+            'readonly property real headerOuterMargin: presentationPolicy.headerMargin; readonly property real outerPageMargin: theme.margin',
+            'readonly property var installedUniverses: suite.installedUniverses',
+            'AdaptiveLayout { id: presentationPolicy; viewportWidth: win.width; viewportHeight: win.height;',
+            '    androidHost: win.androidHost; bottomInset: win.browseBottomInset }',
+            'readonly property var worldStack: ({current: ""}); readonly property var boot: ({visible: false})',
+            'readonly property var universeLayer: ({active: false}); readonly property var universeOpening: ({active: false, failed: false})',
+            'readonly property var feriaLayer: ({open: false}); readonly property var collectionsPanel: ({showing: false})',
+            'readonly property var syncCenterLayer: ({active: false})',
+            'function _inside(item, boundary) { return page.isInsidePage(item, boundary) }',
+            'function focusTvDock() { return false }', // the native shell/dock is outside the audit surface
+            'function vinylContinueOpenState(entry, resume) { return "" }',
+            extract(/^    function focusHomePrimary\(\) \{[\s\S]*?^    \}/m),
+            top, topNav, continueRail, page, '}'
+        ].join('\n'), tv.contentItem, Qt.resolvedUrl("HomeAuditFixture.qml"))
+    }
 
     Component { id: tankoban; App.TankobanWorld {} }
     Component { id: biblio; App.BiblioWorld {} }
@@ -38,14 +109,7 @@ TestCase {
     }
     Component {
         id: universes
-        App.UniversesWorld {
-            installed: [
-                { extensionId: "com.colosseum.universe.onepiece", name: "One Piece", banner: "", logo: "" },
-                { extensionId: "com.colosseum.universe.cosmere", name: "Cosmere", banner: "", logo: "" },
-                { extensionId: "com.colosseum.universe.dcau", name: "DC Animated Universe", banner: "", logo: "" },
-                { extensionId: "com.colosseum.universe.starwars", name: "Star Wars", banner: "", logo: "" }
-            ]
-        }
+        App.UniversesWorld { installed: suite.installedUniverses }
     }
     Component {
         id: vinyl
@@ -158,6 +222,7 @@ TestCase {
 
     function test_audit_data() {
         return [
+            { tag: "Home" },
             { tag: "Tankoban", component: tankoban, type: "manga", tab: "discover" },
             { tag: "Biblio", component: biblio, type: "book", tab: "discover" },
             { tag: "Theatre", component: theatre, type: "movie", tab: "discover" },
@@ -190,12 +255,12 @@ TestCase {
             if (node === world.shellTopBar)
                 return "TopBar"
             const type = typeName(node)
-            if (/^(FeaturedCarousel|ContinueRow|WorldTabBar|TheatreTabBar|DiscoverBrowser|VinylHero|VinylShelf|VinylCrate|VinylSpin|UniversesSection)$/.test(type))
+            if (/^(FeaturedCarousel|ContinueRow|WorldTabBar|TheatreTabBar|DiscoverBrowser|VinylHero|VinylShelf|VinylCrate|VinylSpin|UniversesSection|HomeWidgetCarousel|HomeContinueRail|HomeFeedbackActions)$/.test(type))
                 return world.medium === "Vinyl" && type === "FeaturedCarousel" ? "VinylHero" : type
             if (node.objectName === "universesLedgerSurface")
                 return "UniversesLedger"
         }
-        return "WorldPage"
+        return world.pageNav ? "Home" : "WorldPage"
     }
 
     function snapCarouselMotion(world) {
@@ -213,7 +278,7 @@ TestCase {
 
     function coordinate(world) {
         const c = world.keyboardSectionCoordinator
-        return { owner: c.sourceOwner, index: c.sourceIndex, identity: c.sourceIdentity, offset: c.sourceOffset }
+        return c ? { owner: c.sourceOwner, index: c.sourceIndex, identity: c.sourceIdentity, offset: c.sourceOffset } : null
     }
 
     function stop(world, nav) {
@@ -239,7 +304,8 @@ TestCase {
             if (node.keyboardReturnOwner === true && node.contentX !== undefined)
                 rails.push({ item: node, x: node.contentX })
         }
-        const shown = (focus instanceof GridView && focus.currentItem) || semantic || focus
+        const shown = (focus instanceof GridView && focus.currentItem)
+            || (focus.focusEnabled === true ? focus : (semantic || focus))
         return { focus: focus, semantic: semantic, indexOwner: indexOwner, indexProperty: indexProperty, index: index,
             label: label(shown) + (indexProperty && shown === focus ? "[" + index + "]" : ""),
             group: group(shown, world), pageY: world.pageFlickable.contentY,
@@ -274,22 +340,61 @@ TestCase {
             rail.item.contentX = rail.x
         world.pageFlickable.contentY = from.pageY
         const c = from.returnPoint
-        if (c.owner)
-            world.keyboardSectionCoordinator.remember(c.owner, c.index, c.identity, c.offset)
-        else
-            world.keyboardSectionCoordinator.clear()
+        if (c) {
+            if (c.owner)
+                world.keyboardSectionCoordinator.remember(c.owner, c.index, c.identity, c.offset)
+            else
+                world.keyboardSectionCoordinator.clear()
+        }
         tryCompare(tv, "activeFocusItem", from.focus)
         if (from.indexOwner)
             tryCompare(from.indexOwner, from.indexProperty, from.index)
     }
 
+    function candidateStop(item) {
+        // Spatial navigation uses the non-focusable faces of managed Continue
+        // tiles for geometry. They land on one selected tile, not separate stops.
+        if (item.focusEnabled === false) {
+            for (let node = item.parent; node; node = node.parent) {
+                if (node.effectiveCollectionManaged === true)
+                    return node
+            }
+        }
+        return item
+    }
+
     function test_audit(data) {
-        const world = createTemporaryObject(data.component, tv.contentItem, {
+        const isHome = data.tag === "Home"
+        const world = isHome ? mountHome() : createTemporaryObject(data.component, tv.contentItem, {
             width: tv.width, height: tv.height, backdrop: wallpaper, androidHost: true,
             topBarObjectName: "auditTopBar", lifecycleActive: !data.type
         })
         verify(world)
+        try {
+            audit(data, world, isHome)
+        } finally {
+            if (isHome) {
+                // Detach while the dynamic source context is still alive; the
+                // shared glide registry also serves the following world cases.
+                world.pageGlide.flick = null
+                world.destroy()
+            }
+        }
+    }
+
+    function audit(data, world, isHome) {
         compare(world.televisionMode, true)
+        if (isHome) {
+            tryCompare(world.widgets, "sceneReady", true)
+            tryVerify(() => world.continueLoader.item !== null)
+        }
+        if (data.tag === "Tankoban") {
+            // A tab-exit still exercises the actual tab bar and route, but the
+            // offline Discover walk does not mount the deferred Manga/Comics pages.
+            const browseLoader = findChild(world, "tankobanBrowseLoader")
+            verify(browseLoader)
+            browseLoader.active = false
+        }
         if (data.type) {
             const browser = findChild(world, data.tag.toLowerCase() + "DiscoverBrowser")
             verify(browser)
@@ -297,16 +402,19 @@ TestCase {
             world.lifecycleActive = true
             tryVerify(() => !browser.loading && browser.items.length === 12)
         }
-        const nav = world.children.find(item => item.root === world && typeof item.focusableItems === "function")
+        const nav = isHome ? world.pageNav
+            : world.children.find(item => item.root === world && typeof item.focusableItems === "function")
         verify(nav, "Use the WorldPage's own navigator")
         snapCarouselMotion(world)
         tv.requestActivate()
         settle()
-        verify(world.focusEntry())
+        verify(isHome ? world.focusHomePrimary() : world.focusEntry())
         settle()
-        const entry = stop(world, nav)
-        const candidates = nav.focusableItems().map(item => ({ item: item,
-            label: label(item), group: group(item, world) }))
+        const activeNav = () => isHome && world._inside(tv.activeFocusItem, world.shellTopBar) ? world.topNav : nav
+        const entry = stop(world, activeNav())
+        const snapshot = isHome ? nav.focusableItems().concat(world.topNav.focusableItems()) : nav.focusableItems()
+        const items = [...new Set(snapshot.map(candidateStop))]
+        const candidates = items.map(item => ({ item: item, label: label(item), group: group(item, world) }))
         verify(candidates.length > 0, "Navigator focusable set must not be empty")
 
         const tabProperty = data.tag === "Vinyl" ? "currentTab" : "activeTab"
@@ -324,7 +432,8 @@ TestCase {
                 verify(++presses <= 400, "BFS exceeded 400 arrow presses")
                 restore(world, from)
                 keyClick(arrow[0], Qt.NoModifier, 0)
-                settle()
+                // Record synchronous exits before yielding to a different tab's
+                // deferred loaders; their content is not part of this snapshot.
                 const route = data.tag === "Vinyl" ? world.requestedTab : world[tabProperty]
                 if (data.tab && route && route !== data.tab) {
                     console.log(prefix + "tab-exit " + from.group + " | " + from.label + " " + arrow[1] + " -> " + route)
@@ -338,7 +447,22 @@ TestCase {
                     settle()
                     continue
                 }
-                const to = stop(world, nav)
+                if (isHome && world.hall.currentTab !== "universes") {
+                    console.log(prefix + "tab-exit " + from.group + " | " + from.label + " " + arrow[1]
+                        + " -> " + world.hall.currentTab)
+                    world.hall.currentTab = "universes"
+                    settle()
+                    continue
+                }
+                if (isHome && world.widgets.currentIndex !== 0) {
+                    console.log(prefix + "widget-exit " + from.group + " | " + from.label + " " + arrow[1]
+                        + " -> " + world.widgets.currentIndex)
+                    world.widgets.currentIndex = 0
+                    tryCompare(world.widgets, "sceneReady", true)
+                    continue
+                }
+                settle()
+                const to = stop(world, activeNav())
                 if (sameStop(from, to)) {
                     ++noMove
                     console.log(prefix + "no-move " + from.group + " | " + from.label + " " + arrow[1])
@@ -358,8 +482,12 @@ TestCase {
         const summary = { focusable: candidates.length, reached: reachedCandidates, unreachable: unreachable, noMove: noMove }
         compare(presses, reached.length * arrows.length, "BFS expanded every reached stop")
         compare(summary.reached + summary.unreachable, summary.focusable)
-        verify(summary.unreachable >= 0 && summary.noMove >= 0 && summary.noMove <= presses)
         console.log("FOCUS_AUDIT_SUMMARY " + data.tag + " focusable=" + summary.focusable
             + " reached=" + summary.reached + " unreachable=" + summary.unreachable + " noMove=" + summary.noMove)
+        compare(summary.unreachable, 0, data.tag + ": all snapshot stops must be reachable")
+        if (isHome) {
+            for (const section of ["TopBar", "HomeWidgetCarousel", "HomeContinueRail", "UniversesLedger", "HomeFeedbackActions"])
+                verify(reached.some(stop => stop.group === section), "Home walk must enter " + section)
+        }
     }
 }

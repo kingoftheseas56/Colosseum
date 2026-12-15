@@ -411,6 +411,8 @@ Item {
                         ? "continueResume_" + String(tile.entry.id) : ""
             anchors.fill: parent
             pointerEnabled: false
+            // A managed tile leaves focus on the rail; TV OK calls the same
+            // activateResumeControl() on the selected tile. The mouse area above stays live.
             focusEnabled: !tile.effectiveCollectionManaged
             accessibleName: tile.openAccessibility(tile.resumeOpenState, qsTr("Resume %1").arg(tile.label))
             focusRadius: resumeButton.radius

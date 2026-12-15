@@ -220,3 +220,20 @@ Disabled: FOCUS_AUDIT_SUMMARY Biblio focusable=11 reached=8 unreachable=3 noMove
           FOCUS_AUDIT Biblio unreachable TopBar | modePillFocus_Tankoban
 Restored: FOCUS_AUDIT_SUMMARY Biblio focusable=11 reached=9 unreachable=2 noMove=15
 ```
+
+## After Slice 2
+
+Measured with the same offscreen runner at 1280×720 in TV mode. Every covered surface now asserts `unreachable == 0` in its visible entry snapshot; `noMove` remains diagnostic. The walk still logs exits from default tabs and does not count controls first exposed after scrolling in the snapshot denominator. A collection-managed Continue tile is one stop: TV OK invokes exactly the same resume action as the pointer button.
+
+```text
+FOCUS_AUDIT_SUMMARY Home focusable=7 reached=7 unreachable=0 noMove=48
+FOCUS_AUDIT_SUMMARY Tankoban focusable=11 reached=11 unreachable=0 noMove=20
+FOCUS_AUDIT_SUMMARY Biblio focusable=11 reached=11 unreachable=0 noMove=19
+FOCUS_AUDIT_SUMMARY Theatre focusable=10 reached=10 unreachable=0 noMove=19
+FOCUS_AUDIT_SUMMARY Universes focusable=9 reached=9 unreachable=0 noMove=17
+FOCUS_AUDIT_SUMMARY Vinyl focusable=17 reached=17 unreachable=0 noMove=13
+```
+
+Home mounts Main's actual TopBar, Home Flickable, Continue component and focus handlers by extracting their inline QML, like the existing Home boundary test. The walk starts at Main's `focusHomePrimary()` and enters the default Tankoban widget, a two-entry offline Continue rail, the Universes Hall and the feedback row. The entry snapshot has seven stops; the walk visits further stops below the fold. Widget and Hall tab changes are recorded as exits. This does not mount the native Main window (including its native player/session dependencies), live profile/providers, the taskbar or overlays, and does not test activation destinations. The existing TV suite separately exercises the closed-dock boundary with Main's exact handler.
+
+Negative control: temporarily bypassed the shared Down-to-primary branch. All four Featured/Vinyl TV and desktop journey rows failed at the first Down. The four Featured worlds each reported two unreachable buttons, and Vinyl reported four unreachable faces; the zero assertions failed in all five. Restored results: **9 passed, 0 failed** for the audit and **13 passed, 0 failed** for TV navigation (no skips or blacklists).

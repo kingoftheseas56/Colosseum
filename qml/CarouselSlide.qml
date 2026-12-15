@@ -17,6 +17,8 @@ Item {
     property string primaryIcon: ""
     property string secondaryLabel: "Details"
     property bool shortAndroid: false
+    function keyboardPrimaryAction() { return primaryKeyboard }
+    function keyboardActions() { return [primaryKeyboard, secondaryKeyboard] }
     AdaptiveLayout {
         id: adaptive
         androidHost: Qt.platform.os === "android" || !!(slideRoot.Window.window && slideRoot.Window.window.androidHost === true)

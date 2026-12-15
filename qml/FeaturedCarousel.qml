@@ -47,6 +47,16 @@ Item {
     }
 
     property alias index: view.currentIndex
+    readonly property bool focusWithinCarousel: {
+        for (let node = car.Window.window?.activeFocusItem; node; node = node.parent) {
+            if (node === car)
+                return true
+        }
+        return false
+    }
+    property bool keyboardActionNavigation: false
+    onFocusWithinCarouselChanged: if (!focusWithinCarousel) keyboardActionNavigation = false
+
     function syncSlideSlots() {
         if (!preserveSlideDelegates || !slideSlots) return
         if (slideSlots.count > slides.length) slideSlots.remove(slides.length, slideSlots.count - slides.length)
@@ -76,20 +86,54 @@ Item {
     Accessible.name: car.kicker
     Theme { id: theme }
 
-    Keys.onPressed: (event) => {
-        if (!car.televisionMode || car.slides.length === 0)
-            return
-        if (event.key === Qt.Key_Left) {
-            view.currentIndex = Math.max(0, view.currentIndex - 1)
+    property bool _actionsEnteredFromOuterItem: false
+
+    // The slide owner handles the slide; each delegate supplies its primary action
+    // and its Left/Right order. At an action edge, do not run the slide controller.
+    function routeSlideKey(event, slideOwner) {
+        event.accepted = false
+        const slide = view.currentItem
+        const origin = car.Window.window?.activeFocusItem
+        const actions = (slide?.keyboardActions?.() || []).filter(action => action.visible && action.enabled)
+        const index = actions.indexOf(origin)
+        if (index >= 0) {
+            if (event.key === Qt.Key_Up) {
+                // SwipeView is a focus scope and remembers the last button.
+                // Focus the slide itself rather than re-entering that child.
+                const target = car._actionsEnteredFromOuterItem ? car : slide
+                target.forceActiveFocus(Qt.BacktabFocusReason)
+                event.accepted = true
+            } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+                const left = event.key === Qt.Key_Left
+                const next = actions[index + (left ? -1 : 1)]
+                if (next) {
+                    next.forceActiveFocus(left ? Qt.BacktabFocusReason : Qt.TabFocusReason)
+                    event.accepted = true
+                }
+            }
+            return // Down and unhandled lateral edges belong to the page.
+        }
+        const primary = event.key === Qt.Key_Down ? slide?.keyboardPrimaryAction?.() : null
+        if (primary?.visible && primary.enabled) {
+            car.keyboardActionNavigation = true
+            car._actionsEnteredFromOuterItem = slideOwner === car
+            primary.forceActiveFocus(Qt.TabFocusReason)
             event.accepted = true
-        } else if (event.key === Qt.Key_Right) {
-            view.currentIndex = Math.min(car.slides.length - 1, view.currentIndex + 1)
-            event.accepted = true
-        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                   || event.key === Qt.Key_Select || event.key === Qt.Key_Space) {
+        } else if (slideOwner === car && event.key === Qt.Key_Space && car.slides.length > 0) {
             car.primaryClicked(view.currentIndex)
             event.accepted = true
+        } else {
+            featuredKeys.handle(event)
+            // A TV carousel entered through focusSlides() uses the outer item,
+            // including after changing slides with the collection controller.
+            if (slideOwner === car && event.accepted && (event.key === Qt.Key_Left || event.key === Qt.Key_Right))
+                car.focusSlides(event.key === Qt.Key_Left ? Qt.BacktabFocusReason : Qt.TabFocusReason)
         }
+    }
+
+    Keys.onPressed: (event) => {
+        if (car.televisionMode && car.Window.window?.activeFocusItem === car)
+            car.routeSlideKey(event, car)
     }
 
     Rectangle {
@@ -141,9 +185,14 @@ Item {
                 car.keyboardSectionCoordinator.clear()
         }
         focusPolicy: car.slides.length > 0 ? Qt.TabFocus : Qt.NoFocus
-        Keys.onPressed: function(event) {
-            if (!featuredKeys.handle(event))
-                event.accepted = false
+        Keys.onPressed: event => car.routeSlideKey(event, view)
+        // The style's internal ListView must not consume arrows before they
+        // reach the slide router (or turn an action edge into a slide change).
+        Binding {
+            target: view.contentItem
+            property: "keyNavigationEnabled"
+            value: false
+            when: view.contentItem instanceof ListView
         }
         Repeater {
             model: car.preserveSlideDelegates ? slideSlots : car.slides
@@ -184,7 +233,7 @@ Item {
         interval: 6500
         repeat: true
         running: car.autoAdvance && car.visible && car.slides.length > 1
-                 && !car.activeFocus && !car.swiping && !artworkHover.hovered
+                 && !car.activeFocus && !car.keyboardActionNavigation && !car.swiping && !artworkHover.hovered
         onTriggered: view.setCurrentIndex((view.currentIndex + 1) % view.count)
     }
 

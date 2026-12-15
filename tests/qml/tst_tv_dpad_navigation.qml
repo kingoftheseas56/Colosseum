@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import QtTest
 import "../../qml" as Colosseum
+import "../../qml/vinyl" as Vinyl
 
 TestCase {
     id: testCase
@@ -9,6 +10,7 @@ TestCase {
     when: windowShown
     property var entries: []
     property string resumed: ""
+    property string heroActivated: ""
     property bool dockVisible: false
     Window {
         id: tv
@@ -72,6 +74,88 @@ TestCase {
         }
     }
     SignalSpy { id: dock; target: world; signalName: "dockFocusRequested" }
+    Component {
+        id: featuredFixture
+        Colosseum.FeaturedCarousel {
+            width: 1100; height: 380
+            slides: [{ title: "First" }, { title: "Second" }]
+            onPrimaryClicked: index => testCase.heroActivated = slides[index].title
+        }
+    }
+    Component {
+        id: vinylFixture
+        Vinyl.VinylHero {
+            width: 1100; height: 300
+            slides: ["First", "Second"].map(title => ({ kind: "topAlbum",
+                item: { id: title, title: title, kind: "albums" }, sideItems: [] }))
+            onPlayRequested: item => testCase.heroActivated = item.id
+        }
+    }
+    Component {
+        id: heroSurface
+        FocusScope {
+            anchors.fill: parent
+            property alias hero: loader.item
+            property alias source: loader.sourceComponent
+            property alias below: bottom
+            Keys.onDownPressed: bottom.forceActiveFocus(Qt.TabFocusReason)
+            Loader { id: loader }
+            Item { id: bottom; y: 500 }
+        }
+    }
+
+    function test_hero_action_roundtrip_data() {
+        const caseForMode = isTv => [
+            { tag: isTv ? "Featured-TV" : "Featured-desktop", television: isTv,
+                source: featuredFixture, view: "featuredCarouselView", index: "index",
+                primary: "featuredPrimaryAction_1", secondary: "featuredSecondaryAction_1" },
+            { tag: isTv ? "Vinyl-TV" : "Vinyl-desktop", television: isTv,
+                source: vinylFixture, view: "vinylHeroCarousel", index: "slideIndex",
+                primary: "vinylHeroPlay", secondary: "vinylHeroSave" }
+        ]
+        return caseForMode(true).concat(caseForMode(false))
+    }
+    function test_hero_action_roundtrip(data) {
+        const surface = createTemporaryObject(heroSurface, tv.contentItem)
+        verify(surface)
+        tv.televisionMode = data.television
+        surface.source = data.source
+        tryVerify(() => surface.hero !== null)
+        const hero = surface.hero
+        if (data.index === "slideIndex")
+            tryCompare(hero, "replacingSlides", false)
+        const view = findNamed(hero, data.view)
+        verify(view)
+        tryCompare(view, "count", 2)
+        view.contentItem.highlightMoveDuration = 0
+        tryCompare(hero, data.index, 0)
+        view.forceActiveFocus(Qt.TabFocusReason)
+        tryVerify(() => view.activeFocus)
+        keyClick(Qt.Key_Right)
+        tryCompare(hero, data.index, 1)
+        const slideStop = tv.activeFocusItem
+        const primary = findNamed(hero, data.primary)
+        const secondary = findNamed(hero, data.secondary)
+        verify(primary && secondary)
+        keyClick(Qt.Key_Down)
+        tryCompare(tv, "activeFocusItem", primary)
+        keyClick(Qt.Key_Right)
+        tryCompare(tv, "activeFocusItem", secondary)
+        keyClick(Qt.Key_Left)
+        tryCompare(tv, "activeFocusItem", primary)
+        keyClick(Qt.Key_Right)
+        tryCompare(tv, "activeFocusItem", secondary)
+        keyClick(Qt.Key_Up)
+        tryCompare(tv, "activeFocusItem", slideStop)
+        compare(hero[data.index], 1)
+        keyClick(Qt.Key_Select)
+        compare(testCase.heroActivated, "Second")
+        keyClick(Qt.Key_Down)
+        tryCompare(tv, "activeFocusItem", primary)
+        keyClick(Qt.Key_Down)
+        tryCompare(tv, "activeFocusItem", surface.below)
+        compare(hero[data.index], 1)
+    }
 
     function findNamed(node, name) {
         if (!node) return null
@@ -82,6 +166,8 @@ TestCase {
         }
         return null
     }
+    function cleanup() { tv.televisionMode = true }
+
     function init() {
         tv.requestActivate()
         tv.raise()
@@ -89,6 +175,7 @@ TestCase {
         dockVisible = false
         entries = []
         resumed = ""
+        heroActivated = ""
         world.pageFlickable.contentY = 0
         dock.clear()
         wait(80)
@@ -179,6 +266,9 @@ TestCase {
         const owner = findNamed(rail, "continueRail")
         verify(owner !== null)
         tryCompare(owner, "currentIndex", 0)
+        const resume = findNamed(rail, "continueResume_B")
+        verify(resume)
+        compare(resume.focusPolicy, Qt.NoFocus)
         owner.forceActiveFocus()
         verify(owner.activeFocus)
         keyClick(Qt.Key_Right)

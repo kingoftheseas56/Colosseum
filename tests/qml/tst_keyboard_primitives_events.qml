@@ -237,6 +237,13 @@ TestCase {
         owner.currentIndex = 1
         owner.forceActiveFocus(Qt.OtherFocusReason)
         verify(owner.activeFocus)
+        // The first Down enters the slide's actions (remote plan slice 2);
+        // the second Down leaves the carousel through the parent handler.
+        keyClick(Qt.Key_Down)
+        compare(fixture.parentKeyCount, 0)
+        var primary = findByName(fixture, "featuredPrimaryAction_1")
+        verify(primary)
+        tryVerify(function() { return primary.activeFocus || (primary.automationActiveFocus === true) })
         keyClick(Qt.Key_Down)
         compare(fixture.parentKeyCount, 1)
         compare(owner.currentIndex, 1)

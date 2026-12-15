@@ -232,7 +232,7 @@ Item {
         objectName: "vinylHeroTimer"
         interval: 7000
         repeat: true
-        running: hero.visible && hero.slideCount > 1 && !hero.hovered
+        running: hero.visible && hero.slideCount > 1 && !hero.hovered && !carousel.keyboardActionNavigation
         onTriggered: carousel.index = (carousel.index + 1) % hero.slideCount
     }
     FeaturedCarousel {
@@ -246,7 +246,10 @@ Item {
         dotsRightMargin: 16
         dotsLeftMargin: hero.narrowPortrait ? 16 : hero.narrow ? -1 : 19
         kicker: qsTr("Vinyl highlights")
-        onPrimaryClicked: index => hero.play(slides[index].item)
+        onPrimaryClicked: index => {
+            const item = hero.carouselData[index]?.item
+            if (item) hero.play(item)
+        }
     }
     Component {
         id: vinylSlide
@@ -267,6 +270,21 @@ Item {
                 : hero.narrow ? 30 : Math.max(30, Math.min(48, (height - 48 - 32) / 4))
             readonly property bool hasArt: hero.artwork(face.item).length > 0
             objectName: current ? "vinylHeroSlide" : "vinylHeroHiddenSlide_" + index
+            function keyboardPrimaryAction() { return actionButtons.itemAt(0) }
+            // Start at Play/Radio on Down. Left reaches the title and cover;
+            // Right reaches the second button (if present), then the ranked picks.
+            function keyboardActions() {
+                const order = [coverOpen, titleOpen]
+                for (let i = 0; i < actionButtons.count; ++i) {
+                    const action = actionButtons.itemAt(i)
+                    if (action) order.push(action)
+                }
+                for (let i = 0; i < sideRows.count; ++i) {
+                    const action = sideRows.itemAt(i)
+                    if (action) order.push(action)
+                }
+                return order
+            }
             Rectangle {
                 anchors.fill: parent; radius: hero.narrow ? 18 : 22
                 border.color: theme.edge
@@ -340,6 +358,7 @@ Item {
                 radius: Presentation.kind(face.item) === "artists" ? width / 2 : (hero.narrow ? 8 : 14)
             }
             KeyboardAction {
+                id: coverOpen
                 objectName: face.current ? "vinylHeroOpenCover" : "vinylHeroHiddenOpenCover_" + face.index
                 x: cover.x; y: cover.y; width: cover.width; height: cover.height
                 pointerEnabled: true; focusOnPointer: false
@@ -395,6 +414,7 @@ Item {
                 Flow {
                     width: parent.width; spacing: hero.narrow ? 8 : 12
                     Repeater {
+                        id: actionButtons
                         model: hero.actions(face.slideData)
                         delegate: KeyboardAction {
                             id: action
@@ -448,6 +468,7 @@ Item {
                 width: hero.narrowPortrait ? face.sideWidth - 20 : hero.narrow ? face.sideWidth : face.sideWidth - 32
                 spacing: face.desktopSideRows ? 2 : 4
                 Repeater {
+                    id: sideRows
                     model: (face.slideData.sideItems || []).slice(0, 4)
                     delegate: KeyboardAction {
                         id: sideRow
