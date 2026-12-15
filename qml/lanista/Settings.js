@@ -1,5 +1,12 @@
 function commands() {
+    const target = {instance: "opaque instance from settings.extensions", revision: "current registry revision"}
     return [
+        { name: "settings.set-extension-enabled", strict: true, description: "Enable or disable one installed extension.",
+          arguments: Object.assign({}, target, {enabled: "required boolean"}), returns: "revision, instance, enabled, index" },
+        { name: "settings.move-extension", strict: true, description: "Move one installed extension in registry order.",
+          arguments: Object.assign({}, target, {index: "zero-based registry position"}), returns: "revision, instance, enabled, index" },
+        { name: "settings.remove-extension", strict: true, description: "Uninstall one non-core registry extension.",
+          arguments: Object.assign({}, target, {confirm: "required true"}), returns: "revision, instance, removed" },
         { name: "settings.state", description: "Read shell motion, content policy and settings navigation state",
           arguments: {}, returns: "Session motion preference, content policy and open surfaces" },
         { name: "settings.set-reduced-motion", description: "Set reduced motion for this application instance",
@@ -77,6 +84,49 @@ function openPage(win, args) {
     return { accepted: true, page: args.page, state: settingsState(win) }
 }
 
+function instanceId(entry) {
+    return entry.transportUrl ? Qt.md5("extension:" + entry.transportUrl) : null
+}
+
+function editable(entry) {
+    return !entry.core && entry.id !== "colosseum.vinyl.ytdlp" && /^https?:\/\//i.test(entry.transportUrl)
+}
+
+function changeExtension(command, args) {
+    const invalid = {error: "INVALID_ARGUMENT", message: "Use an exact instance, revision and the documented arguments."}
+    if (typeof Extensions === "undefined" || !Extensions)
+        return {error: "UNAVAILABLE", message: "Extension registry unavailable."}
+    if (!Number.isSafeInteger(args.revision) || typeof args.instance !== "string" || !/^[a-f0-9]{32}$/.test(args.instance))
+        return invalid
+    if (Extensions.revision !== args.revision)
+        return {error: "STALE_TARGET", message: "Refresh settings.extensions before retrying."}
+    const before = Extensions.installed()
+    const matches = before.filter(entry => instanceId(entry) === args.instance)
+    if (!matches.length) return {error: "NOT_FOUND", message: "Extension no longer installed."}
+    if (matches.length !== 1 || !editable(matches[0]))
+        return {error: "WRONG_STATE", message: "This instance cannot be changed."}
+    const url = matches[0].transportUrl
+    const remove = command === "settings.remove-extension"
+    const move = command === "settings.move-extension"
+    if (remove) {
+        if (args.confirm !== true) return invalid
+        Extensions.removeInstance(url)
+    } else if (move) {
+        if (!Number.isInteger(args.index) || args.index < 0 || args.index >= before.length
+                || !editable(before[args.index])) return invalid
+        Extensions.moveInstanceTo(url, args.index)
+    } else {
+        if (typeof args.enabled !== "boolean") return invalid
+        Extensions.setEnabledInstance(url, args.enabled)
+    }
+    const after = Extensions.installed()
+    const index = after.findIndex(entry => entry.transportUrl === url)
+    if (remove ? index !== -1 : index < 0 || (move ? index !== args.index : after[index].enabled !== args.enabled))
+        return {error: "SAVE_FAILED", message: "The registry did not apply the requested change."}
+    if (remove) return {instance: args.instance, revision: Extensions.revision, removed: true}
+    return {instance: args.instance, revision: Extensions.revision, index: index, enabled: after[index].enabled}
+}
+
 function extensionsState(args) {
     const offset = args.offset === undefined ? 0 : args.offset
     if (!Number.isSafeInteger(offset) || offset < 0)
@@ -94,6 +144,7 @@ function extensionsState(args) {
         // Transport URLs may contain credentials. Manifest IDs identify an add-on
         // family and can repeat when it has multiple configured installations.
         items.push({
+            instance: instanceId(entry), editable: editable(entry), index: i,
             id: /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id) ? id : null,
             enabled: entry.enabled === true,
             core: entry.core === true
@@ -147,6 +198,10 @@ function run(win, command, args) {
         return openPage(win, args)
     case "settings.extensions":
         return extensionsState(args)
+    case "settings.set-extension-enabled":
+    case "settings.move-extension":
+    case "settings.remove-extension":
+        return changeExtension(command, args)
     case "settings.network-state":
         return networkState()
     default:

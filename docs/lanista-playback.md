@@ -60,6 +60,24 @@ Use IDs returned by that running instance. For example, pass the playback sessio
 
 For direct Lanista clients, `app.commands` returns `commands` and `app.call` takes `action` plus an optional `args` object. Its reply wraps successful output in `result`. Both require the same tagged launch, Drive gate and process identity fields as playback controls.
 
+### Personal data, transfer controls and installed extensions
+
+Use `app.commands` for the current arguments. Commands marked `strict` reject unknown fields. Read the current revision before changing a store. On `STALE_TARGET`, refresh the selection and review the change before trying again. IDs belong to their originating store. An opaque Library ID is different from a collection member ID.
+
+```python
+snapshot = app.call("personal.collections", limit=10)
+created = app.call("personal.create-collection", revision=snapshot["revision"], name="Test list")
+detail = app.call("personal.collection", id=created["collection"]["id"])
+app.call("personal.edit-collection", id=detail["collection"]["id"],
+         revision=detail["revision"], description="Local fixture")
+```
+
+Collection edits apply metadata, notes, removals and ordering together. Supply every retained member exactly once when using `order`. Membership operations use an existing member from a collection. Library and History queries expose separate paginated views. Removing a History record leaves Continue intact.
+
+Use `downloads.list` to check `canRetry`, `canCancel` and `canDismiss`. Retry and cancellation target Theatre jobs. Dismissal targets retained Tankoban failure notices. Poll `downloads.status` for transfer progress after retry. Use `settings.extensions` to select an editable installation by `instance` and revision, since a manifest ID can occur more than once. Moving an installation changes registry order. Removal, cancellation, dismissal and membership replacement require `confirm=True`.
+
+Run `node tests/test_lanista_app_contract.mjs` for command discovery and dispatch checks. On Windows with Developer Edition and Lanista built, run `python -B tests/lanista_positive_personal.py` and `python -B tests/lanista_positive_registry.py` for disposable profile checks.
+
 ## Drive an isolated launch directly
 
 Set these variables for a fresh Colosseum launch. Use a different tag each time.

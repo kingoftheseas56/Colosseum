@@ -48,7 +48,7 @@ def core(app):
     assert len(names) == len(entries)
     assert all(e["description"] and isinstance(e["arguments"], dict) and e["returns"] for e in entries)
     groups = {name.split(".")[0] for name in names}
-    assert set("shell account settings downloads biblio tankoban audiobooks video vinyl vault theatre universes".split()) <= groups
+    assert set("shell account personal settings downloads biblio tankoban audiobooks video vinyl vault theatre universes".split()) <= groups
     print(f"{len(names)} unique actions in {len(groups)} groups")
     rejected(app, "UNKNOWN_CMD", "app.invalid")
     assert app.call("account.status")["mode"] == "localOnly"

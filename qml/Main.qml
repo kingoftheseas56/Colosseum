@@ -37,6 +37,7 @@ import "AudiobookBridgeData.js" as AudiobookBridge
 import "CollectionBackfill.js" as CollectionBackfill
 import "WarmingQueue.js" as Warming
 import "lanista/Account.js" as LanistaAccount
+import "lanista/Personal.js" as LanistaPersonal
 import "lanista/Audiobooks.js" as LanistaAudiobooks
 import "lanista/Biblio.js" as LanistaBiblio
 import "lanista/Downloads.js" as LanistaDownloads
@@ -4876,6 +4877,7 @@ Window {
     function lanistaApp(request) {
         const modules = [
             [LanistaAccount.commands, LanistaAccount.run],
+            [LanistaPersonal.commands, LanistaPersonal.run],
             [LanistaAudiobooks.commands, LanistaAudiobooks.run],
             [LanistaBiblio.commands, LanistaBiblio.run],
             [LanistaDownloads.commands, LanistaDownloads.run],
@@ -4895,7 +4897,8 @@ Window {
                 descriptions.push(...entries)
                 continue
             }
-            if (!entries.some(entry => entry.name === request.action))
+            const spec = entries.find(entry => entry.name === request.action)
+            if (!spec)
                 continue
             if (boot.visible || !AccountController || AccountController.busy)
                 return { error: "APP_NOT_READY", message: "Wait for Colosseum to finish starting." }
@@ -4903,7 +4906,12 @@ Window {
                 AccountController.continueWithoutAccount()
             if (AccountController.mode !== "localOnly")
                 return { error: "PROFILE_REQUIRED", message: "Use an isolated local profile." }
-            const result = run(win, request.action, request.args)
+            // Qt exposes nested QVariantLists as sequence wrappers. Restore JSON
+            // arrays before validating strict command contracts.
+            const args = spec.strict ? JSON.parse(JSON.stringify(request.args || {})) : request.args
+            if (spec.strict && Object.keys(args).some(key => !Object.prototype.hasOwnProperty.call(spec.arguments, key)))
+                return { error: "INVALID_ARGUMENT", message: "Unexpected argument. See app.commands." }
+            const result = run(win, request.action, args)
             return result.error ? result : { result: result }
         }
         if (request.command === "app.commands")

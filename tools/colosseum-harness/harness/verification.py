@@ -829,6 +829,11 @@ def verify_plan(root: Path, map_path: str | None, paths: list[str] | None = None
                     "because": "The changed file is itself an executable test script.",
                 },
             )
+        if path.startswith("qml/lanista/") and p.suffix == ".js":
+            choose("test_lanista_app_contract", {
+                "kind": "lanista-app-contract", "path": path,
+                "because": "Lanista application modules must register unique, discoverable commands.",
+            })
         if path.startswith("tests/lanista_scenarios/") or path.startswith("native/devtools/Lanista"):
             choose(
                 "test_lanista",

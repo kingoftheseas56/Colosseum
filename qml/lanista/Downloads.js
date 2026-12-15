@@ -1,5 +1,12 @@
+// Additional controls are limited to jobs with an exact native owner.
 function commands() {
     return [
+        { name: "downloads.cancel", strict: true, description: "Cancel a cancellable Theatre job by ID.",
+          arguments: { id: "job ID", confirm: "required true" }, returns: "accepted and observed job or null" },
+        { name: "downloads.retry", strict: true, description: "Retry a failed Theatre job.",
+          arguments: { id: "job ID" }, returns: "accepted and observed job or null" },
+        { name: "downloads.dismiss-failure", strict: true, description: "Dismiss a Tankoban failure notification.",
+          arguments: { id: "job ID", confirm: "required true" }, returns: "accepted and observed job or null" },
         { name: "downloads.list", description: "List current download jobs and transfer progress.",
           arguments: { offset: "optional non-negative integer, default 0" },
           returns: "{jobs, total, nextOffset}" },
@@ -66,6 +73,10 @@ function jobSnapshot() {
                 continue
             const rowScope = profile || (kind === "album-torrent" ? row.profileScope : "")
             const job = describeJob(row, kind || row.itemKind || "video", world || row.world, rowScope)
+            const theatre = owner === "local" && job.world === "theatre"
+            job.canCancel = theatre && row.canCancel === true && job.state !== "stopping"
+            job.canRetry = theatre && row.canRetry === true
+            job.canDismiss = owner === "local" && job.world === "tankoban" && row.canDismiss === true
             jobs.push({ job: job, nativeId: row.id, owner: owner, scope: rowScope })
         }
     }
@@ -165,6 +176,26 @@ function run(win, command, args) {
         return target
     if (command === "downloads.status")
         return { job: target.job }
+
+    if (command === "downloads.cancel" || command === "downloads.retry" || command === "downloads.dismiss-failure") {
+        if (command !== "downloads.retry" && args.confirm !== true)
+            return failure("INVALID_ARGUMENT", "Explicit confirmation is required.")
+        if (command === "downloads.cancel" && target.job.canCancel) {
+            if (!LocalDownloads.cancel(target.job.world, target.nativeId))
+                return failure("SAVE_FAILED", "The cancellation request was rejected.")
+        } else if (command === "downloads.retry" && target.job.canRetry) {
+            LocalDownloads.retry(target.job.world, target.nativeId)
+        } else if (command === "downloads.dismiss-failure" && target.job.canDismiss) {
+            LocalDownloads.dismissFailure(target.job.world, target.nativeId)
+        } else {
+            return failure("WRONG_STATE", "The job does not support this action.")
+        }
+        const observed = selectJob(args.id)
+        if (observed.error && observed.error !== "TARGET_NOT_FOUND") return observed
+        if (observed.job && (command !== "downloads.retry" || observed.job.state === "failed"))
+            return failure("WRONG_STATE", "The job did not change as requested. Refresh downloads.list.")
+        return { accepted: true, job: observed.job || null }
+    }
 
     const pause = command === "downloads.pause"
     if (!(pause ? target.job.canPause : target.job.canResume))

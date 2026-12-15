@@ -101,6 +101,15 @@ class VerificationEvidenceTests(unittest.TestCase):
         self.assertFalse(item["runnerAvailable"])
         self.assertFalse(item["canRun"])
 
+    def test_lanista_modules_share_one_contract_check(self):
+        path = self.root / "tests" / "test_lanista_app_contract.mjs"
+        path.write_text("console.log('ok')", encoding="utf-8")
+        modules = ["qml/lanista/Personal.js", "qml/lanista/Settings.js"]
+        with patch.object(verification, "repo_snapshot", return_value=self.snapshot):
+            plan, _ = verification.verify_plan(self.root, None, modules)
+        self.assertEqual([item["selector"] for item in plan], [path.stem])
+        self.assertEqual([reason["path"] for reason in plan[0]["selectionReasons"]], modules)
+
     def test_unresolved_mapped_check_is_retained_as_blocked(self):
         domain = {"id": "alpha", "ctests": [], "checks": ["tests/test_alpha.py", "tests/test_missing.py"]}
         with patch.object(verification, "repo_snapshot", return_value=self.snapshot), \
