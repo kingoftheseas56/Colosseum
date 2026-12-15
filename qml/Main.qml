@@ -51,6 +51,7 @@ import "lanista/Vault.js" as LanistaVault
 import "lanista/Video.js" as LanistaVideo
 import "lanista/Vinyl.js" as LanistaVinyl
 import "ShellBackPolicy.js" as ShellBackPolicy
+import "SystemFocusContainment.js" as FocusContainment
 import "WallpaperApi.js" as Wallpapers
 
 Window {
@@ -542,7 +543,7 @@ Window {
     }
     function openTheatreSyncFromAccount(invoker) {
         win.externalServiceCardsPending = true
-        win.openSyncCenterPage()
+        win.openSyncCenterPage(invoker || undefined)
         if (syncCenterLayer.item && syncCenterLayer.item.openExternalServices) {
             syncCenterLayer.item.openExternalServices()
             win.externalServiceCardsPending = false
@@ -1157,6 +1158,7 @@ Window {
     function openNamedCollectionsPage() {
         win.cancelPendingVinylContinueOpen()
         if (collectionsPanel.showing) { collectionsPanel.showOverview(); return }
+        shellLayerFocus.remember(collectionsPanel)
         namedCollectionsReturn = null
         win.parkFeria(true)
         downloadsLayer.active = false
@@ -1169,6 +1171,7 @@ Window {
         developerToolsLayer.active = false
         taskbar.open = false
         collectionsPanel.showOverview()
+        shellLayerFocus.enter(collectionsPanel)
     }
     function closeNamedCollectionsPage(restoreDockFocus = true) {
         collectionsPanel.requestClose(restoreDockFocus)
@@ -1178,6 +1181,7 @@ Window {
         var target = namedCollectionsReturn
         namedCollectionsReturn = null
         collectionsPanel.collectionId = target.collectionId
+        shellLayerFocus.remember(collectionsPanel, undefined, target.opener)
         collectionsPanel.showing = true
         collectionsPanel.forceActiveFocus(Qt.BacktabFocusReason)
         return true
@@ -1268,7 +1272,8 @@ Window {
         phoneShell.closeProfilePage()
     }
     function acceptNamedCollectionsRoute(continuation) {
-        var target = {collectionId:collectionsPanel.collectionId}
+        var target = {collectionId:collectionsPanel.collectionId,
+            opener:shellLayerFocus.openers.get(collectionsPanel), cardOpener:shellLayerFocus.capture(null)}
         vinylCollectionOpenDeadline.stop()
         if (namedCollectionsOpening) setVinylCollectionOpenState(namedCollectionsOpening.key, "")
         namedCollectionsOpening = null
@@ -1393,6 +1398,7 @@ Window {
                         sourceSearchTitle:p.sourceSearchTitle || "", sourceSearchAliases:p.sourceSearchAliases || [],
                         sourceRequiredMarkers:p.sourceRequiredMarkers || []}, "")
                 } else if (ref.route === "manga-weebcentral-detail") {
+                    shellLayerFocus.remember(seriesLayer)
                     clearSeriesEditionProfile()
                     seriesLayer.legacyWeebCentral = true
                     seriesLayer.exactCollectionReference = ref
@@ -1413,6 +1419,7 @@ Window {
                 } else if (ref.route === "comic-pack-detail") {
                     win.openPackSeries({seriesId:ref.sourceId, seriesTitle:ref.title})
                 } else if (ref.route === "comic-tag-detail") {
+                    shellLayerFocus.remember(westernLayer)
                     westernLayer.baked = null
                     westernLayer.title = ref.title
                     westernLayer.tagId = Number(p.tagId || 0)
@@ -1448,10 +1455,13 @@ Window {
             var continuation = win.namedCollectionsNavigation
             win.namedCollectionsNavigation = null
             var profileGeneration = win.namedCollectionsProfileGeneration
-            if (continuation) Qt.callLater(function() {
-                if (profileGeneration === win.namedCollectionsProfileGeneration) continuation()
-            })
-            else if (restoreDockFocus) taskbar.focusCollectionsAction()
+            if (continuation) {
+                shellLayerFocus.discard(collectionsPanel)
+                Qt.callLater(function() {
+                    if (profileGeneration === win.namedCollectionsProfileGeneration) continuation()
+                })
+            } else if (restoreDockFocus) shellLayerFocus.restore(collectionsPanel)
+            else shellLayerFocus.discard(collectionsPanel)
         }
     }
     Connections {
@@ -1487,6 +1497,88 @@ Window {
             if (path) win.openLocalMedia([path])
             else localLaunchToast.flash(qsTr("This track is no longer available from Vault."), false)
         }
+    }
+
+    property Item shellActivationItem: null
+
+    // Keep one return target per open surface, not a second Back stack. Some pages
+    // replace one another and others park an underlying page without destroying it.
+    QtObject {
+        id: shellLayerFocus
+        readonly property var openers: new Map()
+        property int generation: 0
+
+        function capture(layer, invoker) {
+            if (invoker === undefined && win.namedCollectionsRouteBypass && win.namedCollectionsReturn)
+                return win.namedCollectionsReturn.cardOpener
+            return FocusContainment.captureOpener(win, layer,
+                invoker === undefined ? win.shellActivationItem || win.activeFocusItem : invoker)
+        }
+        function remember(layer, invoker, snapshot) {
+            const saved = snapshot || capture(layer, invoker)
+            openers.set(layer, saved)
+            generation++
+            return saved.item
+        }
+        function discard(layer) { openers.delete(layer) }
+        function restore(layer, routeFallback) {
+            const snapshot = openers.get(layer)
+            discard(layer)
+            const closingGeneration = ++generation
+            Qt.callLater(function() {
+                if (closingGeneration !== generation) return
+                FocusContainment.restoreOpener(snapshot, win.televisionMode, function(reason) {
+                    if (!routeFallback || !routeFallback(reason)) win.focusReopenedSurface(reason)
+                })
+            })
+        }
+        function enter(surface) {
+            if (!win.televisionMode || !surface) return
+            const openingGeneration = generation
+            Qt.callLater(function() {
+                // Loader.onLoaded can run before its visible binding settles.
+                if (generation !== openingGeneration || !surface || !surface.visible || !surface.enabled) return
+                const active = win.activeFocusItem
+                if (active !== surface && FocusContainment.isWithin(active, surface) && active.activeFocusOnTab)
+                    return
+                FocusContainment.first(surface, Qt.TabFocusReason)
+            })
+        }
+    }
+
+    function focusReopenedSurface(reason) {
+        // Ask the existing policy which page is exposed; never select a covered world.
+        const action = ShellBackPolicy.actionFor(win.shellEscapeState())
+        const surfaces = {
+            accountFlyout: accountFlyout, accountCenter: accountCenter, openRecent: openRecentPanel,
+            watchPartyJoin: watchPartyJoinSheet.contentItem, wallpaper: wallpaperLayer.item,
+            collections: collectionsPanel, developerTools: developerToolsLayer.item,
+            update: updateLayer.item, historyStats: historyStatsLayer.item, yourFeria: yourFeriaLayer.item,
+            syncCenter: syncCenterLayer.item, extensions: extensionsLayer.item, vault: vaultLayer.item,
+            downloads: downloadsLayer.item, book: bookLayer.item, series: seriesLayer.item,
+            western: westernLayer.item, comicSeries: comicSeriesLayer.item,
+            theatreSeries: theatreSeriesLayer.item, universe: universeLayer.item,
+            search: searchLayer.item, worldSearch: worldSearchLayer.item,
+            continueSeeAll: continueSeeAllLayer.item, feria: feriaLayer.item,
+            genre: genreLayer.item, genreIndex: genreIndexLayer.item,
+            biblioGenre: biblioGenreLayer.item, biblioGenreIndex: biblioGenreIndexLayer.item,
+            theatreGenre: theatreGenreLayer.item, theatreGenreIndex: theatreGenreIndexLayer.item,
+            onePieceArc: onePieceArcLayer.item, onePieceAtlasTransient: universeLayer.item,
+            locgPublisher: locgPublisherLayer.item, comicIndex: comicIndexLayer.item, comicBoard: comicBoardLayer.item,
+            player: playerLayer.item, bookReader: bookReaderLayer.item,
+            taskbar: taskbar, vinylHud: shellVinylHud, stremioSync: stremioPanel
+        }
+        const surface = surfaces[action]
+        if (surface && surface.visible && surface.enabled) {
+            if (!FocusContainment.first(surface, reason)) surface.forceActiveFocus(reason)
+            return
+        }
+        if (action === "consume") return
+        if (win.focusCurrentWorldEntry(reason)) return
+        const homeFocused = reason === Qt.MouseFocusReason
+            ? FocusContainment.first(page, reason) || FocusContainment.first(topbar, reason)
+            : win.focusHomePrimary()
+        if (!homeFocused) win.recoverKeyboardFocus()
     }
 
     // Escape has one shell entry point. ShellBackPolicy owns precedence; each selected
@@ -1677,8 +1769,8 @@ Window {
         case "comicReader": win.requestComicReaderEscape(); return
         case "developerTools": win.closeDeveloperToolsPage(); return
         case "update": win.closeUpdatePage(); return
-        case "historyStats": win.closeHistoryStatsPage(); taskbar.focusHistoryStatsAction(); return
-        case "yourFeria": win.closeYourFeriaPage(); taskbar.focusHistoryStatsAction(); return
+        case "historyStats": win.closeHistoryStatsPage(); return
+        case "yourFeria": win.closeYourFeriaPage(); return
         case "syncCenter":
             if (syncCenterLayer.item && syncCenterLayer.item.requestEscape)
                 syncCenterLayer.item.requestEscape()
@@ -1810,6 +1902,17 @@ Window {
         if (homePageSpatialNav.focusNamed("homeWidgetPage_" + homeWidgetCarousel.currentIndex, Qt.TabFocusReason))
             return true
         return homeTopSpatialNav.focusNamed("modePillFocus_Tankoban", Qt.TabFocusReason)
+    }
+    function focusCurrentWorldEntry(reason) {
+        for (let i = 0; i < worldRepeater.count; ++i) {
+            const loader = worldRepeater.itemAt(i)
+            if (loader && loader.visible && loader.item) {
+                if (reason !== Qt.MouseFocusReason && typeof loader.item.focusEntry === "function")
+                    return loader.item.focusEntry()
+                return FocusContainment.first(loader.item, reason)
+            }
+        }
+        return false
     }
 
     // ── Keyboard ignition (Arc 41 repair) ──────────────────────────────────────────
@@ -2062,7 +2165,7 @@ Window {
                 })
                 return
             }
-            win.closeVaultPage()
+            win.closeVaultPage(false)
             win.openWorld("Tankoban")
             if (source === "COMICS")
                 win.openGcdSeries({ gcdId: Number(sid.replace(/^comics:/, "")), title: identity.title || "" })
@@ -2298,6 +2401,7 @@ Window {
         }, "13")
     }
     function openSeries(title, malId, profile, requestedVolumeNumber, pickerIntent) {
+        if (!seriesLayer.active) shellLayerFocus.remember(seriesLayer, undefined, win.vaultOpener("tankoban"))
         const pickerReturn = win.prepareDockPickDetail(seriesLayer, pickerIntent)
         seriesLayer.exactCollectionReference = null
  if (win.cancelCatalogueRoute) win.cancelCatalogueRoute();
@@ -2321,6 +2425,7 @@ Window {
     }
     // Direct provider compatibility for the returning WeebCentral colored edition.
     function openWeebCentralSeries(title, requestedVolumeNumber) {
+        if (!seriesLayer.active) shellLayerFocus.remember(seriesLayer)
         seriesLayer.dockPickReturn = null
         seriesLayer.exactCollectionReference = null
 
@@ -2337,6 +2442,7 @@ Window {
 
     // Open a manga series at an exact saved chapter or volume.
     function openSeriesAt(title, seriesId, entryId, itemKind) {
+        if (!seriesLayer.active) shellLayerFocus.remember(seriesLayer)
         const volume = itemKind === "volume"
         seriesLayer.dockPickReturn = null
         seriesLayer.exactCollectionReference = null
@@ -2366,10 +2472,15 @@ Window {
     function closeSeries(returnToPicker) {
         const pick = win.takeDockPickDetail(seriesLayer, returnToPicker)
         seriesLayer.active = false
-        if (returnToPicker !== false && win.returnToVault("tankoban")) return
+        if (returnToPicker !== false && win.returnToVault("tankoban")) {
+            shellLayerFocus.restore(seriesLayer, () => true)
+            return
+        }
         if (win.vaultReturnIs("tankoban")) vaultLayer.active = false
-        if (!win.finishDockPickDetail(seriesLayer, pick))
-            win.restoreNamedCollectionsReturn()
+        const reopenedPicker = win.finishDockPickDetail(seriesLayer, pick)
+        if (!reopenedPicker) win.restoreNamedCollectionsReturn()
+        if (reopenedPicker || returnToPicker === false) shellLayerFocus.discard(seriesLayer)
+        else shellLayerFocus.restore(seriesLayer)
     }
 
     // Featured Read (WT-06). Comics (ghost "C") need the GetComics source: without it the
@@ -2425,6 +2536,7 @@ Window {
         return String(currentSurface) + "|" + JSON.stringify(win.shellEscapeState());
     }
     function openWestern(d) {
+        const opener = shellLayerFocus.capture(westernLayer)
         win.cancelCatalogueRoute();
         var generation = _catalogueRouteGeneration;
         var snapshot = win.catalogueRouteSnapshot();
@@ -2437,10 +2549,10 @@ Window {
         }, function() {
             if (generation !== _catalogueRouteGeneration || snapshot !== win.catalogueRouteSnapshot()) return;
             _catalogueRouteCancel = null;
-            win._openWesternReady(d, false);
+            win._openWesternReady(d, false, opener);
         });
     }
-    function _openWesternReady(d, skipGcd) {
+    function _openWesternReady(d, skipGcd, opener) {
         westernLayer.baked = null
         if (westernLayer.active && westernLayer.item) westernLayer.item.bakedReleases = null
         // DB-first (Hemanth 2026-07-15): the catalog series view is THE series
@@ -2449,7 +2561,7 @@ Window {
         var hit = d && d.exactSavedTag ? null : win.comicsDbHit((d && d.title) || "")
         if (hit) {
             win.openComicSeries({ id: hit.locgId, title: hit.title,
-                                  cover: hit.cover || (d && d.cover) || "" })
+                                  cover: hit.cover || (d && d.cover) || "" }, undefined, opener)
             return
         }
         // catalogue redirect (spec 2026-07-17): exactly ONE run bears this title ->
@@ -2459,10 +2571,11 @@ Window {
             var ex = ComicsCatalog.exactMatches((d && d.title) || "")
             if (ex.length === 1) {
                 win.openGcdSeries({ gcdId: ex[0].gcdId, title: (d && d.title) || "",
-                                    cover: (d && d.cover) || "" })
+                                    cover: (d && d.cover) || "" }, opener)
                 return
             }
         }
+        if (!westernLayer.active) shellLayerFocus.remember(westernLayer, undefined, opener)
         westernLayer.resumeChapterId = ""
         westernLayer.title = (d && d.title) || ""
         westernLayer.tagId = (d && d.tagId) || 0
@@ -2478,6 +2591,7 @@ Window {
     }
     // open a western series AND jump straight into the reader (Continue / session resume)
     function openWesternAt(title, tagSlug, chapterId) { win.cancelCatalogueRoute();
+        if (!westernLayer.active) shellLayerFocus.remember(westernLayer)
         westernLayer.baked = null
         if (westernLayer.active && westernLayer.item) westernLayer.item.bakedReleases = null
         westernLayer.title = title || ""
@@ -2490,14 +2604,20 @@ Window {
             westernLayer.item.openChapterId = chapterId || ""
         } else westernLayer.active = true
     }
-    function closeWestern() { win.cancelCatalogueRoute(); westernLayer.active = false; win.restoreNamedCollectionsReturn() }
+    function closeWestern() {
+        win.cancelCatalogueRoute()
+        westernLayer.active = false
+        win.restoreNamedCollectionsReturn()
+        shellLayerFocus.restore(westernLayer)
+    }
 
     // ---- catalogue run page: the western shelf in baked mode (spec 2026-07-17).
     //      d: { gcdId, title?, cover?, resumeChapterId? } ----
-    function _openPinnedGcdSeries(d) {
+    function _openPinnedGcdSeries(d, opener) {
         var gcdId = Number((d && d.gcdId) || 0)
         var posts = (d && d.posts) || []
         if (!gcdId || !posts.length) return false
+        if (!westernLayer.active) shellLayerFocus.remember(westernLayer, undefined, opener)
         var rel = []
         for (var i = 0; i < posts.length; i++)
             rel.push({ id: String(posts[i]), url: "https://getcomics.org/?p=" + posts[i],
@@ -2521,7 +2641,8 @@ Window {
         return true
     }
 
-    function openGcdSeries(d) {
+    function openGcdSeries(d, opener) {
+        const returnFocus = opener || shellLayerFocus.capture(westernLayer)
         win.cancelCatalogueRoute();
         var generation = _catalogueRouteGeneration;
         var snapshot = win.catalogueRouteSnapshot();
@@ -2533,32 +2654,33 @@ Window {
         }, function() {
             if (generation !== _catalogueRouteGeneration || snapshot !== win.catalogueRouteSnapshot()) return;
             _catalogueRouteCancel = null;
-            win._openGcdSeriesReady(d);
+            win._openGcdSeriesReady(d, false, returnFocus);
         });
     }
-    function _openGcdSeriesReady(d, strictNamedCollection) {
+    function _openGcdSeriesReady(d, strictNamedCollection, opener) {
         if (typeof ComicsCatalog === "undefined" || !CatalogDelivery.available(ComicsCatalog)) {
-            if (_openPinnedGcdSeries(d)) return
+            if (_openPinnedGcdSeries(d, opener)) return
             if (strictNamedCollection) {
                 win.restoreNamedCollectionsReturn()
                 collectionsPanel.showMessage("This exact comic catalogue reference is unavailable. The saved item has been kept.")
                 return
             }
-            if (d && d.title) win._openWesternReady({ title: d.title }, true)
+            if (d && d.title) win._openWesternReady({ title: d.title }, true, opener)
             return
         }
         var gcdId = Number((d && d.gcdId) || 0)
         var s = ComicsCatalog.series(gcdId)
         if (!s || s.gcdId === undefined) {
-            if (_openPinnedGcdSeries(d)) return
+            if (_openPinnedGcdSeries(d, opener)) return
             if (strictNamedCollection) {
                 win.restoreNamedCollectionsReturn()
                 collectionsPanel.showMessage("This exact comic catalogue reference is unavailable. The saved item has been kept.")
                 return
             }
-            if (d && d.title) win._openWesternReady({ title: d.title }, true)
+            if (d && d.title) win._openWesternReady({ title: d.title }, true, opener)
             return
         }
+        if (!westernLayer.active) shellLayerFocus.remember(westernLayer, undefined, opener)
         var rows = ComicsCatalog.downloadsFor(gcdId)
         var rel = []
         for (var i = 0; i < rows.length; i++) {
@@ -2625,6 +2747,7 @@ Window {
         for (var i = 0; i < mains.length; i++) rel.push(_packRow(mains[i]))
         for (var j = 0; j < extras.length; j++) rel.push(_packRow(extras[j]))
         if (!rel.length) { console.warn("pack: openPackSeries — no volumes for", seriesId); return }
+        if (!westernLayer.active) shellLayerFocus.remember(westernLayer)
         westernLayer.baked = { packSeriesId: seriesId, releases: rel, cover: "" }
         westernLayer.title = (d && d.seriesTitle) || ""
         westernLayer.tagSlug = ""; westernLayer.tagId = 0
@@ -2646,6 +2769,7 @@ Window {
     //      `?p=<id>` is GetComics' permalink; ComicSeries.qml:531 feeds it to downloadIssue.
     //      d: { title, posts:[Number], year?, gcdId? } ----
     function openUniverseComicCatalogue(entry) {
+        if (!westernLayer.active) shellLayerFocus.remember(westernLayer)
         const nativeCatalogueOnly = entry.nativeCatalogueOnly === true
         const rows = (entry.issueIds || []).map(issue => ({
             id: "gcd:" + issue.id, name: issue.title || entry.title,
@@ -2683,6 +2807,7 @@ Window {
         }
         var posts = (d && d.posts) || []
         if (!posts.length) { console.warn("universes: openUniverseComic — no posts for", (d && d.title) || "(untitled)"); return }
+        if (!westernLayer.active) shellLayerFocus.remember(westernLayer)
         var gcdId = Number((d && d.gcdId) || 0)
         if (!Number.isInteger(gcdId) || gcdId <= 0) gcdId = 0
         // GCD is authoritative only for an unambiguous series. An era collection may
@@ -2764,7 +2889,8 @@ Window {
         return ComicsDb.ready() ? ComicsDb.seriesByTitle(title) : null
     }
 
-    function openComicSeries(d, pickerIntent) {
+    function openComicSeries(d, pickerIntent, opener) {
+        const returnFocus = opener || shellLayerFocus.capture(comicSeriesLayer)
         win.cancelCatalogueRoute();
         var generation = _catalogueRouteGeneration;
         var snapshot = win.catalogueRouteSnapshot();
@@ -2775,10 +2901,11 @@ Window {
         }, function() {
             if (generation !== _catalogueRouteGeneration || snapshot !== win.catalogueRouteSnapshot()) return;
             _catalogueRouteCancel = null;
-            win._openComicSeriesReady(d, pickerIntent);
+            win._openComicSeriesReady(d, pickerIntent, returnFocus);
         });
     }
-    function _openComicSeriesReady(d, pickerIntent) {
+    function _openComicSeriesReady(d, pickerIntent, opener) {
+        if (!comicSeriesLayer.active) shellLayerFocus.remember(comicSeriesLayer, undefined, opener)
         const pickerReturn = win.prepareDockPickDetail(comicSeriesLayer, pickerIntent)
         comicSeriesLayer.locgSid = (d && d.id) || ""
         comicSeriesLayer.locgMeta = (d && d.locgMeta) || ({})
@@ -2797,8 +2924,10 @@ Window {
         win.cancelCatalogueRoute()
         const pick = win.takeDockPickDetail(comicSeriesLayer, returnToPicker)
         comicSeriesLayer.active = false
-        if (!win.finishDockPickDetail(comicSeriesLayer, pick))
-            win.restoreNamedCollectionsReturn()
+        const reopenedPicker = win.finishDockPickDetail(comicSeriesLayer, pick)
+        if (!reopenedPicker) win.restoreNamedCollectionsReturn()
+        if (reopenedPicker || returnToPicker === false) shellLayerFocus.discard(comicSeriesLayer)
+        else shellLayerFocus.restore(comicSeriesLayer)
     }
 
     // ---- LOCG publisher grid: one publisher shelf (Marvel/DC/Image...) as a paginated
@@ -2834,6 +2963,8 @@ Window {
 
     // ---- Theatre detail: its own layer (Cinemeta meta + Torrentio sources), parallel to series ----
     function openTheatreSeries(item, pickerIntent) {
+        if (!theatreSeriesLayer.active)
+            shellLayerFocus.remember(theatreSeriesLayer, undefined, win.vaultOpener("theatre"))
         win.cancelCatalogueRoute()
         if (win.smartPickPlayerPending) win.closePlayer()
         const pickerReturn = win.prepareDockPickDetail(theatreSeriesLayer, pickerIntent)
@@ -2884,10 +3015,15 @@ Window {
         if (win.smartPickPlayerPending) win.closePlayer()
         const pick = win.takeDockPickDetail(theatreSeriesLayer, returnToPicker)
         theatreSeriesLayer.active = false
-        if (returnToPicker !== false && win.returnToVault("theatre")) return
+        if (returnToPicker !== false && win.returnToVault("theatre")) {
+            shellLayerFocus.restore(theatreSeriesLayer, () => true)
+            return
+        }
         if (win.vaultReturnIs("theatre")) vaultLayer.active = false
-        if (!win.finishDockPickDetail(theatreSeriesLayer, pick))
-            win.restoreNamedCollectionsReturn()
+        const reopenedPicker = win.finishDockPickDetail(theatreSeriesLayer, pick)
+        if (!reopenedPicker) win.restoreNamedCollectionsReturn()
+        if (reopenedPicker || returnToPicker === false) shellLayerFocus.discard(theatreSeriesLayer)
+        else shellLayerFocus.restore(theatreSeriesLayer)
     }
 
     // ---- video player: a fullscreen layer over everything; kept alive once opened so mpv
@@ -3260,8 +3396,9 @@ Window {
     }
 
     // ---- Tracker Sync Center: tracker connections, separate from Stremio Main Sync ----
-    function openSyncCenterPage() {
-        if (win.guardNamedCollectionsNavigation(function() { win.openSyncCenterPage() })) return
+    function openSyncCenterPage(invoker) {
+        if (win.guardNamedCollectionsNavigation(function() { win.openSyncCenterPage(invoker) })) return
+        if (!syncCenterLayer.active) shellLayerFocus.remember(syncCenterLayer, invoker, win.vaultOpener("sync"))
         developerToolsLayer.active = false
         const openingServices = win.vaultServerConnectionsPending || win.externalServiceCardsPending
 
@@ -3290,33 +3427,17 @@ Window {
     }
     function closeSyncCenterPage() {
         syncCenterLayer.active = false
-        if (win.returnToVault("sync")) return
-        win.focusTrackersDoor()
+        const reopenedVault = win.returnToVault("sync")
+        shellLayerFocus.restore(syncCenterLayer, function() { return reopenedVault })
     }
     function toggleSyncCenterPage() {
         !syncCenterLayer.active ? win.openSyncCenterPage() : win.closeSyncCenterPage()
-    }
-    // Return focus to the launcher when it carries the Sync shortcut.
-    function focusTrackersDoor() {
-        if (win.desktopPickerUtilities || win.portraitPickerUtilities) {
-            Qt.callLater(taskbar.focusPickerButton)
-            return
-        }
-        for (let i = 0; i < worldRepeater.count; ++i) {
-            const loader = worldRepeater.itemAt(i)
-            if (loader && loader.mode === worldStack.current && loader.item
-                    && loader.item.focusTrackersButton) {
-                const world = loader.item
-                Qt.callLater(function() { world.focusTrackersButton() })
-                return
-            }
-        }
-        Qt.callLater(function() { topbar.focusTrackersButton() })
     }
 
     // ---- Arc 35: local-first History, Highlights, and Stats ----
     function openHistoryStatsPage() {
         if (win.guardNamedCollectionsNavigation(function() { win.openHistoryStatsPage() })) return
+        if (!historyStatsLayer.active) shellLayerFocus.remember(historyStatsLayer)
 
         developerToolsLayer.active = false
         win.parkFeria(true)
@@ -3337,7 +3458,8 @@ Window {
         if (!win.ensureFeriaRuntime()) return
         if (!feriaLayer.open) win.openFeriaPage()
         if (!feriaLayer.item) return
-        accountCenter.close()
+        shellLayerFocus.remember(yourFeriaLayer, accountCenter.visible ? accountCenter.focusReturnItem : undefined)
+        accountCenter.close(false)
         feriaLayer.item.accountTab = ["history", "highlights", "stats"].indexOf(section) >= 0 ? section : "history"
         yourFeriaLayer.open = true
         taskbar.open = false
@@ -3345,9 +3467,11 @@ Window {
     }
     function closeYourFeriaPage() {
         yourFeriaLayer.open = false
+        shellLayerFocus.restore(yourFeriaLayer)
     }
     function closeHistoryStatsPage() {
         historyStatsLayer.active = false
+        shellLayerFocus.restore(historyStatsLayer)
     }
 
     // ---- Downloads page: the taskbar's own full page over everything non-immersive ----
@@ -3355,6 +3479,7 @@ Window {
     // closes the other two so only one taskbar surface is ever the front page (Task 2).
     function openDownloadsPage() {
         if (win.guardNamedCollectionsNavigation(function() { win.openDownloadsPage() })) return
+        if (!downloadsLayer.active) shellLayerFocus.remember(downloadsLayer)
 
         developerToolsLayer.active = false
         win.parkFeria(true)
@@ -3368,13 +3493,16 @@ Window {
         downloadsLayer.active = true
         taskbar.open = false
     }
-    function closeDownloadsPage() {
+    function closeDownloadsPage(restoreFocus = true) {
         downloadsLayer.active = false
         setGuiStallContext("navigate", currentSurface || "Home")
+        if (restoreFocus) shellLayerFocus.restore(downloadsLayer)
+        else shellLayerFocus.discard(downloadsLayer)
     }
 
     function openVaultPage() {
         if (win.guardNamedCollectionsNavigation(function() { win.openVaultPage() })) return
+        if (!vaultLayer.open) shellLayerFocus.remember(vaultLayer)
 
         developerToolsLayer.active = false
         win.parkFeria(true)
@@ -3389,9 +3517,11 @@ Window {
         taskbar.open = false
         if (vaultLayer.item) vaultLayer.item.restoreNavigationFocus()
     }
-    function closeVaultPage() {
+    function closeVaultPage(restoreFocus = true) {
         vaultLayer.active = false
         win.restoreNamedCollectionsReturn()
+        if (restoreFocus) shellLayerFocus.restore(vaultLayer)
+        else shellLayerFocus.discard(vaultLayer)
     }
 
     // Keep the originating Vault page alive while a title or source manager has focus.
@@ -3400,8 +3530,11 @@ Window {
         vaultLayer.item.rememberNavigationFocus()
         vaultLayer.returnContext = {
             destination: destination, world: worldStack.current, surface: currentSurface,
-            collection: namedCollectionsReturn
+            collection: namedCollectionsReturn, opener: shellLayerFocus.capture(null)
         }
+    }
+    function vaultOpener(destination) {
+        return win.vaultReturnIs(destination) ? vaultLayer.returnContext.opener : null
     }
     function vaultReturnIs(destination) {
         return !!vaultLayer.returnContext && vaultLayer.returnContext.destination === destination
@@ -3778,6 +3911,7 @@ Window {
     }
     function openExtensionsPage(world, configurationId, suggestedStreamSource) {
         if (win.guardNamedCollectionsNavigation(function() { win.openExtensionsPage(world, configurationId, suggestedStreamSource) })) return
+        if (!extensionsLayer.active) shellLayerFocus.remember(extensionsLayer)
 
         developerToolsLayer.active = false
         pendingExtensionConfiguration = String(configurationId || "")
@@ -3811,17 +3945,20 @@ Window {
         extensionsLayer.item.openConfiguration(pendingExtensionConfiguration)
         pendingExtensionConfiguration = ""
     }
-    function closeExtensionsPage() {
+    function closeExtensionsPage(restoreFocus = true) {
         pendingExtensionConfiguration = ""
         pendingStreamExtensionSetup = false
         pendingPlaySourcesBrowse = false
         pendingVinylResolver = false
         extensionsLayer.active = false
+        if (restoreFocus) shellLayerFocus.restore(extensionsLayer)
+        else shellLayerFocus.discard(extensionsLayer)
     }
 
     function openDeveloperToolsPage() {
         if (!win.dockScreenshot || developerToolsLayer.active) return
         if (win.guardNamedCollectionsNavigation(win.openDeveloperToolsPage)) return
+        shellLayerFocus.remember(developerToolsLayer)
 
         win.parkFeria(true)
         win.bookRouteGeneration += 1
@@ -3836,13 +3973,14 @@ Window {
     }
     function closeDeveloperToolsPage() {
         developerToolsLayer.active = false
-        Qt.callLater(taskbar.focusPickerButton)
+        shellLayerFocus.restore(developerToolsLayer)
     }
 
     // ---- Update page: the verified release chronicle, mutually exclusive with the other
     // taskbar full-pages. Opening it marks only the current release as seen; availability stays.
     function openUpdatePage() {
         if (win.guardNamedCollectionsNavigation(function() { win.openUpdatePage() })) return
+        if (!updateLayer.active) shellLayerFocus.remember(updateLayer)
 
         developerToolsLayer.active = false
         win.parkFeria(true)
@@ -3860,7 +3998,10 @@ Window {
         if (typeof Updates !== "undefined" && Updates.markSeen)
             Updates.markSeen()
     }
-    function closeUpdatePage() { updateLayer.active = false }
+    function closeUpdatePage() {
+        updateLayer.active = false
+        shellLayerFocus.restore(updateLayer)
+    }
     property Item feedbackInvoker: null
     FeedbackDraftStore {
         id: requestDrafts
@@ -3919,7 +4060,7 @@ Window {
             localLaunchToast.flash(qsTr("This device can only read EPUB editions."), false)
             return
         }
-        win.closeDownloadsPage()
+        win.closeDownloadsPage(false)
         if (item.world === "theatre") {
             // Downloaded videos take the SAME check-in as streams (spec 2026-07-06 parity):
             // a real session (taskbar tile, honest minimize) with identity (Continue store,
@@ -3960,7 +4101,7 @@ Window {
     function routeArrivingPlay(job) {
         if (!job || !String(job.url || "").length) return
         win.cancelCatalogueRoute()
-        win.closeDownloadsPage()
+        win.closeDownloadsPage(false)
         var prog = Progress.get("video", job.id || "")
         var pos = (prog && prog.resume && Number(prog.resume.position || 0) > 0)
                   ? Number(prog.resume.position) : 0
@@ -3987,7 +4128,7 @@ Window {
         return ""
     }
     function routeDownloadWorld(worldKey) {
-        win.closeDownloadsPage()
+        win.closeDownloadsPage(false)
         var medium = worldKey === "tankoban" ? "Tankoban"
                    : (worldKey === "biblio" || worldKey === "audiobook") ? "Biblio"
                    : worldKey === "vinyl" ? "Vinyl" : "Theatre"
@@ -4038,7 +4179,7 @@ Window {
     }
     function routeDownloadedAudiobook(item, pickerIntent) {
         if (!item || !String(item.bookPath || "").length || (pickerIntent && item.missing)) return
-        if (!pickerIntent) win.closeDownloadsPage()
+        if (!pickerIntent) win.closeDownloadsPage(false)
         const sessionId = win.openBookSession(item.bookPath, {
             "id": item.bookId || item.bookPath,
             "title": item.title || "Book",
@@ -4056,7 +4197,7 @@ Window {
         if (key && !item.missing && downloads && downloads.resolveRecordingKey(key) === key
                 && audiobookFlow.openListen(key, item)) {
             if (worldStack.current !== "Biblio") win.openWorld("Biblio")
-            win.closeDownloadsPage()
+            win.closeDownloadsPage(false)
         } else if (downloadsLayer.item) {
             downloadsLayer.item.abRefresh()
             downloadsLayer.item.mutationMessage = qsTr("This downloaded recording could not be opened.")
@@ -4436,23 +4577,26 @@ Window {
         return target.activeFocus === true || (snapshot.owner && snapshot.owner.activeFocus === true)
     }
 
-    function openBook(b, pickerIntent) {
+    function openBook(b, pickerIntent, opener) {
+        const snapshot = opener || win.vaultOpener("book") || shellLayerFocus.capture(bookLayer)
         if (!BiblioApi.bookIdentity(b)) {
-            win.resolveBiblioTitle(BiblioApi.bookForRoute(b), false, pickerIntent)
+            win.resolveBiblioTitle(BiblioApi.bookForRoute(b), false, pickerIntent, snapshot)
             return
         }
         win.cancelCatalogueRoute()
         const pickerReturn = win.prepareDockPickDetail(bookLayer, pickerIntent)
         win.pendingBookReturn = null
-        if (!bookLayer.active)
+        if (!bookLayer.active) {
+            shellLayerFocus.remember(bookLayer, undefined, snapshot)
             win.bookReturnSnapshot = win._captureBookReturn()
+        }
         win.bookRouteGeneration += 1
         bookLayer.book = BiblioApi.bookForRoute(b)
         bookLayer.active = true
         win.attachDockPickDetail(bookLayer, pickerReturn)
     }
 
-    function resolveBiblioTitle(book, audio, pickerIntent) {
+    function resolveBiblioTitle(book, audio, pickerIntent, opener) {
         if (!book.title) return
         win.cancelCatalogueRoute()
         const generation = _catalogueRouteGeneration
@@ -4462,7 +4606,7 @@ Window {
         biblioMatchPicker.matches = []
         biblioMatchPicker.loading = true
         biblioMatchPicker.message = ""
-        biblioMatchIntent = pickerIntent || null
+        biblioMatchIntent = { picker: pickerIntent, opener: opener }
         biblioMatchPicker.open()
         let completed = false
         function resolved(books, error) {
@@ -4470,7 +4614,7 @@ Window {
             if (generation !== _catalogueRouteGeneration) return
             _catalogueRouteCancel = null
             if (books.length === 1) {
-                win.openBiblioMatch(books[0], audio, pickerIntent)
+                win.openBiblioMatch(books[0], audio, biblioMatchIntent)
                 return
             }
             biblioMatchPicker.matches = books
@@ -4487,8 +4631,8 @@ Window {
     }
 
     property var biblioMatchIntent: null
-    function openBiblioMatch(book, audio, pickerIntent) {
-        if (!audio) { win.openBook(book, pickerIntent); return }
+    function openBiblioMatch(book, audio, intent) {
+        if (!audio) { win.openBook(book, intent?.picker, intent?.opener); return }
         win.cancelCatalogueRoute()
         audiobookFlow.openWork(book.workId, book.recordingId, book)
     }
@@ -4505,13 +4649,19 @@ Window {
         var snapshot = win.bookReturnSnapshot
         win.bookReturnSnapshot = null
         bookLayer.active = false
-        if (win.returnToVault("book")) return
-        if (win.finishDockPickDetail(bookLayer, pick) || win.restoreNamedCollectionsReturn()) return
-        if (snapshot)
-            Qt.callLater(function() {
-                if (generation === win.bookRouteGeneration)
-                    win._restoreBookReturn(snapshot, generation)
-            })
+        if (win.returnToVault("book")) {
+            shellLayerFocus.restore(bookLayer, () => true)
+            return
+        }
+        if (win.finishDockPickDetail(bookLayer, pick)) {
+            shellLayerFocus.discard(bookLayer)
+            return
+        }
+        const reopenedCollections = win.restoreNamedCollectionsReturn()
+        shellLayerFocus.restore(bookLayer, function(reason) {
+            return !reopenedCollections && reason !== Qt.MouseFocusReason && snapshot
+                && win._restoreBookReturn(snapshot, generation)
+        })
     }
 
     // ---- the reader: the FRESH reader (reader2 — native QML chrome over the vendored Anx
@@ -4594,11 +4744,15 @@ Window {
         } else if (worldSearchLayer.searchMode === "Theatre") win.openTheatreSeries(data)
     }
 
-    function openWallpaperSearch(world) {
+    function openWallpaperSearch(world, invoker) {
+        if (!wallpaperLayer.active) shellLayerFocus.remember(wallpaperLayer, invoker)
         wallpaperLayer.targetWorld = world || currentSurface || "Home"
         wallpaperLayer.active = true
     }
-    function closeWallpaperSearch() { wallpaperLayer.active = false }
+    function closeWallpaperSearch() {
+        wallpaperLayer.active = false
+        shellLayerFocus.restore(wallpaperLayer)
+    }
 
     // ---- Continue: the center control resumes; the rest of the thumbnail
     //      opens the series/detail page, consistently across media. ----
@@ -6773,6 +6927,7 @@ Window {
             if (item.backLabel !== undefined)
                 item.backLabel = Qt.binding(function() { return win.vaultReturnIs("tankoban") ? qsTr("Vault")
                     : worldStack.current.length ? worldStack.current : "Home" })
+            if (!item.openChapterId.length) shellLayerFocus.enter(item)
         }
     }
 
@@ -6824,6 +6979,7 @@ Window {
             item.readerFullscreenRequested.connect(win.toggleFullscreenShell)
             item.readerCloseRequested.connect(win.closeComicReader)
             item.readerBackRequested.connect(win.closeComicReader)
+            if (!item.openChapterId.length) shellLayerFocus.enter(item)
         }
     }
 
@@ -6864,6 +7020,7 @@ Window {
             })
             item.locgMeta = comicSeriesLayer.locgMeta
             item.locgId = comicSeriesLayer.locgSid       // set LAST — triggers attach()
+            shellLayerFocus.enter(item)
         }
     }
 
@@ -7036,6 +7193,7 @@ Window {
             if (theatreSeriesLayer.pendingItem && theatreSeriesLayer.pendingItem.resumeSources
                     && item.openResumeSources)
                 item.openResumeSources(theatreSeriesLayer.pendingItem.resumeSources)
+            else shellLayerFocus.enter(item)
         }
     }
 
@@ -7203,6 +7361,7 @@ Window {
             item.closeRequested.connect(function() { win.requestApplicationQuit() })
             item.readAlongRequested.connect(function(ebook, key) { win.openReadAlong(ebook, key, true) })
             item.readRequested.connect(win.openBookSession)
+            shellLayerFocus.enter(item)
         }
     }
 
@@ -7509,6 +7668,7 @@ Window {
                     item.mutationMessage = qsTr("This stalled download is no longer available.")
                 }
             })
+            shellLayerFocus.enter(item)
         }
     }
 
@@ -7562,6 +7722,7 @@ Window {
             item.fullscreenRequested.connect(win.toggleFullscreenShell)
             item.closeRequested.connect(function() { win.requestApplicationQuit() })
             win.finishNamedCollectionVaultOpen()
+            shellLayerFocus.enter(item)
         }
     }
 
@@ -8107,12 +8268,12 @@ Window {
             })
             item.reducedMotion = Qt.binding(function() { return win.reducedMotion })
             item.tributeRequested.connect(function(tribute) {
-                win.closeExtensionsPage()
+                win.closeExtensionsPage(false)
                 win.openTribute(tribute)
                 universeLayer.returnToExtensions = true
             })
             item.catalogueWorldRequested.connect(function(world) {
-                win.closeExtensionsPage()
+                win.closeExtensionsPage(false)
                 win.openWorld(world)
             })
             // Same global preference Discover/genres/search read — a live binding so
@@ -8214,6 +8375,7 @@ Window {
         onLoaded: {
             item.backdrop = wall
             item.updates = typeof Updates !== "undefined" ? Updates : null
+            item.shellHandlesBack = true
             item.reducedMotion = Qt.binding(function() { return win.reducedMotion })
             item.backRequested.connect(win.closeUpdatePage)
             item.minimizeRequested.connect(win.minimizeShell)
@@ -8430,13 +8592,7 @@ Window {
         }
         if (worldStack.current === "")
             return win.focusHomePrimary()
-        for (let i = 0; i < worldRepeater.count; ++i) {
-            const loader = worldRepeater.itemAt(i)
-            if (loader && loader.visible && loader.item
-                    && typeof loader.item.focusEntry === "function")
-                return loader.item.focusEntry()
-        }
-        return false
+        return win.focusCurrentWorldEntry(Qt.BacktabFocusReason)
     }
 
     Taskbar {
@@ -8550,20 +8706,23 @@ Window {
         downloadsBadge: win.totalActiveDownloads
         downloadsActive: downloadsLayer.active
         onDownloadsClicked: {
-            if (taskbar.pickerShown) taskbar.open = false
             if (!downloadsLayer.active) win.openDownloadsPage()
-            else win.closeDownloadsPage()
+            else {
+                if (taskbar.pickerShown) taskbar.open = false
+                win.closeDownloadsPage()
+            }
         }
         collectionsActive: collectionsPanel.showing
-        onCollectionsClicked: viaPointer => {
-            if (taskbar.pickerShown) taskbar.open = false
-            if (collectionsPanel.showing) win.closeNamedCollectionsPage(!viaPointer)
-            else win.openNamedCollectionsPage()
+        onCollectionsClicked: {
+            if (collectionsPanel.showing) {
+                if (taskbar.pickerShown) taskbar.open = false
+                win.closeNamedCollectionsPage()
+            } else win.openNamedCollectionsPage()
         }
         vaultActive: vaultLayer.open
         onVaultClicked: {
-            if (taskbar.pickerShown) taskbar.open = false
             if (vaultLayer.visible && vaultLayer.status === Loader.Ready) {
+                if (taskbar.pickerShown) taskbar.open = false
                 win.closeVaultPage()
             } else if (!vaultLayer.active || vaultLayer.status !== Loader.Loading) {
                 if (vaultLayer.status === Loader.Error)
@@ -8610,6 +8769,7 @@ Window {
 
     WatchPartyJoinSheet {
         id: watchPartyJoinSheet
+        layerFocusOwner: shellLayerFocus
         controller: typeof WatchPartyUi !== "undefined" ? WatchPartyUi : null
         x: Math.round((win.layoutWidth - width) / 2)
         y: Math.round((win.layoutHeight - height) / 2)
@@ -8773,14 +8933,29 @@ Window {
         Behavior on opacity { NumberAnimation { duration: 140 } }
 
         function refresh() { model = (typeof LocalLaunch !== "undefined") ? LocalLaunch.recentItems() : [] }
+        shellOwnsFocusReturn: true
         function toggle() { open = !open }
-        onOpenChanged: { if (open) refresh(); opacity = open ? 1 : 0 }
+        onOpenChanged: {
+            if (open) {
+                shellLayerFocus.remember(openRecentPanel)
+                refresh()
+            } else if (!openingRecent) shellLayerFocus.restore(openRecentPanel)
+            opacity = open ? 1 : 0
+        }
+        property bool openingRecent: false
+        onDismissRequested: open = false
         Component.onCompleted: refresh()
         Connections {
             target: (typeof LocalLaunch !== "undefined") ? LocalLaunch : null
             function onRecentChanged() { openRecentPanel.refresh() }
         }
-        onReopenRequested: (entry) => { win.reopenRecent(entry); openRecentPanel.open = false }
+        onReopenRequested: (entry) => {
+            openingRecent = true
+            open = false
+            openingRecent = false
+            shellLayerFocus.discard(openRecentPanel)
+            win.reopenRecent(entry)
+        }
         onClearRequested: if (typeof LocalLaunch !== "undefined") LocalLaunch.clearRecent()
     }
 
@@ -8890,11 +9065,13 @@ Window {
                 win.closeWallpaperSearch()
             })
             item.forceActiveFocus()
+            shellLayerFocus.enter(item)
         }
         onActiveChanged: if (active && item) {
             item.targetWorld = wallpaperLayer.targetWorld
             item.inheritedImageUrl = win.wallpaperSource
             item.forceActiveFocus()
+            shellLayerFocus.enter(item)
         }
     }
 
@@ -8960,6 +9137,7 @@ Window {
         id: accountCenter
         objectName: "accountCenter"
         anchors.fill: dockScene
+        layerFocusOwner: shellLayerFocus
         onMinimizeRequested: win.minimizeShell()
         onFullscreenRequested: win.toggleFullscreenShell()
         onQuitRequested: win.requestApplicationQuit()
@@ -9017,12 +9195,13 @@ Window {
         id: accountFlyout
         objectName: "accountFlyout"
         anchors.fill: dockScene
+        layerFocusOwner: shellLayerFocus
         controller: typeof AccountController !== "undefined" ? AccountController : null
         accountSettings: accountCenter
         onTheatreSyncRequested: function(invoker) { win.openTheatreSyncFromAccount(invoker) }
         utilityEntries: win.androidHost
-        onTrackersRequested: win.openSyncCenterPage()
-        onWallpaperRequested: win.openWallpaperSearch()
+        onTrackersRequested: invoker => win.openSyncCenterPage(invoker)
+        onWallpaperRequested: invoker => win.openWallpaperSearch(undefined, invoker)
         initial: {
             const who = (typeof AccountController !== "undefined" && AccountController)
                         ? AccountController.username : "";

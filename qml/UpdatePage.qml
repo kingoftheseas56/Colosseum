@@ -10,6 +10,7 @@ Item {
     property Item backdrop: null
     property var updates: null
     property bool reducedMotion: false
+    property bool shellHandlesBack: false
     signal backRequested()
     signal minimizeRequested()
     signal fullscreenRequested()
@@ -427,7 +428,11 @@ Item {
     Shortcut {
         objectName: "colosseumUpdateEscape"
         sequence: "Escape"
+        enabled: !root.shellHandlesBack
         onActivated: root.backRequested()
     }
-    Keys.onEscapePressed: root.backRequested()
+    Keys.onEscapePressed: event => {
+        event.accepted = !root.shellHandlesBack
+        if (event.accepted) root.backRequested()
+    }
 }

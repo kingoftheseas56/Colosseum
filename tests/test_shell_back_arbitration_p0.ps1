@@ -58,14 +58,14 @@ Assert-Contains $main 'case "syncCenter":' `
     "Shell Escape must close the Sync dossier before the full page."
 Assert-Contains $main 'syncCenterLayer.item.requestEscape()' `
     "Sync Center Escape must delegate to its nested-dossier Back contract."
-Assert-Contains $main 'function openSyncCenterPage()' `
+Assert-Contains $main 'function openSyncCenterPage(' `
     "The taskbar Sync intent must enter the real full-page route."
 Assert-Contains $main 'function closeSyncCenterPage()' `
     "The Sync Center must expose one shell close route."
-Assert-Contains $main 'win.focusTrackersDoor()' `
-    "Closing the Sync Center must restore keyboard focus to the top-bar trackers door."
-Assert-Contains $main 'function focusTrackersDoor()' `
-    "The shell must hand focus back to the trackers door of the front TopBar."
+Assert-Contains $main 'shellLayerFocus.remember(syncCenterLayer, invoker' `
+    "Opening the Sync Center must record the actual door, including an explicit invoker from Account."
+Assert-Contains $main 'shellLayerFocus.restore(syncCenterLayer,' `
+    "Closing the Sync Center must restore through the shared opener rule."
 Assert-Contains $main 'source: "TrackerSyncCenterPage.qml"' `
     "The Sync Center route must load the production page, not a test surface."
 Assert-Contains $main 'item.mainSyncRequested.connect(win.openStremioSyncPanel)' `

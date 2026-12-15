@@ -53,6 +53,7 @@ Rectangle {
         && controller.mode === "signedIn"
     property string activeSection: "profile"
     property Item focusReturnItem: null
+    property var layerFocusOwner: null
     // No Feria section on Android: qml/feria/ is not shipped there, so neither the rail
     // entry nor the feriaContent Loader may reference it (feriaOnly itself is unreachable).
     property bool feriaEnabled: false
@@ -211,20 +212,28 @@ Rectangle {
     }
 
     function open(section, invoker, context) {
-        if (!root.visible)
-            rememberInvoker(invoker)
+        if (!root.visible) {
+            if (layerFocusOwner) focusReturnItem = layerFocusOwner.remember(root, invoker || undefined)
+            else rememberInvoker(invoker)
+        }
         feriaOnly = context === "feria" && feriaSectionAvailable
         activeSection = railSections.some(function(row) { return row.id === section })
             ? section : railSections[0].id
         root.visible = true
         focusRail()
+        if (layerFocusOwner) Qt.callLater(function() { layerFocusOwner.enter(root) })
     }
 
-    function close() {
+    function close(restoreFocus = true) {
         if (!root.visible)
             return
         root.visible = false
-        restoreInvoker()
+        if (layerFocusOwner) {
+            focusReturnItem = null
+            if (restoreFocus) layerFocusOwner.restore(root)
+            else layerFocusOwner.discard(root)
+        } else if (restoreFocus) restoreInvoker()
+        else focusReturnItem = null
     }
 
     Keys.priority: Keys.AfterItem

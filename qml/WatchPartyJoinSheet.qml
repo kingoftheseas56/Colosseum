@@ -9,6 +9,7 @@ Popup {
 
     property var controller: null
     property Item focusReturnItem: null
+    property var layerFocusOwner: null
     readonly property bool signedIn: controller ? !!controller.signedIn : false
     readonly property bool inRoom: controller ? !!controller.inRoom : false
     readonly property string phase: controller ? String(controller.phase || "idle") : "idle"
@@ -68,7 +69,10 @@ Popup {
     }
 
     function openSheet() {
-        rememberInvoker()
+        if (!visible) {
+            if (layerFocusOwner) layerFocusOwner.remember(sheet)
+            else rememberInvoker()
+        }
         if (controller && controller.refreshIdentity)
             controller.refreshIdentity()
         roomInput.text = ""
@@ -79,7 +83,10 @@ Popup {
     }
 
     onOpened: focusInitial()
-    onClosed: restoreInvoker()
+    onClosed: {
+        if (layerFocusOwner) layerFocusOwner.restore(sheet)
+        else restoreInvoker()
+    }
 
     function canSubmitJoin() {
         if (!controller || controller.busy || !controller.serviceConfigured || inRoom)

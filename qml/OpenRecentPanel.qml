@@ -11,6 +11,7 @@ Rectangle {
 
     property var model: []
     property Item focusReturnItem: null
+    property bool shellOwnsFocusReturn: false
     readonly property int rowCount: model ? model.length : 0
     signal reopenRequested(var entry)
     signal clearRequested()
@@ -36,12 +37,11 @@ Rectangle {
     onVisibleChanged: {
         if (visible) {
             const w = panel.Window.window
-            panel.focusReturnItem = w ? w.activeFocusItem : null
+            if (!panel.shellOwnsFocusReturn) panel.focusReturnItem = w ? w.activeFocusItem : null
             Qt.callLater(function() {
-                const first = rows.count > 0 ? rows.itemAt(0) : null
-                if (first && first.keyboardAction.enabled) first.keyboardAction.forceActiveFocus(Qt.TabFocusReason)
-                else if (clearKey.enabled) clearKey.forceActiveFocus(Qt.TabFocusReason)
-                else panel.forceActiveFocus(Qt.TabFocusReason)
+                if (!panel.visible) return
+                const first = panel.focusableActions()[0] || panel
+                first.forceActiveFocus(Qt.TabFocusReason)
             })
         } else if (panel.focusReturnItem) {
             const target = panel.focusReturnItem

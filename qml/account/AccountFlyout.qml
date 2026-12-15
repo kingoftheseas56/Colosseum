@@ -13,6 +13,7 @@ Item {
     property var accountSettings: null
     property string initial: "?"
     property Item focusReturnItem: null
+    property var layerFocusOwner: null
     property bool stremioAvailable: typeof stremioSyncState !== "undefined" && !!stremioSyncState
     property bool nuvioAvailable: typeof NuvioAccounts !== "undefined" && !!NuvioAccounts
         && NuvioAccounts.available
@@ -20,8 +21,8 @@ Item {
     // Android has no app picker, so the utilities desktop keeps there (Sync, Wallpaper)
     // live in this menu instead of the top bar (Hemanth 2026-11-21).
     property bool utilityEntries: false
-    signal trackersRequested()
-    signal wallpaperRequested()
+    signal trackersRequested(Item invoker)
+    signal wallpaperRequested(Item invoker)
 
     readonly property string accountUsername: controller && controller.username || ""
     readonly property bool accountPresent: controller
@@ -88,9 +89,12 @@ Item {
 
     function open() {
         if (!visible) {
-            const active = root.Window.window ? root.Window.window.activeFocusItem : null
-            if (active && !SystemFocusContainment.isWithin(active, root))
-                focusReturnItem = active
+            if (layerFocusOwner) focusReturnItem = layerFocusOwner.remember(root)
+            else {
+                const active = root.Window.window ? root.Window.window.activeFocusItem : null
+                if (active && !SystemFocusContainment.isWithin(active, root))
+                    focusReturnItem = active
+            }
         }
         visible = true
         Qt.callLater(function() {
@@ -105,8 +109,12 @@ Item {
         visible = false
         const target = focusReturnItem
         focusReturnItem = null
-        if (restoreFocus !== false)
+        if (layerFocusOwner) {
+            if (restoreFocus === false) layerFocusOwner.discard(root)
+            else layerFocusOwner.restore(root)
+        } else if (restoreFocus !== false) {
             Qt.callLater(function() { root.focusItem(target) })
+        }
     }
 
     function toggle() { visible ? close() : open() }
@@ -141,10 +149,10 @@ Item {
             theatreSyncRequested(invoker)
             break
         case "trackers":
-            trackersRequested()
+            trackersRequested(invoker)
             break
         case "wallpaper":
-            wallpaperRequested()
+            wallpaperRequested(invoker)
             break
         default:
             if (accountSettings)

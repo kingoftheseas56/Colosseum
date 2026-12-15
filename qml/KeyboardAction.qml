@@ -55,11 +55,21 @@ Item {
         else if (action.focusEnabled && focusReason !== undefined
                 && (focusReason !== Qt.MouseFocusReason || action.focusOnPointer))
             action.forceActiveFocus(focusReason)
-        if (action.command && action.command.invoke)
-            return action.command.invoke(action)
         action.activationFocusReason = focusReason === undefined ? Qt.OtherFocusReason : focusReason
-        action.triggered()
-        return true
+        // A pointer activation need not take focus. Expose its real invoker only
+        // during dispatch so the shell can remember it without focusing the button.
+        const window = action.Window.window
+        const tracked = window && window.shellActivationItem !== undefined
+        const previous = tracked ? window.shellActivationItem : null
+        if (tracked) window.shellActivationItem = action
+        try {
+            if (action.command && action.command.invoke)
+                return action.command.invoke(action)
+            action.triggered()
+            return true
+        } finally {
+            if (tracked) window.shellActivationItem = previous
+        }
     }
     function requestContext(focusReason) {
         if (!action.enabled || !action.visible || !action.contextEnabled)

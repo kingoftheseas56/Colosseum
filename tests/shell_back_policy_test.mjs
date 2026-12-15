@@ -139,6 +139,8 @@ function dockRouteFixture() {
         applySeriesEditionProfile(_profile, id) { ctx.seriesLayer.malId = id; },
         closeOnePieceArc() {},
         _captureBookReturn: () => null,
+        // Focus behavior itself is exercised by the Qt overlay journeys.
+        shellLayerFocus: { capture() {}, remember() {}, restore() {}, discard() {} },
         setGuiStallContext() {},
         teardownSession() { ctx.bookReaderLayer.active = false; },
         requestPlayerEscape() { ctx.playerOpen = false; },
@@ -180,7 +182,7 @@ function dockRouteFixture() {
         'requestBookReaderEscape', 'closeSession', 'cancelCatalogueRoute', 'returnDockComicDetail',
         'backFromMangaReader', 'closeComicReader', 'snapshotDockPickDetail', 'prepareDockPickDetail',
         'attachDockPickDetail', 'takeDockPickDetail', 'restoreDockPickDetail', 'canReturnToDockPick',
-        'finishDockPickDetail', 'returnToVault', 'vaultReturnIs', 'switchWorldFromDockMap',
+        'finishDockPickDetail', 'returnToVault', 'vaultReturnIs', 'vaultOpener', 'switchWorldFromDockMap',
         'clearBrowsingPages', 'openWorld', 'closeWorld', 'showHome',
     ]) {
         const fn = new RegExp(`^    function ${name}\\([^\\n]*\\)\\s*\\{[\\s\\S]*?^    \\}`, 'm').exec(main);
