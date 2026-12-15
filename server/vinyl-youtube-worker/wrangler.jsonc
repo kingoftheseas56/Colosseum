@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "colosseum-vinyl-youtube",
+  "account_id": "69049ce787cd73028c878bf0953946f6",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-23",
+  "workers_dev": true,
+  "preview_urls": false,
+  "ratelimits": [
+    {
+      "name": "REQUESTS",
+      "namespace_id": "612151",
+      "simple": {
+        "limit": 90,
+        "period": 60,
+      },
+    },
+  ],
+}
