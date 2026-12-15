@@ -22,6 +22,17 @@ Button {
 
     Theme { id: theme }
 
+    // A TV remote's OK arrives as Select (keyboards' Enter/Return as well); a Basic
+    // Button only clicks on Space, so account screens were dead under a remote.
+    Keys.onPressed: function(event) {
+        if (control.enabled && !event.isAutoRepeat
+                && (event.key === Qt.Key_Select || event.key === Qt.Key_Enter
+                    || event.key === Qt.Key_Return)) {
+            control.click()
+            event.accepted = true
+        }
+    }
+
     contentItem: Text {
         text: control.text
         color: control.variant === "primary"

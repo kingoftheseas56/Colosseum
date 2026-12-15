@@ -3,6 +3,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Window
 import QtTest
 import "../../qml" as Colosseum
+import "../../qml/account" as Account
 
 // Sign-in on a TV: a remote has no Tab, so Up/Down must leave a single-line
 // field while Left/Right keep moving the text cursor. Desktop keeps its arrows.
@@ -37,6 +38,13 @@ TestCase {
                 TextField { id: username; objectName: "username"; width: 300; height: 46; text: "hemanth" }
                 TextField { id: password; objectName: "password"; width: 300; height: 46; echoMode: TextInput.Password }
                 Button { id: signIn; objectName: "signIn"; width: 300; height: 46; text: "Sign in"; focusPolicy: Qt.StrongFocus }
+                Account.AccountButton {
+                    id: continueLocal
+                    width: 300
+                    text: "Continue without an account"
+                    property int clicks: 0
+                    onClicked: clicks += 1
+                }
             }
         }
     }
@@ -76,5 +84,19 @@ TestCase {
         keyClick(Qt.Key_Down)
         wait(50)
         compare(username.activeFocus, true)
+    }
+
+    function test_remote_ok_clicks_account_buttons() {
+        continueLocal.clicks = 0
+        continueLocal.forceActiveFocus(Qt.TabFocusReason)
+        tryCompare(continueLocal, "activeFocus", true)
+        keyClick(Qt.Key_Select)
+        compare(continueLocal.clicks, 1)
+        keyClick(Qt.Key_Return)
+        compare(continueLocal.clicks, 2)
+        continueLocal.enabled = false
+        keyClick(Qt.Key_Select)
+        compare(continueLocal.clicks, 2)
+        continueLocal.enabled = true
     }
 }
