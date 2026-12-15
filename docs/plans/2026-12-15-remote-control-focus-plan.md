@@ -293,3 +293,11 @@ before it's fixed.
 - **Bottom taskbar overlaps "Search universes"** on Home at 1920x1080 TV.
 - **Vinyl fetches nothing on the TV**: every catalogue/search request returns `ok:false` (Home rows and search all empty). Not investigated, at Hemanth's call.
 - Worked: Home opens with focus on the world pills; Right x3 + OK opened Vinyl by remote keys.
+
+## Slice 3 on the TCL, 2026-12-16 (APK from 1f4eed2eb, CI run 49646687570)
+
+Sign-in fixes landed first (d5a04945d text fields, e62491de7 buttons on OK). Slice 3 (1f4eed2eb, built by Pi) verified
+by remote keys on the TCL in Biblio: top pill → featured slide → Read → Details (featured actions now reachable) →
+first card; Back from a row → tab bar; Back from the tab bar → Home with the Biblio pill focused; Right on the tab
+bar switches to Series with focus kept on the bar; Left back to Books, Down → the same card (Kingdom of Ash).
+Open: each CI build signs with a fresh debug key, so a new APK only installs after an uninstall (wipes app data).
