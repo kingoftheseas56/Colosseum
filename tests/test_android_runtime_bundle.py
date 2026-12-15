@@ -28,6 +28,8 @@ add_custom_target(colosseum)
 set(CMAKE_CURRENT_SOURCE_DIR "{(ROOT / 'native').as_posix()}")
 set(OPENSSL_ROOT_DIR "{(directory / 'openssl').as_posix()}")
 set(COLOSSEUM_NUVIO_ANDROID {"ON" if nuvio else "OFF"})
+# Every Android build ships Vinyl (native/CMakeLists.txt default ON since 2026-12-03).
+set(COLOSSEUM_VINYL_IN_APP ON)
 include("{(ROOT / 'native/cmake/android.cmake').as_posix()}")
 set_property(TARGET colosseum PROPERTY SOURCES "")
 ''')
@@ -80,7 +82,7 @@ class AndroidRuntimeBundleTest(unittest.TestCase):
         self.assertTrue((self.runtime / "qml/reader2/AndroidPaper.qml").is_file())
 
     def test_coming_soon_desktop_worlds_are_absent(self):
-        self.assertFalse((self.runtime / "qml/vinyl").exists())
+        self.assertTrue((self.runtime / "qml/vinyl/VinylHomeWidget.qml").is_file())
         self.assertFalse((self.runtime / "qml/feria").exists())
 
     def test_staged_manifests_match_exact_file_set_and_bytes(self):
@@ -147,11 +149,13 @@ class AndroidRuntimePolicyTest(unittest.TestCase):
         self.assertEqual([], android_java_policy_failures({
             "classes.dex": b"Lorg/colosseum/media/MediaAdmissionProbe;"}))
 
-    def test_vinyl_sources_and_imports_are_rejected(self):
-        files = {QML_PREFIX + "vinyl/World.qml": b"import QtQuick\nItem {}"}
-        self.assertIn("FORBIDDEN_QML_FILE vinyl/World.qml", qml_policy_failures(files))
-        files[QML_PREFIX + "World.qml"] = b'import "vinyl" as Vinyl\nItem {}'
+    def test_desktop_only_sources_and_imports_are_rejected(self):
+        # Vinyl ships on Android since it moved to Media3 (2026-12-03); Feria stays desktop-only.
+        files = {QML_PREFIX + "feria/World.qml": b"import QtQuick\nItem {}"}
+        self.assertIn("FORBIDDEN_QML_FILE feria/World.qml", qml_policy_failures(files))
+        files[QML_PREFIX + "World.qml"] = b'import "feria" as Feria\nItem {}'
         self.assertIn("FORBIDDEN_DESKTOP_IMPORT World.qml", qml_policy_failures(files))
+        self.assertEqual([], qml_policy_failures({QML_PREFIX + "vinyl/World.qml": b"import QtQuick\nItem {}"}))
 
     def test_vault_world_ships_but_retired_pages_do_not(self):
         for name in ("VaultDoor.qml", "VaultLibraryPage.qml", "VaultAccessCard.qml",
