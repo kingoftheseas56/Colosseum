@@ -8,6 +8,8 @@
 var ABB = "https://audiobookbay.lu";
 var ABB_LOOKUP_URL = "https://colosseum-tankorent.colosseum-watchparty-relay.workers.dev/v1/audiobookbay";
 var ABB_LOOKUP_TIMEOUT_MS = 22000;
+// A silent request used to exhaust the entire budget before retry was possible.
+var ABB_FIRST_ATTEMPT_MS = 9000;
 var ABB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 // Qt QML XMLHttpRequest does not expose a standard timeout property.
@@ -60,9 +62,9 @@ function requestText(url, done, options) {
     };
     try {
         stopTimer = requestTimer(function() {
-            finish(null, "timeout");
             xhr.onreadystatechange = null;
             try { xhr.abort(); } catch (e) {}
+            finish(null, "timeout");
         }, ms);
         // Never start an unbounded request if the host cannot provide a timer.
         if (!stopTimer) { finish(null, "offline"); return handle; }
@@ -89,7 +91,7 @@ function requestLookup(operation, payload, done) {
         active = attempt;
         attempt.handle = requestText(ABB_LOOKUP_URL + "/" + operation, function(text, reason) {
             var remaining = deadline - Date.now();
-            if (retry && remaining >= 3000 && (reason === "offline" || reason === "http-408"
+            if (retry && remaining >= 3000 && (reason === "timeout" || reason === "offline" || reason === "http-408"
                                              || /^http-5\d\d$/.test(reason || ""))) {
                 requestAttempt(remaining, false);
                 return;
@@ -110,7 +112,7 @@ function requestLookup(operation, payload, done) {
             done(response.result);
         }, { payload: payload, timeoutMs: timeoutMs });
     }
-    requestAttempt(ABB_LOOKUP_TIMEOUT_MS, true);
+    requestAttempt(ABB_FIRST_ATTEMPT_MS, true);
     return { cancel: function(notify) { if (active.handle) active.handle.cancel(notify); } };
 }
 

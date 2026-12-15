@@ -358,8 +358,32 @@ check('detail lookup exposes provider timeout and supports aborting the request'
   assert.equal(env.newest().aborted, true);
   assert.equal(values.length, 0);
   env.api.fetchDetail('rhythm-of-war', (value, reason) => values.push([value, reason]));
+  env.advance(9000);
+  env.fireTimers();
+  assert.deepEqual(values, []);
+  assert.equal(env.requests.length, 3);
+  assert.equal(env.requests[1].aborted, true);
+  assert.equal(Array.from(env.timers.values())[0].delay, 13000);
+  env.advance(13000);
   env.fireTimers();
   assert.deepEqual(values, [[null, 'timeout']]);
+});
+
+check('a silent search retries once and ignores a late first response', () => {
+  const env = environment();
+  const values = [];
+  env.api.search('Verity', 1, (page, error) => values.push([page.rows.length, error]));
+  const first = env.newest();
+  assert.equal(Array.from(env.timers.values())[0].delay, 9000);
+  env.advance(9000);
+  env.fireTimers();
+  assert.equal(first.aborted, true);
+  assert.equal(env.requests.length, 2);
+  assert.equal(env.newest().body, first.body);
+  workerResponse(first, {page:1, hasMore:false, rows:[]});
+  workerResponse(env.newest(), {page:1, hasMore:false, rows:[{title:'Verity', slug:'verity'}]});
+  assert.deepEqual(values, [[1, undefined]]);
+  assert.equal(env.timers.size, 0);
 });
 
 check('legacy lookup retries a transient failure and preserves a successful empty result', () => {

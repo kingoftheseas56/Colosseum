@@ -61,7 +61,7 @@ requests[0].respond(502, {});
 assert.equal(requests.length, 2);
 assert.equal(requests[1].payload, requests[0].payload);
 assert.equal(requests[1].url, requests[0].url);
-assert.equal(timers[1].interval, timers[0].interval - time);
+assert.equal(timers[1].interval, adapter.ABB_LOOKUP_TIMEOUT_MS - time);
 assert.equal(recovered.length, 0);
 requests[1].respond(200, success([row]));
 assert.equal(recovered.length, 1);

@@ -147,10 +147,12 @@ SearchSurface {
 
     // Keep the first arriving lane in place as its counterpart fills in.
     property bool firstWasAudio: false
+    // Bound the wait from the first audio response, even on a slow connection.
+    Timer { id: creditWindow; interval: 1000 }
     function unify(books, audio) {
         const rows = [];
         const grouped = new Map();
-        function add(row, sound) {
+        function add(row, sound, index) {
             if (!row?.title || (sound && !row.workId))
                 return;
             const key = BiblioApi.pairKey(row.title, row.author);
@@ -179,14 +181,16 @@ SearchSurface {
                 if (!item.recordings.some(a => a.workId === row.workId))
                     item.recordings.push(row);
             } else {
-                if (!item.ebook)
+                if (!item.ebook) {
                     item.ebook = row;
+                    item.bookIndex = index;
+                }
                 if (!item.ebooks.some(e => e.id === row.id)) item.ebooks.push(row);
             }
         }
         if (firstWasAudio)
             audio.forEach(r => add(r, true));
-        books.forEach(r => add(r, false));
+        books.forEach((r, i) => add(r, false, i));
         if (!firstWasAudio)
             audio.forEach(r => add(r, true));
         const items = rows.map(r => {
@@ -211,6 +215,7 @@ SearchSurface {
             const audiobook = !!a || localAudio;
             const description = [localBook ? qsTr("Ebook on device") : ebook ? qsTr("Ebook") : "", localAudio ? qsTr("Audiobook on device") : audiobook ? qsTr("Audiobook") : ""].filter(Boolean).join("   ·   ");
             const entry = {
+                bookIndex: r.bookIndex,
                 title: book.title,
                 subtitle: [book.author, book.year].filter(Boolean).join("   ·   "),
                 description,
@@ -290,13 +295,23 @@ SearchSurface {
                 }
             });
         });
-        // A partial title from a faster catalogue must not outrank an exact
-        // match. Preserve provider order inside each rank.
+        // For namesakes use the ebook catalogue's relevance order. Adding an
+        // audio credit later must not promote another author over that match.
+        const exact = items.filter(r => r.title.trim().toLowerCase() === term)
+        if (!resultFilter && bookLane.loading && !books.length && creditWindow.running
+                && !exact.some(r => r.local)
+                && (exact.length > 1 || (exact.length && !exact[0].data.book.author)))
+            return []
+
         function rank(r) {
             if (r.title.trim().toLowerCase() !== term) return 0
-            return r.local ? 3 : r.ebook && r.audiobook ? 2 : 1
+            return r.local ? 3 : r.ebook ? 2 : 1
         }
-        items.sort((a,b) => rank(b) - rank(a))
+        items.sort((a,b) => {
+            const diff = rank(b) - rank(a)
+            if (diff || rank(a) !== 2) return diff
+            return a.bookIndex - b.bookIndex
+        })
         if (resultFilter === 4)
             return series;
         if (resultFilter)
@@ -413,6 +428,8 @@ SearchSurface {
                     return;
                 if (!bookLane.rows.length && !audioLane.rows.length && rows?.length)
                     biblio.firstWasAudio = lane === audioLane;
+                if (lane === audioLane && bookLane.loading && rows?.length)
+                    creditWindow.restart();
                 lane.rows = rows || [];
                 if (lane === bookLane) biblio.expandSet()
                 if (lane === audioLane || lane === setAudio) {
@@ -453,6 +470,7 @@ SearchSurface {
         readonly property var results: biblio.unify(bookLane.rows.concat(setBooks.rows), audioLane.rows)
 
         function cancel() {
+            creditWindow.stop();
             biblio.stopDetails();
             setBooks.cancel();
             setAudio.cancel();

@@ -361,6 +361,46 @@ TestCase {
         compare(surface.topResult.data.book.seriesContext.volumes.length, 2)
     }
 
+    function test_biblio_namesakes_keep_book_relevance_in_either_order_data() {
+        return [{tag:"books first", audio:false}, {tag:"audio first", audio:true}]
+    }
+    function test_biblio_namesakes_keep_book_relevance_in_either_order(data) {
+        var ebooks, sound
+        const surface = createTemporaryObject(biblioSearch, testWindow.contentItem, {
+            historyStore: history, width: testWindow.width, height: testWindow.height,
+            searchDispatcher: (query, done) => { ebooks = done },
+            audioSearchDispatcher: (query, done) => { sound = done }
+        })
+        surface.fillAndSearch("Verity")
+        const books = [{id:1,title:"Verity",author:"Colleen Hoover"}, {id:2,title:"Verity",author:"Drew Avera"}]
+        const audio = [{workId:"d",title:"Verity",author:"Drew Avera"}, {workId:"c",title:"Verity"}]
+        if (data.audio) {
+            sound(audio)
+            compare(surface.topResult, null)
+            verify(surface.searching)
+            ebooks(books)
+        } else {
+            ebooks(books)
+            compare(surface.topResult.data.book.author, "Colleen Hoover")
+            sound(audio)
+        }
+        compare(surface.topResult.data.book.author, "Colleen Hoover")
+        compare(surface.results[1].data.book.audiobookWorkId, "d")
+    }
+    function test_biblio_ambiguous_audio_remains_available_on_slow_book_search() {
+        const surface = createTemporaryObject(biblioSearch, testWindow.contentItem, {
+            historyStore: history, searchDispatcher: () => {},
+            audioSearchDispatcher: (q,done) => done([{workId:"x",title:q,author:"A"}, {workId:"y",title:q,author:"B"}])
+        })
+        surface.fillAndSearch("Verity")
+        compare(surface.resultCount, 0)
+        surface.resultFilter = 2
+        compare(surface.resultCount, 2)
+        surface.resultFilter = 0
+        tryCompare(surface, "resultCount", 2, 2000)
+        verify(surface.searching)
+    }
+
     function test_biblio_unified_arrival_data() {
         return [{tag:"ebook first", audio:false}, {tag:"audio first", audio:true}]
     }
