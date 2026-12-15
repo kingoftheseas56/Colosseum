@@ -183,10 +183,10 @@ Item {
             x: inset
             y: header.y + header.height + 12
             width: parent.width - 2 * x
-            height: Math.max(0, parent.height - y - win.bottomInset)
+            height: Math.max(0, parent.height - y)
             clip: true
             contentWidth: width
-            contentHeight: body.height + 32
+            contentHeight: body.height + 32 + win.bottomInset
             boundsBehavior: Flickable.StopAtBounds
             Item {
                 id: body
@@ -214,9 +214,9 @@ Item {
                     }
                     Item {
                         id: artwork
-                        y: mobile ? 32 : 44
+                        y: 32
                         width: mobile ? 132 : parent.width
-                        height: mobile ? 174 : Math.min(337, win.height * .42, parent.width * .58)
+                        height: mobile ? 174 : Math.max(96, Math.min(337, parent.width * .58, page.height - win.bottomInset - meta.height - y - action.height - 48))
                         Repeater {
                             model: spot.isSeries ? Math.min(3, best.covers.length) : 1
                             Jacket {
@@ -256,7 +256,7 @@ Item {
                     Column {
                         id: meta
                         x: mobile ? 150 : 0
-                        y: mobile ? artwork.y + Math.max(0, (artwork.height - height) / 2) : artwork.y + artwork.height + 24
+                        y: mobile ? artwork.y + Math.max(0, (artwork.height - height) / 2) : artwork.y + artwork.height + 16
                         width: parent.width - x
                         spacing: mobile ? 7 : 9
                         Label {
@@ -264,11 +264,11 @@ Item {
                             text: best?.title || ""
                             horizontalAlignment: mobile ? Text.AlignLeft : Text.AlignHCenter
                             font.family: theme.display
-                            font.pixelSize: mobile ? 31 : spot.isSeries ? 43 : 55
+                            font.pixelSize: mobile ? 31 : Math.min(spot.isSeries ? 43 : 55, page.height * .08)
                             fontSizeMode: Text.HorizontalFit
                             minimumPixelSize: mobile ? 21 : 26
-                            wrapMode: Text.WordWrap
-                            maximumLineCount: 2
+                            wrapMode: mobile ? Text.WordWrap : Text.NoWrap
+                            maximumLineCount: mobile ? 2 : 1
                             elide: Text.ElideRight
                         }
                         Label {
@@ -291,7 +291,7 @@ Item {
                     ButtonFace {
                         id: action
                         objectName: "unifiedTopAction"
-                        y: mobile ? Math.max(meta.y + meta.height, artwork.y + artwork.height) + 23 : meta.y + meta.height + 26
+                        y: mobile ? Math.max(meta.y + meta.height, artwork.y + artwork.height) + 23 : meta.y + meta.height + 18
                         width: mobile ? parent.width : Math.min(310, parent.width)
                         anchors.horizontalCenter: parent.horizontalCenter
                         caption: best?.actionLabel || win.actionLabel

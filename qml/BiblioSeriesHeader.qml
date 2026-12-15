@@ -45,7 +45,7 @@ Column {
         clip: true
         spacing: width < 700 ? 14 : 26
         model: shelf.volumes
-        currentIndex: shelf.volumes.findIndex(v => v.audiobookWorkId === shelf.currentId)
+        currentIndex: shelf.volumes.findIndex(v => String(v.id) === shelf.currentId)
         ScrollBar.horizontal: ScrollBar {}
         delegate: Column {
             id: slot
@@ -59,7 +59,7 @@ Column {
                 radius: 5
                 color: "#243243"
                 border.width: 2
-                border.color: slot.modelData.audiobookWorkId === shelf.currentId ? theme.gold : "transparent"
+                border.color: String(slot.modelData.id) === shelf.currentId ? theme.gold : "transparent"
                 Text {
                     anchors.centerIn: parent
                     width: parent.width - 20
@@ -94,7 +94,7 @@ Column {
                 width: parent.width
                 elide: Text.ElideRight
                 text: slot.modelData.volumeNumber ? qsTr("Book %1").arg(slot.modelData.volumeNumber) : slot.modelData.title
-                color: slot.modelData.audiobookWorkId === shelf.currentId ? theme.gold : theme.inkDim
+                color: String(slot.modelData.id) === shelf.currentId ? theme.gold : theme.inkDim
                 font.family: theme.ui
                 font.pixelSize: 14
             }

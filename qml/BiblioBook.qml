@@ -34,18 +34,25 @@ Item {
         audiobookCatalog.revision
         const works = audiobookCatalog.series(seriesContext.id)?.works || []
         if (!works.length) return known
-        return Array.from(works).map(row => {
+        const result = Array.from(works).map(row => {
             const id = row.workId || row.id
             const match = known.find(v => v.audiobookWorkId === id)
             return Object.assign({}, match || { id: "audio:" + id, audiobookWorkId: id,
                 title: row.title, cover: row.coverUrl || row.cover || "", author: row.author || "" },
                 {volumeNumber: row.numberText || row.number_text || match?.volumeNumber || ""})
         })
+        for (const v of known) {
+            const n = Number(v.volumeNumber)
+            if (!n || result.some(row => Number(row.volumeNumber) === n)) continue
+            const index = result.findIndex(row => Number(row.volumeNumber) > n)
+            if (index > 0) result.splice(index, 0, v)
+        }
+        return result
     }
     function selectVolume(volume) {
         if (!volume || !seriesContext) return
         const selected = Object.assign({}, volume, {seriesContext})
-        if (!selected.author && audiobookCatalog?.work) {
+        if (selected.audiobookWorkId && !selected.author && audiobookCatalog?.work) {
             const work = audiobookCatalog.work(selected.audiobookWorkId) || {}
             selected.author = AudiobookFlowData.authorFor(work)
         }
@@ -1243,7 +1250,7 @@ Item {
                 heading: detail.seriesContext?.name || ""
                 author: detail.seriesContext?.volumes[0]?.author || ""
                 volumes: detail.volumes
-                currentId: detail.book.audiobookWorkId || ""
+                currentId: String(detail.book.id || "")
                 onChosen: volume => detail.selectVolume(volume)
             }
 

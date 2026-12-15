@@ -7156,6 +7156,7 @@ Window {
             item.backdrop = wall
             item.audioSessionRef = audioSession
             item.audiobookCatalog = audiobookFlow.catalog
+            item.contentBottomInset = Qt.binding(() => win.androidHost ? win.browseBottomInset : taskbar.closedSize + taskbar.bottomGap + 12)
             item.volumeRequested.connect(function(volume) { bookLayer.book = BiblioApi.bookForRoute(volume) })
             item.openExtensionsRequested.connect(function() { win.openExtensionsPage("biblio") })
             item.audiobookBridge = Qt.binding(function() {
@@ -7393,6 +7394,7 @@ Window {
             item.androidHost = win.androidHost
             item.audioFirst = searchLayer.audioFirst
             item.audiobookCatalog = audiobookFlow.catalog
+            item.bottomInset = Qt.binding(() => win.androidHost ? win.browseBottomInset : taskbar.closedSize + taskbar.bottomGap + 12)
             item.inventoryRevision = Qt.binding(() => win.ebookDownloadRevision + audiobookFlow.downloadsRevision)
             item.backRequested.connect(win.closeSearch)
             item.bookRequested.connect(win.openBook)

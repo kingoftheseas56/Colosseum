@@ -170,8 +170,9 @@ function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 // Publisher blurbs lead with marketing noise (bestseller badges, film tie-ins, copy counts,
 // asterisks). Scrub it so neither the tagline nor the drop-capped synopsis opens on a shout.
 function cleanBlurb(s) {
-    var d = stripHtml(s).replace(/\*+/g, " ");
+    var d = plainBookSynopsis(s).replace(/\*+/g, " ");
     var noise = [
+        /^(?:a series\s*)?the book behind the [^.]{0,200}season of [^.]{0,200}\.\s*/i,
         /(the\s+)?(instant\s+)?#?\s*1?\s*(international|new york times|usa today|sunday times|national|wall street journal)\s+bestsell\w*/ig,
         /(instant\s+)?#?\s*1\s+bestsell\w*/ig,
         /now a (major )?(motion picture|netflix|hbo|apple tv\+?|prime video|major series|tv series|film)[^.!?]*/ig,
@@ -241,6 +242,24 @@ function genreLine(genres, author, year) {
     return parts.join("  ·  ");
 }
 
+// Some publishers list the boxed set contents as consecutive bold lines.
+// Keep only an explicit list, never infer order from publication dates or search rank.
+function seriesContents(title, html) {
+    var name = /^(.+?)\s+series$/i.exec(String(title || ""));
+    if (!name) return null;
+    var lines = String(html || "").split(/<br\s*\/?>/i);
+    var titles = [];
+    for (var i = 0; i < lines.length; ++i) {
+        var line = /^\s*<b>([^<>]{2,100})<\/b>\s*$/i.exec(lines[i]);
+        var text = line ? stripHtml(line[1]) : "";
+        if (text && text === text.toUpperCase() && text !== text.toLowerCase()) {
+            titles.push(text.toLowerCase());
+        } else if (titles.length >= 3) break;
+        else titles = [];
+    }
+    return titles.length >= 3 ? { name: name[1].replace(/^the (?=a |an |the )/i, ""), titles: titles } : null;
+}
+
 // one iTunes Search ebook result → the shape BiblioBook.qml renders
 function fullBook(r) {
     var split = splitTagline(r.description);
@@ -248,6 +267,7 @@ function fullBook(r) {
     return {
         id: r.trackId,
         title: r.trackName || r.trackCensoredName || "Untitled",
+        seriesContents: seriesContents(r.trackName, r.description),
         author: r.artistName || "",
         year: year,
         genres: (r.genres || []).filter(function(g) { return g !== "Books"; }),

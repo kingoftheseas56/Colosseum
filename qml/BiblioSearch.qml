@@ -120,6 +120,31 @@ SearchSurface {
         }
     }
 
+    function authorKey(name) {
+        return String(name || "").toLowerCase().replace(/[.\s]+/g, "")
+    }
+
+    // When the author's leading result is a publisher set, use its title to
+    // retrieve the corresponding volumes once, retaining the author's other hits.
+    function expandSet() {
+        const set = bookLane.rows[0]
+        const term = provider.currentQuery
+        if (!set?.seriesContents || authorKey(set.author) !== authorKey(term)) return
+        const name = set.seriesContents.name
+        setBooks.run(term, (_, done) => searchDispatcher(name, (rows, error) => {
+            done((rows || []).filter(b => authorKey(b.author) === authorKey(set.author)
+                && set.seriesContents.titles.includes(b.title.toLowerCase())), error)
+        }))
+        setAudio.run(term, (_, done) => audioSearchDispatcher(name, done))
+    }
+
+    function queueDetails() {
+        stopDetails()
+        if (!audiobookCatalog?.work || !audiobookCatalog?.remoteQueryState || audiobookCatalog.ready?.()) return
+        unresolved = audioLane.rows.map((r, i) => !r.author ? i : -1).filter(i => i >= 0)
+        if (resolving) deferred.restart()
+    }
+
     // Keep the first arriving lane in place as its counterpart fills in.
     property bool firstWasAudio: false
     function unify(books, audio) {
@@ -156,7 +181,7 @@ SearchSurface {
             } else {
                 if (!item.ebook)
                     item.ebook = row;
-                item.ebooks.push(row);
+                if (!item.ebooks.some(e => e.id === row.id)) item.ebooks.push(row);
             }
         }
         if (firstWasAudio)
@@ -223,6 +248,22 @@ SearchSurface {
         grouped.forEach(group => {
             const members = group.members.sort((a, b) => Number(a.number) - Number(b.number));
             const m = group.membership;
+            // Fill only internal gaps when the named set agrees with at least
+            // two catalogue anchors and all its known numbered titles.
+            const set = books.find(b => b.seriesContents?.name.toLowerCase() === m.name.toLowerCase()
+                && authorKey(b.author) === authorKey(members[0].entry.data.book.author))
+            const titles = set?.seriesContents?.titles
+            if (titles && members.length >= 2 && members.every(v =>
+                    titles[Number(v.number) - 1] === v.entry.title.toLowerCase())) {
+                const last = Number(members[members.length - 1].number)
+                for (let n = Number(members[0].number) + 1; n < last; ++n) {
+                    if (members.some(v => Number(v.number) === n)) continue
+                    const candidates = items.filter(r => r.ebook && r.title.toLowerCase() === titles[n-1]
+                        && authorKey(r.data.book.author) === authorKey(set.author))
+                    if (candidates.length === 1) members.push({entry:candidates[0], number:String(n)})
+                }
+                members.sort((a,b) => Number(a.number) - Number(b.number))
+            }
             const volumes = members.map(v => Object.assign({}, v.entry.data.book, {
                     volumeNumber: v.number
                 }));
@@ -249,14 +290,23 @@ SearchSurface {
                 }
             });
         });
+        // A partial title from a faster catalogue must not outrank an exact
+        // match. Preserve provider order inside each rank.
+        function rank(r) {
+            if (r.title.trim().toLowerCase() !== term) return 0
+            return r.local ? 3 : r.ebook && r.audiobook ? 2 : 1
+        }
+        items.sort((a,b) => rank(b) - rank(a))
         if (resultFilter === 4)
             return series;
         if (resultFilter)
             return items.filter(r => resultFilter === 1 ? r.ebook : resultFilter === 2 ? r.audiobook : r.local);
-        const lead = series.find(s => s.title.toLowerCase() === term) || series.find(s => s.subtitle.toLowerCase() === term && s.data.book.seriesContext.volumes.length >= 2);
+        const lead = series.find(s => s.title.toLowerCase() === term)
+            || series.find(s => authorKey(s.subtitle) === authorKey(term)
+                && s.title.toLowerCase() === books[0]?.seriesContents?.name.toLowerCase());
         if (lead) {
-            const order = lead.data.book.seriesContext.volumes.map(v => v.audiobookWorkId);
-            const ordered = order.map(id => items.find(r => r.data.book.audiobookWorkId === id));
+            const order = lead.data.book.seriesContext.volumes.map(v => v.id);
+            const ordered = order.map(id => items.find(r => r.data.book.id === id));
             const rest = items.filter(r => !ordered.includes(r)).concat(series.filter(s => s !== lead));
             if (!rest.length)
                 lead.sectionLabel = qsTr("IN READING ORDER");
@@ -311,6 +361,8 @@ SearchSurface {
     onQueryChanged: {
         if (query.trim() !== provider.currentQuery) {
             biblio.stopDetails();
+            setBooks.reset();
+            setAudio.reset();
             bookLane.reset();
             audioLane.reset();
         }
@@ -362,11 +414,16 @@ SearchSurface {
                 if (!bookLane.rows.length && !audioLane.rows.length && rows?.length)
                     biblio.firstWasAudio = lane === audioLane;
                 lane.rows = rows || [];
-                if (lane === audioLane && biblio.audiobookCatalog?.work && biblio.audiobookCatalog?.remoteQueryState && !biblio.audiobookCatalog.ready?.()) {
-                    biblio.stopDetails();
-                    biblio.unresolved = lane.rows.map((r, i) => !r.author ? i : -1).filter(i => i >= 0);
-                    if (biblio.resolving)
-                        deferred.restart();
+                if (lane === bookLane) biblio.expandSet()
+                if (lane === audioLane || lane === setAudio) {
+                    const combined = setAudio.rows.concat(audioLane.rows)
+                    const seen = new Set()
+                    audioLane.rows = combined.filter(r => {
+                        if (seen.has(r.workId)) return false
+                        seen.add(r.workId)
+                        return true
+                    })
+                    biblio.queueDetails()
                 }
                 lane.error = error || "";
                 lane.cancelRequest = null;
@@ -377,6 +434,8 @@ SearchSurface {
         }
     }
 
+    ProviderLane { id: setBooks }
+    ProviderLane { id: setAudio }
     ProviderLane {
         id: bookLane
     }
@@ -388,13 +447,15 @@ SearchSurface {
         id: provider
         property string currentQuery: ""
         readonly property bool showSuggestions: false
-        readonly property bool loading: bookLane.loading || audioLane.loading
+        readonly property bool loading: bookLane.loading || audioLane.loading || setBooks.loading || setAudio.loading
         readonly property string error: bookLane.error || audioLane.error
         readonly property var groups: []
-        readonly property var results: biblio.unify(bookLane.rows, audioLane.rows)
+        readonly property var results: biblio.unify(bookLane.rows.concat(setBooks.rows), audioLane.rows)
 
         function cancel() {
             biblio.stopDetails();
+            setBooks.cancel();
+            setAudio.cancel();
             bookLane.cancel();
             audioLane.cancel();
         }
@@ -402,6 +463,8 @@ SearchSurface {
         function search(query) {
             currentQuery = query;
             biblio.stopDetails();
+            setBooks.reset();
+            setAudio.reset();
             bookLane.reset();
             audioLane.reset();
             if (query.length < 2)

@@ -20,6 +20,7 @@ TestCase {
                 property var backdrop: null
                 property var book: ({})
                 readonly property var bookDetails: book
+                property real contentBottomInset: 0
                 property var audioSessionRef
                 property var audiobookCatalog
                 property var audiobookBridge

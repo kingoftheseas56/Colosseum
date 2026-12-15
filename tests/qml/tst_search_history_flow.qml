@@ -2,6 +2,7 @@ import QtQuick 2.15
 import QtQuick.Window 2.15
 import QtTest 1.3
 import "../../qml" as Colosseum
+import "../../qml/BiblioApi.js" as BooksApi
 
 TestCase {
     name: "SearchHistoryFlow"
@@ -327,6 +328,37 @@ TestCase {
         compare(surface.resultStatus, "No audiobook matches")
         compare(surface.results.length, 2)
         compare(surface.bookResultCount, 2)
+    }
+
+    function test_partial_title_loses_to_exact_title_when_audio_wins_race() {
+        const surface = createTemporaryObject(biblioSearch, testWindow.contentItem, {historyStore: history})
+        surface.restoreQuery("North")
+        surface.firstWasAudio = true
+        const rows = surface.unify([{title:"North",author:"A",id:7}],
+            [{title:"The North Part One",author:"B",workId:"p"},{title:"North",author:"A",workId:"n"}])
+        compare(rows[0].data.book.id, 7)
+        compare(rows[0].data.book.audiobookWorkId, "n")
+    }
+
+    function test_author_series_gap_requires_consistent_publisher_order() {
+        const bundle = BooksApi.fullBook({trackId:10,trackName:"The A Journey Series", artistName:"J.R. Example",
+            description:"<b>RED</b><br /> <b>BLUE</b><br /> <b>GREEN</b>"})
+        const surface = createTemporaryObject(biblioSearch, testWindow.contentItem, {
+            historyStore:history,
+            searchDispatcher:(q, done) => done(q === "A Journey"
+                ? ["Red","Blue","Green"].map((title,i)=>({title,author:"J.R. Example",id:i+1})) : [bundle]),
+            audioSearchDispatcher:(q, done) => done(q === "A Journey"
+                ? [1,3].map(n=>({title:n===1?"Red":"Green",author:"J.R. Example",workId:"id"+n,
+                    series:[{id:"journey",name:"A Journey",numberText:String(n)}]})) : [])
+        })
+        surface.fillAndSearch("J. R. Example")
+        compare(surface.topResult.title, "A Journey")
+        const volumes = surface.topResult.data.book.seriesContext.volumes
+        compare(volumes.map(v=>v.title), ["Red","Blue","Green"])
+        verify(!volumes[1].audiobookWorkId)
+        bundle.seriesContents.titles = ["green","blue","red"]
+        surface.fillAndSearch("J. R. Example")
+        compare(surface.topResult.data.book.seriesContext.volumes.length, 2)
     }
 
     function test_biblio_unified_arrival_data() {
