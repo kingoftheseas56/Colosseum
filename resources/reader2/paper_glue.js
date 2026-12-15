@@ -895,8 +895,12 @@ const runProgrammatic = async fn => {
 // foliate Overlayer rects in a NON-INTERACTIVE (pointer-events:none) SVG layer, so they never
 // steal the pointer from selection/link/footnote/highlight (which keep their exact behavior).
 // Opacity is soft so the glyphs read through.
-const READALONG_SENTENCE_COLOR = 'rgba(224, 166, 72, 0.17)'
-const READALONG_WORD_COLOR = 'rgba(246, 186, 62, 0.45)'
+// Original TTS palette, sentence then word.
+const narrationColours = {
+  grey: ['#8c8c9b', '#9a9aa8'], blue: ['#64a0ff', '#7ab0ff'],
+  yellow: ['#ffe664', '#fff090'], green: ['#64c878', '#7ad890'],
+  pink: ['#ff82aa', '#ff9abe'], orange: ['#ffb450', '#ffc878'],
+}
 
 // One dedicated Overlayer per section doc, SEPARATE from foliate's annotation overlay so
 // clear() never disturbs a reader's highlights. Built lazily; the empty SVG lingering in the
@@ -909,25 +913,33 @@ const makeReadAlongOverlay = doc => {
   try { (doc.body || doc.documentElement).appendChild(layer.element) } catch (e) {}
   const toRange = rd => { const r = doc.createRange(); r.setStart(rd.startNode, rd.startOffset); r.setEnd(rd.endNode, rd.endOffset); return r }
   return {
-    draw(kind, rd) {
+    draw(kind, rd, { colour, effect }) {
       try {
-        const color = kind === 'word' ? READALONG_WORD_COLOR : READALONG_SENTENCE_COLOR
-        layer.add('readalong-' + kind, toRange(rd), Overlayer.highlight, { color })
+        const [sentence, word] = narrationColours[colour] || narrationColours.grey
+        const line = kind === 'word' && ['underline', 'squiggly', 'strikethrough'].includes(effect)
+        const color = kind === 'sentence' ? sentence + '2e' : word + (line ? '38' : '61')
+        const range = toRange(rd)
+        layer.add('readalong-' + kind, range, Overlayer.highlight, { color })
+        if (line) layer.add('readalong-line', range, Overlayer[effect], { color: word })
       } catch (e) { /* boundary range — skip this frame */ }
     },
-    clear() { try { layer.remove('readalong-sentence') } catch (e) {} try { layer.remove('readalong-word') } catch (e) {} },
+    clear() { try { layer.remove('readalong-sentence') } catch (e) {} try { layer.remove('readalong-word'); layer.remove('readalong-line') } catch (e) {} },
   }
 }
 
 // The word's page-space rect (doc-relative, scroll-corrected) so the enlarged clone sits over
 // the word without touching the text flow. Bench-tuned geometry; null on failure.
-const measureReadAlong = (doc, rd) => {
+const measureReadAlong = (doc, rd, colour) => {
   try {
     const range = doc.createRange()
     range.setStart(rd.startNode, rd.startOffset); range.setEnd(rd.endNode, rd.endOffset)
     const r = range.getBoundingClientRect()
     const win = doc.defaultView || {}
-    return { left: r.left + (win.scrollX || 0), top: r.top + (win.scrollY || 0), width: r.width, height: r.height }
+    const css = win.getComputedStyle(rd.startNode.parentElement)
+    return { left: r.left + (win.scrollX || 0), top: r.top + (win.scrollY || 0), width: r.width, height: r.height,
+      font: css.font || [css.fontStyle, css.fontWeight, css.fontSize, css.fontFamily].join(' '),
+      tint: (narrationColours[colour] || narrationColours.grey)[1] + '38',
+      spacing: css.letterSpacing, ink: css.color, bg: appearance.theme?.bg ?? '#000000' }
   } catch (e) { return null }
 }
 

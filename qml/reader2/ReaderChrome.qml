@@ -82,7 +82,9 @@ Item {
     // to-narration chip stay hidden, so the chrome reads byte-for-byte as today.
     property bool readAlongAvailable: false
     property string readAlongMode: "sentenceWord"
-    property real readAlongWordScale: 1.0
+    property string readAlongEffect: "enlarge"
+    property string readAlongColour: "grey"
+    property real readAlongWordScale: 1.35
     property bool readAlongPreviewActive: false   // dragging the aligned rail (show the preview)
     property string readAlongPreviewLabel: ""     // "12:34 · Ch 3" (from the controller preview)
     property bool readAlongFollowDetached: false  // user navigated away → offer Return to narration
@@ -180,6 +182,7 @@ Item {
     signal audioScrubPreviewed(real fraction)  // hover/drag → preview only
     signal audioScrubCommitted(real fraction)  // release → one committed seek
     signal returnToNarrationRequested()        // the chip after a manual navigation detach
+    signal readAlongOptionPicked(string key, string value)
     signal readAlongModePicked(string mode)    // forwarded from the LeftPanel Text Sync control
     signal readAlongScaleChanged(real scale)
     // appearance edits forwarded to ReaderShell (which merges + persists + live-applies)
@@ -613,6 +616,9 @@ Item {
         readAlongAvailable: chrome.readAlongAvailable
         readAlongMode: chrome.readAlongMode
         readAlongWordScale: chrome.readAlongWordScale
+        readAlongEffect: chrome.readAlongEffect
+        readAlongColour: chrome.readAlongColour
+        onReadAlongOptionPicked: (key, value) => chrome.readAlongOptionPicked(key, value)
         onReadAlongModePicked: (m) => chrome.readAlongModePicked(m)
         onReadAlongScaleChanged: (s) => chrome.readAlongScaleChanged(s)
 

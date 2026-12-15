@@ -529,7 +529,7 @@ function appearanceDefaults() {
         // GLOBAL keys (reading habits, never per-book): images-in-dark + ruler + read-along.
         invertImages: true,
         rulerOn: false, rulerHeightPx: 92, rulerDimPct: 42, rulerYPct: 40,
-        readAlong: { mode: "sentenceWord", wordScale: 1.0 }
+        readAlong: readAlongDefaults()
     }
 }
 
@@ -987,44 +987,34 @@ function speedLabel(rate) {
 function readAlongModeValid_(mode) {
     return mode === "sentence" || mode === "word" || mode === "sentenceWord"
 }
-function readAlongDefaults() { return { mode: "sentenceWord", wordScale: 1.0 } }
-
-// readAlongFrom(appearance) → the persisted { mode, wordScale }, read back from the SAME
-// `settings.reader2` object appearance is stored in (its `.readAlong` sub-key), merged over
-// the defaults + validated. A missing/junk value falls back so the paper never sees garbage.
-// (Persisting read-along under `appearance.readAlong` reuses the appearance store round-trip:
-// applyAppearancePatch writes `all.reader2 = appearance` wholesale, so nesting here means the
-// two never clobber each other — exactly as the ruler controls ride along in `appearance`.)
-function readAlongFrom(appearance) {
-    var a = appearance || {}
-    var ra = (a.readAlong && typeof a.readAlong === "object") ? a.readAlong : {}
-    var mode = readAlongModeValid_(ra.mode) ? ra.mode : "sentenceWord"
-    var scale = Number.isFinite(ra.wordScale) ? clamp_(ra.wordScale, 1.0, 2.0) : 1.0
-    return { mode: mode, wordScale: scale }
+function readAlongDefaults() {
+    return { mode: "sentenceWord", effect: "enlarge", colour: "grey", wordScale: 1.35 }
 }
-
-// mergeReadAlong(appearance, patch) → a NEW appearance object with `.readAlong` updated by
-// `patch` (mode and/or wordScale), validated + clamped. Pure — every other appearance field
-// is copied through untouched so a read-along edit never disturbs theme/font/ruler/etc.
-function mergeReadAlong(appearance, patch) {
-    var out = mergeAppearance({}, appearance)     // shallow copy of the whole appearance
-    var cur = readAlongFrom(appearance)
-    var next = { mode: cur.mode, wordScale: cur.wordScale }
+function applyReadAlongOptions_(v, patch) {
     var p = patch || {}
-    if (p.mode !== undefined && p.mode !== null) next.mode = readAlongModeValid_(p.mode) ? p.mode : next.mode
-    if (p.wordScale !== undefined && p.wordScale !== null && Number.isFinite(Number(p.wordScale)))
-        next.wordScale = clamp_(p.wordScale, 1.0, 2.0)
-    out.readAlong = next
+    if (readAlongModeValid_(p.mode)) v.mode = p.mode
+    if (["enlarge", "highlight", "underline", "squiggly", "strikethrough"].indexOf(p.effect) >= 0)
+        v.effect = p.effect
+    if (["grey", "blue", "yellow", "green", "pink", "orange"].indexOf(p.colour) >= 0)
+        v.colour = p.colour
+    // Older profiles used 1.0 to mean no enlargement.
+    if (Number.isFinite(p.wordScale) && p.wordScale > 1)
+        v.wordScale = clamp_(p.wordScale, 1.1, 2.0)
+    return v
+}
+function readAlongFrom(appearance) {
+    return applyReadAlongOptions_(readAlongDefaults(), (appearance || {}).readAlong)
+}
+function mergeReadAlong(appearance, patch) {
+    var out = Object.assign({}, appearance || {})
+    out.readAlong = applyReadAlongOptions_(readAlongFrom(appearance), patch)
     return out
 }
-
-// readAlongStyleFromMode(mode, wordScale) → the paper.setReadAlongStyle() payload:
-// { mode, sentence, word, wordScale }. Sentence lights the sentence wash, Word lights the
-// word emphasis, Sentence + Word lights both. wordScale is the enlargement (1.0..2.0). Pure.
-function readAlongStyleFromMode(mode, wordScale) {
-    var m = readAlongModeValid_(mode) ? mode : "sentenceWord"
-    var scale = Number.isFinite(Number(wordScale)) ? clamp_(wordScale, 1.0, 2.0) : 1.0
-    return { mode: m, sentence: m !== "word", word: m !== "sentence", wordScale: scale }
+function readAlongStyle(appearance) {
+    var v = readAlongFrom(appearance)
+    v.sentence = v.mode !== "word"
+    v.word = v.mode !== "sentence"
+    return v
 }
 
 // scrubFractionToTimeMs(fraction, durationSec) → an absolute time IN THE CURRENT STREAM, in

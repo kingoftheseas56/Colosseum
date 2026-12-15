@@ -459,7 +459,7 @@ FocusScope {
         syncSpine = ""
         followOn = true
         lastPlayhead = null
-        paper.setReadAlongStyle(L.readAlongStyleFromMode(readAlongMode, readAlongWordScale))
+        paper.setReadAlongStyle(L.readAlongStyle(shell.appearance))
         ReadAlong.begin(bookId, bookPath, file, audioSession.currentIndex, Math.round(audioSession.position*1000))
     }
     function stopSync() {
@@ -768,7 +768,7 @@ FocusScope {
                                                   "readAlong", L.readAlongFrom(shell.appearance))
         persistAppearanceStore()
         if (shell.readAlongAvailable)
-            paper.setReadAlongStyle(L.readAlongStyleFromMode(shell.readAlongMode, shell.readAlongWordScale))
+            paper.setReadAlongStyle(L.readAlongStyle(shell.appearance))
     }
     // Return to narration: re-attach the controller and re-seed it with the current playhead.
     function returnToNarration() {
@@ -1241,7 +1241,7 @@ FocusScope {
                 shell.readAlongPreviewActive = false
                 shell.pendingReadAlongJump = false
                 if (shell.readAlongAvailable) {
-                    paper.setReadAlongStyle(L.readAlongStyleFromMode(shell.readAlongMode, shell.readAlongWordScale))
+                    paper.setReadAlongStyle(L.readAlongStyle(shell.appearance))
                     Qt.callLater(shell.startSync)
                 }
                 chrome.wake()                                     // orientation beat: show briefly on open, recede after 3s idle
@@ -1475,6 +1475,9 @@ FocusScope {
         bookId: shell.bookId                       // resolves the Sync-status card to this book (Task 7)
         readAlongMode: shell.readAlongMode
         readAlongWordScale: shell.readAlongWordScale
+        readAlongEffect: L.readAlongFrom(shell.appearance).effect
+        readAlongColour: L.readAlongFrom(shell.appearance).colour
+        onReadAlongOptionPicked: (key, value) => shell.applyReadAlongPatch(key, value)
         readAlongPreviewActive: shell.readAlongPreviewActive
         readAlongPreviewLabel: shell.readAlongPreviewLabel
         readAlongFollowDetached: shell.readAlongFollowDetached

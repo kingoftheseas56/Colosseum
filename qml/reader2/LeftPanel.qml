@@ -76,7 +76,9 @@ ReaderOverlay {
     // so the Audio pane reads byte-for-byte as it does today.
     property bool readAlongAvailable: false      // native read-along engine present for this book
     property string readAlongMode: "sentenceWord" // "sentence" | "word" | "sentenceWord"
-    property real readAlongWordScale: 1.0        // word enlargement (1.0..2.0)
+    property string readAlongEffect: "enlarge"
+    property string readAlongColour: "grey"
+    property real readAlongWordScale: 1.35        // word enlargement (1.1..2.0)
 
     // ---- Text Sync status (Task 7) — the honest per-chapter alignment status + controls ----
     // Bridge-free in the SAME sense as the rest of the panel: the native
@@ -156,6 +158,7 @@ ReaderOverlay {
     signal audioRecordingPicked(string key)
     onAudioRecordingKeyChanged: pickingAudioRecording = false
     // read-along (Task 6): ReaderShell persists the mode/enlargement + pushes them to the paper.
+    signal readAlongOptionPicked(string key, string value)
     signal readAlongModePicked(string mode)      // "sentence" | "word" | "sentenceWord"
     signal readAlongScaleChanged(real scale)     // word enlargement 1.0..2.0
 
@@ -217,7 +220,8 @@ ReaderOverlay {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.left: parent.left
-        color: Theme.panelBg
+        color: panel.activeTab === "audio" && panel.readAlongAvailable
+               ? Qt.rgba(Theme.panelBg.r, Theme.panelBg.g, Theme.panelBg.b, 0.99) : Theme.panelBg
 
         // slide in/out from the left edge (mock: transform .32s cubic-bezier(.2,.8,.2,1)).
         transform: Translate {
@@ -851,6 +855,125 @@ ReaderOverlay {
                         }
                     }
 
+                    // Text sync preferences for the attached recording.
+                    Rectangle {
+                        width: parent.width
+                        visible: panel.readAlongAvailable
+                        height: visible ? (tsCol.implicitHeight + 28) : 0
+                        radius: 11
+                        color: Theme.cardBg
+                        border.color: Theme.barBorder
+                        border.width: 1
+
+                        Column {
+                            id: tsCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 14
+                            spacing: 12
+
+                            Text {
+                                text: "Text sync"
+                                font.family: Theme.ui
+                                font.pixelSize: 11
+                                font.weight: Font.Bold
+                                font.letterSpacing: 1.4
+                                font.capitalization: Font.AllUppercase
+                                color: Theme.inkFaint
+                            }
+
+                            // segmented mode control — three equal cells, the active one gold.
+                            Row {
+                                width: parent.width
+                                spacing: 0
+                                readonly property real segW: (width - 2) / 3
+                                RaMode { width: parent.segW; label: "Sentence";      mode: "sentence" }
+                                RaMode { width: parent.segW; label: "Word";          mode: "word" }
+                                RaMode { width: parent.segW; label: "Both"; mode: "sentenceWord" }
+                            }
+
+                            Flow {
+                                width: parent.width
+                                visible: panel.readAlongMode !== "sentence"
+                                Repeater {
+                                    model: ["Enlarge", "Highlight", "Underline", "Squiggly", "Strikethrough"]
+                                    delegate: RaMode {
+                                        required property string modelData
+                                        required property int index
+                                        label: modelData
+                                        effect: modelData.toLowerCase()
+                                        width: Math.floor(parent.width / (index < 3 ? 3 : 2))
+                                    }
+                                }
+                            }
+
+                            Row {
+                                width: parent.width
+                                Repeater {
+                                    model: ["grey", "blue", "yellow", "green", "pink", "orange"]
+                                    delegate: Item {
+                                        required property string modelData
+                                        required property int index
+                                        width: parent.width / 6
+                                        height: 36
+                                        Rectangle {
+                                            anchors.centerIn: parent
+                                            width: 32; height: width; radius: width / 2
+                                            color: "transparent"
+                                            border.width: panel.readAlongColour === modelData ? 2 : 0
+                                            border.color: Theme.inkTitle
+                                            Rectangle {
+                                                anchors.centerIn: parent
+                                                width: 22; height: width; radius: width / 2
+                                                color: ["#9a9aa8", "#7ab0ff", "#fff090", "#7ad890", "#ff9abe", "#ffc878"][index]
+                                            }
+                                        }
+                                        ReaderKeyboardArea {
+                                            objectName: "readAlongColour_" + modelData
+                                            anchors.fill: parent
+                                            keyboardLabel: modelData
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: panel.readAlongOptionPicked("colour", modelData)
+                                        }
+                                    }
+                                }
+                            }
+
+                            Row {
+                                width: parent.width
+                                spacing: 10
+                                readonly property bool wordShown: panel.readAlongMode !== "sentence" && panel.readAlongEffect === "enlarge"
+                                visible: wordShown
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - 2 * 34 - 52 - 3 * parent.spacing
+                                    text: "Word size"
+                                    font.family: Theme.ui
+                                    font.pixelSize: 13
+                                    color: parent.wordShown ? Theme.inkDim : Theme.inkGhost
+                                }
+                                RaStep { symbol: "−"; enabledStep: parent.wordShown && panel.readAlongWordScale > 1.1
+                                         onStepped: panel.readAlongScaleChanged(Math.max(1.1, panel.readAlongWordScale - 0.05)) }
+                                Rectangle {
+                                    width: 52; height: 30; radius: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: "transparent"
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: panel.readAlongWordScale.toFixed(2) + "×"
+                                        font.family: Theme.ui
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                        color: parent.parent.wordShown ? Theme.inkTitle : Theme.inkGhost
+                                    }
+                                }
+                                RaStep { symbol: "+"; enabledStep: parent.wordShown && panel.readAlongWordScale < 2.0
+                                         onStepped: panel.readAlongScaleChanged(Math.min(2.0, panel.readAlongWordScale + 0.05)) }
+                            }
+                        }
+                    }
+
                     // Chapter-relative preview/commit rail. The shell owns seeks/history;
                     // cancelling (including chapter changes) never emits a commit.
                     Column {
@@ -1183,81 +1306,6 @@ ReaderOverlay {
                         }
                     }
 
-                    // --- TEXT SYNC controls (Task 6 — read-along) --- DORMANT-GATED: only
-                    // shows when the native read-along engine is present for this book. Mode
-                    // (Sentence / Word / Sentence + Word) + a word-enlargement stepper. Bridge-
-                    // free: it reports the pick up; ReaderShell persists it + styles the paper.
-                    Rectangle {
-                        width: parent.width
-                        visible: panel.readAlongAvailable
-                        height: visible ? (tsCol.implicitHeight + 28) : 0
-                        radius: 11
-                        color: Theme.cardBg
-                        border.color: Theme.barBorder
-                        border.width: 1
-
-                        Column {
-                            id: tsCol
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 14
-                            spacing: 12
-
-                            Text {
-                                text: "Text sync"
-                                font.family: Theme.ui
-                                font.pixelSize: 11
-                                font.weight: Font.Bold
-                                font.letterSpacing: 1.4
-                                font.capitalization: Font.AllUppercase
-                                color: Theme.inkFaint
-                            }
-
-                            // segmented mode control — three equal cells, the active one gold.
-                            Row {
-                                width: parent.width
-                                spacing: 0
-                                readonly property real segW: (width - 2) / 3
-                                RaMode { width: parent.segW; label: "Sentence";      mode: "sentence" }
-                                RaMode { width: parent.segW; label: "Word";          mode: "word" }
-                                RaMode { width: parent.segW; label: "Sentence + Word"; mode: "sentenceWord" }
-                            }
-
-                            // word enlargement stepper (− value +), disabled when Word emphasis is off.
-                            Row {
-                                width: parent.width
-                                spacing: 10
-                                readonly property bool wordShown: panel.readAlongMode !== "sentence"
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width - 3 * 34 - 2 * parent.spacing
-                                    text: "Word size"
-                                    font.family: Theme.ui
-                                    font.pixelSize: 13
-                                    color: parent.wordShown ? Theme.inkDim : Theme.inkGhost
-                                }
-                                RaStep { symbol: "−"; enabledStep: parent.wordShown && panel.readAlongWordScale > 1.0
-                                         onStepped: panel.readAlongScaleChanged(Math.max(1.0, panel.readAlongWordScale - 0.1)) }
-                                Rectangle {
-                                    width: 34; height: 30; radius: 8
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    color: "transparent"
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: (Math.round(panel.readAlongWordScale * 10) / 10).toFixed(1) + "×"
-                                        font.family: Theme.ui
-                                        font.pixelSize: 12
-                                        font.weight: Font.DemiBold
-                                        color: parent.parent.wordShown ? Theme.inkTitle : Theme.inkGhost
-                                    }
-                                }
-                                RaStep { symbol: "+"; enabledStep: parent.wordShown && panel.readAlongWordScale < 2.0
-                                         onStepped: panel.readAlongScaleChanged(Math.min(2.0, panel.readAlongWordScale + 0.1)) }
-                            }
-                        }
-                    }
-
                     // --- THE PLAYLIST (Hemanth 2026-07-18: every chapter/file of the audiobook,
                     // listed the way Contents lists the book's chapters — filenames as labels;
                     // tap a row to play it; the playing row is marked gold. The transport
@@ -1400,7 +1448,8 @@ ReaderOverlay {
         id: raSeg
         property string label: ""
         property string mode: ""
-        readonly property bool active: panel.readAlongMode === raSeg.mode
+        property string effect: ""
+        readonly property bool active: effect ? panel.readAlongEffect === effect : panel.readAlongMode === raSeg.mode
         height: 34
         Rectangle {
             anchors.fill: parent
@@ -1427,7 +1476,11 @@ ReaderOverlay {
             keyboardLabel: raSeg.label
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: panel.readAlongModePicked(raSeg.mode)
+            objectName: "readAlong_" + (raSeg.effect || raSeg.mode)
+            onClicked: {
+                if (raSeg.effect) panel.readAlongOptionPicked("effect", raSeg.effect)
+                else panel.readAlongModePicked(raSeg.mode)
+            }
         }
     }
 

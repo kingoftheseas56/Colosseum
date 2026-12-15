@@ -16,6 +16,9 @@
 import { createReadAlongPainter, canonicalWalk, resolveCanonicalSpan }
     from '../resources/reader2/alignment_text.js'
 
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+
 let fails = 0
 const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fails++ }
 
@@ -199,6 +202,31 @@ const fullCue = { spineHref: CH, sentence: { start: 0, end: 20 }, word: { start:
     const rw = Ww.overlayRecords[0]
     check(rw.draws.some(d => d.kind === 'word') && !rw.draws.some(d => d.kind === 'sentence'),
         'style "word" draws the emphasis only')
+}
+
+// Changing preferences on a paused cue must repaint without another audio tick.
+{
+    const logic = readFileSync(new URL('../qml/reader2/Reader2Logic.js', import.meta.url), 'utf8')
+    const L = {}
+    runInNewContext(logic.replace(/^\.pragma library.*$/m, ''), L)
+    const initial = L.readAlongStyle({ readAlong: { wordScale: 1 } })
+    check(initial.effect === 'enlarge' && initial.wordScale === 1.35 && initial.colour === 'grey',
+        'legacy defaults start with Enlarge at 1.35')
+    const W = makeWorld(initial)
+    W.painter.paint(fullCue)
+    check(!!cloneLayerOf(W.body), 'enlarged word on first cue')
+    let appearance = { theme: 'night' }
+    for (const effect of ['underline', 'highlight', 'squiggly', 'strikethrough', 'enlarge']) {
+        appearance = L.mergeReadAlong(appearance, { effect })
+        for (const colour of ['grey', 'orange', 'pink', 'blue', 'yellow', 'green']) {
+            appearance = L.mergeReadAlong(appearance, { colour })
+            W.painter.setStyle(L.readAlongStyle(JSON.parse(JSON.stringify(appearance))))
+            const last = W.overlayRecords[0].draws.at(-1)
+            check(last.o.effect === effect && last.o.colour === colour &&
+                !!cloneLayerOf(W.body) === (effect === 'enlarge'), effect + ' / ' + colour)
+        }
+    }
+    check(appearance.theme === 'night', 'preserved unrelated reader settings')
 }
 
 console.log(`PASS read-along painter resolves, repaints idempotently, clears clean, seeks on double-click`)
