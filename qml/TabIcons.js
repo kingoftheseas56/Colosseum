@@ -9,7 +9,7 @@ const worldFiles = {
 }
 
 const sectionKeys = [
-    "universes", "tributes", "discover", "explore", "audiobooks", "library", "manga", "comics",
+    "universes", "tributes", "discover", "explore", "books", "series", "audiobooks", "library", "manga", "comics",
     "movies", "shows", "anime", "home", "songs", "albums", "artists"
 ]
 

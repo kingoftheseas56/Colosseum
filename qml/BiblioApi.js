@@ -334,6 +334,18 @@ function lookupBook(title, done, author, query) {
     }, query);
 }
 
+function lookupSeriesBooks(ids, done) {
+    var url = "https://itunes.apple.com/lookup?country=" + COUNTRY + "&entity=ebook&id=" + ids.join(",");
+    return requestJson(url, function(json) {
+        var books = {};
+        for (var row of (json && json.results) || []) {
+            if (row.kind === "ebook" && ids.indexOf(row.trackId) >= 0)
+                books[row.trackId] = fullBook(row);
+        }
+        done(books);
+    });
+}
+
 function lookupBookById(id, done) {
     var identity = String(id || "");
     if (!/^\d+$/.test(identity)) { done(null, ""); return noopCancel; }

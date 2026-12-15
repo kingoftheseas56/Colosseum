@@ -1997,10 +1997,8 @@ Window {
         if (medium === "Feria") { win.openFeriaPage(); return }
         developerToolsLayer.active = false
         if (win.parkFeria) win.parkFeria(true)
-        if (medium === "Biblio" && biblioTab === "audiobooks") {
-            if (audiobookFlow.world) audiobookFlow.world.activeTab = biblioTab
-            else worldStack.pendingBiblioAudiobooks = true
-        }
+        if (medium === "Biblio" && biblioTab === "books" && audiobookFlow.world)
+            audiobookFlow.world.activeTab = "books"
         var found = false
         for (var i = 0; i < openModes.count; i++)
             if (openModes.get(i).mode === medium) { found = true; break }
@@ -2100,7 +2098,7 @@ Window {
                 return
             }
             win.parkVaultFor("audiobook")
-            win.openWorld("Biblio", "audiobooks")
+            win.openWorld("Biblio", "books")
             if (!identity.listen) {
                 audiobookFlow.openVaultCopy(identity.fileId, copy, identity.coverUrl, identity.synopsis)
             } else if (!audiobookFlow.playVaultFromHero(identity.fileId, copy, identity.coverUrl)) {
@@ -2109,9 +2107,7 @@ Window {
             }
         } else if (identity.medium === "book") {
             win.parkVaultFor("book")
-            win.openWorld("Biblio")
-            if (audiobookFlow.world && audiobookFlow.world.activeTab === "audiobooks")
-                audiobookFlow.world.activeTab = "discover"
+            win.openWorld("Biblio", "books")
             audiobookFlow.clear()
             win.openBook({ id: identity.identityId || identity.fileId, vaultFileId: identity.fileId,
                            vaultFileIds: identity.fileIds,
@@ -4545,7 +4541,6 @@ Window {
         var w = worldStack.current
         if (w === "Vinyl" && win.vinylWorld) { win.vinylWorld.enterDiscoverSearch(true, false); return }
         if (w === "Biblio") {
-            searchLayer.audioFirst = !!audiobookFlow.world && audiobookFlow.world.activeTab === "audiobooks"
             searchLayer.active = true
             return
         }
@@ -6235,11 +6230,9 @@ Window {
         anchors.fill: parent
         anchors.leftMargin: win.wideWorldNavigationLeftInset
         property string current: ""                      // "" = home; else the visible mode
-        property bool pendingBiblioAudiobooks: false
         onCurrentChanged: {
             win.clearDockPickReturns()
             if (current !== "Biblio") {
-                pendingBiblioAudiobooks = false
                 audiobookFlow.clear()
             }
         }
@@ -6409,10 +6402,6 @@ Window {
                     if (biblioGenreIndexSignal) biblioGenreIndexSignal.connect(win.openBiblioGenreIndex)
                     if (mode === "Biblio") {
                         audiobookFlow.world = item
-                        if (worldStack.pendingBiblioAudiobooks) {
-                            item.activeTab = "audiobooks"
-                            worldStack.pendingBiblioAudiobooks = false
-                        }
                     }
                     if (item.continueResumeRequested) item.continueResumeRequested.connect(win.resumeContinue)
                     if (item.continueDetailRequested) item.continueDetailRequested.connect(win.detailContinue)
@@ -7397,12 +7386,10 @@ Window {
         active: false
         visible: active
         enabled: !audiobookFlow.active && !bookLayer.active
-        property bool audioFirst: false
         source: "BiblioSearch.qml"
         onLoaded: {
             item.backdrop = wall
             item.androidHost = win.androidHost
-            item.audioFirst = searchLayer.audioFirst
             item.audiobookCatalog = audiobookFlow.catalog
             item.bottomInset = Qt.binding(() => win.androidHost ? win.browseBottomInset : taskbar.closedSize + taskbar.bottomGap + 12)
             item.inventoryRevision = Qt.binding(() => win.ebookDownloadRevision + audiobookFlow.downloadsRevision)

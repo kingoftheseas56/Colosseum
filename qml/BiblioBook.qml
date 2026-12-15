@@ -30,7 +30,7 @@ Item {
     readonly property var volumes: {
         if (!seriesContext) return []
         const known = seriesContext.volumes || []
-        if (!audiobookCatalog?.series) return known
+        if (!seriesContext.id || !audiobookCatalog?.series) return known
         audiobookCatalog.revision
         const works = audiobookCatalog.series(seriesContext.id)?.works || []
         if (!works.length) return known

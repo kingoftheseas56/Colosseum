@@ -15,6 +15,7 @@
       "payload": { "target": "modePill_Biblio" } },
     { "cmd": "ui-wait-for", "label": "Biblio's tab bar appears",
       "payload": { "object": "biblioTabBar", "prop": "visible", "value": true, "timeout_ms": 8000 } },
+    { "cmd": "ui-click", "label": "open Discover from Books", "payload": { "target": "biblioTab_discover" } },
     { "cmd": "ui-wait-for", "label": "the Discover wall finished loading",
       "payload": { "object": "biblioDiscoverPage", "prop": "loading", "value": false, "timeout_ms": 20000 } },
     { "cmd": "ui-wait-for", "label": "the wall is showing LIVE catalog rows, not the built-in fallback",

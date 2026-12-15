@@ -75,7 +75,7 @@ TestCase {
     }
     Component {
         id: worldComponent
-        Colosseum.BiblioWorld { activeTab: "audiobooks" }
+        Colosseum.BiblioWorld { activeTab: "books" }
     }
     Component {
         id: flowComponent
@@ -596,7 +596,7 @@ TestCase {
         const page = openFirst(view)
         findChild(page, "audiobookBack").triggered()
         tryCompare(view.flow, "active", false)
-        compare(view.world.activeTab, "audiobooks")
+        compare(view.world.activeTab, "books")
         compare(flick.contentY, 190)
         view.world.audiobookRequested({
             recordingKey: "legacy-download", title: "Local Audiobook", author: "Alex Writer",

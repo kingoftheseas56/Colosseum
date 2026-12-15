@@ -1,21 +1,5 @@
 // BiblioWorld - the Colosseum world page for books. Owner: A2.
-// Same spine as Tankoban/Theatre: Featured carousel + Continue rows stay shared ABOVE a
-// Discover | Explore tab split (plan `2026-08-01-biblio-discover-explore.md`, Task 8) — the
-// integration point where the native BiblioCatalog service (Task 4), BiblioDiscoverPage (Task 5),
-// and BiblioExplorePage (Task 7) actually get wired into the app.
-//
-// Discover is the utilitarian catalogue grid (BiblioDiscoverPage -> the shared DiscoverBrowser
-// shell) with no shelves of its own. Explore is the deep shelf page (Top 10 + house rails +
-// extension previews + the three fixed mosaics). BOTH tabs are declared directly (mirrors
-// TankobanDiscoverPage / TheatreCatalogPage) rather than Loader-swapped, so a tab switch never
-// destroys either page — Explore's Flickable keeps its own scroll position alive the whole time,
-// hidden or not, with zero extra restore plumbing (verified in tests/biblio_world_harness.qml).
-//
-// GenreMosaic/BiblioGenrePage/BiblioGenreIndex are RETIRED from this world (their native-backed
-// replacement is Explore's three fixed mosaics) but left in place elsewhere for compatibility
-// until a later cleanup — this file just stops reaching them.
-//
-
+// Keep the carousel, Continue Reading and tab bar shared across all five pages.
 import QtQuick
 import "Catalog.js" as Catalog
 import "BiblioApi.js" as BiblioApi
@@ -29,16 +13,18 @@ WorldPage {
     medium: "Biblio"
     tabBarSource: biblioTabBarItem          // docks under the TopBar when scrolled past (WorldPage)
 
-    // Discover is always the entry tab — never restored from settings, every fresh load of
-    // Biblio starts here (plan interface: "no persistence of which tab was last open").
-    property string activeTab: "discover"
+    property string activeTab: "books"
+    readonly property var fallbackBooks: Catalog.biblioTop.map(row => ({
+        title: row.caption, cover: row.cover, ratingSource: ""
+    }))
+    property var bookRows: [{key: "popular", title: qsTr("Popular Books"), items: fallbackBooks}]
     // The global Explicit Content preference (Main.qml binds it, mirrors showExplicitContent's
     // existing guarded-binding pattern one property over — see Main.qml's world-loader onLoaded).
     property bool showExplicit: false
 
     property var featuredRows: Catalog.biblioFeatured
     signal collectionOpenRequested(var entry)
-    // Audiobooks tab doors (the host wires the audiobook page, genre and see-all pages).
+    // Audiobook shelf routes (the host wires the audiobook page, genre and see-all pages).
     signal audiobookRequested(var item)
     signal audiobookGenreRequested(string genre)
     signal audiobookShelfRequested(string key)
@@ -64,13 +50,23 @@ WorldPage {
             return
         if (typeof BiblioCatalog === "undefined" || !BiblioCatalog || BiblioCatalog.ready !== true)
             return
-        var page = BiblioCatalog.discoverPage("popular", "", "", biblio.showExplicit, 0, 4)
-        var rows = (page && page.items) ? page.items : []
-        if (rows.length > 0)
-            biblio.featuredRows = rows.map(biblio._slideFromNative)
+        const shelves = []
+        for (const [key, title] of [["popular", qsTr("Popular Books")], ["top-rated", qsTr("Top Rated")],
+                                    ["classics", qsTr("Classics")]]) {
+            const rows = BiblioCatalog.discoverPage(key, "", "", biblio.showExplicit, 0, 20).items || []
+            if (key === "popular")
+                featuredRows = rows.length ? rows.slice(0, 4).map(biblio._slideFromNative) : Catalog.biblioFeatured
+            const items = rows.map(row => Object.assign(BiblioApi.bookForRoute(row), {ratingSource: ""}))
+            if (items.length || key === "popular")
+                shelves.push({key, title, items: items.length ? items : fallbackBooks})
+        }
+        bookRows = shelves
     }
     Component.onCompleted: biblio._refreshFeaturedFromNative()
-    onLifecycleActiveChanged: if (biblio.lifecycleActive) biblio._refreshFeaturedFromNative()
+    onLifecycleActiveChanged: if (biblio.lifecycleActive) {
+        biblio._refreshFeaturedFromNative()
+        if (activeTab === "series") seriesPage.refresh()
+    }
     onShowExplicitChanged: biblio._refreshFeaturedFromNative()
     // BiblioCatalog is a native context property (identity stable for the app lifetime, per
     // BiblioDiscoverPage's own doc comment) — reacting to its ready/revision signals is how a
@@ -90,7 +86,7 @@ WorldPage {
         biblio.openBookCard(s.raw || s)
     }
 
-    // ── the three shared widgets: rendered ONCE, above the tab bar, identical across both tabs ──
+    // ── the three shared widgets: rendered ONCE, above the tab bar, identical across tabs ──
     FeaturedCarousel {
         objectName: "biblioFeaturedCarousel"
         kicker: "Featured in Biblio"
@@ -117,9 +113,6 @@ WorldPage {
     // Library tab — same Collection.items("biblio") source, two surfaces. Library is the single
     // home for saved books now; Continue Reading (above) carries the in-progress titles.
 
-    // Discover | Explore | Library — Discover first and default (mirrors Theatre/Tankoban's
-    // discover-first tab order). Library is the Theatre-parity retained saved-shelf page (plan
-    // 2026-08-06-biblio-library-tab-theatre-parity.md, Slice 2): one Collection entry → one card.
     WorldTabBar {
         objectName: "biblioTabBar"
         id: biblioTabBarItem
@@ -130,11 +123,102 @@ WorldPage {
         backdrop: biblio.backdrop
         track: biblio.viewportContentY
         currentTab: biblio.activeTab
-        tabModel: [ { key: "discover", label: "Discover" },
+        tabModel: [ { key: "books", label: "Books" },
+                    { key: "series", label: "Series" },
                     { key: "explore", label: "Explore" },
-                    { key: "audiobooks", label: "Audiobooks" },
+                    { key: "discover", label: "Discover" },
                     { key: "library", label: "Library" } ]
         onTabRequested: (tab) => biblio.activeTab = tab
+    }
+
+    Repeater {
+        model: biblio.bookRows
+        delegate: PosterRail {
+            required property var modelData
+            objectName: "biblioBooks_" + modelData.key
+            width: parent.width
+            title: modelData.title
+            visible: biblio.activeTab === "books"
+            visualProfile: "gallery"
+            items: modelData.items
+            onItemRequested: item => biblio.openBookCard(item)
+        }
+    }
+
+    BiblioAudiobooksTab {
+        id: audiobooksTab
+        objectName: "biblioAudiobooksTab"
+        visible: biblio.activeTab === "books"
+        width: parent.width
+        height: visible ? implicitHeight : 0
+        active: biblio.lifecycleActive && visible
+        pageFlick: biblio.pageFlickable
+        onAudiobookRequested: (item) => biblio.audiobookRequested(item)
+        onAudiobookGenreRequested: (genre) => biblio.audiobookGenreRequested(genre)
+        onAudiobookShelfRequested: (key) => biblio.audiobookShelfRequested(key)
+    }
+
+    Column {
+        id: seriesPage
+        objectName: "biblioSeriesPage"
+        visible: biblio.activeTab === "series"
+        width: parent.width
+        spacing: biblio.boardSectionSpacing
+        // Main volumes in reading order. Resolve all Apple Books IDs in one request.
+        readonly property var picks: [
+            {name: "The Stormlight Archive", ids: [376229549, 717847678, 1198279804, 1489970175, 6474140457]},
+            {name: "Dune", ids: [597944491, 357914731, 357987322, 357969577, 357994537, 396269736]},
+            {name: "Harry Potter", ids: [1037193578, 1037196655, 1037196564, 1037196765, 1037196825, 1037196935, 1037196603]},
+            {name: "A Song of Ice and Fire", ids: [419935229, 419935303, 419935315, 419935414, 424007351]},
+            {name: "The Hunger Games", ids: [739209702, 784460279, 739216319, 1472548898, 6504027655]}
+        ]
+        property var rows: []
+        property bool loading: false
+        property var cancelRequest: null
+
+        function refresh() {
+            if (!visible || !biblio.lifecycleActive || loading || rows.length) return
+            loading = true
+            const ids = picks.reduce((all, pick) => all.concat(pick.ids), [])
+            cancelRequest = BiblioApi.lookupSeriesBooks(ids, books => {
+                cancelRequest = null
+                loading = false
+                rows = picks.map(pick => ({
+                    name: pick.name,
+                    volumes: pick.ids.map((id, i) => books[id] && Object.assign({}, books[id], {
+                        volumeNumber: String(i + 1), ratingSource: ""
+                    })).filter(Boolean)
+                })).filter(row => row.volumes.length > 1)
+            })
+        }
+        onVisibleChanged: if (visible) Qt.callLater(refresh)
+        Component.onDestruction: if (cancelRequest) cancelRequest()
+        Theme { id: seriesTheme }
+        Text {
+            visible: !seriesPage.rows.length
+            text: seriesPage.loading ? qsTr("Loading series…") : qsTr("Series are unavailable right now.")
+            color: seriesTheme.inkDim
+            font.family: seriesTheme.ui
+            font.pixelSize: seriesTheme.fontSize(14)
+        }
+        ExtensionsActionButton {
+            visible: !seriesPage.loading && !seriesPage.rows.length
+            text: qsTr("Retry")
+            onClicked: seriesPage.refresh()
+        }
+        Repeater {
+            model: seriesPage.rows
+            delegate: PosterRail {
+                required property var modelData
+                objectName: "biblioSeries_" + modelData.volumes[0].id
+                width: seriesPage.width
+                title: modelData.name
+                items: modelData.volumes
+                itemLimit: items.length
+                visualProfile: "gallery"
+                onItemRequested: item => biblio.openBookCard(Object.assign({}, item, {seriesContext: modelData}))
+            }
+        }
     }
 
     // ── Discover: the shared Discover shell (utilitarian grid, no shelves of its own). Retained
@@ -189,20 +273,6 @@ WorldPage {
             biblio.activeTab = "discover"
             discoverPage.applyPin(pin, true)
         }
-    }
-
-    // ── Audiobooks: retained discovery shelves and genres. ──
-    BiblioAudiobooksTab {
-        id: audiobooksTab
-        objectName: "biblioAudiobooksTab"
-        visible: biblio.activeTab === "audiobooks"
-        width: parent.width
-        height: visible ? implicitHeight : 0
-        active: biblio.lifecycleActive && visible
-        pageFlick: biblio.pageFlickable
-        onAudiobookRequested: (item) => biblio.audiobookRequested(item)
-        onAudiobookGenreRequested: (genre) => biblio.audiobookGenreRequested(genre)
-        onAudiobookShelfRequested: (key) => biblio.audiobookShelfRequested(key)
     }
 
     // Retain the Library so its search, filters and scroll survive tab switches.

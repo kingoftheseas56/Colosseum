@@ -42,9 +42,10 @@ TestCase {
                     tabPrefix: "biblioTab"
                     backdrop: null
                     height: implicitHeight
-                    tabModel: [{ key: "discover", label: "Discover" },
+                    tabModel: [{ key: "books", label: "Books" },
+                               { key: "series", label: "Series" },
                                { key: "explore", label: "Explore" },
-                               { key: "audiobooks", label: "Audiobooks" },
+                               { key: "discover", label: "Discover" },
                                { key: "library", label: "Library" }]
                     currentTab: "discover"
                 }

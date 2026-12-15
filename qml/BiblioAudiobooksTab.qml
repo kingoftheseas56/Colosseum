@@ -1,4 +1,4 @@
-// BiblioAudiobooksTab - the retained Audiobooks medium tab in Biblio.
+// Audiobook shelves within Books.
 // Catalogue shelves and genre mosaic. The host owns detail and see-all routes.
 import QtQuick
 import "AudiobookShelfApi.js" as ShelfApi
@@ -148,7 +148,7 @@ Column {
             required property int index
             objectName: "audiobooksRow_" + String(modelData.key).replace(/[^A-Za-z0-9_]/g, "_")
             width: tab.width
-            title: modelData.title
+            title: index === 0 ? qsTr("Audiobooks · %1").arg(modelData.title) : modelData.title
             items: modelData.items
             visualProfile: "gallery"
             fitArtwork: true

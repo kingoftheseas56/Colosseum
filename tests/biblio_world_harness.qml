@@ -97,17 +97,13 @@ Item {
            "BiblioApi.loadBiblio is never called by BiblioWorld construction (native catalog replaces it)")
 
         // ═══════════════════════ default tab + tab bar shape ═══════════════════════
-        ok(world.activeTab === "discover", "activeTab defaults to discover")
+        ok(world.activeTab === "books", "activeTab defaults to books")
 
         var tabBar = harness.findByObjectName(world, "biblioTabBar")
         ok(tabBar !== null, "the tab bar is mounted (objectName biblioTabBar)")
         if (tabBar) {
-            ok(tabBar.tabModel.length === 4, "the tab bar shows exactly four tabs, got " + tabBar.tabModel.length)
-            ok(tabBar.tabModel[0] && tabBar.tabModel[0].key === "discover"
-               && tabBar.tabModel[1] && tabBar.tabModel[1].key === "explore"
-               && tabBar.tabModel[2] && tabBar.tabModel[2].key === "audiobooks"
-               && tabBar.tabModel[3] && tabBar.tabModel[3].key === "library",
-               "tab order is Discover, Explore, Audiobooks, Library, got " + JSON.stringify(tabBar.tabModel))
+            ok(tabBar.tabModel.map(t => t.key).join(",") === "books,series,explore,discover,library",
+               "five tabs in Biblio order")
         }
 
         // ═══════════════════════ the shared widgets ═══════════════════════
@@ -146,8 +142,8 @@ Item {
         world.activeTab = "discover"
 
         // ═══════════════════════ Discover renders no rails/mosaics; Explore-only when active ═══════════════════════
-        ok(world._discoverPageForTest.visible === true, "Discover page is visible on the default tab")
-        ok(world._explorePageForTest.visible === false, "Explore page is hidden on the default tab")
+        ok(world._discoverPageForTest.visible === true, "Discover page is visible when Discover is selected")
+        ok(world._explorePageForTest.visible === false, "Explore page is hidden when Discover is selected")
         ok(world._explorePageForTest.height === 0, "Explore page collapses to zero height while hidden (its shelves render nothing)")
         ok(harness.findByObjectName(world._discoverPageForTest, "biblioTabBar") === null,
            "no stray tab bar leaks inside the Discover page's own tree")

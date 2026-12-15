@@ -85,15 +85,18 @@ TestCase {
         return rows.map(function(r) { return r.title })
     }
 
-    function test_world_tab_row_places_audiobooks_between_explore_and_library() {
+    function test_world_opens_books_with_audiobook_shelves() {
         var world = createTemporaryObject(worldComponent, win.contentItem, { width: 1200, height: 900 })
         verify(world !== null)
         var bar = find(world, "biblioTabBar")
         verify(bar !== null)
         compare(bar.tabModel.map(function(t) { return t.key }),
-                ["discover", "explore", "audiobooks", "library"])
-        compare(bar.tabModel[2].label, "Audiobooks")
+                ["books", "series", "explore", "discover", "library"])
+        compare(world.activeTab, "books")
         verify(find(world, "biblioAudiobooksTab") !== null)
+        compare(find(world, "biblioAudiobooksTab").visible, true)
+        bar.tabRequested("series")
+        compare(find(world, "biblioSeriesPage").visible, true)
         compare(find(world, "biblioAudiobooksTab").visible, false)
     }
     Component { id: worldComponent; Colosseum.BiblioWorld {} }
@@ -148,14 +151,14 @@ TestCase {
 
         catalog.shelfState = "success"
         catalog.revisionChanged()
-        compare(rowTitles(t), ["New releases", "Fully dramatized"])
+        compare(rowTitles(t), ["Audiobooks · New releases", "Fully dramatized"])
         verify(!status.visible)
     }
 
     function test_discover_rows_in_contract_order_with_shelf_titles() {
         var t = make({ catalog: fakeCatalog(), active: true })
         compare(t.catalogAvailable, true)
-        compare(rowTitles(t), ["New releases", "Fully dramatized", "Narrated by Kate Reading",
+        compare(rowTitles(t), ["Audiobooks · New releases", "Fully dramatized", "Narrated by Kate Reading",
                                "Narrated by Michael Kramer", "Narrated by Simon Vance"])
         for (const row of findAll(t, "audiobooksRow_", [])) {
             compare(row.posterWidth, 148)
