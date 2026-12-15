@@ -253,7 +253,7 @@ Item {
     property var abRows: []
     property bool abLoading: false
     property bool abLookupUnavailable: false
-    property bool abLookupRequested: false
+    property string abLookupKey: ""
     property var abRequest: null
     property string audioRecordingKey: ""
     // A work pairing key is distinct from the selected local recording.
@@ -353,7 +353,6 @@ Item {
         detail.cancelVaultCatalogueRequest()
         detail.vaultCatalogueMetadata = null
         Qt.callLater(detail.refreshVaultCatalogueMetadata)
-        detail.abLookupRequested = false
         detail.explicitEditionMd5 = ""
         detail.explicitEditionBookIdentity = ""
         detail._invalidateReadIntent()
@@ -389,34 +388,38 @@ Item {
     function startAudiobookLookup() {
         if (!detail.audiobookBayEnabled
                 && detail.requestSource("colosseum.well.audiobookbay", detail.startAudiobookLookup)) return
-        detail.abLookupRequested = true
+        if (detail.abLookupUnavailable) detail.abLookupKey = ""
         detail.loadAudiobookSources()
     }
 
     function loadAudiobookSources() {
+        detail.audioRecordingKey = ""
+        detail.audioLocal = false
+        // bookChanged can run before the pairKey binding has been notified.
+        const key = detail.book?.title ? (detail.book.pairKey || BiblioApi.pairKey(detail.book.title, detail.book.author)) : ""
+        if (key) abCol.syncStatus(key)
+        if (!detail.audiobookBusy(abCol.abState) && abCol.abState !== "done")
+            abCol.abActiveSlug = ""
+        const downloads = detail.audiobooksRef
+        if (key && detail.audiobookBridge?.recordingKey && downloads && downloads.isDownloaded(detail.audiobookBridge.recordingKey)) {
+            detail.audioRecordingKey = detail.audiobookBridge.recordingKey
+            detail.audioLocal = true
+        } else if (key && !detail.audiobookBridge?.needsChoice && downloads && downloads.isDownloaded(key)) {
+            detail.audioRecordingKey = downloads.resolveRecordingKey ? downloads.resolveRecordingKey(key) : key
+            detail.audioLocal = !!detail.audioRecordingKey
+        }
+        // Local recording and bridge notifications can arrive during the same search.
+        const lookup = key && !detail.audioLocal && detail.audiobookBayEnabled
+            ? JSON.stringify([key, detail.book.title, detail.book.author]) : ""
+        if (lookup === detail.abLookupKey) return
+        detail.abLookupKey = lookup
         const generation = ++detail.audiobookGeneration
         if (detail.abRequest) detail.abRequest.cancel()
         detail.abRequest = null
         detail.abRows = []
         detail.abLoading = false
         detail.abLookupUnavailable = false
-        detail.audioRecordingKey = ""
-        detail.audioLocal = false
-        if (!detail.book || !detail.book.title) return
-        // bookChanged can run before the pairKey binding has been notified.
-        const key = detail.book.pairKey || BiblioApi.pairKey(detail.book.title, detail.book.author)
-        abCol.syncStatus(key)
-        if (!detail.audiobookBusy(abCol.abState) && abCol.abState !== "done")
-            abCol.abActiveSlug = ""
-        const downloads = detail.audiobooksRef
-        if (detail.audiobookBridge?.recordingKey && downloads && downloads.isDownloaded(detail.audiobookBridge.recordingKey)) {
-            detail.audioRecordingKey = detail.audiobookBridge.recordingKey
-            detail.audioLocal = true
-        } else if (!detail.audiobookBridge?.needsChoice && downloads && downloads.isDownloaded(key)) {
-            detail.audioRecordingKey = downloads.resolveRecordingKey ? downloads.resolveRecordingKey(key) : key
-            detail.audioLocal = !!detail.audioRecordingKey
-        }
-        if (detail.audioLocal || !detail.audiobookBayEnabled || !detail.abLookupRequested) return
+        if (!lookup) return
         detail.abLoading = true
         const matcher = typeof AudiobookRecordingMatcher !== "undefined" ? AudiobookRecordingMatcher : null
         detail.abRequest = Abb.bookCatalogue(detail.book.title, detail.book.author, matcher, function(rows, failed, complete) {
@@ -437,7 +440,7 @@ Item {
         detail.edLoading = true
         const queryBook = detail.currentBookDetails()
         BiblioApi.searchLibgen(queryBook.title, queryBook.author, function(eds, unsupported) {
-            if (gen !== detail.libgenGeneration || !detail.libgenEnabled) return
+            if (!detail || gen !== detail.libgenGeneration || !detail.libgenEnabled) return
             detail.unsupportedEditions = !!unsupported
             detail.editions = eds
             detail.edLoading = false
@@ -1840,7 +1843,7 @@ Item {
                 Item { width: 1; height: 30 }
                 Text {
                     text: "AUDIOBOOKBAY" + (detail.audioLocal || detail.abLookupUnavailable
-                          || !detail.audiobookBayEnabled || !detail.abLookupRequested ? "" : detail.abLoading ? "  ·  SEARCHING…"
+                          || !detail.audiobookBayEnabled ? "" : detail.abLoading ? "  ·  SEARCHING…"
                           : (detail.abRows.length > 0 ? "  ·  " + detail.abRows.length : "  ·  NONE"))
                     color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
                     font.weight: Font.DemiBold; font.letterSpacing: 1.6
@@ -1938,7 +1941,6 @@ Item {
                                 text: detail.audioLocal ? qsTr("Downloaded")
                                     : detail.abLoading ? qsTr("Searching AudioBookBay…")
                                     : detail.abLookupUnavailable ? (detail.abRows.length ? qsTr("Some editions unavailable") : qsTr("AudioBookBay unavailable"))
-                                    : !detail.abLookupRequested ? qsTr("Search AudioBookBay for releases")
                                     : qsTr("No matching AudioBookBay editions")
                                 color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
                                 wrapMode: Text.WordWrap
@@ -1949,9 +1951,9 @@ Item {
                                 anchors.right: parent.right; anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: detail.audioLocal ? !!detail.audioSessionRef
-                                    : !detail.abLookupRequested || detail.abLookupUnavailable
+                                    : detail.abLookupUnavailable
                                 text: detail.audioLocal ? (detail.audioPlayingHere ? qsTr("Pause") : qsTr("Listen"))
-                                    : detail.abLookupUnavailable ? qsTr("Retry") : qsTr("Find releases")
+                                    : qsTr("Retry")
                                 onClicked: {
                                     if (detail.audioLocal) detail.toggleLocalAudiobook()
                                     else detail.startAudiobookLookup()

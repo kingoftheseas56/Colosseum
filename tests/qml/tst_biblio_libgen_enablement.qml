@@ -443,7 +443,25 @@ TestCase {
         audiobooks.downloadedKey = ""
         audiobooks.removed(item.pairKey)
         compare(item.audioLocal, false)
-        compare(audioSearches, 0)
+        compare(audioSearches, 1)
+    }
+    function test_audiobook_autosearch_tracks_current_book_only() {
+        enable(true)
+        const item = page(extensions)
+        compare(audioSearches, 1)
+        item.listen()
+        item.loadAudiobookSources()
+        compare(audioSearches, 1)
+        item.book = { title: "Second", author: "Author" }
+        compare(audioSearches, 2)
+        audioCallbacks[0]({rows: [{slug: "late"}]})
+        compare(item.abRows.length, 0)
+        verify(item.abLoading)
+        audioCallbacks[1]({rows: [{slug: "current"}]})
+        compare(item.abRows[0].slug, "current")
+        item.listen()
+        compare(audioSearches, 2)
+        compare(audiobooks.downloads, 0)
     }
     function test_audiobook_lookup_failure_retries_then_shows_true_empty() {
         extensions.setRows([{ id: "colosseum.well.audiobookbay", enabled: true }])
@@ -451,9 +469,8 @@ TestCase {
         item.parent = promptHost.contentItem
         const status = findChild(item, "biblioAudiobookStatus")
         const action = findChild(item, "biblioAudiobookStatusAction")
-        compare(audioSearches, 0)
-        compare(action.text, "Find releases")
-        action.clicked()
+        compare(audioSearches, 1)
+        verify(!action.visible)
         compare(status.text, "Searching AudioBookBay…")
         audioCallbacks[0](null, "timeout")
         compare(status.text, "AudioBookBay unavailable")
@@ -667,7 +684,7 @@ TestCase {
         enable(true)
         const item = page(extensions)
         compare(searches, 1)
-        compare(audioSearches, 0)
+        compare(audioSearches, 1)
         item.startAudiobookLookup()
         compare(audioSearches, 1)
         compare(torrents.searches, 1)
@@ -747,15 +764,15 @@ TestCase {
         compare(item.pendingReadTransport, "lookup")
         enable(false)
         verify(!item.pendingReadActive)
-        compare(item.abLoading, false)
-        compare(audioSearches, 0)
+        compare(item.abLoading, true)
+        compare(audioSearches, 1)
         compare(torrents.searches, 1)
     }
     function test_disabled_cold_open_finds_local_copy_before_other_callbacks() {
         enable(false)
         books.state = "done"
         const item = page(extensions)
-        compare(item.abLoading, false)
+        compare(item.abLoading, true)
         compare(item.torLoading, true)
         compare(item.localPath, "/fixture/book.epub")
         item.readBook()
