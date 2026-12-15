@@ -580,6 +580,7 @@ bool AudiobookDownloader::beginDownload(const QVariantMap& request, bool legacyC
         return false;
     }
     const bool tankorent = sourceKind == QLatin1String("tankorent");
+    const bool selectFromPack = request.value(QStringLiteral("selectFromPack")).toBool();
     const bool bundle = request.value(QStringLiteral("bundle")).toBool();
     const QString pairKey = bundle ? QString() : request.value(QStringLiteral("pairKey")).toString();
     const QString workId = bundle ? QString() : request.value(QStringLiteral("workId")).toString().trimmed();
@@ -593,6 +594,10 @@ bool AudiobookDownloader::beginDownload(const QVariantMap& request, bool legacyC
         : asid.isEmpty() ? pairKey + QStringLiteral("#src:") + hash
                          : pairKey + QStringLiteral("#as:") + asid;
     const QString signalKey = legacyCaller ? pairKey : recordingKey;
+    if (selectFromPack && (!tankorent || bundle || !m_torrent || title.trimmed().isEmpty() || author.trimmed().isEmpty())) {
+        emit failed(signalKey, tr("Selecting a book from a collection requires the native audiobook downloader."));
+        return false;
+    }
     if (!bundle && pairKey.isEmpty()) {
         emit failed(signalKey,QStringLiteral("empty pairKey")); return false;
     }
@@ -653,6 +658,7 @@ bool AudiobookDownloader::beginDownload(const QVariantMap& request, bool legacyC
         job->coverUrl = m_coverLookup(workId, request.value(QStringLiteral("audiosiloRecordingId")).toString());
     job->audiosiloRecordingId = asid;
     job->bundle = bundle;
+    job->selectFromPack = selectFromPack;
     job->format = request.value(QStringLiteral("format")).toString();
     job->abridgement = request.value(QStringLiteral("abridgement")).toString();
     job->language = request.value(QStringLiteral("language")).toString();
@@ -1057,8 +1063,13 @@ void AudiobookDownloader::promoteQueue()
     const QString key = m_active->signalKey;
     emit resolving(key);
     if (!guard || !m_active || m_active->generation != generation) return;
+    if (m_active->selectFromPack && !m_torrent) {
+        failJob(m_active, tr("Collection selection is unavailable."));
+        return;
+    }
     if (m_active->nativeTorrent) {
-        m_torrent->start(generation, m_active->infoHash, m_active->downloadDir);
+        m_torrent->start(generation, m_active->infoHash, m_active->downloadDir,
+                         m_active->selectFromPack ? m_active->title : QString(), m_active->author);
     } else {
         m_stream->prefetch(m_active->infoHash, 0);
         if (guard && m_active && m_active->generation == generation) pollEngine(m_active);

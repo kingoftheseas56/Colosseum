@@ -14,7 +14,8 @@ public:
     explicit AudiobookTorrentTransport(IAudiobookTorrentEngine*,QObject* parent=nullptr);
     AudiobookTorrentTransport(IAudiobookTorrentEngine*,Timeouts,QObject* parent=nullptr);
     ~AudiobookTorrentTransport() override;
-    void start(quint64 generation,const QString& hash,const QString& privateRoot);
+    void start(quint64 generation,const QString& hash,const QString& privateRoot,
+               const QString& packTitle = {}, const QString& packAuthor = {});
     void cancel(quint64 generation);
 signals:
     void phaseChanged(quint64 generation,const QString& phase);
@@ -25,7 +26,7 @@ signals:
 private:
     struct File { int index=0; QString path; qint64 bytes=0; };
     struct Attempt {
-        quint64 generation=0; QString hash,path; QList<File> selected;
+        quint64 generation=0; QString hash,path,packTitle,packAuthor; QList<File> selected;
         bool added=false,admitted=false,validManifest=false,inAdd=false;
         bool ending=false,cancelRequested=false,settlementWarned=false;
         QString phase="resolving",token,failure;QStringList manifestPaths,resultFiles;

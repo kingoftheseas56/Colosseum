@@ -9,6 +9,7 @@ void StreamServer::play(const QString&,int) {}
 void StreamServer::warmSource(const QString&,int) {}
 #endif
 void StreamServer::warmUp() {}
+QVariantList StreamServer::bundledSubtitles(const QString&) const { return {}; }
 void StreamServer::watchStats(const QString&,int) {}
 void StreamServer::unwatchStats() {}
 #ifdef Q_OS_ANDROID

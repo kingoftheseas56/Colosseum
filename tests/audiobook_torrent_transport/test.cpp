@@ -196,6 +196,33 @@ private slots:
   AudiobookDownloader restarted(&nam,nullptr);QCOMPARE(restarted.localFiles("one|author"),original);
   QCOMPARE(pairing.getPairing("reader-id").value("pairKey").toString(),"one|author");
  }
+ void namedBookOnlyFromSeries() {
+  QTemporaryDir root(evidence+"/bookpack-XXXXXX"); FakeEngine engine;
+  QJsonArray files;
+  for (QString name : {"Series/01 Slow Horses/02.mp3", "Series/02 Dead Lions/01.mp3",
+                       "Series/01 Slow Horses/01.mp3","Series/cover.jpg"})
+   files.append(QJsonObject{{"index",int(files.size())},{"name",name},{"size",10}});
+  engine.manifests[A]=files;
+  AudiobookTorrentTransport transport(&engine,{1500,1500,5});
+  transport.start(1,A,root.path(),"Slow Horses","Mick Herron");
+  QTRY_COMPARE_WITH_TIMEOUT(engine.payloadStarts,1,1000);
+  QCOMPARE(engine.priorities,QList<QVector<int>>({{4,0,4,0}}));
+  transport.cancel(1);
+ }
+ void ambiguousPackDoesNotStart() {
+  for(QString other: {"Pack/02 - Slow Horses.m4b","Pack/Slow Horses/other.mp3","Pack/02 - Dead Lions.m4b"}) {
+   QTemporaryDir root(evidence+"/ambiguous-XXXXXX"); FakeEngine engine;
+   QString first=other.contains("Dead Lions") ? "Pack/01 - Slow Horses Returns.m4b" : "Pack/01 - Slow Horses.m4b";
+   engine.manifests[A]={QJsonObject{{"index",0},{"name",first},{"size",10}},
+                        QJsonObject{{"index",1},{"name",other},{"size",10}}};
+   AudiobookTorrentTransport transport(&engine,{1500,1500,5});
+   QSignalSpy failed(&transport,&AudiobookTorrentTransport::failed);
+   transport.start(1,A,root.path(),"Slow Horses","Mick Herron");
+   QTRY_COMPARE_WITH_TIMEOUT(failed.size(),1,1000);
+   QCOMPARE(engine.payloadStarts,0);
+   QVERIFY(engine.priorities.isEmpty());
+  }
+ }
  void preownedHashIsUntouched() {
   QTemporaryDir root(evidence+"/owned-XXXXXX");FakeEngine engine;engine.paths[A]=root.path();
   AudiobookTorrentTransport transport(&engine,{60,60,5});QSignalSpy failed(&transport,&AudiobookTorrentTransport::failed);

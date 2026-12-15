@@ -17,7 +17,7 @@ namespace {
 // source pick and for unfiltered searches, matching the existing routing.
 const QHash<QString, QSet<QString>> kMediaTypeIndexers = {
     { "books",      { "piratebay", "exttorrents", "torrentscsv" } },
-    { "audiobooks", { "piratebay", "exttorrents", "torrentscsv" } },
+    { "audiobooks", { "piratebay", "exttorrents", "torrentscsv", "blackholebay" } },
     { "comics",     { "piratebay", "exttorrents", "torrentscsv" } },
     { "music",      { "piratebay", "exttorrents", "torrentscsv" } },
 };
@@ -73,6 +73,8 @@ QList<TorrentIndexer*> TankorentSearchService::buildIndexersFor(const QString& m
             delete indexer;
     };
 
+    if (mediaType == QStringLiteral("audiobooks"))
+        addIf("blackholebay", new TankorentWorkerIndexer(m_nam, QStringLiteral("blackholebay"), this));
     addIf("piratebay",    new TankorentWorkerIndexer(m_nam, QStringLiteral("piratebay"), this));
     addIf("exttorrents",  new TankorentWorkerIndexer(m_nam, QStringLiteral("exttorrents"), this));
     addIf("torrentscsv",  new TankorentWorkerIndexer(m_nam, QStringLiteral("torrentscsv"), this));

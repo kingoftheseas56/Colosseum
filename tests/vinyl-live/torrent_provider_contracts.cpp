@@ -120,7 +120,8 @@ private slots:
     void existingMediaRoutesAndCategoriesRemainStable() {
         QNetworkAccessManager network; InspectMusicRoutes search(&network);
         const QStringList three{QStringLiteral("exttorrents"), QStringLiteral("piratebay"), QStringLiteral("torrentscsv")};
-        for (const auto &type : {QStringLiteral("books"), QStringLiteral("audiobooks"),
+        QCOMPARE(search.ids(QStringLiteral("audiobooks")), QStringList{QStringLiteral("blackholebay")} + three);
+        for (const auto &type : {QStringLiteral("books"),
                                  QStringLiteral("comics"), QStringLiteral("music")})
             QCOMPARE(search.ids(type), three);
         // An unknown media type historically has no allowlist, so ALL four

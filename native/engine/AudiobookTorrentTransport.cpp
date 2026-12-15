@@ -6,10 +6,63 @@
 #include <QSet>
 #include <QUuid>
 #include <QCollator>
+#include <QRegularExpression>
 #include <QDebug>
 #include <algorithm>
 #include <limits>
 namespace {
+// Never use the torrent root or an ordinal alone to identify a book. Accept
+// one named audio file or one named book directory with numbered tracks.
+QSet<int> bookFiles(const QStringList& paths, const QVector<int>& priorities,
+                    const QString& title, const QString& author)
+{
+    static const QRegularExpression punctuation(QStringLiteral(R"([^\p{L}\p{M}\p{N}]+)"));
+    static const QRegularExpression ordinal(QStringLiteral(R"(^(?:(?:book|vol|volume) )?\d{1,3} )"));
+    static const QRegularExpression track(QStringLiteral(
+        R"(^(?:(?:cd|disc|disk) \d+ )?(?:(?:ch|chapter|track|part|section) ?)?\d{1,4}$)"));
+    static const QRegularExpression disc(QStringLiteral(R"(^(?:disc|disk|cd) ?\d{1,3}$)"));
+    const auto normalize = [](QString s) {
+        return s.normalized(QString::NormalizationForm_KC).toCaseFolded().replace(punctuation, " ").trimmed();
+    };
+    const QString book = normalize(title), writer = normalize(author);
+    if (book.isEmpty() || writer.isEmpty()) return {};
+    const auto named = [&](QString name) {
+        auto exact = [&](const QString& text) {
+            return text == book || text == writer + " " + book || text == book + " " + writer
+                || text == book + " by " + writer;
+        };
+        if (exact(name)) return true;
+        if (name.startsWith(writer + " ")) name.remove(0, writer.size()+1);
+        return exact(name.remove(ordinal));
+    };
+    QSet<int> chosen;
+    QString group;
+    for (int i=0; i<paths.size(); ++i) {
+        if (!priorities[i]) continue;
+        const QString& path = paths.at(i);
+        QStringList folders = path.split('/');
+        const QString stem = normalize(QFileInfo(folders.takeLast()).completeBaseName());
+        if (folders.size() > 1 && disc.match(normalize(folders.last())).hasMatch())
+            folders.removeLast();
+        QString identity;
+        // A collection's root can itself be named after its first volume.
+        if (folders.size() >= 2 && named(normalize(folders.last()))) {
+            QString suffix = stem;
+            if (suffix.startsWith(book + " ")) suffix.remove(0, book.size()+1);
+            if (!named(stem) && !track.match(suffix).hasMatch()) return {};
+            identity = folders.join('/') + '/';
+        } else if (named(stem)) {
+            identity = path;
+        } else {
+            continue;
+        }
+        if (!group.isEmpty() && identity != group) return {};
+        group = identity;
+        chosen.insert(i);
+    }
+    return chosen;
+}
+
 QString canonicalDirectory(const QString& path) { return QFileInfo(path).canonicalFilePath(); }
 bool contained(const QString& root,const QString& relative) {
     QString cursor=root;
@@ -113,9 +166,12 @@ void AudiobookTorrentTransport::finish(bool success,int error) {
     if(retired->cancelRequested){emit cancelled(retired->generation);return;}
     emit completed(retired->generation,retired->path,retired->resultFiles,retired->total);
 }
-void AudiobookTorrentTransport::start(quint64 g,const QString& hash,const QString& root) {
+void AudiobookTorrentTransport::start(quint64 g,const QString& hash,const QString& root,
+                                     const QString& packTitle, const QString& packAuthor) {
     if(m_attempt)return;
     m_attempt=std::make_unique<Attempt>();m_attempt->generation=g;m_attempt->hash=hash;m_attempt->age.start();m_attempt->activity.start();
+    m_attempt->packTitle=packTitle;
+    m_attempt->packAuthor=packAuthor;
     QTimer::singleShot(0,this,[this,g,hash,root] {
         if(!current(g))return;QPointer<AudiobookTorrentTransport> self(this);QPointer<IAudiobookTorrentEngine> engine=m_engine;
         if(!engine){end(g,"Audiobook torrent engine is unavailable.");return;}
@@ -160,6 +216,20 @@ void AudiobookTorrentTransport::admit(quint64 g,const QJsonArray& files) {
     }
     m_attempt->validManifest=true;m_attempt->manifestPaths=allPaths;
     if(selected.isEmpty()){end(g,"This torrent has no audio files.");return;}
+    if (!m_attempt->packTitle.isEmpty()) {
+        const auto chosen = bookFiles(allPaths, priorities, m_attempt->packTitle, m_attempt->packAuthor);
+        if (chosen.isEmpty()) {
+            end(g, tr("Could not identify one book in this collection. Choose another edition."));
+            return;
+        }
+        selected.removeIf([&](const File& file) { return !chosen.contains(file.index); });
+        priorities.fill(0);
+        total = 0;
+        for (const auto& file : selected) {
+            priorities[file.index] = 4;
+            total += file.bytes;
+        }
+    }
     QCollator order;order.setNumericMode(true);order.setCaseSensitivity(Qt::CaseInsensitive);
     std::stable_sort(selected.begin(),selected.end(),[&](const File& x,const File& y){return order.compare(x.path,y.path)<0;});
     m_attempt->selected=selected;m_attempt->total=total;QPointer<AudiobookTorrentTransport> self(this);QPointer<IAudiobookTorrentEngine> engine=m_engine;const QString hash=m_attempt->hash;

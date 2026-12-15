@@ -154,6 +154,7 @@ private:
         QString workId, audiosiloRecordingId, format, abridgement, language, sourceKind, sourceRef;
         QStringList narrators;
         QString smartIntent, coverUrl;
+        bool selectFromPack = false;
         bool bundle = false;
         quint64 generation = 0;
         bool nativeTorrent = false;

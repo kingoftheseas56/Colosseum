@@ -1122,7 +1122,7 @@ Item {
         abCol.syncStatus()
         if (detail.audiobookBusy(abCol.abState)) return
         if (!(torrent ? detail.tankorentEnabled : detail.audiobookBayEnabled) || !detail.audiobooksRef) return
-        abCol.abActiveSlug = row.slug; abCol.abState = "resolving"
+        abCol.failure = ""; abCol.abActiveSlug = row.slug; abCol.abState = "resolving"
         const bookId = (detail.localPath && typeof Reader2Bridge !== 'undefined') ? Reader2Bridge.bookKey(detail.localPath) : ""
         const recording = detail.pairKey + "#src:" + row.infoHash
         if (!detail.audiobooksRef.downloadRecording(torrent
@@ -2031,6 +2031,7 @@ Item {
                         // lists several release candidates. Track WHICH row the user picked so only
                         // that row shows progress/✓ — the others stay "↓" (they're alternatives).
                         property string abState: "idle"
+                        property string failure: ""
                         property string abActiveSlug: ""     // the row being downloaded
                         property real abPct: 0
                         function belongsHere(key) {
@@ -2044,7 +2045,11 @@ Item {
                             function onFinished(key, path) {
                                 if (abCol.belongsHere(key)) detail.loadAudiobookSources()
                             }
-                            function onFailed(key, why) { if (abCol.belongsHere(key)) abCol.abState = "failed" }
+                            function onFailed(key, why) {
+                                if (!abCol.belongsHere(key)) return
+                                abCol.failure = why || qsTr("Download failed")
+                                abCol.abState = "failed"
+                            }
                             function onRemoved(key) {
                                 if (!abCol.belongsHere(key)) return
                                 detail.loadAudiobookSources()
@@ -2173,8 +2178,11 @@ Item {
                                         }
                                         Text {
                                             width: parent.width; elide: Text.ElideRight
-                                            text: [abRow.modelData.request ? qsTr("Tankorent · %1 seeders").arg(abRow.modelData.seeders) : "AudioBookBay",
-                                                   abRow.modelData.language, abRow.modelData.abridgement, abRow.modelData.size].filter(Boolean).join(" · ")
+                                            text: abRow.rowState === "failed" && abCol.failure ? abCol.failure
+                                                : [abRow.modelData.request?.selectFromPack ? qsTr("Collection · check for this book") : "",
+                                                   abRow.modelData.request ? qsTr("Tankorent · %1 seeders").arg(abRow.modelData.seeders) : "AudioBookBay",
+                                                   abRow.modelData.language, abRow.modelData.abridgement,
+                                                   abRow.modelData.request?.selectFromPack ? "" : abRow.modelData.size].filter(Boolean).join(" · ")
                                             textFormat: Text.PlainText
                                             color: theme.inkDim; font.family: theme.ui; font.pixelSize: 12
                                         }

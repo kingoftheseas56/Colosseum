@@ -199,7 +199,8 @@ void testBookDiscovery()
         row("Red Rising Trilogy by Pierce Brown EPUB", 'c', 999),
         row("Red Rising 2 Pierce Brown MP3", 'd', 90),
         row("Red Rising by Pierce Brown EPUB", 'e', 10),
-        row("Red Rising Book 1 - 5 Dramatized - Pierce Brown", 'f', 30)
+        row("Red Rising Book 1 - 5 Dramatized - Pierce Brown", 'f', 30),
+        row("Golden Son Book II of the Red Rising Trilogy Pierce Brown mp3", '7', 99)
     };
     for (auto& item : fixture.rows) {
         item.sourceKey = "torrentscsv";
@@ -220,6 +221,32 @@ void testBookDiscovery()
             && request.value("sourceKind") == "tankorent", "retain pair without inventing catalogue ID");
 }
 
+void testReleaseLabels()
+{
+    IndexerFixture fixture;
+    fixture.rows = {
+        row("The Martian - Andy Weir - Audible Audiobook MP3 CBR 64k", 'a', 67),
+        row("The Martian: A Novel - Andy Weir - Audiobook MP3", 'b', 5),
+        row("The Martian Audiobook by Andy Weir [EarReaders]", 'c', 11),
+        row("The Martian by Andy Weir Audiobook (FLAC) [hnsnpls]", 'd', 8),
+        row("The Martian by Andy Weir Audiobook [Sample]", 'e', 999),
+        row("The Martian by Andy Weir Audiobook [Book 2]", 'f', 999),
+        row("The Martian Returns by Andy Weir Audiobook", '7', 999),
+        row("Andy Weir - The Martian", '8', 7)
+    };
+    for (auto& r : fixture.rows) { r.categoryId.clear(); r.sourceKey="torrentscsv"; }
+    fixture.rows.last().category="Audiobooks";
+    fixture.rows.last().sourceKey="blackholebay";
+    AudiobookTorrents adapter(new TestableSearchService(fixture));
+    QList<Response> responses;
+    observe(adapter, responses);
+    adapter.searchBook("book","The Martian","Andy Weir","martian",{});
+    pump([&]{return !responses.isEmpty();});
+    require(responses.first().rows.size()==5, "audio descriptions, uploader tags and confirmed audio category");
+    for (const auto& item : responses.first().rows)
+        require(item.toMap().value("seeders").toInt()!=999, "reject samples, volume conflicts and sequels");
+}
+
 void testSeriesLabel()
 {
     IndexerFixture fixture;
@@ -234,7 +261,10 @@ void testSeriesLabel()
     observe(adapter, responses);
     adapter.searchBook("series", "Golden Son", "Pierce Brown", "gold", {{"seriesName", "Red Rising"}, {"volume", 2}});
     pump([&] { return !responses.isEmpty(); });
-    require(responses.first().rows.size() == 1 && responses.first().rows.first().toMap().value("title").toString().contains("02 - Golden"), "only the requested volume matches");
+    const auto rows = responses.first().rows;
+    require(rows.size() == 2 && rows.first().toMap().value("title").toString().contains("02 - Golden"), "single book outranks a collection");
+    require(rows.last().toMap().value("request").toMap().value("selectFromPack").toBool()
+        && rows.last().toMap().value("title").toString().contains("Books 1-3"), "range requires file verification");
 }
 
 void testManualRows()
@@ -354,7 +384,7 @@ void testIndexerStates()
     QCoreApplication::setOrganizationName("ColosseumTankorentHarness");
     QCoreApplication::setApplicationName("DisabledIndexers");
     QSettings settings;
-    for (const auto* id : {"piratebay", "exttorrents", "torrentscsv"})
+    for (const auto* id : {"piratebay", "exttorrents", "torrentscsv", "blackholebay"})
         settings.setValue(QStringLiteral("tankorent/indexers/%1/enabled").arg(QLatin1String(id)), false);
     settings.sync();
     QNetworkAccessManager network;
@@ -374,6 +404,7 @@ int main(int argc, char** argv)
     testEligibility();
     testBookDiscovery();
     testSeriesLabel();
+    testReleaseLabels();
     testManualRows();
     testCancellation();
     testIndexerStates();
