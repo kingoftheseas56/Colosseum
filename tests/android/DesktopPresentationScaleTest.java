@@ -31,6 +31,11 @@ public final class DesktopPresentationScaleTest {
         if (DesktopPresentationScale.defaultVisualZoom(phone) != 1.5f
                 || Math.abs(phone * DesktopPresentationScale.defaultVisualZoom(phone) - 0.8296875) > 0.000001)
             throw new AssertionError("Fitted phone composition must remain unchanged");
+        float tcl = DesktopPresentationScale.forBounds(1920, 1080, 2f);
+        if (DesktopPresentationScale.defaultVisualZoom(tcl, true) != 1f
+                || DesktopPresentationScale.defaultVisualZoom(tcl, false) != 1.5f
+                || DesktopPresentationScale.defaultVisualZoom(1f, true) != 1f)
+            throw new AssertionError("Only television must bypass fitted-phone magnification");
         System.out.println("DESKTOP_PRESENTATION_SCALE_OK");
     }
 }

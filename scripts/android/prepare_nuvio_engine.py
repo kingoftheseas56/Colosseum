@@ -308,6 +308,8 @@ def main() -> int:
     parser.add_argument("--abi", default="arm64-v8a")
     parser.add_argument("--api", default="28")
     parser.add_argument("--prefix", type=pathlib.Path)
+    parser.add_argument("--openssl-prefix", type=pathlib.Path,
+                        help="Explicit donor-specific static OpenSSL prefix (cross-compiling)")
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--ninja", default="ninja")
     parser.add_argument(
@@ -362,6 +364,21 @@ def main() -> int:
         "-DNUVIO_ENGINE_ENABLE_LIBTORRENT=ON",
         "-DNUVIO_ENGINE_BUILD_TESTS=OFF",
     ]
+    if args.openssl_prefix is not None:
+        ssl = args.openssl_prefix.resolve()
+        ssl_lib = ssl / "lib" / "libssl.a"
+        crypto_lib = ssl / "lib" / "libcrypto.a"
+        include = ssl / "include"
+        if not all(p.is_file() for p in (ssl_lib, crypto_lib, include / "openssl" / "ssl.h")):
+            die(f"donor-specific static OpenSSL prefix incomplete: {ssl}")
+        configure += [
+            f"-DOPENSSL_ROOT_DIR={ssl}",
+            f"-DOPENSSL_INCLUDE_DIR={include}",
+            f"-DOPENSSL_SSL_LIBRARY={ssl_lib}",
+            f"-DOPENSSL_CRYPTO_LIBRARY={crypto_lib}",
+            "-DOPENSSL_USE_STATIC_LIBS=TRUE",
+            "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+        ]
     run(configure)
     # The donor's configure applies the twelve pinned libtorrent patches to
     # the populated dependency source; prove it instead of trusting it.
