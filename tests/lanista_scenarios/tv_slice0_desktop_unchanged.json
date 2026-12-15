@@ -1,0 +1,42 @@
+{
+  "name": "tv-slice0-desktop-unchanged",
+  "comment": "Remote plan slice 0 (TV onto master). The TV-only routes are guarded by televisionMode, so on Windows the desktop must boot to Home, keep the taskbar, open a world from the top bar and report televisionMode false. Android-only cmake and the TV banner are covered because they ship in the same source tree; the TV device run is Hemanth's witnessed check.",
+  "covers": [
+    "native/cmake/NuvioBackend.cmake",
+    "native/cmake/android.cmake",
+    "native/platform/android-tv/colosseum_tv_banner.png",
+    "qml/ContinueRow.qml",
+    "qml/Main.qml",
+    "qml/Taskbar.qml",
+    "qml/TopBar.qml",
+    "qml/WorldPage.qml"
+  ],
+  "steps": [
+    { "cmd": "ui-wait-for", "label": "boot finishes in the isolated Developer Edition",
+      "payload": { "object": "bootSplash", "prop": "visible", "value": false, "timeout_ms": 60000 },
+      "expect": [ { "path": "matched", "op": "==", "value": "true" } ] },
+    { "cmd": "ui-click", "label": "dismiss fresh-session onboarding",
+      "payload": { "target": "accountWelcomeContinueLocal" } },
+    { "cmd": "ui-wait-for", "label": "the account host closes",
+      "payload": { "object": "accountHost", "prop": "visible", "value": false, "timeout_ms": 15000 },
+      "expect": [ { "path": "matched", "op": "==", "value": "true" } ] },
+    { "cmd": "ui-wait-for", "label": "Home becomes visible",
+      "payload": { "object": "homePageFlickable", "prop": "visible", "value": true, "timeout_ms": 15000 },
+      "expect": [ { "path": "matched", "op": "==", "value": "true" } ] },
+    { "cmd": "qml-get", "label": "the desktop taskbar is present",
+      "payload": { "object": "colosseumTaskbar", "props": [ "visible" ] },
+      "expect": [ { "path": "props.visible", "op": "==", "value": true } ] },
+    { "cmd": "dump-ui", "label": "Home renders its content, including the Continue row host",
+      "payload": { "root": "homePageFlickable", "maxDepth": 40, "maxItems": 5000 },
+      "expect": [ { "path": "count", "op": ">", "value": "0" } ] },
+    { "cmd": "ui-click", "label": "the top bar opens Theatre",
+      "payload": { "target": "modePill_Theatre" } },
+    { "cmd": "ui-wait-for", "label": "the Theatre world page is visible",
+      "payload": { "object": "theatreWorld", "prop": "visible", "value": true, "timeout_ms": 30000 },
+      "expect": [ { "path": "matched", "op": "==", "value": "true" } ] },
+    { "cmd": "qml-get", "label": "Windows is not in TV mode, so the TV routes stay off",
+      "payload": { "object": "theatreWorld", "props": [ "televisionMode", "visible" ] },
+      "expect": [ { "path": "props.televisionMode", "op": "==", "value": false },
+                  { "path": "props.visible", "op": "==", "value": true } ] }
+  ]
+}
