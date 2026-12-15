@@ -24,6 +24,7 @@ public:
     QString followState() const { return m_follow ? "following" : "detached"; }
     QVariantMap preview() const { return m_preview; }
     Q_INVOKABLE void begin(QString book, QString epub, QString audio, int file, qint64 ms);
+    Q_INVOKABLE void prepareNext(QString audio);
     Q_INVOKABLE void stop();
     Q_INVOKABLE void setPlayhead(QString book, int file, qint64 ms);
     Q_INVOKABLE void detachFollow();
@@ -33,6 +34,7 @@ public:
     Q_INVOKABLE void commitLocation(QString book, QVariantMap location);
 signals:
     void changed();
+    void holdForSeek();
     void readyAt(qint64 ms);
     void paintRequested(QVariantMap cue);
     void clearRequested();
@@ -44,6 +46,7 @@ private:
     void pump();
     void paint();
     struct State;
+    void schedule(const std::shared_ptr<State>& state, int start);
     std::shared_ptr<State> m_state;
     QThreadPool m_pool;
     QString m_error;

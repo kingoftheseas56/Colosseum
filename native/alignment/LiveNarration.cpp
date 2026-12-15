@@ -162,10 +162,14 @@ struct Corpus {
     // letter, consume a blank or start a letter. Skips permit edition gaps.
     QVector<Cue> align(const QVector<Frame> &frames, int origin, int nominal) const {
         QByteArray q;
+        QVector<int> emitted;
         int last=-1;
         for (const auto &f : frames) {
             int id=std::max_element(f.begin(),f.end())-f.begin();
-            if (last!=id && id && id!=25 && id!=28) q+=alphabet[id];
+            if (last!=id && id && id!=25 && id!=28) {
+                q+=alphabet[id];
+                emitted.append(origin+int(&f-frames.constData())*20);
+            }
             last=id;
         }
         const int pos=locate(q);
@@ -201,13 +205,33 @@ struct Corpus {
             if (op) {
                 int word=owner[first+j-1], ms=origin+t*20;
                 if (cues.isEmpty() || cues.last().word!=word) cues.append({word,ms,ms+20});
-                else cues.last().from=ms;
+                // Backtracking runs right to left. Do not stretch a word
+                // back across a pause to absorb unrelated opening sounds.
+                else if (cues.last().from-ms<=480) cues.last().from=ms;
                 if (op==1) { --j; ++measured; }
             }
             --t;
         }
         if (measured<q.size()*.63 || cues.size()<6) return {};
         std::reverse(cues.begin(),cues.end());
+        // Forced alignment may assign opening credits to the end of an
+        // unrelated EPUB page. Require lexical support before crossing to
+        // an earlier document than the first local seven-letter anchor.
+        if (nominal<180000 && !cues.isEmpty()) {
+            for (int i=0;i+7<=q.size();++i) {
+                const auto it=anchors.constFind(gram(q.constData()+i));
+                if (it==anchors.cend() || it->size()>32) continue;
+                int found=-1;
+                for (int offset : *it)
+                    if (qAbs(offset-i-pos)<=24 && (found<0 || qAbs(offset-i-pos)<qAbs(found-i-pos))) found=offset;
+                if (found<0) continue;
+                const int doc=words[owner[found]].doc;
+                cues.removeIf([&](const Cue &c) {
+                    return words[c.word].doc<doc && c.from<emitted[i];
+                });
+                break;
+            }
+        }
         cues.removeIf([nominal](Cue c){return c.from<nominal || c.from>=nominal+hop;});
         return cues;
     }
@@ -218,16 +242,23 @@ QString decoder() {
     if (QFileInfo::exists(pack()+"ffmpeg.exe")) return pack()+"ffmpeg.exe";
     return QStandardPaths::findExecutable("ffmpeg");
 }
-struct Worker {
+// Only the single alignment thread uses the model. The corpus becomes
+// immutable before the first completed window is published to the reader.
+struct SessionData {
     Model model;
     Corpus corpus;
+};
+struct Worker {
+    std::shared_ptr<SessionData> data;
     QString epub, audio, cache;
     std::atomic_bool cancelled{false};
     Slice window(int start) {
         Slice result;
         try {
-            if (corpus.words.isEmpty()) {
-                corpus.index(epub);
+            auto &corpus=data->corpus;
+            auto &model=data->model;
+            if (cache.isEmpty()) {
+                if (corpus.words.isEmpty()) corpus.index(epub);
                 QCryptographicHash hash(QCryptographicHash::Sha256);
                 for (auto path : {epub,audio}) {
                     QFile f(path);
@@ -239,7 +270,7 @@ struct Worker {
                     hash.addData(f.read(65536));
                 }
                 cache=QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
-                    +"/read-along/v1/"+QString::fromLatin1(hash.result().toHex())+"/";
+                    +"/read-along/v2/"+QString::fromLatin1(hash.result().toHex())+"/";
                 QDir().mkpath(cache);
             }
             QString path=cache+QString::number(start);
@@ -305,8 +336,18 @@ QVariantMap span(int a,int b) { return {{"start",a},{"end",b}}; }
 struct LiveNarration::State {
     std::shared_ptr<Worker> worker=std::make_shared<Worker>();
     QString book;
+    std::shared_ptr<State> upcoming;
+    bool seeking=false, continuation=false;
     int file=0, position=0, painted=-1, last=-1;
     bool busy=false;
+    int nextMissing(int start) const {
+        while (windows.contains(start)) start+=hop;
+        return start;
+    }
+    void cancel() {
+        worker->cancelled=true;
+        if (upcoming) upcoming->worker->cancelled=true;
+    }
     QMap<int,QVector<Cue>> windows;
     const Cue *at(int ms) const {
         const Cue *hit=nullptr;
@@ -322,26 +363,56 @@ struct LiveNarration::State {
     }
 };
 LiveNarration::LiveNarration(QObject *parent):QObject(parent) { m_pool.setMaxThreadCount(1); }
-LiveNarration::~LiveNarration() { if (m_state) m_state->worker->cancelled=true; m_pool.waitForDone(); }
+LiveNarration::~LiveNarration() { if (m_state) m_state->cancel(); m_pool.waitForDone(); }
 bool LiveNarration::available() const {
     return QFileInfo::exists(pack()+"cavaalign.onnx") && QFileInfo::exists(pack()+"onnxruntime.dll")
         && !decoder().isEmpty();
 }
 void LiveNarration::stop() {
-    if (m_state) m_state->worker->cancelled=true;
+    if (m_state) m_state->cancel();
     m_state.reset();
     m_error.clear(); m_buffering=false; m_scanned=m_ahead=0;
     emit clearRequested(); emit changed();
 }
 void LiveNarration::begin(QString book, QString epub, QString audio, int file, qint64 ms) {
+    auto old=m_state;
+    const bool same=old && old->book==book && old->worker->epub==epub && m_error.isEmpty();
+    std::shared_ptr<State> prepared;
+    if (same && old->upcoming && old->upcoming->file==file && old->upcoming->worker->audio==audio)
+        prepared=std::move(old->upcoming);
     stop();
-    auto s=m_state=std::make_shared<State>();
+    auto s=m_state=prepared ? prepared : std::make_shared<State>();
     s->book=book; s->file=file; s->position=qMax<qint64>(0,ms);
-    s->worker->epub=epub; s->worker->audio=audio;
+    s->continuation=bool(prepared);
+    if (!prepared) {
+        s->worker->epub=epub; s->worker->audio=audio;
+        s->worker->data=same ? old->worker->data : std::make_shared<SessionData>();
+    }
+    // A split recording may cut through one spoken word. Keep the stronger
+    // cue when the previous file ended with a partial word.
+    if (prepared && old->last>=0 && !old->windows.isEmpty()) {
+        const auto &tail=old->windows.last();
+        auto it=s->windows.find(0);
+        if (!tail.isEmpty() && it!=s->windows.end() && !it->isEmpty()) {
+            const auto a=tail.last(), b=it->first();
+            if (a.word==b.word && a.to-a.from>=b.to-b.from) it->removeFirst();
+        }
+    }
     m_follow=true; m_buffering=true;
     emit followStateChanged(); emit changed();
     pump();
 }
+void LiveNarration::prepareNext(QString audio) {
+    auto s=m_state;
+    if (!s || audio.isEmpty() || audio==s->worker->audio || s->upcoming) return;
+    auto next=s->upcoming=std::make_shared<State>();
+    next->file=s->file+1;
+    next->worker->data=s->worker->data;
+    next->worker->epub=s->worker->epub;
+    next->worker->audio=audio;
+    pump();
+}
+
 void LiveNarration::pump() {
     auto s=m_state;
     if (!s || s->busy || !m_error.isEmpty()) return;
@@ -349,15 +420,19 @@ void LiveNarration::pump() {
     int base=s->position/hop*hop, next=base, first=-1;
     while (s->windows.contains(next)) {
         const auto &cues=s->windows.constFind(next).value();
-        if (!cues.isEmpty() && first<0) first=cues.first().from;
+        if (first<0) for (const auto &cue : cues) {
+            if (cue.to>s->position) { first=cue.from; break; }
+        }
         next+=hop;
     }
     m_scanned=(next-base)/1000;
     m_ahead=first<0 ? 0 : qMax(0,next-qMax(first,s->position))/1000;
     bool end=s->last>=0 && next>s->last;
-    if (m_buffering && first>=0 && (m_ahead>=25 || end)) {
+    if (m_buffering && first>=0 && (s->seeking || m_ahead>=25 || end)) {
         m_buffering=false;
-        if (s->position<1500) s->position=qMax(0,first-1250);
+        if (!s->seeking && !s->continuation && s->position<1500)
+            s->position=qMax(0,first-1250);
+        s->seeking=false;
         emit changed(); emit readyAt(s->position);
         if (s!=m_state) return;
         paint();
@@ -366,22 +441,34 @@ void LiveNarration::pump() {
         emit changed(); return;
     }
     if (m_buffering || previous!=m_ahead) emit changed();
-    if (end || (!m_buffering && next-s->position>=65000)) return;
+    if (end || (!m_buffering && next-s->position>=65000)) {
+        // Speculative work never competes with playback for a second model.
+        // Warm at most three windows. A failed preview is retried on activation.
+        auto ahead=s->upcoming;
+        if (!ahead || ahead->busy || ahead->last>=0 || ahead->windows.size()>=3) return;
+        schedule(ahead,ahead->nextMissing(0));
+        return;
+    }
+    schedule(s,next);
+}
+
+void LiveNarration::schedule(const std::shared_ptr<State>& s,int next) {
     s->busy=true;
     auto *watch=new QFutureWatcher<Slice>(this);
     connect(watch,&QFutureWatcher<Slice>::finished,this,[this,s,watch,next]{
         watch->deleteLater();
-        if (s!=m_state) return;
+        if (!m_state || (s!=m_state && s!=m_state->upcoming)) return;
         auto slice=watch->result();
         s->busy=false;
         if (!slice.error.isEmpty()) {
+            if (s!=m_state) { m_state->upcoming.reset(); return; }
             m_error=slice.error;
             emit changed();
             return;
         }
         if (slice.end) s->last=next;
         s->windows.insert(next,slice.cues);
-        if (!m_buffering) paint();
+        if (s==m_state && !m_buffering) paint();
         pump();
     });
     watch->setFuture(QtConcurrent::run(&m_pool,[worker=s->worker,next]{return worker->window(next);}));
@@ -396,7 +483,7 @@ void LiveNarration::paint() {
     }
     if (s->painted==cue->word) return;
     s->painted=cue->word;
-    const auto &corpus=s->worker->corpus;
+    const auto &corpus=s->worker->data->corpus;
     const auto w=corpus.words[cue->word];
     const auto href=corpus.hrefs[w.doc];
     QVariantMap location{{"spineHref",href},{"canonicalStart",w.start},{"canonicalEnd",w.end}};
@@ -407,8 +494,18 @@ void LiveNarration::paint() {
 void LiveNarration::setPlayhead(QString book,int file,qint64 ms) {
     auto s=m_state;
     if (!s || book!=s->book || file!=s->file || m_buffering) return;
+    const bool jump=qAbs(ms-s->position)>2000;
     s->position=qMax<qint64>(0,ms);
-    paint(); pump();
+    if (jump && m_follow && !s->windows.contains(s->position/hop*hop)) {
+        s->seeking=true;
+        s->painted=-1;
+        m_buffering=true;
+        m_ahead=m_scanned=0;
+        emit clearRequested();
+        emit holdForSeek();
+        emit changed();
+    } else paint();
+    pump();
 }
 void LiveNarration::detachFollow() { m_follow=false; emit clearRequested(); emit followStateChanged(); }
 void LiveNarration::returnToNarration() {
@@ -428,7 +525,7 @@ void LiveNarration::commitTime(QString book,int file,qint64 ms) {
 void LiveNarration::commitLocation(QString book,QVariantMap location) {
     auto s=m_state;
     if (!s || s->book!=book || m_buffering) return;
-    const auto &corpus=s->worker->corpus;
+    const auto &corpus=s->worker->data->corpus;
     for (const auto &list : std::as_const(s->windows)) for (auto c : list) {
         const auto w=corpus.words[c.word];
         if (corpus.hrefs[w.doc]==location["spineHref"].toString() && w.start>=location["canonicalStart"].toInt()

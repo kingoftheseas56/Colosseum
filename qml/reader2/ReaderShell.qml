@@ -445,6 +445,15 @@ FocusScope {
     // Only an explicit Read & Listen launch opts into local alignment.
     property string syncRecording: ""
     property string syncFile: ""
+    property bool resumeSyncPlayback: true
+    property bool syncPausePending: false
+    function pauseForSync() {
+        if (audioSession.paused || syncPausePending) return
+        // mpv acknowledges pause asynchronously. A cached match can arrive
+        // before that acknowledgement, when play() would still be a no-op.
+        syncPausePending = true
+        audioSession.togglePlay()
+    }
     property string syncSpine: ""
     readonly property bool readAlongAvailable: syncRecording !== "" && typeof ReadAlong !== "undefined"
     readonly property bool canStartSync: readAlongAvailable && bookReady && audioSessionLive
@@ -454,16 +463,23 @@ FocusScope {
         if (!canStartSync) return
         const file = audioSession.files[audioSession.currentIndex]
         if (!file || file === syncFile) return
-        if (!audioSession.paused) audioSession.togglePlay()
+        syncPausePending = false
+        resumeSyncPlayback = !syncFile || !audioSession.paused
         syncFile = file
         syncSpine = ""
         followOn = true
         lastPlayhead = null
         paper.setReadAlongStyle(L.readAlongStyle(shell.appearance))
         ReadAlong.begin(bookId, bookPath, file, audioSession.currentIndex, Math.round(audioSession.position*1000))
+        // A prepared file can signal readyAt synchronously. Sending pause
+        // then play in that same turn races the player's pause acknowledgement.
+        if (ReadAlong.buffering) pauseForSync()
+        const next = audioSession.files[audioSession.currentIndex + 1]
+        if (next) ReadAlong.prepareNext(next)
     }
     function stopSync() {
         if (!readAlongAvailable) return
+        syncPausePending = false
         syncRecording = ""
         syncFile = ""
         followOn = false
@@ -784,11 +800,18 @@ FocusScope {
     // referenced when the prop is absent — dormant instances bind to a null target (inert).
     Connections {
         target: shell.readAlongAvailable ? ReadAlong : null
+        function onHoldForSeek() {
+            if (!shell.canStartSync) return
+            shell.resumeSyncPlayback = !shell.audioSession.paused
+            if (shell.resumeSyncPlayback) shell.pauseForSync()
+            shell.pendingReadAlongJump = true
+        }
         function onReadyAt(ms) {
             if (!shell.canStartSync) return
             shell.pendingReadAlongJump = true
-            shell.audioSession.seekTo(ms/1000)
-            shell.audioSession.play()
+            if (Math.abs(shell.audioSession.position * 1000 - ms) > 100)
+                shell.audioSession.seekTo(ms/1000)
+            if (shell.resumeSyncPlayback) shell.audioSession.play()
             paper.focusPaper()
         }
         function onClearRequested() { paper.clearReadAlong() }
@@ -813,7 +836,14 @@ FocusScope {
         enabled: shell.readAlongAvailable
         function onPositionChanged() { shell.feedPlayhead() }
         function onCurrentIndexChanged() { Qt.callLater(shell.startSync); shell.feedPlayhead() }
-        function onPausedChanged() { shell.feedPlayhead() }
+        function onPausedChanged() {
+            if (shell.syncPausePending && shell.audioSession.paused) {
+                shell.syncPausePending = false
+                if (shell.canStartSync && !ReadAlong.buffering && shell.resumeSyncPlayback)
+                    shell.audioSession.play()
+            }
+            shell.feedPlayhead()
+        }
     }
     // Play/pause from the transport: toggle a live stream, else load-and-play this book's audiobook.
     function audioPlayToggle() {
