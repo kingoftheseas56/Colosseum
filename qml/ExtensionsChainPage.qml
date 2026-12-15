@@ -108,7 +108,7 @@ Item {
             return root.isInstalled("colosseum.well.indexers")
                     || root.isInstalled("colosseum.well.libgen")
         case "audiobook":
-            return root.isInstalled("colosseum.well.audiobookbay")
+            return root.isInstalled("colosseum.well.indexers")
         case "tv":
         case "movies":
             return root.isInstalled("com.stremio.torrentio.addon")
@@ -868,8 +868,8 @@ Item {
             }
             ChainWire {
                 startX: stage.width * 0.50; startY: 564
-                endX: stage.width * 0.7415; endY: 732
-                active: root.isInstalled("colosseum.well.audiobookbay")
+                endX: stage.width * 0.42; endY: 732
+                active: root.isInstalled("colosseum.well.indexers")
             }
             ChainWire {
                 startX: stage.width * 0.815; startY: 564
@@ -903,9 +903,9 @@ Item {
                 active: root.isInstalled("colosseum.well.libgen")
             }
             ChainWire {
-                startX: stage.width * 0.7415; startY: 864
+                startX: stage.width * 0.42; startY: 864
                 endX: stage.width * 0.5875; endY: 1044
-                active: root.isInstalled("colosseum.well.audiobookbay")
+                active: root.isInstalled("colosseum.well.indexers")
             }
             ChainWire {
                 startX: stage.width * 0.9035; startY: 864
@@ -992,7 +992,7 @@ Item {
                 ListElement {
                     modelExtensionId: "colosseum.well.indexers"
                     modelTitle: "Tankorent"
-                    modelSubtitle: "Manga & books"
+                    modelSubtitle: "Manga, books & audio"
                     modelIcon: "../assets/addon-logos/tankorent.png"
                     xPct: 0.3525
                     isShared: true
@@ -1003,14 +1003,6 @@ Item {
                     modelSubtitle: "Book source"
                     modelIcon: "../assets/addon-logos/libgen.ico"
                     xPct: 0.512
-                    isShared: false
-                }
-                ListElement {
-                    modelExtensionId: "colosseum.well.audiobookbay"
-                    modelTitle: "AudioBookBay"
-                    modelSubtitle: "Audiobook source"
-                    modelIcon: "../assets/addon-logos/audiobookbay.png"
-                    xPct: 0.674
                     isShared: false
                 }
                 ListElement {

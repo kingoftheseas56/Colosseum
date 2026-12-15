@@ -398,9 +398,6 @@ Item {
             ListElement {
                 tileName: "LibGen"; extensionId: "colosseum.well.libgen"; icon: "../assets/addon-logos/libgen.ico"; tileKind: "libgen"; downloadable: true
             }
-            ListElement {
-                tileName: "AudioBookBay"; extensionId: "colosseum.well.audiobookbay"; icon: "../assets/addon-logos/audiobookbay.png"; tileKind: "abb"; downloadable: true
-            }
         }
 
         Row {
@@ -457,7 +454,7 @@ Item {
                                   : tileItem.tileKind === "tankoyomi" ? parent.width * 0.60
                                   : tileItem.tileKind === "database" ? parent.width * 0.60
                                   : tileItem.tileKind === "universes" ? parent.width * 0.60
-                                  : (tileItem.tileKind === "libgen" || tileItem.tileKind === "abb") ? parent.width * 0.55
+                                  : (tileItem.tileKind === "libgen") ? parent.width * 0.55
                                   : parent.width * 0.58
                             height: width
                             sourceComponent: tileItem.tileKind === "universes" ? universeIcon : imageIcon

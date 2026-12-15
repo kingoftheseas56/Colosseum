@@ -155,11 +155,9 @@ function essentialsPreview(all) {
                 "colosseum://well/getcomics.issues", "Comic issue sources"),
         bundled("colosseum.well.indexers", "tankorent", "Tankorent", "tankorent.png",
                 "https://colosseum-tankorent.colosseum-watchparty-relay.workers.dev/manifest.json",
-                "Manga, comic and book torrent sources", true),
+                "Manga, comics, books and audiobooks including AudioBookBay", true),
         bundled("colosseum.well.libgen", "libgen", "LibGen", "libgen.ico",
-                "colosseum://well/libgen", "Book sources"),
-        bundled("colosseum.well.audiobookbay", "audiobookbay", "AudioBookBay", "audiobookbay.png",
-                "colosseum://well/audiobookbay", "Audiobook sources")
+                "colosseum://well/libgen", "Book sources")
     ]
 }
 

@@ -55,7 +55,6 @@ Popup {
         case "colosseum.well.getcomics.issues": return qsTr("Download this comic issue or edition.")
         case "colosseum.well.indexers": return qsTr("Find torrents for this title.")
         case "colosseum.well.libgen": return qsTr("Find downloadable editions of this book.")
-        case "colosseum.well.audiobookbay": return qsTr("Find audiobook downloads for this title.")
         case "colosseum.vinyl.ytdlp": return qsTr("Play YouTube audio and video in Vinyl.")
         default: return ""
         }

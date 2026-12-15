@@ -1245,15 +1245,29 @@ Item {
         title: qsTr("Tankorent")
         standardButtons: Dialog.Close
         onOpened: tankorentNyaaSwitch.forceActiveFocus()
-        contentItem: Switch {
-            id: tankorentNyaaSwitch
-            objectName: "tankorentNyaaSwitch"
-            text: qsTr("Nyaa manga volumes")
-            checked: Extensions.tankorentNyaaSelected === true
-            onToggled: {
-                if (!Extensions.setTankorentNyaaSelected(checked)) {
-                    checked = Qt.binding(function() { return Extensions.tankorentNyaaSelected })
-                    root.showInstallError(qsTr("Couldn't save the Nyaa setting. Try again."))
+        contentItem: Column {
+            Switch {
+                id: tankorentNyaaSwitch
+                objectName: "tankorentNyaaSwitch"
+                text: qsTr("Nyaa manga volumes")
+                checked: Extensions.tankorentNyaaSelected === true
+                onToggled: {
+                    if (!Extensions.setTankorentNyaaSelected(checked)) {
+                        checked = Qt.binding(function() { return Extensions.tankorentNyaaSelected })
+                        root.showInstallError(qsTr("Couldn't save the Nyaa setting. Try again."))
+                    }
+                }
+            }
+            Switch {
+                id: tankorentAbbSwitch
+                objectName: "tankorentAbbSwitch"
+                text: qsTr("AudioBookBay audiobooks")
+                checked: Extensions.tankorentAbbSelected === true
+                onToggled: {
+                    if (!Extensions.setTankorentAbbSelected(checked)) {
+                        checked = Qt.binding(function() { return Extensions.tankorentAbbSelected })
+                        root.showInstallError(qsTr("Couldn't save the AudioBookBay setting. Try again."))
+                    }
                 }
             }
         }

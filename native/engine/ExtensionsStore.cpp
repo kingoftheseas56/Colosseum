@@ -45,10 +45,6 @@ QVariantMap optionalNativeSourceManifest(const QString &url)
         id = QStringLiteral("colosseum.well.getcomics.issues");
         name = QStringLiteral("GetComics");
         type = QStringLiteral("comic");
-    } else if (url == QLatin1String("colosseum://well/audiobookbay")) {
-        id = QStringLiteral("colosseum.well.audiobookbay");
-        name = QStringLiteral("AudioBookBay");
-        type = QStringLiteral("audiobook");
     } else if (url == QLatin1String("colosseum://well/libgen")) {
         id = QStringLiteral("colosseum.well.libgen");
         name = QStringLiteral("LibGen");
@@ -81,6 +77,8 @@ QVariantMap tankorentManifest(QVariantMap manifest)
     QStringList types = stringListValue(manifest.value(QStringLiteral("types")));
     if (!types.contains(QStringLiteral("manga")))
         types.append(QStringLiteral("manga"));
+    if (!types.contains(QStringLiteral("audiobook")))
+        types.append(QStringLiteral("audiobook"));
     manifest.insert(QStringLiteral("types"), types);
     return manifest;
 }
@@ -119,7 +117,7 @@ QString transportIdentity(const QString &transportUrl)
 //    removed from the app, so the row is pulled from every installed profile.
 // Bump this whenever a house row is added, retired, OR its manifest copy changes —
 // the migration re-runs once and now refreshes existing rows as well as adding new ones.
-constexpr int kHouseDefaultsVersion = 22;
+constexpr int kHouseDefaultsVersion = 23;
 }
 
 ExtensionsStore::ExtensionsStore(QNetworkAccessManager* nam, QObject* parent)
@@ -177,6 +175,7 @@ void ExtensionsStore::loadIndex()
     // Absent key = written before house defaults were versioned, i.e. generation 1.
     m_defaultsVersion = root.value(QStringLiteral("defaultsVersion")).toInt(1);
     m_tankorentNyaaSelected = root.value(QStringLiteral("tankorentNyaaSelected")).toBool(true);
+    m_tankorentAbbSelected = root.value(QStringLiteral("tankorentAbbSelected")).toBool(true);
     const QJsonArray arr = root.value(QStringLiteral("extensions")).toArray();
     m_items.clear();
     for (const QJsonValue& v : arr) {
@@ -210,6 +209,7 @@ bool ExtensionsStore::saveGlobalIndex(const QList<QVariantMap>& items,
     root.insert(QStringLiteral("v"), 1);
     root.insert(QStringLiteral("defaultsVersion"), kHouseDefaultsVersion);
     root.insert(QStringLiteral("tankorentNyaaSelected"), m_tankorentNyaaSelected);
+    root.insert(QStringLiteral("tankorentAbbSelected"), m_tankorentAbbSelected);
     root.insert(QStringLiteral("extensions"), arr);
 
     if (legacyTheatreMigrated) {
@@ -763,9 +763,6 @@ bool ExtensionsStore::appendHouseDefaults(bool onlyMissing)
                      { QStringLiteral("comic"), QStringLiteral("book"), QStringLiteral("audiobook"),
                        QStringLiteral("manga") },
                      {}, true));
-    if (indexOfId(QStringLiteral("colosseum.well.audiobookbay")) >= 0)
-        add("colosseum.well.audiobookbay", "colosseum://well/audiobookbay", false,
-            optionalNativeSourceManifest(QStringLiteral("colosseum://well/audiobookbay")));
 
     // ---- Universes: an IP gathered across every medium it lives in ---------
     // A universe is classified by ROLE, not content: the `universe` resource is checked
@@ -861,17 +858,26 @@ void ExtensionsStore::migrateDefaults()
     // the UI never refreshes.
     bool changed = false;
 
-    // The previous row carried explicit consent. An existing Tankorent
-    // installation does not grant new manga acquisition on upgrade.
-    const auto isLegacyNyaa = [](const QVariantMap& row) {
-        return row.value(QStringLiteral("id")).toString() == QLatin1String(kLegacyNyaaId);
-    };
-    const int nyaaAt = indexOfId(QLatin1String(kLegacyNyaaId));
-    if (nyaaAt >= 0 || indexOfId(QLatin1String(kTankorentId)) >= 0)
-        m_tankorentNyaaSelected = nyaaAt >= 0
-            && m_items[nyaaAt].value(QStringLiteral("enabled")).toBool();
-    if (m_items.removeIf(isLegacyNyaa) > 0)
+    if (m_defaultsVersion < 22) {
+        // The previous row carried explicit consent. An existing Tankorent
+        // installation does not grant new manga acquisition on upgrade.
+        const auto isLegacyNyaa = [](const QVariantMap& row) {
+            return row.value(QStringLiteral("id")).toString() == QLatin1String(kLegacyNyaaId);
+        };
+        const int nyaaAt = indexOfId(QLatin1String(kLegacyNyaaId));
+        if (nyaaAt >= 0 || indexOfId(QLatin1String(kTankorentId)) >= 0)
+            m_tankorentNyaaSelected = nyaaAt >= 0
+                && m_items[nyaaAt].value(QStringLiteral("enabled")).toBool();
+        if (m_items.removeIf(isLegacyNyaa) > 0)
+            changed = true;
+    }
+    const int abb = indexOfId(QStringLiteral("colosseum.well.audiobookbay"));
+    if (abb >= 0 || indexOfId(QLatin1String(kTankorentId)) >= 0)
+        m_tankorentAbbSelected = abb >= 0 && m_items[abb].value(QStringLiteral("enabled")).toBool();
+    if (abb >= 0) {
+        m_items.removeAt(abb);
         changed = true;
+    }
 
     for (QVariantMap& row : m_items) {
         if (row.value(QStringLiteral("id")).toString() != QLatin1String(kTankorentId))
@@ -884,9 +890,9 @@ void ExtensionsStore::migrateDefaults()
         }
     }
 
-    // Generation 22 only changes Nyaa and Tankorent. Reapplying earlier
+    // Generations 22 and 23 fold native sources into Tankorent. Reapplying earlier
     // defaults to a current roster would restore sources the user removed.
-    if (m_defaultsVersion == 21) {
+    if (m_defaultsVersion >= 21) {
         m_defaultsVersion = kHouseDefaultsVersion;
         saveIndex();
         if (changed)
@@ -940,8 +946,16 @@ void ExtensionsStore::migrateDefaults()
 
 bool ExtensionsStore::tankorentMangaEnabled() const
 {
-    if (!m_tankorentNyaaSelected)
-        return false;
+    return m_tankorentNyaaSelected && tankorentEnabled();
+}
+
+bool ExtensionsStore::tankorentAbbEnabled() const
+{
+    return m_tankorentAbbSelected && tankorentEnabled();
+}
+
+bool ExtensionsStore::tankorentEnabled() const
+{
     for (const QVariantMap& row : m_items) {
         if (row.value(QStringLiteral("id")).toString() == QLatin1String(kTankorentId)
             && row.value(QStringLiteral("enabled")).toBool())
@@ -952,15 +966,25 @@ bool ExtensionsStore::tankorentMangaEnabled() const
 
 bool ExtensionsStore::setTankorentNyaaSelected(bool selected)
 {
+    return setTankorentSelection(m_tankorentNyaaSelected, selected);
+}
+
+bool ExtensionsStore::setTankorentAbbSelected(bool selected)
+{
+    return setTankorentSelection(m_tankorentAbbSelected, selected);
+}
+
+bool ExtensionsStore::setTankorentSelection(bool& setting, bool selected)
+{
     if (indexOfId(QLatin1String(kTankorentId)) < 0)
         return false;
-    if (m_tankorentNyaaSelected == selected)
+    if (setting == selected)
         return true;
-    const bool previous = m_tankorentNyaaSelected;
-    m_tankorentNyaaSelected = selected;
+    const bool previous = setting;
+    setting = selected;
     if (!saveGlobalIndex(nonTheatreRows(m_items), m_legacyTheatreMigrated,
                          m_legacyTheatreMigrationProfileId, m_theatreDefaults)) {
-        m_tankorentNyaaSelected = previous;
+        setting = previous;
         return false;
     }
     bump();
@@ -1423,8 +1447,9 @@ void ExtensionsStore::fetchManifest(const QString& transportUrl, bool thenInstal
 void ExtensionsStore::preview(const QString& rawUrl)
 {
     const QString url = normalizeUrl(rawUrl);
-    if (url.compare(QLatin1String(kLegacyNyaaUrl), Qt::CaseInsensitive) == 0) {
-        emit previewFailed(url, tr("Nyaa is configured in Tankorent."));
+    if (url.compare(QLatin1String(kLegacyNyaaUrl), Qt::CaseInsensitive) == 0
+        || url.compare(QStringLiteral("colosseum://well/audiobookbay"), Qt::CaseInsensitive) == 0) {
+        emit previewFailed(url, tr("This source is configured in Tankorent."));
         return;
     }
     if (url == m_vinylResolverUrl && m_installVinylResolver) {
@@ -1451,8 +1476,9 @@ void ExtensionsStore::preview(const QString& rawUrl)
 void ExtensionsStore::install(const QString& rawUrl)
 {
     const QString url = normalizeUrl(rawUrl);
-    if (url.compare(QLatin1String(kLegacyNyaaUrl), Qt::CaseInsensitive) == 0) {
-        emit installFailed(url, tr("Nyaa is configured in Tankorent."));
+    if (url.compare(QLatin1String(kLegacyNyaaUrl), Qt::CaseInsensitive) == 0
+        || url.compare(QStringLiteral("colosseum://well/audiobookbay"), Qt::CaseInsensitive) == 0) {
+        emit installFailed(url, tr("This source is configured in Tankorent."));
         return;
     }
     if (url == m_vinylResolverUrl && m_installVinylResolver) {
@@ -1482,8 +1508,8 @@ void ExtensionsStore::install(const QString& rawUrl)
 void ExtensionsStore::finishInstall(const QString& transportUrl, const QVariantMap& slim)
 {
     const QString id = slim.value(QStringLiteral("id")).toString();
-    if (id == QLatin1String(kLegacyNyaaId)) {
-        emit installFailed(transportUrl, tr("Nyaa is configured in Tankorent."));
+    if (id == QLatin1String(kLegacyNyaaId) || id == QStringLiteral("colosseum.well.audiobookbay")) {
+        emit installFailed(transportUrl, tr("This source is configured in Tankorent."));
         return;
     }
     if (id == QLatin1String(VinylResolverId) || id == QLatin1String(TurntableId)) {

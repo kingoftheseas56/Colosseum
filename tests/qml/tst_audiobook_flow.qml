@@ -263,6 +263,7 @@ TestCase {
         id: sourceExtensionsFixture
         QtObject {
             property var sourceIds: []
+            property bool tankorentAbbSelected: true
             property int revision: 0
             function installed() { return sourceIds.map(id => ({ id: id, enabled: true })) }
         }
@@ -344,7 +345,7 @@ TestCase {
             audiosiloRecordingId: data.workId ? "edition-first" : "" }
         const downloads = make(sourceDownloadsFixture, { failures: [failure] })
         flow.downloads = downloads
-        flow.extensions = make(sourceExtensionsFixture, { sourceIds: ["colosseum.well.audiobookbay"] })
+        flow.extensions = make(sourceExtensionsFixture, { sourceIds: ["colosseum.well.indexers"] })
 
         const pending = make(stalledAbbFixture)
         flow.abb = pending
@@ -421,7 +422,7 @@ TestCase {
     function smartFixture() {
         const view = setup()
         const flow = view.flow
-        flow.extensions = make(sourceExtensionsFixture, { sourceIds: ["colosseum.well.audiobookbay"] })
+        flow.extensions = make(sourceExtensionsFixture, { sourceIds: ["colosseum.well.indexers"] })
         const downloads = make(sourceDownloadsFixture, { simulateJobs: true })
         flow.downloads = downloads
         flow.matcher = { matchSource: (source, editions) => source.narrators.includes("Reader One")
@@ -534,9 +535,10 @@ TestCase {
         if (data.tag === "cancel" || data.tag === "non-stall") compare(provider.lookups, 1)
     }
 
-    function test_indexers_do_not_enable_audiobook_downloads() {
+    function test_tankorent_abb_switch_controls_catalogue_lookup() {
         const view = setup()
         const extensions = make(sourceExtensionsFixture, { sourceIds: ["colosseum.well.indexers"] })
+        extensions.tankorentAbbSelected = false
         view.flow.extensions = extensions
         view.flow.abb = make(stalledAbbFixture)
         view.flow.matcher = {}
@@ -549,14 +551,12 @@ TestCase {
         compare(view.flow.currentPage, detail)
         compare(view.flow.abb.requests, 0)
 
-        extensions.sourceIds = ["colosseum.well.indexers", "colosseum.well.audiobookbay"]
-        ++extensions.revision
+        extensions.tankorentAbbSelected = true
         action.triggered()
         compare(detail.primary.kind, "lookup")
         compare(view.flow.abb.requests, 1)
 
-        extensions.sourceIds = ["colosseum.well.indexers"]
-        ++extensions.revision
+        extensions.tankorentAbbSelected = false
         compare(view.flow.abb.cancellations, 1)
         compare(detail.primary.kind, "extensions")
         compare(view.flow.downloads.captured.length, 0)

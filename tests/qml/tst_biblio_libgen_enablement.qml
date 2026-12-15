@@ -121,7 +121,8 @@ TestCase {
         signal removed(string key)
         function isDownloaded(key) { return key !== "" && key === downloadedKey }
         function statusOf(key) { return {state: isDownloaded(key) ? "done" : "none"} }
-        function downloadRecording(recording) { downloads++; return true }
+        property var lastRequest
+        function downloadRecording(recording) { lastRequest = recording; downloads++; return true }
     }
     QtObject {
         id: audioSession
@@ -338,8 +339,7 @@ TestCase {
     }
     function enable(value) {
         extensions.setRows([{ id: "colosseum.well.libgen", enabled: value },
-                            { id: "colosseum.well.indexers", enabled: true },
-                            { id: "colosseum.well.audiobookbay", enabled: true }])
+                            { id: "colosseum.well.indexers", enabled: true }])
     }
     function initTestCase() {
         originalSearch = BiblioApi.searchLibgen
@@ -392,21 +392,50 @@ TestCase {
         compare(books.downloads, 1)
     }
 
+    QtObject {
+        id: audioTorrent
+        signal searchProgress(string token, var rows)
+        signal searchFinished(string token, var rows, string error)
+        function searchBook(token, title, author, key, context) {}
+        function cancel(token) {}
+    }
+    function test_tankorent_during_abb_outage() {
+        extensions.setRows([{id:"colosseum.well.indexers",enabled:true}])
+        const item = page(extensions)
+        item.audioTorrentsRef = audioTorrent
+        item.loadAudiobookSources()
+        const token = item.audioTorToken
+        verify(!!token)
+        const hash = "a".repeat(40)
+        const rows = [{title:"Fixture", seeders:5, request:{sourceKind:"tankorent",infoHash:hash,pairKey:item.pairKey}}]
+        audioTorrent.searchProgress(token, rows)
+        compare(item.audioResults.length, 1)
+        audioCallbacks[0](null, "timeout")
+        verify(item.abLookupUnavailable)
+        item.activateAudiobookRow(item.audioResults[0])
+        compare(audiobooks.lastRequest.sourceKind, "tankorent")
+        item.abRows = [{slug:"copy",infoHash:hash}]
+        compare(item.audioResults.length, 1)
+        extensions.setRows([])
+        item.loadAudiobookSources()
+        audioTorrent.searchFinished(token, rows, "")
+        compare(item.audioResults.length, 0)
+    }
     function test_audiobook_setup_resumes_explicit_lookup() {
         promptHost.directInstall = true
         const item = page(extensions)
         item.parent = promptHost.contentItem
         item.startAudiobookLookup()
         tryCompare(prompt, "opened", true)
-        compare(prompt.request.addon.name, "AudioBookBay")
+        compare(prompt.request.addon.name, "Tankorent")
         compare(audioSearches, 0)
         prompt.confirm()
-        extensions.complete("colosseum.well.audiobookbay")
+        extensions.complete("colosseum.well.indexers")
         tryCompare(suite, "audioSearches", 1)
     }
 
     function test_source_rows_align_with_optional_controls() {
-        const providers = ["libgen", "audiobookbay"].map(name => ({id:"colosseum.well." + name, enabled:true}))
+        const providers = ["libgen", "indexers"].map(name => ({id:"colosseum.well." + name, enabled:true}))
         extensions.setRows(providers)
         const item = page(extensions, promptHost.contentItem)
         const audio = findChild(item, "biblioAudioResults")
@@ -418,11 +447,11 @@ TestCase {
             verify(first.visible && audio.visible)
             compare(y(first), y(audio))
         }
-        checkRows(ebook)
+        checkRows(torrents)
         item.book = Object.assign({}, item.book, {searchEditions: [
             {id:"one", title:"First edition"}, {id:"two", title:"Second edition"}]})
-        checkRows(ebook)
-        extensions.setRows(providers.concat([{id:"colosseum.well.indexers", enabled:true}]))
+        checkRows(torrents)
+        extensions.setRows(providers.slice(1))
         checkRows(torrents)
         item.width = 392
         wait(80)
@@ -462,7 +491,7 @@ TestCase {
         compare(item.localPath, "")
         compare(audioSearches, 0)
 
-        extensions.setRows([{ id: "colosseum.well.audiobookbay", enabled: true }])
+        extensions.setRows([{ id: "colosseum.well.indexers", enabled: true }])
         compare(audioSearches, 0)
         audiobooks.downloadedKey = ""
         audiobooks.removed(item.pairKey)
@@ -488,7 +517,7 @@ TestCase {
         compare(audiobooks.downloads, 0)
     }
     function test_audiobook_lookup_failure_retries_then_shows_true_empty() {
-        extensions.setRows([{ id: "colosseum.well.audiobookbay", enabled: true }])
+        extensions.setRows([{ id: "colosseum.well.indexers", enabled: true }])
         const item = page(extensions)
         item.parent = promptHost.contentItem
         const status = findChild(item, "biblioAudiobookStatus")
@@ -507,7 +536,7 @@ TestCase {
         verify(!action.visible)
     }
     function test_audiobook_download_completion_retires_pending_lookup() {
-        extensions.setRows([{ id: "colosseum.well.audiobookbay", enabled: true }])
+        extensions.setRows([{ id: "colosseum.well.indexers", enabled: true }])
         const item = page(extensions)
         item.startAudiobookLookup()
         audiobooks.downloadedKey = item.pairKey
@@ -521,7 +550,7 @@ TestCase {
     function test_audiobookbay_missing_and_disabled_never_searches() {
         const item = page(extensions)
         compare(audioSearches, 0)
-        extensions.setRows([{ id: "colosseum.well.audiobookbay", enabled: false }])
+        extensions.setRows([{ id: "colosseum.well.indexers", enabled: false }])
         item.loadEditions()
         compare(audioSearches, 0)
         compare(item.abLoading, false)
@@ -536,12 +565,12 @@ TestCase {
         verify(action.visible)
         action.triggered()
         compare(extensionRoutes.count, 1)
-        extensions.setRows([{ id: "colosseum.well.audiobookbay", enabled: true }])
+        extensions.setRows([{ id: "colosseum.well.indexers", enabled: true }])
         verify(!action.visible)
     }
     function test_audiobookbay_removal_discards_verified_and_late_releases() {
         const row = { slug: "fixture", narrators: [], infoHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
-        extensions.setRows([{ id: "colosseum.well.audiobookbay", enabled: true }])
+        extensions.setRows([{ id: "colosseum.well.indexers", enabled: true }])
         const item = page(extensions)
         item.startAudiobookLookup()
         compare(audioSearches, 1)
@@ -552,7 +581,7 @@ TestCase {
         item.activateAudiobookRow(row)
         compare(audiobooks.downloads, 0)
         compare(item.abRows.length, 0)
-        extensions.setRows([{ id: "colosseum.well.audiobookbay", enabled: true }])
+        extensions.setRows([{ id: "colosseum.well.indexers", enabled: true }])
         compare(audioSearches, 2)
         extensions.setRows([])
         audioCallbacks[1]({rows:[row]})
@@ -560,14 +589,14 @@ TestCase {
     }
     function test_audiobookbay_requires_verified_row_and_allows_later_retry() {
         const row = { slug: "fixture", narrators: [], infoHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
-        extensions.setRows([{ id: "colosseum.well.audiobookbay", enabled: true }])
+        extensions.setRows([{ id: "colosseum.well.indexers", enabled: true }])
         const item = page(extensions)
         item.startAudiobookLookup()
         audioCallbacks[0]({ rows: [row] })
         item.activateAudiobookRow({slug:"fixture"})
         compare(audiobooks.downloads, 0)
         extensions.setRows([])
-        extensions.setRows([{ id: "colosseum.well.audiobookbay", enabled: true }])
+        extensions.setRows([{ id: "colosseum.well.indexers", enabled: true }])
         audioCallbacks[1]({ rows: [row] })
         item.activateAudiobookRow(row)
         compare(hashCallbacks.length, 0)

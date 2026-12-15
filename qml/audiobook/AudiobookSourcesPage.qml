@@ -156,7 +156,7 @@ FocusScope {
         anchors.verticalCenter: back.verticalCenter
         z: 1
         visible: page.hasDisabledProvider
-        text: qsTr("Set up AudioBookBay")
+        text: qsTr("Configure Tankorent")
         height: 38
         onClicked: page.extensionsRequested()
     }

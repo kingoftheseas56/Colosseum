@@ -184,7 +184,7 @@ Item {
     property var audiobooksRef: (typeof Audiobooks !== "undefined") ? Audiobooks : null
     property var audioSessionRef: null
     readonly property bool audiobookBayEnabled:
-        ExtensionCatalog.sourceEnabled(detail.extensionsRef, "colosseum.well.audiobookbay")
+        ExtensionCatalog.abbEnabled(detail.extensionsRef)
     property int audiobookGeneration: 0
     onAudiobookBayEnabledChanged: detail.loadAudiobookSources()
     readonly property bool tankorentEnabled: {
@@ -195,7 +195,10 @@ Item {
             if (rows[i].id === "colosseum.well.indexers") return rows[i].enabled === true
         return false
     }
-    onTankorentEnabledChanged: detail.loadTorrents()
+    onTankorentEnabledChanged: {
+        detail.loadTorrents()
+        Qt.callLater(detail.loadAudiobookSources)
+    }
     property var collectionRef: (typeof Collection !== "undefined") ? Collection : null
     property var progressRef: (typeof Progress !== "undefined") ? Progress : null
 
@@ -251,6 +254,50 @@ Item {
     onBridgeRecordingChanged: detail.loadAudiobookSources()
 
     property var abRows: []
+    property var audioTorrentsRef: typeof AudiobookTorrents !== "undefined" ? AudiobookTorrents : null
+    property string audioTorKey: ""
+    property string audioTorToken: ""
+    property string audioTorError: ""
+    property var audioTorRows: []
+    readonly property var audioResults: audioTorRows.concat(abRows.filter(row =>
+        !audioTorRows.some(hit => hit.infoHash.toLowerCase() === String(row.infoHash).toLowerCase())))
+
+    function cancelAudioTorrents() {
+        const token = audioTorToken
+        audioTorToken = ""
+        if (token && audioTorrentsRef) audioTorrentsRef.cancel(token)
+    }
+    function loadAudioTorrents(key) {
+        const context = {workId: book?.audiobookWorkId || audiobookBridge?.workId || "",
+                         seriesName: book?.seriesContext?.name || "", volume: book?.volumeNumber || ""}
+        const query = key && !audioLocal && tankorentEnabled && book?.author && audioTorrentsRef?.searchBook
+            ? JSON.stringify([key, book.title, book.author, context]) : ""
+        if (query === audioTorKey) return
+        cancelAudioTorrents()
+        audioTorKey = query
+        audioTorRows = []
+        audioTorError = ""
+        if (!query) return
+        audioTorToken = "book-" + Date.now() + "-" + Math.random()
+        audioTorrentsRef.searchBook(audioTorToken, book.title, book.author, key, context)
+    }
+    function audioHits(token, rows) {
+        if (!token || token !== audioTorToken || !tankorentEnabled) return
+        audioTorRows = rows.map(row => Object.assign({}, row, {
+            infoHash: row.request.infoHash, slug: "tankorent:" + row.request.infoHash
+        }))
+    }
+    Connections {
+        target: detail.audioTorrentsRef
+        ignoreUnknownSignals: true
+        function onSearchProgress(token, rows) { detail.audioHits(token, rows) }
+        function onSearchFinished(token, rows, error) {
+            if (!token || token !== detail.audioTorToken) return
+            detail.audioHits(token, rows)
+            detail.audioTorToken = ""
+            detail.audioTorError = error || ""
+        }
+    }
     property bool abLoading: false
     property bool abLookupUnavailable: false
     property string abLookupKey: ""
@@ -446,6 +493,7 @@ Item {
 
     Component.onDestruction: {
         detail.cancelVaultCatalogueRequest()
+        detail.cancelAudioTorrents()
         if (detail.abRequest) detail.abRequest.cancel()
         if (detail.cancelAppleLookup) detail.cancelAppleLookup()
     }
@@ -458,8 +506,8 @@ Item {
     }
 
     function startAudiobookLookup() {
-        if (!detail.audiobookBayEnabled
-                && detail.requestSource("colosseum.well.audiobookbay", detail.startAudiobookLookup)) return
+        if (!detail.tankorentEnabled
+                && detail.requestSource("colosseum.well.indexers", detail.startAudiobookLookup)) return
         if (detail.abLookupUnavailable) detail.abLookupKey = ""
         detail.loadAudiobookSources()
     }
@@ -480,6 +528,7 @@ Item {
             detail.audioRecordingKey = downloads.resolveRecordingKey ? downloads.resolveRecordingKey(key) : key
             detail.audioLocal = !!detail.audioRecordingKey
         }
+        detail.loadAudioTorrents(key)
         // Local recording and bridge notifications can arrive during the same search.
         const lookup = key && !detail.audioLocal && detail.audiobookBayEnabled
             ? JSON.stringify([key, detail.book.title, detail.book.author]) : ""
@@ -1065,15 +1114,19 @@ Item {
             session.openFor(detail.audioRecordingKey, detail.book, false)
     }
     function activateAudiobookRow(row) {
-        if (!row || detail.audioLocal || !row.infoHash || !detail.abRows.some(item => item.slug === row.slug && item.infoHash === row.infoHash)) return
+        if (!row || detail.audioLocal || !row.infoHash) return
+        row = detail.audioResults.find(item => item.slug === row.slug && item.infoHash === row.infoHash)
+        if (!row) return
+        const torrent = row.request?.sourceKind === "tankorent"
         if (detail.audiobookBusy(abCol.abState)) return
         abCol.syncStatus()
         if (detail.audiobookBusy(abCol.abState)) return
-        if (!detail.audiobookBayEnabled || !detail.audiobooksRef) return
+        if (!(torrent ? detail.tankorentEnabled : detail.audiobookBayEnabled) || !detail.audiobooksRef) return
         abCol.abActiveSlug = row.slug; abCol.abState = "resolving"
         const bookId = (detail.localPath && typeof Reader2Bridge !== 'undefined') ? Reader2Bridge.bookKey(detail.localPath) : ""
         const recording = detail.pairKey + "#src:" + row.infoHash
-        if (!detail.audiobooksRef.downloadRecording({
+        if (!detail.audiobooksRef.downloadRecording(torrent
+                ? Object.assign({}, row.request, {bookId: bookId, bookPath: detail.localPath}) : {
             pairKey: detail.pairKey, recordingKey: recording, infoHash: row.infoHash,
             workId: detail.audiobookBridge?.workId || "", title: detail.book.title, author: detail.book.author,
             sourceKind: "abb", sourceRef: row.slug, narrators: row.narrators, language: row.language,
@@ -1938,40 +1991,38 @@ Item {
                 }
                 Item { width: 1; height: 24 }
                 Text {
-                    text: "AUDIOBOOKBAY" + (detail.audioLocal || detail.abLookupUnavailable
-                          || !detail.audiobookBayEnabled ? "" : detail.abLoading ? "  ·  SEARCHING…"
-                          : (detail.abRows.length > 0 ? "  ·  " + detail.abRows.length : "  ·  NONE"))
+                    text: qsTr("AUDIOBOOKS") + (detail.audioResults.length ? "  ·  " + detail.audioResults.length : "")
                     color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
                     font.weight: Font.DemiBold; font.letterSpacing: 1.6
                 }
                 Item { width: 1; height: 12 }
                 SourceExtensionPrompt {
                     width: Math.min(parent.width, 640)
-                    visible: !detail.audioLocal && !detail.audiobookBayEnabled
+                    visible: !detail.audioLocal && !detail.tankorentEnabled
                     namePrefix: "audiobookSource"
-                    message: qsTr("AudioBookBay is needed to find audiobook downloads.")
+                    message: qsTr("Enable Tankorent to find audiobook downloads.")
                     androidHost: detail.androidHost
                     phoneLayout: detail.androidHost && detail.width < 840
                     actionLabel: qsTr("Find audiobook downloads")
                     onOpenExtensionsRequested: {
-                        if (!detail.requestSource("colosseum.well.audiobookbay", detail.startAudiobookLookup))
+                        if (!detail.requestSource("colosseum.well.indexers", detail.startAudiobookLookup))
                             detail.openExtensionsRequested()
                     }
                 }
                 Glass {
                     id: audiobookList
                     objectName: "biblioAudioResults"
-                    visible: detail.audioLocal || detail.audiobookBayEnabled
+                    visible: detail.audioLocal || detail.tankorentEnabled
                     backdrop: detail.backdrop
                     width: Math.min(parent.width, 640); radius: 14
                     height: abCol.implicitHeight
-                    property int currentIndex: detail.abRows.length > 0 ? 0 : -1
-                    focusPolicy: detail.abRows.length > 0 ? Qt.TabFocus : Qt.NoFocus
+                    property int currentIndex: detail.audioResults.length > 0 ? 0 : -1
+                    focusPolicy: detail.audioResults.length > 0 ? Qt.TabFocus : Qt.NoFocus
                     Keys.onPressed: (event) => audiobookKeys.handle(event)
                     KeyboardCollectionController {
-                        id: audiobookKeys; view: audiobookList; orientation: "vertical"; count: detail.abRows.length
+                        id: audiobookKeys; view: audiobookList; orientation: "vertical"; count: detail.audioResults.length
                         positionIndexFn: function(index) { var it=audiobookRepeater.itemAt(index); if(it) detail.ensureBookItemVisible(it) }
-                        onActivated: (index) => detail.activateAudiobookRow(detail.abRows[index])
+                        onActivated: (index) => detail.activateAudiobookRow(detail.audioResults[index])
                     }
                     Column {
                         id: abCol
@@ -2027,7 +2078,8 @@ Item {
                             }
                         }
                         Item {
-                            visible: detail.audioLocal || detail.abLoading || detail.abLookupUnavailable || detail.abRows.length === 0
+                            visible: detail.audioLocal || (detail.audiobookBayEnabled &&
+                                (detail.abLoading || detail.abLookupUnavailable || detail.abRows.length === 0))
                             width: parent.width; height: 52
                             Text {
                                 objectName: "biblioAudiobookStatus"
@@ -2058,9 +2110,31 @@ Item {
                                 }
                             }
                         }
+                        Item {
+                            visible: !detail.audioLocal && detail.tankorentEnabled && (detail.audioTorToken !== ""
+                                || detail.audioTorError !== "" || !detail.audioTorRows.length)
+                            width: parent.width; height: 52
+                            Text {
+                                anchors.left: parent.left; anchors.leftMargin: 18
+                                anchors.right: audioRetry.left; anchors.verticalCenter: parent.verticalCenter
+                                elide: Text.ElideRight
+                                text: detail.audioTorToken ? qsTr("Searching Tankorent…")
+                                    : detail.audioTorError ? qsTr("Tankorent unavailable")
+                                    : !detail.book?.author ? qsTr("An author is needed to match audiobooks")
+                                    : qsTr("No matching Tankorent editions")
+                                color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
+                            }
+                            BookAction {
+                                id: audioRetry
+                                anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                                visible: !!detail.audioTorError
+                                quiet: true; symbol: "reset"; text: qsTr("Retry")
+                                onClicked: { detail.audioTorKey = ""; detail.loadAudiobookSources() }
+                            }
+                        }
                         Repeater {
                             id: audiobookRepeater
-                            model: detail.abRows
+                            model: detail.audioResults
                             delegate: Item {
                                 id: abRow
                                 required property var modelData
@@ -2086,7 +2160,7 @@ Item {
                                         spacing: 4
                                         Text {
                                             width: parent.width; elide: Text.ElideRight
-                                            text: abRow.modelData.title + " · " + abRow.modelData.author
+                                            text: abRow.modelData.request ? abRow.modelData.title : abRow.modelData.title + " · " + abRow.modelData.author
                                             textFormat: Text.PlainText
                                             color: theme.ink; font.family: theme.ui; font.pixelSize: 14; font.weight: Font.DemiBold
                                         }
@@ -2099,7 +2173,8 @@ Item {
                                         }
                                         Text {
                                             width: parent.width; elide: Text.ElideRight
-                                            text: [abRow.modelData.language, abRow.modelData.abridgement, abRow.modelData.size].filter(Boolean).join(" · ")
+                                            text: [abRow.modelData.request ? qsTr("Tankorent · %1 seeders").arg(abRow.modelData.seeders) : "AudioBookBay",
+                                                   abRow.modelData.language, abRow.modelData.abridgement, abRow.modelData.size].filter(Boolean).join(" · ")
                                             textFormat: Text.PlainText
                                             color: theme.inkDim; font.family: theme.ui; font.pixelSize: 12
                                         }

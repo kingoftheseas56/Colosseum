@@ -43,7 +43,7 @@ TestCase {
         QtObject {
             property bool enabled: true
             property int revision: 0
-            function installed() { return [{ id: "colosseum.well.audiobookbay", enabled: enabled }] }
+            function installed() { return [{ id: "colosseum.well.indexers", enabled: enabled }] }
         }
     }
     Component {

@@ -127,7 +127,6 @@ TestCase {
             {tag: "GetComics", id: "colosseum.well.getcomics.issues", art: "getcomics.png"},
             {tag: "Tankorent", id: "colosseum.well.indexers", art: "tankorent.png"},
             {tag: "LibGen", id: "colosseum.well.libgen", art: "libgen.ico"},
-            {tag: "AudioBookBay", id: "colosseum.well.audiobookbay", art: "audiobookbay.png"},
             {tag: "yt-dlp", id: "colosseum.vinyl.ytdlp", art: "yt-dlp.svg"}
         ]
     }

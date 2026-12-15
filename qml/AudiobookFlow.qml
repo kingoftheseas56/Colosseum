@@ -28,7 +28,7 @@ FocusScope {
     property real dockClearance: 0
     readonly property real androidDockInset: androidHost ? dockClearance : 0
     property bool dockExpanded: true
-    readonly property bool abbEnabled: ExtensionCatalog.sourceEnabled(extensions, "colosseum.well.audiobookbay")
+    readonly property bool abbEnabled: ExtensionCatalog.abbEnabled(extensions)
     readonly property bool active: routeStack.depth > 0
     readonly property alias currentPage: routeStack.currentItem
     readonly property bool replacingDownload: !!currentPage && currentPage.replacesStalledDownload === true
@@ -42,7 +42,8 @@ FocusScope {
     signal quitRequested()
 
     function requestAudioBookBay(owner, resume) {
-        if (!EssentialInstall.request(owner, flow.Window.window, "colosseum.well.audiobookbay", resume))
+        if (ExtensionCatalog.sourceEnabled(extensions, "colosseum.well.indexers")
+                || !EssentialInstall.request(owner, flow.Window.window, "colosseum.well.indexers", resume))
             flow.openExtensionsRequested()
     }
 

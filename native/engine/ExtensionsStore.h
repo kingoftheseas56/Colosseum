@@ -39,7 +39,9 @@ class ExtensionsStore : public QObject
     // bump-on-change counter so QML rebinds: (Extensions.revision, Extensions.installed())
     Q_PROPERTY(int revision READ revision NOTIFY changed)
     Q_PROPERTY(bool tankorentNyaaSelected READ tankorentNyaaSelected NOTIFY changed)
+    Q_PROPERTY(bool tankorentAbbSelected READ tankorentAbbSelected NOTIFY changed)
     Q_PROPERTY(bool tankorentMangaEnabled READ tankorentMangaEnabled NOTIFY changed)
+    Q_PROPERTY(bool tankorentAbbEnabled READ tankorentAbbEnabled NOTIFY changed)
     // Mirrors the global ContentPreferences.showExplicit, bound from Main.qml. When false
     // (the default) an adult-flagged manifest is refused on preview/install, as it always
     // was; when true the user may install whatever they point at. Same preference the
@@ -53,8 +55,11 @@ public:
 
     int revision() const { return m_revision; }
     bool tankorentNyaaSelected() const { return m_tankorentNyaaSelected; }
+    bool tankorentAbbSelected() const { return m_tankorentAbbSelected; }
     bool tankorentMangaEnabled() const;
+    bool tankorentAbbEnabled() const;
     Q_INVOKABLE bool setTankorentNyaaSelected(bool selected);
+    Q_INVOKABLE bool setTankorentAbbSelected(bool selected);
 
     static constexpr auto VinylResolverId = "colosseum.vinyl.ytdlp";
     static constexpr auto TurntableId = "colosseum.catalogue.turntable";
@@ -175,7 +180,10 @@ private:
     QHash<QString, QVariantMap> m_previewCache; // transportUrl → slim manifest
     int m_revision = 0;
     bool m_showExplicit = false;   // conservative default; Main.qml binds the real preference
+    bool tankorentEnabled() const;
+    bool setTankorentSelection(bool& setting, bool selected);
     bool m_tankorentNyaaSelected = true;
+    bool m_tankorentAbbSelected = true;
     // Which generation of house defaults this profile has already been given.
     // Absent from an older installed.json → treated as 1 (the original four).
     // Bumping kHouseDefaultsVersion adds the new rows once, and never again — so a

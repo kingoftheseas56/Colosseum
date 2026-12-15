@@ -245,7 +245,15 @@ private slots:
         file.close();
 
         ExtensionsStore store(nullptr);
-        const QVariantList expected{abb.toVariantMap(), tankorent.toVariantMap()};
+        const auto expected = store.installed();
+        QCOMPARE(expected.size(), 1);
+        QCOMPARE(expected.first().toMap().value("id").toString(), QStringLiteral("colosseum.well.indexers"));
+        QVERIFY(store.tankorentAbbSelected());
+        store.install("colosseum://well/audiobookbay");
+        QVERIFY(!store.isInstalled(QStringLiteral("colosseum.well.audiobookbay")));
+        QVERIFY(store.tankorentNyaaSelected());
+        QVERIFY(!store.tankorentAbbEnabled());
+        QVERIFY(store.setTankorentAbbSelected(false));
         QCOMPARE(store.installed(), expected);
         QSignalSpy previewFailure(&store, &ExtensionsStore::previewFailed);
         QSignalSpy installFailure(&store, &ExtensionsStore::installFailed);
@@ -255,11 +263,12 @@ private slots:
         QCOMPARE(installFailure.size(), 1);
         QVERIFY(file.open(QIODevice::ReadOnly));
         const auto saved = QJsonDocument::fromJson(file.readAll()).object();
-        QCOMPARE(saved.value("extensions").toArray(), QJsonArray({abb, tankorent}));
-        QCOMPARE(saved.value("defaultsVersion").toInt(), 22);
+        QCOMPARE(saved.value("extensions").toArray(), QJsonArray::fromVariantList(expected));
+        QCOMPARE(saved.value("defaultsVersion").toInt(), 23);
         file.close();
         ExtensionsStore restarted(nullptr);
-        QCOMPARE(restarted.installed(), expected);
+        QCOMPARE(QJsonArray::fromVariantList(restarted.installed()), QJsonArray::fromVariantList(expected));
+        QVERIFY(!restarted.tankorentAbbSelected());
     }
     void cleanup() { wipeIndex(); }
 
@@ -282,8 +291,7 @@ private slots:
         QTest::addColumn<QString>("url");
         QTest::newRow("getcomics") << QStringLiteral("colosseum.well.getcomics.issues")
             << QStringLiteral("colosseum://well/getcomics.issues");
-        QTest::newRow("audiobookbay") << QStringLiteral("colosseum.well.audiobookbay")
-            << QStringLiteral("colosseum://well/audiobookbay");
+
     }
 
     void native_download_sources_require_explicit_install()
@@ -646,7 +654,7 @@ private slots:
         QFile verify(path);
         QVERIFY(verify.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(verify.readAll()).object()
-                     .value(QStringLiteral("defaultsVersion")).toInt(), 22);
+                     .value(QStringLiteral("defaultsVersion")).toInt(), 23);
     }
 
     void generation_14_worker_migration_preserves_tankoyomi_user_state()
@@ -706,7 +714,7 @@ private slots:
         QFile verify(path);
         QVERIFY(verify.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(verify.readAll()).object()
-                     .value(QStringLiteral("defaultsVersion")).toInt(), 22);
+                     .value(QStringLiteral("defaultsVersion")).toInt(), 23);
     }
 
     void generation_14_custom_tankoyomi_url_is_not_overwritten()

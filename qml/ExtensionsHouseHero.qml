@@ -216,8 +216,7 @@ Item {
                     { name: "Tankoyomi", id: "colosseum.well.tankoyomi", icon: "../assets/addon-logos/tankoyomi.png", kind: "source" },
                     { name: "GetComics", id: "colosseum.well.getcomics.issues", icon: "../assets/addon-logos/getcomics.png", kind: "source" },
                     { name: "Tankorent", id: "colosseum.well.indexers", icon: "../assets/addon-logos/tankorent.png", kind: "source" },
-                    { name: "LibGen", id: "colosseum.well.libgen", icon: "../assets/addon-logos/libgen.ico", kind: "source" },
-                    { name: "AudioBookBay", id: "colosseum.well.audiobookbay", icon: "../assets/addon-logos/audiobookbay.png", kind: "source" }
+                    { name: "LibGen", id: "colosseum.well.libgen", icon: "../assets/addon-logos/libgen.ico", kind: "source" }
                 ]
                 delegate: Item {
                     id: tile

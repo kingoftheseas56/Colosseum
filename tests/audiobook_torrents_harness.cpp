@@ -190,6 +190,53 @@ void testEligibility()
         require(response.rows.isEmpty() && !response.error.isEmpty(), "ineligible selection must explain no rows");
 }
 
+void testBookDiscovery()
+{
+    IndexerFixture fixture;
+    fixture.rows = {
+        row("Red Rising (Unabridged) by Pierce Brown", 'a', 6),
+        row("Red Rising - Graphic Audio - [Chapterised] - Pierce Brown", 'b', 8),
+        row("Red Rising Trilogy by Pierce Brown EPUB", 'c', 999),
+        row("Red Rising 2 Pierce Brown MP3", 'd', 90),
+        row("Red Rising by Pierce Brown EPUB", 'e', 10),
+        row("Red Rising Book 1 - 5 Dramatized - Pierce Brown", 'f', 30)
+    };
+    for (auto& item : fixture.rows) {
+        item.sourceKey = "torrentscsv";
+        item.categoryId.clear();
+        item.category.clear();
+    }
+    AudiobookTorrents adapter(new TestableSearchService(fixture));
+    QList<Response> responses;
+    observe(adapter, responses);
+    int hits = 0;
+    QObject::connect(&adapter, &AudiobookTorrents::searchProgress,
+        [&](const QString& token, const QVariantList& rows) { if (token == "book") hits = rows.size(); });
+    adapter.searchBook("book", "Red Rising", "Pierce Brown", "red-pair", {});
+    pump([&] { return !responses.isEmpty(); });
+    require(hits == 2 && responses.first().rows.size() == 2, "single volume without a catalogue recording");
+    const auto request = responses.first().rows.first().toMap().value("request").toMap();
+    require(request.value("pairKey") == "red-pair" && request.value("workId").toString().isEmpty()
+            && request.value("sourceKind") == "tankorent", "retain pair without inventing catalogue ID");
+}
+
+void testSeriesLabel()
+{
+    IndexerFixture fixture;
+    fixture.rows = {
+        row("Red Rising Book 02 - Golden Son by Pierce Brown M4B", 'a', 3),
+        row("Red Rising Book 03 - Golden Son by Pierce Brown M4B", 'b', 30),
+        row("Red Rising Book 02 - Morning Star by Pierce Brown M4B", 'c', 30),
+        row("Red Rising Books 1-3 - Golden Son by Pierce Brown M4B", 'd', 30)
+    };
+    AudiobookTorrents adapter(new TestableSearchService(fixture));
+    QList<Response> responses;
+    observe(adapter, responses);
+    adapter.searchBook("series", "Golden Son", "Pierce Brown", "gold", {{"seriesName", "Red Rising"}, {"volume", 2}});
+    pump([&] { return !responses.isEmpty(); });
+    require(responses.first().rows.size() == 1 && responses.first().rows.first().toMap().value("title").toString().contains("02 - Golden"), "only the requested volume matches");
+}
+
 void testManualRows()
 {
     IndexerFixture fixture;
@@ -325,6 +372,8 @@ int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
     testEligibility();
+    testBookDiscovery();
+    testSeriesLabel();
     testManualRows();
     testCancellation();
     testIndexerStates();

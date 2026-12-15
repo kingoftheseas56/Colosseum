@@ -22,9 +22,13 @@ public:
     Q_INVOKABLE bool isEligible(const QVariantMap& work) const;
     Q_INVOKABLE void search(const QString& token, const QVariantMap& work,
                             const QString& recordingId, const QString& pairKey);
+    // Unified Biblio can start with an ebook alone, including a single volume of a series.
+    Q_INVOKABLE void searchBook(const QString& token, const QString& title, const QString& author,
+                                const QString& pairKey, const QVariantMap& context);
     Q_INVOKABLE void cancel(const QString& token);
 
 signals:
+    void searchProgress(const QString& token, const QVariantList& rows);
     void searchFinished(const QString& token, const QVariantList& rows, const QString& error);
 
 private slots:
@@ -33,6 +37,7 @@ private slots:
 
 private:
     void wire();
+    void start(const QString& token, const QVariantMap& work, const QString& pairKey);
     TankorentSearchService* m_search;
     QString m_token, m_handle, m_pairKey;
     QVariantMap m_work;

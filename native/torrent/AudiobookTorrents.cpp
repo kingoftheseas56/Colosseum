@@ -45,7 +45,7 @@ QList<QStringList> knownNarrations(const QVariantList& recordings)
 }
 
 // The worker supplies listing titles and categories. Require the complete
-// catalogue title and author to be adjacent, and accept only audio release
+// catalogue title and author, and accept only audio release
 // descriptors or a narration credit after them. This prevents a longer title
 // (for example a sequel or an upload containing a second work) from matching.
 bool workEvidence(const TorrentResult& result, const QString& title, const QString& author,
@@ -60,10 +60,19 @@ bool workEvidence(const TorrentResult& result, const QString& title, const QStri
     const auto prefix = std::find_if(prefixes.cbegin(), prefixes.cend(), [&](const auto& value) {
         return listing == value || listing.startsWith(value + QLatin1Char(' '));
     });
-    if (prefix == prefixes.cend())
-        return false;
-
-    QString remainder = listing.mid(prefix->size());
+    QString remainder;
+    if (prefix != prefixes.cend()) {
+        remainder = listing.mid(prefix->size());
+    } else {
+        // Some releases put their audio descriptors before the author credit.
+        // Keep *all* intervening words for the same strict check below.
+        const QString end = QStringLiteral(" ") + author;
+        if (!listing.startsWith(title + QLatin1Char(' ')) || !listing.endsWith(end))
+            return false;
+        remainder = listing.mid(title.size(), listing.size() - title.size() - end.size()).trimmed();
+        if (remainder.endsWith(QStringLiteral(" by")))
+            remainder.chop(3);
+    }
     const auto category = normalized(result.category);
     if (result.sourceKey == QStringLiteral("piratebay") && !result.categoryId.isEmpty()
         && !result.categoryId.startsWith(QLatin1Char('1')))
@@ -75,12 +84,14 @@ bool workEvidence(const TorrentResult& result, const QString& title, const QStri
         && result.categoryId == QStringLiteral("102")) || category == QStringLiteral("audiobooks");
     TorrentResult releaseEvidence;
     releaseEvidence.title = remainder;
-    if (!audiobookCategory && !BookTorrentRanker::isAudiobook(releaseEvidence)
+    static const QRegularExpression audioLabel(QStringLiteral(R"(\b(?:unabridged|abridged|graphic ?audio)\b)"));
+    if (!audiobookCategory && !audioLabel.match(remainder).hasMatch()
+        && !BookTorrentRanker::isAudiobook(releaseEvidence)
         && BookTorrentRanker::guessAudioFormat(remainder).isEmpty())
         return false;
 
     static const QRegularExpression audioDetails(QStringLiteral(
-        R"(\b(?:audio books?|audiobooks?|m4b|mp3|m4a|flac|ogg|opus|aac|wav|unabridged|abridged|english|stereo|mono|\d{2,3} ?kbps)\b)"));
+        R"(\b(?:graphic ?audio|chapteri[sz]ed|audio books?|audiobooks?|m4b|mp3|m4a|flac|ogg|opus|aac|wav|unabridged|abridged|english|stereo|mono|\d{2,3} ?kbps)\b)"));
     remainder = remainder.remove(audioDetails).simplified();
     if (remainder.isEmpty())
         return true;
@@ -111,6 +122,12 @@ QVariantList buildRows(const QVariantMap& work, const QString& pairKey,
     const auto author = workAuthor(work);
     const auto normalizedTitle = normalized(title);
     const auto normalizedAuthor = normalized(author);
+    // Strip only a confirmed series/number label. The actual book title
+    // and author must still match and ranges are never single-book results.
+    const QString series = normalized(work.value("seriesName").toString());
+    const int volume = work.value("volume").toString().toInt();
+    const QRegularExpression label(series.isEmpty() || volume <= 0 ? QStringLiteral("(?!)")
+        : QStringLiteral(R"(\b%1\s+(?:book|vol|volume)\s+0*%2\b)").arg(QRegularExpression::escape(series)).arg(volume));
     const auto known = knownNarrations(work.value("recordings").toList());
 
     QList<TorrentResult> ordered = results;
@@ -124,8 +141,16 @@ QVariantList buildRows(const QVariantMap& work, const QString& pairKey,
         if (hash.isEmpty() || seen.contains(hash) || BookTorrentRanker::looksLikeBundle(result.title))
             continue;
         QStringList narrators;
-        if (!workEvidence(result, normalizedTitle, normalizedAuthor, known, narrators))
-            continue;
+        if (!workEvidence(result, normalizedTitle, normalizedAuthor, known, narrators)) {
+            auto candidate = result;
+            candidate.title = normalized(result.title);
+            const auto match = label.match(candidate.title);
+            if (!match.hasMatch())
+                continue;
+            candidate.title.remove(match.capturedStart(), match.capturedLength());
+            if (!workEvidence(candidate, normalizedTitle, normalizedAuthor, known, narrators))
+                continue;
+        }
 
         const auto format = BookTorrentRanker::guessAudioFormat(result.title).toUpper();
         // AAX is not supported by the native audiobook torrent file picker.
@@ -220,6 +245,27 @@ void AudiobookTorrents::search(const QString& token, const QVariantMap& work,
         return;
     }
 
+    start(token, work, pairKey);
+}
+
+void AudiobookTorrents::searchBook(const QString& token, const QString& title, const QString& author,
+                                    const QString& pairKey, const QVariantMap& context)
+{
+    if (token.isEmpty())
+        return;
+    cancel(m_token);
+    if (normalized(title).isEmpty() || normalized(author).isEmpty() || pairKey.trimmed().isEmpty()
+        || BookTorrentRanker::looksLikeBundle(title)) {
+        emit searchFinished(token, {}, tr("Choose a single book with an author."));
+        return;
+    }
+    start(token, {{"id", context.value("workId")}, {"title", title.trimmed()},
+                  {"seriesName", context.value("seriesName")}, {"volume", context.value("volume")},
+                  {"authors", QVariantList{QVariantMap{{"name", author.trimmed()}}}}}, pairKey);
+}
+
+void AudiobookTorrents::start(const QString& token, const QVariantMap& work, const QString& pairKey)
+{
     m_token = token;
     m_work = work;
     m_pairKey = pairKey;
@@ -252,6 +298,8 @@ void AudiobookTorrents::onIndexerResults(const QString& handle, const QList<Torr
         return;
     m_receivedResults = true;
     m_accum += results;
+    if (!results.isEmpty())
+        emit searchProgress(m_token, buildRows(m_work, m_pairKey, m_accum));
 }
 
 void AudiobookTorrents::onSearchDone(const QString& handle)
