@@ -42,7 +42,7 @@ test('health and manifest are stable public metadata routes', async () => {
   assert.deepEqual(value.types, ['comic', 'book', 'audiobook']);
   assert.equal(value.behaviorHints.configurable, true);
   assert.equal(value.contractVersion, 1);
-  assert.deepEqual(value.sources.map(source => source.id), ['piratebay', 'torrentscsv', 'exttorrents', 'knaben']);
+  assert.deepEqual(value.sources.map(source => source.id), ['piratebay', 'torrentscsv', 'exttorrents', 'blackholebay', 'knaben']);
   assert.equal((await worker.fetch(request('/healthz', {}))).status, 405);
 });
 
@@ -437,4 +437,22 @@ test('AudioBookBay retries one transient upstream failure within the request bud
   const response = await abb.fetch(request('/v1/audiobookbay/search', { query: 'sample' }));
   assert.equal(response.status, 429);
   assert.equal(requests, 1);
+});
+
+test('Black Hole Bay only admits distinct audiobook hashes, before limiting', async () => {
+  const worker = createWorker({ fetchImpl: async url => {
+    assert.equal(String(url), 'https://theblackholebay.lol/api/search?q=Golden+Son');
+    const hit = { name: 'Golden Son', category: 102, seeders: 7, size: 42, info_hash: HASH_A,
+      magnet: 'magnet:?xt=urn:btih:' + HASH_B };
+    return jsonResponse({ results: [null, {...hit, category: 601}, {...hit, info_hash: 'bad'},
+      hit, hit, {...hit, category: '102', info_hash: HASH_B}] });
+  }});
+  const response = await worker.fetch(request('/v1/blackholebay/search', {query:'Golden Son', limit:2}));
+  const { result } = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(result.map(r => r.infoHash), [HASH_A, HASH_B]);
+  assert.equal(result[0].sourceName, 'Black Hole Bay');
+  assert.equal(result[0].category, 'Audiobooks');
+  assert.equal(result[0].seeders, 7);
+  assert.ok(result[0].magnetUri.includes(HASH_A));
 });

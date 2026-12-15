@@ -29,6 +29,7 @@ const SOURCE_LIST = [
   { id: 'piratebay', name: 'PirateBay', allowedHosts: ['apibay.org'], maxLimit: 300 },
   { id: 'torrentscsv', name: 'Torrents-CSV', allowedHosts: ['torrents-csv.com'], maxLimit: 100 },
   { id: 'exttorrents', name: 'ExtraTorrents', allowedHosts: ['extto.org'], maxLimit: 200 },
+  { id: 'blackholebay', name: 'Black Hole Bay', allowedHosts: ['theblackholebay.lol'], maxLimit: 100 },
   { id: 'knaben', name: 'Knaben', allowedHosts: ['api.knaben.org'], maxLimit: 300 }
 ];
 
@@ -36,7 +37,7 @@ const SOURCES = new Map(SOURCE_LIST.map(source => [source.id, source]));
 
 export const manifest = Object.freeze({
   id: 'colosseum.well.indexers',
-  version: '1.0.3',
+  version: '1.0.4',
   name: 'Tankorent',
   description: 'Colosseum local-first torrent search metadata',
   resources: ['stream'],
@@ -846,6 +847,34 @@ async function lookupAbb(operation, body, fetchImpl, budget) {
 }
 
 async function searchSource(source, input, fetchImpl, budget) {
+  if (source.id === 'blackholebay') {
+    const url = new URL('https://theblackholebay.lol/api/search');
+    url.searchParams.set('q', input.query);
+    const body = await fetchJson(source, url, {}, fetchImpl, budget);
+    if (!Array.isArray(body?.results)) throw new SourceError('Unexpected Black Hole Bay response');
+    // Search all categories, then restrict to audiobook metadata before applying
+    // the limit. Never forward provider-supplied tracker URLs or magnet parameters.
+    const rows = [];
+    const seen = new Set();
+    for (const value of body.results) {
+      const item = objectRow(value);
+      if (item?.category !== 102 && item?.category !== '102') continue;
+      const infoHash = canonicalInfoHash(item.info_hash);
+      const title = textValue(item.name, MAX_TITLE_LENGTH);
+      if (!infoHash || !title || seen.has(infoHash) || /[\x00-\x1f\x7f]/.test(title)) continue;
+      const row = resultRecord({
+        title, infoHash, magnetUri: buildMagnet(infoHash, title), sourceName: source.name,
+        sourceKey: source.id, categoryId: '102', category: 'Audiobooks',
+        sizeBytes: item.size, seeders: item.seeders, leechers: item.leechers,
+        publishDate: unixDate(item.added)
+      });
+      if (!row) continue;
+      seen.add(infoHash);
+      rows.push(row);
+      if (rows.length >= input.limit) break;
+    }
+    return rows;
+  }
   if (source.id === 'piratebay') {
     const url = new URL('https://apibay.org/q.php');
     url.searchParams.set('q', input.query);
