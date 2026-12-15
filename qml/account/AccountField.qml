@@ -84,6 +84,15 @@ Item {
         }
 
         onAccepted: root.accepted()
+        // A remote's OK is not a tap: open the on-screen keyboard first, then submit as usual.
+        Keys.onPressed: function(event) {
+            if (field.Window.window?.televisionMode === true && !Qt.inputMethod.visible
+                    && (event.key === Qt.Key_Select || event.key === Qt.Key_Enter
+                        || event.key === Qt.Key_Return)) {
+                Qt.inputMethod.show()
+                event.accepted = true
+            }
+        }
     }
 
     Button {

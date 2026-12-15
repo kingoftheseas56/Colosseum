@@ -48,6 +48,7 @@ Item {
     KeyboardSpatialNavigator {
         id: spatialNav
         root: root
+        editableVerticalExit: root.Window.window?.televisionMode === true
     }
 
     function focusFirstInside() {

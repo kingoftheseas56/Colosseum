@@ -20,6 +20,8 @@ Item {
     property real rowOverlapTolerance: 4
     property real rowBandTolerance: 24
     property bool preserveEditableArrows: true
+    // TV remotes have no Tab: Up/Down leave a single-line field (Left/Right keep the cursor).
+    property bool editableVerticalExit: false
     property real scrollStep: 72
     // A target larger than a clip remains identifiable only when at least one
     // quarter of the viewport is visible on each oversized axis.
@@ -1042,8 +1044,15 @@ Item {
         return includeOffscreen ? nav._eligible(candidate) : nav._landingEligible(candidate)
     }
 
+    function _verticalExit(item, key) {
+        // TextInput-based fields have no lineCount; TextEdit/TextArea keep their arrows.
+        return nav.editableVerticalExit && item.lineCount === undefined
+            && (key === Qt.Key_Up || key === Qt.Key_Down)
+    }
+
     function moveFrom(fromItem, key) {
-        if (!nav.isDirectionalKey(key) || !fromItem || nav._isEditable(fromItem))
+        if (!nav.isDirectionalKey(key) || !fromItem
+                || (nav._isEditable(fromItem) && !nav._verticalExit(fromItem, key)))
             return false
         if (nav._hasUnsupportedTransform(fromItem))
             return false
