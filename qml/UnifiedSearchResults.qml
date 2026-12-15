@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Effects
 
 // World adapters supply presentation fields and opaque activation data.
 // No provider queries, catalogue identities or navigation live in this component.
@@ -104,18 +105,34 @@ Item {
         id: jacket
         property bool round: false
         property alias source: image.source
+        // GPU backends (desktop, web) mask with one MultiEffect pass; the
+        // software backend cannot run shader effects and keeps the Canvas path.
+        readonly property bool maskOnGpu: round && jacket.GraphicsInfo.api !== GraphicsInfo.Software
         Image {
             id: image
             anchors.fill: parent
-            visible: !jacket.round
-            fillMode: Image.PreserveAspectFit
+            visible: !jacket.round || jacket.maskOnGpu
+            fillMode: jacket.round ? Image.PreserveAspectCrop : Image.PreserveAspectFit
             mipmap: true
             asynchronous: true
             sourceSize.width: Math.ceil(width * 2)
+            layer.enabled: jacket.maskOnGpu
+            layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: roundMask
+                autoPaddingEnabled: false
+            }
+        }
+        Rectangle {
+            id: roundMask
+            anchors.fill: parent
+            radius: width / 2
+            visible: false
+            layer.enabled: jacket.maskOnGpu
         }
         Loader {
             anchors.fill: parent
-            active: jacket.round
+            active: jacket.round && !jacket.maskOnGpu
             sourceComponent: Canvas {
                 property bool ready: image.status === Image.Ready
                 property url artwork: image.source
