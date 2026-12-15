@@ -201,10 +201,6 @@ public final class AndroidEbookHost {
     public void command(String name, String arguments) {
         if (destroyed || !ready) return;
         if ("focusPaper".equals(name)) { view.requestFocus(); return; }
-        if (name.contains("ReadAlong")) {
-            error(session.generation(), "unsupported_feature", "Read-along is deferred on Android.");
-            return;
-        }
         try { dispatch(name, new JSONArray(arguments)); }
         catch (JSONException error) { error(session.generation(), "invalid_command", "Invalid reader command."); }
     }

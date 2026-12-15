@@ -235,13 +235,19 @@ set(_reader_root "${CMAKE_CURRENT_SOURCE_DIR}/../resources/reader2")
 file(GLOB_RECURSE _reader_assets CONFIGURE_DEPENDS LIST_DIRECTORIES false
     RELATIVE "${_reader_root}" "${_reader_root}/vendor/*")
 list(FILTER _reader_assets EXCLUDE REGEX "(^|/)[.][^/]+|/pdfjs/|/(pdf|mobi|fb2|comic-book|book)[.]js$")
-list(APPEND _reader_assets android_paper.html android_boot.js paper_glue.js)
+list(APPEND _reader_assets android_paper.html android_boot.js paper_glue.js alignment_text.js)
 foreach(_reader_asset IN LISTS _reader_assets)
     get_filename_component(_reader_dir "${COLOSSEUM_ANDROID_PACKAGE_DIR}/assets/reader2/${_reader_asset}" DIRECTORY)
     file(MAKE_DIRECTORY "${_reader_dir}")
     configure_file("${_reader_root}/${_reader_asset}"
                    "${COLOSSEUM_ANDROID_PACKAGE_DIR}/assets/reader2/${_reader_asset}" COPYONLY)
 endforeach()
+
+# Private device builds opt in with a verified local model and Android runtime.
+set(COLOSSEUM_ANDROID_READALONG_DIR "" CACHE PATH "Prepared CavaAlign Android pack")
+if(COLOSSEUM_ANDROID_READALONG_DIR)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/android_readalong.cmake")
+endif()
 
 # The staged qmldir must not advertise the desktop Paper type after its file is excluded.
 set(_android_reader_qmldir "${COLOSSEUM_ANDROID_QML_ROOT}/reader2/qmldir")

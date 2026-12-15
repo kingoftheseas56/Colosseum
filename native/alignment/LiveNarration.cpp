@@ -2,7 +2,11 @@
 #include "EpubTextIndexer.h"
 #include <onnxruntime_c_api.h>
 #include <QtConcurrent>
+#ifdef Q_OS_ANDROID
+#include "AndroidNarrationAudio.h"
+#else
 #include <QProcess>
+#endif
 #include <QTimer>
 #include <QLibrary>
 #include <QSaveFile>
@@ -13,14 +17,24 @@
 namespace {
 constexpr int hop = 18000;
 const QByteArray alphabet("_aienoutsrmkldghybpwcvjzf'qx?");
-QString pack() { return QCoreApplication::applicationDirPath() + "/readalong/"; }
+QString pack() {
+#if defined(COLOSSEUM_READALONG_PROBE)
+    return QStringLiteral("./readalong/");
+#elif defined(Q_OS_ANDROID)
+    return QStringLiteral("assets:/readalong/");
+#else
+    return QCoreApplication::applicationDirPath() + "/readalong/";
+#endif
+}
 
 struct Word { int doc, start, end, sentenceStart, sentenceEnd; };
 struct Cue { int word, from, to; };
 struct Slice { QVector<Cue> cues; QString error; bool end = false; };
 using Frame = std::array<float, 29>;
 struct Model {
+#ifndef Q_OS_ANDROID
     QLibrary lib{pack() + "onnxruntime.dll"};
+#endif
     const OrtApi *api = nullptr;
     OrtEnv *env = nullptr;
     OrtSession *session = nullptr;
@@ -38,7 +52,11 @@ struct Model {
         if (!modelFile.open(QFile::ReadOnly) || !digest.addData(&modelFile) ||
             digest.result().toHex()!="79b0aeafd305ba663a399251e61b3f98be608f16edefa40b73b6e67eddc548be")
             throw QStringLiteral("Install the original CavaAlign v1 model to sync this book.");
+#ifdef Q_OS_ANDROID
+        auto base=&OrtGetApiBase;
+#else
         auto base = reinterpret_cast<decltype(&OrtGetApiBase)>(lib.resolve("OrtGetApiBase"));
+#endif
         if (!base || !(api = base()->GetApi(ORT_API_VERSION)))
             throw QStringLiteral("The local ONNX runtime is missing or incompatible.");
         check(api->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "Biblio", &env));
@@ -51,7 +69,13 @@ struct Model {
         check(api->DisableCpuMemArena(opt));
         check(api->DisableMemPattern(opt));
         check(api->AddSessionConfigEntry(opt, "session.intra_op.allow_spinning", "0"));
+#ifdef Q_OS_ANDROID
+        if (!modelFile.seek(0)) throw QStringLiteral("Cannot reopen CavaAlign.");
+        const auto bytes=modelFile.readAll();
+        check(api->CreateSessionFromArray(env,bytes.constData(),bytes.size(),opt,&session));
+#else
         check(api->CreateSession(env, (pack()+"cavaalign.onnx").toStdWString().c_str(), opt, &session));
+#endif
     }
     ~Model() {
         if (session) api->ReleaseSession(session);
@@ -239,10 +263,12 @@ struct Corpus {
 };
 
 
+#ifndef Q_OS_ANDROID
 QString decoder() {
     if (QFileInfo::exists(pack()+"ffmpeg.exe")) return pack()+"ffmpeg.exe";
     return QStandardPaths::findExecutable("ffmpeg");
 }
+#endif
 // Only the single alignment thread uses the model. The corpus becomes
 // immutable before the first completed window is published to the reader.
 struct SessionData {
@@ -294,7 +320,11 @@ struct Worker {
                     f.seek(qMax<qint64>(0,f.size()-65536));
                     hash.addData(f.read(65536));
                 }
+#ifdef COLOSSEUM_READALONG_PROBE
+                cache=QStringLiteral("./cache")
+#else
                 cache=QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+#endif
                     +"/read-along/v2/"+QString::fromLatin1(hash.result().toHex())+"/";
                 QDir().mkpath(cache);
                 // Keep all validated ranges searchable even while inference is busy.
@@ -321,6 +351,10 @@ struct Worker {
             }
             if (stale()) return {};
             int origin=qMax(0,start-2000);
+#ifdef Q_OS_ANDROID
+            QByteArray pcm=alignment::decodeNarration(audio,origin,start+hop+2000-origin,stale);
+            if (stale()) return {};
+#else
             QProcess ff;
             ff.start(decoder(),{"-v","error","-nostdin","-ss",QString::number(origin/1000),
                 "-i",audio,"-map","0:a:0","-t",QString::number((start+hop+2000-origin)/1000),
@@ -336,6 +370,7 @@ struct Worker {
             if (ff.exitStatus()!=QProcess::NormalExit || ff.exitCode()!=0)
                 throw QStringLiteral("Couldn’t decode this recording.");
             QByteArray pcm=ff.readAllStandardOutput();
+#endif
             int samples=pcm.size()/4;
             result.end=samples<(start+hop-origin)*16;
             QVector<Frame> frames;
@@ -424,8 +459,12 @@ struct LiveNarration::State {
 LiveNarration::LiveNarration(QObject *parent):QObject(parent) { m_pool.setMaxThreadCount(1); }
 LiveNarration::~LiveNarration() { if (m_state) m_state->cancel(); m_pool.waitForDone(); }
 bool LiveNarration::available() const {
+#ifdef Q_OS_ANDROID
+    return QFileInfo::exists(pack()+"cavaalign.onnx");
+#else
     return QFileInfo::exists(pack()+"cavaalign.onnx") && QFileInfo::exists(pack()+"onnxruntime.dll")
         && !decoder().isEmpty();
+#endif
 }
 void LiveNarration::stop() {
     if (m_state) m_state->cancel();
