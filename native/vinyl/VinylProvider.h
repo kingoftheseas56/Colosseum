@@ -263,7 +263,7 @@ public:
             const auto items=payload.value("items");
             if((exploreArt ? lane!=(editorialArt ? "explore-art" : "explore-art-lastfm") : heroArt ? lane!="home-hero-art"
                          : dockSongArtwork ? value!="kworb" : lane!="catalogue-art"||(value!="lastfm"&&value!="kworb"&&value!="listenbrainz"))
-                ||payload.size()!=1||items.metaType().id()!=QMetaType::QVariantList||items.toList().size()>12)return -1;
+                ||payload.size()!=1||items.metaType().id()!=QMetaType::QVariantList||items.toList().size()>(lane=="catalogue-art"&&value=="kworb"?50:12))return -1;
             if(dockSongArtwork){
                 const auto cards=items.toList();
                 if(cards.isEmpty()||cards.size()>5)return -1;
@@ -324,10 +324,11 @@ public:
         const bool missingResolver = usesResolver && m_resolverArchive && mediaArchive.isEmpty();
         if(usesResolver && !missingResolver)warm=&m_mediaWarm;
         else if(operation=="lyrics")warm=&m_lyricsWarm;
-        else if(home)warm=homeWorker();
+        else if(home)warm=availableWorker(m_homeWarm);
         else if(lane.startsWith("home-listening-"))warm=&m_homeListeningWarm;
         else if(QStringList{"search","catalogueSearch","artist","artistReleases","artistVideos","artistArtwork"}.contains(operation))
             warm=&m_browseWarm;
+        else if(exploreLane&&!exploreArt)warm=availableWorker(m_exploreWarm);
         else if(chartArt||QStringList{"browseCategories","browseCatalogue","resolveCatalogueItem","cataloguePage","album","relatedVideo"}.contains(operation))
             warm=&m_catalogueWarm;
         // Catalogue workers can use the optional resolver for a flat YouTube search.
@@ -694,13 +695,14 @@ private:
         bool busy=false;
         quint64 idleGeneration=0;
     };
-    std::array<WarmSlot*,7> warmSlots(){
-        return {&m_mediaWarm,&m_lyricsWarm,&m_catalogueWarm,&m_browseWarm,&m_homeListeningWarm,&m_homeWarm[0],&m_homeWarm[1]};
+    std::array<WarmSlot*,9> warmSlots(){
+        return {&m_mediaWarm,&m_lyricsWarm,&m_catalogueWarm,&m_browseWarm,&m_homeListeningWarm,
+                &m_homeWarm[0],&m_homeWarm[1],&m_exploreWarm[0],&m_exploreWarm[1]};
     }
-    WarmSlot *homeWorker(){
-        for(auto &slot:m_homeWarm)
+    static WarmSlot *availableWorker(std::array<WarmSlot,2> &workers){
+        for(auto &slot:workers)
             if(!slot.busy&&slot.process&&slot.process->state()==QProcess::Running)return &slot;
-        for(auto &slot:m_homeWarm)
+        for(auto &slot:workers)
             if(!slot.busy)return &slot;
         return nullptr;
     }
@@ -723,7 +725,8 @@ private:
     }
     void replaceWorker(WarmSlot *slot){
         // Restart Home on demand, not after a cancelled/failed background job.
-        if(m_suppressReplacement||!reuseHelpers()||slot==&m_homeWarm[0]||slot==&m_homeWarm[1]||slot==&m_homeListeningWarm)return;
+        if(m_suppressReplacement||!reuseHelpers()||slot==&m_homeWarm[0]||slot==&m_homeWarm[1]||slot==&m_homeListeningWarm
+            ||slot==&m_exploreWarm[0]||slot==&m_exploreWarm[1])return;
         const auto generation=slot->idleGeneration;
         QTimer::singleShot(0,this,[this,slot,generation]{
             if(slot->idleGeneration!=generation||slot->process||m_suppressReplacement||!reuseHelpers())return;
@@ -842,7 +845,7 @@ private:
     QSet<QProcess*> m_homeRunning;QQueue<QueuedWork> m_waiting;QHash<QString,qint64> m_deferred;
     QTimer *m_waitingWake=nullptr;
     WarmSlot m_mediaWarm,m_lyricsWarm,m_catalogueWarm,m_browseWarm,m_homeListeningWarm;
-    std::array<WarmSlot,2> m_homeWarm;
+    std::array<WarmSlot,2> m_homeWarm, m_exploreWarm;
     bool m_suppressReplacement=false;
     const int m_mediaIdleMs,m_catalogueIdleMs;
 };

@@ -496,6 +496,19 @@ class WeeklyArtworkTest(unittest.TestCase):
                 p._GENRE_QUEUE.clear()
             release.set()
 
+    def test_kworb_art_can_poll_a_full_discover_page(self):
+        items = [p._discover_card("kworb", "songs", str(index), f"Song {index}", ["Artist"], "")
+                 for index in range(51)]
+        cover = "https://is1-ssl.mzstatic.com/song/600x600bb.jpg"
+        with patch.object(p, "_kworb_cached_art", return_value={"cover": cover, "album": ""}):
+            result = p.resolve_catalogue_art({"value": "kworb", "items": items[:50]})
+        self.assertEqual(result["settled"], [item["id"] for item in items[:50]])
+        self.assertEqual(len(result["covers"]), 50)
+        with self.assertRaises(p.InvalidArgumentError):
+            p.resolve_catalogue_art({"value": "kworb", "items": items})
+        with self.assertRaises(p.InvalidArgumentError):
+            p.resolve_catalogue_art({"value": "editorial", "items": items[:13]})
+
     def test_editorial_art_uses_discover_cache_across_kworb_and_wikipedia(self):
         week = self.card()
         wiki = p._discover_card("wikipedia", "songs", "wiki-song", "Song", ["Artist"], "", "2025")

@@ -34,6 +34,7 @@ TestCase {
         property int serial: 0
         property var calls: ({})
         property var canceled: []
+        property var pendingLists: ({})
         property var requests: []
         signal completed(string lane, int id, var data, string error)
         function request(lane, operation, value, payload) {
@@ -41,9 +42,13 @@ TestCase {
             next[lane] = {id: ++serial, operation: operation, value: value, payload: payload};
             calls = next;
             requests.push(lane);
+            if (operation !== "resolveCatalogueArt") pendingLists[lane] = true;
             return serial;
         }
-        function cancel(lane) { canceled.push(lane); }
+        function cancel(lane) {
+            canceled.push(lane);
+            delete pendingLists[lane];
+        }
         function pageReply(fixture, count) {
             var key = fixture[0];
             var list = fixture[2] || key;
@@ -56,6 +61,7 @@ TestCase {
         }
         function finish(fixture, data, error) {
             var lane = test.lane(fixture);
+            delete pendingLists[lane];
             completed(lane, calls[lane].id, data || pageReply(fixture, 1), error || "");
         }
     }
@@ -64,6 +70,7 @@ TestCase {
         property var selected: null
         property var opened: null
         property string homeStatus: "loading"
+        property var homeSourcePool: ({pendingCount: 20})
         property string homeError: ""
         property bool pickerAnswered: false
         property bool tastePickerOpen: false
@@ -122,6 +129,7 @@ TestCase {
         transport.calls = ({});
         transport.canceled = [];
         transport.requests = [];
+        transport.pendingLists = ({});
     }
     function open() {
         view = createTemporaryObject(host, test);
@@ -148,15 +156,22 @@ TestCase {
             view.pageFlickable.contentHeight - view.pageFlickable.height));
         tryVerify(() => !!transport.calls[lane(fixtures.find(f => f[0] === key))]);
     }
+    function waitForList(fixture) {
+        tryVerify(() => !!transport.calls[lane(fixture)]);
+    }
+    function finishLists(entries) {
+        entries.forEach(fixture => {
+            waitForList(fixture);
+            if (transport.pendingLists[lane(fixture)]) finishCovered(fixture);
+        });
+    }
     function requestAllByScrolling() {
         fixtures.forEach(fixture => {
             if (!transport.calls[lane(fixture)]) scrollTo(fixture[0]);
+            if (transport.pendingLists[lane(fixture)]) finishCovered(fixture);
         });
         compare(transport.requests, fixtures.map(lane));
         view.pageFlickable.contentY = 0;
-    }
-    function takeReplies(counts) {
-        fixtures.forEach(fixture => transport.finish(fixture, transport.pageReply(fixture, counts[fixture[0]] || 1)));
     }
     function finishCovered(fixture, count = 1) {
         var data = transport.pageReply(fixture, count);
@@ -202,7 +217,8 @@ TestCase {
         compare(sidebar.rows.map(row => [row.key, row.title]), fixtures.map(fixture => fixture.slice(0, 2)));
         var initial = withinPrefetchHorizon();
         verify(initial.length > visibleFixtures().length + 1 && initial.length < fixtures.length);
-        compare(transport.requests, initial.map(lane), "Open must queue the full look-ahead, not just the next shelf");
+        compare(transport.requests, initial.slice(0, 2).map(lane));
+        finishLists(initial);
         var extent = view.pageFlickable.contentHeight;
         var deferred = fixtures[initial.length];
         var deferredHeight = shelf(deferred[0]).height;
@@ -213,7 +229,7 @@ TestCase {
         var extended = withinPrefetchHorizon();
         verify(extended.includes(deferred));
         verify(!visibleFixtures().includes(deferred), "The newly requested row still must be off-screen");
-        tryCompare(transport, "requests", extended.map(lane));
+        waitForList(deferred);
         verify(!transport.calls[lane(fixtures[fixtures.length - 1])]);
         finishCovered(deferred);
         tryVerify(() => card(deferred[0], 0) && card(deferred[0], 0).visible);
@@ -239,45 +255,22 @@ TestCase {
         });
         compare(findChild(page, "vinylExploreAttribution").text, "Lists from Last.fm, ListenBrainz, Kworb and Wikipedia");
     }
-    function test_firstScreenRevealsTogetherAfterArtwork() {
+    function test_eachListRevealsBeforeOtherListsAndArtwork() {
         open();
-        var first = visibleFixtures();
-        verify(first.length >= 2);
-        var keys = first.map(f => f[0]);
-        var extent = view.pageFlickable.contentHeight;
-        first.slice(0, -1).forEach(f => transport.finish(f));
-        var art = waitForArt(lastfmArtLane, "lastfm", keys.slice(0, -1).map(key => key + "-0"));
-        var covers = {};
-        keys.slice(0, -1).forEach(key => covers[key + "-0"] = String(fixtureCover));
-        finishArt(lastfmArtLane, art, {covers: covers});
-        tryCompare(findChild(card(keys[0], 0), "vinylArtworkImage"), "status", Image.Ready);
-        verify(!card(keys[0], 0).visible, "A ready row must still wait for the other visible lists");
-        transport.finish(first[first.length - 1]);
-        art = waitForArt(lastfmArtLane, "lastfm", [keys[keys.length - 1] + "-0"], art);
-        keys.forEach(key => {
-            verify(!card(key, 0).visible, "Lists alone must not reveal any first-screen row");
-            verify(shelf(key).showCardPlaceholder);
-        });
-        var shown = [];
-        keys.forEach(key => {
-            var tile = card(key, 0);
-            tile.visibleChanged.connect(() => { if (tile.visible) shown.push(key); });
-        });
-        covers[keys[keys.length - 1] + "-0"] = String(fixtureCover);
-        finishArt(lastfmArtLane, art, {covers: covers});
-        tryVerify(() => card(keys[0], 0).visible, 1000);
-        compare(shown.slice().sort(), keys.slice().sort());
-        keys.forEach(key => compare(findChild(card(key, 0), "vinylArtworkImage").status, Image.Ready));
+        const extent = view.pageFlickable.contentHeight;
+        transport.finish(fixtures[0]);
+        tryVerify(() => card("chill", 0)?.visible);
+        verify(!card("chill", 0).item.cover);
+        verify(!card("feel-good", 0));
+        verify(shelf("feel-good").showCardPlaceholder);
+        const art = waitForArt(lastfmArtLane, "lastfm", ["chill-0"]);
+        const first = card("chill", 0);
+        finishArt(lastfmArtLane, art, {covers: {"chill-0": String(fixtureCover)}});
+        tryCompare(findChild(first, "vinylArtworkImage"), "status", Image.Ready);
+        compare(card("chill", 0), first);
+        finishCovered(fixtures[1]);
+        tryVerify(() => card("feel-good", 0)?.visible);
         compare(view.pageFlickable.contentHeight, extent);
-    }
-    function test_firstScreenRevealsTogetherOnArtworkTimeout() {
-        open();
-        var first = visibleFixtures();
-        first.forEach(f => transport.finish(f));
-        wait(250);
-        first.forEach(f => verify(!card(f[0], 0).visible));
-        tryVerify(() => card(first[0][0], 0).visible, 2500);
-        first.forEach(f => verify(card(f[0], 0).visible));
     }
     function test_moodPreviewActivatesAndOpensFullFirstPage() {
         open();
@@ -293,7 +286,7 @@ TestCase {
         data.fetchedAt = "2026-11-27T00:00:00Z";
         data.items.forEach(item => item.cover = String(fixtureCover));
         transport.finish(fixture, data);
-        visibleFixtures().slice(1).forEach(f => finishCovered(f));
+
         tryVerify(() => shelf("chill").row.status === "ready");
         verify(!status.visible);compare(status.text, "", "a cached shelf is shown by its cards, never a sentence");
         verify(card("chill", 7));
@@ -313,7 +306,7 @@ TestCase {
         verify(fixtureWorld.opened);
         compare(fixtureWorld.opened.key, "explore-chill");
         compare(fixtureWorld.opened.items.length, 50);
-        compare(transport.requests, withinPrefetchHorizon().map(lane));
+        verify(transport.requests.includes(lane(fixture)));
     }
     function test_invalidMoodReply_data() {
         return [{tag: "wrong list", field: "list", value: "happy"},
@@ -336,6 +329,7 @@ TestCase {
         open();
         const rows = [[fixtures[0], "listenbrainz"], [fixtures[8], "wikipedia"]];
         for (const row of rows) {
+            if (row[0] !== fixtures[0]) finishCovered(fixtures[1]);
             scrollTo(row[0][0]);
             const data = transport.pageReply(row[0], 1);
             data.source = row[1];
@@ -358,60 +352,44 @@ TestCase {
     function finishArt(lane, id, result) {
         transport.completed(lane, id, Object.assign({version: 1, covers: {}}, result), "");
     }
-    function test_previewArtworkBatchesBySourceAndUpdatesCardsInPlace() {
+    function test_previewArtworkBatchesUpdateCardsInPlace() {
         open();
-        requestAllByScrolling();
-        takeReplies({chill: 10, "feel-good": 8});
-        var moodCard = card("chill", 0);
-        var wikiCard = card("year-end-100-2025", 0);
-        var moodCover = "https://lastfm-img.freetls.fastly.net/chill.jpg";
-        var wikiCover = "https://is1-ssl.mzstatic.com/song/600x600bb.jpg";
-        var lastfm = waitForArt(lastfmArtLane, "lastfm", Array.from({length: 8}, (_, i) => "chill-" + i)
-            .concat(Array.from({length: 4}, (_, i) => "feel-good-" + i)));
-        var moodResult = {covers: {"chill-0": moodCover}};
-        finishArt("catalogue-art", lastfm, moodResult);
+        transport.finish(fixtures[0], transport.pageReply(fixtures[0], 10));
+        transport.finish(fixtures[1], transport.pageReply(fixtures[1], 8));
+        const moodCard = card("chill", 0);
+        const moodCover = String(fixtureCover);
+        const ids = (key, count) => Array.from({length: count}, (_, i) => key + "-" + i);
+        const first = waitForArt(lastfmArtLane, "lastfm", ids("chill", 8).concat(ids("feel-good", 4)));
+        finishArt("catalogue-art", first, {covers: {"chill-0": moodCover}});
         verify(!moodCard.item.cover);
-        finishArt(lastfmArtLane, lastfm, moodResult);
+        finishArt(lastfmArtLane, first, {covers: {"chill-0": moodCover}});
         compare(card("chill", 0), moodCard);
         compare(moodCard.item.cover, moodCover);
-
-        var chartIds = ["year-end-100-2025-0", "most-streamed-0"];
-        var editorial = waitForArt(editorialArtLane, "editorial", chartIds);
-        var chartCovers = {"year-end-100-2025-0": wikiCover};
-        finishArt(editorialArtLane, editorial, {settled: [], covers: chartCovers});
-        verify(!wikiCard.item.cover);
-        lastfm = waitForArt(lastfmArtLane, "lastfm", ["feel-good-4", "feel-good-5", "feel-good-6", "feel-good-7",
-            "sad-0", "love-0", "party-0", "2010s-0", "2000s-0", "90s-0", "80s-0", "70s-0"], lastfm);
-        finishArt(lastfmArtLane, lastfm, {});
-        editorial = waitForArt(editorialArtLane, "editorial", chartIds, editorial);
-        finishArt(editorialArtLane, editorial, {settled: [chartIds[0]], covers: chartCovers});
-        compare(card("year-end-100-2025", 0), wikiCard);
-        compare(wikiCard.item.cover, wikiCover);
-        editorial = waitForArt(editorialArtLane, "editorial", [chartIds[1]], editorial);
-        finishArt(editorialArtLane, editorial, {settled: [chartIds[1]]});
-        verify(!card("most-streamed", 0).item.cover);
-        var serial = transport.serial;
-        wait(1400);
-        compare(transport.serial, serial);
-    }
-    function test_artContinuesThroughOffscreenLoadedRowsWithoutScrolling() {
-        open();
-        var y = view.pageFlickable.contentY;
-        var offscreen = withinPrefetchHorizon().filter(f => f[2] && !visibleFixtures().includes(f));
-        verify(offscreen.length >= 2);
-        var near = offscreen[0], far = offscreen[offscreen.length - 1];
-        transport.finish(fixtures[0]);
-        var first = waitForArt(lastfmArtLane, "lastfm", ["chill-0"]);
-        // Arrive in reverse distance order while the visible batch is still running.
-        transport.finish(far, transport.pageReply(far, 8));
-        transport.finish(near, transport.pageReply(near, 8));
-        compare(transport.calls[lastfmArtLane].id, first);
-        finishArt(lastfmArtLane, first, {});
-        var ids = f => Array.from({length: 8}, (_, i) => f[0] + "-" + i);
-        var second = waitForArt(lastfmArtLane, "lastfm", ids(near).concat(ids(far).slice(0, 4)), first);
+        const second = waitForArt(lastfmArtLane, "lastfm", ids("feel-good", 8).slice(4), first);
         finishArt(lastfmArtLane, second, {});
-        var third = waitForArt(lastfmArtLane, "lastfm", ids(far).slice(4), second);
-        var covers = {};
+    }
+    function test_artContinuesThroughOffscreenLoadedRows() {
+        open();
+        const y = view.pageFlickable.contentY;
+        const offscreen = withinPrefetchHorizon().filter(f => f[2] && !visibleFixtures().includes(f));
+        verify(offscreen.length >= 2);
+        transport.finish(fixtures[0]);
+        const first = waitForArt(lastfmArtLane, "lastfm", ["chill-0"]);
+        const near = offscreen[0];
+        const far = offscreen[1];
+        for (const fixture of fixtures.slice(1, fixtures.indexOf(far) + 1)) {
+            waitForList(fixture);
+            if (fixture === near || fixture === far)
+                transport.finish(fixture, transport.pageReply(fixture, 8));
+            else
+                finishCovered(fixture);
+        }
+        finishArt(lastfmArtLane, first, {});
+        const ids = f => Array.from({length: 8}, (_, i) => f[0] + "-" + i);
+        const second = waitForArt(lastfmArtLane, "lastfm", ids(near).concat(ids(far).slice(0, 4)), first);
+        finishArt(lastfmArtLane, second, {});
+        const third = waitForArt(lastfmArtLane, "lastfm", ids(far).slice(4), second);
+        const covers = {};
         covers[far[0] + "-7"] = String(fixtureCover);
         finishArt(lastfmArtLane, third, {covers: covers});
         compare(card(far[0], 7).item.cover, String(fixtureCover));
@@ -419,18 +397,18 @@ TestCase {
     }
     function test_stalledEditorialDoesNotBlockVisibleDecadeArtwork() {
         open();
-        scrollTo("2010s");
-        var chart = fixtures.find(fixture => fixture[0] === "year-end-100-2025");
-        var decade = fixtures.find(fixture => fixture[0] === "2010s");
+        const chart = fixtures[5];
+        const decade = fixtures[6];
+        finishCovered(fixtures[0]);
+        finishCovered(fixtures[1]);
+        scrollTo(chart[0]);
         transport.finish(chart);
-        var stalled = waitForArt(editorialArtLane, "editorial", ["year-end-100-2025-0"]);
+        const stalled = waitForArt(editorialArtLane, "editorial", ["year-end-100-2025-0"]);
 
-        transport.finish(fixtures[0]);
+        scrollTo(decade[0]);
         transport.finish(decade);
-        findChild(view, "vinylExplorePage").forceLayout();
-        view.pageFlickable.contentY = view.parkY(shelf("2010s"));
-        var lastfm = waitForArt(lastfmArtLane, "lastfm", ["2010s-0", "chill-0"]);
-        var cover = "https://lastfm-img.freetls.fastly.net/2010s.jpg";
+        const lastfm = waitForArt(lastfmArtLane, "lastfm", ["2010s-0"]);
+        const cover = String(fixtureCover);
         finishArt(lastfmArtLane, lastfm, {covers: {"2010s-0": cover}});
         compare(card("2010s", 0).item.cover, cover);
         compare(transport.calls[editorialArtLane].id, stalled);
@@ -441,6 +419,7 @@ TestCase {
     }
     function test_cancelsBothArtworkLanes(data) {
         open();
+        finishCovered(fixtures[1]);
         scrollTo("year-end-100-2025");
         var page = findChild(view, "vinylExplorePage");
         transport.finish(fixtures[0]);
@@ -456,13 +435,12 @@ TestCase {
         finishArt(lastfmArtLane, lastfm, {covers: covers});
         finishArt(editorialArtLane, editorial, {settled: ["year-end-100-2025-0"], covers: covers});
         compare(page.artResults, {});
-        verify(transport.canceled.includes(lane(fixtures[1])));
     }
     function test_failedRowRetriesWithoutReloadingOtherRows() {
         open();
         var fixture = fixtures[1];
         var page = findChild(view, "vinylExplorePage");
-        withinPrefetchHorizon().forEach(entry => {
+        visibleFixtures().slice(0,2).forEach(entry => {
             if (entry === fixture) transport.finish(entry, null, "Fixture failure");
             else finishCovered(entry);
         });
@@ -485,51 +463,33 @@ TestCase {
     function beginWarmUp() {
         view = createTemporaryObject(warmHost, test);
         verify(view);
-        wait(700);
-        compare(transport.requests, []);
-        fixtureWorld.homeStatus = "ready";
+
         tryVerify(() => !!transport.calls[lane(fixtures[0])]);
         var page = findChild(view, "vinylExplorePage");
         verify(page && !page.active && !page.visible);
         compare(view.activeTab, "Home");
         return page;
     }
-    function test_warmUpUsesFirstScreenOnceAndExploreReusesIt_data() {
-        return [{tag: "already warm", openDuringArt: false}, {tag: "in-flight handoff", openDuringArt: true}];
-    }
-    function test_warmUpUsesFirstScreenOnceAndExploreReusesIt(data) {
-        var page = beginWarmUp();
-        var lists = transport.requests.slice();
-        verify(lists.length > 1 && lists.length < fixtures.length);
-        compare(lists, fixtures.slice(0, lists.length).map(lane));
-        fixtures.slice(0, lists.length).forEach(f => transport.finish(f));
-        var ids = fixtures.slice(0, lists.length).map(f => f[0] + "-0");
-        var art = waitForArt(lastfmArtLane, "lastfm", ids);
-        var covers = {};
-        ids.forEach(id => covers[id] = String(fixtureCover));
-        if (data.openDuringArt) {
-            view.setTab("explore");
-            tryVerify(() => page.active);
-            verify(!transport.canceled.includes(lastfmArtLane));
-            verify(!card("chill", 0).visible);
-        }
-        finishArt(lastfmArtLane, art, {covers: covers});
-        tryVerify(() => page.firstScreenRevealed);
-        var first = card("chill", 0);
-        compare(findChild(first, "vinylArtworkImage").status, Image.Ready);
+    function test_openingExploreReusesWarmListsDuringArtwork() {
+        const page = beginWarmUp();
+        compare(transport.requests, fixtures.slice(0, 2).map(lane));
+        transport.finish(fixtures[0]);
+        const art = waitForArt(lastfmArtLane, "lastfm", ["chill-0"]);
+        const chillRequest = transport.calls[lane(fixtures[0])].id;
         view.setTab("explore");
-        tryVerify(() => first.visible);
-        var extra = withinPrefetchHorizon().slice(lists.length);
-        tryCompare(transport, "requests", lists.concat(lastfmArtLane, extra.map(lane)));
-        extra.forEach(f => finishCovered(f));
-        var all = transport.requests.slice();
-        view.setTab("home");
-        wait(750);
-        compare(transport.requests, all);
-        view.setTab("explore");
-        tryVerify(() => first.visible);
+        tryVerify(() => page.active);
+        verify(!transport.canceled.includes(lastfmArtLane));
+        compare(transport.calls[lane(fixtures[0])].id, chillRequest);
+        const first = card("chill", 0);
+        verify(first.visible);
+        finishArt(lastfmArtLane, art, {covers: {"chill-0": String(fixtureCover)}});
         compare(card("chill", 0), first);
-        compare(transport.requests, all);
+        tryCompare(findChild(first, "vinylArtworkImage"), "status", Image.Ready);
+        finishLists(withinPrefetchHorizon());
+        view.setTab("home");
+        view.setTab("explore");
+        tryVerify(() => first.visible);
+        compare(transport.calls[lane(fixtures[0])].id, chillRequest);
     }
     function test_profileChangeAndShutdownCancelWarmUp() {
         var page = beginWarmUp();
@@ -569,6 +529,7 @@ TestCase {
         var y = view.parkY(row);
         verify(y > 0);
         mouseClick(action);
+        finishCovered(fixtures[0]);
         tryVerify(() => !!transport.calls[lane(target)]);
         tryVerify(() => Math.abs(view.pageFlickable.contentY - y) < 2);
         finishCovered(target);

@@ -19,8 +19,8 @@ WorldPage {
     property Image wallpaperImage: null
     property bool hostedHomeLoading: false
     // The finishing beat (needle drop + fade) still counts as loading for the host's loader.
-    readonly property bool homeLoadingIndeterminate: homeLoading.visible && (homeLoading.indeterminate || homeLoading.finishing)
-    readonly property bool homeLoadingFinishing: homeLoading.finishing
+    readonly property bool homeLoadingIndeterminate: homeLoading.visible && homeLoading.indeterminate
+    readonly property bool homeLoadingFinishing: false
     property bool runtimeReady: false
     property bool hostReady: false
     property bool componentReady: false
@@ -36,8 +36,6 @@ WorldPage {
         && currentTab === "home" && !listKey && !worldData.tastePickerOpen && !homeLoading.visible
         && !!worldData.session && !!worldData.session.source && worldData.session.profileActive !== false
         && !worldData.session.shuttingDown && pageFlickable.height > 0
-        && worldData.homeStatus !== "loading" && worldData.homeStatus !== "idle"
-        && !(Number((worldData.homeSourcePool || {}).pendingCount) > 0)
     Timer {
         interval: 600
         running: root.exploreWarmEligible && !root.exploreVisited && !root.explorePrimed
@@ -318,59 +316,17 @@ WorldPage {
             readonly property bool hasContent: (root.worldData.heroSlides || []).length > 0
                 || (root.worldData.crateItems || []).length > 0
                 || ((root.worldData.continueListeningRow || {}).items || []).length > 0
-                || (root.worldData.v1HomeRows || []).some(row=>(row.items || []).length)
-            property bool contentShown: false
-            // Optional enrichment (charts, identities, discographies) has no native
-            // deadline, so once Home has content wait for it only this long.
-            property int optionalWaitMs: 8000
-            property bool optionalWaitExpired: false
-            readonly property bool waitingOnOptional: hasContent && !contentShown && !optionalWaitExpired
-                && Number((root.worldData.homeSourcePool || {}).pendingCount)>0
-                && root.worldData.homeStatus!=="loading" && root.worldData.homeStatus!=="idle"
-            Timer {
-                interval: homeLoading.optionalWaitMs
-                running: homeLoading.waitingOnOptional && homeLoading.visible
-                onTriggered: homeLoading.optionalWaitExpired = true
-            }
-            readonly property bool canPresentContent: hasContent && !indeterminate
-                && root.contentVisible && root.navigationEnabled && !root.worldData.tastePickerOpen
-                && root.currentTab === "home" && !root.listKey
-            // Latch only after the first-load wait has let content through, not as rows arrive.
-            function rememberContent() {
-                if (!canPresentContent || contentShown) return;
-                // First reveal after a visible load gets the needle-drop beat before Home appears.
-                if (loadedVisibly) { finishing = true; finishTimer.restart(); }
-                loadedVisibly = false;
-                contentShown = true;
-            }
-            property bool finishing: false
-            // Set while the loader is on screen loading; read when content arrives (visibility drops first).
-            property bool loadedVisibly: false
-            onVisibleChanged: if (visible && indeterminate) loadedVisibly = true
-            onIndeterminateChanged: if (visible && indeterminate) loadedVisibly = true
-            dropping: finishing
-            Timer { id: finishTimer; interval: 780; onTriggered: homeLoading.finishing = false }
-            onCanPresentContentChanged: rememberContent()
-            onHasContentChanged: if (!hasContent) { contentShown = false; optionalWaitExpired = false; finishing = false; }
-            Component.onCompleted: rememberContent()
-            Connections {
-                target: root
-                function onWorldDataChanged() {
-                    homeLoading.contentShown = false;
-                    homeLoading.optionalWaitExpired = false;
-                    homeLoading.rememberContent();
-                }
-            }
+                || (root.worldData.v1HomeRows || []).some(row => (row.items || []).length)
             topPadding: Math.max(0,root.pageFlickable.height*0.4)
             // Cold Home is usable while charts arrive. Keep the existing first-load
             // presentation for returning listeners with saved choices.
             visible: root.navigationEnabled && !root.worldData.tastePickerOpen && root.worldData.pickerAnswered === true
                 && root.worldData.savedArtistCount !== 0 && root.currentTab === "home" && !root.listKey
-                && (finishing || (!contentShown && (indeterminate || !hasContent)))
-            indeterminate: root.worldData.homeStatus === "loading" || root.worldData.homeStatus === "idle"
-                || (Number((root.worldData.homeSourcePool || {}).pendingCount) > 0 && !optionalWaitExpired)
-            showIndicator: !root.hostedHomeLoading || (!indeterminate && !finishing)
-            VinylWorldButton { x:(parent.width-width)/2; visible:!homeLoading.indeterminate && !homeLoading.finishing; label:qsTr("Retry"); selected:true; backdrop:root.backdrop; onTriggered:root.worldData.retryHomeRecommendations() }
+                && !hasContent
+            indeterminate: !hasContent && (root.worldData.homeStatus === "loading"
+                || root.worldData.homeStatus === "idle")
+            showIndicator: !root.hostedHomeLoading || (!indeterminate)
+            VinylWorldButton { x:(parent.width-width)/2; visible:!homeLoading.indeterminate; label:qsTr("Retry"); selected:true; backdrop:root.backdrop; onTriggered:root.worldData.retryHomeRecommendations() }
         }
         VinylHero {
             id: hero

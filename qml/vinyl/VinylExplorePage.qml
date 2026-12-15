@@ -24,11 +24,6 @@ Item {
     property bool warmAttempted: false
     property bool warming: false
     readonly property bool working: profileReady && (active || (warming && warmUp))
-    property var firstRows: []
-    property bool firstScreenRevealed: false
-    readonly property bool firstListsReady: firstRows.length > 0 && firstRows.every(shelf => shelf.reply && !shelf.pending)
-    readonly property bool firstArtReady: !firstScreenRevealed && firstListsReady
-        && firstRows.every(shelf => shelf.previewArtSettled && shelf.cardArtworkSettled)
     readonly property real contentLeft: rowIndex.contentLeft
     readonly property real streamedTop: {
         // mapToItem alone does not notify bindings when the Flickable scrolls.
@@ -43,13 +38,14 @@ Item {
     function viewportRowTop() {
         return warming ? warmTopInset : page.mapToItem(pageFlick, 0, 0).y;
     }
-    function loadRows(initial) {
+    function loadRows() {
         if (!working || pageFlick.height <= 0 || !shelves.count) return false;
         forceLayout();
         var height = pageFlick.height;
         var origin = viewportRowTop();
         var visibleRows = [];
-        var requests = [];
+        var nearbyRows = [];
+        var remaining = 2;
         var below = null;
         // Warm just the first screen and its next row while still on Home. Once
         // Explore opens, keep 2.5 viewports queued beyond the bottom edge.
@@ -60,19 +56,17 @@ Item {
             var top = origin + shelf.y;
             var bottom = top + shelf.height;
             var visible = top < height && bottom > 0;
-            if (initial && visible) visibleRows.push(shelf);
-            if (warming) {
-                if (visible) requests.push(shelf);
-                else if (top >= height && !below) below = shelf;
-            } else if (top < height + lookAhead && bottom > -lookAhead) requests.push(shelf);
+            if (shelf.pending) --remaining;
+            if (visible) visibleRows.push(shelf);
+            else if (warming) {
+                if (top >= height && !below) below = shelf;
+            } else if (top < height + lookAhead && bottom > -lookAhead) nearbyRows.push(shelf);
         }
-        if (initial && (!entered || !firstScreenRevealed)) {
-            if (visibleRows.length !== firstRows.length || visibleRows.some((row, i) => row !== firstRows[i]))
-                firstScreenRevealed = false;
-            firstRows = visibleRows;
+        if (below) nearbyRows.push(below);
+        for (var row of visibleRows.concat(nearbyRows)) {
+            if (remaining <= 0) break;
+            if (row.load(false)) --remaining;
         }
-        for (var row of requests) row.load(false);
-        if (below) below.load(false);
         return true;
     }
     function syncLoading() {
@@ -80,7 +74,7 @@ Item {
         // Opening Explore adopts any warm-up in flight; the same page owns both modes.
         if (active && !visitStarted) {
             warming = false;
-            visitStarted = loadRows(true);
+            visitStarted = loadRows();
             entered = entered || visitStarted;
             scheduleArt(true);
         } else if (!active && !warmUp && warming) {
@@ -88,9 +82,8 @@ Item {
             stopRequests();
         } else if (!active && warmUp && !entered && !warmAttempted && pageFlick.height > 0) {
             warming = true;
-            warmAttempted = loadRows(true);
+            warmAttempted = loadRows();
         }
-        maybeReveal();
     }
     function stopRequests() {
         streamTimer.stop();
@@ -108,8 +101,6 @@ Item {
             entered = false;
             warmAttempted = false;
         }
-        firstRows = [];
-        firstScreenRevealed = false;
         stopRequests();
         artResults = ({});
         for (var i = 0; i < shelves.count; ++i) {
@@ -135,20 +126,10 @@ Item {
     Component.onCompleted: Qt.callLater(page.syncLoading)
     Component.onDestruction: stopArt()
 
-    function maybeReveal() {
-        if (working && firstArtReady) firstScreenRevealed = true;
-    }
-    onFirstArtReadyChanged: Qt.callLater(page.maybeReveal)
-    Timer {
-        id: revealTimer
-        interval: 1500
-        running: page.working && page.firstListsReady && !page.firstScreenRevealed
-        onTriggered: page.firstScreenRevealed = true
-    }
     Timer {
         id: streamTimer
         interval: 80
-        onTriggered: if (page.active) page.loadRows(false)
+        onTriggered: page.loadRows()
     }
     Connections {
         target: page.active ? page.pageFlick : null
@@ -364,10 +345,8 @@ Item {
                 backdrop: page.backdrop
                 cardSize: 132
                 reservedCardHeight: cardSize + 55
-                cardsRevealed: !firstScreen || page.firstScreenRevealed
-                trackCardArtwork: firstScreen && !page.firstScreenRevealed
                 // Fetch well ahead, but only animate skeletons near the viewport.
-                showCardPlaceholder: page.active && (loading || !cardsRevealed) && !failed
+                showCardPlaceholder: page.active && loading && !failed
                     && page.streamedTop + y < 1.5 * page.pageFlick.height
                     && page.streamedTop + y + height > -0.5 * page.pageFlick.height
                 openRowHandler: function(row) { page.listRequested(row); }
@@ -379,23 +358,21 @@ Item {
                 readonly property string operation: tag ? "browseCatalogue" : modelData.operation
                 readonly property string value: tag ? "songs" : modelData.value
                 readonly property bool loading: !reply || !!pending
-                readonly property bool firstScreen: page.firstRows.includes(shelf)
-                readonly property bool previewArtSettled: items.slice(0, previewCount).every(item =>
-                    item.cover || !page.artSource(item) || page.artResults[item.id])
                 readonly property bool failed: !!reply && reply.failed
                 readonly property string staleDate: (reply && reply.staleDate) || ""
                 readonly property var items: ((reply && reply.items) || []).map(item => page.withArt(item))
                 row: ({key: "explore-" + modelData.key, title: modelData.title, items: items,
-                    personal: false, status: failed ? "error" : loading || !cardsRevealed ? "loading" : "ready",
+                    personal: false, status: failed ? "error" : loading ? "loading" : "ready",
                     canRetry: failed && !loading})
 
                 function load(retry) {
-                    if (!page.working || pending || (reply && !(retry && failed))) return;
+                    if (!page.working || pending || (reply && !(retry && failed))) return false;
                     if (retry) reply = null;
                     var payload = tag ? {catalogueSource: "lastfm", list: tag, cursor: {}, pageSize: 50} : {};
                     var id = page.source.request(lane, operation, value, payload);
                     if (id < 0) reply = {failed: true};
                     else pending = {id: id, source: page.source, generation: page.profileGeneration};
+                    return id >= 0;
                 }
                 function cancelList() {
                     var request = pending;
@@ -406,6 +383,7 @@ Item {
                     if (!pending || pending.id !== id || pending.source !== page.source
                             || pending.generation !== page.profileGeneration) return;
                     pending = null;
+                    if (!streamTimer.running) streamTimer.start();
                     var sources = tag ? ["lastfm", "listenbrainz", "wikipedia"]
                         : [operation === "wikipediaList" ? "wikipedia" : "kworb"];
                     if (error || !data || data.version !== 1 || data.kind !== "songs" || !sources.includes(data.source)
