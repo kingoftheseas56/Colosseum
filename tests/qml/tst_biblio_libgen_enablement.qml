@@ -405,6 +405,30 @@ TestCase {
         tryCompare(suite, "audioSearches", 1)
     }
 
+    function test_source_rows_align_with_optional_controls() {
+        const providers = ["libgen", "audiobookbay"].map(name => ({id:"colosseum.well." + name, enabled:true}))
+        extensions.setRows(providers)
+        const item = page(extensions, promptHost.contentItem)
+        const audio = findChild(item, "biblioAudioResults")
+        const ebook = findChild(item, "biblioEbookResults")
+        const torrents = findChild(item, "biblioTorrentResults")
+        const y = control => control.mapToItem(item, 0, 0).y
+        function checkRows(first) {
+            wait(60)
+            verify(first.visible && audio.visible)
+            compare(y(first), y(audio))
+        }
+        checkRows(ebook)
+        item.book = Object.assign({}, item.book, {searchEditions: [
+            {id:"one", title:"First edition"}, {id:"two", title:"Second edition"}]})
+        checkRows(ebook)
+        extensions.setRows(providers.concat([{id:"colosseum.well.indexers", enabled:true}]))
+        checkRows(torrents)
+        item.width = 392
+        wait(80)
+        verify(y(audio) > y(ebook))
+    }
+
     function test_ebook_torrent_action_installs_tankorent_then_searches() {
         promptHost.directInstall = true
         const item = page(extensions)

@@ -1,4 +1,5 @@
 import QtQuick
+import "collections" as CollectionsUi
 
 // + Library — the Collection arc's one button. Ghost recipe (translucent white,
 // theme.edge border); flips to a gold check when saved. `entry` is the world's
@@ -10,6 +11,7 @@ Rectangle {
         id: touchMetrics
         androidHost: Qt.platform.os === "android" || !!(lib.Window.window && lib.Window.window.androidHost === true)
     }
+    property bool quiet: false
     property string world: ""
     property var entry: null
     signal removeRequested(var entry)
@@ -26,8 +28,8 @@ Rectangle {
     width: libRow.implicitWidth + 36
     height: 42
     radius: 11
-    color: input.interactionActive ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.05)
-    border.width: 1
+    color: input.interactionActive ? Qt.rgba(1, 1, 1, 0.10) : quiet ? "transparent" : Qt.rgba(1, 1, 1, 0.05)
+    border.width: quiet ? 0 : 1
     border.color: theme.edge
 
     // Theme is not a singleton in this codebase — every reusable component instantiates
@@ -38,7 +40,14 @@ Rectangle {
         id: libRow
         anchors.centerIn: parent
         spacing: 8
+        CollectionsUi.CollectionIcon {
+            visible: lib.quiet
+            anchors.verticalCenter: parent.verticalCenter
+            name: lib.saved ? "check" : "plus"
+            strokeColor: lib.saved ? theme.gold : theme.ink
+        }
         Text {
+            visible: !lib.quiet
             text: lib.saved ? "✓" : "+"
             color: lib.saved ? theme.gold : theme.ink
             font.family: theme.ui; font.pixelSize: 15; font.weight: Font.DemiBold

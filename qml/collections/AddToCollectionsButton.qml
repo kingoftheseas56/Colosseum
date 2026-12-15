@@ -12,6 +12,7 @@ Rectangle {
     objectName: "addToCollectionsButton"
     property var reference: ({})
     property string labelText: qsTr("Add to Collections")
+    property bool quiet: false
     property bool iconOnly: false
     property int horizontalInset: 17
     property Item pointerFocusReturnItem: null
@@ -28,8 +29,8 @@ Rectangle {
     implicitWidth: root.iconOnly ? 34 : root.labeledWidth
     implicitHeight: root.iconOnly ? 34 : 42
     radius: 11
-    color: action.interactionActive ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.05)
-    border.width: 1
+    color: action.interactionActive ? Qt.rgba(1, 1, 1, 0.10) : quiet ? "transparent" : Qt.rgba(1, 1, 1, 0.05)
+    border.width: quiet ? 0 : 1
     border.color: theme.edge
     Theme { id: theme }
 
