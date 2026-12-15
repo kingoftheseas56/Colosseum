@@ -284,3 +284,12 @@ before it's fixed.
   master's code and re-adds only the TV branches.
 - Desktop keyboard gets better in the same stroke. Every slice applies with or without `televisionMode`, except the
   dock route and the 100% zoom.
+
+## Found on the TCL, 2026-12-15 (first real-TV run of steps 0-2, build c252f310b)
+
+- **Sign-in / first-run screens have no remote route.** On a fresh install the app opens on sign-in; focus sits in the password field and Up/Down never leave it. Not in any slice above: add it as an early slice (every new TV user meets it first).
+- **First launch shows a grey screen** for several seconds while the runtime unpacks (~100 MB); pressing Back there exits. Needs a loading state.
+- **No TV launcher banner** (`banner=''` in badging); 0.0.2 had one.
+- **Bottom taskbar overlaps "Search universes"** on Home at 1920x1080 TV.
+- **Vinyl fetches nothing on the TV**: every catalogue/search request returns `ok:false` (Home rows and search all empty). Not investigated, at Hemanth's call.
+- Worked: Home opens with focus on the world pills; Right x3 + OK opened Vinyl by remote keys.
