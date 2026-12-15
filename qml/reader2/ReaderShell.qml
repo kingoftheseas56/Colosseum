@@ -1422,6 +1422,7 @@ FocusScope {
 
     ReaderChrome {
         id: chrome
+        paperBackdrop: paper
         anchors.fill: parent
         title: shell.bookTitle
         author: shell.bookAuthor
@@ -1455,7 +1456,7 @@ FocusScope {
         canSaveManualSyncPoint: shell.canSaveManualSyncPoint
         canJumpToManualSyncPoint: shell.canJumpToManualSyncPoint
         audioTitle: shell.audioTitle
-        audioCover: shell.audioCover
+        audioCover: shell.bookMeta?.cover || shell.audioCover
         audioMetaLine: shell.audioMetaLine
         followOn: shell.followOn
         audioPlaying: shell.audioPlaying

@@ -42,31 +42,16 @@ ReaderOverlay {
     // ---- Audio pane (Task 13 — read-along), all bound from ReaderShell ----
     // Bridge-free like the rest of the panel: it renders these values and reports the
     // user's intent via signals; ReaderShell owns the pairing lookup + the AudiobookSession.
-    property var audioSession: null
-    property real audioVolume: 1
-    property bool audioMuted: false
-    readonly property real chapterDuration: audioSession ? Math.max(0, audioSession.chapterDuration) : 0
-    readonly property real chapterFraction: chapterDuration > 0 ? Math.max(0, Math.min(1, audioSession.chapterPosition / chapterDuration)) : 0
     property bool audioAttached: false           // a pairing exists for shell.bookId
     property bool audiobookDiscoverable: false
-    property bool audioFollowAllowed: true
     property bool audioDetached: false
     property var audioRecordings: []
     property string audioRecordingKey: ""
-    property string manualSyncPointLabel: ""
-    property bool canSaveManualSyncPoint: false
-    property bool canJumpToManualSyncPoint: false
-    signal saveManualSyncPointRequested()
-    signal jumpToManualSyncPointRequested()
     property bool pickingAudioRecording: false
     property string audioTitle: ""               // the audiobook's title
     property url audioCover: ""                   // cover art if any (else a placeholder glyph)
     property string audioMetaLine: ""            // "21 h 04 m · 135 chapters" (or "135 chapters")
-    property bool followOn: false                // "Follow my reading" switch state
     property bool audioPlaying: false            // session playing (drives the playing marker)
-    property string audioTimeLine: ""            // (transport moved to the HUD pill; kept for compat)
-    property real audioProgress: 0               // (kept for compat)
-    property string audioSpeedLabel: "1.0×"       // (kept for compat)
     property var audioPlaylist: []               // chapter/file labels — the PLAYLIST rows
     property int audioCurrentIndex: -1           // playing row (-1 = stream not live yet)
 
@@ -75,10 +60,6 @@ ReaderOverlay {
     // absent, ReaderShell leaves readAlongAvailable false and this whole block stays hidden,
     // so the Audio pane reads byte-for-byte as it does today.
     property bool readAlongAvailable: false      // native read-along engine present for this book
-    property string readAlongMode: "sentenceWord" // "sentence" | "word" | "sentenceWord"
-    property string readAlongEffect: "enlarge"
-    property string readAlongColour: "grey"
-    property real readAlongWordScale: 1.35        // word enlargement (1.1..2.0)
 
     // ---- Text Sync status (Task 7) — the honest per-chapter alignment status + controls ----
     // Bridge-free in the SAME sense as the rest of the panel: the native
@@ -143,24 +124,12 @@ ReaderOverlay {
     signal bookmarkDeleted(string id)
     signal highlightActivated(string cfi)
     // Audio pane actions (Task 13) — ReaderShell drives the AudiobookSession on these.
-    signal followToggled(bool on)
-    signal audioPlayToggled()
-    signal audioSpeedCycled()
-    signal audioSeekRequested(real fraction)     // (compat; the pill owns transport now)
     signal audioChapterPicked(int index)         // playlist row tap → play that chapter/file
-    signal audioVolumeRequested(real fraction)
-    signal audioMuteToggled()
-    signal audioScrubPreviewed(real fraction)
-    signal audioScrubCommitted(real fraction)
     signal findAudiobookRequested()
     signal openAudiobookPlayerRequested()
     signal detachAudioRecordingRequested()
     signal audioRecordingPicked(string key)
     onAudioRecordingKeyChanged: pickingAudioRecording = false
-    // read-along (Task 6): ReaderShell persists the mode/enlargement + pushes them to the paper.
-    signal readAlongOptionPicked(string key, string value)
-    signal readAlongModePicked(string mode)      // "sentence" | "word" | "sentenceWord"
-    signal readAlongScaleChanged(real scale)     // word enlargement 1.0..2.0
 
     readonly property int colWidth: 348
     readonly property int topBarPx: 64
@@ -272,8 +241,7 @@ ReaderOverlay {
             Tab { id: contentsTab; width: tabStrip.tabW; icon: "contents.svg";  tip: "Contents";   active: panel.activeTab === "contents";   onPicked: panel.tabSelected("contents") }
             Tab { id: bookmarksTab; width: tabStrip.tabW; icon: "bookmark.svg";  tip: "Bookmarks";  active: panel.activeTab === "bookmarks";  onPicked: panel.tabSelected("bookmarks") }
             Tab { id: highlightsTab; width: tabStrip.tabW; icon: "highlight.svg"; tip: "Highlights"; active: panel.activeTab === "highlights"; onPicked: panel.tabSelected("highlights") }
-            // Audio (Task 13) — the read-along pane: attached audiobook + Follow switch +
-            // mini transport. Live now (the placeholder/disabled state is gone).
+            // Recording management and chapter navigation.
             Tab { id: audioTab; width: tabStrip.tabW; icon: "headphones.svg"; tip: "Audio"; active: panel.activeTab === "audio"; onPicked: panel.tabSelected("audio") }
         }
 
@@ -614,9 +582,7 @@ ReaderOverlay {
             }
 
             // ===== Audio (Task 13 — read-along) =====
-            // Attached: the mock's audiobook card + "Follow my reading" switch + a mini
-            // transport (play, chapter/time, progress rail, speed). Unattached: a quiet
-            // message — downloading the audiobook is Biblio's job, not the reader's.
+            // The reader HUD owns playback and narration preferences.
             Item {
                 anchors.fill: parent
                 visible: panel.activeTab === "audio"
@@ -789,312 +755,6 @@ ReaderOverlay {
                         width: parent.width
                         active: panel.audioAttached && panel.pickingAudioRecording
                         sourceComponent: narrationChoices
-                    }
-
-                    // --- "Follow my reading" row (mock .followrow) ---
-                    Rectangle {
-                        width: parent.width
-                        height: panel.audioFollowAllowed ? 60 : 76
-                        radius: 11
-                        color: Theme.cardBg
-                        border.color: Theme.barBorder
-                        border.width: 1
-
-                        Column {
-                            anchors.left: parent.left
-                            anchors.leftMargin: 14
-                            anchors.right: followSwitch.left
-                            anchors.rightMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 3
-                            Text {
-                                text: "Follow my reading"
-                                font.family: Theme.ui
-                                font.pixelSize: 13
-                                font.weight: Font.DemiBold
-                                color: Theme.inkDim
-                            }
-                            Text {
-                                width: parent.width
-                                objectName: "readerFollowExplanation"
-                                text: panel.audioFollowAllowed ? qsTr("Audio keeps pace with your page turns")
-                                    : qsTr("This recording's chapters don't line up with the book.")
-                                wrapMode: Text.WordWrap
-                                font.family: Theme.ui
-                                font.pixelSize: 11
-                                color: Theme.inkGhost
-                            }
-                        }
-
-                        // the pill switch (mock .switch): 40×22 track + 16px knob.
-                        Rectangle {
-                            id: followSwitch
-                            width: 40; height: 22; radius: 11
-                            anchors.right: parent.right
-                            anchors.rightMargin: 14
-                            anchors.verticalCenter: parent.verticalCenter
-                            color: panel.followOn ? Theme.gold : Theme.switchTrackOff
-                            opacity: panel.audioFollowAllowed ? 1 : 0.45
-                            Behavior on color { ColorAnimation { duration: 140 } }
-                            Rectangle {
-                                width: 16; height: 16; radius: 8
-                                color: Theme.switchKnob
-                                anchors.verticalCenter: parent.verticalCenter
-                                x: panel.followOn ? parent.width - width - 3 : 3
-                                Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                            }
-                            ReaderKeyboardArea {
-                                objectName: "readerFollowToggle"
-                                anchors.fill: parent
-                                anchors.margins: -6
-                                enabled: panel.audioFollowAllowed
-                                keyboardLabel: qsTr("Follow my reading")
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: panel.followToggled(!panel.followOn)
-                            }
-                        }
-                    }
-
-                    // Text sync preferences for the attached recording.
-                    Rectangle {
-                        width: parent.width
-                        visible: panel.readAlongAvailable
-                        height: visible ? (tsCol.implicitHeight + 28) : 0
-                        radius: 11
-                        color: Theme.cardBg
-                        border.color: Theme.barBorder
-                        border.width: 1
-
-                        Column {
-                            id: tsCol
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 14
-                            spacing: 12
-
-                            Text {
-                                text: "Text sync"
-                                font.family: Theme.ui
-                                font.pixelSize: 11
-                                font.weight: Font.Bold
-                                font.letterSpacing: 1.4
-                                font.capitalization: Font.AllUppercase
-                                color: Theme.inkFaint
-                            }
-
-                            // segmented mode control — three equal cells, the active one gold.
-                            Row {
-                                width: parent.width
-                                spacing: 0
-                                readonly property real segW: (width - 2) / 3
-                                RaMode { width: parent.segW; label: "Sentence";      mode: "sentence" }
-                                RaMode { width: parent.segW; label: "Word";          mode: "word" }
-                                RaMode { width: parent.segW; label: "Both"; mode: "sentenceWord" }
-                            }
-
-                            Flow {
-                                width: parent.width
-                                visible: panel.readAlongMode !== "sentence"
-                                Repeater {
-                                    model: ["Enlarge", "Highlight", "Underline", "Squiggly", "Strikethrough"]
-                                    delegate: RaMode {
-                                        required property string modelData
-                                        required property int index
-                                        label: modelData
-                                        effect: modelData.toLowerCase()
-                                        width: Math.floor(parent.width / (index < 3 ? 3 : 2))
-                                    }
-                                }
-                            }
-
-                            Row {
-                                width: parent.width
-                                Repeater {
-                                    model: ["grey", "blue", "yellow", "green", "pink", "orange"]
-                                    delegate: Item {
-                                        required property string modelData
-                                        required property int index
-                                        width: parent.width / 6
-                                        height: 36
-                                        Rectangle {
-                                            anchors.centerIn: parent
-                                            width: 32; height: width; radius: width / 2
-                                            color: "transparent"
-                                            border.width: panel.readAlongColour === modelData ? 2 : 0
-                                            border.color: Theme.inkTitle
-                                            Rectangle {
-                                                anchors.centerIn: parent
-                                                width: 22; height: width; radius: width / 2
-                                                color: ["#9a9aa8", "#7ab0ff", "#fff090", "#7ad890", "#ff9abe", "#ffc878"][index]
-                                            }
-                                        }
-                                        ReaderKeyboardArea {
-                                            objectName: "readAlongColour_" + modelData
-                                            anchors.fill: parent
-                                            keyboardLabel: modelData
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: panel.readAlongOptionPicked("colour", modelData)
-                                        }
-                                    }
-                                }
-                            }
-
-                            Row {
-                                width: parent.width
-                                spacing: 10
-                                readonly property bool wordShown: panel.readAlongMode !== "sentence" && panel.readAlongEffect === "enlarge"
-                                visible: wordShown
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width - 2 * 34 - 52 - 3 * parent.spacing
-                                    text: "Word size"
-                                    font.family: Theme.ui
-                                    font.pixelSize: 13
-                                    color: parent.wordShown ? Theme.inkDim : Theme.inkGhost
-                                }
-                                RaStep { symbol: "−"; enabledStep: parent.wordShown && panel.readAlongWordScale > 1.1
-                                         onStepped: panel.readAlongScaleChanged(Math.max(1.1, panel.readAlongWordScale - 0.05)) }
-                                Rectangle {
-                                    width: 52; height: 30; radius: 8
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    color: "transparent"
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: panel.readAlongWordScale.toFixed(2) + "×"
-                                        font.family: Theme.ui
-                                        font.pixelSize: 12
-                                        font.weight: Font.DemiBold
-                                        color: parent.parent.wordShown ? Theme.inkTitle : Theme.inkGhost
-                                    }
-                                }
-                                RaStep { symbol: "+"; enabledStep: parent.wordShown && panel.readAlongWordScale < 2.0
-                                         onStepped: panel.readAlongScaleChanged(Math.min(2.0, panel.readAlongWordScale + 0.05)) }
-                            }
-                        }
-                    }
-
-                    // Chapter-relative preview/commit rail. The shell owns seeks/history;
-                    // cancelling (including chapter changes) never emits a commit.
-                    Column {
-                        width: parent.width
-                        spacing: 6
-                        Text {
-                            text: L.fmtClock_(audioRail.scrubbing ? audioRail.previewFraction * panel.chapterDuration
-                                                                : (panel.audioSession ? panel.audioSession.chapterPosition : 0))
-                                  + " / " + L.fmtClock_(panel.chapterDuration)
-                            color: Theme.inkDim; font.family: Theme.ui; font.pixelSize: 12
-                        }
-                        ReaderKeyboardArea {
-                            id: audioRail
-                            objectName: "audioChapterRail"
-                            width: parent.width; height: 28
-                            enabled: panel.chapterDuration > 0
-                            cursorShape: Qt.PointingHandCursor
-                            keyboardLabel: "Audiobook position"
-                            keyboardRole: Accessible.Slider
-                            property bool scrubbing: false
-                            property real previewFraction: 0
-                            readonly property int chapter: panel.audioSession ? panel.audioSession.chapterIndex : -1
-                            onChapterChanged: cancelScrub()
-                            onEnabledChanged: if (!enabled) cancelScrub()
-                            onVisibleChanged: if (!visible) cancelScrub()
-                            function cancelScrub() { scrubbing = false }
-                            function fraction(x) { return Math.max(0, Math.min(1, x / Math.max(1, width))) }
-                            function preview(x) {
-                                if (!scrubbing) return
-                                previewFraction = fraction(x)
-                                panel.audioScrubPreviewed(previewFraction)
-                            }
-                            function commit(f) {
-                                panel.audioScrubPreviewed(f)
-                                panel.audioScrubCommitted(f)
-                            }
-                            keyboardDecrease: function() { commit(Math.max(0, panel.chapterFraction - 5 / panel.chapterDuration)) }
-                            keyboardIncrease: function() { commit(Math.min(1, panel.chapterFraction + 5 / panel.chapterDuration)) }
-                            keyboardHome: function() { commit(0) }
-                            keyboardEnd: function() { commit(1) }
-                            onPressed: (mouse) => { scrubbing = true; preview(mouse.x) }
-                            onPositionChanged: (mouse) => preview(mouse.x)
-                            onReleased: (mouse) => {
-                                if (!scrubbing) return
-                                preview(mouse.x)
-                                var f = previewFraction
-                                cancelScrub()
-                                panel.audioScrubCommitted(f)
-                            }
-                            onCanceled: cancelScrub()
-                            Keys.onEscapePressed: (event) => { if (scrubbing) { cancelScrub(); event.accepted = true } else event.accepted = false }
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 3; radius: 1.5; color: Theme.track }
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * (audioRail.scrubbing ? audioRail.previewFraction : panel.chapterFraction); height: 3; radius: 1.5; color: Theme.gold }
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: parent.width * (audioRail.scrubbing ? audioRail.previewFraction : panel.chapterFraction) - 5; width: 10; height: 10; radius: 5; color: Theme.gold }
-                        }
-                        Row {
-                            spacing: 10
-                            ReaderKeyboardArea {
-                                objectName: "audioPanelPrevChapter"
-                                width: 40; height: 40; cursorShape: Qt.PointingHandCursor
-                                enabled: panel.audioCurrentIndex > 0
-                                keyboardLabel: "Previous chapter"
-                                onClicked: panel.audioChapterPicked(panel.audioCurrentIndex - 1)
-                                AudioGlyph { anchors.centerIn: parent; width: 24; height: 24; kind: "prevChapter"; ink: Theme.ink }
-                            }
-                            ReaderKeyboardArea {
-                                objectName: "audioPanelNextChapter"
-                                width: 40; height: 40; cursorShape: Qt.PointingHandCursor
-                                enabled: panel.audioCurrentIndex >= 0 && panel.audioCurrentIndex < panel.audioPlaylist.length - 1
-                                keyboardLabel: "Next chapter"
-                                onClicked: panel.audioChapterPicked(panel.audioCurrentIndex + 1)
-                                AudioGlyph { anchors.centerIn: parent; width: 24; height: 24; kind: "nextChapter"; ink: Theme.ink }
-                            }
-                            ReaderKeyboardArea {
-                                objectName: "audioPanelSpeed"
-                                width: 70; height: 40; cursorShape: Qt.PointingHandCursor
-                                keyboardLabel: "Playback speed " + panel.audioSpeedLabel
-                                onClicked: panel.audioSpeedCycled()
-                                Text { objectName: "audioPanelSpeedLabel"; anchors.centerIn: parent; text: panel.audioSpeedLabel; color: Theme.ink; font.family: Theme.ui; font.pixelSize: 13 }
-                            }
-                        }
-                        Row {
-                            spacing: 12
-                            ReaderKeyboardArea {
-                                objectName: "audioPanelMute"
-                                width: 40; height: 36; cursorShape: Qt.PointingHandCursor
-                                keyboardLabel: panel.audioMuted ? "Unmute audiobook" : "Mute audiobook"
-                                onClicked: panel.audioMuteToggled()
-                                AudioGlyph { anchors.centerIn: parent; width: 24; height: 24; kind: panel.audioMuted ? "mute" : "volume"; ink: Theme.ink }
-                            }
-                            ReaderKeyboardArea {
-                                objectName: "audioPanelVolume"
-                                width: 170; height: 36; cursorShape: Qt.PointingHandCursor
-                                keyboardLabel: "Audiobook volume"; keyboardRole: Accessible.Slider
-                                keyboardDecrease: function() { panel.audioVolumeRequested(Math.max(0, panel.audioVolume - .05)) }
-                                keyboardIncrease: function() { panel.audioVolumeRequested(Math.min(1, panel.audioVolume + .05)) }
-                                keyboardHome: function() { panel.audioVolumeRequested(0) }
-                                keyboardEnd: function() { panel.audioVolumeRequested(1) }
-                                function apply(x) { panel.audioVolumeRequested(Math.max(0, Math.min(1, x / width))) }
-                                onPressed: (mouse) => apply(mouse.x)
-                                onPositionChanged: (mouse) => { if (pressed) apply(mouse.x) }
-                                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 3; radius: 1.5; color: Theme.track }
-                                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * (panel.audioMuted ? 0 : panel.audioVolume); height: 3; radius: 1.5; color: Theme.gold }
-                            }
-                        }
-                    }
-
-                    AudioAction {
-                        objectName: "readerSaveManualSyncPoint"
-                        width: parent.width
-                        label: panel.manualSyncPointLabel ? qsTr("Update sync point") : qsTr("Save sync point")
-                        enabled: panel.canSaveManualSyncPoint
-                        onPicked: panel.saveManualSyncPointRequested()
-                    }
-                    AudioAction {
-                        objectName: "readerJumpToManualSyncPoint"
-                        width: parent.width
-                        visible: panel.manualSyncPointLabel !== ""
-                        label: panel.manualSyncPointLabel
-                        enabled: panel.canJumpToManualSyncPoint
-                        onPicked: panel.jumpToManualSyncPointRequested()
                     }
 
                     // --- SYNC STATUS (Task 7 — honest read-along alignment progress) ---
@@ -1309,7 +969,7 @@ ReaderOverlay {
                     // --- THE PLAYLIST (Hemanth 2026-07-18: every chapter/file of the audiobook,
                     // listed the way Contents lists the book's chapters — filenames as labels;
                     // tap a row to play it; the playing row is marked gold. The transport
-                    // itself lives on the reader's HUD pill now.) ---
+                    // itself lives on the reader's HUD now.) ---
                     Column {
                         id: playlistRegion
                         width: parent.width
@@ -1439,76 +1099,6 @@ ReaderOverlay {
         onActivated: function(index) {
             if (!panel.highlights || index < 0 || index >= panel.highlights.length) return
             panel.highlightActivated(L.highlightRow(panel.highlights[index]).cfi)
-        }
-    }
-
-    // ---------- read-along (Task 6) mode segment: an equal-width cell, gold when it's the
-    // active mode; a tap reports the pick up (ReaderShell persists + styles the paper) ----------
-    component RaMode: Item {
-        id: raSeg
-        property string label: ""
-        property string mode: ""
-        property string effect: ""
-        readonly property bool active: effect ? panel.readAlongEffect === effect : panel.readAlongMode === raSeg.mode
-        height: 34
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: 2
-            radius: 8
-            color: raSeg.active ? Theme.goldWash : (raSegMa.containsMouse ? Theme.rowHover : "transparent")
-            border.color: raSeg.active ? Theme.gold : Theme.barBorder
-            border.width: 1
-        }
-        Text {
-            anchors.centerIn: parent
-            width: parent.width - 8
-            horizontalAlignment: Text.AlignHCenter
-            text: raSeg.label
-            elide: Text.ElideRight
-            font.family: Theme.ui
-            font.pixelSize: 11
-            font.weight: raSeg.active ? Font.DemiBold : Font.Normal
-            color: raSeg.active ? Theme.gold : Theme.inkDim
-        }
-        ReaderKeyboardArea {
-            id: raSegMa
-            anchors.fill: parent
-            keyboardLabel: raSeg.label
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            objectName: "readAlong_" + (raSeg.effect || raSeg.mode)
-            onClicked: {
-                if (raSeg.effect) panel.readAlongOptionPicked("effect", raSeg.effect)
-                else panel.readAlongModePicked(raSeg.mode)
-            }
-        }
-    }
-
-    // ---------- read-along (Task 6) enlargement stepper button (− / +) ----------
-    component RaStep: Rectangle {
-        id: raStep
-        property string symbol: ""
-        property bool enabledStep: true
-        signal stepped()
-        width: 34; height: 30; radius: 8
-        anchors.verticalCenter: parent.verticalCenter
-        color: raStepMa.containsMouse && raStep.enabledStep ? Theme.rowHover : "transparent"
-        border.color: Theme.barBorder
-        border.width: 1
-        Text {
-            anchors.centerIn: parent
-            text: raStep.symbol
-            font.family: Theme.ui
-            font.pixelSize: 16
-            color: raStep.enabledStep ? Theme.inkDim : Theme.inkGhost
-        }
-        ReaderKeyboardArea {
-            id: raStepMa
-            anchors.fill: parent
-            keyboardLabel: raStep.symbol === "+" ? "Increase word size" : "Decrease word size"
-            hoverEnabled: true
-            cursorShape: raStep.enabledStep ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: if (raStep.enabledStep) raStep.stepped()
         }
     }
 

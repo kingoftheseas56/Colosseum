@@ -40,6 +40,7 @@ Item {
     property var highlights: []
 
     // ---- Audio pane data (Task 13), bound through from ReaderShell ----
+    property Item paperBackdrop: null
     property var audioSession: null
     property bool audioAttached: false
     property bool audiobookAvailable: false
@@ -94,7 +95,7 @@ Item {
     // absent, so this SELF-RESOLVES to null (the typeof guard never throws) and the LeftPanel
     // Text Sync block stays dormant. A harness overrides `textSync` with a fake; ReaderShell
     // will bind the real one + `bookId` in Task 12. Presentation only — the chrome never
-    // calls it; the authoritative Text Sync controls live in the LeftPanel Audio pane.
+    // calls it. Live narration settings are separate from this legacy job status.
     property var textSync: (typeof AudioTextAlignment !== "undefined") ? AudioTextAlignment : null
     property string bookId: ""
 
@@ -115,7 +116,7 @@ Item {
 
     // Any of the three overlays open pins the chrome shown; Esc closes whichever is open
     // (ReaderShell's cascade). Search counts too, so Esc dismisses it via closeAnyPanel.
-    readonly property bool anyPanelOpen: panelOpen || appearanceOpen || searchOpen
+    readonly property bool anyPanelOpen: panelOpen || appearanceOpen || searchOpen || narration.visible
     // Android: the bars are native windows above the scene; a full-screen sheet lives in the
     // scene, so the bars step aside while one is open. Always false elsewhere.
     readonly property bool sheetCoversBars: Qt.platform.os === "android" && anyPanelOpen
@@ -183,7 +184,7 @@ Item {
     signal audioScrubCommitted(real fraction)  // release → one committed seek
     signal returnToNarrationRequested()        // the chip after a manual navigation detach
     signal readAlongOptionPicked(string key, string value)
-    signal readAlongModePicked(string mode)    // forwarded from the LeftPanel Text Sync control
+    signal readAlongModePicked(string mode)    // forwarded from NarrationSettings
     signal readAlongScaleChanged(real scale)
     // appearance edits forwarded to ReaderShell (which merges + persists + live-applies)
     signal appearanceEdited(string key, var value)
@@ -241,6 +242,7 @@ Item {
     // opening one closes the others (keep it simple, per the task).
     property string panelInvoker: ""
     function openPanelTo(tab, invoker) {
+        narration.close()
         appearanceOpen = false; searchOpen = false
         if (invoker) panelInvoker = String(invoker)
         activeTab = tab; panelOpen = true
@@ -303,6 +305,7 @@ Item {
 
     // Esc / a shared close: drop whichever overlay is open.
     function closeAnyPanel() {
+        if (narration.visible) { narration.close(); return }
         var hadOpen = panelOpen || appearanceOpen || searchOpen
         panelOpen = false; appearanceOpen = false; searchOpen = false
         if (hadOpen) Qt.callLater(chrome.restorePanelFocus)
@@ -312,7 +315,7 @@ Item {
     // last one unpins and restarts the idle countdown. Both open-state changes route here.
     // Read the RAW open flags (not the derived anyPanelOpen binding, which can lag one beat
     // behind a change signal) so the pin reflects the just-applied state.
-    function updatePin() { setPanelOpen(chrome.panelOpen || chrome.appearanceOpen || chrome.searchOpen || chrome.keyboardFocusWithin) }
+    function updatePin() { setPanelOpen(narration.visible || (audioHud.item && audioHud.item.interacting) || chrome.panelOpen || chrome.appearanceOpen || chrome.searchOpen || chrome.keyboardFocusWithin) }
     onPanelOpenChanged: updatePin()
     onAppearanceOpenChanged: updatePin()
     onSearchOpenChanged: updatePin()
@@ -452,42 +455,51 @@ Item {
         onReturnRequested: chrome.returnRequested()
     }
 
-    // Slim transport above the reader rail; the Audio tab owns chapter scrubbing.
     Loader {
         id: audioHud
         active: chrome.audioAttached && !!chrome.audioSession
-        visible: active
+        visible: active && !chrome.sheetCoversBars
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: bottomRail.top
         anchors.bottomMargin: 10
-        width: Math.min(380, parent.width - 48)
-        height: 50
-        sourceComponent: Item {
-            ReaderKeyboardArea {
-                anchors.fill: parent
-                visible: compactBar.visible
+        width: Math.min(1060, parent.width - (parent.width < 600 ? 16 : 72))
+        height: item ? item.implicitHeight : 0
+        sourceComponent: AudiobookControlBar {
+            id: bar
+            objectName: "readerAudiobookBar"
+            wide: true
+            readerMode: true
+            readerBackdrop: chrome.paperBackdrop
+            settingsOpen: narration.visible
+            session: chrome.audioSession
+            bookTitle: chrome.audioTitle
+            coverSource: chrome.audioCover
+            awake: chrome.awake && chrome.audioAttached
+            enabled: awake
+            onScrubPreviewed: f => chrome.audioScrubPreviewed(f)
+            onScrubCommitted: f => chrome.audioScrubCommitted(f)
+            onChaptersRequested: chrome.openPanelTo("audio", "audioChapter")
+            onSettingsRequested: narration.visible ? narration.close() : narration.open()
+            onInteractingChanged: chrome.updatePin()
+            HoverHandler {
+                onHoveredChanged: hovered ? chrome.enterBar() : chrome.exitBar()
             }
-            AudiobookControlBar {
-                id: compactBar
-                objectName: "readerAudiobookBar"
-                anchors.fill: parent
-                compact: true
-                session: chrome.audioSession
-                awake: chrome.awake && chrome.audioAttached
-                onChaptersRequested: chrome.openPanelTo("audio", "audioChapter")
-                TapHandler {
-                    acceptedButtons: Qt.LeftButton
-                    enabled: chrome.audiobookAvailable
-                    onLongPressed: chrome.openAudiobookPlayerRequested()
-                }
-                TapHandler {
-                    acceptedButtons: Qt.RightButton
-                    enabled: chrome.audiobookAvailable
-                    onTapped: chrome.openAudiobookPlayerRequested()
-                }
+            TapHandler {
+                acceptedButtons: Qt.LeftButton
+                enabled: chrome.audiobookAvailable
+                onLongPressed: chrome.openAudiobookPlayerRequested()
             }
         }
     }
+
+    NarrationSettings {
+        id: narration
+        host: chrome
+        dock: audioHud
+        onVisibleChanged: chrome.updatePin()
+    }
+    onAudioAttachedChanged: if (!audioAttached) narration.close()
+    onVisibleChanged: if (!visible) narration.close()
 
     ReaderOverlay {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -580,47 +592,25 @@ Item {
         highlights: chrome.highlights
 
         // Audio pane (Task 13) — data down, intent up.
-        audioSession: chrome.audioSession
         audioAttached: chrome.audioAttached
         audiobookDiscoverable: chrome.audiobookDiscoverable
-        audioFollowAllowed: chrome.audioFollowAllowed
         audioDetached: chrome.audioDetached
         audioRecordings: chrome.audioRecordings
         audioRecordingKey: chrome.audioRecordingKey
-        manualSyncPointLabel: chrome.manualSyncPointLabel
-        canSaveManualSyncPoint: chrome.canSaveManualSyncPoint
-        canJumpToManualSyncPoint: chrome.canJumpToManualSyncPoint
         onFindAudiobookRequested: chrome.findAudiobookRequested()
         onOpenAudiobookPlayerRequested: chrome.openAudiobookPlayerRequested()
         onDetachAudioRecordingRequested: chrome.detachAudioRecordingRequested()
         onAudioRecordingPicked: (key) => chrome.audioRecordingPicked(key)
-        audioVolume: chrome.audioVolume
-        audioMuted: chrome.audioMuted
-        onAudioVolumeRequested: (f) => chrome.audioVolumeRequested(f)
-        onAudioMuteToggled: chrome.audioMuteToggled()
-        onAudioScrubPreviewed: (f) => chrome.audioScrubPreviewed(f)
-        onAudioScrubCommitted: (f) => chrome.audioScrubCommitted(f)
         audioTitle: chrome.audioTitle
         audioCover: chrome.audioCover
         audioMetaLine: chrome.audioMetaLine
-        followOn: chrome.followOn
         audioPlaying: chrome.audioPlaying
-        audioTimeLine: chrome.audioTimeLine
-        audioProgress: chrome.audioProgress
-        audioSpeedLabel: chrome.audioSpeedLabel
         audioPlaylist: chrome.audioPlaylist
         audioCurrentIndex: chrome.audioCurrentIndex
         onAudioChapterPicked: (i) => chrome.audioChapterPicked(i)
 
         // read-along Text Sync (Task 6) — data down, intent up.
         readAlongAvailable: chrome.readAlongAvailable
-        readAlongMode: chrome.readAlongMode
-        readAlongWordScale: chrome.readAlongWordScale
-        readAlongEffect: chrome.readAlongEffect
-        readAlongColour: chrome.readAlongColour
-        onReadAlongOptionPicked: (key, value) => chrome.readAlongOptionPicked(key, value)
-        onReadAlongModePicked: (m) => chrome.readAlongModePicked(m)
-        onReadAlongScaleChanged: (s) => chrome.readAlongScaleChanged(s)
 
         // read-along Text Sync STATUS (Task 7) — the service + book id down; the panel calls
         // the service directly for pause/resume/retry/restart and reads status off it.
@@ -633,12 +623,6 @@ Item {
         onBookmarkActivated: (cfi) => { chrome.bookmarkActivated(cfi); chrome.leaveSheetOnPick() }
         onBookmarkDeleted: (id) => chrome.bookmarkDeleted(id)
         onHighlightActivated: (cfi) => { chrome.highlightActivated(cfi); chrome.leaveSheetOnPick() }
-        onFollowToggled: (on) => chrome.followToggled(on)
-        onSaveManualSyncPointRequested: chrome.saveManualSyncPointRequested()
-        onJumpToManualSyncPointRequested: chrome.jumpToManualSyncPointRequested()
-        onAudioPlayToggled: chrome.audioPlayToggled()
-        onAudioSpeedCycled: chrome.audioSpeedCycled()
-        onAudioSeekRequested: (f) => chrome.audioSeekRequested(f)
     }
 
     // ---------- 7. RIGHT PANEL (Task 10) — Appearance; same z as the left panel ----------

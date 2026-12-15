@@ -40,6 +40,9 @@ TestCase {
             property real volume: 60
             property bool mute: false
             property bool canGoBack: true
+            property int sleepMinutesLeft: 0
+            property int sleepMinutes: 0
+            property real bookFraction: 0.3
             property var jumpHistory: []
             property var calls: []
             function log(n, a) { calls = calls.concat([[n,a]]) }
@@ -85,14 +88,30 @@ TestCase {
     function cleanup() { if (shell) shell.destroy(); if (stub) stub.destroy(); shell = null; chrome = null; stub = null; wait(0) }
     function named(n) { return findChild(shell, n) }
     function panel() { chrome.openPanelTo("audio", "contents"); wait(350) }
-    function test_attachedSlimBar() {
-        verify(named("abBarPlay") !== null)
-        // The bar fades in on the reader's awake beat; wait for it rather than sampling once.
-        tryVerify(function() { return named("abBarPlay").visible }, 3000, "slim bar becomes visible")
-        // The shared bar keeps its full-size controls as hidden instances in compact mode;
-        // what matters is that the reader never shows them (Claude, 2026-11-18).
-        var speed = named("abBarSpeed")
-        verify(speed === null || !speed.visible, "speed control must not be visible in the reader")
+    function test_readerTransport() {
+        tryVerify(function() { return named("abBarPlay").visible })
+        verify(named("abBarSpeed").visible)
+        verify(named("abReaderSettings").visible)
+        compare(named("audioChapterRail"), null)
+        var button = named("abReaderSettings")
+        mouseClick(button, button.width/2, button.height/2)
+        var settings = named("readerNarrationSettings")
+        tryCompare(settings, "opened", true)
+        verify(!chrome.panelOpen)
+        chrome.tick()
+        verify(chrome.awake)
+        keyClick(Qt.Key_Escape)
+        tryCompare(settings, "visible", false)
+    }
+    function test_narrowReader() {
+        shell.width = 360
+        var bar = named("readerAudiobookBar")
+        tryCompare(bar, "height", 150)
+        verify(bar.width <= shell.width)
+        verify(named("abReaderSettings").visible)
+        var prev = named("abBarPrevChapter")
+        var settings = named("abReaderSettings")
+        verify(settings.mapToItem(bar,0,settings.height).y <= prev.mapToItem(bar,0,0).y)
     }
     function test_attachmentGating() {
         verify(named("abBarPlay") !== null)
@@ -109,8 +128,8 @@ TestCase {
         shell.appearance = appearance
         var bar = named("readerAudiobookBar"), rail = named("readerBottomRail")
         verify(bar !== null && rail !== null)
-        compare(bar.height, 50)
-        compare(bar.width, 380)
+        compare(bar.height, 104)
+        compare(bar.width, 1060)
         verify(bar.mapToItem(chrome, 0, bar.height).y <= rail.y)
     }
     function test_fadesWithAwake() {
@@ -122,8 +141,7 @@ TestCase {
         tryCompare(bar, "opacity", 1)
     }
     function test_scrubPreviewsThenCommits() {
-        panel()
-        var rail = named("audioChapterRail")
+        var rail = named("abBarChapterLine")
         verify(rail !== null)
         var previews = 0, commits = 0
         chrome.audioScrubPreviewed.connect(function(f) { previews++ })
@@ -136,16 +154,14 @@ TestCase {
         fuzzyCompare(stub.calls[1][1], .7, .02)
     }
     function test_escapeCancelsScrub() {
-        panel()
-        var rail = named("audioChapterRail"); verify(rail !== null)
+        var rail = named("abBarChapterLine"); verify(rail !== null)
         mousePress(rail, rail.width * .3, rail.height / 2)
         keyClick(Qt.Key_Escape)
         mouseRelease(rail, rail.width * .8, rail.height / 2)
         compare(stub.calls.length, 0)
     }
     function test_chapterChangeCancelsScrub() {
-        panel()
-        var rail = named("audioChapterRail"); verify(rail !== null)
+        var rail = named("abBarChapterLine"); verify(rail !== null)
         mousePress(rail, rail.width * .3, rail.height / 2)
         stub.currentIndex = 2
         mouseRelease(rail, rail.width * .8, rail.height / 2)
@@ -166,23 +182,26 @@ TestCase {
         compare(stub.names().join(","), "mark,chapter")
     }
     function test_speedUsesSession() {
-        panel()
-        var speed = named("audioPanelSpeed"); verify(speed !== null)
+        var speed = named("abBarSpeed"); verify(speed !== null)
         mouseClick(speed, speed.width / 2, speed.height / 2)
         compare(stub.speed, 1.25)
-        compare(named("audioPanelSpeedLabel").text, Logic.speedLabel(stub.speed))
+        compare(speed.label, stub.speed + "×")
         compare(shell.audioChosenSpeed, stub.speed)
     }
     function test_chaptersVolumeMute() {
-        panel()
-        var prev = named("audioPanelPrevChapter"), next = named("audioPanelNextChapter")
-        var volume = named("audioPanelVolume"), mute = named("audioPanelMute")
+        var prev = named("abBarPrevChapter"), next = named("abBarNextChapter")
+        var volume = named("abBarVolumeSlider"), mute = named("abBarMute")
         verify(prev && next && volume && mute)
         mouseClick(prev, prev.width/2, prev.height/2)
         mouseClick(next, next.width/2, next.height/2)
         compare(stub.names().join(","), "mark,chapter,mark,chapter")
-        mouseClick(volume, volume.width*.3, volume.height/2)
-        fuzzyCompare(stub.volume, 30, 2)
+        mute.forceActiveFocus()
+        keyClick(Qt.Key_Up)
+        tryCompare(named("abBarVolumePopup"), "opened", true)
+        volume.forceActiveFocus()
+        keyClick(Qt.Key_Home)
+        compare(stub.volume, 0)
+        named("abBarVolumePopup").close()
         mouseClick(mute, mute.width/2, mute.height/2)
         compare(stub.mute, true)
     }
