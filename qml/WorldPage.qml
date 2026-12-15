@@ -81,7 +81,156 @@ Item {
         if (isFinite(y))
             pageGlide.glideTo(y)
     }
+    // In TV mode the board's declaration order is the route, not the tab bar's
+    // physical position in the scroller. Shared hero/Continue rows are still
+    // first, even though the in-flow tab strip is drawn after them.
+    property bool orderedKeyboardRoute: false
+    readonly property bool tvTabRoute: orderedKeyboardRoute && televisionMode
+    readonly property bool keyboardOnTabs: tabBarSource !== null
+        && (tabBarSource.activeFocus || tabDock.activeFocus)
+
+    function focusKeyboardTabs(reason) {
+        if (!tabBarSource || !tabBarSource.visible)
+            return false
+        if (!tabsDocked && !spatialNav._centerVisibleThroughClips(tabBarSource)) {
+            parkRow(tabBarSource)
+            pageGlide.settleKeyboardGlide()
+        }
+        const bar = tabsDocked ? tabDock : tabBarSource
+        bar.syncKeyboardIndex()
+        bar.forceActiveFocus(reason)
+        return bar.activeFocus
+    }
+
+    function returnToKeyboardTabs() {
+        const focused = world.Window.window?.activeFocusItem
+        if (!orderedKeyboardRoute || !lifecycleActive || !visible || keyboardOnTabs
+                || !world._inside(focused, page.contentItem))
+            return false
+        if (tvTabRoute) {
+            // GridView can give active focus to its selected delegate. Bookmark
+            // the durable owner and its selection, not a recycled delegate.
+            let owner = focused
+            for (let node = focused; node && node !== page.contentItem; node = node.parent) {
+                if (node.keyboardReturnOwner === true || node instanceof GridView || node instanceof ListView) {
+                    owner = node
+                    break
+                }
+            }
+            keyboardSections.rememberTab(tabBarSource.currentTab, owner)
+        }
+        keyboardSections.clear()
+        spatialNav.cancelNavigation("tabs")
+        return focusKeyboardTabs(Qt.BacktabFocusReason)
+    }
+
+    function _landSection(item, key) {
+        if (typeof item.keyboardFocusEntry === "function")
+            return item.keyboardFocusEntry()
+        return spatialNav._land(item, key, key === Qt.Key_Up ? Qt.BacktabFocusReason : Qt.TabFocusReason,
+                                Number.MAX_VALUE)
+    }
+
+    function _enterSection(section, key) {
+        if (!section.visible || !section.enabled || section === tabBarSource)
+            return false
+        if (typeof section.focusSlides === "function" && section.slides.length) {
+            parkRow(section)
+            section.focusSlides(key === Qt.Key_Up ? Qt.BacktabFocusReason : Qt.TabFocusReason)
+            return section.activeFocus
+        }
+        const items = []
+        spatialNav._appendFocusable(section, items, true)
+        for (const item of items) {
+            const owner = spatialNav._collectionFocusOwner(item)
+            const selected = owner?.keyboardItemAtIndex?.(owner.currentIndex)
+            if (_landSection(selected || item, key)) return true
+            if (selected && selected !== item && _landSection(item, key)) return true
+        }
+        return false
+    }
+
+    function _enterTab() {
+        const record = keyboardSections.tabEntries[tabBarSource.currentTab]
+        if (record) {
+            // Retained stops keep their item; a deferred tab can recreate a named owner.
+            const item = spatialNav._eligible(record.item) ? record.item
+                : record.name ? spatialNav.namedItem(record.name, board, true) : null
+            if (item) {
+                if (record.index >= 0 && item.currentIndex !== undefined) {
+                    const index = record.identity && item.keyboardIndexForIdentity
+                        ? item.keyboardIndexForIdentity(record.identity) : -1
+                    const count = item.keyboardItems?.length ?? item.count
+                    item.currentIndex = Math.max(0, Math.min((count ?? record.index + 1) - 1,
+                                                             index < 0 ? record.index : index))
+                    if (item.keyboardRevealIndex) item.keyboardRevealIndex(item.currentIndex)
+                }
+                if (_landSection(item, Qt.Key_Down)) return true
+            }
+        }
+        for (const section of board.children) {
+            if (_enterSection(section, Qt.Key_Down)) return true
+        }
+        return false
+    }
+
+    function _routeTvArrow(key) {
+        if (!tvTabRoute || !lifecycleActive || !tabBarSource?.visible)
+            return false
+        if (keyboardOnTabs) {
+            if (key === Qt.Key_Up) return topbar.focusFirst()
+            if (key === Qt.Key_Down) {
+                _enterTab()
+                return true
+            }
+            return key === Qt.Key_Left || key === Qt.Key_Right // no lateral escape at the end pills
+        }
+        const focus = world.Window.window?.activeFocusItem
+        if (key === Qt.Key_Down && world._inside(focus, topbar))
+            return focusKeyboardTabs(Qt.TabFocusReason)
+        if (key !== Qt.Key_Up && key !== Qt.Key_Down)
+            return false
+        pageGlide.settleKeyboardGlide()
+        const order = board.children
+        const index = order.findIndex(section => world._inside(focus, section))
+        if (index < 0) return false
+        // Children (including grids and carousel actions) keep first claim. For
+        // an unhandled key, try another stop *within* this section before leaving it.
+        const section = order[index]
+        const local = spatialNav.targetFrom(spatialNav.activeItem(), key, section, true)
+        if (local && _landSection(local, key)) return true
+        if (key === Qt.Key_Down) {
+            // A Discover wall can sit beside its filters rather than below them.
+            // Follow its declared entry after the last filter, not the geometry.
+            const stops = []
+            spatialNav._appendFocusable(section, stops, true)
+            const entry = stops.find(item => typeof item.keyboardFocusEntry === "function")
+            if (entry && !entry.activeFocus && _landSection(entry, key)) return true
+        }
+        const step = key === Qt.Key_Up ? -1 : 1
+        for (let i = index + step; i >= 0 && i < order.length; i += step) {
+            if (_enterSection(order[i], key)) return true
+        }
+        if (key === Qt.Key_Up) return returnToKeyboardTabs()
+        world.dockFocusRequested()
+        return true
+    }
+
     Keys.onPressed: function(event) {
+        if (orderedKeyboardRoute && (televisionMode || !androidHost) && (event.key === Qt.Key_Escape
+                || (televisionMode && event.key === Qt.Key_Back))) {
+            if (world.returnToKeyboardTabs()) event.accepted = true
+            else if (keyboardOnTabs) {
+                world.homeRequested()
+                event.accepted = true
+            }
+            return
+        }
+        if (!(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+                && world._routeTvArrow(event.key)) {
+            event.accepted = true
+            return
+        }
         // A routed world can receive its first arrow while the world root owns
         // focus. Use that ordinary key to land the declared entry region; the
         // next arrow then follows the region's own collection/scroll contract.
@@ -381,6 +530,7 @@ Item {
     // ---- the widget board (scrolls vertically) ----
     Flickable {
         id: page
+        readonly property bool keyboardTabsOwnFocus: world.tvTabRoute && world.keyboardOnTabs
         readonly property Item shelfIndexHeaderHost: world.tabsHostIndex ? shelfIndexBelowTabs
             : topbar.shelfIndexHeaderHost
         function scrollIndexToTop() { pageGlide.toTop() }

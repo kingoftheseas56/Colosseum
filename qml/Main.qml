@@ -658,7 +658,7 @@ Window {
         scope: "application"
         sequences: ["Escape"]
         icon: "back.svg"
-        onTriggered: win.handleEscape()
+        onTriggered: source => win.handleShellBack(source !== "mouseBack" && source !== "backspace")
     }
     function setGuiStallContext(operation, surface) {
         win.recordRuntime("navigation", { action: operation, surface: surface, world: win.runtimeWorld() })
@@ -1623,7 +1623,10 @@ Window {
     }
     readonly property var shellInputMethod: Qt.inputMethod
     property Item activePortraitRowIndex: null
-    function handleEscape() {
+    // Native C++ (Android Back) invokes this exact zero-argument entry; keep it parameterless.
+    function handleEscape() { win.handleShellBack(true) }
+    function handleShellBack(keyboardBack) {
+        const worldKeyboardBack = keyboardBack && (win.televisionMode || !win.androidHost)
         if (theatreRemoval.shown) {
             theatreRemoval.closeRequested()
             return
@@ -1735,9 +1738,24 @@ Window {
             if (worldStack.current === "Vinyl" && win.vinylWorld
                     && win.vinylWorld.goBack && win.vinylWorld.goBack()) return
             if (win.restoreUniverseFromVinyl()) return
+            if (worldKeyboardBack) {
+                // Only after overlays/readers/details have had their existing first claim.
+                for (let i = 0; i < worldRepeater.count; ++i) {
+                    const loader = worldRepeater.itemAt(i)
+                    if (loader?.visible && loader.item?.orderedKeyboardRoute) {
+                        if (loader.item.returnToKeyboardTabs()) return
+                        win.closeWorld(true)
+                        return
+                    }
+                }
+            }
             win.closeWorld()
             return
-        default: win.goHomeTop(); return   // "homeTop": Back never quits (Ctrl+Q does)
+        default: // "homeTop": Back never quits (Ctrl+Q does)
+            if (worldKeyboardBack && homeUniverses.returnToKeyboardTabs()) return
+            homeUniverses.keyboardRouteFromTop = false
+            win.goHomeTop()
+            return
         }
     }
     Shortcut {
@@ -2116,13 +2134,13 @@ Window {
                            synopsis: identity.synopsis || "" })
         }
     }
-    function closeWorld() {
-        if (win.guardNamedCollectionsNavigation(function() { win.closeWorld() })) return
+    function closeWorld(restoreWorldPill) {
+        if (win.guardNamedCollectionsNavigation(function() { win.closeWorld(restoreWorldPill) })) return
 
         if (win.androidHost && !win.desktopPresentation) return
-        win.showHome()
+        win.showHome(restoreWorldPill === true ? worldStack.current : "")
     }
-    function showHome() {
+    function showHome(returnMedium) {
         win.cancelPendingVinylContinueOpen()
         win.pendingUniverseVinyl = null
         win.cancelCatalogueRoute()
@@ -2132,9 +2150,11 @@ Window {
         phoneShell.recordWorldOpened("Home")
         setGuiStallContext("navigate", "Home")
         refreshWallpaper()
-        if (win.televisionMode)
+        homeUniverses.keyboardRouteFromTop = false
+        if (win.televisionMode || returnMedium)
             Qt.callLater(function() {
-                if (win.tvBrowseFocusAvailable && !taskbar.pickerShown)
+                if (page.visible && win.tvBrowseFocusAvailable && !taskbar.pickerShown
+                        && !(returnMedium && topbar.focusWorldPill(returnMedium)))
                     win.focusHomePrimary()
             })
     }
@@ -5882,8 +5902,12 @@ Window {
         trackersActive: syncCenterLayer.active
         onTrackersClicked: win.toggleSyncCenterPage()
         onBoundaryArrowRequested: (key, fromItem) => {
-            if (key === Qt.Key_Down && page.visible)
-                homePageSpatialNav.moveFrom(fromItem, key)
+            if (key === Qt.Key_Down && page.visible) {
+                if (win.televisionMode && homeUniverses.keyboardRouteFromTop)
+                    homeUniverses.focusSectionTabs()
+                else
+                    homePageSpatialNav.moveFrom(fromItem, key)
+            }
         }
     }
 
@@ -6111,6 +6135,11 @@ Window {
             UniversesSection {
                 id: homeUniverses
                 objectName: "homeUniverses"
+                keyboardWorldRoute: win.televisionMode || !win.androidHost
+                televisionMode: win.televisionMode
+                onKeyboardTopRequested: topbar.focusFirst()
+                onKeyboardHomeRequested: win.goHomeTop()
+                onKeyboardDockRequested: win.focusTvDock()
                 width: parent.width
                 spacing: contentCol.spacing
                 pageFlickable: page

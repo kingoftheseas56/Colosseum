@@ -237,3 +237,20 @@ FOCUS_AUDIT_SUMMARY Vinyl focusable=17 reached=17 unreachable=0 noMove=13
 Home mounts Main's actual TopBar, Home Flickable, Continue component and focus handlers by extracting their inline QML, like the existing Home boundary test. The walk starts at Main's `focusHomePrimary()` and enters the default Tankoban widget, a two-entry offline Continue rail, the Universes Hall and the feedback row. The entry snapshot has seven stops; the walk visits further stops below the fold. Widget and Hall tab changes are recorded as exits. This does not mount the native Main window (including its native player/session dependencies), live profile/providers, the taskbar or overlays, and does not test activation destinations. The existing TV suite separately exercises the closed-dock boundary with Main's exact handler.
 
 Negative control: temporarily bypassed the shared Down-to-primary branch. All four Featured/Vinyl TV and desktop journey rows failed at the first Down. The four Featured worlds each reported two unreachable buttons, and Vinyl reported four unreachable faces; the zero assertions failed in all five. Restored results: **9 passed, 0 failed** for the audit and **13 passed, 0 failed** for TV navigation (no skips or blacklists).
+
+## After Slice 3 — world tabs and Back
+
+Stock Qt 6.11.1 Quick Test, same 1280×720 TV snapshot and offscreen/software/Basic settings. The Biblio fixture now explicitly selects Discover: the app opens Books by default at `ec6f386f2`, so without that selection the old audit waits for a hidden Discover browser to load. To compare like for like, the **before** pass used the corrected fixture with the new ordered route disabled in the three tabbed `WorldPage` worlds. The **after** pass restored it and included the new embedded Universes journey.
+
+| World | Focusable / reached / unreachable, before → after | No-move presses, before → after |
+|---|---:|---:|
+| Home | 7 / 7 / 0 → 7 / 7 / 0 | 48 → 48 |
+| Tankoban | 11 / 11 / 0 → 11 / 11 / 0 | 20 → 18 |
+| Biblio | 11 / 11 / 0 → 11 / 11 / 0 | 20 → 17 |
+| Theatre | 10 / 10 / 0 → 10 / 10 / 0 | 21 → 19 |
+| Universes (standalone snapshot) | 9 / 9 / 0 → 9 / 9 / 0 | 17 → 17 |
+| Vinyl (out-of-scope control) | 17 / 17 / 0 → 17 / 17 / 0 | 13 → 13 |
+
+The unreachable assertions were already zero and are unchanged. No-move counts are diagnostic, not a target of zero: they include valid outer edges and requests to the unmounted dock. `tab-exit` still records changing the selected tab, not losing focus. The separate journeys explicitly check that the highlight stays on the bar after the content changes, that Down restores the same card, and that Back first returns to the tabs and then requests Home. The Universes journey mounts Main's actual Home-embedded Hall and its Universes/Tributes tabs; the standalone audit retains its tabless preview layout. Home has no dedicated Universes pill, so the Hall returns to Home's existing top-bar entry.
+
+**9 passed, 0 failed** for the comparable before audit; **10 passed, 0 failed** after (no skips or blacklists). Negative control: removing only `WorldPage`'s explicit Up exit made Tankoban, Biblio and Theatre each fail `Up from the first section must focus the current tab pill`. All three passed after restoration.

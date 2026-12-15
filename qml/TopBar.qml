@@ -155,14 +155,18 @@ Item {
     }
     // Shared Android packaging uses this TopBar, not the retired +android selector.
     // Enter the selected world when available; Home begins at Tankoban.
+    function focusWorldPill(medium) {
+        return spatialNav.focusNamed("modePillFocus_" + medium)
+    }
+
     function focusFirst() {
         if (!bar.visible || !bar.enabled || !bar.lifecycleActive)
             return false
         if (!bar.backOnly) {
             const preferred = bar.activeMedium.length ? bar.activeMedium : "Tankoban"
-            if (spatialNav.focusNamed("modePillFocus_" + preferred))
+            if (focusWorldPill(preferred))
                 return true
-            if (preferred !== "Tankoban" && spatialNav.focusNamed("modePillFocus_Tankoban"))
+            if (preferred !== "Tankoban" && focusWorldPill("Tankoban"))
                 return true
         }
         if (backAction.visible && backAction.enabled) {

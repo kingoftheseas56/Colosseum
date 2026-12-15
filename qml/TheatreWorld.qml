@@ -18,6 +18,7 @@ WorldPage {
                      : theatreCatalog.visible ? theatreCatalog.contentLeft : 0
     objectName: "theatreWorld"
     medium: "Theatre"
+    orderedKeyboardRoute: true
     tabBarSource: theatreTabBar          // docks under the TopBar when scrolled past (WorldPage)
     _retainedDiscover: discoverPage
 

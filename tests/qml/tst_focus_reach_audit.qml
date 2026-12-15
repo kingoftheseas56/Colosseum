@@ -77,7 +77,7 @@ TestCase {
             'readonly property bool desktopPickerUtilities: false; readonly property bool pickerDlnaAvailable: false',
             'readonly property bool startupRoutesResolved: true; readonly property bool homeWidgetForeground: true',
             'readonly property bool vinylEnabled: false; readonly property bool active: true',
-            'property bool homeWidgetsRetained: false',
+            'property bool homeWidgetsRetained: false; property int homeTopCalls: 0',
             'readonly property real layoutWidth: width; readonly property real layoutHeight: height',
             'readonly property real wideWorldNavigationLeftInset: 0; readonly property real browseBottomInset: 56',
             'readonly property real headerOuterMargin: presentationPolicy.headerMargin; readonly property real outerPageMargin: theme.margin',
@@ -91,13 +91,16 @@ TestCase {
             'function _inside(item, boundary) { return page.isInsidePage(item, boundary) }',
             'function focusTvDock() { return false }', // the native shell/dock is outside the audit surface
             'function vinylContinueOpenState(entry, resume) { return "" }',
+            'function guardNamedCollectionsNavigation(callback) { ++homeTopCalls; return false }',
+            extract(/^    function goHomeTop\(\) \{[\s\S]*?^    \}/m),
             extract(/^    function focusHomePrimary\(\) \{[\s\S]*?^    \}/m),
             top, topNav, continueRail, page, '}'
         ].join('\n'), tv.contentItem, Qt.resolvedUrl("HomeAuditFixture.qml"))
     }
 
     Component { id: tankoban; App.TankobanWorld {} }
-    Component { id: biblio; App.BiblioWorld {} }
+    // This audit has always measured Discover, even when Biblio opens Books by default.
+    Component { id: biblio; App.BiblioWorld { activeTab: "discover" } }
     Component {
         id: theatre
         App.TheatreWorld {
@@ -217,6 +220,65 @@ TestCase {
                 done(generation, { items: items, nextCursor: null, exhausted: true })
                 return null
             }
+        }
+    }
+
+    function test_universesEmbeddedRoute() {
+        const home = mountHome()
+        verify(home)
+        try {
+            tv.requestActivate()
+            settle()
+            const hall = home.hall
+            hall.showUniverses() // Main.openWorld("Universes") enters the Hall embedded in Home.
+            const tabs = hall.keyboardTabs
+            tryVerify(() => tabs.activeFocus)
+            function press(key) {
+                keyClick(key, Qt.NoModifier, 0)
+                settle()
+            }
+            press(Qt.Key_Up)
+            compare(tv.activeFocusItem.objectName, "modePillFocus_Tankoban") // Home has no Universes pill
+            press(Qt.Key_Down)
+            verify(tabs.activeFocus)
+            compare(tabs.keyboardIndex, 0)
+            press(Qt.Key_Down)
+            compare(tv.activeFocusItem.objectName, "universesSearch")
+            press(Qt.Key_Up)
+            verify(tabs.activeFocus, "Up from the Hall's first section returns to the Universes tab")
+            press(Qt.Key_Down)
+            press(Qt.Key_Down)
+            const ledger = findChild(hall, "universesLedger")
+            verify(ledger.activeFocus)
+            press(Qt.Key_Down)
+            const name = ledger.keyboardIdentityForIndex(ledger.currentIndex)
+            verify(ledger.currentIndex > 0 && name.length > 0)
+            press(Qt.Key_Back)
+            verify(tabs.activeFocus)
+            compare(home.homeTopCalls, 0)
+            press(Qt.Key_Right)
+            compare(hall.currentTab, "tributes")
+            verify(tabs.activeFocus)
+            press(Qt.Key_Down)
+            const carousel = findChild(hall, "universesTributeCarousel")
+            verify(carousel.activeFocus)
+            press(Qt.Key_Up)
+            verify(tabs.activeFocus, "Up from the first Tribute section returns to the tab strip")
+            press(Qt.Key_Left)
+            compare(hall.currentTab, "universes")
+            verify(tabs.activeFocus)
+            ledger.currentIndex = 0
+            press(Qt.Key_Down)
+            verify(ledger.activeFocus)
+            compare(ledger.keyboardIdentityForIndex(ledger.currentIndex), name)
+            press(Qt.Key_Back)
+            verify(tabs.activeFocus)
+            press(Qt.Key_Back)
+            compare(home.homeTopCalls, 1)
+            compare(tv.activeFocusItem.objectName, "modePillFocus_Tankoban")
+        } finally {
+            home.pageGlide.flick = null
+            home.destroy()
         }
     }
 

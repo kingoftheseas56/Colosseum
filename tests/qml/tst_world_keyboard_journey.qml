@@ -125,7 +125,9 @@ TestCase {
         verify(ownerB.keyboardItemAtIndex(0).slide !== undefined)
 
         ownerA.currentIndex = 3
-        ownerA.contentX = 168
+        // The fixture's maximum is 124 at this width with Basic controls.
+        // Use a legal nonzero offset: the navigator must clamp overscroll.
+        ownerA.contentX = 100
         ownerB.currentIndex = 2
         tryCompare(ownerB, "currentIndex", 2)
         tryVerify(function() { return itemIsFullyVisible(ownerB, 2) })
@@ -141,6 +143,7 @@ TestCase {
         compare(ownerA.keyboardIdentityForIndex(ownerA.currentIndex), "A3")
         verify(itemIsFullyVisible(ownerA, 3))
         var savedOffset = ownerA.contentX
+        verify(savedOffset > 0 && savedOffset <= ownerA.originX + ownerA.contentWidth - ownerA.width)
 
         keyClick(Qt.Key_Down)
         tryCompare(ownerB, "currentIndex", 2)

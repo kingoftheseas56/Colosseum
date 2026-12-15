@@ -33,8 +33,8 @@ Assert-Contains $main 'semanticId: "global.escape"' `
     "The semantic keyboard registry must own the one global Escape command."
 Assert-Contains $main 'sequences: ["Escape"]' `
     "The global Escape command must retain its physical Escape sequence."
-Assert-Contains $main 'onTriggered: win.handleEscape()' `
-    "The global Escape command must do nothing except enter the dispatcher."
+Assert-Contains $main 'onTriggered: source => win.handleShellBack(source !== "mouseBack" && source !== "backspace")' `
+    "The global Escape command must do nothing except enter the dispatcher (handleEscape() stays zero-argument for native Android Back)."
 Assert-Lacks $main 'Shortcut { sequences: ["Escape"]; onActivated: {' `
     "The old inline Escape decision chain must be gone."
 Assert-Lacks $main 'else if (bookReaderLayer.active) win.closeBookReader()' `

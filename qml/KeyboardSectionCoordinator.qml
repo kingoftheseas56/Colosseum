@@ -24,6 +24,18 @@ QtObject {
                  identity: sourceIdentity, offset: sourceOffset }
     }
 
+    // Separate from the one-step rail return: lateral moves clear that record,
+    // not the tab entry that was last left by the user.
+    property var tabEntries: Object.create(null)
+
+    function rememberTab(tab, item) {
+        if (!tab || !item)
+            return
+        const index = item.currentIndex === undefined ? -1 : item.currentIndex
+        tabEntries[tab] = { item: item, name: item.objectName, index: index,
+            identity: index >= 0 && item.keyboardIdentityForIndex ? item.keyboardIdentityForIndex(index) : "" }
+    }
+
     function clear() {
         sourceOwner = null
         sourceIdentity = ""

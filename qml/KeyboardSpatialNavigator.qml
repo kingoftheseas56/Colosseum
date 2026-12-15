@@ -250,20 +250,18 @@ Item {
         return result
     }
 
-    function focusNamed(name, reason) {
+    function namedItem(name, scope, includeOffscreen) {
         if (!name || !nav.root)
-            return false
+            return null
 
-        // focusableItems() deliberately projects collection owners to their
-        // deepest realized faces. An explicit named entry point is different:
-        // callers name the owner itself, so walk the object tree and require
-        // the same visible, unclipped landing eligibility before focusing it.
+        // An explicit named entry can name the collection owner itself, rather
+        // than the deepest realized faces projected by focusableItems().
         var target = null
         function visit(node) {
             if (!node || target)
                 return
             if (node.objectName === name
-                    && nav._isFocusable(node, false)) {
+                    && nav._isFocusable(node, includeOffscreen)) {
                 target = node
                 return
             }
@@ -271,7 +269,12 @@ Item {
             for (var i = 0; i < children.length; ++i)
                 visit(children[i])
         }
-        visit(nav.root)
+        visit(scope || nav.root)
+        return target
+    }
+
+    function focusNamed(name, reason) {
+        var target = nav.namedItem(name, nav.root, false)
         if (!target)
             return false
         if (target.focus !== undefined)

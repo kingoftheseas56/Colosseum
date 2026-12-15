@@ -26,6 +26,7 @@ WorldPage {
                        ? tanko.rowIndexContentLeft : 0
     objectName: "tankobanWorld"
     medium: "Tankoban"
+    orderedKeyboardRoute: true
     tabBarSource: tankobanTabBarItem          // docks under the TopBar when scrolled past (WorldPage)
     initialFocusName: "tankobanFeaturedCarousel"
 

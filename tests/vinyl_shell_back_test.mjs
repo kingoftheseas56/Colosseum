@@ -3,10 +3,10 @@ import fs from 'node:fs';
 
 // Exercise the actual shell dispatch body, not a duplicated navigation rule.
 const main = fs.readFileSync(new URL('../qml/Main.qml', import.meta.url), 'utf8');
-const body = main.match(/    function handleEscape\(\) \{([\s\S]*?)\n    \}/);
+const body = main.match(/    function handleShellBack\(keyboardBack\) \{([\s\S]*?)\n    \}/);
 assert.ok(body, 'Main shell escape dispatcher exists');
 const dispatch = new Function('win', 'worldStack', 'ShellBackPolicy', 'essentialInstallDialog',
-    'theatreRemoval', 'universeTrailer', body[1]);
+    'theatreRemoval', 'universeTrailer', 'keyboardBack', 'worldRepeater', 'homeUniverses', body[1]);
 let closed = 0;
 let calls = 0;
 let universeRestored = 0;
@@ -55,7 +55,8 @@ const win = {
 };
 const world = { current: 'Vinyl' };
 const policy = { actionFor: () => 'world' };
-const dispatchBack = () => dispatch(win, world, policy, { visible: false }, theatreRemoval, universeTrailer);
+const dispatchBack = () => dispatch(win, world, policy, { visible: false }, theatreRemoval, universeTrailer,
+    true, { count: 0, itemAt: () => null }, { keyboardRouteFromTop: false, returnToKeyboardTabs: () => false });
 theatreRemoval.shown = true;
 universeTrailer.active = true;
 pendingContinue = true;

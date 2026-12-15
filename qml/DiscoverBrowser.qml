@@ -372,9 +372,14 @@ Item {
         Qt.callLater(function() { if (target.visible && target.enabled) target.forceActiveFocus(target === wall ? Qt.MouseFocusReason : Qt.PopupFocusReason) })
     }
 
+    function focusWallOnActivation() {
+        if (wall && pageFlick?.keyboardTabsOwnFocus !== true)
+            wall.forceActiveFocus()
+    }
+
     onVisibleChanged: {
         if (!visible) closePortraitSources(false)
-        else if (active && wall) wall.forceActiveFocus()
+        else if (active) focusWallOnActivation()
     }
 
     Component.onCompleted: if (active) init()
@@ -404,7 +409,7 @@ Item {
             pageFailed = false
             requestPage()
         }
-        if (wall) wall.forceActiveFocus()
+        focusWallOnActivation()
     }
 
     function init() {
@@ -1152,6 +1157,11 @@ Item {
         GridView {
             id: wall
             objectName: browser.automationPrefix.length ? browser.automationPrefix + "DiscoverWall" : ""
+            function keyboardFocusEntry() { return browser.enterWall() }
+            function keyboardIdentityForIndex(index) { return String(browser.items[index]?.id ?? "") }
+            function keyboardIndexForIdentity(id) {
+                return browser.items.findIndex(item => String(item.id ?? "") === id)
+            }
             anchors.top: browser.pageFlow ? undefined : parent.top
             anchors.bottom: browser.pageFlow ? undefined : parent.bottom
             y: browser.pageFlow ? wallHost.windowTop : 0

@@ -143,6 +143,9 @@ function dockRouteFixture() {
         teardownSession() { ctx.bookReaderLayer.active = false; },
         requestPlayerEscape() { ctx.playerOpen = false; },
         goHomeTop() {},
+        televisionMode: false,
+        homeUniverses: { keyboardRouteFromTop: false, returnToKeyboardTabs: () => false },
+        worldRepeater: { count: 0, itemAt: () => null },
         CatalogDelivery: {
             wait(_catalog, _read, done) {
                 let canceled = false;

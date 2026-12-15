@@ -11,6 +11,7 @@ WorldPage {
                      : explorePage.visible ? explorePage.contentLeft : 0
     objectName: "biblioWorld"   // automation identity, like theatreWorld / tankobanWorld
     medium: "Biblio"
+    orderedKeyboardRoute: true
     tabBarSource: biblioTabBarItem          // docks under the TopBar when scrolled past (WorldPage)
 
     property string activeTab: "books"

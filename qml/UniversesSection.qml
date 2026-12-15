@@ -16,6 +16,31 @@ Column {
     property bool androidHost: Qt.platform.os === "android"
     property string currentTab: "universes"
     property int spineHeight: 80
+    // Main embeds the world in Home. Use its existing strip and scroll owner.
+    property bool keyboardWorldRoute: false
+    property bool televisionMode: false
+    property bool keyboardRouteFromTop: false
+    readonly property alias keyboardTabs: tabs
+    signal keyboardTopRequested()
+    signal keyboardHomeRequested()
+    signal keyboardDockRequested()
+    KeyboardSectionCoordinator { id: tabMemory }
+
+    function returnToKeyboardTabs() {
+        const focused = universes.Window.window?.activeFocusItem
+        if (!keyboardWorldRoute || !tabs.visible || tabs.activeFocus)
+            return false
+        for (let node = focused; node; node = node.parent) {
+            if (node !== universes) continue
+            if (televisionMode) {
+                const entry = pile.activeFocus ? pile : tributeCarousel.focusWithinCarousel ? tributeCarousel : focused
+                tabMemory.rememberTab(currentTab, entry)
+            }
+            focusSectionTabs()
+            return tabs.activeFocus
+        }
+        return false
+    }
 
     property Item openingSpine: null
     property bool openingFailed: false
@@ -43,6 +68,7 @@ Column {
 
     function showUniverses() {
         currentTab = "universes"
+        if (keyboardWorldRoute && televisionMode) keyboardRouteFromTop = true
         if (pageFlickable) {
             pageFlickable.cancelFlick()
             const top = mapToItem(pageFlickable.contentItem, 0, 0).y
@@ -85,8 +111,20 @@ Column {
     }
 
     function focusSectionTabs() {
+        tabs.syncKeyboardIndex()
         tabs.forceActiveFocus(Qt.BacktabFocusReason)
         revealRequested(tabs)
+    }
+
+    Keys.onPressed: (event) => {
+        if (!keyboardWorldRoute || (event.key !== Qt.Key_Escape
+                && !(televisionMode && event.key === Qt.Key_Back))) return
+        if (returnToKeyboardTabs()) event.accepted = true
+        else if (tabs.activeFocus) {
+            keyboardRouteFromTop = false
+            keyboardHomeRequested()
+            event.accepted = true
+        }
     }
 
     readonly property var tributes: (universes.universeContentGeneration, Universes.tributes)(universes.installed)
@@ -174,9 +212,20 @@ Column {
         tabModel: [{ key: "universes", label: qsTr("Universes") },
                    { key: "tributes", label: qsTr("Tributes") }]
         onTabRequested: (tab) => universes.currentTab = tab
+        Keys.onUpPressed: (event) => {
+            event.accepted = universes.keyboardWorldRoute && universes.televisionMode && universes.keyboardRouteFromTop
+            if (event.accepted) universes.keyboardTopRequested()
+        }
         Keys.onDownPressed: (event) => {
             event.accepted = true
-            if (universes.hallVisible) {
+            const record = universes.keyboardWorldRoute && universes.televisionMode
+                ? tabMemory.tabEntries[universes.currentTab] : null
+            if (record?.item === pile && universes.shown.length > 0) {
+                const index = universes.shown.findIndex(entry => entry.name === record.identity)
+                pile.currentIndex = Math.min(universes.shown.length - 1, index < 0 ? record.index : index)
+                universes.enterLedger()
+                ledgerNav.positionIndexFn(pile.currentIndex)
+            } else if (universes.hallVisible) {
                 hallSearch.forceActiveFocus(Qt.TabFocusReason)
                 universes.revealRequested(hallSearch)
             } else if (tributeCarousel.visible) {
@@ -200,7 +249,7 @@ Column {
         secondaryLabel: qsTr("Browse universe")
         Keys.onUpPressed: (event) => {
             event.accepted = universes.tabsVisible
-            if (event.accepted) universes.focusSectionTabs()
+            if (event.accepted && !universes.returnToKeyboardTabs()) universes.focusSectionTabs()
         }
         // Keep vertical navigation on the catalogue sections. The heading action
         // remains in the Tab chain.
@@ -209,6 +258,9 @@ Column {
             if (event.accepted) {
                 hallSearch.forceActiveFocus(Qt.TabFocusReason)
                 universes.revealRequested(hallSearch)
+            } else if (universes.keyboardWorldRoute && universes.televisionMode && universes.keyboardRouteFromTop) {
+                universes.keyboardDockRequested()
+                event.accepted = true
             }
         }
         slides: universes.tributes.map(function(t) {
@@ -346,6 +398,7 @@ Column {
             spacing: 24
 
             property int currentIndex: universes.shown.length > 0 ? 0 : -1
+            function keyboardIdentityForIndex(index) { return universes.shown[index]?.name || "" }
             focusPolicy: universes.shown.length > 0 ? Qt.TabFocus : Qt.NoFocus
             Keys.onPressed: (event) => {
                 if (event.key === Qt.Key_Up && currentIndex === 0 && universes.tabsVisible) {
@@ -354,6 +407,11 @@ Column {
                     event.accepted = true
                 } else {
                     ledgerNav.handle(event)
+                    if (!event.accepted && event.key === Qt.Key_Down && universes.keyboardWorldRoute
+                            && universes.televisionMode && universes.keyboardRouteFromTop) {
+                        universes.keyboardDockRequested()
+                        event.accepted = true
+                    }
                 }
             }
 
