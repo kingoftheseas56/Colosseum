@@ -1,30 +1,14 @@
 #!/usr/bin/env python3
 """lanista-mcp — stdio MCP adapter over Colosseum's dev-control bridge.
 
-Stdlib only, deliberately: the app carries no new dependency and neither does
-the adapter. v0 (Slice F, 2026-08-12) grows the original 3-tool passthrough
-into 8 typed tools with real deadlines PLUS the original 3, kept working
-unchanged in name and behavior:
-
-  session_start / session_stop  — an INTERACTIVE session this adapter owns
-      (spawns colosseum-developer.exe itself, on a unique generated pipe + tagged
-      AppData root; one live session at a time in v0).
-  act / get / snapshot / wait_for / grab / warnings — drive/read the live
-      session the way the Claude Code browser pane is driven: look, decide,
-      act, look again.
-  lanista_call / lanista_grab / lanista_snapshot — the original 3, unchanged
-      in name and target (whatever COLOSSEUM_LANISTA_PIPE resolves to at
-      call time — daily app or an externally-managed session), now routed
-      through the SAME deadline-safe transport as everything else.
-
-F1-Bridge (Agent Visibility Phase 2, 2026-08-13) adds a 9th typed tool,
-12 total: vault_forensics(scope, key?, limit?, timeoutMs?) — shells the same
-"vault-forensics" bridge command the CLI/facade both use, on the active
-session, preserving v0's deadline/backstop pattern.
+Start a drive session without a custom tag for isolated app discovery and
+operations. Use act/get/snapshot/wait_for/grab for real UI checks. Warnings
+and vault_forensics remain available for diagnostics. Legacy daily-pipe calls
+require COLOSSEUM_LANISTA_LEGACY=1 for both listing and dispatch.
 
 PROTOCOL RULING (Agent 0, 2026-08-12, do not deviate): this file stays on
 the hand-rolled JSON-RPC 2024-11-05 base — no SDK, no protocol version bump,
-no Tasks. All twelve tools are plain tools/call and need nothing newer; hosts
+no Tasks. All tools are plain tools/call and need nothing newer; hosts
 negotiate down. The Night Watch (N0/N1) is where a protocol upgrade belongs,
 not here.
 
@@ -47,6 +31,7 @@ import subprocess
 import sys
 import time
 import uuid
+from pathlib import Path
 from datetime import datetime
 
 # ── paths (resolved from this file, never from inherited cwd) ──────────────
@@ -62,6 +47,11 @@ WARNING_GATE_PS1 = os.path.join(REPO_ROOT, "tests", "warning_gate.ps1")
 # The legacy 3 tools target the Developer Edition daily pipe by default.
 # COLOSSEUM_LANISTA_PIPE can select a different running instance.
 LEGACY_PIPE = os.environ.get("COLOSSEUM_LANISTA_PIPE", "ColosseumDeveloperLanista")
+
+# The same Qt runtime lookup used by Developer Edition. Source builds keep
+# Qt outside the executable directory.
+sys.path.insert(0, os.path.dirname(SCRIPT_DIR))
+import lanista_playback as playback
 
 DEFAULT_CMD_TIMEOUT_MS = 8000
 READY_TIMEOUT_MS = 60000        # ledger operational note: 30s default times out on a loaded box
@@ -180,7 +170,8 @@ def run_lanista(cmd, pipe, extra_args=None, timeout_ms=DEFAULT_CMD_TIMEOUT_MS,
     backstop_s = (effective_ms / 1000.0) + 5.0
     try:
         proc = subprocess.run(args, cwd=REPO_ROOT, capture_output=True,
-                               text=True, timeout=backstop_s)
+                               env=playback._runtime_env(Path(LANISTA_EXE)),
+                               encoding="utf-8", errors="replace", timeout=backstop_s)
     except subprocess.TimeoutExpired:
         return 4, None, "", "MCP_ADAPTER_TIMEOUT: lanista.exe did not return within {}s".format(backstop_s)
     reply = None
@@ -216,7 +207,8 @@ def run_lanista_scenario_verbose(pipe, cmd, payload, timeout_ms=DEFAULT_CMD_TIME
     args = [LANISTA_EXE, "--pipe", pipe, "--verbose", "run", scratch_path]
     try:
         proc = subprocess.run(args, cwd=REPO_ROOT, capture_output=True,
-                               text=True, timeout=backstop_s)
+                               env=playback._runtime_env(Path(LANISTA_EXE)),
+                               encoding="utf-8", errors="replace", timeout=backstop_s)
     except subprocess.TimeoutExpired:
         return 4, None, "", "MCP_ADAPTER_TIMEOUT: lanista.exe did not return within {}s".format(backstop_s)
 
@@ -276,7 +268,9 @@ def tool_session_start(args):
 
     seed_name = args.get("seedName")
     tag_arg = args.get("tag")
-    drive = bool(args.get("drive", False))
+    if type(args.get("drive", False)) is not bool:
+        return _err("drive must be boolean", code="INVALID_REQUEST")
+    drive = args.get("drive", False)
     # Test-only hooks, deliberately NOT part of the public inputSchema — see
     # the negative-control notes in this slice's report. They exercise the
     # exact same guard code a normal call runs, forcing an input the normal
@@ -285,7 +279,8 @@ def tool_session_start(args):
     force_pipe = args.get("_forcePipe")
     force_isolation_mismatch = bool(args.get("_forceIsolationMismatch", False))
 
-    session_id = _new_session_id()
+    api = drive and not tag_arg and not force_pipe
+    session_id = "playback-" + uuid.uuid4().hex if api else _new_session_id()
     tag = tag_arg or session_id
     pipe = force_pipe if force_pipe else "ColosseumLanista-{}".format(session_id)
 
@@ -327,7 +322,14 @@ def tool_session_start(args):
             return _err("seed copy failed into {}: {}".format(expected_app_data, exc))
 
     # 5. spawn — explicit exe path, unique pipe, tagged AppData, optional Drive.
-    env = os.environ.copy()
+    env = playback._runtime_env(Path(COLOSSEUM_EXE))
+    for key in ("COLOSSEUM_LANISTA_DRIVE", "COLOSSEUM_LANISTA_WRITE", "COLOSSEUM_LANISTA_SELFTEST",
+                "COLOSSEUM_PLAYBACK_MEDIA_ROOT"):
+        env.pop(key, None)
+    if api:
+        media = os.path.join(session_dir, "media")
+        os.mkdir(media)
+        env["COLOSSEUM_PLAYBACK_MEDIA_ROOT"] = media
     env["COLOSSEUM_LANISTA_PIPE"] = pipe
     env["COLOSSEUM_APPDATA_TAG"] = tag
     if drive:
@@ -392,7 +394,9 @@ def tool_session_start(args):
                          app_data_root, cache_root, check_marker, killed_pid),
                      code="ISOLATION_FAILED")
 
+    identity = reply.get("sessionId") if api else None
     manifest = {
+        "apiIdentity": identity,
         "schema": "colosseum.mcp-session.v1",
         "sessionId": session_id, "tag": tag, "pipe": pipe,
         "exe": COLOSSEUM_EXE, "qml": QML_MAIN, "pid": proc.pid, "drive": drive,
@@ -406,7 +410,7 @@ def tool_session_start(args):
                                   "pipe": pipe, "tag": tag, "dir": session_dir,
                                   "startedAt": launched_at})
 
-    SESSION = {"active": True, "id": session_id, "pipe": pipe, "tag": tag,
+    SESSION = {"active": True, "apiIdentity": identity, "id": session_id, "pipe": pipe, "tag": tag,
                "pid": proc.pid, "proc": proc, "dir": session_dir,
                "appDataRoot": app_data_root, "cacheRoot": cache_root,
                "drive": drive, "seedName": seed_name,
@@ -414,7 +418,7 @@ def tool_session_start(args):
                "stdoutPath": stdout_path, "stderrPath": stderr_path,
                "manifest_path": os.path.join(session_dir, "session.json")}
     LAST_SESSION = SESSION
-    return _ok({"sessionId": session_id, "pipe": pipe, "tag": tag, "pid": proc.pid,
+    return _ok({"api": bool(identity), "sessionId": session_id, "pipe": pipe, "tag": tag, "pid": proc.pid,
                 "drive": drive, "seedName": seed_name,
                 "appDataRoot": app_data_root, "cacheRoot": cache_root,
                 "dir": session_dir, "readyAt": ready_at})
@@ -494,6 +498,51 @@ def _session_result(reply, failed, session):
                     ref[key] = reply[key]
             text = json.dumps(ref, separators=(",", ":"))
     return {"content": [{"type": "text", "text": text}], "isError": failed}
+
+
+def tool_app(args):
+    guard = _require_active_session()
+    if guard:
+        return guard
+    if not SESSION.get("apiIdentity") or not SESSION.get("drive"):
+        return _err("Start with drive=true and no custom tag for API access", code="ISOLATION_REQUIRED")
+    if not isinstance(args, dict):
+        return _err("Expected an object", code="INVALID_REQUEST")
+    identity = dict(expectedPid=SESSION["pid"], expectedSessionId=SESSION["apiIdentity"])
+    def call(command, **payload):
+        return playback._request(Path(LANISTA_EXE), SESSION["pipe"], command,
+                                 env=playback._runtime_env(Path(LANISTA_EXE)), **identity, **payload)
+    try:
+        if not args or set(args) == {"describe"}:
+            key = args.get("describe", "")
+            if not isinstance(key, str):
+                return _err("Expected a command name or namespace", code="INVALID_REQUEST")
+            commands = call("app.commands")["commands"]
+            matches = [c for c in commands if c["name"] == key or c["name"].startswith(key + ".")]
+            if key and not matches:
+                return _err("Unknown command or namespace", code="INVALID_REQUEST")
+            return _session_result({"commands": matches if key else sorted(c["name"] for c in commands)},
+                                   False, SESSION)
+        action = args.get("action")
+        parameters = args.get("args", {})
+        if (set(args) - {"action", "args"} or not isinstance(action, str) or not action
+                or not isinstance(parameters, dict)):
+            return _err("Supply an action and optional args object", code="INVALID_REQUEST")
+        encoded = json.dumps(parameters, allow_nan=False, separators=(",", ":"))
+        # APP_NOT_READY is returned before dispatch. Never retry a timeout,
+        # a rejected operation or a response whose outcome is unknown.
+        deadline = time.monotonic() + 20
+        while True:
+            try:
+                result = call("app.call", action=action, args=encoded)
+                return _session_result({"result": result["result"]}, False, SESSION)
+            except playback.LanistaError as error:
+                if error.code != "APP_NOT_READY" or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.2)
+    except (playback.LanistaError, ValueError, OSError, KeyError) as error:
+        return _session_result({"code": getattr(error, "code", "CLIENT_ERROR"),
+                                "error": str(error)}, True, SESSION)
 
 
 def tool_act(args):
@@ -922,17 +971,33 @@ class RpcError(Exception):
         self.message = message
 
 
+APP_TOOL = {
+    "name": "app",
+    "description": "Default for Colosseum operations. Start with drive=true and no custom tag. Empty request lists names, describe returns a schema or namespace, action calls the isolated app. Check resulting state independently.",
+    "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
+        "action": {"type": "string"}, "args": {"type": "object"}, "describe": {"type": "string"}}}
+}
+LEGACY = {"lanista_call", "lanista_grab", "lanista_snapshot"}
+
+
+def available_tools():
+    compatibility = os.environ.get("COLOSSEUM_LANISTA_LEGACY") == "1"
+    return [APP_TOOL] + [tool for tool in TOOLS if compatibility or tool["name"] not in LEGACY]
+
+
 def handle(method, params, rid):
     if method == "initialize":
         return {"protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "lanista", "version": "2.0"}}
     if method == "tools/list":
-        return {"tools": TOOLS}
+        return {"tools": available_tools()}
     if method == "tools/call":
         name = params.get("name")
         args = params.get("arguments", {}) or {}
-        impl = TOOL_IMPLS.get(name)
+        if not any(tool["name"] == name for tool in available_tools()):
+            raise RpcError(-32602, "unknown tool: " + str(name))
+        impl = tool_app if name == "app" else TOOL_IMPLS.get(name)
         if impl is None:
             raise RpcError(-32602, "unknown tool: " + str(name))
         return impl(args)

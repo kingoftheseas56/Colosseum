@@ -13,7 +13,22 @@ const jobs = [
     {id: 'second', world: 'tankoban', state: 'failed', canDismiss: true}
 ]
 const calls = []
+const catalog = runInNewContext(read('ExtensionsCatalog.js').replace('.pragma library', '') +
+    '\n;({worldsFor, isWell, moveDestination, inWorld})')
+const nativeUrl = 'colosseum://well/example'
+const registry = [
+    {id: 'core', core: true, transportUrl: 'colosseum://catalogue/example', enabled: true},
+    {id: 'native', core: false, transportUrl: nativeUrl, enabled: true},
+    {id: 'colosseum.vinyl.ytdlp', core: false, transportUrl: 'colosseum://vinyl/resolver', enabled: true}
+]
 const owners = {
+    ExtCatalog: catalog,
+    Extensions: {
+        revision: 1,
+        installed: () => registry,
+        setEnabledInstance: (url, enabled) => { registry.find(row => row.transportUrl === url).enabled = enabled },
+        removeInstance: url => registry.splice(registry.findIndex(row => row.transportUrl === url), 1)
+    },
     Qt: {md5: text => createHash('md5').update(text).digest('hex')},
     LocalDownloads: {
         activeJobs: () => jobs,
@@ -57,6 +72,16 @@ for (const entry of strict) {
 context.AccountController.mode = 'account'
 assert.equal(call('personal.collections', {}).error, 'PROFILE_REQUIRED')
 context.AccountController.mode = 'localOnly'
+const extensions = call('settings.extensions', {}).result
+assert.ok(!JSON.stringify(extensions).includes(nativeUrl))
+const [core, source, resolver] = extensions.items
+const toggle = instance => call('settings.set-extension-enabled', {instance, revision: 1, enabled: false})
+assert.equal(toggle(core.instance).error, 'WRONG_STATE')
+assert.equal(toggle(source.instance).result.enabled, false)
+assert.equal(call('settings.remove-extension', {instance: resolver.instance, revision: 1}).error, 'INVALID_ARGUMENT')
+for (const entry of [resolver, source])
+    assert.ok(call('settings.remove-extension', {instance: entry.instance, revision: 1, confirm: true}).result.removed)
+assert.deepEqual(registry.map(row => row.id), ['core'])
 const listed = call('downloads.list', {}).result.jobs
 const video = listed.find(job => job.world === 'theatre')
 const manga = listed.find(job => job.world === 'tankoban')

@@ -60,6 +60,10 @@ Item {
     property string airingFilter: ""          // "" | ongoing | ended
     property string stateFilter: ""           // "" | inProgress | unwatched | watched | newEpisodes | downloaded
     property string query: ""
+    function setLibraryQuery(value) {
+        searchField.text = value
+        query = searchField.text
+    }
 
     // ── reactive data (recompute on Collection / Progress change) ──
     property int collRev: (typeof Collection !== "undefined" ? Collection.revision : 0)

@@ -972,9 +972,9 @@ int main(int argc, char** argv)
                                         {"maxDepth", 999999}, {"maxItems", 999999999}}}});
             require(absurd.value("type").toString() == "reply",
                     "requested_bounds_are_clamped: dump-ui replies" + why());
-            require(absurd.value("maxDepthUsed").toInt() == 64,
+            require(absurd.value("maxDepthUsed").toInt() == 256,
                     QStringLiteral("requested_bounds_are_clamped: maxDepth clamped to the server "
-                                   "ceiling (64), got %1").arg(absurd.value("maxDepthUsed").toInt())
+                                   "ceiling (256), got %1").arg(absurd.value("maxDepthUsed").toInt())
                         + why());
             require(absurd.value("maxItemsUsed").toInt() == 5000,
                     QStringLiteral("requested_bounds_are_clamped: maxItems clamped to the server "

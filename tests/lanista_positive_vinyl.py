@@ -112,6 +112,10 @@ def playback(app, predicate):
 def run(app, tracks):
     _world(app, "Vinyl")
     _wait(app, "vinyl.queue", lambda result: "playback" in result, retry=("UNAVAILABLE",))
+    saved = _wait(app, "personal.library", lambda result: result.get("total", 0) > 0,
+                  retry=("UNAVAILABLE",), world="vinyl", type="album", query=LOCAL_QUERY)
+    assert saved["items"][0]["title"] == LOCAL_QUERY, saved
+    print("PASS Vinyl Library")
     accepted(app, "vinyl.search", mode="local", query=LOCAL_QUERY)
     albums = search_results(app, "local", LOCAL_QUERY, "albums", 1)
     assert albums["items"][0]["id"] == ALBUM_ID, albums

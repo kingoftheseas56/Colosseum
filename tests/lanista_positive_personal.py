@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 import uuid
 
-from lanista_live import LanistaPlayback, rejected
+from lanista_live import LanistaPlayback, rejected, until
 
 
 def reference(index):
@@ -21,6 +21,8 @@ def seed(profile):
     history = {"video\x1fprivate": dict(kind="video", id="private", firstActivityAt=1000, lastActivityAt=2000)}
     library = {"theatre\x1f" + title: dict(world="theatre", id=title, title=title, type="movie", addedAt=index)
                for index, title in enumerate(("Zulu", "Alpha"), start=1)}
+    library["theatre\x1ftt9991234"] = dict(world="theatre", id="tt9991234", title="AC/DC", type="movie",
+                                          addedAt=3, payload=dict(libYear=2025))
     # Legacy local launches store history in tagged QSettings and Library in a tagged INI.
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"Software\Brotherhood\{profile.name}\history") as key:
         winreg.SetValueEx(key, "records", 0, winreg.REG_SZ, json.dumps(history))
@@ -30,6 +32,10 @@ def seed(profile):
     for index, identity in enumerate(["tt1234567:1:1", "tt1234567:1:2", "tt7654321:1:1", "tt7654321:1:2"], 1):
         progress["video\x1f" + identity] = dict(kind="video", id=identity, updatedAt=index * 1000,
             resume=dict(position=index * 10, localPath="private-path"))
+    progress["video\x1ftt6543210"] = dict(kind="video", id="tt6543210", updatedAt=10,
+                                             _homeServerHidden=True, resume=dict(position=55))
+    progress["manga\x1fmal:100"] = dict(kind="manga", id="mal:100", updatedAt=12, title="Chapter",
+                                       resume=dict(page=4))
     payload = json.dumps(progress, separators=(",", ":")).replace("\\", "\\\\").replace('"', '\\"')
     (profile / "progress-store.ini").write_text(f'[continue]\nentries="@ByteArray({payload})"\n', encoding="utf-8")
 
@@ -41,6 +47,22 @@ def verify_progress(app):
     first, second = listed["items"]
     assert first["position"] == 40
     assert first["id"] in [row["id"] for row in call("shell.continueList")["items"]]
+    inventory = call("progress.list", exact=True)["items"]
+    sibling = next(item for item in inventory if item["position"] == 30)
+    hidden = next(item for item in inventory if item["position"] == 55)
+    assert hidden["hidden"] and not hidden["dismissed"]
+    info = call("progress.video", id=sibling["id"])
+    assert info["scope"]["count"] == 2 and info["item"]["position"] == 30
+    assert info["scope"]["rootId"] == call("progress.video", id=first["id"])["scope"]["rootId"]
+    hidden_info = call("progress.video", id=hidden["id"])
+    call("progress.reset-video", id=hidden["id"], count=1, confirm=True, revision=hidden_info["revision"])
+    rejected(app, "NOT_FOUND", "progress.video", id=hidden["id"])
+    manga = call("progress.list", kind="manga")
+    assert call("progress.entry", kind="manga", titleId="mal:100")["item"]["id"] == manga["items"][0]["id"]
+    assert call("progress.entry", id=sibling["id"])["item"]["position"] == 30
+    assert manga["total"] == 1 and manga["items"][0]["page"] == 4
+    call("progress.dismiss", id=manga["items"][0]["id"], revision=manga["revision"], confirm=True)
+    assert call("progress.list", kind="manga")["total"] == 0
     detail = call("progress.video", id=first["id"])
     assert detail["scope"]["count"] == 2
     target = dict(id=first["id"], revision=detail["revision"])
@@ -59,7 +81,10 @@ def verify_progress(app):
     cleared = call("progress.clear-resume", **target, confirm=True)
     assert cleared["remainingInGroup"] == 1
     rejected(app, "NOT_FOUND", "progress.video", id=first["id"])
-    reset = call("progress.reset-video", id=second["id"], revision=cleared["revision"], count=2, confirm=True)
+    older = next(item for item in inventory if item["position"] == 10)
+    partial = call("progress.clear-resume", id=older["id"], revision=cleared["revision"], confirm=True)
+    assert partial["remainingInGroup"] == 1 and call("progress.video", id=second["id"])["item"]["position"] == 20
+    reset = call("progress.reset-video", id=second["id"], revision=partial["revision"], count=1, confirm=True)
     assert reset["remainingInGroup"] == 0
     remaining = call("progress.list", includeDismissed=True)
     assert remaining["total"] == 1 and remaining["items"][0]["position"] == 30
@@ -73,6 +98,7 @@ def exercise(app, profile):
     history = call("personal.history", kind="video")
     assert history["total"] == 1 and "private" not in str(history), history
     hid = history["items"][0]["id"]
+    assert call("personal.history-entry", kind="video", titleId="private")["item"]["id"] == hid
     assert call("personal.history-entry", id=hid)["item"]["lastActivityAt"] == 2000
     rejected(app, "INVALID_ARGUMENT", "personal.remove-history-entry", id=hid, revision=history["revision"])
     call("personal.remove-history-entry", id=hid, revision=history["revision"], confirm=True)
@@ -80,9 +106,30 @@ def exercise(app, profile):
     verify_progress(app)
     rejected(app, "NOT_FOUND", "personal.history-entry", id="0"*32)
     library = call("personal.library", world="theatre", type="movie", sort="title")
-    assert [row["title"] for row in library["items"]] == ["Alpha", "Zulu"], library
+    assert [row["title"] for row in library["items"]] == ["AC/DC", "Alpha", "Zulu"], library
     assert call("personal.library", world="theatre", query="zul")["total"] == 1
-    lid = library["items"][0]["id"]
+    fresh = library["items"][0]
+    assert call("personal.library-entry", world="theatre", titleId="tt9991234")["item"] == fresh
+    assert call("personal.library", world="theatre", sort="year")["items"][0]["year"] == 2025
+    progress = call("progress.video", id=fresh["progressId"])
+    assert not progress["item"]["resumeRecord"]
+    for mode in ("watched", "unwatched", "auto"):
+        progress = call("progress.set-watched", id=fresh["progressId"], mode=mode, revision=progress["revision"])
+        assert progress["scope"]["mode"] == mode
+    memberships = call("personal.memberships", memberId=fresh["id"])
+    assert memberships["total"] == 0
+    added = call("personal.create-collection", name="With title", memberId=fresh["id"], revision=memberships["revision"])
+    created = added["collection"]
+    assert created["createdAt"] and created["count"] == 1
+    assert call("personal.collection", id=created["id"], kind="film")["items"][0]["title"] == "AC/DC"
+    updated = call("personal.set-memberships", memberId=fresh["id"], revision=added["revision"],
+                   collectionIds=[], confirm=True)
+    assert not updated["collectionIds"]
+    restored = call("personal.set-memberships", memberId=fresh["id"], revision=updated["revision"],
+                    collectionIds=[created["id"]], confirm=True)
+    assert restored["collectionIds"] == [created["id"]]
+    call("personal.delete-collection", id=created["id"], revision=restored["revision"], confirm=True)
+    lid = library["items"][1]["id"]
     assert call("personal.library-entry", world="theatre", id=lid)["saved"]
     call("personal.remove-library-entry", world="theatre", id=lid, revision=library["revision"], confirm=True)
     assert not call("personal.library-entry", world="theatre", id=lid)["saved"]
@@ -124,6 +171,16 @@ def exercise(app, profile):
     call("personal.delete-collection", **args, confirm=True)
     rejected(app, "NOT_FOUND", "personal.collection", id=cid)
     assert call("personal.collections", query="copy")["total"] == 1
+    for world, sort in [("theatre", "lastWatched"), ("tankoban", "lastRead")]:
+        until(lambda: call("account.open-library", world=world)["open"])
+        state = call("personal.library", world=world, view=True, query="AC/DC", sort=sort)
+        assert state["sort"] == sort and state["query"] == "AC/DC", state
+        if world == "theatre":
+            assert call("personal.library", world=world, view=True, type="series")["total"] == 0
+            movies = call("personal.library", world=world, view=True, type="movie", sort="year")
+            assert movies["type"] == "movie" and movies["total"] == 1, movies
+        assert not call("personal.library", world=world, view=True, query="")["query"]
+        print("PASS Library controls", world)
 
 
 if __name__ == "__main__":

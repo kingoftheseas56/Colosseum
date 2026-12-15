@@ -14,9 +14,10 @@ def verify(app, fixture):
     call = app.call
     assert call("account.status")["mode"] == "localOnly"
     jobs = call("downloads.list")["jobs"]
-    assert len(jobs) == 1 and jobs[0]["canRetry"], jobs
+    assert len(jobs) == 2 and all(row["canRetry"] and row["canCancel"] for row in jobs), jobs
+    assert call("downloads.cancel", id=jobs[1]["id"], confirm=True)["accepted"]
+    assert [job["id"] for job in call("downloads.list")["jobs"]] == [jobs[0]["id"]]
     job_id = jobs[0]["id"]
-    rejected(app, "WRONG_STATE", "downloads.cancel", id=job_id, confirm=True)
     assert call("downloads.retry", id=job_id)["accepted"]
     assert fixture.download_prefix_sent.wait(timeout=15)
     until(lambda: call("downloads.status", id=job_id)["job"]["canCancel"])
@@ -43,7 +44,8 @@ def verify(app, fixture):
     assert not changed["enabled"]
     rejected(app, "STALE_TARGET", "settings.remove-extension", **target, confirm=True)
     target["revision"] = changed["revision"]
-    moved = call("settings.move-extension", **target, index=a["index"])
+    rejected(app, "INVALID_ARGUMENT", "settings.move-extension", **target, world="unknown", direction="up")
+    moved = call("settings.move-extension", **target, world="theatre", direction="up")
     assert moved["index"] == a["index"]
     state, rows = registry()
     assert [x["enabled"] for x in rows] == [False, True]
@@ -65,6 +67,8 @@ if __name__ == "__main__":
         queue = profile / "videos" / "queue.json"
         jobs = json.loads(queue.read_text(encoding="utf-8"))
         jobs[0]["state"] = "failed"
+        jobs.append(dict(jobs[0], request=dict(jobs[0]["request"], id="tt9917733", title="Other"),
+                         outputPath=(queue.parent / "other.mp4").as_posix()))
         queue.write_text(json.dumps(jobs), encoding="utf-8")
         path = profile / "extensions" / "installed.json"
         data = json.loads(path.read_text(encoding="utf-8"))

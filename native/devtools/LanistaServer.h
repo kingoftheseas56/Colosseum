@@ -286,7 +286,7 @@ private:
     // mainWindow() returns the FIRST root QQuickWindow, which is "first", not
     // necessarily "main"; with one root window (Colosseum today) they coincide.
     QQuickWindow* mainWindow() const;
-    QQuickItem* findItem(const QString& objectName) const;
+    QQuickItem* findItem(const QString& objectName, bool* ambiguous = nullptr) const;
 
     // THE HANDLE MODEL (Task 4). ui-snapshot returns every actionable element with
     // an OPAQUE session handle — token shape "s<gen>h<n>", to be treated as a
@@ -300,7 +300,7 @@ private:
     // invalidates every prior handle — which is fine for this local single-user
     // bridge. Handles live only until the next snapshot; names live as long as the
     // item does.
-    QQuickItem* resolveTarget(const QString& ref) const;   // objectName or snapshot handle
+    QQuickItem* resolveTarget(const QString& ref, bool* ambiguous = nullptr) const;   // objectName or snapshot handle
 
     // L1-Bridge (2026-08-13): the SAME identity scheme above, reused rather than
     // reinvented (L1-Discovery's verdict) so dump-ui's all-item walk and

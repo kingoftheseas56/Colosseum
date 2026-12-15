@@ -323,6 +323,7 @@ WorldPage {
     }
 
     // Library — the fifth tab (Stage 2). The saved shelf, life-marked, with the ⋮ menu.
+    readonly property alias libraryControls: libraryPage
     LibraryPage {
         id: libraryPage
         visible: theatre.activeTab === "library"

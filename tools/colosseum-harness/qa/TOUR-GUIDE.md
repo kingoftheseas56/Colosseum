@@ -19,6 +19,9 @@ Open a Brotherhood Desktop Commander workspace on the Colosseum repo root and ru
 
 ```
 python tools/colosseum-harness/qa/qa_lanista.py start [--seed NAME]   # isolated app, one at a time
+python tools/colosseum-harness/qa/qa_lanista.py api                  # names in this build
+python tools/colosseum-harness/qa/qa_lanista.py describe shell       # one namespace
+python tools/colosseum-harness/qa/qa_lanista.py api shell.state      # observe the application
 python tools/colosseum-harness/qa/qa_lanista.py snapshot --query account  # names, classes and handles, up to ten results
 python tools/colosseum-harness/qa/qa_lanista.py snapshot --cursor NEXT    # pass result.next unchanged, without the query
 python tools/colosseum-harness/qa/qa_lanista.py snapshot --full           # explicit full tree including positions
@@ -112,3 +115,8 @@ One row per area; update the row you toured, including a note of what you did no
 
 
 Snapshot pages default to 10 rows and 4,096 serialized result characters. Use `--limit 1..50` and `--max-chars 512..60000` to adjust. The latest full response is under `reply` in the session file named by `result.file`. Starting a new snapshot replaces it and invalidates old cursors. A cursor reads the saved observation. Refresh after UI changes.
+
+
+Use the API first for setup and application operations. In MCP, start with `drive=true` and no custom tag. Use `app` with `{"describe":"shell"}` or `{"action":"shell.state"}`. Use the UI tools when testing a control or proving visible behaviour. An accepted action still needs an independent read. Resolve ambiguous names with a current snapshot handle. Inspect the obstruction when a click is refused. Superseded handles require fresh discovery.
+
+The three legacy daily-pipe tools are excluded from discovery and dispatch by default. Set `COLOSSEUM_LANISTA_LEGACY=1` before starting the adapter only for clients that still require those tools. Existing custom-tag sessions remain UI-only.

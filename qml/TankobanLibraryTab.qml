@@ -72,6 +72,10 @@ Item {
     property string filter: ""
     property string sortMode: "lastRead"
     property string query: ""
+    function setLibraryQuery(value) {
+        searchField.text = value
+        query = searchField.text
+    }
     property var visibleRows: Api.sortRows(
         Api.applyFilters(allRows, { filter: root.filter, query: root.query }),
         root.sortMode)

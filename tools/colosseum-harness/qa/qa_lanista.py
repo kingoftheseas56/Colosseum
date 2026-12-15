@@ -10,6 +10,8 @@ this file only rehydrates the session and prints JSON.
 
 Usage (from the Colosseum repo root):
   python tools/colosseum-harness/qa/qa_lanista.py start [--seed NAME]
+  python tools/colosseum-harness/qa/qa_lanista.py api [ACTION [JSON_ARGS]]
+  python tools/colosseum-harness/qa/qa_lanista.py describe NAME_OR_NAMESPACE
   python tools/colosseum-harness/qa/qa_lanista.py snapshot [--query TEXT | --cursor NEXT | --full] [--limit N] [--max-chars N]
   python tools/colosseum-harness/qa/qa_lanista.py click TARGET
   python tools/colosseum-harness/qa/qa_lanista.py key KEY
@@ -66,6 +68,7 @@ def rehydrate():
         "active": True, "id": pointer["sessionId"], "pipe": pointer["pipe"],
         "tag": pointer.get("tag"), "pid": pointer["pid"], "proc": None,
         "dir": pointer["dir"], "manifest_path": manifest_path,
+        "apiIdentity": manifest.get("apiIdentity"), "drive": manifest.get("drive", False),
         "appDataRoot": manifest.get("appDataRoot"),
         "stdoutPath": manifest.get("stdoutPath"), "stderrPath": manifest.get("stderrPath"),
     }
@@ -180,6 +183,20 @@ def main():
         cmd_start(rest)
     elif cmd == "stop":
         cmd_stop(rest)
+    elif (cmd == "api" and len(rest) <= 2) or (cmd == "describe" and len(rest) == 1):
+        rehydrate()
+        request = {}
+        if cmd == "describe":
+            request["describe"] = rest[0]
+        elif rest:
+            request["action"] = rest[0]
+            if len(rest) == 2:
+                try:
+                    request["args"] = json.loads(rest[1])
+                except ValueError:
+                    emit({"ok": False, "error": "Expected JSON arguments"}, 2)
+        out = result_json(server.tool_app(request))
+        emit(out, 0 if out["ok"] else 1)
     elif cmd == "snapshot":
         cmd_snapshot(rest)
     elif cmd == "click" and rest:

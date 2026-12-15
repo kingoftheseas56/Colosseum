@@ -74,7 +74,7 @@ function jobSnapshot() {
             const rowScope = profile || (kind === "album-torrent" ? row.profileScope : "")
             const job = describeJob(row, kind || row.itemKind || "video", world || row.world, rowScope)
             const theatre = owner === "local" && job.world === "theatre"
-            job.canCancel = theatre && row.canCancel === true && job.state !== "stopping"
+            job.canCancel = theatre && (row.canCancel === true || (job.state === "failed" && row.canRetry === true)) && job.state !== "stopping"
             job.canRetry = theatre && row.canRetry === true
             job.canDismiss = owner === "local" && job.world === "tankoban" && row.canDismiss === true
             jobs.push({ job: job, nativeId: row.id, owner: owner, scope: rowScope })

@@ -137,7 +137,7 @@ constexpr int kDumpUiMaxItemsCeiling = 5000;
 // This is the ONE visual-tree DFS primitive. `visit` is called on every item
 // with its depth; returning true STOPS the walk (walkVisual returns true up the
 // stack). Its two consumers differ only in that predicate: findItem's finder
-// stops at the first name match, dump-ui's collector never stops. One
+// stops at a second visible match, dump-ui's collector never stops. One
 // traversal, two behaviours — so there is no second copy-pasted childItems()
 // loop to drift out of sync (reduction reflex).
 using RuntimeIntrospection::walkVisual;
@@ -190,22 +190,70 @@ bool evaluateFixedQml(QQuickItem* item, const QString& expressionText,
     return true;
 }
 
-QQuickItem* walkNamed(QQuickItem* item, const QString& objectName, int depth)
+// A retained hidden page should not shadow a visible control. Two visible
+// matches require an explicit snapshot handle, even if one is disabled.
+QQuickItem* walkNamed(QQuickItem* item, const QString& name, bool& ambiguous)
 {
     QQuickItem* fallback = nullptr;
     QQuickItem* visible = nullptr;
-    walkVisual(item, depth, [&](QQuickItem* it, int) {
-        if (it->objectName() == objectName) {
-            if (!fallback)
-                fallback = it;
-            if (it->isVisible()) {
-                visible = it;
-                return true;
-            }
+    int count = 0;
+    walkVisual(item, 0, [&](QQuickItem* it, int) {
+        if (it->objectName() != name) return false;
+        ++count;
+        fallback = it;
+        if (it->isVisible()) {
+            if (visible) return ambiguous = true;
+            visible = it;
         }
         return false;
     });
-    return visible ? visible : fallback;
+    if (!visible && count > 1) ambiguous = true;
+    return ambiguous ? nullptr : (visible ? visible : fallback);
+}
+
+// Check input-bearing branches painted above the target. Decorative items
+// and hover-only handlers do not obstruct a click.
+bool interceptsPoint(QQuickItem* item, const QPointF& point, bool wheel)
+{
+    if (!item->isVisible() || !item->isEnabled()) return false;
+    const bool inside = item->contains(item->mapFromScene(point));
+    if (!inside && item->clip()) return false;
+    if (inside) {
+        if (wheel ? item->inherits("QQuickFlickable") : item->acceptedMouseButtons().testFlag(Qt::LeftButton))
+            return true;
+        for (QObject* child : item->children()) {
+            if (!(wheel ? child->inherits("QQuickWheelHandler")
+                        : (child->inherits("QQuickTapHandler") || child->inherits("QQuickDragHandler"))))
+                continue;
+            if (!child->property("enabled").toBool()) continue;
+            if (wheel || (child->property("acceptedButtons").toInt() & Qt::LeftButton)) return true;
+        }
+    }
+    const auto children = item->childItems();
+    for (auto* child : children)
+        if (interceptsPoint(child, point, wheel)) return true;
+    return false;
+}
+
+bool unobstructed(QQuickItem* item, const QPointF& point, bool wheel)
+{
+    if (!item->isVisible() || !item->isEnabled() || !item->window()->isVisible()
+        || !QRectF(QPointF(), item->window()->size()).contains(point)
+        || !item->contains(item->mapFromScene(point))) return false;
+    for (auto* branch = item; branch; branch = branch->parentItem()) {
+        if (branch->opacity() <= 0 || (branch->clip() &&
+            !branch->contains(branch->mapFromScene(point)))) return false;
+        auto* parent = branch->parentItem();
+        if (!parent) break;
+        bool later = false;
+        const auto siblings = parent->childItems();
+        for (auto* sibling : siblings) {
+            if (sibling == branch) { later = true; continue; }
+            if ((sibling->z() > branch->z() || (later && sibling->z() == branch->z()))
+                && interceptsPoint(sibling, point, wheel)) return false;
+        }
+    }
+    return true;
 }
 
 // J1-Tray-Bridge (2026-08-14): the ONE place a window's live QWindow::visibility()
@@ -1371,7 +1419,7 @@ void LanistaServer::cmdPlayback(const QString& action, const QJsonObject& payloa
     reply.reply(QJsonObject::fromVariantMap(body));
 }
 
-QQuickItem* LanistaServer::findItem(const QString& objectName) const
+QQuickItem* LanistaServer::findItem(const QString& objectName, bool* ambiguous) const
 {
     // An EMPTY name is not "no filter" here — findChild("") matches the first
     // unnamed item in the tree, which would hand a caller a random rectangle.
@@ -1384,23 +1432,28 @@ QQuickItem* LanistaServer::findItem(const QString& objectName) const
     // never in the QObject tree — so the findChild() fallback below cannot
     // resolve any of them, and in Colosseum every shelf/list/grid is that.
     if (QQuickWindow* w = mainWindow()) {
-        if (QQuickItem* found = walkNamed(w->contentItem(), objectName, 0))
-            return found;
+        bool multiple = false;
+        auto* found = walkNamed(w->contentItem(), objectName, multiple);
+        if (ambiguous) *ambiguous = multiple;
+        if (found || multiple) return found;
     }
 
     // Fall back to the QObject tree for items not parented under the main
     // window (a root item that is not a window, or a secondary window's scene).
+    QQuickItem* match = nullptr;
     for (QObject* root : m_engine->rootObjects()) {
-        if (root->objectName() == objectName) {
-            if (auto* it = qobject_cast<QQuickItem*>(root)) {
-                return it;
+        auto items = root->findChildren<QQuickItem*>(objectName);
+        if (auto* it = qobject_cast<QQuickItem*>(root); it && it->objectName() == objectName)
+            items.append(it);
+        for (auto* it : items) {
+            if (match && match != it) {
+                if (ambiguous) *ambiguous = true;
+                return nullptr;
             }
-        }
-        if (auto* found = root->findChild<QQuickItem*>(objectName)) {
-            return found;
+            match = it;
         }
     }
-    return nullptr;
+    return match;
 }
 
 // ONE resolver, two forms — the reason the read/grab commands route here rather
@@ -1418,7 +1471,7 @@ QQuickItem* LanistaServer::findItem(const QString& objectName) const
 //
 // A ref that is NOT handle-shaped is an objectName and falls through to findItem()
 // unchanged — name lookups are behaviour-preserving; handle support is additive.
-QQuickItem* LanistaServer::resolveTarget(const QString& ref) const
+QQuickItem* LanistaServer::resolveTarget(const QString& ref, bool* ambiguous) const
 {
     static const QRegularExpression kHandle(QStringLiteral("^s(\\d+)h(\\d+)$"));
     const QRegularExpressionMatch m = kHandle.match(ref);
@@ -1430,7 +1483,7 @@ QQuickItem* LanistaServer::resolveTarget(const QString& ref) const
         }
         return nullptr;   // stale-epoch or dangling handle: a clean miss
     }
-    return findItem(ref);
+    return findItem(ref, ambiguous);
 }
 
 // L1-Bridge (2026-08-13): ONE token-minting primitive, reused by ui-snapshot,
@@ -1533,9 +1586,10 @@ void LanistaServer::cmdQmlGet(const QJsonObject& p, Replier reply) const
     // `object` is a handle-or-name: resolveTarget() accepts an h<N> from the last
     // ui-snapshot as well as an objectName (name lookups are unchanged).
     const QString ref = p.value(QStringLiteral("object")).toString();
-    QQuickItem* item = resolveTarget(ref);
+    bool ambiguous = false;
+    QQuickItem* item = resolveTarget(ref, &ambiguous);
     if (!item) {
-        reply.fail("NO_SUCH_ITEM", ref);
+        reply.fail(ambiguous ? "AMBIGUOUS_TARGET" : "NO_SUCH_ITEM", ref);
         return;
     }
     QJsonObject props;
@@ -1567,9 +1621,10 @@ void LanistaServer::cmdUiQuery(const QJsonObject& p, Replier reply)
     // ui-snapshot/dump-ui generation as well as an objectName (name lookups are
     // unchanged).
     const QString ref = p.value(QStringLiteral("object")).toString();
-    QQuickItem* item = resolveTarget(ref);
+    bool ambiguous = false;
+    QQuickItem* item = resolveTarget(ref, &ambiguous);
     if (!item) {
-        reply.fail("NO_SUCH_ITEM", ref);
+        reply.fail(ambiguous ? "AMBIGUOUS_TARGET" : "NO_SUCH_ITEM", ref);
         return;
     }
     // The rect in scene space. mapRectToScene is the transform-correct primitive:
@@ -1891,9 +1946,10 @@ QJsonObject LanistaServer::cmdUiSnapshot(const QJsonObject&)
 void LanistaServer::cmdUiClick(const QJsonObject& p, Replier reply) const
 {
     const QString ref = p.value(QStringLiteral("target")).toString();
-    QQuickItem* item = resolveTarget(ref);
+    bool ambiguous = false;
+    QQuickItem* item = resolveTarget(ref, &ambiguous);
     if (!item) {
-        reply.fail("NO_SUCH_ITEM", ref);
+        reply.fail(ambiguous ? "AMBIGUOUS_TARGET" : "NO_SUCH_ITEM", ref);
         return;
     }
     QQuickWindow* w = item->window();
@@ -1906,6 +1962,10 @@ void LanistaServer::cmdUiClick(const QJsonObject& p, Replier reply) const
     const QString clickedName = item->objectName();
     const QPointF scenePos =
         item->mapToScene(QPointF(item->width() / 2.0, item->height() / 2.0));
+    if (!unobstructed(item, scenePos, false)) {
+        reply.fail("TARGET_OBSTRUCTED", ref);
+        return;
+    }
     const QPointF globalPos = w->mapToGlobal(scenePos.toPoint());
     QMouseEvent press(QEvent::MouseButtonPress, scenePos, globalPos,
                       Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
@@ -1962,9 +2022,10 @@ void LanistaServer::cmdUiKeypress(const QJsonObject& p, Replier reply) const
 void LanistaServer::cmdUiTextInput(const QJsonObject& p, Replier reply) const
 {
     const QString ref = p.value(QStringLiteral("target")).toString();
-    QQuickItem* item = resolveTarget(ref);
+    bool ambiguous = false;
+    QQuickItem* item = resolveTarget(ref, &ambiguous);
     if (!item) {
-        reply.fail("NO_SUCH_ITEM", ref);
+        reply.fail(ambiguous ? "AMBIGUOUS_TARGET" : "NO_SUCH_ITEM", ref);
         return;
     }
     QQuickWindow* w = item->window();
@@ -1972,9 +2033,18 @@ void LanistaServer::cmdUiTextInput(const QJsonObject& p, Replier reply) const
         reply.fail("NO_WINDOW", ref);
         return;
     }
+    if (!item->isVisible() || !item->isEnabled()) {
+        reply.fail("NOT_ACTIONABLE", ref);
+        return;
+    }
+    QPointer<QQuickItem> target(item);
     item->forceActiveFocus();
     const QString text = p.value(QStringLiteral("text")).toString();
     for (const QChar ch : text) {
+        if (!target || !target->hasActiveFocus()) {
+            reply.fail("FOCUS_LOST", ref);
+            return;
+        }
         QKeyEvent ev(QEvent::KeyPress, 0, Qt::NoModifier, QString(ch));
         ev.setTimestamp(m_inputClock.elapsed());
         QCoreApplication::sendEvent(w, &ev);
@@ -1993,9 +2063,10 @@ void LanistaServer::cmdUiTextInput(const QJsonObject& p, Replier reply) const
 void LanistaServer::cmdUiScroll(const QJsonObject& p, Replier reply) const
 {
     const QString ref = p.value(QStringLiteral("target")).toString();
-    QQuickItem* item = resolveTarget(ref);
+    bool ambiguous = false;
+    QQuickItem* item = resolveTarget(ref, &ambiguous);
     if (!item) {
-        reply.fail("NO_SUCH_ITEM", ref);
+        reply.fail(ambiguous ? "AMBIGUOUS_TARGET" : "NO_SUCH_ITEM", ref);
         return;
     }
     QQuickWindow* w = item->window();
@@ -2015,12 +2086,17 @@ void LanistaServer::cmdUiScroll(const QJsonObject& p, Replier reply) const
     }
     const QPointF scenePos = item->mapToScene(
         QPointF(item->width() * xFraction, item->height() * yFraction));
+    if (!unobstructed(item, scenePos, true)) {
+        reply.fail("TARGET_OBSTRUCTED", ref);
+        return;
+    }
     const QPointF globalPos = w->mapToGlobal(scenePos.toPoint());
+    const QString scrolledName = item->objectName();
     QWheelEvent ev(scenePos, globalPos, QPoint(0, 0), QPoint(0, dy),
                    Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
     ev.setTimestamp(m_inputClock.elapsed());
     QCoreApplication::sendEvent(w, &ev);
-    reply.reply({{QStringLiteral("scrolled"), item->objectName()},
+    reply.reply({{QStringLiteral("scrolled"), scrolledName},
                  {QStringLiteral("dy"), dy}});
 }
 
@@ -2094,7 +2170,8 @@ void LanistaServer::cmdUiWaitFor(const QJsonObject& p, Replier reply)
                 // time any client takes a ui-snapshot, and from then on resolves to
                 // a clean miss — so the wait simply rides on to WAIT_TIMEOUT rather
                 // than ever matching the wrong item.
-                if (QQuickItem* item = resolveTarget(objName)) {
+                bool ambiguous = false;
+                if (QQuickItem* item = resolveTarget(objName, &ambiguous)) {
                     if (QJsonValue::fromVariant(item->property(propKey.constData()))
                         == wanted) {
                         timer->stop();
@@ -2103,6 +2180,12 @@ void LanistaServer::cmdUiWaitFor(const QJsonObject& p, Replier reply)
                                      {QStringLiteral("value"), wanted}});
                         return;
                     }
+                }
+                if (ambiguous) {
+                    timer->stop();
+                    timer->deleteLater();
+                    reply.fail("AMBIGUOUS_TARGET", objName);
+                    return;
                 }
                 if (QDateTime::currentMSecsSinceEpoch() > deadline) {
                     timer->stop();

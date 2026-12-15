@@ -968,6 +968,34 @@ public:
         return true;
     }
 
+    // Internal identity index for exact resume and watched-state queries.
+    // Keep reopen payloads and provider metadata out of the index.
+    Q_INVOKABLE QVariantList videoIdentities() const {
+        QVariantList rows;
+        if (!healthy()) return rows;
+        QSet<QString> seen;
+        for (const auto &value : m_map) {
+            const auto rec = value.toMap();
+            if (rec.value(QStringLiteral("kind")).toString() != QLatin1String("video")) continue;
+            const auto id = rec.value(QStringLiteral("id")).toString();
+            if (id.isEmpty()) continue;
+            seen.insert(id);
+            rows.append(QVariantMap{{"id", id}, {"resumeRecord", true},
+                {"hidden", rec.value(QStringLiteral("_homeServerHidden")).toBool()},
+                {"dismissed", m_dismissedContinueGroups.contains(continueGroupKey(rec))}});
+        }
+        const auto prefix = QStringLiteral("video/watchedMark/");
+        for (const auto &key : m_settings->allKeys()) {
+            if (!key.startsWith(prefix)) continue;
+            const QString id = key.mid(prefix.size());
+            if (!id.isEmpty() && !seen.contains(id))
+                rows.append(QVariantMap{{"id", id}, {"resumeRecord", false}});
+        }
+        return rows;
+    }
+
+    Q_INVOKABLE QString videoRootId(const QString &id) const { return seriesRootId(id); }
+
     Q_INVOKABLE QVariantMap videoResetScope(const QString &id) const {
         if (id.isEmpty() || !healthy())
             return {};

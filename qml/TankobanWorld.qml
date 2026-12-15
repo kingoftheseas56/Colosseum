@@ -323,6 +323,7 @@ WorldPage {
     //    self-scrolling GridView pattern Theatre's own LibraryPage already ships. A card
     //    tap always opens Details for now (TB-001; no progress means no row can be
     //    "started" yet) via the existing collectionOpenRequested door. ──
+    readonly property alias libraryControls: libraryPage
     TankobanLibraryTab {
         id: libraryPage
         visible: tanko.activeTab === "library"

@@ -4,7 +4,7 @@ function commands() {
         { name: "settings.set-extension-enabled", strict: true, description: "Enable or disable one installed extension.",
           arguments: Object.assign({}, target, {enabled: "required boolean"}), returns: "revision, instance, enabled, index" },
         { name: "settings.move-extension", strict: true, description: "Move one installed extension in registry order.",
-          arguments: Object.assign({}, target, {index: "zero-based registry position"}), returns: "revision, instance, enabled, index" },
+          arguments: Object.assign({}, target, {index: "absolute registry position OR supply world and direction", world: "world from settings.extensions", direction: "up or down within world"}), returns: "revision, instance, enabled, index" },
         { name: "settings.remove-extension", strict: true, description: "Uninstall one non-core registry extension.",
           arguments: Object.assign({}, target, {confirm: "required true"}), returns: "revision, instance, removed" },
         { name: "settings.state", description: "Read shell motion, content policy and settings navigation state",
@@ -89,7 +89,7 @@ function instanceId(entry) {
 }
 
 function editable(entry) {
-    return !entry.core && entry.id !== "colosseum.vinyl.ytdlp" && /^https?:\/\//i.test(entry.transportUrl)
+    return !entry.core && /^(?:https?|colosseum):\/\//i.test(entry.transportUrl)
 }
 
 function changeExtension(command, args) {
@@ -108,20 +108,35 @@ function changeExtension(command, args) {
     const url = matches[0].transportUrl
     const remove = command === "settings.remove-extension"
     const move = command === "settings.move-extension"
+    if (matches[0].id === "colosseum.vinyl.ytdlp" && !remove)
+        return {error: "WRONG_STATE", message: "The Vinyl resolver supports uninstall only."}
+    let destination = null
     if (remove) {
         if (args.confirm !== true) return invalid
         Extensions.removeInstance(url)
     } else if (move) {
-        if (!Number.isInteger(args.index) || args.index < 0 || args.index >= before.length
-                || !editable(before[args.index])) return invalid
-        Extensions.moveInstanceTo(url, args.index)
+        if (args.direction !== undefined || args.world !== undefined) {
+            if (args.index !== undefined || !["up", "down"].includes(args.direction)
+                    || !ExtCatalog.inWorld(matches[0], args.world)) return invalid
+            destination = ExtCatalog.moveDestination(before, args.world, url, args.direction === "up" ? -1 : 1)
+            if (!destination) return {error: "WRONG_STATE", message: "No adjacent well in this world."}
+        } else {
+            if (!Number.isInteger(args.index) || args.index < 0 || args.index >= before.length
+                    || !editable(before[args.index])) return invalid
+            destination = {transportUrl: url, index: args.index}
+        }
+        const movers = before.filter(item => item.transportUrl === destination.transportUrl)
+        if (movers.length !== 1 || !editable(movers[0]) || !editable(before[destination.index])) return invalid
+        Extensions.moveInstanceTo(destination.transportUrl, destination.index)
     } else {
         if (typeof args.enabled !== "boolean") return invalid
         Extensions.setEnabledInstance(url, args.enabled)
     }
     const after = Extensions.installed()
     const index = after.findIndex(entry => entry.transportUrl === url)
-    if (remove ? index !== -1 : index < 0 || (move ? index !== args.index : after[index].enabled !== args.enabled))
+    if (remove ? index !== -1 : index < 0 || (move
+            ? !after[destination.index] || after[destination.index].transportUrl !== destination.transportUrl
+            : after[index].enabled !== args.enabled))
         return {error: "SAVE_FAILED", message: "The registry did not apply the requested change."}
     if (remove) return {instance: args.instance, revision: Extensions.revision, removed: true}
     return {instance: args.instance, revision: Extensions.revision, index: index, enabled: after[index].enabled}
@@ -144,6 +159,8 @@ function extensionsState(args) {
         // Transport URLs may contain credentials. Manifest IDs identify an add-on
         // family and can repeat when it has multiple configured installations.
         items.push({
+            worlds: ExtCatalog.worldsFor(entry), well: ExtCatalog.isWell(entry),
+            canRemove: editable(entry), canToggle: editable(entry) && id !== "colosseum.vinyl.ytdlp",
             instance: instanceId(entry), editable: editable(entry), index: i,
             id: /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id) ? id : null,
             enabled: entry.enabled === true,

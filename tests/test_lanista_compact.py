@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -38,6 +39,16 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(exact["commands"], [self.commands[1]])
         self.assertFalse(bad["ok"] or invalid["ok"])
         self.app.call.assert_not_called()
+
+    def test_app_is_default_and_legacy_tools_require_opt_in(self):
+        with patch.dict(os.environ, {"COLOSSEUM_LANISTA_LEGACY": "0"}):
+            tools = server.handle("tools/list", {}, 1)["tools"]
+            self.assertEqual(tools[0]["name"], "app")
+            self.assertTrue(server.LEGACY.isdisjoint(t["name"] for t in tools))
+            with self.assertRaises(server.RpcError):
+                server.handle("tools/call", {"name": "lanista_call"}, 2)
+        with patch.dict(os.environ, {"COLOSSEUM_LANISTA_LEGACY": "1"}):
+            self.assertTrue(server.LEGACY.issubset(t["name"] for t in server.available_tools()))
 
     def test_check_returns_evidence_even_on_mismatch(self):
         _, ok, wrong, missing = self.send(
@@ -84,6 +95,16 @@ class SnapshotTests(unittest.TestCase):
         if not args.get("full"):
             self.assertLessEqual(len(text), args.get("maxChars", 4096))
         return json.loads(text)
+
+    def test_app_calls_require_live_bound_identity(self):
+        with patch.object(server.playback, "_request", return_value={"result": {"world": "Home"}}) as request:
+            self.assertTrue(server.tool_app({"action": "shell.state"})["isError"])
+            request.assert_not_called()
+            server.SESSION.update(pid=123, drive=True, apiIdentity="bound")
+            result = server.tool_app({"action": "shell.state"})
+            self.assertFalse(result["isError"])
+            self.assertEqual(request.call_args.kwargs["expectedSessionId"], "bound")
+            self.assertEqual(request.call_args.kwargs["expectedPid"], 123)
 
     def test_pages_preserve_handles_and_full_evidence(self):
         page = self.page(maxChars=512)
