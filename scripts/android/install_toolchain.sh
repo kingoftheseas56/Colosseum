@@ -14,6 +14,7 @@
 #   QT_ROOT                      aqt output dir              (default: $TOOLCHAIN/Qt)
 #   ANDROID_SDK_ROOT             SDK dir                     (default: $TOOLCHAIN/android-sdk)
 #   SKIP_QT=1 / SKIP_SDK=1       skip a component
+#   COLOSSEUM_ANDROID_QT_ARCHS    space-separated target kits (default: existing arm64/x86_64)
 #
 # Prints shell exports on success (also written to $TOOLCHAIN/env.sh).
 set -euo pipefail
@@ -49,10 +50,32 @@ missing_qt_modules() {
     fi
 }
 
+# Qt 6.11.1's all_os ARMv7 archive is built on Windows but includes
+# host-neutral target libraries and Unix launchers. Its qtbase archive records
+# the shell launchers as 0644 (including qt-cmake and Gradle's gradlew).
+# aqt repairs qmake/qtpaths but not these launchers. Restore only the known
+# shell scripts, not native binaries or arbitrary files in the Qt tree.
+repair_armv7_launchers() {
+    local kit=$1 launcher
+    for launcher in bin/qt-cmake bin/qt-cmake-create bin/qt-configure-module \
+        libexec/qt-cmake-private libexec/qt-cmake-standalone-test src/3rdparty/gradle/gradlew; do
+        if [[ -f "$kit/$launcher" ]]; then
+            [[ "$(head -c 2 "$kit/$launcher")" == '#!' ]] || {
+                log "ARMv7 launcher is not a shell script: $kit/$launcher"
+                return 1
+            }
+            chmod a+x "$kit/$launcher"
+        fi
+    done
+}
+
 install_qt_kit() {
     local host=$1 target=$2 arch=$3 kit_dir=$4 base_tool=$5
     local kit="$QT_ROOT/$QT_VERSION/$kit_dir"
     local -a install_args=() modules=("${QT_MODULES[@]}")
+    if [[ "$arch" == android_armv7 ]]; then
+        repair_armv7_launchers "$kit"
+    fi
     if [[ -x "$kit/$base_tool" ]]; then
         # Add missing packages to older caches without reinstalling Qt base.
         install_args+=(--noarchives)
@@ -62,6 +85,16 @@ install_qt_kit() {
         log "Qt $QT_VERSION $arch: ${modules[*]}"
         aqt install-qt "$host" "$target" "$QT_VERSION" "$arch" \
             -O "$QT_ROOT" "${install_args[@]}" -m "${modules[@]}" >&2
+    fi
+    if [[ "$arch" == android_armv7 ]]; then
+        repair_armv7_launchers "$kit"
+        [[ -f "$kit/lib/cmake/Qt6/qt.toolchain.cmake" && -x "$kit/src/3rdparty/gradle/gradlew" ]] || {
+            log "ARMv7 Qt kit lacks toolchain or executable Gradle launcher"
+            exit 1
+        }
+        if [[ -x "$kit/$base_tool" ]]; then
+            "$kit/$base_tool" --version >&2
+        fi
     fi
     mapfile -t modules < <(missing_qt_modules "$kit")
     if [[ ! -x "$kit/$base_tool" ]] || ((${#modules[@]})); then
@@ -81,7 +114,9 @@ if [[ "${SKIP_QT:-0}" != 1 ]]; then
         python3 -m pip install --quiet "aqtinstall==3.3.0"
     fi
     install_qt_kit linux desktop linux_gcc_64 gcc_64 bin/qmake
-    for arch in android_arm64_v8a android_x86_64; do
+    read -r -a target_archs <<< "${COLOSSEUM_ANDROID_QT_ARCHS:-android_arm64_v8a android_x86_64}"
+    for arch in "${target_archs[@]}"; do
+        case "$arch" in android_arm64_v8a|android_x86_64|android_armv7) ;; *) log "unsupported Qt target: $arch"; exit 2 ;; esac
         install_qt_kit all_os android "$arch" "$arch" bin/qt-cmake
     done
 fi

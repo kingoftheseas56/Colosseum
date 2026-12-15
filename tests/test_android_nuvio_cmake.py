@@ -36,7 +36,7 @@ set(Qt6_FOUND TRUE)
             if app_wiring:
                 main = (ROOT / "native/CMakeLists.txt").read_text()
                 start = main.index('if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR (ANDROID AND COLOSSEUM_NUVIO_ANDROID))')
-                end = main.index('\nif(ANDROID)\n    target_sources(colosseum PRIVATE update/UpdateTrust.cpp)', start)
+                end = main.index('\ntarget_sources(colosseum PRIVATE\n    update/UpdateVersion.cpp', start)
                 wiring = main[start:end]
                 (root / "nuvio").symlink_to(ROOT / "native/nuvio", target_is_directory=True)
                 (root / "engine").symlink_to(ROOT / "native/engine", target_is_directory=True)

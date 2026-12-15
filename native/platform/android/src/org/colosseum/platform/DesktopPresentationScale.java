@@ -7,7 +7,12 @@ public final class DesktopPresentationScale {
     // A display that already fits the desktop canvas needs no additional magnification.
     // Smaller displays retain the installed phone composition after fitting that canvas.
     public static float defaultVisualZoom(float baselineScale) {
-        return baselineScale >= 1f ? 1f : 1.5f;
+        return defaultVisualZoom(baselineScale, false);
+    }
+
+    public static float defaultVisualZoom(float baselineScale, boolean television) {
+        // A TV's reported logical density must not select the phone magnification.
+        return television || baselineScale >= 1f ? 1f : 1.5f;
     }
 
     public static float forBounds(int width, int height, float density) {

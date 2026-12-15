@@ -17,7 +17,11 @@ Item {
 
     // The expanded dock/fan is visual chrome, so arrows follow its geometry instead
     // of the incidental QML child order. Boundary keys remain available to the host.
-    KeyboardSpatialNavigator { id: spatialNav; root: bar }
+    KeyboardSpatialNavigator {
+        id: spatialNav
+        root: bar
+        onBoundaryRequested: (key, fromItem) => bar.boundaryArrowRequested(key, fromItem)
+    }
 
     Theme { id: theme }
 
@@ -62,6 +66,8 @@ Item {
     signal screenshotRequested()
     signal recorderRequested()
     Keys.onPressed: (event) => spatialNav.handle(event)
+    Keys.onReleased: (event) => spatialNav.handleRelease(event)
+    signal boundaryArrowRequested(int key, Item fromItem)
 
     signal switchRequested(string id)
     signal closeRequested(string id)
@@ -165,7 +171,10 @@ Item {
         })
     }
     function focusPickerButton() {
+        if (!bar.visible || !bar.enabled || !startInput.visible || !startInput.enabled)
+            return false
         startInput.forceActiveFocus(Qt.TabFocusReason)
+        return startInput.activeFocus === true
     }
     function focusCollectionsAction() {
         Qt.callLater(function() {

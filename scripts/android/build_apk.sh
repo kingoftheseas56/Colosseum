@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Configure and build a single-ABI debug APK of Colosseum.
 #
-# Usage: scripts/android/build_apk.sh <arm64-v8a|x86_64> [output-dir]
+# Usage: scripts/android/build_apk.sh <arm64-v8a|x86_64|armeabi-v7a> [output-dir]
 #
 # Requires the toolchain from scripts/android/install_toolchain.sh (source its env.sh) and the
 # dependency prefix from scripts/android/build_deps.sh. The APK is copied to
@@ -21,13 +21,14 @@
 #   COLOSSEUM_ANDROID_KEY_ALIAS          each other. Never a release key. (alias default: colosseum-test)
 set -euo pipefail
 
-ABI="${1:?usage: build_apk.sh <arm64-v8a|x86_64> [output-dir]}"
+ABI="${1:?usage: build_apk.sh <arm64-v8a|x86_64|armeabi-v7a> [output-dir]}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BUILD_ROOT="${COLOSSEUM_ANDROID_BUILD:-$REPO/native/build-android}"
 OUT_DIR="${2:-$BUILD_ROOT/out}"
 JOBS="${JOBS:-$(nproc)}"
 case "$ABI" in
     arm64-v8a) QT_ARCH=android_arm64_v8a ;;
+    armeabi-v7a) QT_ARCH=android_armv7 ;;
     x86_64)    QT_ARCH=android_x86_64 ;;
     *) echo "unsupported ABI: $ABI" >&2; exit 2 ;;
 esac
@@ -46,6 +47,8 @@ BUILD_DIR="$BUILD_ROOT/$ABI"
     -DQT_HOST_PATH="$COLOSSEUM_QT_HOST_ROOT" \
     -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
     -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+    -DANDROID_ABI="$ABI" \
+    -DANDROID_PLATFORM=android-28 \
     -DCMAKE_PREFIX_PATH="$DEPS_PREFIX" \
     -DCMAKE_FIND_ROOT_PATH="$DEPS_PREFIX" \
     -DOPENSSL_ROOT_DIR="$DEPS_PREFIX" \
