@@ -163,9 +163,30 @@ Item {
     signal openExtensionsRequested()
     property var audiobookBridge: null
     signal audiobookBridgeRequested(var bridge)
+    signal readAlongRequested(var ebook, string recordingKey)
+    readonly property string selectedRecording: audiobookBridge?.recordingKey || audioRecordingKey
+    readonly property bool canReadAndListen: !!localPath && !!selectedRecording && !pendingReadActive
+
+    function readAndListen() {
+        const key = detail.selectedRecording
+        const path = detail.localPath
+        detail.refreshLocal()
+        if (!detail.canReadAndListen || detail.localPath !== path || detail.selectedRecording !== key
+                || !detail.audiobooksRef || !detail.audiobooksRef.isDownloaded(key)) {
+            detail.loadAudiobookSources()
+            return
+        }
+        detail._invalidateReadIntent()
+        const copy = detail.localReadCopy
+        detail.readAlongRequested(Object.assign({}, detail.book, {
+            path: path, editionId: copy ? copy.id : "", editionTransport: copy ? copy.transport : "",
+            audiobookWorkId: detail.audiobookBridge?.workId || detail.book.audiobookWorkId || ""
+        }), key)
+    }
     readonly property bool hasAudiobookBridge: !!audiobookBridge
         && !!(audiobookBridge.recordingKey || audiobookBridge.workId)
-    onHasAudiobookBridgeChanged: detail.loadAudiobookSources()
+    readonly property string bridgeRecording: audiobookBridge?.recordingKey || ""
+    onBridgeRecordingChanged: detail.loadAudiobookSources()
 
     property var abRows: []
     property bool abLoading: false
@@ -325,25 +346,29 @@ Item {
         detail.abLookupUnavailable = false
         detail.audioRecordingKey = ""
         detail.audioLocal = false
-        if (detail.hasAudiobookBridge || !detail.book || !detail.book.title) return
+        if (!detail.book || !detail.book.title) return
         // bookChanged can run before the pairKey binding has been notified.
         const key = detail.book.pairKey || BiblioApi.pairKey(detail.book.title, detail.book.author)
         abCol.syncStatus(key)
         if (!detail.audiobookBusy(abCol.abState) && abCol.abState !== "done")
             abCol.abActiveSlug = ""
         const downloads = detail.audiobooksRef
-        if (downloads && downloads.isDownloaded(key)) {
+        if (detail.audiobookBridge?.recordingKey && downloads && downloads.isDownloaded(detail.audiobookBridge.recordingKey)) {
+            detail.audioRecordingKey = detail.audiobookBridge.recordingKey
+            detail.audioLocal = true
+        } else if (!detail.audiobookBridge?.needsChoice && downloads && downloads.isDownloaded(key)) {
             detail.audioRecordingKey = downloads.resolveRecordingKey ? downloads.resolveRecordingKey(key) : key
             detail.audioLocal = !!detail.audioRecordingKey
         }
         if (detail.audioLocal || !detail.audiobookBayEnabled || !detail.abLookupRequested) return
         detail.abLoading = true
-        detail.abRequest = Abb.resolveAudiobook(detail.book.title, detail.book.author, function(result, reason) {
+        const matcher = typeof AudiobookRecordingMatcher !== "undefined" ? AudiobookRecordingMatcher : null
+        detail.abRequest = Abb.bookCatalogue(detail.book.title, detail.book.author, matcher, function(rows, failed, complete) {
             if (!detail || !detail.audiobookBayEnabled || generation !== detail.audiobookGeneration
                     || key !== detail.pairKey) return
-            detail.abRows = result && result.rows ? result.rows : []
-            detail.abLoading = false
-            detail.abLookupUnavailable = !!reason
+            detail.abRows = rows
+            detail.abLoading = !complete
+            detail.abLookupUnavailable = failed
         }) || null
     }
 
@@ -909,23 +934,24 @@ Item {
             session.openFor(detail.audioRecordingKey, detail.book, false)
     }
     function activateAudiobookRow(row) {
-        if (!row || detail.audioLocal || detail.hasAudiobookBridge) return
+        if (!row || detail.audioLocal || !row.infoHash || !detail.abRows.some(item => item.slug === row.slug && item.infoHash === row.infoHash)) return
         if (detail.audiobookBusy(abCol.abState)) return
         abCol.syncStatus()
         if (detail.audiobookBusy(abCol.abState)) return
         if (!detail.audiobookBayEnabled || !detail.audiobooksRef) return
         abCol.abActiveSlug = row.slug; abCol.abState = "resolving"
-        var gen = detail.audiobookGeneration
-        var key = detail.pairKey
-        var slug = row.slug
-        Abb.fetchInfoHash(slug, function(d) {
-            if (!detail || !detail.audiobookBayEnabled || gen !== detail.audiobookGeneration
-                    || key !== detail.pairKey || slug !== abCol.abActiveSlug) return
-            if (!d || !d.infoHash) { abCol.abState = "failed"; return }
-            var bookId = (detail.localPath && typeof Reader2Bridge !== 'undefined') ? Reader2Bridge.bookKey(detail.localPath) : ""
-            detail.audiobooksRef.downloadAudiobook(detail.pairKey, d.infoHash, detail.book.title || "", detail.book.author || "", bookId, detail.localPath || "")
-            if (detail.collectionRef) detail.collectionRef.add("biblio", detail.collectionEntry())
-        })
+        const bookId = (detail.localPath && typeof Reader2Bridge !== 'undefined') ? Reader2Bridge.bookKey(detail.localPath) : ""
+        const recording = detail.pairKey + "#src:" + row.infoHash
+        if (!detail.audiobooksRef.downloadRecording({
+            pairKey: detail.pairKey, recordingKey: recording, infoHash: row.infoHash,
+            workId: detail.audiobookBridge?.workId || "", title: detail.book.title, author: detail.book.author,
+            sourceKind: "abb", sourceRef: row.slug, narrators: row.narrators, language: row.language,
+            abridgement: row.abridgement, format: row.format, bookId: bookId, bookPath: detail.localPath
+        })) {
+            if (abCol.abState === "resolving") abCol.syncStatus(recording)
+            return
+        }
+        if (detail.collectionRef) detail.collectionRef.add("biblio", detail.collectionEntry())
     }
 
     function selectDownloadedCopy(transport, id) {
@@ -1238,6 +1264,28 @@ Item {
                             anchors.bottomMargin: -layout.targetInset(parent.height)
                             focusEnabled: primaryCta.enabled; accessibleName: detail.primaryReadLabel()
                             focusRadius: primaryCta.radius; onTriggered: detail.readBook()
+                        }
+                    }
+                    Rectangle {
+                        id: pairedCta
+                        objectName: "biblioReadAndListen"
+                        width: parent.width; height: layout.bookPrimaryHeight; radius: primaryCta.radius
+                        enabled: detail.canReadAndListen
+                        color: enabled ? theme.gold : "transparent"
+                        border.width: enabled ? 0 : 1; border.color: theme.edge
+                        Text {
+                            id: pairedLabel
+                            anchors.centerIn: parent
+                            text: qsTr("Read & Listen")
+                            color: pairedCta.enabled ? "#181510" : theme.inkDimmer
+                            font.family: theme.ui; font.pixelSize: 15; font.weight: Font.Bold
+                        }
+                        KeyboardAction {
+                            anchors.fill: parent
+                            focusEnabled: pairedCta.enabled; accessibleName: pairedLabel.text
+                            focusRadius: pairedCta.radius
+                            onActiveFocusChanged: if (activeFocus) detail.ensureBookItemVisible(pairedCta)
+                            onTriggered: detail.readAndListen()
                         }
                     }
                     Text {
@@ -1623,19 +1671,18 @@ Item {
 
                 // Keep AudioBookBay available for ebooks outside the recording catalogue.
 
-                Item { visible: !detail.hasAudiobookBridge; width: 1; height: 30 }
+                Item { width: 1; height: 30 }
                 Text {
-                    visible: !detail.hasAudiobookBridge
                     text: "AUDIOBOOK" + (detail.audioLocal || detail.abLookupUnavailable
                           || !detail.audiobookBayEnabled || !detail.abLookupRequested ? "" : detail.abLoading ? "  ·  SEARCHING…"
                           : (detail.abRows.length > 0 ? "  ·  " + detail.abRows.length : "  ·  NONE"))
                     color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
                     font.weight: Font.DemiBold; font.letterSpacing: 1.6
                 }
-                Item { visible: !detail.hasAudiobookBridge; width: 1; height: 12 }
+                Item { width: 1; height: 12 }
                 SourceExtensionPrompt {
                     width: Math.min(parent.width, 640)
-                    visible: !detail.hasAudiobookBridge && !detail.audioLocal && !detail.audiobookBayEnabled
+                    visible: !detail.audioLocal && !detail.audiobookBayEnabled
                     namePrefix: "audiobookSource"
                     message: qsTr("AudioBookBay is needed to find audiobook downloads.")
                     androidHost: detail.androidHost
@@ -1648,7 +1695,7 @@ Item {
                 }
                 Glass {
                     id: audiobookList
-                    visible: !detail.hasAudiobookBridge && (detail.audioLocal || detail.audiobookBayEnabled)
+                    visible: detail.audioLocal || detail.audiobookBayEnabled
                     backdrop: detail.backdrop
                     width: Math.min(parent.width, 640); radius: 14
                     height: abCol.implicitHeight
@@ -1669,16 +1716,20 @@ Item {
                         property string abState: "idle"
                         property string abActiveSlug: ""     // the row being downloaded
                         property real abPct: 0
+                        function belongsHere(key) {
+                            return !!key && (key === detail.pairKey || key === detail.selectedRecording
+                                || (!!detail.pairKey && key.startsWith(detail.pairKey + "#src:")))
+                        }
                         Connections {
                             target: detail.audiobooksRef
-                            function onResolving(key) { if (key === detail.pairKey) abCol.syncStatus() }
-                            function onProgress(key, rcv, tot) { if (key === detail.pairKey) { abCol.abState = "downloading"; abCol.abPct = tot > 0 ? rcv / tot : 0 } }
+                            function onResolving(key) { if (abCol.belongsHere(key)) abCol.syncStatus(key) }
+                            function onProgress(key, rcv, tot) { if (abCol.belongsHere(key)) { abCol.abState = "downloading"; abCol.abPct = tot > 0 ? rcv / tot : 0 } }
                             function onFinished(key, path) {
-                                if (key === detail.pairKey) detail.loadAudiobookSources()
+                                if (abCol.belongsHere(key)) detail.loadAudiobookSources()
                             }
-                            function onFailed(key, why) { if (key === detail.pairKey) abCol.abState = "failed" }
+                            function onFailed(key, why) { if (abCol.belongsHere(key)) abCol.abState = "failed" }
                             function onRemoved(key) {
-                                if (key !== detail.pairKey) return
+                                if (!abCol.belongsHere(key)) return
                                 detail.loadAudiobookSources()
                             }
                         }
@@ -1710,7 +1761,7 @@ Item {
                             }
                         }
                         Item {
-                            visible: detail.audioLocal || detail.abLoading || detail.abRows.length === 0
+                            visible: detail.audioLocal || detail.abLoading || detail.abLookupUnavailable || detail.abRows.length === 0
                             width: parent.width; height: 52
                             Text {
                                 objectName: "biblioAudiobookStatus"
@@ -1720,9 +1771,9 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: detail.audioLocal ? qsTr("Downloaded")
                                     : detail.abLoading ? qsTr("Searching AudioBookBay…")
-                                    : detail.abLookupUnavailable ? qsTr("AudioBookBay unavailable")
+                                    : detail.abLookupUnavailable ? (detail.abRows.length ? qsTr("Some editions unavailable") : qsTr("AudioBookBay unavailable"))
                                     : !detail.abLookupRequested ? qsTr("Search AudioBookBay for releases")
-                                    : qsTr("No audiobook found")
+                                    : qsTr("No matching AudioBookBay editions")
                                 color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
                                 wrapMode: Text.WordWrap
                             }
@@ -1748,7 +1799,7 @@ Item {
                                 id: abRow
                                 required property var modelData
                                 required property int index
-                                width: parent.width; height: 52
+                                width: parent.width; height: 84
                                 // this row reflects the download state ONLY if it's the active pick
                                 readonly property string rowState: (modelData.slug === abCol.abActiveSlug) ? abCol.abState : "idle"
                                 Rectangle { anchors.fill: parent; color: audiobookList.activeFocus && audiobookList.currentIndex === index
@@ -1764,9 +1815,29 @@ Item {
                                             text: (abRow.modelData.format || "AUDIO").toUpperCase().substring(0,6)
                                             color: theme.inkDim; font.family: theme.ui; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 0.6 }
                                     }
-                                    Text { anchors.verticalCenter: parent.verticalCenter
-                                        text: [abRow.modelData.size, abRow.modelData.language, abRow.modelData.posted].filter(function(s){return s}).join("   ·   ")
-                                        color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13 }
+                                    Column {
+                                        width: Math.max(1, abRow.width - 160)
+                                        spacing: 4
+                                        Text {
+                                            width: parent.width; elide: Text.ElideRight
+                                            text: abRow.modelData.title + " · " + abRow.modelData.author
+                                            textFormat: Text.PlainText
+                                            color: theme.ink; font.family: theme.ui; font.pixelSize: 14; font.weight: Font.DemiBold
+                                        }
+                                        Text {
+                                            width: parent.width; elide: Text.ElideRight
+                                            visible: abRow.modelData.narrators.length > 0
+                                            text: qsTr("Narrated by %1").arg(abRow.modelData.narrators.join(", "))
+                                            textFormat: Text.PlainText
+                                            color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13
+                                        }
+                                        Text {
+                                            width: parent.width; elide: Text.ElideRight
+                                            text: [abRow.modelData.language, abRow.modelData.abridgement, abRow.modelData.size].filter(Boolean).join(" · ")
+                                            textFormat: Text.PlainText
+                                            color: theme.inkDim; font.family: theme.ui; font.pixelSize: 12
+                                        }
+                                    }
                                 }
                                 Text {
                                     anchors.right: parent.right; anchors.rightMargin: 18; anchors.verticalCenter: parent.verticalCenter
