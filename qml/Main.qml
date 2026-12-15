@@ -5016,11 +5016,11 @@ Window {
         return key
     }
 
-    function openReadAlong(ebook, recordingKey) {
+    function openReadAlong(ebook, recordingKey, fromBook) {
         if (!ebook || !ebook.path || !recordingKey) return
         const path = win.resolvedDownloadPath(ebook.path)
         if (!path) return
-        const current = audiobookFlow.currentPage
+        const current = fromBook ? null : audiobookFlow.currentPage
         const meta = Object.assign({}, ebook, { audiobookWorkId: current && current.route
                 ? current.route.workId || ebook.audiobookWorkId : ebook.audiobookWorkId })
         audiobookReaderArrival = { path: path, recordingKey: recordingKey }
@@ -7170,6 +7170,7 @@ Window {
             item.minimizeRequested.connect(win.minimizeShell)
             item.fullscreenRequested.connect(win.toggleFullscreenShell)
             item.closeRequested.connect(function() { win.requestApplicationQuit() })
+            item.readAlongRequested.connect(function(ebook, key) { win.openReadAlong(ebook, key, true) })
             item.readRequested.connect(win.openBookSession)
         }
     }

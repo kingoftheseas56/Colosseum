@@ -327,6 +327,80 @@ function relevantRows(rows, title, author) {
     return out;
 }
 
+// A book page owns this temporary catalogue. A listing is never a library ID.
+// Keep the broader relevantRows() search for the manual sources and bundle picker.
+function workMatches(matcher, title, author, releaseTitle, releaseAuthor) {
+    if (!title || !author || !releaseTitle || !releaseAuthor) return false;
+    if (matcher && typeof matcher.matchesWork === "function")
+        return matcher.matchesWork(title, author, releaseTitle, releaseAuthor);
+    // Older hosts can hot-load this QML before the native update.
+    return title.trim().toLowerCase() === releaseTitle.trim().toLowerCase()
+        && author.trim().toLowerCase() === releaseAuthor.trim().toLowerCase();
+}
+
+function editionFor(matcher, title, author, row, facts) {
+    if (!facts || !facts.title || !facts.infoHash || facts.audioFileCount === 0 && facts.fileCount > 0)
+        return null;
+    const credit = facts.author || row.author || "";
+    let name = facts.title.trim();
+    // The detail heading often includes the author; the search card already split it.
+    for (const suffix of [credit, row.author]) {
+        if (suffix && name.toLowerCase().endsWith(" - " + suffix.toLowerCase()))
+            name = name.slice(0, -suffix.length - 3).trim();
+    }
+    if (!workMatches(matcher, title, author, name, credit)) return null;
+    return Object.assign({}, row, {
+        title: name, author: credit, language: facts.language || row.language,
+        format: facts.format || row.format, abridgement: facts.abridgement || "",
+        narrators: facts.narrator || [], infoHash: facts.infoHash
+    });
+}
+
+function bookCatalogue(title, author, matcher, done) {
+    const pending = [];
+    const seen = Object.create(null);
+    const rows = [];
+    let cancelled = false, failed = false, searchHandle, detailHandle;
+    function next() {
+        if (cancelled) return;
+        if (!pending.length) {
+            done(rows.slice(), failed, true);
+            return;
+        }
+        const row = pending.shift();
+        detailHandle = fetchDetail(row.slug, function(facts, error) {
+            if (cancelled) return;
+            if (error || !facts) failed = true;
+            const edition = editionFor(matcher, title, author, row, facts);
+            if (edition && !rows.some(function(item) { return item.infoHash === edition.infoHash; })) {
+                rows.push(edition);
+                if (pending.length) done(rows.slice(), false, false);
+            }
+            next();
+        });
+    }
+    searchHandle = search(searchTerm(title, author), 1, function(page, error) {
+        if (cancelled || (page && page.stale && !error)) return;
+        if (error || !page || page.offline) {
+            done([], true, true);
+            return;
+        }
+        for (const row of page.rows || []) {
+            if (!row.slug || seen[row.slug] || row.bundle) continue;
+            // If a credit is missing, require the title first and confirm the author on detail.
+            if (!workMatches(matcher, title, author, row.title, row.author || author)) continue;
+            seen[row.slug] = true;
+            pending.push(row);
+        }
+        next();
+    });
+    return { cancel: function() {
+        cancelled = true;
+        if (searchHandle) searchHandle.cancel();
+        if (detailHandle) detailHandle.cancel();
+    }};
+}
+
 // Compatibility helpers use the same metadata lookups as the Sources page.
 function resolveAudiobook(title, author, done) {
     return search(searchTerm(title, author), 1, function(page, reason) {

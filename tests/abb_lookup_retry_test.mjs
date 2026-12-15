@@ -54,7 +54,7 @@ function search() {
 }
 
 const row = { slug: 'joe-country', title: 'Joe Country', author: 'Mick Herron' };
-const success = rows => ({ contractVersion: 1, sourceId: 'audiobookbay', result: { page: 1, rows } });
+const success = rows => ({ contractVersion: 1, sourceId: 'audiobookbay', result: { page: 1, hasMore: false, rows } });
 const recovered = search();
 time = 1500;
 requests[0].respond(502, {});
