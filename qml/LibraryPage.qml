@@ -1,9 +1,8 @@
-// LibraryPage — Theatre's Library (Stage 2), the fifth tab. The "Shelf Ledger" design
+// LibraryPage — shared Theatre and Vinyl library. The "Shelf Ledger" design
 // (agents/colosseum-library-tab-mock.html, approved by Hemanth): the ledger leads (every
 // fragment IS a filter), the quiet bar (sort / type / airing pills), and a life-marked
-// poster wall with a floating ⋮ menu. Renders as tab content inside TheatreWorld (no
-// standalone chrome). All derivations are LibraryApi (headless-proven); the page only
-// paints and wires. Context properties (Collection/Progress/LocalDownloads) are typeof-
+// poster wall with a floating ⋮ menu. Theatre uses LibraryApi. Vinyl supplies its own
+// projected entries and artwork through VinylLibraryTab. Context properties (Collection/Progress/LocalDownloads) are typeof-
 // guarded so it constructs offscreen for the harness.
 import QtQuick
 import QtQuick.Controls
@@ -14,6 +13,13 @@ import "CollectionBackfill.js" as CB
 
 Item {
     id: root
+    // Vinyl supplies its own collection, actions and square delegate. Theatre
+    // keeps its existing video model and menu without importing music types.
+    property var musicLibrary: null
+    readonly property bool music: musicLibrary !== null
+    readonly property real libraryInset: music && width < 760 ? 12 : Math.max(64, theme.margin)
+    readonly property string controlPrefix: music ? "vinylLibrary" : "theatreLibrary"
+    function layoutWall() { wall.forceLayout() }
     AdaptiveLayout {
         id: adaptive
         androidHost: Qt.platform.os === "android" || !!(root.Window.window && root.Window.window.androidHost === true)
@@ -55,7 +61,7 @@ Item {
     }
 
     // ── page state (the ledger + quiet bar drive these) ──
-    property string sortMode: "lastWatched"   // lastWatched | added | az | year
+    property string sortMode: music ? "recent" : "lastWatched"   // lastWatched | added | az | year
     property string typeFilter: ""            // "" | movie | series
     property string airingFilter: ""          // "" | ongoing | ended
     property string stateFilter: ""           // "" | inProgress | unwatched | watched | newEpisodes | downloaded
@@ -66,11 +72,13 @@ Item {
     }
 
     // ── reactive data (recompute on Collection / Progress change) ──
-    property int collRev: (typeof Collection !== "undefined" ? Collection.revision : 0)
-    property int progRev: (typeof Progress !== "undefined" ? Progress.revision : 0)
-    property var allRows: computeRows(collRev, progRev, active)
-    property var counts: Api.ledgerCounts(allRows)
-    property var visibleRows: Api.sortRows(
+    property int collRev: !music && typeof Collection !== "undefined" ? Collection.revision : 0
+    property int progRev: !music && typeof Progress !== "undefined" ? Progress.revision : 0
+    property var allRows: music ? (active ? musicLibrary.entries : []) : computeRows(collRev, progRev, active)
+    property var counts: music ? musicLibrary.totals : Api.ledgerCounts(allRows)
+    property var visibleRows: music
+        ? musicLibrary.filterEntries(allRows, stateFilter, typeFilter, query, sortMode)
+        : Api.sortRows(
         Api.applyFilters(allRows, { stateFilter: stateFilter, typeFilter: typeFilter,
                                     airingFilter: airingFilter, query: query }),
         sortMode)
@@ -131,6 +139,7 @@ Item {
 
     function wallIdentityAt(index) {
         var row = root.visibleRows[index]
+        if (music) return row ? row.identity : ""
         return row && row.entry && row.entry.id !== undefined
             ? String(row.entry.id) : ""
     }
@@ -220,31 +229,51 @@ Item {
     Item {
         id: header
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-        anchors.leftMargin: Math.max(64, theme.margin); anchors.rightMargin: Math.max(64, theme.margin)
-        height: 76; z: 20
+        anchors.leftMargin: root.libraryInset; anchors.rightMargin: root.libraryInset
+        readonly property bool stacked: root.music && width < 870
+        height: stacked ? ledger.implicitHeight + 70
+                        : root.music ? Math.max(76, ledger.implicitHeight + 20) : 76
+        z: 20
 
         // THE SHELF LEDGER — every fragment is the filter itself (gold + underline when active)
         Flow {
-            anchors.left: parent.left; anchors.right: searchField.left; anchors.rightMargin: 24
-            anchors.verticalCenter: parent.verticalCenter
+            id: ledger
+            width: header.stacked ? header.width : Math.max(0, searchField.x - 24)
+            y: header.stacked ? 8 : (header.height - height) / 2
             spacing: 7
-            LedgerFrag { label: "saved"; value: root.counts.saved; fragKey: "" }
-            LedgerDot {}
-            LedgerFrag { label: "in progress"; value: root.counts.inProgress; fragKey: "inProgress" }
-            LedgerDot {}
-            LedgerFrag { label: "unwatched"; value: root.counts.unwatched; fragKey: "unwatched" }
-            LedgerDot {}
-            LedgerFrag { label: "watched"; value: root.counts.watched; fragKey: "watched" }
-            LedgerDot {}
-            LedgerFrag { label: "new episodes"; value: root.counts.newEpisodes; fragKey: "newEpisodes" }
-            LedgerDot {}
-            LedgerFrag { label: "downloaded"; value: root.counts.downloaded; fragKey: "downloaded" }
+            Repeater {
+                model: root.music ? root.musicLibrary.categories : [
+                    {key:"", field:"saved", label:"saved"}, {key:"inProgress", label:"in progress"},
+                    {key:"unwatched", label:"unwatched"}, {key:"watched", label:"watched"},
+                    {key:"newEpisodes", label:"new episodes"}, {key:"downloaded", label:"downloaded"}
+                ]
+                delegate: Row {
+                    required property var modelData
+                    required property int index
+                    spacing: 7
+                    LedgerDot { visible: parent.index > 0 }
+                    LedgerFrag {
+                        objectName: root.controlPrefix + "State_" + (parent.modelData.key || "all")
+                        label: root.music && !fragKey && value === 1 ? qsTr("item") : parent.modelData.label
+                        value: root.counts[parent.modelData.field || parent.modelData.key] || 0
+                        fragKey: parent.modelData.key
+                    }
+                }
+            }
         }
-
+        Loader {
+            id: headerAction
+            anchors.right: parent.right
+            anchors.verticalCenter: searchField.verticalCenter
+            sourceComponent: root.music ? root.musicLibrary.headerAction : null
+        }
         TextField {
             id: searchField
-            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-            width: 250; height: 38; leftPadding: 16; rightPadding: 16
+            objectName: root.controlPrefix + "Search"
+            anchors.right: parent.right
+            anchors.rightMargin: root.music ? headerAction.width + 10 : 0
+            y: header.stacked ? header.height - height - 10 : (header.height - height) / 2
+            width: header.stacked ? Math.max(0, header.width - anchors.rightMargin) : 250; height: 38; leftPadding: 16; rightPadding: 16
             placeholderText: "Search your library"; placeholderTextColor: theme.inkDimmer
             color: theme.ink; selectionColor: theme.gold; selectedTextColor: "#111111"
             font.family: theme.ui; font.pixelSize: 14
@@ -300,7 +329,8 @@ Item {
     Item {
         id: filterBar
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: header.bottom
-        height: adaptive.androidHost ? Math.max(54, filters.implicitHeight + 2 * adaptive.libraryFilterInset) : 54
+        height: root.music ? Math.max(54, filters.implicitHeight + 20)
+                : adaptive.androidHost ? Math.max(54, filters.implicitHeight + 2 * adaptive.libraryFilterInset) : 54
         z: 19
 
         component FilterPill: Rectangle {
@@ -324,7 +354,7 @@ Item {
 
         Flow {
             id: filters
-            anchors.left: parent.left; anchors.leftMargin: Math.max(64, theme.margin)
+            anchors.left: parent.left; anchors.leftMargin: root.libraryInset
             anchors.verticalCenter: parent.verticalCenter; spacing: 8
             readonly property real rowWidth: {
                 let total = 0
@@ -336,15 +366,15 @@ Item {
                 }
                 return total + Math.max(0, count - 1) * spacing
             }
-            width: adaptive.androidHost ? parent.width - 2 * Math.max(64, theme.margin)
+            width: root.music || adaptive.androidHost ? Math.max(0, parent.width - 2 * root.libraryInset)
                                         : Math.max(parent.width, rowWidth)
 
             Repeater {
-                model: [ { key: "lastWatched", label: "Last watched" }, { key: "added", label: "Recently added" },
+                model: root.music ? root.musicLibrary.sorts : [ { key: "lastWatched", label: "Last watched" }, { key: "added", label: "Recently added" },
                          { key: "az", label: "A–Z" }, { key: "year", label: "Year" } ]
                 delegate: FilterPill {
                     required property var modelData
-                    objectName: "theatreLibrarySort_" + modelData.key
+                    objectName: root.controlPrefix + "Sort_" + modelData.key
                     label: modelData.label; active: root.sortMode === modelData.key
                     onPicked: root.sortMode = modelData.key
                 }
@@ -354,20 +384,21 @@ Item {
                 Rectangle { width: 1; height: 22; anchors.centerIn: parent; color: theme.edge }
             }
             Repeater {
-                model: [ { key: "", label: "All" }, { key: "movie", label: "Movies" }, { key: "series", label: "Series" } ]
+                model: root.music ? root.musicLibrary.types : [ { key: "", label: "All" }, { key: "movie", label: "Movies" }, { key: "series", label: "Series" } ]
                 delegate: FilterPill {
                     required property var modelData
-                    objectName: "theatreLibraryType_" + (modelData.key || "all")
+                    objectName: root.controlPrefix + "Type_" + (modelData.key || "all")
                     label: modelData.label; active: root.typeFilter === modelData.key
                     onPicked: root.typeFilter = modelData.key
                 }
             }
             Item {
+                visible: !root.music
                 width: 1; height: 34
                 Rectangle { width: 1; height: 22; anchors.centerIn: parent; color: theme.edge }
             }
             Repeater {
-                model: [ { key: "", label: "All" }, { key: "ongoing", label: "Ongoing" }, { key: "ended", label: "Ended" } ]
+                model: root.music ? [] : [ { key: "", label: "All" }, { key: "ongoing", label: "Ongoing" }, { key: "ended", label: "Ended" } ]
                 delegate: FilterPill {
                     required property var modelData
                     label: modelData.label; active: root.airingFilter === modelData.key
@@ -377,11 +408,19 @@ Item {
         }
     }
 
+    Loader {
+        id: jobs
+        anchors.top: filterBar.bottom
+        x: root.libraryInset
+        width: Math.max(0, root.width - 2 * x)
+        sourceComponent: root.music ? root.musicLibrary.downloadPanel : null
+    }
+
     // ── the wall ──
     Item {
         id: wallHost
         anchors.left: parent.left; anchors.right: parent.right
-        anchors.top: filterBar.bottom; anchors.topMargin: 22
+        anchors.top: jobs.bottom; anchors.topMargin: 22
         anchors.bottom: root.pageFlow ? undefined : parent.bottom
         anchors.bottomMargin: 18
         height: root.pageFlow ? flowContentHeight : implicitHeight
@@ -398,24 +437,25 @@ Item {
             ? Math.max(0, Math.min(visibleTop, flowContentHeight - windowHeight)) : 0
     GridView {
         id: wall
-        objectName: "theatreLibraryWall"
+        objectName: root.controlPrefix + "Wall"
         anchors.left: parent.left; anchors.right: parent.right
         anchors.top: root.pageFlow ? undefined : parent.top
         anchors.bottom: root.pageFlow ? undefined : parent.bottom
         y: root.pageFlow ? wallHost.windowTop : 0
         height: root.pageFlow ? wallHost.windowHeight : parent.height
-        anchors.leftMargin: Math.max(48, theme.margin); anchors.rightMargin: Math.max(38, theme.margin - 10)
+        anchors.leftMargin: root.music ? root.libraryInset : Math.max(48, theme.margin)
+        anchors.rightMargin: root.music ? root.libraryInset : Math.max(38, theme.margin - 10)
         clip: true; boundsBehavior: Flickable.StopAtBounds
         interactive: !root.pageFlow
         highlightFollowsCurrentItem: !root.pageFlow
         model: root.visibleRows
         // fixed gallery poster size (148×222) matches ContinueTile / discover shelves — the
         // deliberate, consistent card size that reads as one family with the rest of the app.
-        readonly property int posterW: 148
-        readonly property int posterH: 222   // posterW × gallery.posterRatio (1.5)
-        readonly property int columnCount: Math.max(2, Math.floor((width + 20) / (posterW + 20)))
+        readonly property int posterW: root.music ? Math.max(1, Math.min(148, cellWidth - 12)) : 148
+        readonly property int posterH: root.music ? posterW : 222
+        readonly property int columnCount: Math.max(2, Math.floor((width + 20) / (148 + 20)))
         cellWidth: Math.floor(width / columnCount)
-        cellHeight: posterH + 60
+        cellHeight: posterH + (root.music ? 78 : 60)
         cacheBuffer: cellHeight * 2
         ScrollBar.vertical: HouseScrollBar { flick: wall; visible: !root.pageFlow }
         Binding {
@@ -432,19 +472,28 @@ Item {
             id: wallKeys; view: wall; orientation: "grid"; columns: Math.max(1, wall.columnCount)
             positionIndexFn: root.pageFlow ? root.revealCell : null
             count: root.visibleRows.length; contextEnabled: true
-            modelRevision: root.collRev * 100000 + root.progRev
+            modelRevision: root.music ? root.musicLibrary.revision : root.collRev * 100000 + root.progRev
             identityForIndex: root.wallIdentityAt
             indexForIdentity: root.wallIndexForIdentity
-            onActivated: (index) => root.detailRequested(root.visibleRows[index].entry)
+            onActivated: (index) => {
+                if (root.music) {
+                    if (wall.currentItem && wall.currentItem.enabled) wall.currentItem.triggered()
+                } else root.detailRequested(root.visibleRows[index].entry)
+            }
             onContextRequested: (index) => {
                 const card = wall.currentItem
                 if (!card) return
+                if (root.music) {
+                    if (card.contextEnabled) card.contextRequested()
+                    return
+                }
                 const pt = card.mapToItem(root, card.width, 0)
                 root.openMenu(card.modelData, pt.x, pt.y, wall)
             }
         }
 
-        delegate: Item {
+        delegate: root.music ? root.musicLibrary.musicCard : wall.theatreCard
+        readonly property Component theatreCard: Item {
             id: card
             required property var modelData
             required property int index
@@ -659,14 +708,17 @@ Item {
     // ── empty states ──
     Column {
         anchors.centerIn: wall; spacing: 12
-        visible: root.allRows.length === 0
+        visible: root.allRows.length === 0 && (!root.music || !root.musicLibrary.hasJobs)
         Text {
             anchors.horizontalCenter: parent.horizontalCenter; text: "Your library is empty"
-            color: theme.ink; font.family: theme.display; font.pixelSize: 30
+            color: theme.ink; font.family: theme.display; font.pixelSize: root.music && wall.width < 400 ? 22 : 30
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "Press play on anything, or tap + Library — it lands here."
+            width: Math.max(0, wall.width - 16)
+            wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter
+            text: root.music ? qsTr("Play a song, save music or add a music folder.")
+                             : "Press play on anything, or tap + Library — it lands here."
             color: theme.inkDim; font.family: theme.ui; font.pixelSize: 14
         }
     }
@@ -675,6 +727,7 @@ Item {
         visible: root.allRows.length > 0 && root.visibleRows.length === 0
         Text {
             anchors.horizontalCenter: parent.horizontalCenter; text: "Nothing matches these filters"
+            width: wall.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
             color: theme.ink; font.family: theme.display; font.pixelSize: 30
         }
     }

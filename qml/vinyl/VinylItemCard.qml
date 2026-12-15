@@ -76,7 +76,7 @@ KeyboardAction {
     property bool hintDismissed: false
     onEngagedChanged: if (!engaged) hintDismissed = false
     Keys.onEscapePressed: event => {
-        if (!hint.active) return;
+        if (!hint.active) { event.accepted = false; return; }
         hintDismissed = true;
         event.accepted = true;
     }

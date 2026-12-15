@@ -443,11 +443,11 @@ TestCase {
         world.worldView.setTab("library");
         tryCompare(projectionRecommendations,"libraryHistoryActive",true);
         projectionRecommendations.libraryHistorySnapshot={ok:true,enabled:true,chronology:entries};
-        var shelf=findChild(world,"vinylLibraryRow_recently-played");
-        verify(shelf && shelf.visible);compare(shelf.itemCount,10);
+        var wall=findChild(world,"vinylLibraryWall");
+        verify(wall && wall.visible);tryCompare(wall,"count",10);
         var library=findChild(world,"vinylLibrary");
         compare(library.rowKeys,"recently-played");
-        var more=findChild(shelf,"vinylShelfSeeAll_recently-played");
+        var more=findChild(library,"vinylShelfSeeAll_recently-played");
         verify(more && waitForRendering(more));
         mouseClick(more);
         var list=findChild(world,"vinylListPage");
@@ -459,9 +459,9 @@ TestCase {
         mouseClick(first,20,60);
         compare(world.page,"song");verify(world.browsingSong);
         var song=findChild(world,"vinylSongPage");
-        compare(song.pageData.rawTrack.id,"listened-track-0");
+        tryVerify(()=>song.pageData.playingTrack.id==="listened-track-0");
         compare(song.pageData.playingEdition.name,"History release");
-        song.pageData.play();
+        song.playRequested();
         tryVerify(()=>requests("resolve","play").length>0);
         compare(requests("resolve","play")[0].value,"listened-track-0");
         world.goBack();

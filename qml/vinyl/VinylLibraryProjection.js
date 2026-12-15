@@ -135,3 +135,57 @@ function project(personalLibrary,feedbackState,historySnapshot,downloadedMusic) 
     ];
     return rows.filter(function(row){return row.items.length>0;});
 }
+
+// Keep each owner's action payload. A song can be both saved and downloaded,
+// and the Downloads filter must still dispatch the local copy.
+function libraryGrid(rows) {
+    const unique = new Map(), totals = {};
+    const order = ["recently-played", "playlists", "saved-albums", "saved-songs",
+                   "liked-songs", "followed-artists", "downloads"];
+    for (const key of order) {
+        const row = rows.find(r => r.key === key);
+        if (!row) continue;
+        const state = key === "saved-albums" || key === "saved-songs" ? "saved" : key;
+        for (let i = 0; i < row.items.length; ++i) {
+            const item = row.items[i];
+            const track = (item.row || {}).track || ((item.record || {}).tracks || [])[item.trackIndex] || {};
+            const video = item.videoId || track.videoId;
+            const id = item.kind === "songs" && video ? "ytm:" + video
+                     : item.kind === "songs" ? occurrence(item) || item.id : item.id;
+            const identity = JSON.stringify([item.kind, id || [key,i]]);
+            const variant = {identity, entry:item, row, position:i};
+            if (!unique.has(identity)) unique.set(identity, {first:variant, states:{}});
+            const record = unique.get(identity);
+            if (!record.states[state]) {
+                record.states[state] = variant;
+                totals[state] = (totals[state] || 0) + 1;
+            }
+        }
+    }
+    totals[""] = unique.size;
+    return {entries:Array.from(unique.values()), totals};
+}
+
+function filterGrid(entries, state, kind, query, sort) {
+    const needle = query.trim().toLowerCase();
+    const result = [];
+    for (const record of entries) {
+        const variant = state ? record.states[state] : record.first;
+        if (!variant) continue;
+        const item = variant.entry;
+        if (kind && item.kind !== kind) continue;
+        if (needle && ![item.title, item.name, item.artist, item.subtitle, item.albumTitle,
+                        (item.record || {}).title, (item.album || {}).title, item.artists]
+                       .join(" ").toLowerCase().includes(needle)) continue;
+        result.push(variant);
+    }
+    if (sort === "recent" && state) result.sort((a,b) => a.row === b.row ? a.position-b.position
+                                                      : a.row.key.localeCompare(b.row.key));
+    if (sort === "az" || sort === "artist") {
+        const title = item => String(item.title || item.name || "");
+        const artist = item => String(item.artist || (item.kind === "artists" ? title(item) : item.subtitle) || "");
+        result.sort((a,b) => (sort === "artist" ? artist(a.entry).localeCompare(artist(b.entry)) : 0)
+                              || title(a.entry).localeCompare(title(b.entry)));
+    }
+    return result;
+}

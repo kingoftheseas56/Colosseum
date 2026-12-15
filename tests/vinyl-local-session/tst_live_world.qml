@@ -398,8 +398,7 @@ TestCase {
         world.worldData.resetPicker();
         var cases=[{tab:"home",name:"vinylPickerQuestion"},
                    {tab:"discover",name:"vinylDiscoverHeadingTitle"},
-                   {tab:"explore",name:"vinylExplorePage"},
-                   {tab:"library",name:"vinylLibraryRow_saved-albums"}];
+                   {tab:"library",name:"vinylLibrarySearch"}];
         for(var i=0;i<cases.length;i++) {
             // Exercise a fresh tab entry, rather than the saved startup carousel offset.
             world.worldView.tabOffsets={};
@@ -569,6 +568,7 @@ TestCase {
     function test_pointerSeeAllThenKeyboardBack(){
         seed(8);verify(world.worldData.canEnterVinyl);world.worldView.setTab("home");wait(0);
         world.worldView.setTab("library");wait(0);
+        mouseClick(item("vinylLibraryType_albums"));wait(0);
         var more=item("vinylHomeSeeAll_saved-albums");verify(more!==null);verify(more.visible);
         more.forceActiveFocus(Qt.TabFocusReason);mouseClick(more);wait(0);compare(world.page,"library");
         var list=item("vinylListPage");var focus=host.activeFocusItem;
@@ -577,7 +577,12 @@ TestCase {
         keyClick(Qt.Key_Down);wait(0);focus=host.activeFocusItem;
         var ancestor=focus,inList=false;while(ancestor){if(ancestor===list){inList=true;break;}ancestor=ancestor.parent;}
         verify(inList,"First keyboard navigation enters the list");
-        keyClick(Qt.Key_Escape);wait(0);compare(world.page,"library");verify(more.activeFocus,"Back returns focus to original See all");
+        // The standalone test window has no application shell to forward Back.
+        world.shellOwnsBack=false;
+        keyClick(Qt.Key_Escape);wait(0);
+        if (focus.hintDismissed) keyClick(Qt.Key_Escape);
+        tryCompare(world.worldView,"listKey","");
+        compare(world.page,"library");tryCompare(more,"activeFocus",true);
     }
     function test_emptySingleLongRefreshed(){
         seed(0);world.worldView.setTab("library");world.worldData.openList("library",false);wait(0);

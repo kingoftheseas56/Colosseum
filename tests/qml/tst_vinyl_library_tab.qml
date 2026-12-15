@@ -82,32 +82,97 @@ TestCase {
         for (var child of (node.children || [])) if (hasVisibleText(child,text)) return true;
         return false;
     }
-    function test_fixedOrderAndVisibleOwnerTitles() {
-        compare(library.objectName,"vinylLibrary");
-        compare(library.rowKeys,expected.join(","));
-        for (var key of expected) {
-            var row=findChild(library,"vinylLibraryRow_"+key);
-            verify(row !== null && row.visible);
-            compare(row.itemCount,1);
-            verify(hasVisibleText(row,row.row.title));
-        }
+    function test_sharedLibraryWallAndFilters() {
+        compare(library.objectName, "vinylLibrary");
+        compare(library.rowKeys, expected.join(","));
+        var page = findChild(library, "vinylLibraryGridPage");
+        var wall = findChild(library, "vinylLibraryWall");
+        compare(wall.count, 6);
+        compare(wall.interactive, false);
+        compare(page.visibleRows[0].entry.id, "recent-1");
+        compare(library.totals.saved, 2);
+        mouseClick(findChild(page, "vinylLibraryState_saved"));
+        compare(wall.count, 2);
+        mouseClick(findChild(page, "vinylLibraryType_albums"));
+        compare(wall.count, 1);
+        compare(page.visibleRows[0].entry.id, "album-1");
+        page.setLibraryQuery("no matches");
+        compare(wall.count, 0);
+        verify(hasVisibleText(page,"Nothing matches these filters"));
+        page.setLibraryQuery("FIXTURE ARTIST");
+        compare(wall.count, 1);
+        mouseClick(findChild(page, "vinylLibraryType_all"));
+        mouseClick(findChild(page, "vinylLibraryState_all"));
+        mouseClick(findChild(page, "vinylLibrarySort_az"));
+        compare(page.visibleRows[0].entry.id, "album-1");
+        wall.forceActiveFocus();
+        keyClick(Qt.Key_Right);
+        keyClick(Qt.Key_Return);
+        compare(activated.count, 1);
+        compare(activated.signalArguments[0][0].id, page.visibleRows[wall.currentIndex].entry.id);
     }
-    function test_nonemptyDownloadsKeepsShelfOrder() {
-        var source=rows();
-        source[1]={key:"downloads",title:"Downloads",items:[item("songs","download-1")]};
-        library.rows=source;
-        tryCompare(library,"rowKeys","playlists,recently-played,saved-albums,saved-songs,liked-songs,followed-artists,downloads");
-        var row=findChild(library,"vinylLibraryRow_downloads");
-        verify(row !== null && row.visible);
-        compare(row.itemCount,1);
-        verify(hasVisibleText(row,"Downloads"));
+    function test_overlappingSongsRetainDownloadAction() {
+        var track = item("songs","same");
+        var local = Object.assign({},track,{libraryAction:"openDownloadedSong"});
+        library.rows=[{key:"liked-songs",items:[track]}, {key:"downloads",items:[local]},
+                      {key:"saved-songs",items:[track]}];
+        var page = findChild(library,"vinylLibraryGridPage");
+        compare(page.visibleRows.length,1);
+        compare(library.totals["liked-songs"],1);
+        compare(library.totals.downloads,1);
+        compare(library.totals.saved,1);
+        mouseClick(findChild(page, "vinylLibraryState_downloads"));
+        compare(page.visibleRows[0].entry.libraryAction,"openDownloadedSong");
+        var card = findChild(library,"vinylCard_downloads_0");
+        verify(card && waitForRendering(card));
+        mouseClick(card);
+        compare(activated.signalArguments[0][0].libraryAction,"openDownloadedSong");
+    }
+    function test_profileChangeClearsFiltersAndSearch() {
+        ownerData.session = {profileGeneration:1};
+        var page=findChild(library,"vinylLibraryGridPage");
+        page.setLibraryQuery("artist");
+        page.stateFilter="saved";
+        page.typeFilter="songs";
+        page.sortMode="az";
+        ownerData.session = {profileGeneration:2};
+        compare(page.query,"");
+        compare(findChild(page,"vinylLibrarySearch").text,"");
+        compare(page.typeFilter,"");
+        compare(page.stateFilter,"");
+        compare(page.sortMode,"recent");
+    }
+    function test_largeLibraryUsesOneScrollingViewport() {
+        var items=[];
+        for (var i=0; i<300; ++i) items.push(item("albums","album-"+i));
+        library.rows=[{key:"saved-albums",items:items}];
+        library.forceLayout();
+        var wall=findChild(library,"vinylLibraryWall");
+        compare(wall.count,300);
+        verify(wall.height <= hostScroll.height);
+        verify(!wall.interactive);
+        verify(wall.contentItem.children.length < 100);
+        hostScroll.contentY=hostScroll.contentHeight-hostScroll.height;
+        tryVerify(() => !!findChild(library,"vinylCard_saved-albums_299"));
+    }
+    function test_narrowHeaderAndGrid() {
+        library.width=355;
+        wait(40);
+        var search=findChild(library,"vinylLibrarySearch");
+        var action=findChild(library,"vinylLibraryImportFolder");
+        var wall=findChild(library,"vinylLibraryWall");
+        compare(wall.columnCount,2);
+        verify(search.mapToItem(library,search.width,0).x < action.mapToItem(library,0,0).x);
+        verify(action.mapToItem(library,action.width,0).x <= library.width);
+        var last=findChild(library,"vinylLibraryType_playlists");
+        verify(last.mapToItem(library,0,last.height).y < wall.mapToItem(library,0,0).y);
     }
     function test_emptyAndMissingRowsStayAbsent() {
-        compare(findChild(library,"vinylLibraryRow_downloads"),null);
+        compare(findChild(library,"vinylLibraryState_downloads").value,0);
         library.rows=[{key:"liked-songs",title:"Liked songs",items:[]}];
         tryCompare(library,"rowKeys","");
         verify(library.implicitHeight >= 38, "The empty Library retains its import header.");
-        compare(findChild(library,"vinylLibraryRow_liked-songs"),null);
+        compare(findChild(library,"vinylLibraryState_liked-songs").value,0);
     }
     function test_importFolderStaysVisibleWithNoRows() {
         library.rows = [];
@@ -120,9 +185,9 @@ TestCase {
         compare(action.label, "Add music folder");
         compare(action.symbol, "musicFolder");
         compare(action.backdrop, wallpaper);
-        compare(action.mapToItem(library, 0, 0).x, library.width - 38);
-        compare(action.mapToItem(library, 0, 0).y, 0);
-        verify(hasVisibleText(library, "Albums from your library will appear here."));
+        var search=findChild(library,"vinylLibrarySearch");
+        compare(action.mapToItem(library,0,0).y, search.mapToItem(library,0,0).y);
+        verify(hasVisibleText(library, "Your library is empty"));
         imported.clear();
         mouseClick(action);
         compare(imported.count, 1);
@@ -136,7 +201,7 @@ TestCase {
     function test_importFolderAlsoVisibleWithRows() {
         var action = findChild(library, "vinylLibraryImportFolder");
         verify(action !== null && action.visible);
-        verify(!hasVisibleText(library, "Albums from your library will appear here."));
+        verify(!hasVisibleText(library, "Your library is empty"));
         imported.clear();
         mouseClick(action);
         compare(imported.count, 1);
@@ -147,6 +212,7 @@ TestCase {
         compare(activated.count,1);
         compare(activated.signalArguments[0][0].id,"playlist-1");
         compare(ownerData.activationCalls,0);
+        mouseClick(findChild(library,"vinylLibraryType_playlists"));
         var more=findChild(library,"vinylShelfSeeAll_playlists");
         reveal(more); mouseClick(more);
         compare(listed.count,1);
@@ -162,11 +228,11 @@ TestCase {
         var card=findChild(library,"vinylCard_recently-played_0");
         verify(card !== null);
         compare(card.item.id,"owner-listen-2");
-        compare(findChild(library,"vinylLibraryRow_liked-songs"),null);
-        compare(findChild(library,"vinylLibraryRow_downloads"),null);
+        compare(findChild(library,"vinylLibraryState_liked-songs").value,0);
+        compare(findChild(library,"vinylLibraryState_downloads").value,0);
     }
     function test_emptyHintRequiresAllRowsIncludingHistoryAndJobsToBeEmpty() {
-        var hint="Albums from your library will appear here.";
+        var hint="Your library is empty";
         library.rows=[rows()[0]];
         compare(library.rowKeys,"recently-played");
         verify(!hasVisibleText(library,hint));
@@ -174,6 +240,8 @@ TestCase {
         verify(hasVisibleText(library,hint));
         ownerData.downloadJobs=[{id:"fixture",title:"Song",state:"downloading",ratio:0.25}];
         verify(!hasVisibleText(library,hint));
+        tryVerify(() => findChild(library,"vinylDownloadJob_fixture").visible);
+        verify(findChild(library,"vinylDownloadControl_fixture").width > 0);
         ownerData.downloadJobs=[];
         verify(hasVisibleText(library,hint));
     }
@@ -185,7 +253,7 @@ TestCase {
         library.rows=source;
         tryCompare(library,"rowKeys",expected.join(","));
         compare(JSON.stringify(source),before);
-        compare(findChild(library,"vinylLibraryRow_imported-files"),null);
+        compare(findChild(library,"vinylLibraryWall").count,expected.length);
     }
     function test_squareArtworkAndIntegratedCaptions() {
         for (var pair of [["playlists", "playlists"],["saved-albums","albums"],["liked-songs","songs"],["followed-artists","artists"]]) {
