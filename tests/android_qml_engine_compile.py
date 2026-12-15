@@ -2,7 +2,8 @@
 """Compile the packaged Main graph with the real Qt engine and Android selectors.
 
 This is a QML compile regression, not a native-app runtime/first-frame test. Only
-PlayerItem, SeekThumbnailer and ActivityPlaybackTracker (native registrations) are mocked; no
+PlayerItem, SeekThumbnailer, ActivityPlaybackTracker and the four Colosseum.Vinyl types
+(native registrations; Vinyl's are mirrored from its headers) are mocked; no
 shipping QML is replaced. Use emulator_smoke.sh for full application proof.
 
 Usage: python3 tests/android_qml_engine_compile.py --qt-root QT_HOST_KIT --qml-root PACKAGED_QML
@@ -35,6 +36,10 @@ int main(int argc, char **argv) {
                     "Colosseum.Activity", 1, 0, "ActivityPlaybackTracker");
     qmlRegisterType(QUrl::fromLocalFile(mocks + "/SeekThumbnailer.qml"),
                     "Colosseum.Player", 1, 0, "SeekThumbnailer");
+    for (const char *name : {"VinylBackendSession", "VinylLyricsService",
+                             "VinylGeniusService", "VinylRecommendationService"})
+        qmlRegisterType(QUrl::fromLocalFile(mocks + "/" + name + ".qml"),
+                        "Colosseum.Vinyl", 1, 0, name);
     int failed = 0;
     for (int i = 2; i < argc; ++i) {
         QQmlComponent component(&engine, QUrl::fromLocalFile(QString::fromLocal8Bit(argv[i])),
@@ -72,6 +77,22 @@ Item {
     signal trackListChanged()
 }
 '''
+
+VINYL_TYPES = ("VinylBackendSession", "VinylLyricsService",
+               "VinylGeniusService", "VinylRecommendationService")
+
+
+def vinyl_mock(header: Path) -> str:
+    """Mirror a native Vinyl type's QML surface (properties and signals) from its header."""
+    text = header.read_text(encoding="utf-8")
+    properties = re.findall(r"Q_PROPERTY\(\s*[^)]*?\b(\w+)\s+(?:READ|MEMBER)\b", text)
+    lines = ["import QtQuick", "QtObject {"]
+    lines += [f"    property var {name}" for name in dict.fromkeys(properties)]
+    block = re.search(r"\bsignals:(.*?)(?:\n\s*(?:public|private|protected)\b|\n};)", text, re.S)
+    for name in re.findall(r"void\s+(\w+)\s*\(", block.group(1) if block else ""):
+        if not (name.endswith("Changed") and name[:-len("Changed")] in properties):
+            lines.append(f"    signal {name}()")
+    return "\n".join(lines + ["}", ""])
 
 
 def main():
@@ -136,6 +157,9 @@ def main():
                        "-o", str(executable), *flags, f"-Wl,-rpath,{qt / 'lib'}"]
         print("BUILD:", shlex.join(command), flush=True)
         subprocess.run(command, env=env, check=True)
+        native = Path(__file__).resolve().parents[1] / "native" / "vinyl"
+        for name in VINYL_TYPES:
+            (work / f"{name}.qml").write_text(vinyl_mock(native / f"{name}.h"))
         (work / "SeekThumbnailer.qml").write_text(
             "import QtQuick\nQtObject { signal thumbReady(real bucketSec, string imageUrl) }\n")
         command = [str(executable), str(work), *map(str, sorted(entries))]
