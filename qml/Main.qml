@@ -7369,6 +7369,7 @@ Window {
             item.backdrop = wall
             item.searchMode = worldSearchLayer.searchMode
             item.placeholder = worldSearchLayer.placeholder
+            item.unifiedLayout = true
             item.backRequested.connect(win.closeWorldSearch)
             item.itemRequested.connect(win.routeWorldSearchItem)
             item.minimizeRequested.connect(win.minimizeShell)

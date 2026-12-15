@@ -14,6 +14,8 @@ Item {
     property string emptyLabel: qsTr("No matches")
     property color accent: "#592b30"
     property real bottomInset: 0
+    // Biblio's audio-only jackets are square in the hero but had narrow list slots.
+    property bool useEntryRowAspect: true
     signal activated(var entry)
     signal filterSelected(int index)
     readonly property var best: results[0] || null
@@ -98,16 +100,50 @@ Item {
             focusPrimary: btn.main
         }
     }
-    component Jacket: Image {
-        fillMode: Image.PreserveAspectFit
-        mipmap: true
-        asynchronous: true
-        sourceSize.width: Math.ceil(width * 2)
+    component Jacket: Item {
+        id: jacket
+        property bool round: false
+        property alias source: image.source
+        Image {
+            id: image
+            anchors.fill: parent
+            visible: !jacket.round
+            fillMode: Image.PreserveAspectFit
+            mipmap: true
+            asynchronous: true
+            sourceSize.width: Math.ceil(width * 2)
+        }
+        Loader {
+            anchors.fill: parent
+            active: jacket.round
+            sourceComponent: Canvas {
+                property bool ready: image.status === Image.Ready
+                property url artwork: image.source
+                onReadyChanged: requestPaint()
+                onArtworkChanged: requestPaint()
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+                onPaint: {
+                    const c = getContext("2d");
+                    c.clearRect(0, 0, width, height);
+                    if (!ready || !image.implicitWidth || !image.implicitHeight)
+                        return;
+                    const scale = Math.max(width / image.implicitWidth, height / image.implicitHeight);
+                    const w = image.implicitWidth * scale, h = image.implicitHeight * scale;
+                    c.save();
+                    c.beginPath();
+                    c.arc(width / 2, height / 2, width / 2, 0, 2 * Math.PI);
+                    c.clip();
+                    c.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
+                    c.restore();
+                }
+            }
+        }
         Rectangle {
             anchors.fill: parent
             border.color: "#21ffffff"
             color: "transparent"
-            radius: 2
+            radius: jacket.round ? width / 2 : 2
         }
     }
     Item {
@@ -216,13 +252,16 @@ Item {
                         id: artwork
                         y: 32
                         width: mobile ? 132 : parent.width
-                        height: mobile ? 174 : Math.max(96, Math.min(337, parent.width * .58, page.height - win.bottomInset - meta.height - y - action.height - 48))
+                        height: mobile ? (win.useEntryRowAspect && (best?.round || best?.aspect === 1) ? width : 174)
+                            : Math.max(96, Math.min(337, parent.width * .58, page.height - win.bottomInset - meta.height - y - action.height - 48))
                         Repeater {
                             model: spot.isSeries ? Math.min(3, best.covers.length) : 1
                             Jacket {
                                 required property int index
                                 height: artwork.height * (spot.isSeries && index !== 1 ? .83 : 1)
-                                width: height * (spot.isSeries ? .687 : best?.aspect || .662)
+                                objectName: "unifiedTopCover"
+                                round: !spot.isSeries && !!best?.round
+                                width: height * (spot.isSeries ? .687 : round ? 1 : best?.aspect || .662)
                                 x: spot.isSeries ? (artwork.width - width) / 2 + (index - (Math.min(3, best.covers.length) - 1) / 2) * width * (mobile ? .38 : .62) : mobile ? 0 : (artwork.width - width) / 2 - (spot.dual ? 32 : 0)
                                 anchors.bottom: parent.bottom
                                 z: index === 1 ? 2 : 1
@@ -346,7 +385,9 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 x: mobile ? 0 : 4
                                 height: mobile ? 82 : Math.min(92, entry.height - 18)
-                                width: height * .66
+                                objectName: "unifiedRowCover_" + entry.index
+                                round: !!entry.modelData.round
+                                width: height * (round ? 1 : win.useEntryRowAspect ? entry.modelData.aspect || .66 : .66)
                                 source: entry.modelData.cover
                             }
                             Column {

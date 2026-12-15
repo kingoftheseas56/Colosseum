@@ -24,9 +24,13 @@ Item {
     // Optional desktop result content. The delegate receives `entry`; this surface owns input.
     // Opt in per world. The input, cancellation, history and shell remain shared.
     property bool unifiedLayout: false
-    property var resultFilters: []
+    property var resultFilters: unifiedLayout && !searchProvider ? WorldSearch.unifiedFilters(searchMode) : []
     property int resultFilter: 0
-    property string resultStatus: searchError
+    property string resultStatus: searching ? qsTr("Searching…") : searchError
+    property var unifiedResults: !searchProvider && resultFilters.length
+        ? WorldSearch.unifiedEntries(searchMode, lastDispatchedQuery, results, resultFilter) : results
+    // Optional paging/retry controls from a paged provider's existing groups.
+    property var unifiedPageGroups: []
     property string resultAction: qsTr("Open")
     readonly property bool showingUnified: unifiedLayout && !isEmpty
     property Component resultPresentation: null
@@ -47,8 +51,10 @@ Item {
     property real bottomInset: 0
     property alias query: queryInput.text
     property alias contentY: scroll.contentY
+    readonly property Flickable resultScroller: unified.item
+        ? findVisualItem(unified.item, item => item instanceof Flickable) : scroll
     property var results: searchProvider ? searchProvider.results : []
-    property var topResult: results.length ? results[0] : null
+    property var topResult: (showingUnified ? unifiedResults : results)[0] || null
     property bool _searching: false
     readonly property bool searching: searchProvider ? searchProvider.loading : _searching
     property bool searched: false
@@ -251,8 +257,27 @@ Item {
         const title = String(entry && entry.title || "");
         return retry ? qsTr("Retry %1").arg(title) : qsTr("Open %1").arg(title);
     }
+    function findVisualItem(item, matches) {
+        if (matches(item)) return item;
+        for (const child of item.children) {
+            const found = findVisualItem(child, matches);
+            if (found) return found;
+        }
+        return null;
+    }
     function focusResult(id, kind) {
         if (!id) return false;
+        if (unified.item) {
+            const index = unifiedResults.findIndex(row => String(row.data.id) === id && String(row.data.kind || "") === kind);
+            if (index < 0) return false;
+            unified.item.move(index - unified.item.cursor);
+            const target = findVisualItem(unified.item, item => item.objectName === (index === 0 ? "unifiedTopAction" : "searchResult_" + id));
+            const action = index === 0 && target
+                ? findVisualItem(target, item => typeof item.activate === "function") : target;
+            if (!action || !action.visible || !action.enabled) return false;
+            action.forceActiveFocus(Qt.TabFocusReason);
+            return true;
+        }
         if (topCard.m.data && String(topCard.m.data.id) === id
                 && String(topCard.m.data.kind || "") === kind) {
             const action = topCard.visible ? topResultAction : phoneTopResultAction;
@@ -347,12 +372,13 @@ Item {
 
     Shortcut {
         enabled: !surf.androidHost && surf.visible && surf.enabled
-            && (!surf.searchProvider || !surf.activateTopOnEnter || queryInput.activeFocus)
+            && (surf.showingUnified ? queryInput.activeFocus
+                : !surf.searchProvider || !surf.activateTopOnEnter || queryInput.activeFocus)
         sequences: ["Return", "Enter"]
         onActivated: {
-            if (surf.searchProvider && surf.activateTopOnEnter
+            if ((surf.showingUnified || surf.searchProvider) && surf.activateTopOnEnter
                     && queryInput.text.trim() === surf.lastDispatchedQuery && surf.searched) {
-                if (surf.showingUnified && unified.item) unified.item.open(surf.results[unified.item.cursor])
+                if (unified.item) unified.item.open(surf.unifiedResults[unified.item.cursor])
                 else if (surf.topResult) surf.openTop()
                 else surf.commitCurrentQuery()
                 return
@@ -478,21 +504,50 @@ Item {
         anchors.top: field.bottom
         anchors.topMargin: 8
         anchors.bottom: parent.bottom
+        anchors.bottomMargin: pageControls.visible ? pageControls.height + 8 : 0
         width: parent.width
         sourceComponent: UnifiedSearchResults {
-            results: surf.results
+            results: surf.unifiedResults
+            useEntryRowAspect: surf.searchMode !== "Biblio"
             formats: surf.resultFilters
             filter: surf.resultFilter
             status: surf.resultStatus
             actionLabel: surf.resultAction
             bottomInset: surf.bottomInset
             accent: best?.series ? "#30465b" : "#592b30"
-            emptyLabel: surf.searching ? qsTr("Searching…") : qsTr("No matches")
+            emptyLabel: surf.searching ? qsTr("Searching…")
+                : surf.unifiedPageGroups.some(group => !!group.error) ? "" : qsTr("No matches")
             onActivated: entry => surf.openItem(entry.data)
             onFilterSelected: index => {
                 surf.resultFilter = index
                 reset()
                 surf.focusQuery()
+            }
+        }
+    }
+    Flow {
+        id: pageControls
+        visible: surf.showingUnified && surf.unifiedPageGroups.length > 0
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.margins: surf.phoneNarrow ? 16 : theme.margin
+        anchors.bottom: parent.bottom; anchors.bottomMargin: surf.bottomInset + 8
+        spacing: 8
+        Repeater {
+            model: surf.showingUnified ? surf.unifiedPageGroups : []
+            KeyboardAction {
+                id: pageControl
+                required property var modelData
+                objectName: "unifiedSearchMore_" + modelData.key
+                enabled: !modelData.loading
+                width: pageControlLabel.implicitWidth + 24; height: 44
+                accessibleName: modelData.error ? qsTr("Retry %1").arg(modelData.group) : qsTr("More %1").arg(modelData.group)
+                onTriggered: surf.searchProvider.loadMore(modelData.key)
+                Rectangle { anchors.fill: parent; radius: 22; color: pageControl.interactionActive ? theme.glassHi : theme.glassTint; border.width: 1; border.color: theme.edge }
+                Text {
+                    id: pageControlLabel
+                    anchors.centerIn: parent; text: pageControl.accessibleName
+                    color: theme.ink; font.family: theme.ui; font.pixelSize: 13
+                }
             }
         }
     }

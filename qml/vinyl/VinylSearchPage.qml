@@ -15,11 +15,45 @@ SearchSurface {
     searchMode: "Vinyl"
     placeholder: artistPicker ? "Search artists…" : "Search artists, albums, songs & playlists…"
     coverAspect: 1
-    // Failures are the group's retry control, never a sentence.
+    // The taste picker is an artist selection flow, not the world search.
+    unifiedLayout: !artistPicker
+    activateTopOnEnter: unifiedLayout
+    resultFilters: [qsTr("Everything"), qsTr("Artists"), qsTr("Albums"), qsTr("Songs")]
+    readonly property string filteredKind: ["", "artists", "albums", "songs"][resultFilter] || ""
+    unifiedResults: {
+        const rows = filteredKind ? results.filter(row => row.data.kind === filteredKind) : results;
+        const lead = (rows.includes(provider.matchedSong) ? provider.matchedSong : null)
+            || rows.find(row => searchKey(row.title) === searchKey(query)) || rows[0];
+        return lead ? [lead, ...rows.filter(row => row !== lead)].map(row => unifiedEntry(row)) : [];
+    }
+    unifiedPageGroups: provider.groups.filter(group => (!filteredKind || group.key === filteredKind)
+        && (group.hasMore || group.error))
+    // The legacy layout still shows failures through its group retry control.
     showSearchErrorSummary: false
     showGroupErrorText: false
-    resultPresentation: artistPicker ? null : vinylResult
+    resultPresentation: artistPicker || unifiedLayout ? null : vinylResult
     resultOpenFailure: artistPicker ? null : page.failedAlbumOpen
+
+    function unifiedEntry(row) {
+        const item = row.data;
+        const record = item.record || {};
+        const artist = item.kind === "artists";
+        const song = item.kind === "songs";
+        const playlist = item.kind === "catalogue-playlists";
+        const single = String(record.type || item.type || "").toLowerCase() === "single";
+        const credits = item.artists?.length ? item.artists : record.artists;
+        const credit = credits?.length ? credits.join(", ") : item.artist || row.subtitle;
+        const action = artist ? qsTr("Open artist") : song ? qsTr("Play")
+            : playlist ? qsTr("Open playlist") : qsTr("Open album");
+        return {
+            title: row.title,
+            subtitle: artist ? qsTr("Artist") : [credit, item.year || record.year].filter(Boolean).join("   ·   "),
+            description: artist ? qsTr("Artist") : song ? qsTr("Song") : playlist ? qsTr("Playlist")
+                : single ? qsTr("Single") : qsTr("Album"),
+            actionLabel: failedAlbumOpen(item) ? qsTr("Retry %1").arg(row.title) : action,
+            cover: row.cover, aspect: 1, local: false, round: artist, data: item
+        };
+    }
 
     function failedAlbumOpen(item) {
         if (!item.id || (item.kind !== "albums" && item.kind !== "catalogue-playlists"))
@@ -27,7 +61,7 @@ SearchSurface {
         const failures = page.session.failedCatalogueOpenIds;
         return !!failures && failures[String(item.id)] === true;
     }
-    resultLoadingPresentation: artistPicker ? null : vinylLoading
+    resultLoadingPresentation: artistPicker || unifiedLayout ? null : vinylLoading
     Component {
         id: vinylLoading
         Item {
@@ -112,7 +146,8 @@ SearchSurface {
     commitOnDestruction: false
     historyStore: worldData.searchHistoryStore
     searchProvider: provider
-    topResult: provider.matchedSong || results.find(row => searchKey(row.title) === searchKey(query)) || results[0] || null
+    topResult: unifiedLayout ? unifiedResults[0] || null
+        : provider.matchedSong || results.find(row => searchKey(row.title) === searchKey(query)) || results[0] || null
     bottomInset: artistPicker ? 88 : 0
 
     Theme { id: footerTheme }
@@ -156,7 +191,7 @@ SearchSurface {
 
     function captureState(item) {
         return {query: query, catalogue: session.captureCatalogue(),
-            expanded: expandedGroups.slice(), y: contentY,
+            expanded: expandedGroups.slice(), filter: resultFilter, y: resultScroller?.contentY || 0,
             resultId: String(item && item.id || ""), resultKind: String(item && item.kind || "")};
     }
 
@@ -262,9 +297,10 @@ SearchSurface {
             restoreQuery(provider.currentQuery);
             searched = query.length >= 2;
             expandedGroups = initialState.expanded || [];
+            resultFilter = initialState.filter || 0;
             const state = initialState;
             Qt.callLater(function() {
-                page.contentY = state.y || 0;
+                if (page.resultScroller) page.resultScroller.contentY = state.y || 0;
                 if (!page.focusResult(state.resultId, state.resultKind))
                     page.focusQuery();
             });

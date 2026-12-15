@@ -86,8 +86,9 @@ TestCase {
         keyClick(Qt.Key_Return);
         compare(page.query.toLowerCase(), "nas");
         tryCompare(sessionStub, "catalogueQuery", page.query);
-        const result = findChild(page, "searchPhoneTopResultAction");
-        verify(result.visible);
+        const result = findChild(page, "unifiedTopAction");
+        verify(page.showingUnified && result.visible);
+        compare(result.caption, "Open artist");
         mouseClick(result);
         verify(opened && opened.id === "artist");
         mouseClick(findChild(page, "worldSearchBack"));
@@ -113,7 +114,7 @@ TestCase {
         const grouped = {id:"album-grouped",albumId:"provider-grouped",title:"Same title",kind:"albums"};
         sessionStub.cataloguePages = {artists:{items:[]},songs:{items:[]},
             albums:{items:[top,grouped]},playlists:{items:[]}};
-        const page = createTemporaryObject(vinylFactory,test);
+        const page = createTemporaryObject(vinylFactory,test,{unifiedLayout:false});
         const topAction = findChild(page,"searchTopResultAction");
         const topIcon = findChild(page,"searchTopRetryIcon");
         const groupedCard = findChild(page,"searchResult_album-grouped");
@@ -155,11 +156,10 @@ TestCase {
         sessionStub.failedCatalogueOpenIds = {"narrow-album":true};
         const snapshot = {query:"needle",catalogue:{},resultId:album.id,resultKind:album.kind};
         const page = createTemporaryObject(vinylFactory,test,{androidHost:true,width:650,initialState:snapshot});
-        const action = findChild(page,"searchPhoneTopResultAction");
-        const icon = findChild(page,"searchPhoneTopRetryIcon");
-        verify(page.phoneNarrow && action && icon);
+        const button = findChild(page,"unifiedTopAction");
+        const action = page.findVisualItem(button, item => typeof item.activate === "function");
+        verify(page.phoneNarrow && button.visible && action);
         tryCompare(action,"activeFocus",true);
-        tryCompare(icon,"visible",true);
         compare(action.accessibleName,"Retry Narrow album");
         keyClick(Qt.Key_Return);
         compare(opened.id,album.id);
@@ -171,7 +171,7 @@ TestCase {
         const fallback = createTemporaryObject(vinylFactory,test,{androidHost:true,width:650,initialState:snapshot});
         const input = findChild(fallback,"searchSurfaceInput");
         tryCompare(input,"activeFocus",true);
-        verify(!findChild(fallback,"searchPhoneTopRetryIcon").visible);
+        compare(findChild(fallback,"unifiedTopAction").caption,"Open album");
     }
 
     function test_resultFocusRestoredByProviderIdentity() {
@@ -186,10 +186,9 @@ TestCase {
         wait(0);
         sessionStub.cataloguePages = Object.assign({}, sessionStub.cataloguePages,{songs:{items:[selected,first]}});
         const restored = createTemporaryObject(vinylFactory,test,{initialState:state});
-        const grid = findChild(restored,"searchGroup_songs");
-        verify(grid);
-        tryCompare(grid,"activeFocus",true);
-        compare(grid.currentIndex,0);
+        const row = findChild(restored,"searchResult_kept");
+        verify(row && row.visible);
+        tryCompare(row,"activeFocus",true);
         keyClick(Qt.Key_Return);
         compare(opened.id,selected.id);
         restored.destroy();
@@ -205,7 +204,7 @@ TestCase {
     function test_loadingFootprintsPartialErrorAndCompletion() {
         sessionStub.cataloguePages=({artists:{items:[]},songs:{items:[]},albums:{items:[]},playlists:{items:[]}});
         sessionStub.catalogueRequests=({artists:1,songs:2,albums:3,playlists:4});
-        var vinyl=createTemporaryObject(vinylFactory,test);
+        var vinyl=createTemporaryObject(vinylFactory,test,{unifiedLayout:false});
         verify(vinyl!==null);compare(vinyl.resultCount,0);verify(vinyl.searching);
         var artist=findChild(vinyl,"searchLoading_artists_0");
         var song=findChild(vinyl,"searchLoading_songs_0");
@@ -273,14 +272,106 @@ TestCase {
         vinyl.openItem(artists.items[0].data);
         compare(opened.artistId, eminem);
 
+        const artwork = Qt.resolvedUrl("../../assets/icons/lucide/search.svg").toString();
         const artistWithArtwork = {id: eminem, artistId: eminem, title: "Eminem",
-                                   kind: "artists", cover: "eminem.jpg"};
+                                   kind: "artists", cover: artwork};
         sessionStub.cataloguePages = Object.assign({}, sessionStub.cataloguePages, {
             artists: {items: [unrelated, artistWithArtwork]}
         });
         const updated = vinyl.searchProvider.groups.find(group => group.key === "artists");
         compare(updated.items.length, 1);
-        compare(updated.items[0].cover, "eminem.jpg");
+        compare(updated.items[0].cover, artwork);
+    }
+    function test_unifiedEntriesFiltersAndArtwork() {
+        const album = {id:"album", kind:"albums", title:"Album title", year:2022, artists:["A", "B"]};
+        const single = {id:"single", kind:"albums", title:"Single title", albumId:"single-record"};
+        const artist = {id:"artist", kind:"artists", title:"Artist title"};
+        const song = {id:"song", kind:"songs", title:"Needle", albumId:"song-record", trackIndex:0};
+        sessionStub.cataloguePages = {
+            artists:{items:[artist]},
+            albums:{items:[album,single], records:[{id:"single-record", type:"Single", artists:["C"]}]},
+            songs:{items:[song], records:[{id:"song-record", artists:["Singer"], year:2023}]},
+            playlists:{items:[{id:"playlist", kind:"catalogue-playlists", title:"A playlist"}]}
+        };
+        const page = createTemporaryObject(vinylFactory, test, {width:390});
+        const shared = page.findVisualItem(page, item => typeof item.filterSelected === "function");
+        verify(page.showingUnified && shared.mobile);
+        compare(shared.formats,["Everything","Artists","Albums","Songs"]);
+        function check(entry, subtitle, description, action, round) {
+            compare(entry.subtitle,subtitle);
+            compare(entry.description,description);
+            compare(entry.actionLabel,action);
+            compare(entry.aspect,1);
+            compare(entry.round,round);
+        }
+        check(page.topResult,"Singer   ·   2023","Song","Play",false);
+        check(page.unifiedResults[1],"Artist","Artist","Open artist",true);
+        const row = findChild(page,"unifiedRowCover_0");
+        verify(row.visible && row.round);
+        compare(row.width,row.height);
+        mouseClick(findChild(page,"unifiedTopAction"));
+        compare(opened.id,"song");
+        compare(opened.record.id,"song-record");
+        compare(opened.trackIndex,0);
+
+        shared.filterSelected(1);
+        compare(page.unifiedResults.length,1);
+        const hero = findChild(page,"unifiedTopCover");
+        verify(hero.round);
+        compare(hero.width,hero.height);
+        verify(hero.width <= 132,"Square art must fit next to phone metadata");
+        shared.filterSelected(2);
+        compare(page.unifiedResults.length,2);
+        check(page.topResult,"A, B   ·   2022","Album","Open album",false);
+        check(page.unifiedResults[1],"C","Single","Open album",false);
+        const squareRow = findChild(page,"unifiedRowCover_0");
+        verify(!squareRow.round);
+        compare(squareRow.width,squareRow.height);
+        shared.filterSelected(3);
+        compare(page.unifiedResults.map(row => row.data.id),["song"]);
+        shared.filterSelected(0);
+        compare(page.unifiedResults.length,5);
+        check(page.unifiedResults[4],"","Playlist","Open playlist",false);
+    }
+    function test_artistArtworkIsClippedInTopMatchAndRow() {
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#00ff00"/></svg>';
+        const green = "data:image/svg+xml;base64," + Qt.btoa(Array.from(svg, c => c.charCodeAt(0)));
+        sessionStub.cataloguePages = {artists:{items:[
+            {id:"first",kind:"artists",title:"First artist",cover:green},
+            {id:"second",kind:"artists",title:"Second artist",cover:green}
+        ]}};
+        const host = createTemporaryObject(portraitHost, null);
+        const page = createTemporaryObject(vinylFactory, host.contentItem, {width:host.width,height:host.height});
+        for (const name of ["unifiedTopCover", "unifiedRowCover_0"]) {
+            const cover = findChild(page,name);
+            verify(cover && cover.round);
+            const center = cover.mapToItem(host.contentItem,cover.width / 2,cover.height / 2);
+            const corner = cover.mapToItem(host.contentItem,3,3);
+            tryVerify(() => grabImage(host.contentItem).pixel(Math.round(center.x),Math.round(center.y)).g > 0.95,
+                1500, name + " should paint the center of the artwork");
+            verify(grabImage(host.contentItem).pixel(Math.round(corner.x),Math.round(corner.y)).g < 0.5,
+                "The artwork must not paint in the corner outside the circle");
+        }
+    }
+    function test_unifiedPagingAndRetryUseTheExistingGroup() {
+        sessionStub.catalogueRequests = {artists:1};
+        sessionStub.cataloguePages = {artists:{items:[]}, songs:{items:[]},
+            albums:{items:[{id:"album",kind:"albums",title:"A release"}], nextCursor:{offset:1}},
+            playlists:{items:[],error:"Unavailable"}};
+        const host = createTemporaryObject(portraitHost, null);
+        const page = createTemporaryObject(vinylFactory, host.contentItem, {width:host.width,height:host.height});
+        compare(findChild(page,"unifiedSearchStatus").text,"Searching…");
+        const more = findChild(page,"unifiedSearchMore_albums");
+        const retry = findChild(page,"unifiedSearchMore_playlists");
+        verify(more.visible && retry.visible);
+        waitForRendering(more);
+        mouseClick(more);
+        mouseClick(retry);
+        compare(sessionStub.requestCalls,[{kind:"albums",more:true},{kind:"playlists",more:false}]);
+        sessionStub.failedCatalogueOpenIds = {album:true};
+        compare(findChild(page,"unifiedTopAction").caption,"Retry A release");
+        mouseClick(findChild(page,"unifiedTopAction"));
+        compare(opened.id,"album");
     }
     function test_defaultAndVinylPresentation() {
         var standard=createTemporaryObject(defaultFactory,test);
@@ -292,7 +383,7 @@ TestCase {
         var defaultTop=findChild(standard,"searchTopPresentation");
         verify(defaultTop !== null); verify(!defaultTop.active);
         standard.openTop(); compare(opened.id,"default");
-        var vinyl=createTemporaryObject(vinylFactory,test);
+        var vinyl=createTemporaryObject(vinylFactory,test,{unifiedLayout:false});
         verify(vinyl !== null);
         var top=findChild(vinyl,"searchTopPresentation");
         tryCompare(top,"status",Loader.Ready);

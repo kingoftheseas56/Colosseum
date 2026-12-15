@@ -68,6 +68,9 @@ function mapTheatre(meta) {
         synopsis: meta.description || "",
         backdrop: metahubBackdrop(meta),
         group: meta.type === "series" ? "Series" : "Movies",
+        runtime: meta.runtime,
+        votes: meta.votes ?? meta.popularity,
+        rating: meta.imdbRating,
         data: meta
     };
 }
@@ -167,6 +170,8 @@ function searchTheatre(query, done) {
             if (f.releaseInfo || m.releaseInfo) bits.push(String(f.releaseInfo || m.releaseInfo));
             if (f.imdbRating) bits.push("★ " + f.imdbRating);
             enriched.meta = bits.join("   ·   ");
+            enriched.runtime = f.runtime || top.runtime;
+            enriched.rating = f.imdbRating || top.rating;
             if (f.background && !enriched.backdrop) enriched.backdrop = f.background;
             var all2 = all.slice();
             all2[0] = enriched;
@@ -256,6 +261,7 @@ function searchCatalogDb(query, engine) {
                    // data.title below stays PURE for routing.
                    title: h.year ? h.title + " (" + h.year + ")" : h.title,
                    subtitle: h.publisher || "",
+                   credit: h.publisher || "", year: h.year,
                    meta: (h.year ? String(h.year) : "")
                          + (h.downloads ? "   ·   " + h.downloads + " downloads" : ""),
                    synopsis: "", backdrop: "", group: "Comics",
@@ -305,17 +311,75 @@ function mapNativeManga(rows) {
         var title = h.title_english || h.title || "Untitled";
         return {cover:h.coverUrl || "", title:title, subtitle:h.type || "Manga",
             meta:h.type || "Manga", synopsis:h.synopsis || "", backdrop:"", group:"Manga",
-            data:{title:title, malId:h.mal_id}};
+            credit:(h.credits || h.authors || []).map(function(person) { return person.name; }).filter(Boolean).join(", "),
+            year:h.year, data:{title:title, malId:h.mal_id}};
     });
 }
 function mapNativeTheatre(rows) {
     return rows.map(function(h) {
         var type = h.type === "movie" || h.type === "tvMovie" || h.type === "short" ? "movie" : "series";
-        return mapTheatre({id:h.tt || h.id, name:h.title, type:type,
+        var row = mapTheatre({id:h.tt || h.id, name:h.title, type:type,
             releaseInfo:h.year ? String(h.year) : "", imdbRating:h.rating,
             description:h.synopsis || "", poster:h.cover || ""});
+        row.votes = h.votes;
+        row.runtime = h.runtimeMin;
+        return row;
     });
 }
+// Presentation for the unified screen. The grouped hosts keep their existing
+// metadata and ranking, and both layouts pass through the original route data.
+function unifiedFilters(mode) {
+    return mode === "Theatre" ? [qsTr("All formats"), qsTr("Movies"), qsTr("Series")]
+         : mode === "Tankoban" ? [qsTr("All formats"), qsTr("Manga"), qsTr("Comics")] : [];
+}
+
+function runtimeLabel(runtime) {
+    var text = String(runtime || "");
+    var match = text.match(/^(\d+)\s*(?:min)?$/i);
+    if (!match) return text;
+    var minutes = Number(match[1]);
+    var hours = Math.floor(minutes / 60);
+    return [hours ? qsTr("%1h").arg(hours) : "",
+            minutes % 60 ? qsTr("%1m").arg(minutes % 60) : ""].filter(Boolean).join(" ");
+}
+
+function unifiedEntry(mode, row) {
+    var theatre = mode === "Theatre";
+    var series = theatre && row.group === "Series";
+    var comic = row.group === "Comics";
+    var kind = theatre ? (series ? qsTr("Series") : qsTr("Movie")) : (comic ? qsTr("Comic") : qsTr("Manga"));
+    var rating = Number(row.rating);
+    return {
+        // Comics rows carry "Title (Year)" for the grouped layout; the year sits in the subtitle here.
+        title: comic && row.data && row.data.title ? row.data.title : row.title,
+        subtitle: (theatre ? [kind, row.data.releaseInfo, !series && runtimeLabel(row.runtime)]
+                           : [row.credit, row.year]).filter(Boolean).join("   ·   "),
+        description: theatre ? (rating > 0 ? qsTr("IMDb %1").arg(rating.toFixed(1)) : "") : kind,
+        cover: row.cover || "", aspect: 0.66, local: false, round: false, series: series,
+        actionLabel: theatre ? (series ? qsTr("Open series") : qsTr("Open movie"))
+                             : (comic ? qsTr("Open comic") : qsTr("Open manga")),
+        data: row.data
+    };
+}
+
+function unifiedEntries(mode, query, rows, filter) {
+    var groups = mode === "Theatre" ? ["", "Movies", "Series"] : ["", "Manga", "Comics"];
+    var ordered = rows.filter(function(row) { return !filter || row.group === groups[filter]; });
+    if (mode === "Theatre") {
+        var prefix = query.trim().toLowerCase();
+        var leader = -1, mostVotes = 0;
+        ordered.forEach(function(row, index) {
+            var votes = Number(row.votes);
+            if (prefix && row.title.toLowerCase().indexOf(prefix) === 0 && votes > mostVotes) {
+                leader = index;
+                mostVotes = votes;
+            }
+        });
+        if (leader > 0) ordered.unshift(ordered.splice(leader, 1)[0]);
+    }
+    return ordered.map(function(row) { return unifiedEntry(mode, row); });
+}
+
 function searchNativeTankoban(query, done, comics, mal) {
     var q = String(query || "").trim();
     if (q.length < 2) { done([], ""); return noopCancel; }
