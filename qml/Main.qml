@@ -38,6 +38,7 @@ import "CollectionBackfill.js" as CollectionBackfill
 import "WarmingQueue.js" as Warming
 import "lanista/Account.js" as LanistaAccount
 import "lanista/Personal.js" as LanistaPersonal
+import "lanista/Progress.js" as LanistaProgress
 import "lanista/Audiobooks.js" as LanistaAudiobooks
 import "lanista/Biblio.js" as LanistaBiblio
 import "lanista/Downloads.js" as LanistaDownloads
@@ -4878,6 +4879,7 @@ Window {
         const modules = [
             [LanistaAccount.commands, LanistaAccount.run],
             [LanistaPersonal.commands, LanistaPersonal.run],
+            [LanistaProgress.commands, LanistaProgress.run],
             [LanistaAudiobooks.commands, LanistaAudiobooks.run],
             [LanistaBiblio.commands, LanistaBiblio.run],
             [LanistaDownloads.commands, LanistaDownloads.run],

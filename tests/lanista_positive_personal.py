@@ -26,6 +26,44 @@ def seed(profile):
         winreg.SetValueEx(key, "records", 0, winreg.REG_SZ, json.dumps(history))
     payload = json.dumps(library, separators=(",", ":")).replace("\\", "\\\\").replace('"', '\\"')
     (profile / "collection-store.ini").write_text(f'[collection]\nentries="@ByteArray({payload})"\n', encoding="utf-8")
+    progress = {}
+    for index, identity in enumerate(["tt1234567:1:1", "tt1234567:1:2", "tt7654321:1:1", "tt7654321:1:2"], 1):
+        progress["video\x1f" + identity] = dict(kind="video", id=identity, updatedAt=index * 1000,
+            resume=dict(position=index * 10, localPath="private-path"))
+    payload = json.dumps(progress, separators=(",", ":")).replace("\\", "\\\\").replace('"', '\\"')
+    (profile / "progress-store.ini").write_text(f'[continue]\nentries="@ByteArray({payload})"\n', encoding="utf-8")
+
+
+def verify_progress(app):
+    call = app.call
+    listed = call("progress.list")
+    assert listed["total"] == 2 and "tt7654321" not in str(listed) and "private-path" not in str(listed), listed
+    first, second = listed["items"]
+    assert first["position"] == 40
+    assert first["id"] in [row["id"] for row in call("shell.continueList")["items"]]
+    detail = call("progress.video", id=first["id"])
+    assert detail["scope"]["count"] == 2
+    target = dict(id=first["id"], revision=detail["revision"])
+    rejected(app, "INVALID_ARGUMENT", "progress.reset-video", **target, count=1, confirm=True)
+    rejected(app, "INVALID_ARGUMENT", "progress.clear-resume", **target)
+    for mode in ["watched", "unwatched", "auto"]:
+        result = call("progress.set-watched", **target, mode=mode)
+        assert result["scope"]["mode"] == mode and result["scope"]["manual"] == (mode != "auto")
+        assert result["item"]["position"] == 40
+        rejected(app, "STALE_TARGET", "progress.dismiss", **target, confirm=True)
+        target["revision"] = result["revision"]
+    hidden = call("progress.dismiss", **target, confirm=True)
+    assert hidden["item"]["dismissed"] and call("progress.list")["total"] == 1
+    assert call("progress.list", includeDismissed=True)["total"] == 2
+    target["revision"] = hidden["revision"]
+    cleared = call("progress.clear-resume", **target, confirm=True)
+    assert cleared["remainingInGroup"] == 1
+    rejected(app, "NOT_FOUND", "progress.video", id=first["id"])
+    reset = call("progress.reset-video", id=second["id"], revision=cleared["revision"], count=2, confirm=True)
+    assert reset["remainingInGroup"] == 0
+    remaining = call("progress.list", includeDismissed=True)
+    assert remaining["total"] == 1 and remaining["items"][0]["position"] == 30
+    print("PASS progress")
 
 
 def exercise(app, profile):
@@ -39,6 +77,7 @@ def exercise(app, profile):
     rejected(app, "INVALID_ARGUMENT", "personal.remove-history-entry", id=hid, revision=history["revision"])
     call("personal.remove-history-entry", id=hid, revision=history["revision"], confirm=True)
     assert not call("personal.history")["items"]
+    verify_progress(app)
     rejected(app, "NOT_FOUND", "personal.history-entry", id="0"*32)
     library = call("personal.library", world="theatre", type="movie", sort="title")
     assert [row["title"] for row in library["items"]] == ["Alpha", "Zulu"], library

@@ -60,7 +60,7 @@ Use IDs returned by that running instance. For example, pass the playback sessio
 
 For direct Lanista clients, `app.commands` returns `commands` and `app.call` takes `action` plus an optional `args` object. Its reply wraps successful output in `result`. Both require the same tagged launch, Drive gate and process identity fields as playback controls.
 
-### Personal data, transfer controls and installed extensions
+### Personal data, video progress, transfer controls and installed extensions
 
 Use `app.commands` for the current arguments. Commands marked `strict` reject unknown fields. Read the current revision before changing a store. On `STALE_TARGET`, refresh the selection and review the change before trying again. IDs belong to their originating store. An opaque Library ID is different from a collection member ID.
 
@@ -73,6 +73,8 @@ app.call("personal.edit-collection", id=detail["collection"]["id"],
 ```
 
 Collection edits apply metadata, notes, removals and ordering together. Supply every retained member exactly once when using `order`. Membership operations use an existing member from a collection. Library and History queries expose separate paginated views. Removing a History record leaves Continue intact.
+
+Use `progress.list` for grouped video progress. Pass `includeDismissed=True` to include hidden groups. Each row identifies the episode currently representing the group, using the same opaque ID as `shell.continueList`. Read `progress.video` for the group size and watched override. Changing the override retains resume data. Dismissing a group hides its tile. Clearing a resume removes one record, so a different episode can become the representative. Resetting a group requires its current revision, exact count and explicit confirmation. Read back the group after changes. Native progress writes can persist asynchronously.
 
 Use `downloads.list` to check `canRetry`, `canCancel` and `canDismiss`. Retry and cancellation target Theatre jobs. Dismissal targets retained Tankoban failure notices. Poll `downloads.status` for transfer progress after retry. Use `settings.extensions` to select an editable installation by `instance` and revision, since a manifest ID can occur more than once. Moving an installation changes registry order. Removal, cancellation, dismissal and membership replacement require `confirm=True`.
 
