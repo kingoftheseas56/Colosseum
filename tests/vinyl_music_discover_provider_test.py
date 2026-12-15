@@ -45,6 +45,51 @@ class PublicCatalogueTest(unittest.TestCase):
         self.first = "ee65192d-31f3-437a-b170-9158d2172dbc"
         self.second = "19e4f6cc-ca0c-4897-8dfc-a36914b7f998"
 
+    def test_genre_pages_share_one_response_and_resolve_exact_ids(self):
+        yt = Mock()
+        yt.get_mood_categories.return_value = {"Genres": [{"title": "Hip-hop", "params": "hip"}]}
+        art = [{"url": "https://lh3.googleusercontent.com/art", "width": 500}]
+        def shelf(client, params, kind, token, *, raw):
+            self.assertEqual(params, "hip")
+            if kind == "songs":
+                return [hit(thumbnails=art), hit(thumbnails=art, videoId="abcdefghijk")], []
+            return [hit(thumbnails=art, browseId="MPREfixture")], []
+        request = dict(operation="browseCatalogue", catalogueSource="vinyl", list="popular",
+                       genre="hip-hop", preferYoutube=True, pageSize=1, value="songs")
+        with patch.object(p, "browse_category_rows", side_effect=shelf):
+            page = p.handle(request, yt)
+            second = p.handle(dict(request, cursor=page["nextCursor"]), yt)
+            album = p.handle(dict(request, value="albums"), yt)
+        yt._send_request.assert_called_once()
+        self.assertNotEqual(page["items"][0]["id"], second["items"][0]["id"])
+        for result in (page, second, album):
+            card = result["items"][0]
+            self.assertEqual(card["cover"], art[0]["url"])
+            self.assertTrue(p.resolve_catalogue_item(dict(value=card["id"], item=card), yt)["matched"])
+        yt.search.assert_not_called()
+
+    def test_decade_selects_matching_playlist_only(self):
+        yt = Mock()
+        yt.get_mood_categories.return_value = {"Genres": [{"title": "Decades", "params": "years"}]}
+        yt._send_request.return_value = {"rows": [{"musicTwoRowItemRenderer": {
+            "title": {"runs": [{"text": "The Hits: '" + decade}]},
+            "navigationEndpoint": {"browseEndpoint": {"browseId": "VLPL" + decade}}}}
+            for decade in ("00s", "90s")]}
+        yt.get_playlist.return_value = {"tracks": [hit(thumbnails=[{"url": "https://lh3.googleusercontent.com/art"}])]}
+        page = p.handle(dict(operation="browseCatalogue", catalogueSource="lastfm", list="90s",
+                             preferYoutube=True, value="songs"), yt)
+        self.assertEqual(page["source"], "youtube-music")
+        yt.get_playlist.assert_called_once_with("PL90s", limit=100)
+
+    def test_genre_membership_preserves_chart_rank_without_lastfm(self):
+        song = p._chart_card("kworb", "songs", "Song", ["Artist"], 8)
+        other = p._chart_card("kworb", "songs", "Other", ["Artist"], 1)
+        image = "https://lh3.googleusercontent.com/song"
+        with patch.object(p, "_youtube_selection", return_value=([dict(song, cover=image)], 1, False)), (
+                patch.object(p, "fetch_chart_week", return_value={"items": [other, song]})):
+            page = browse("vinyl", "songs", "chartWeek", genre="hip-hop", preferYoutube=True)
+        self.assertEqual([(v["id"], v["rank"], v["cover"]) for v in page["items"]], [(song["id"], 8, image)])
+
     def test_popular_pages_without_a_key(self):
         tracks = [{"recording_mbid": key, "track_name": name, "artist_name": "Artist",
                    "caa_release_mbid": key, "caa_id": 123} for key, name in
@@ -359,6 +404,7 @@ class WeeklyArtworkTest(unittest.TestCase):
         self.key = self.enterContext(patch.object(p, "_lastfm_key", return_value="0" * 32))
         self.http = self.enterContext(patch.object(p, "_discover_http"))
         self.youtube = Mock()
+        self.youtube.search.return_value = []
         self.make_youtube = self.enterContext(patch.object(p, "_ytmusic_client", return_value=self.youtube))
         self.enterContext(patch.object(p, "_ENRICHMENT_RATE_LIMITS", {}))
         self.enterContext(patch.object(p, "_GENRE_RETRY_AT", 0))
@@ -411,7 +457,7 @@ class WeeklyArtworkTest(unittest.TestCase):
         self.assertEqual(warm["albums"], {card["id"]: "Release"})
         self.assertEqual(warm["settled"], [card["id"]])
         self.http.assert_called_once()
-        self.make_youtube.assert_not_called()
+        self.youtube.search.assert_called()
 
 
     def test_home_lastfm_artist_uses_deezer_and_shares_discover_cache(self):
@@ -456,7 +502,7 @@ class WeeklyArtworkTest(unittest.TestCase):
         self.assertEqual(result["covers"], {recommendation["id"]: resized,
                                             similar["id"]: portrait, chart["id"]: resized})
         self.assertEqual(self.http.call_count, 3)
-        self.make_youtube.assert_not_called()
+        self.youtube.search.assert_called()
         with self.assertRaises(p.InvalidArgumentError):
             p.handle(dict(request, items=[dict(recommendation, id="ytm:album:unrelated")]))
         with self.assertRaises(p.InvalidArgumentError):
@@ -524,7 +570,7 @@ class WeeklyArtworkTest(unittest.TestCase):
         with self.assertRaises(p.InvalidArgumentError):
             p.handle(dict(request, value="kworb"))
 
-    def test_youtube_song_and_album_fallback_choose_largest_exact_thumbnail(self):
+    def test_youtube_song_and_album_choose_largest_exact_thumbnail_before_itunes(self):
         best = "https://lh3.googleusercontent.com/large"
         for kind, title, entity in (("songs", "Song", "song"), ("albums", "Release", "album")):
             with self.subTest(kind=kind):
@@ -541,8 +587,7 @@ class WeeklyArtworkTest(unittest.TestCase):
                 self.art(card)
                 self.drain()
                 self.assertEqual(self.art(card)["covers"], {card["id"]: best})
-                self.http.assert_called_once_with("itunes", "search", {"term": "Artist " + title,
-                                                   "media": "music", "entity": entity, "limit": 5}, timeout=4)
+                self.http.assert_not_called()
                 self.youtube.search.assert_called_with("Artist " + title, filter=kind, limit=6)
                 self.make_youtube.assert_called_with("", bounded=True, user_agent=p._CHART_USER_AGENT, reuse=False)
 
@@ -565,7 +610,7 @@ class WeeklyArtworkTest(unittest.TestCase):
                     self.assertEqual(art["cover"], f"https://is1-ssl.mzstatic.com/{slug}/600x600bb.jpg")
                     self.http.assert_called_once_with("itunes", "search", {"term": artist + " " + title,
                                                       "media": "music", "entity": kind[:-1], "limit": 5}, timeout=4)
-        self.make_youtube.assert_not_called()
+        self.youtube.search.assert_called()
         self.key.assert_not_called()
 
     def test_itunes_rejects_carnaval_de_luz_wrong_album(self):
@@ -647,7 +692,7 @@ class WeeklyArtworkTest(unittest.TestCase):
         self.drain()
         self.assertEqual(self.art(card)["covers"], {card["id"]: image})
         self.assertEqual([call.args[:2] for call in self.http.call_args_list],
-                         [("lastfm", "album.getTopTags"), ("itunes", "search")])
+                         [("lastfm", "album.getTopTags")])
 
     def test_miss_is_settled_for_one_day_then_retried(self):
         card = p._chart_card("kworb", "albums", "Live in Mexico City", ["Rammstein"], 1)

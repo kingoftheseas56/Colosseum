@@ -315,6 +315,7 @@ WorldPage {
             objectName: "vinylHomeLoading"
             readonly property bool hasContent: (root.worldData.heroSlides || []).length > 0
                 || (root.worldData.crateItems || []).length > 0
+                || (root.worldData.spinSongs || []).length > 0
                 || ((root.worldData.continueListeningRow || {}).items || []).length > 0
                 || (root.worldData.v1HomeRows || []).some(row => (row.items || []).length)
             topPadding: Math.max(0,root.pageFlickable.height*0.4)
@@ -335,6 +336,7 @@ WorldPage {
             height: surface.compactIntro ? 260 : implicitHeight
             visible: slideCount>0 && root.navigationEnabled && !homeLoading.visible
             slides: root.worldData.heroSlides || []
+            crateItems: root.worldData.crateItems || []
             session: root.worldData.session || null
             onPlayRequested: item => root.worldData.playHomeItem(item)
             onOpenRequested: item => root.worldData.openHomeItem(item)
@@ -383,7 +385,10 @@ WorldPage {
             tileSizingWidth: surface.width
             portraitSizingWidth: root.width
             compact: true
-            items: root.worldData.crateItems || []
+            items: hero.crateItems.map(function(item) {
+                var cover = hero.artwork(item);
+                return cover && !item.cover ? Object.assign({}, item, {cover:cover}) : item;
+            })
             frost: homeFrost
             worldData: root.worldData; backdrop: root.backdrop; pageFlick: root.pageFlickable
             onActivateRequested: item => root.worldData.playHomeItem(item)

@@ -241,7 +241,7 @@ TestCase {
             if (fixture[2]) {
                 compare(req.operation, "browseCatalogue");
                 compare(req.value, "songs");
-                compare(req.payload, {catalogueSource: "lastfm", list: fixture[2], cursor: {}, pageSize: 50});
+                compare(req.payload, {catalogueSource: "lastfm", preferYoutube: true, list: fixture[2], cursor: {}, pageSize: 50});
             } else {
                 var wiki = fixture[0] === "year-end-100-2025";
                 compare(req.operation, wiki ? "wikipediaList" : "mostStreamed");
@@ -253,7 +253,7 @@ TestCase {
             verify(!shelf(key));
             verify(!transport.calls["explore-" + key]);
         });
-        compare(findChild(page, "vinylExploreAttribution").text, "Lists from Last.fm, ListenBrainz, Kworb and Wikipedia");
+        compare(findChild(page, "vinylExploreAttribution").text, "Lists from YouTube Music, Last.fm, ListenBrainz, Kworb and Wikipedia");
     }
     function test_eachListRevealsBeforeOtherListsAndArtwork() {
         open();

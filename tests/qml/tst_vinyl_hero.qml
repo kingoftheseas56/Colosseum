@@ -109,6 +109,34 @@ TestCase {
         verify(waitForRendering(action));
         mouseClick(action);
     }
+    function test_spinUsesCoveredCatalogueWithoutChangingCrateOrAcceptingLateResults() {
+        artSource.calls = [];
+        var pool = {songs:[{id:"personal"}],crate:[{id:"pinned",pinned:true}]};
+        var recommendations = createTemporaryObject(recommendationFactory, test, {homeSourcePool:pool});
+        var world = createTemporaryObject(worldFactory, test, {
+            preferencesStore:preferences, recommendationService:recommendations, homePageVisible:true
+        });
+        tryVerify(() => artSource.calls.length > 0);
+        compare(world.spinSongs[0].id, "personal");
+        var first = artSource.calls[0];
+        compare(first.lane, "catalogue-songs");
+        verify(first.payload.preferYoutube);
+        function reply(call) {
+            artSource.completed(call.lane,call.id,{source:"vinyl",kind:call.value,list:"popular",
+                items:[{catalogueCard:true,kind:call.value,source:"youtube-music",sourceIds:{id:"abcdefghijk"},
+                    id:"selected",title:"Song",cover:"https://lh3.googleusercontent.com/song"}]},"");
+        }
+        reply(first);
+        compare(world.spinSongs[0].catalogueItem.id, "selected");
+        compare(world.crateItems[0].id, "pinned");
+        compare(pool.songs[0].id, "personal");
+        world.homePageVisible=false;
+        reply(artSource.calls[1]);
+        compare(world.spinAlbums.length, 0);
+        world.resetSpin();
+        compare(world.spinSongs[0].id, "personal");
+    }
+
     function test_countOrderFourAndNoResume() {
         compare(hero.slideCount, 4);
         compare(hero.objectName, "vinylHero");

@@ -49,6 +49,7 @@ Item {
     property var resolvedArt: ({})
     property var artRequest: null
     property double artDeadline: 0
+    property var crateItems: []
     readonly property var missingArt: {
         var cards = new Map();
         for (var slide of slides) {
@@ -57,6 +58,11 @@ Item {
                 var card = artIdentity(item);
                 if (card && resolvedArt[card.id] === undefined) cards.set(card.id, card);
             }
+        }
+        for (var entry of crateItems) {
+            if (!entry || existingArt(entry)) continue;
+            var identity = artIdentity(entry);
+            if (identity && resolvedArt[identity.id] === undefined) cards.set(identity.id, identity);
         }
         return Array.from(cards.values()).slice(0, 12);
     }

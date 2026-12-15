@@ -84,7 +84,7 @@ QtObject {
         var genre=selected[genreGroup] || "all";
         var lane="catalogue-"+kind;
         var id=source.request(lane,"browseCatalogue",kind,
-                              {catalogueSource:catalog,list:list,genre:genre,cursor:cursor || {},pageSize:50});
+                              {catalogueSource:catalog,preferYoutube:true,list:list,genre:genre,cursor:cursor || {},pageSize:50});
         if(id<0) {done(generation,{failed:true,retryable:true});return;}
         pending={id:id,source:source,lane:lane,kind:kind,catalog:catalog,list:list,genre:genre,
                  generation:generation,cursor:cursor || {},done:done};
@@ -140,7 +140,7 @@ QtObject {
     function resumeChartArt() {
         if(!source || !browser.active || browser.loading || pendingArt || artPoll.running) return;
         var missing=browser.items.filter(item=>item.raw.artPending===true).map(item=>item.raw);
-        // A cold 50-card page of iTunes requests takes ~155s at Apple's search limit.
+        // Keep polling through the slower fallback pass for unmatched chart cards.
         if(missing.length)
             requestArt({source:source,generation:browser.fetchGen,chartSource:missing[0].source,deadline:Date.now()+180000},missing);
     }

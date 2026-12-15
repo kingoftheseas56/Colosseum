@@ -507,12 +507,13 @@ def fetch_browse_categories(client):
     return {"version": 1, "source": "youtube-music", "categories": categories, "fetchedAt": now_iso()}
 
 
-def browse_category_rows(client, category, kind, token):
+def browse_category_rows(client, category, kind, token, *, raw=None):
     # 1.12.3 get_mood_playlists assumes every renderer is a playlist. Category
     # pages actually mix songs, albums and playlists; dispatch by source type.
     from ytmusicapi.parsers.browsing import parse_album, parse_song_flat
     body = {"continuation": token} if token else {"browseId": "FEmusic_moods_and_genres_category", "params": category}
-    raw = _call_provider(client._send_request, "browse", body)
+    if raw is None:
+        raw = _call_provider(client._send_request, "browse", body)
     if not isinstance(raw, dict):
         raise ProviderUnavailableError("The YouTube collection is unavailable")
     shelves = []
@@ -4280,6 +4281,148 @@ def _jio_page(kind, list_key, cursor, page_size, refresh):
     return items, next_cursor, min(stale_stamps or stamps), bool(stale_stamps), options
 
 
+_YT_COLLECTIONS = {
+    "happy": "feel good", "romantic": "romance", "rnb": "r&b & soul", "soul": "r&b & soul",
+    "indie": "indie & alternative", "alternative": "indie & alternative", "folk": "folk & acoustic",
+    "dance": "dance & electronic", "electronic": "dance & electronic", "country": "country & americana",
+    "reggae": "reggae & caribbean",
+}
+
+
+def _youtube_cards(rows, kind):
+    cards = {}
+    for row in rows:
+        if not isinstance(row, dict) or row.get("isAvailable") is False:
+            continue
+        title = _discover_text(row.get("title"))
+        key = row.get("videoId" if kind == "songs" else "browseId")
+        if kind == "songs" and row.get("videoType") not in YTM_VIDEO_TYPES:
+            continue
+        credits = [title] if kind == "artists" else [
+            _discover_text(a.get("name")) for a in row.get("artists") or [] if isinstance(a, dict)]
+        image = cover({"thumbnails": _catalogue_safe_thumbnails(row)})
+        if not title or not image or not source_key(key) or not credits or not _chart_eligible(kind, title, credits):
+            continue
+        card = _discover_card("youtube-music", kind, key, title, credits, image,
+                              duration=row.get("duration_seconds") if kind == "songs" else None)
+        if kind == "artists":
+            card["subtitle"] = ""
+        try:
+            _catalogue_input(card)
+        except InvalidArgumentError:
+            continue
+        cards.setdefault(key, card)
+    return list(cards.values())
+
+
+def _youtube_collection(client, label, refresh):
+    def categories():
+        return fetch_browse_categories(client)["categories"], "", "0", None, None
+
+    choices, _, _ = _discover_cached(["yt-categories-en", "IN"], 21600, refresh, categories, lambda v: isinstance(v, list))
+    name = "decades" if label in _EXPLORE_DECADES else _YT_COLLECTIONS.get(label, label)
+    params = next((v["params"] for v in choices if v["title"].casefold() == name), None)
+    if not params:
+        raise ProviderUnavailableError("No matching YouTube Music category.")
+    return params
+
+
+def _youtube_playlist_rows(client, params, tag):
+    raw = _call_provider(client._send_request, "browse",
+                         {"browseId": "FEmusic_moods_and_genres_category", "params": params})
+    decade = tag[-3:] if tag in _EXPLORE_DECADES else ""
+    choices = []
+    for row in renderer_nodes(raw, "musicTwoRowItemRenderer"):
+        key = row.get("navigationEndpoint", {}).get("browseEndpoint", {}).get("browseId", "")
+        title = "".join(run.get("text", "") for run in row.get("title", {}).get("runs", []))
+        if (key.startswith("VL") and source_key(key[2:]) and
+                (not decade or re.search(r"(?<!\d)(?:19|20)?" + decade + r"\b", title, re.I))):
+            choices.append((title, key[2:]))
+    if decade:
+        choices.sort(key=lambda pair: not pair[0].lower().startswith("the hits"))
+    for _, key in choices[:2]:
+        tracks = _call_provider(client.get_playlist, key, limit=100).get("tracks") or []
+        # Editorial playlists also include music videos. Prefer audio releases
+        # with square sleeves before showing video thumbnails.
+        cards = _youtube_cards(sorted(tracks, key=lambda r: r.get("videoType") != "MUSIC_VIDEO_TYPE_ATV"), "songs")
+        if cards:
+            return cards
+    return []
+
+
+def _youtube_selection(client, kind, label, refresh):
+    def load():
+        yt = client if client is not None else _ytmusic_client("IN", bounded=True, user_agent=_CHART_USER_AGENT)
+        if kind == "artists":
+            chart = _call_provider(yt.get_charts, "ZZ").get("artists", {})
+            groups = {kind: _youtube_cards(chart.get("items", []) if isinstance(chart, dict) else chart, kind)}
+        elif label in EXPLORE_TAGS:
+            groups = {kind: _youtube_playlist_rows(yt, _youtube_collection(yt, label, refresh), label)}
+        else:
+            # One category response contains both shelves. Retain just safe cards.
+            params = _youtube_collection(yt, label, refresh)
+            raw = _call_provider(yt._send_request, "browse",
+                                {"browseId": "FEmusic_moods_and_genres_category", "params": params})
+            groups = {}
+            for shelf in ("songs", "albums"):
+                rows, _ = browse_category_rows(yt, params, shelf, "", raw=raw)
+                groups[shelf] = _youtube_cards(rows, shelf)
+        return groups, "", "0", None, None
+
+    def valid(groups):
+        return isinstance(groups, dict) and bool(groups.get(kind)) and all(
+            isinstance(cards, list) and len(cards) <= 500 and all(
+                isinstance(card, dict) and card.get("source") == "youtube-music" and card.get("kind") == shelf
+                and _discover_cover(card.get("cover"), _WEEK_ART_HOSTS["youtube-music"]) and _catalogue_input(card)
+                for card in cards) for shelf, cards in groups.items())
+
+    groups, stamp, stale = _discover_cached(["yt-shelves-en", "IN", label], 3600, refresh, load, valid)
+    return groups[kind], stamp, stale
+
+
+def _youtube_genre_matches(client, kind, genre, refresh):
+    # Membership evidence only. Never change the order of a chart or new releases.
+    cards, _, stale = _youtube_selection(client, "songs" if kind == "artists" else kind, genre, refresh)
+    if stale:
+        return {}
+    if kind == "artists":
+        return {_chart_key(kind, name, [name]): "" for card in cards for name in card["hints"]["artists"]}
+    return {_chart_key(kind, card["title"], card["hints"]["artists"]): card["cover"] for card in cards}
+
+
+def _youtube_page(client, kind, list_key, genre, page_size, cursor, refresh):
+    explore = list_key in EXPLORE_TAGS
+    if explore:
+        labels = [list_key]
+    elif kind == "artists":
+        labels = ["global"]
+    elif genre != "all":
+        labels = [genre]
+    else:
+        # Rotate the second shelf daily. Never fan out to all genre pages on entry.
+        rotation = ("hip-hop", "rock", "telugu", "tamil", "k-pop", "hindi", "latin")
+        labels = ["pop", rotation[datetime.date.today().toordinal() % len(rotation)]]
+    groups = []
+    for label in labels:
+        try:
+            groups.append(_youtube_selection(client, kind, label, refresh))
+        except (ProviderError, ImportError):
+            if not groups:
+                raise
+    items = {}
+    for batch in zip_longest(*(group[0] for group in groups)):
+        for card in batch:
+            if card:
+                items.setdefault(card["id"], card)
+    snapshot = _editorial_envelope("youtube-music" if explore else "vinyl", list(items.values()),
+                                   min(g[1] for g in groups), any(g[2] for g in groups),
+                                   attribution="YouTube Music", genre=genre, warning="")
+    page = _public_catalogue_page(snapshot, kind, list_key, page_size, cursor.get("youtube", {}))
+    if page["nextCursor"]:
+        page["nextCursor"] = {"youtube": page["nextCursor"]}
+    return page
+
+
 def fetch_music_catalogue(request, client=None):
     kind, source, list_key = request.get("value"), request.get("catalogueSource"), request.get("list")
     page_size, cursor, refresh = request.get("pageSize", 50), request.get("cursor", {}), request.get("refresh", False)
@@ -4287,6 +4430,21 @@ def fetch_music_catalogue(request, client=None):
             or not isinstance(cursor, dict) or type(page_size) is not int or not 1 <= page_size <= 50
             or type(refresh) is not bool or (cursor and refresh)):
         raise InvalidArgumentError("Invalid music catalogue page request.")
+    if request.get("preferYoutube") is True and (not cursor or "youtube" in cursor) and (
+            (source == "lastfm" and kind == "songs" and list_key in EXPLORE_TAGS)
+            or (source == "vinyl" and list_key == "popular")):
+        if cursor and (set(cursor) != {"youtube"} or not isinstance(cursor["youtube"], dict) or not cursor["youtube"]):
+            raise InvalidArgumentError("Invalid YouTube continuation.")
+        genre = request.get("genre", "all")
+        if genre == "all" or (genre in DISCOVER_TAGS and kind != "artists"):
+            try:
+                return _youtube_page(client, kind, list_key, genre, page_size, cursor, refresh)
+            except InvalidArgumentError:
+                raise
+            except (ProviderError, ImportError, AttributeError, KeyError, TypeError, IndexError):
+                if cursor:
+                    raise ProviderUnavailableError("Refresh this collection to continue.") from None
+                # Keep the existing provider when a shelf is absent in this market.
     if source == "vinyl":
         selected = request.get("genre", "all")
         genre = "all" if selected == "all" else _vinyl_genre_key(selected)
@@ -4294,11 +4452,17 @@ def fetch_music_catalogue(request, client=None):
             raise InvalidArgumentError("Unsupported Vinyl catalogue list or genre.")
         if list_key in ("chartWeek", "new"):
             can_tag = bool(_lastfm_key())
-            if genre != "all" and not can_tag:
+            matches = {}
+            if genre != "all" and request.get("preferYoutube") is True:
+                try:
+                    matches = _youtube_genre_matches(client, kind, genre, refresh)
+                except (ProviderError, ImportError, AttributeError, KeyError, TypeError, IndexError):
+                    pass
+            if genre != "all" and not can_tag and not matches:
                 raise _lastfm_missing_key()
             snapshot = (fetch_chart_week({"operation": "chartWeek", "value": kind}, client)
                         if list_key == "chartWeek" else _youtube_new(kind, client, refresh))
-            return _vinyl_snapshot_page(snapshot, kind, list_key, genre, cursor, page_size, can_tag)
+            return _vinyl_snapshot_page(snapshot, kind, list_key, genre, cursor, page_size, can_tag, matches)
         if genre == "all" and not _lastfm_key():
             items, stamp, stale = _listenbrainz_popular(kind, refresh)
             items = [dict(item, artPending=not item["cover"]) for item in items]
@@ -4637,8 +4801,8 @@ def _vinyl_cached_genres(key):
 
 
 def _kworb_art_key(kind, params):
-    # Re-probe old artist misses with the article-aware artwork chain.
-    return _discover_hash(["kworb-art-v4" if kind == "artists" else "kworb-art-v3",
+    # Re-probe old song and album misses with the YouTube-first lookup.
+    return _discover_hash(["kworb-art-v4",
                            _vinyl_genre_cache_key(kind, params)])
 
 
@@ -4781,12 +4945,17 @@ def _enrichment_rate_limit(source, error):
     _ENRICHMENT_RATE_LIMITS[source] = time.monotonic() + error.retry_after
 
 
-def _kworb_art(kind, params, youtube, album_hint=""):
+def _kworb_art(kind, params, youtube, album_hint="", *, stage="both"):
     album = params.get("album", "") or album_hint
 
     primary = (("deezer", lambda: _kworb_deezer_art(params["artist"])) if kind == "artists"
                else ("itunes", lambda: _kworb_itunes_art(kind, params)))
-    lookups = (primary, ("youtube-music", lambda: _kworb_youtube_art(kind, params, youtube, album)))
+    yt = ("youtube-music", lambda: _kworb_youtube_art(kind, params, youtube, album))
+    lookups = (primary, yt) if kind == "artists" else (yt, primary)
+    if stage == "first":
+        lookups = lookups[:1]
+    elif stage == "fallback":
+        lookups = lookups[1:]
     for source, lookup in lookups:
         if not _enrichment_available(source):
             continue
@@ -4813,19 +4982,28 @@ def _vinyl_tag_worker():
         if client is None:
             client = _ytmusic_client("", bounded=True, user_agent=_CHART_USER_AGENT, reuse=False)
         return client
+    # Let all first-pass covers through before waiting on throttled fallbacks.
+    deferred = set()
     while True:
+        retry = False
         with _GENRE_LOCK:
             if not _GENRE_QUEUE:
                 _GENRE_WORKER = None
                 return
             # A pending cover should not wait behind a full chart's tag scan.
             # None is a genre job; artwork jobs carry a (possibly empty) album hint.
-            key = next((k for k, job in _GENRE_QUEUE.items() if job[2] is not None), next(iter(_GENRE_QUEUE)))
+            art_keys = [k for k, job in _GENRE_QUEUE.items() if job[2] is not None]
+            key = next((k for k in art_keys if k not in deferred), art_keys[0] if art_keys else next(iter(_GENRE_QUEUE)))
             kind, params, album_hint = _GENRE_QUEUE[key]
         try:
             if album_hint is not None:
                 if _kworb_cached_art(key) is None:
-                    art = _kworb_art(kind, params, youtube, album_hint)
+                    art = _kworb_art(kind, params, youtube, album_hint,
+                                     stage="fallback" if key in deferred else "first")
+                    if not art["cover"] and key not in deferred:
+                        deferred.add(key)
+                        retry = True
+                        continue
                     ttl = _DISCOVER_ART_TTL if art["cover"] else _LASTFM_TTL
                     _discover_write(key, {"time": time.time(), "ttl": ttl, "staleAllowed": False,
                                           "value": art}, bucket=_art_bucket(key), file_limit=256)
@@ -4846,8 +5024,10 @@ def _vinyl_tag_worker():
             # Never let one bad job strand later jobs behind a dead worker.
             print(f"Vinyl: background enrichment failed ({type(exc).__name__}).", file=sys.stderr, flush=True)
         finally:
-            with _GENRE_LOCK:
-                _GENRE_QUEUE.pop(key, None)
+            if not retry:
+                deferred.discard(key)
+                with _GENRE_LOCK:
+                    _GENRE_QUEUE.pop(key, None)
 
 
 def _vinyl_queue_enrichment(jobs):
@@ -4866,7 +5046,7 @@ def _vinyl_queue_enrichment(jobs):
             _GENRE_WORKER = worker
 
 
-def _vinyl_snapshot_page(snapshot, kind, list_key, genre, cursor, page_size, can_tag):
+def _vinyl_snapshot_page(snapshot, kind, list_key, genre, cursor, page_size, can_tag, membership=None):
     items = snapshot["items"]
     binding = _discover_hash(["vinyl", kind, list_key, genre, page_size, [item["id"] for item in items]])[:24]
     offset = cursor.get("offset", 0)
@@ -4886,6 +5066,12 @@ def _vinyl_snapshot_page(snapshot, kind, list_key, genre, cursor, page_size, can
     with ThreadPoolExecutor(max_workers=8) as readers:
         genres_by_row = readers.map(read_genres, items) if cache_enabled else map(read_genres, items)
         for index, (item, (params, key, genres)) in enumerate(zip(items, genres_by_row)):
+            if membership:
+                identity = _chart_key(kind, item["title"], item["hints"]["artists"])
+                if identity in membership:
+                    genres = [genre]
+                    if not item["cover"] and membership[identity]:
+                        item = dict(item, cover=membership[identity])
             if genres is None and can_tag:
                 jobs[key] = (kind, params, None)
             if index >= offset and (genre == "all" or genre in (genres or [])):

@@ -368,7 +368,7 @@ Item {
                 function load(retry) {
                     if (!page.working || pending || (reply && !(retry && failed))) return false;
                     if (retry) reply = null;
-                    var payload = tag ? {catalogueSource: "lastfm", list: tag, cursor: {}, pageSize: 50} : {};
+                    var payload = tag ? {catalogueSource: "lastfm", preferYoutube: true, list: tag, cursor: {}, pageSize: 50} : {};
                     var id = page.source.request(lane, operation, value, payload);
                     if (id < 0) reply = {failed: true};
                     else pending = {id: id, source: page.source, generation: page.profileGeneration};
@@ -384,7 +384,7 @@ Item {
                             || pending.generation !== page.profileGeneration) return;
                     pending = null;
                     if (!streamTimer.running) streamTimer.start();
-                    var sources = tag ? ["lastfm", "listenbrainz", "wikipedia"]
+                    var sources = tag ? ["youtube-music", "lastfm", "listenbrainz", "wikipedia"]
                         : [operation === "wikipediaList" ? "wikipedia" : "kworb"];
                     if (error || !data || data.version !== 1 || data.kind !== "songs" || !sources.includes(data.source)
                             || (tag && data.list !== tag) || (operation === "wikipediaList" && data.list !== value)) {
@@ -403,7 +403,7 @@ Item {
         Text {
             objectName: "vinylExploreAttribution"
             width: parent.width
-            text: qsTr("Lists from Last.fm, ListenBrainz, Kworb and Wikipedia")
+            text: qsTr("Lists from YouTube Music, Last.fm, ListenBrainz, Kworb and Wikipedia")
             color: theme.inkDim
             font.family: theme.ui
             font.pixelSize: 13

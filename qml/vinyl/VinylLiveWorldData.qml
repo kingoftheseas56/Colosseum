@@ -118,7 +118,61 @@ Item {
         return result;
     }
     onHeroProjectionChanged: publish("hero",heroProjection)
+    // Only request public selections while Home owns the browse lanes.
+    // Discover takes them over on navigation. Never cancel a newer page's request.
+    property var spinCatalogue: ({})
+    property var spinPending: null
+    readonly property var spinSource: usesRecommendationService && session ? session.source || null : null
+    readonly property int spinGeneration: session ? session.profileGeneration || 0 : 0
+    readonly property bool spinActive: homePageVisible && canEnterVinyl && !!spinSource
+    onSpinActiveChanged: {
+        spinPending=null;
+        if(spinActive)Qt.callLater(loadSpin);
+    }
+    function resetSpin() {
+        spinPending=null;
+        spinCatalogue={};
+        if(spinActive)Qt.callLater(loadSpin);
+    }
+    onSpinGenerationChanged: resetSpin()
+    onSpinSourceChanged: resetSpin()
+    function loadSpin(start) {
+        if(!spinActive || spinPending || typeof spinSource.request!=="function")return;
+        var kinds=["songs","albums","artists"];
+        for(var i=start || 0;i<kinds.length;++i) {
+            var kind=kinds[i],lane="catalogue-"+kind;
+            if(spinCatalogue[kind] && Date.now()-spinCatalogue[kind].time<3600000)continue;
+            var id=spinSource.request(lane,"browseCatalogue",kind,
+                {catalogueSource:"vinyl",preferYoutube:true,list:"popular",genre:"all",cursor:{},pageSize:50});
+            if(id<0)continue;
+            spinPending={id:id,lane:lane,kind:kind,next:i+1};
+            return;
+        }
+    }
+    Connections {
+        target: root.spinSource
+        ignoreUnknownSignals: true
+        function onCompleted(lane,id,data,error) {
+            var request=root.spinPending;
+            if(!request || request.id!==id || request.lane!==lane || !root.spinActive)return;
+            root.spinPending=null;
+            if(!error && data && data.kind===request.kind && data.source==="vinyl" && data.list==="popular") {
+                var items=Array.from(data.items || []).filter(card=>card && card.source==="youtube-music"
+                    && card.kind===request.kind && card.catalogueCard && card.cover && card.sourceIds && card.sourceIds.id)
+                    .map(card=>({id:card.id,key:card.id,kind:card.kind.slice(0,-1),provider:card.source,
+                        providerId:card.sourceIds.id,title:card.title,name:card.title,artist:card.artist,
+                        subtitle:card.subtitle,cover:card.cover,catalogueItem:card,requiresResolution:true}));
+                if(items.length) {
+                    var next=Object.assign({},root.spinCatalogue);
+                    next[request.kind]={items:items,time:Date.now()};
+                    root.spinCatalogue=next;
+                }
+            }
+            root.loadSpin(request.next);
+        }
+    }
     function spinProjection(kind) {
+        if(spinCatalogue[kind])return spinCatalogue[kind].items;
         var items=homeSourcePool[kind];
         return items && items.length ? items : (homeSourcePool.charts || {})[kind] || [];
     }
