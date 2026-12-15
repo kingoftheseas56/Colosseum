@@ -305,7 +305,7 @@ TestCase {
             compare(entry.round,round);
         }
         check(page.topResult,"Singer   ·   2023","Song","Play",false);
-        check(page.unifiedResults[1],"Artist","Artist","Open artist",true);
+        check(page.unifiedResults[1],"Artist","","Open artist",true);
         const row = findChild(page,"unifiedRowCover_0");
         verify(row.visible && row.round);
         compare(row.width,row.height);

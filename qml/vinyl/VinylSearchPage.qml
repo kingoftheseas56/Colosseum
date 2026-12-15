@@ -48,7 +48,7 @@ SearchSurface {
         return {
             title: row.title,
             subtitle: artist ? qsTr("Artist") : [credit, item.year || record.year].filter(Boolean).join("   ·   "),
-            description: artist ? qsTr("Artist") : song ? qsTr("Song") : playlist ? qsTr("Playlist")
+            description: artist ? "" : song ? qsTr("Song") : playlist ? qsTr("Playlist")
                 : single ? qsTr("Single") : qsTr("Album"),
             actionLabel: failedAlbumOpen(item) ? qsTr("Retry %1").arg(row.title) : action,
             cover: row.cover, aspect: 1, local: false, round: artist, data: item
