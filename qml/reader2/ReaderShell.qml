@@ -447,6 +447,38 @@ FocusScope {
     property string syncFile: ""
     property bool resumeSyncPlayback: true
     property bool syncPausePending: false
+    property bool syncSeekHeld: false
+    // A successful Play request only clears mpv's pause flag. Verify movement
+    // separately, reopen once at the target, then leave control with the listener.
+    Timer {
+        id: seekProgress
+        interval: 2000
+        property real origin: 0
+        property string file: ""
+        property bool retried: false
+        function arm(seconds) {
+            file = shell.syncFile
+            origin = seconds
+            retried = false
+            restart()
+        }
+        onTriggered: {
+            const session = shell.audioSession
+            if (!shell.canStartSync || ReadAlong.buffering || session.paused
+                    || session.files[session.currentIndex] !== file || session.loadError
+                    || session.duration - session.position < 0.5) return
+            const delta = session.position - origin
+            if (delta >= 0.15 || delta < -0.5) return
+            if (retried) {
+                console.warn("Read Along: playback still stationary after seek retry")
+                return
+            }
+            retried = true
+            console.warn("Read Along: reopening after stationary seek")
+            session.loadIndex(session.currentIndex, false, origin, -1)
+            restart()
+        }
+    }
     function pauseForSync() {
         if (audioSession.paused || syncPausePending) return
         // mpv acknowledges pause asynchronously. A cached match can arrive
@@ -463,6 +495,8 @@ FocusScope {
         if (!canStartSync) return
         const file = audioSession.files[audioSession.currentIndex]
         if (!file || file === syncFile) return
+        seekProgress.stop()
+        syncSeekHeld = false
         syncPausePending = false
         resumeSyncPlayback = !syncFile || !audioSession.paused
         syncFile = file
@@ -479,6 +513,8 @@ FocusScope {
     }
     function stopSync() {
         if (!readAlongAvailable) return
+        seekProgress.stop()
+        syncSeekHeld = false
         syncPausePending = false
         syncRecording = ""
         syncFile = ""
@@ -723,6 +759,10 @@ FocusScope {
         if (!shell.readAlongAvailable || !shell.followOn) return
         if (shell.readAlongFollowState !== "following") return
         if (!shell.audioSessionLive) return
+        // Reloading a stalled recording briefly reports zero. Only feed confirmed
+        // positions so this transient value cannot start a seek to the opening.
+        if (!shell.audioSession.syncPositionReady || shell.audioSession.pendingResumeSec >= 0
+                || shell.audioSession.resumeSeekTarget >= 0) return
         var idx = shell.audioSession.currentIndex
         var absMs = L.sessionToAbsMs(idx, shell.audioSession.position, shell.audioChapterBoundsMs)
         var next = { chapter: idx, absMs: absMs }
@@ -756,6 +796,8 @@ FocusScope {
             shell.audioRailCommitInProgress = true
             try { ReadAlong.commitTime(shell.bookId, session.currentIndex, timeMs) }
             finally { shell.audioRailCommitInProgress = false }
+            if (shell.canStartSync && !ReadAlong.buffering && !session.paused)
+                seekProgress.arm(timeMs / 1000)
         }
     }
 
@@ -802,6 +844,8 @@ FocusScope {
         target: shell.readAlongAvailable ? ReadAlong : null
         function onHoldForSeek() {
             if (!shell.canStartSync) return
+            seekProgress.stop()
+            shell.syncSeekHeld = true
             shell.resumeSyncPlayback = !shell.audioSession.paused
             if (shell.resumeSyncPlayback) shell.pauseForSync()
             shell.pendingReadAlongJump = true
@@ -811,7 +855,11 @@ FocusScope {
             shell.pendingReadAlongJump = true
             if (Math.abs(shell.audioSession.position * 1000 - ms) > 100)
                 shell.audioSession.seekTo(ms/1000)
-            if (shell.resumeSyncPlayback) shell.audioSession.play()
+            if (shell.resumeSyncPlayback) {
+                shell.audioSession.play()
+                if (shell.syncSeekHeld) seekProgress.arm(ms / 1000)
+            }
+            shell.syncSeekHeld = false
             paper.focusPaper()
         }
         function onClearRequested() { paper.clearReadAlong() }
@@ -837,6 +885,7 @@ FocusScope {
         function onPositionChanged() { shell.feedPlayhead() }
         function onCurrentIndexChanged() { Qt.callLater(shell.startSync); shell.feedPlayhead() }
         function onPausedChanged() {
+            if (shell.audioSession.paused && !shell.syncPausePending) seekProgress.stop()
             if (shell.syncPausePending && shell.audioSession.paused) {
                 shell.syncPausePending = false
                 if (shell.canStartSync && !ReadAlong.buffering && shell.resumeSyncPlayback)
