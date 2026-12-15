@@ -301,3 +301,11 @@ by remote keys on the TCL in Biblio: top pill → featured slide → Read → De
 first card; Back from a row → tab bar; Back from the tab bar → Home with the Biblio pill focused; Right on the tab
 bar switches to Series with focus kept on the bar; Left back to Books, Down → the same card (Kingdom of Ash).
 Open: each CI build signs with a fresh debug key, so a new APK only installs after an uninstall (wipes app data).
+
+## Slice 4 on the TCL, 2026-12-16
+
+Fixed-key APK (c825a3959, signer CN=Colosseum TV test). Sign-in by remote, Continue without an
+account, Right to the Update button, OK opens Update, ONE Back closes it and the focus ring is back
+on the Update button. Earlier builds needed two Backs: Android's keyboard Back callback outranked
+ours after sign-in; c825a3959 hides it via InputMethodManager when focus leaves a text field.
+TV builds now sign with one fixed test key, so later APKs install over this one (`adb install -r`).
