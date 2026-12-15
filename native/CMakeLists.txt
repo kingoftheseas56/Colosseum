@@ -1137,6 +1137,18 @@ qt_add_resources(colosseum "tankoyomi_resources"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/../extensions"
     FILES "${CMAKE_CURRENT_SOURCE_DIR}/../extensions/tankoyomi/manifest.json")
 target_include_directories(colosseum PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} engine player torrent)
+# Optional desktop model pack. Only the C API header is needed at build time.
+if(WIN32 AND EXISTS "${CMAKE_CURRENT_BINARY_DIR}/readalong/onnxruntime_c_api.h")
+    target_sources(colosseum PRIVATE alignment/LiveNarration.cpp alignment/LiveNarration.h
+        alignment/EpubTextIndexer.cpp alignment/EpubTextIndexer.h)
+    set_property(SOURCE main.cpp APPEND PROPERTY COMPILE_DEFINITIONS COLOSSEUM_CAVAALIGN)
+    set_property(SOURCE alignment/LiveNarration.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/readalong")
+    add_executable(readalong_check EXCLUDE_FROM_ALL
+        ../tests/readalong_check.cpp alignment/LiveNarration.cpp alignment/LiveNarration.h
+        alignment/EpubTextIndexer.cpp third_party/miniz/miniz.c)
+    target_include_directories(readalong_check PRIVATE . alignment)
+    target_link_libraries(readalong_check PRIVATE Qt6::Core Qt6::Concurrent)
+endif()
 if(NOT ANDROID)
     # MediaAdmissionProbe.cpp uses the raw <mpv/client.h> C API only on desktop.
     target_include_directories(colosseum PRIVATE ${Libmpv_INCLUDE_DIRS})

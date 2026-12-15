@@ -325,7 +325,7 @@ FocusScope {
     readonly property bool chapterBridgeEnabled: !!audiobookCatalogue
     readonly property var chapterAlignment: audioSessionLive && chapterBridgeEnabled
         ? ChapterMatch.match(audioSession.chapterModel, bookToc) : { aligned: false }
-    readonly property bool audioFollowAllowed: !chapterBridgeEnabled || chapterAlignment.aligned
+    readonly property bool audioFollowAllowed: readAlongAvailable || !chapterBridgeEnabled || chapterAlignment.aligned
     property string readAlongArrivalKey: ""
     property var readAlongJump: null
     readonly property string readAlongJumpOffer: readAlongJump
@@ -442,14 +442,50 @@ FocusScope {
     property int lastSyncedAudioChapter: -1
 
     // ---- read-along (Task 6): sentence/word alignment driven by the native engine ----
-    // THE DORMANT GATE (load-bearing): the native ReadAlongController (`ReadAlong`) and
-    // AudioTextAlignmentService (`AudioTextAlignment`) are registered in Task 12, NOT yet.
-    // Until then this flag is false and EVERY read-along binding/handler/connection below is
-    // gated by it, so the live reader behaves EXACTLY as it does today. `typeof X !== 'undefined'`
-    // is the proven in-repo probe for an un-registered context property (same as AudioPairing/
-    // Audiobooks/Progress above); it never throws when the prop is absent.
-    readonly property bool readAlongAvailable:
-        (typeof ReadAlong !== "undefined") && (typeof AudioTextAlignment !== "undefined")
+    // Only an explicit Read & Listen launch opts into local alignment.
+    property string syncRecording: ""
+    property string syncFile: ""
+    property string syncSpine: ""
+    readonly property bool readAlongAvailable: syncRecording !== "" && typeof ReadAlong !== "undefined"
+    readonly property bool canStartSync: readAlongAvailable && bookReady && audioSessionLive
+        && audioRecordingKey === syncRecording && audioSession.syncPositionReady && !personalStateSealed
+    onCanStartSyncChanged: if (canStartSync) Qt.callLater(startSync)
+    function startSync() {
+        if (!canStartSync) return
+        const file = audioSession.files[audioSession.currentIndex]
+        if (!file || file === syncFile) return
+        if (!audioSession.paused) audioSession.togglePlay()
+        syncFile = file
+        syncSpine = ""
+        followOn = true
+        lastPlayhead = null
+        paper.setReadAlongStyle(L.readAlongStyleFromMode(readAlongMode, readAlongWordScale))
+        ReadAlong.begin(bookId, bookPath, file, audioSession.currentIndex, Math.round(audioSession.position*1000))
+    }
+    function stopSync() {
+        if (!readAlongAvailable) return
+        syncRecording = ""
+        syncFile = ""
+        followOn = false
+        ReadAlong.stop()
+        paper.clearReadAlong()
+    }
+    NarrationBuffer {
+        anchors.fill: parent
+        z: 2000
+        visible: shell.readAlongAvailable && (shell.syncFile === "" || ReadAlong.buffering)
+        title: shell.bookTitle || shell.bookMeta?.title || ""
+        author: shell.bookAuthor || shell.bookMeta?.author || ""
+        cover: shell.bookMeta?.cover || shell.audioCover
+        scanned: shell.readAlongAvailable ? ReadAlong.scanned : 0
+        buffered: shell.readAlongAvailable ? ReadAlong.buffered : 0
+        error: shell.readAlongAvailable ? ReadAlong.error || shell.audioSession?.loadError || "" : ""
+        onCancel: {
+            shell.stopSync()
+            if (shell.audioSessionLive) shell.audioSession.play()
+            paper.focusPaper()
+        }
+    }
     // The persisted mode/enlargement ride in the SAME reader2 appearance store (appearance.readAlong).
     readonly property string readAlongMode: L.readAlongFrom(shell.appearance).mode
     readonly property real readAlongWordScale: L.readAlongFrom(shell.appearance).wordScale
@@ -509,7 +545,10 @@ FocusScope {
     // The bar talks directly to the session, unlike the old HUD's load-on-play signal.
     // Prepare this recording paused so it cannot control a different book's live session.
     onAudioAttachedChanged: prepareAudioTimer.restart()
-    onAudioRecordingKeyChanged: prepareAudioTimer.restart()
+    onAudioRecordingKeyChanged: {
+        if (syncFile && audioRecordingKey !== syncRecording) stopSync()
+        prepareAudioTimer.restart()
+    }
     onAudioSessionChanged: prepareAudioTimer.restart()
     Timer {
         id: prepareAudioTimer
@@ -638,7 +677,7 @@ FocusScope {
     // (feedPlayhead → paint), so we attach the controller instead of the old chapter-sync.
     // DORMANT keeps today's behavior exactly (audio follows the page: syncAudioToPage).
     function setFollow(on) {
-        if (chapterBridgeEnabled) {
+        if (chapterBridgeEnabled && !readAlongAvailable) {
             followOn = on && audioFollowAllowed
             if (!followOn) readAlongJump = null
             return
@@ -665,7 +704,6 @@ FocusScope {
     // ("following", not "detached" after a manual navigation). Converts (currentIndex, position)
     // to an absolute-ish audiobook ms and skips an unchanged playhead (pure decisions in L.*).
     function feedPlayhead() {
-        if (chapterBridgeEnabled) return
         if (!shell.readAlongAvailable || !shell.followOn) return
         if (shell.readAlongFollowState !== "following") return
         if (!shell.audioSessionLive) return
@@ -746,9 +784,21 @@ FocusScope {
     // referenced when the prop is absent — dormant instances bind to a null target (inert).
     Connections {
         target: shell.readAlongAvailable ? ReadAlong : null
+        function onReadyAt(ms) {
+            if (!shell.canStartSync) return
+            shell.pendingReadAlongJump = true
+            shell.audioSession.seekTo(ms/1000)
+            shell.audioSession.play()
+            paper.focusPaper()
+        }
+        function onClearRequested() { paper.clearReadAlong() }
         function onPaintRequested(cue) { paper.paintReadAlong(cue) }
         function onNavigationRequested(location) {
-            if (shell.pendingReadAlongJump) { shell.pendingReadAlongJump = false; paper.navigateReadAlong(location) }
+            if (shell.pendingReadAlongJump || shell.syncSpine !== location.spineHref) {
+                shell.syncSpine = location.spineHref
+                shell.pendingReadAlongJump = false
+                paper.navigateReadAlong(location)
+            }
             else paper.ensureReadAlongVisible(location)          // comfort-zone follow
         }
         function onAudioSeekRequested(chapter, timeMs, play) {
@@ -762,7 +812,7 @@ FocusScope {
         target: shell.audioSession
         enabled: shell.readAlongAvailable
         function onPositionChanged() { shell.feedPlayhead() }
-        function onCurrentIndexChanged() { shell.feedPlayhead() }
+        function onCurrentIndexChanged() { Qt.callLater(shell.startSync); shell.feedPlayhead() }
         function onPausedChanged() { shell.feedPlayhead() }
     }
     // Play/pause from the transport: toggle a live stream, else load-and-play this book's audiobook.
@@ -785,9 +835,7 @@ FocusScope {
         shell.audioSession.markJumpOrigin()
         // While SYNCING (read-along on + following), a chapter skip converges on a controller
         // commit — one seek, and the page jumps to the new chapter's narration. Else: today.
-        if (shell.readAlongAvailable && shell.followOn)
-            ReadAlong.commitTime(shell.bookId, i - 1, L.sessionToAbsMs(i - 1, 0, shell.audioChapterBoundsMs))
-        else shell.audioSession.goToChapterKeepState(i - 1)
+        shell.audioSession.goToChapterKeepState(i - 1)
     }
     function audioNextChapter() {
         if (!shell.audioSessionLive) { shell.ensureAudioLoaded(false); return }
@@ -795,9 +843,7 @@ FocusScope {
         var n = (shell.audioSession.chapterModel || []).length
         if (i >= n - 1) return
         shell.audioSession.markJumpOrigin()
-        if (shell.readAlongAvailable && shell.followOn)
-            ReadAlong.commitTime(shell.bookId, i + 1, L.sessionToAbsMs(i + 1, 0, shell.audioChapterBoundsMs))
-        else shell.audioSession.goToChapterKeepState(i + 1)
+        shell.audioSession.goToChapterKeepState(i + 1)
     }
     // ---- the playlist (Audio tab lists every chapter/file like Contents lists chapters) ----
     // Live session → its chapterModel labels (m4b embedded chapters or the file set).
@@ -821,9 +867,7 @@ FocusScope {
         if (shell.audioSessionLive) {
             if (i < 0 || i >= shell.audioSession.chapterModel.length) return
             shell.audioSession.markJumpOrigin()
-            if (shell.readAlongAvailable && shell.followOn)
-                ReadAlong.commitTime(shell.bookId, i, L.sessionToAbsMs(i, 0, shell.audioChapterBoundsMs))
-            else shell.audioSession.goToChapter(i)
+            shell.audioSession.goToChapter(i)
             return
         }
         shell.audioPendingJump = i
@@ -1053,6 +1097,7 @@ FocusScope {
     // all private reader state before the bridge seals the route. The shell stays
     // mounted for the host Loader but is hidden until Main opens a new book.
     function scrubForPersonalStateChange() {
+        shell.stopSync()
         shell.flushProgressSave()
         shell.personalStateGeneration += 1
         shell.currentGen = Math.max(1, shell.currentGen + 1)
@@ -1128,7 +1173,7 @@ FocusScope {
 
     // Leave the reader: FLUSH any pending save first (so a page turn within the debounce window
     // isn't lost when the book closes), then tell the embedder. Used everywhere we'd emit closed().
-    function goBack() { shell.flushProgressSave(); shell.closed() }
+    function goBack() { shell.stopSync(); shell.flushProgressSave(); shell.closed() }
     // One Escape cascade shared by the web paper and the application-level shell shortcut.
     // Reader-local cards/panels always get the first press; only a clean reader leaves,
     // through goBack(), so the pending progress write is flushed before the session closes.
@@ -1142,7 +1187,7 @@ FocusScope {
     // Minimize: flush the position, then let the embedder park the session (the resume seam
     // brings the book back to this exact page when the taskbar tile reopens it).
     function goMinimize() { shell.flushProgressSave(); shell.minimized() }
-    Component.onDestruction: shell.flushProgressSave()
+    Component.onDestruction: { shell.stopSync(); shell.flushProgressSave() }
 
     ReaderPaper {
         id: paper
@@ -1197,10 +1242,7 @@ FocusScope {
                 shell.pendingReadAlongJump = false
                 if (shell.readAlongAvailable) {
                     paper.setReadAlongStyle(L.readAlongStyleFromMode(shell.readAlongMode, shell.readAlongWordScale))
-                    // schedule alignment for the paired audiobook (chapter jobs run in the
-                    // background worker; a no-op when there's no pairing yet — heals in Task 7/12).
-                    if (typeof AudioTextAlignment !== "undefined" && shell.audioPairKey !== "")
-                        AudioTextAlignment.ensurePair(shell.bookId, shell.bookPath, shell.audioPairKey)
+                    Qt.callLater(shell.startSync)
                 }
                 chrome.wake()                                     // orientation beat: show briefly on open, recede after 3s idle
                 paper.focusPaper()                                // the web view owns keys — focus it so keys work immediately
@@ -1326,7 +1368,7 @@ FocusScope {
                 // AUDIO via the controller (feedPlayhead), and USER page turns emit the paper's
                 // 'manualNavigation' event → detachFollow. So the old "audio follows the page"
                 // chapter-snap runs ONLY when read-along is absent — today's behavior, untouched.
-                if (shell.chapterBridgeEnabled) {
+                if (shell.chapterBridgeEnabled && !shell.readAlongAvailable) {
                     if (shell.followOn && previousToc >= 0 && previousToc !== shell.currentTocIndex
                             && (p.cause === "sequential" || p.cause === "jump")) {
                         if (shell.readAlongJump) shell.readAlongJump = null
@@ -1748,7 +1790,10 @@ FocusScope {
         shell.currentTocIndex = -1
         shell.followOn = false
         shell.readAlongJump = null
-        shell.readAlongArrivalKey = readAlongKey || ""
+        shell.stopSync()
+        if (readAlongKey && typeof ReadAlong !== "undefined" && ReadAlong.available && /[.]epub$/i.test(path))
+            shell.syncRecording = readAlongKey
+        shell.readAlongArrivalKey = shell.readAlongAvailable ? "" : readAlongKey || ""
         followSyncTimer.stop()
         shell.openErrorShown = false       // drop any prior failed-open surface
         shell.openErrorText = ""

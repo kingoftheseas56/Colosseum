@@ -227,6 +227,10 @@ let readAlong = null                   // the single createReadAlongPainter inst
 // initiated move (wheel/drag/page-turn/TOC/search — emits manualNavigation) from a
 // programmatic one (emits nothing). Cleared on the NEXT tick so a relocate dispatched just
 // after the move still counts programmatic. (Depth-counted for overlapping moves.)
+// Foliate can relocate again after the navigation promise resolves (font
+// load, pagination, resize). Only detach follow after a real reader gesture.
+let readerGestureUntil = 0
+const markReaderGesture = () => { readerGestureUntil = Date.now() + 1200 }
 let programmaticNav = false
 let programmaticDepth = 0
 
@@ -609,6 +613,7 @@ const ensureTopKeys = () => {
   if (topKeysAttached) return          // the top-document listener is attached exactly once
   topKeysAttached = true
   document.addEventListener('keydown', handleKeydown)
+  document.addEventListener('keydown', markReaderGesture, true)
 }
 
 const attachSelection = (view, doc, index, gen) => {
@@ -616,6 +621,8 @@ const attachSelection = (view, doc, index, gen) => {
   // the one-time top-document listener (keys before any click / when the page body has focus).
   ensureTopKeys()
   doc.addEventListener('keydown', handleKeydown)
+  for (const event of ['wheel', 'touchmove', 'pointerdown', 'keydown'])
+    doc.addEventListener(event, markReaderGesture, { passive: true, capture: true })
 
   let hadSelection = false             // track the non-empty -> empty transition for selectionCleared
   const tryEmit = () => {
@@ -772,7 +779,10 @@ const wireView = (view, gen) => {
     // bookmark/annotation jump) emits 'manualNavigation' so the controller detaches audio
     // follow. A move WE initiated (init / navigateReadAlong / ensureReadAlongVisible) is tagged
     // programmatic and stays silent — the return-to-narration path must not detach itself.
-    if (!programmaticNav) emit('manualNavigation', { gen })
+    if (jumpNav || (!programmaticNav && Date.now() < readerGestureUntil)) {
+      readerGestureUntil = 0
+      emit('manualNavigation', { gen })
+    }
   })
 
   view.addEventListener('load', e => {
@@ -885,14 +895,17 @@ const runProgrammatic = async fn => {
 // foliate Overlayer rects in a NON-INTERACTIVE (pointer-events:none) SVG layer, so they never
 // steal the pointer from selection/link/footnote/highlight (which keep their exact behavior).
 // Opacity is soft so the glyphs read through.
-const READALONG_SENTENCE_COLOR = 'rgba(167, 96, 52, 0.20)'
-const READALONG_WORD_COLOR = 'rgba(167, 96, 52, 0.45)'
+const READALONG_SENTENCE_COLOR = 'rgba(224, 166, 72, 0.17)'
+const READALONG_WORD_COLOR = 'rgba(246, 186, 62, 0.45)'
 
 // One dedicated Overlayer per section doc, SEPARATE from foliate's annotation overlay so
 // clear() never disturbs a reader's highlights. Built lazily; the empty SVG lingering in the
 // body after clear is inert (foliate leaves its own annotation SVG the same way).
 const makeReadAlongOverlay = doc => {
   const layer = new Overlayer(doc)
+  // The narration colors already include alpha. Foliate otherwise applies
+  // another 0.3 opacity to each highlight.
+  layer.element.style.setProperty('--overlayer-highlight-opacity', '1')
   try { (doc.body || doc.documentElement).appendChild(layer.element) } catch (e) {}
   const toRange = rd => { const r = doc.createRange(); r.setStart(rd.startNode, rd.startOffset); r.setEnd(rd.endNode, rd.endOffset); return r }
   return {
@@ -1137,8 +1150,8 @@ const paperOpen = async (path, cfi, gen) => {
 }
 
 // Page turns: fire-and-forget on the renderer, animation disabled -> cannot hang the paint loop.
-const paperNext = () => { currentView?.renderer?.next() }
-const paperPrev = () => { currentView?.renderer?.prev() }
+const paperNext = () => { markReaderGesture(); currentView?.renderer?.next() }
+const paperPrev = () => { markReaderGesture(); currentView?.renderer?.prev() }
 
 const paperGoTo = target => {
   if (!currentView) return
