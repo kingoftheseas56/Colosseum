@@ -4973,37 +4973,25 @@ def _kworb_art(kind, params, youtube, album_hint="", *, stage="both"):
 
 
 def _vinyl_tag_worker():
-    global _GENRE_WORKER, _GENRE_RETRY_AT
-    client = None
+    global _GENRE_WORKER
+    sessions = threading.local()
 
     def youtube():
-        # The background thread must not share the foreground HTTP session.
-        nonlocal client
-        if client is None:
-            client = _ytmusic_client("", bounded=True, user_agent=_CHART_USER_AGENT, reuse=False)
-        return client
-    # Let all first-pass covers through before waiting on throttled fallbacks.
-    deferred = set()
-    while True:
-        retry = False
-        with _GENRE_LOCK:
-            if not _GENRE_QUEUE:
-                _GENRE_WORKER = None
-                return
-            # A pending cover should not wait behind a full chart's tag scan.
-            # None is a genre job; artwork jobs carry a (possibly empty) album hint.
-            art_keys = [k for k, job in _GENRE_QUEUE.items() if job[2] is not None]
-            key = next((k for k in art_keys if k not in deferred), art_keys[0] if art_keys else next(iter(_GENRE_QUEUE)))
-            kind, params, album_hint = _GENRE_QUEUE[key]
+        # Each background thread owns its session. Never share with foreground calls.
+        if not hasattr(sessions, "client"):
+            sessions.client = _ytmusic_client("", bounded=True, user_agent=_CHART_USER_AGENT, reuse=False)
+        return sessions.client
+
+    def resolve(job):
+        global _GENRE_RETRY_AT
+        key, kind, params, album_hint, fallback = job
         try:
             if album_hint is not None:
                 if _kworb_cached_art(key) is None:
                     art = _kworb_art(kind, params, youtube, album_hint,
-                                     stage="fallback" if key in deferred else "first")
-                    if not art["cover"] and key not in deferred:
-                        deferred.add(key)
-                        retry = True
-                        continue
+                                     stage="fallback" if fallback else "first")
+                    if not art["cover"] and not fallback:
+                        return True
                     ttl = _DISCOVER_ART_TTL if art["cover"] else _LASTFM_TTL
                     _discover_write(key, {"time": time.time(), "ttl": ttl, "staleAllowed": False,
                                           "value": art}, bucket=_art_bucket(key), file_limit=256)
@@ -5023,14 +5011,31 @@ def _vinyl_tag_worker():
         except Exception as exc:
             # Never let one bad job strand later jobs behind a dead worker.
             print(f"Vinyl: background enrichment failed ({type(exc).__name__}).", file=sys.stderr, flush=True)
-        finally:
-            if not retry:
-                deferred.discard(key)
-                with _GENRE_LOCK:
-                    _GENRE_QUEUE.pop(key, None)
+        return False
+
+    # Bound outstanding work so a tab change only waits for one small batch.
+    # Throttled fallbacks and genre tagging stay serial.
+    deferred = set()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        while True:
+            with _GENRE_LOCK:
+                if not _GENRE_QUEUE:
+                    _GENRE_WORKER = None
+                    return
+                art = [k for k, job in _GENRE_QUEUE.items() if job[2] is not None]
+                keys = [k for k in art if k not in deferred][:3] or art[:1] or [next(iter(_GENRE_QUEUE))]
+                batch = [(k, *_GENRE_QUEUE[k], k in deferred) for k in keys]
+            results = pool.map(resolve, batch) if len(batch) > 1 else map(resolve, batch)
+            for key, retry in zip(keys, results):
+                if retry:
+                    deferred.add(key)
+                else:
+                    deferred.discard(key)
+                    with _GENRE_LOCK:
+                        _GENRE_QUEUE.pop(key, None)
 
 
-def _vinyl_queue_enrichment(jobs):
+def _vinyl_queue_enrichment(jobs, *, foreground=False):
     global _GENRE_WORKER
     if (not jobs or not os.environ.get("COLOSSEUM_VINYL_DISCOVER_CACHE_DIR")
             or os.environ.get("COLOSSEUM_VINYL_ART_POLL_ONLY") == "1"):
@@ -5040,6 +5045,12 @@ def _vinyl_queue_enrichment(jobs):
             if len(_GENRE_QUEUE) >= 1024:
                 break
             _GENRE_QUEUE.setdefault(key, job)
+        if foreground:
+            # Promote the visible chart in rank order ahead of abandoned pages.
+            promoted = {k: _GENRE_QUEUE[k] for k in jobs if k in _GENRE_QUEUE and jobs[k][2] is not None}
+            promoted.update(_GENRE_QUEUE)
+            _GENRE_QUEUE.clear()
+            _GENRE_QUEUE.update(promoted)
         if _GENRE_QUEUE and _GENRE_WORKER is None:
             worker = threading.Thread(target=_vinyl_tag_worker, name="vinyl-enrichment")
             worker.start()
@@ -5093,7 +5104,7 @@ def _vinyl_snapshot_page(snapshot, kind, list_key, genre, cursor, page_size, can
     # selection sees newly tagged cards from the start of the list.
     page = [item for _, item in matches[:page_size]]
     next_cursor = {"binding": binding, "offset": matches[page_size - 1][0] + 1} if len(matches) > page_size else {}
-    _vinyl_queue_enrichment({**art_jobs, **jobs})
+    _vinyl_queue_enrichment({**art_jobs, **jobs}, foreground=True)
     return dict(snapshot, source="vinyl", kind=kind, list=list_key, genre=genre, items=page,
                 genresPending=bool(jobs), artPending=bool(art_jobs), complete=not next_cursor, nextCursor=next_cursor)
 
@@ -5437,7 +5448,7 @@ def resolve_catalogue_art(request):
                 jobs[key] = (kind, params, row["album"])
         # The original browse helper may have exited or dropped its queue.
         # Cold polls re-request missing work, without doing network I/O here.
-        _vinyl_queue_enrichment(jobs)
+        _vinyl_queue_enrichment(jobs, foreground=source == "kworb")
         return {"version": 1, "covers": covers, "albums": albums, "settled": settled, "artPending": bool(jobs)}
     rows = {}
     for item in items:

@@ -542,6 +542,29 @@ class WeeklyArtworkTest(unittest.TestCase):
                 p._GENRE_QUEUE.clear()
             release.set()
 
+    def test_chart_switch_promotes_visible_work_without_duplicating_inflight_keys(self):
+        old = {str(i): ("songs", {"track": str(i)}, "") for i in range(5)}
+        new = {"album": ("albums", {"album": "Release"}, ""), "2": old["2"]}
+        with patch.object(p, "_GENRE_QUEUE", dict(old)), patch.object(p, "_GENRE_WORKER", object()):
+            p._vinyl_queue_enrichment(new, foreground=True)
+            self.assertEqual(list(p._GENRE_QUEUE), ["album", "2", "0", "1", "3", "4"])
+
+    def test_chart_first_pass_overlaps_and_defers_fallback(self):
+        barrier = threading.Barrier(3, timeout=3)
+        calls = []
+
+        def lookup(kind, params, youtube, hint, *, stage):
+            calls.append(stage)
+            if stage == "first":
+                barrier.wait()
+            return {"cover": "", "album": "", "source": ""}
+
+        jobs = {p._discover_hash(str(i)): ("songs", {"track": str(i)}, "") for i in range(3)}
+        with patch.object(p, "_kworb_art", side_effect=lookup):
+            p._vinyl_queue_enrichment(jobs, foreground=True)
+            self.drain()
+        self.assertEqual(calls, ["first"] * 3 + ["fallback"] * 3)
+
     def test_kworb_art_can_poll_a_full_discover_page(self):
         items = [p._discover_card("kworb", "songs", str(index), f"Song {index}", ["Artist"], "")
                  for index in range(51)]

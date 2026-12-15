@@ -35,7 +35,7 @@ QtObject {
         return [{key:"songs",label:qsTr("Songs")},{key:"albums",label:qsTr("Albums")},{key:"artists",label:qsTr("Artists")}];
     }
 
-    function defaultCatalog(type) { return weeklyList; }
+    function defaultCatalog(type) { return "popular"; }
 
     // The house title picker treats each list as a catalogue under one Vinyl source.
     function catalogs(type) {

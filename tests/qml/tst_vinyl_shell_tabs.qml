@@ -154,14 +154,14 @@ TestCase {
     function test_flowTabsHaveNoDarkFilm() {
         compare(findChild(view.flowTabs, "worldTabGlass").scrim, 0);
     }
-    function test_fourTabIdentityOrderAndNoLegacyShell() {
+    function test_threeTabIdentityOrderAndNoLegacyShell() {
         compare(view.objectName, "vinylWorld");
         compare(view.medium, "Vinyl");
         compare(view.board, view);
         var actual = view.flowTabs.tabModel;
-        compare(actual.length, 4);
-        compare(actual.map(tab => tab.key), ["home", "discover", "explore", "library"]);
-        compare(actual.map(tab => tab.label), ["Home", "Discover", "Explore", "Library"]);
+        compare(actual.length, 3);
+        compare(actual.map(tab => tab.key), ["home", "discover", "library"]);
+        compare(actual.map(tab => tab.label), ["Home", "Discover", "Library"]);
         compare(view.currentTab, "home");
         compare(view.activeTab, "Home");
         compare(findChild(view, "vinylWorldScroll"), view.pageFlickable);
@@ -169,19 +169,21 @@ TestCase {
          "vinylHomePage", "vinylLibraryPage"].forEach(function(name) {
             compare(findChild(view, name), null, name + " must not be instantiated");
         });
-        ["Home", "Discover", "explore", "Library"].forEach(function(name) {
+        ["Home", "Discover", "Library"].forEach(function(name) {
             compare(namedCount(view, "vinylTab_" + name), 1);
         });
     }
-    function test_pointerSwitchesLibraryDiscoverExploreHome() {
+    function test_pointerSkipsDisabledExplore() {
         clickTab("Library", "Library");
         compare(gateData.activeTab, "library");
         clickTab("Discover", "Discover");
         compare(gateData.activeTab, "discover");
         verify(findChild(view, "vinylDiscoverPage").visible);
-        clickTab("explore", "Explore");
-        compare(gateData.activeTab, "explore");
-        verify(findChild(view, "vinylExplorePage").visible);
+        view.setTab("explore");
+        compare(gateData.activeTab, "discover");
+        compare(namedCount(view, "vinylTab_explore"), 0);
+        verify(!view.exploreWarmEligible);
+        verify(!findChild(view, "vinylExplorePage"));
         clickTab("Home", "Home");
         compare(gateData.activeTab, "home");
     }

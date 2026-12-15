@@ -30,9 +30,10 @@ WorldPage {
         : currentTab === "explore" ? "Explore" : currentTab === "library" ? "Library" : "Home"
     property string currentTab: "home"
     property bool discoverVisited: false
+    property bool exploreEnabled: false
     property bool exploreVisited: false
     property bool explorePrimed: false
-    readonly property bool exploreWarmEligible: ready && lifecycleActive && visible && contentVisible && navigationEnabled
+    readonly property bool exploreWarmEligible: exploreEnabled && ready && lifecycleActive && visible && contentVisible && navigationEnabled
         && currentTab === "home" && !listKey && !worldData.tastePickerOpen && !homeLoading.visible
         && !!worldData.session && !!worldData.session.source && worldData.session.profileActive !== false
         && !worldData.session.shuttingDown && pageFlickable.height > 0
@@ -56,7 +57,7 @@ WorldPage {
         {key:"discover", label:qsTr("Discover"), automationKey:"Discover"},
         {key:"explore", label:qsTr("Explore"), automationKey:"explore"},
         {key:"library", label:qsTr("Library"), automationKey:"Library"}
-    ]
+    ].filter(tab => exploreEnabled || tab.key !== "explore")
     tabBarSource: contentVisible && navigationEnabled ? flowBar : null
     insetDockedPortraitViewport: true
     dockTabPrefix: tabsDocked ? "vinylTab" : "vinylHiddenDockTab"
@@ -505,7 +506,7 @@ WorldPage {
             Loader {
                 id: explore
                 width: parent.width
-                active: root.explorePrimed || root.exploreVisited || root.currentTab === "explore"
+                active: root.exploreEnabled && (root.explorePrimed || root.exploreVisited || root.currentTab === "explore")
                 height: item ? item.implicitHeight : 0
                 visible: !root.listKey && root.currentTab === "explore"
                 sourceComponent: VinylExplorePage {

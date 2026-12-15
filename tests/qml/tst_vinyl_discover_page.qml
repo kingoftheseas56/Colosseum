@@ -93,11 +93,11 @@ TestCase {
         var menu = findChild(browser, "discoverCatalogMenu");
         var list = menu.children.find(child => child instanceof ListView);
         tryCompare(list, "activeFocus", true);
-        var popular = findChild(menu, "vinylDiscoverCategory_popular");
-        verify(popular !== null && popular.visible);
-        mouseClick(popular);
+        var weekly = findChild(menu, "vinylDiscoverCategory_chartWeek");
+        verify(weekly !== null && weekly.visible);
+        mouseClick(weekly);
         tryCompare(browser, "catalogMenuOpen", false);
-        compare(last().options.list, "popular");
+        compare(last().options.list, "chartWeek");
         wait(50); // Allow the queued focus restoration to execute.
         compare(action.activeFocus, false, "Mouse choice must not restore keyboard focus to the category action");
     }
@@ -142,7 +142,7 @@ TestCase {
         keyClick(Qt.Key_Down);
         keyClick(Qt.Key_Return);
         tryCompare(browser, "catalogMenuOpen", false);
-        compare(last().options.list, "popular");
+        compare(last().options.list, "new");
         tryCompare(action, "activeFocus", true);
     }
     function filterPart(suffix) {
@@ -221,7 +221,7 @@ TestCase {
         compare(browser.sources.length,1,"Discover must have exactly one source");
         compare(browser.currentSource,"Vinyl");
         compare(last().operation,"browseCatalogue");compare(last().options.catalogueSource,"vinyl");
-        compare(last().options.list,"chartWeek");compare(last().options.pageSize,50);
+        compare(last().options.list,"popular");verify(last().options.preferYoutube);compare(last().options.pageSize,50);
         reply(last(),[entry("one"),entry("two","youtube-music")]);compare(page.items.length,2);verify(browser.exhausted);
         compare(source.calls.length,1);compare(world.activated,null);
         browser.itemOpenRequested(page.items[0]);compare(world.activated.id,"one");verify(world.activated.catalogueCard);
@@ -393,7 +393,8 @@ TestCase {
     function test_title_menu_selects_list_and_preserves_genre_per_kind() {
         var title=findChild(browser,"vinylDiscoverHeadingTitle");
         var byline=findChild(browser,"vinylDiscoverHeadingProvider");
-        compare(title.text,"Vinyl");compare(byline.text,"This week");
+        compare(title.text,"Vinyl");compare(byline.text,"Popular");
+        pickList("chartWeek");compare(byline.text,"This week");
         pickGenre("metal");compare(last().options.list,"chartWeek");compare(last().options.genre,"metal");
         var trigger=findChild(browser,"vinylDiscoverCategoryPicker");
         verify(trigger.visible && trigger.enabled);
@@ -414,7 +415,7 @@ TestCase {
         pickList("new");compare(last().options.list,"new");compare(last().options.genre,"metal");
         compare(byline.text,"New");
         pickGenre("rock");compare(last().options.list,"new");compare(last().options.genre,"rock");
-        browser.selectType("albums");compare(last().options.list,"chartWeek");compare(last().options.genre,"all");
+        browser.selectType("albums");compare(last().options.list,"popular");compare(last().options.genre,"all");
         pickList("popular");pickGenre("jazz");
         browser.selectType("songs");compare(last().options.list,"new");compare(last().options.genre,"rock");
         compare(byline.text,"New");compare(filterPicker().current.text,"Rock");
@@ -444,6 +445,7 @@ TestCase {
         }
     }
     function test_uncached_genre_page_shows_partial_results_without_a_sentence() {
+        pickList("chartWeek");
         pickGenre("metal");
         var request=last();
         source.completed(request.lane,request.id,{version:1,kind:"songs",source:"vinyl",list:"chartWeek",
@@ -472,6 +474,7 @@ TestCase {
         compare(last().options.items.length,12);
     }
     function test_week_art_arrives_without_replacing_the_widget() {
+        pickList("chartWeek");
         var song=entry("week","kworb","");
         song.artist="Singer";song.artPending=true;
         reply(last(),[song]);

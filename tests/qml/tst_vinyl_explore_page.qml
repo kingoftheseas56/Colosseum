@@ -112,6 +112,7 @@ TestCase {
     Component {
         id: warmHost
         Vinyl.VinylHouseShell {
+            exploreEnabled: true
             width: test.width
             height: test.height
             contentBottomInset: 80
