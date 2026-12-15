@@ -1,0 +1,222 @@
+# TV focus reach baseline — Slice 1
+
+Measured at `230f8943f` plus Slice 1 with `tst_focus_reach_audit.qml`, using the prebuilt Windows Qt 6.11.1 Quick Test runner (offscreen, software, Basic controls). This map is from the restored run: **8 passed, 0 failed, 0 skipped, 0 blacklisted** (44,282 ms).
+
+- Scope: the production `WorldPage` shells at 1280×720 in TV mode. Tankoban, Biblio and Theatre use their default Discover tabs with 12 offline fixture cards; Theatre also has one Continue item. Universes is the standalone Hall/Tribute fixture, not Main's Home embedding. Vinyl is the production `VinylHouseShell` Home tab with fixture album data, not the native playback host. **Main's Home and its dock are not mounted**: existing TV tests only extract Home's boundary handler, not the assembled Home surface.
+- Entry is `WorldPage.focusEntry()`. `focusable` is the navigator's **visible entry snapshot**, not all controls in the model or all items later realized by scrolling. `reached` counts snapshot members that became the actual focus or the navigator's projected selection. The walk also visits newly exposed stops and indexed selections; those aren't added to the snapshot denominator. A reachable collection does not imply its nested action faces receive independent focus (or that its primary action cannot be activated through the collection).
+- Each reached focus item/index is expanded once from its first-arrival viewport. This is not an exhaustive search over scroll-only or navigation-history states. `no-move` tracks presses that leave the focused item/index unchanged, including valid outer boundaries, text input, dock requests with no dock mounted, and scroll-only presses. `tab-exit` marks a route out of the default tab, not a failure. Vinyl records the route request without replacing the Home content. A few Discover `Down` results varied between runs as the view settled; snapshot reach and unreachable findings were stable in the unmodified final-fixture runs.
+
+**Slice 2 read:** FeaturedCarousel and VinylHero contain 12 of the 13 unreachable snapshot faces (ContinueRow has the other); TopBar contributes most no-moves (38 of 73, mostly Up at the top), so prioritize collection/card focus without treating those chrome edges as broken routes.
+
+## Tankoban
+
+`FOCUS_AUDIT_SUMMARY Tankoban focusable=11 reached=9 unreachable=2 noMove=15`
+
+### TopBar
+```text
+FOCUS_AUDIT Tankoban no-move TopBar | modePillFocus_Tankoban Up
+FOCUS_AUDIT Tankoban no-move TopBar | topBarLeftChrome/KeyboardAction Up
+FOCUS_AUDIT Tankoban no-move TopBar | topBarLeftChrome/KeyboardAction Left
+FOCUS_AUDIT Tankoban no-move TopBar | modePillFocus_Biblio Up
+FOCUS_AUDIT Tankoban no-move TopBar | modePillFocus_Theatre Up
+FOCUS_AUDIT Tankoban no-move TopBar | topBarSearch_Tankoban/KeyboardAction Up
+FOCUS_AUDIT Tankoban no-move TopBar | colosseumTopbarUpdateButton/KeyboardAction Up
+FOCUS_AUDIT Tankoban no-move TopBar | colosseumTopbarUpdateButton/KeyboardAction Right
+```
+
+### FeaturedCarousel
+```text
+FOCUS_AUDIT Tankoban no-move FeaturedCarousel | featuredSlide_0[0] Left
+FOCUS_AUDIT Tankoban no-move FeaturedCarousel | featuredSlide_3[3] Right
+FOCUS_AUDIT Tankoban unreachable FeaturedCarousel | featuredPrimaryAction_0
+FOCUS_AUDIT Tankoban unreachable FeaturedCarousel | featuredSecondaryAction_0
+```
+
+### WorldTabBar
+```text
+FOCUS_AUDIT Tankoban tab-exit WorldTabBar | tankobanTabBar[0] Right -> manga
+```
+
+### DiscoverBrowser
+```text
+FOCUS_AUDIT Tankoban no-move DiscoverBrowser | mangaDiscoverCard_manga-8[7] Down
+FOCUS_AUDIT Tankoban no-move DiscoverBrowser | mangaDiscoverCard_manga-9[8] Down
+FOCUS_AUDIT Tankoban no-move DiscoverBrowser | mangaDiscoverCard_manga-10[9] Down
+FOCUS_AUDIT Tankoban no-move DiscoverBrowser | mangaDiscoverCard_manga-11[10] Down
+FOCUS_AUDIT Tankoban no-move DiscoverBrowser | mangaDiscoverCard_manga-12[11] Down
+```
+
+## Biblio
+
+`FOCUS_AUDIT_SUMMARY Biblio focusable=11 reached=9 unreachable=2 noMove=15`
+
+### TopBar
+```text
+FOCUS_AUDIT Biblio no-move TopBar | modePillFocus_Biblio Up
+FOCUS_AUDIT Biblio no-move TopBar | modePillFocus_Tankoban Up
+FOCUS_AUDIT Biblio no-move TopBar | modePillFocus_Theatre Up
+FOCUS_AUDIT Biblio no-move TopBar | topBarLeftChrome/KeyboardAction Up
+FOCUS_AUDIT Biblio no-move TopBar | topBarLeftChrome/KeyboardAction Left
+FOCUS_AUDIT Biblio no-move TopBar | topBarSearch_Biblio/KeyboardAction Up
+FOCUS_AUDIT Biblio no-move TopBar | colosseumTopbarUpdateButton/KeyboardAction Up
+FOCUS_AUDIT Biblio no-move TopBar | colosseumTopbarUpdateButton/KeyboardAction Right
+```
+
+### FeaturedCarousel
+```text
+FOCUS_AUDIT Biblio no-move FeaturedCarousel | featuredSlide_0[0] Left
+FOCUS_AUDIT Biblio no-move FeaturedCarousel | featuredSlide_3[3] Right
+FOCUS_AUDIT Biblio unreachable FeaturedCarousel | featuredPrimaryAction_0
+FOCUS_AUDIT Biblio unreachable FeaturedCarousel | featuredSecondaryAction_0
+```
+
+### WorldTabBar
+```text
+FOCUS_AUDIT Biblio tab-exit WorldTabBar | biblioTabBar[0] Right -> explore
+```
+
+### DiscoverBrowser
+```text
+FOCUS_AUDIT Biblio no-move DiscoverBrowser | discoverCard_book-8[7] Down
+FOCUS_AUDIT Biblio no-move DiscoverBrowser | discoverCard_book-9[8] Down
+FOCUS_AUDIT Biblio no-move DiscoverBrowser | discoverCard_book-10[9] Down
+FOCUS_AUDIT Biblio no-move DiscoverBrowser | discoverCard_book-11[10] Down
+FOCUS_AUDIT Biblio no-move DiscoverBrowser | discoverCard_book-12[11] Down
+```
+
+## Theatre
+
+`FOCUS_AUDIT_SUMMARY Theatre focusable=10 reached=7 unreachable=3 noMove=15`
+
+### TopBar
+```text
+FOCUS_AUDIT Theatre no-move TopBar | modePillFocus_Theatre Up
+FOCUS_AUDIT Theatre no-move TopBar | modePillFocus_Biblio Up
+FOCUS_AUDIT Theatre no-move TopBar | topBarSearch/KeyboardAction Up
+FOCUS_AUDIT Theatre no-move TopBar | modePillFocus_Tankoban Up
+FOCUS_AUDIT Theatre no-move TopBar | colosseumTopbarUpdateButton/KeyboardAction Up
+FOCUS_AUDIT Theatre no-move TopBar | colosseumTopbarUpdateButton/KeyboardAction Right
+FOCUS_AUDIT Theatre no-move TopBar | topBarLeftChrome/KeyboardAction Up
+FOCUS_AUDIT Theatre no-move TopBar | topBarLeftChrome/KeyboardAction Left
+```
+
+### FeaturedCarousel
+```text
+FOCUS_AUDIT Theatre no-move FeaturedCarousel | featuredSlide_0[0] Left
+FOCUS_AUDIT Theatre no-move FeaturedCarousel | featuredSlide_3[3] Right
+FOCUS_AUDIT Theatre unreachable FeaturedCarousel | featuredPrimaryAction_0
+FOCUS_AUDIT Theatre unreachable FeaturedCarousel | featuredSecondaryAction_0
+```
+
+### TheatreTabBar
+```text
+FOCUS_AUDIT Theatre tab-exit TheatreTabBar | theatreTabBar[0] Right -> movies
+```
+
+### DiscoverBrowser
+```text
+FOCUS_AUDIT Theatre no-move DiscoverBrowser | discoverCard_movie-8[7] Down
+FOCUS_AUDIT Theatre no-move DiscoverBrowser | discoverCard_movie-9[8] Down
+FOCUS_AUDIT Theatre no-move DiscoverBrowser | discoverCard_movie-10[9] Down
+FOCUS_AUDIT Theatre no-move DiscoverBrowser | discoverCard_movie-11[10] Down
+FOCUS_AUDIT Theatre no-move DiscoverBrowser | discoverCard_movie-12[11] Down
+```
+
+### ContinueRow
+```text
+FOCUS_AUDIT Theatre unreachable ContinueRow | continueResume_tt2000
+```
+
+## Universes
+
+`FOCUS_AUDIT_SUMMARY Universes focusable=9 reached=7 unreachable=2 noMove=15`
+
+### TopBar
+```text
+FOCUS_AUDIT Universes no-move TopBar | modePillFocus_Tankoban Up
+FOCUS_AUDIT Universes no-move TopBar | topBarLeftChrome/KeyboardAction Up
+FOCUS_AUDIT Universes no-move TopBar | topBarLeftChrome/KeyboardAction Left
+FOCUS_AUDIT Universes no-move TopBar | modePillFocus_Biblio Up
+FOCUS_AUDIT Universes no-move TopBar | modePillFocus_Theatre Up
+FOCUS_AUDIT Universes no-move TopBar | colosseumTopbarUpdateButton/KeyboardAction Up
+FOCUS_AUDIT Universes no-move TopBar | colosseumTopbarUpdateButton/KeyboardAction Right
+```
+
+### FeaturedCarousel
+```text
+FOCUS_AUDIT Universes no-move FeaturedCarousel | featuredSlide_0[0] Left
+FOCUS_AUDIT Universes no-move FeaturedCarousel | universesTributeCarousel Left
+FOCUS_AUDIT Universes no-move FeaturedCarousel | universesTributeCarousel Right
+FOCUS_AUDIT Universes no-move FeaturedCarousel | featuredSlide_3[3] Right
+FOCUS_AUDIT Universes unreachable FeaturedCarousel | featuredPrimaryAction_0
+FOCUS_AUDIT Universes unreachable FeaturedCarousel | featuredSecondaryAction_0
+```
+
+### UniversesSection
+```text
+FOCUS_AUDIT Universes no-move UniversesSection | universesSearch Left
+FOCUS_AUDIT Universes no-move UniversesSection | universesSearch Right
+```
+
+### WorldPage
+```text
+FOCUS_AUDIT Universes no-move WorldPage | universesWorldScroll Down
+```
+
+### UniversesLedger
+```text
+FOCUS_AUDIT Universes no-move UniversesLedger | universesLedger[19] Down
+```
+
+## Vinyl
+
+`FOCUS_AUDIT_SUMMARY Vinyl focusable=17 reached=13 unreachable=4 noMove=13`
+
+### TopBar
+```text
+FOCUS_AUDIT Vinyl no-move TopBar | modePillFocus_Tankoban Up
+FOCUS_AUDIT Vinyl no-move TopBar | topBarLeftChrome/KeyboardAction Up
+FOCUS_AUDIT Vinyl no-move TopBar | modePillFocus_Biblio Up
+FOCUS_AUDIT Vinyl no-move TopBar | modePillFocus_Theatre Up
+FOCUS_AUDIT Vinyl no-move TopBar | topBarSearch_Vinyl/KeyboardAction Up
+FOCUS_AUDIT Vinyl no-move TopBar | colosseumTopbarUpdateButton/KeyboardAction Up
+FOCUS_AUDIT Vinyl no-move TopBar | colosseumTopbarUpdateButton/KeyboardAction Right
+```
+
+### VinylHero
+```text
+FOCUS_AUDIT Vinyl no-move VinylHero | vinylHeroSlide[0] Left
+FOCUS_AUDIT Vinyl no-move VinylHero | vinylHeroSlide[0] Right
+FOCUS_AUDIT Vinyl unreachable VinylHero | vinylHeroOpenCover
+FOCUS_AUDIT Vinyl unreachable VinylHero | vinylHeroOpenTitle
+FOCUS_AUDIT Vinyl unreachable VinylHero | vinylHeroPlay
+FOCUS_AUDIT Vinyl unreachable VinylHero | vinylHeroSave
+```
+
+### WorldTabBar
+```text
+FOCUS_AUDIT Vinyl tab-exit WorldTabBar | vinylFlowTabs[0] Right -> discover
+```
+
+### WorldPage (shelf index)
+```text
+FOCUS_AUDIT Vinyl no-move WorldPage | vinylHomeRowIndexRow_albums_for_youAction[0] Left
+```
+
+### VinylShelf
+```text
+FOCUS_AUDIT Vinyl no-move VinylShelf | vinylCard_albums-for-you_0[0] Down
+FOCUS_AUDIT Vinyl no-move VinylShelf | vinylCard_albums-for-you_1[1] Down
+FOCUS_AUDIT Vinyl no-move VinylShelf | vinylCard_albums-for-you_2[2] Down
+```
+
+## Negative control — Biblio TopBar
+
+Temporarily disabled `modePillFocus_Tankoban` just after the fixture took its entry snapshot. This preserved the denominator and tested whether the walk would detect the lost stop. The audit listed that pill as unreachable only in the mutated run. The mutation was removed and the audit rerun.
+
+```text
+Before:   FOCUS_AUDIT_SUMMARY Biblio focusable=11 reached=9 unreachable=2 noMove=17
+Disabled: FOCUS_AUDIT_SUMMARY Biblio focusable=11 reached=8 unreachable=3 noMove=16
+          FOCUS_AUDIT Biblio unreachable TopBar | modePillFocus_Tankoban
+Restored: FOCUS_AUDIT_SUMMARY Biblio focusable=11 reached=9 unreachable=2 noMove=15
+```

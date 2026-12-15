@@ -1,6 +1,6 @@
 // PhoneShellHost.qml — Android phone/tablet/TV shell seam extracted from Main.qml (A02).
-// Exists on all platforms so the desktop `--phone-shell` developer switch and viewport
-// harnesses continue to work unchanged while keeping Main.qml to 1-line hooks per seam.
+// Hosts the desktop `--phone-shell` and `--tv-shell` developer switches too,
+// keeping Main.qml to one-line hooks per seam.
 import QtQuick
 import QtQuick.Window
 import QtCore
@@ -30,18 +30,22 @@ Item {
     property QtObject previewScreenshot: null
     property QtObject previewVideoRecorder: null
 
-    // W07 presentation seam. W02 may expose native UiMode/LEANBACK detection as
-    // PlatformRuntime.androidTelevision; until then every existing desktop/phone/tablet path stays false.
-    readonly property bool televisionMode: (typeof PlatformRuntime !== "undefined")
-                                           && PlatformRuntime
-                                           && PlatformRuntime["androidTelevision"] === true
+    readonly property bool televisionMode: tvShellArg || (typeof PlatformRuntime !== "undefined"
+        && PlatformRuntime && PlatformRuntime["androidTelevision"] === true)
 
-    // Developer switch: `--phone-shell` (or `--phone-shell=360x700`) simulates an Android
-    // host in a plain desktop window. The shared presentation policy still selects the layout;
-    // Android readers, playback and IME behaviour require a real device.
+    // Developer switches simulate Android presentation/input in a plain desktop window.
+    // `--phone-shell` accepts an optional size; `--tv-shell` uses a landscape viewport.
+    // Android readers, playback and IME behaviour still require a real device.
     property var launchArguments: Qt.application.arguments
-    readonly property var preview: PhonePreview.parse(launchArguments, Qt.platform.os)
     readonly property bool nativeAndroid: Qt.platform.os === "android"
+    readonly property bool tvShellArg: {
+        if (host.nativeAndroid) return false
+        const args = host.launchArguments
+        for (let i = 1; i < args.length; ++i)
+            if (String(args[i]) === "--tv-shell") return true
+        return false
+    }
+    readonly property var preview: PhonePreview.parse(tvShellArg ? [] : launchArguments, Qt.platform.os)
     readonly property string phoneShellArg: {
         var args = host.launchArguments
         for (var i = 2; i < args.length; ++i)
@@ -50,7 +54,7 @@ Item {
     }
     // Existing shared callers use androidHost for Android composition/touch metrics.
     // Keep nativeAndroid separate for any path that actually requires Android.
-    property bool androidHost: nativeAndroid || preview.enabled || phoneShellArg.length > 0
+    property bool androidHost: nativeAndroid || tvShellArg || preview.enabled || phoneShellArg.length > 0
     readonly property alias desktopPresentation: adaptive.desktopPresentation
     readonly property bool phonePresentation: host.androidHost && !host.desktopPresentation
     AdaptiveLayout {
@@ -166,11 +170,11 @@ Item {
             host.window.showNormal()
             return true
         }
-        if (host.phoneShellArg.length > 0) {
-            var phoneSize = host.phoneShellArg.split("=")[1] || "412x700"
+        if (host.tvShellArg || host.phoneShellArg.length > 0) {
+            var shellSize = host.tvShellArg ? "1280x720" : (host.phoneShellArg.split("=")[1] || "412x700")
             host.window.flags = Qt.Window
-            host.window.width = parseInt(phoneSize.split("x")[0]) || 412
-            host.window.height = parseInt(phoneSize.split("x")[1]) || 700
+            host.window.width = parseInt(shellSize.split("x")[0]) || 412
+            host.window.height = parseInt(shellSize.split("x")[1]) || 700
             host.window.show()
             return true
         }
@@ -179,6 +183,12 @@ Item {
     function attachHostedItem(item) {
         if (item && item.contentBottomInset !== undefined)
             item.contentBottomInset = Qt.binding(function() { return host.contentBottomInset })
+        if (item && host.tvShellArg) {
+            // WorldPage normally gets its Android metrics from Qt.platform.os.
+            const shell = item.browseShell || item
+            if (shell instanceof WorldPage)
+                shell.androidHost = Qt.binding(function() { return host.androidHost })
+        }
     }
 
     // The shortcuts belong to the shell so each reloaded window registers them again.
