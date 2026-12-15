@@ -69,6 +69,15 @@ public final class ColosseumActivity extends QtActivity {
         getWindow().setAttributes(attributes);
     }
 
+    // Android TV keeps its keyboard registered after Qt stops editing (Qt never saw it open),
+    // and that keyboard's Back callback outranks ours, swallowing the next remote Back.
+    public void hideSoftKeyboard() {
+        android.view.inputmethod.InputMethodManager input =
+            getSystemService(android.view.inputmethod.InputMethodManager.class);
+        View decor = getWindow().getDecorView();
+        if (input != null && decor != null) input.hideSoftInputFromWindow(decor.getWindowToken(), 0);
+    }
+
     public void restorePlaybackBrightness() {
         if (!playbackBrightnessOwned) return;
         android.view.WindowManager.LayoutParams attributes = getWindow().getAttributes();

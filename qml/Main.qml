@@ -1714,6 +1714,17 @@ Window {
         identityCeremonyDialog.close()
     }
     readonly property var shellInputMethod: Qt.inputMethod
+    // TV: the remote leaving a text field must also release Android's keyboard, or its
+    // Back callback swallows the next remote Back (PlatformRuntime.dismissKeyboard).
+    property bool _tvFocusWasEditable: false
+    onActiveFocusItemChanged: {
+        if (!win.televisionMode || !PlatformRuntime.android) return
+        const item = win.activeFocusItem
+        const editable = !!item && item.cursorPosition !== undefined && item.readOnly !== true
+        if (win._tvFocusWasEditable && !editable)
+            PlatformRuntime.dismissKeyboard()
+        win._tvFocusWasEditable = editable
+    }
     property Item activePortraitRowIndex: null
     // Native C++ (Android Back) invokes this exact zero-argument entry; keep it parameterless.
     function handleEscape() { win.handleShellBack(true) }

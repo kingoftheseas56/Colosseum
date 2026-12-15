@@ -392,6 +392,16 @@ void Runtime::requestSurfaceRedraw(qint64 token, int width, int height) {
 void Runtime::dismissKeyboard() {
     if (qGuiApp && qGuiApp->inputMethod())
         qGuiApp->inputMethod()->hide();
+#if defined(Q_OS_ANDROID)
+    // Qt's hide() is a no-op when Qt never registered the panel as visible (TV keyboards).
+    if (m_kind != Kind::Android) return;
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([]() -> QVariant {
+        if (!QNativeInterface::QAndroidApplication::isActivityContext()) return false;
+        const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+        if (activity.isValid()) activity.callMethod<void>("hideSoftKeyboard", "()V");
+        return {};
+    });
+#endif
 }
 
 void Runtime::dispatchSystemBack() {
