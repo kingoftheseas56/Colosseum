@@ -148,7 +148,7 @@ SearchSurface {
     searchProvider: provider
     topResult: unifiedLayout ? unifiedResults[0] || null
         : provider.matchedSong || results.find(row => searchKey(row.title) === searchKey(query)) || results[0] || null
-    bottomInset: artistPicker ? 88 : 0
+    bottomInset: 88
 
     Theme { id: footerTheme }
     Glass {

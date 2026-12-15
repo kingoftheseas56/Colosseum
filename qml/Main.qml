@@ -7370,6 +7370,7 @@ Window {
             item.searchMode = worldSearchLayer.searchMode
             item.placeholder = worldSearchLayer.placeholder
             item.unifiedLayout = true
+            item.bottomInset = Qt.binding(() => win.androidHost ? win.browseBottomInset : taskbar.closedSize + taskbar.bottomGap + 12)
             item.backRequested.connect(win.closeWorldSearch)
             item.itemRequested.connect(win.routeWorldSearchItem)
             item.minimizeRequested.connect(win.minimizeShell)

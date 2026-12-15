@@ -123,6 +123,8 @@ Item {
                 onArtworkChanged: requestPaint()
                 onWidthChanged: requestPaint()
                 onHeightChanged: requestPaint()
+                // A cached cover can be Ready before this Canvas exists.
+                Component.onCompleted: requestPaint()
                 onPaint: {
                     const c = getContext("2d");
                     c.clearRect(0, 0, width, height);
@@ -313,6 +315,7 @@ Item {
                         Label {
                             width: parent.width
                             text: best?.subtitle || ""
+                            visible: text.length > 0
                             color: "#e6dfe0"
                             font.pixelSize: mobile ? 14 : 18
                             wrapMode: Text.WordWrap
@@ -322,6 +325,7 @@ Item {
                             width: parent.width
                             wrapMode: Text.WordWrap
                             text: best?.description || ""
+                            visible: text.length > 0
                             horizontalAlignment: mobile ? Text.AlignLeft : Text.AlignHCenter
                             color: win.muted
                             font.pixelSize: mobile ? 13 : 15
@@ -404,6 +408,7 @@ Item {
                                 }
                                 Label {
                                     text: entry.modelData.subtitle
+                                    visible: text.length > 0
                                     font.pixelSize: mobile ? 12 : 14
                                     color: win.muted
                                     width: parent.width
@@ -411,6 +416,7 @@ Item {
                                 }
                                 Label {
                                     text: entry.modelData.description || ""
+                                    visible: text.length > 0
                                     font.pixelSize: mobile ? 12 : 13
                                     color: entry.modelData.local ? "#a5d8c0" : "#aba9af"
                                     width: parent.width
