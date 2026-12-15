@@ -19,7 +19,9 @@ Open a Brotherhood Desktop Commander workspace on the Colosseum repo root and ru
 
 ```
 python tools/colosseum-harness/qa/qa_lanista.py start [--seed NAME]   # isolated app, one at a time
-python tools/colosseum-harness/qa/qa_lanista.py snapshot               # visible items: objectName, handle, position
+python tools/colosseum-harness/qa/qa_lanista.py snapshot --query account  # names, classes and handles, up to ten results
+python tools/colosseum-harness/qa/qa_lanista.py snapshot --cursor NEXT    # pass result.next unchanged, without the query
+python tools/colosseum-harness/qa/qa_lanista.py snapshot --full           # explicit full tree including positions
 python tools/colosseum-harness/qa/qa_lanista.py click TARGET           # objectName or snapshot handle (e.g. s3h12)
 python tools/colosseum-harness/qa/qa_lanista.py key KEY                # e.g. Escape, Return, Tab, Left
 python tools/colosseum-harness/qa/qa_lanista.py type TARGET TEXT
@@ -107,3 +109,6 @@ Status. Number new findings after the highest existing ID.
 ```
 
 One row per area; update the row you toured, including a note of what you did not get to.
+
+
+Snapshot pages default to 10 rows and 4,096 serialized result characters. Use `--limit 1..50` and `--max-chars 512..60000` to adjust. The latest full response is under `reply` in the session file named by `result.file`. Starting a new snapshot replaces it and invalidates old cursors. A cursor reads the saved observation. Refresh after UI changes.

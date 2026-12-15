@@ -241,7 +241,7 @@ def _err(message, code=None):
 
 
 def _ok(obj):
-    return {"content": [{"type": "text", "text": json.dumps(obj, indent=2)}]}
+    return {"content": [{"type": "text", "text": json.dumps(obj, separators=(",", ":"))}]}
 
 
 # ── session_start / session_stop ────────────────────────────────────────────
@@ -479,6 +479,23 @@ def tool_session_stop(_args):
 
 # ── act / get / snapshot / wait_for / grab / warnings ───────────────────────
 
+def _session_result(reply, failed, session):
+    text = json.dumps(reply, separators=(",", ":"))
+    if len(text) > 4096:
+        path = os.path.join(session["dir"], "reply-" + uuid.uuid4().hex + ".json")
+        try:
+            _write_json(path, reply)
+        except OSError:
+            pass  # keep the actual result if diagnostic storage is unavailable
+        else:
+            ref = {"external": True, "chars": len(text), "file": path}
+            for key in ("type", "code", "exitCode", "accepted", "matched"):
+                if key in reply and len(json.dumps(reply[key])) <= 128:
+                    ref[key] = reply[key]
+            text = json.dumps(ref, separators=(",", ":"))
+    return {"content": [{"type": "text", "text": text}], "isError": failed}
+
+
 def tool_act(args):
     guard = _require_active_session()
     if guard:
@@ -518,8 +535,7 @@ def tool_act(args):
     if reply is None:
         return _err("act({}) got no parseable reply: {}".format(action, errtext),
                      code="INFRA" if rc == 4 else "NO_REPLY")
-    return {"content": [{"type": "text", "text": json.dumps(reply, indent=2)}],
-            "isError": reply.get("type") != "reply"}
+    return _session_result(reply, reply.get("type") != "reply", SESSION)
 
 
 def tool_get(args):
@@ -538,22 +554,73 @@ def tool_get(args):
     if reply is None:
         return _err("get() got no parseable reply: {}".format(errtext),
                      code="INFRA" if rc == 4 else "NO_REPLY")
-    return {"content": [{"type": "text", "text": json.dumps(reply, indent=2)}],
-            "isError": reply.get("type") != "reply"}
+    return _session_result(reply, reply.get("type") != "reply", SESSION)
 
 
 def tool_snapshot(args):
     guard = _require_active_session()
     if guard:
         return guard
-    timeout_ms = int(args.get("timeoutMs", DEFAULT_CMD_TIMEOUT_MS))
-    rc, reply, _out, errtext = run_lanista("ui-snapshot", SESSION["pipe"],
-                                            timeout_ms=timeout_ms)
-    if reply is None:
-        return _err("snapshot() got no parseable reply: {}".format(errtext),
-                     code="INFRA" if rc == 4 else "NO_REPLY")
-    return {"content": [{"type": "text", "text": json.dumps(reply, indent=2)}],
-            "isError": reply.get("type") != "reply"}
+    limit = args.get("limit", 10)
+    budget = args.get("maxChars", 4096)
+    query = args.get("query", "")
+    cursor = args.get("cursor")
+    full = args.get("full", False)
+    if (type(limit) is not int or not 1 <= limit <= 50 or type(budget) is not int
+            or not 512 <= budget <= 60000 or not isinstance(query, str) or type(full) is not bool):
+        return _err("Expected limit 1-50, maxChars 512-60000, string query and boolean full",
+                    code="INVALID_REQUEST")
+    path = os.path.join(SESSION["dir"], "snapshot.json")
+    offset = 0
+    if cursor is not None:
+        if not isinstance(cursor, str) or full or query:
+            return _err("Use cursor without query or full", code="INVALID_REQUEST")
+        saved = _read_json(path)
+        token, _, index = cursor.partition(":")
+        if (not isinstance(saved, dict) or saved.get("id") != token or not index.isascii()
+                or not index.isdecimal() or len(index) > 10):
+            return _err("Snapshot expired, request a fresh snapshot", code="STALE_CURSOR")
+        offset = int(index)
+        query, reply = saved["query"], saved["reply"]
+    else:
+        if full and query:
+            return _err("Use full without query", code="INVALID_REQUEST")
+        timeout_ms = int(args.get("timeoutMs", DEFAULT_CMD_TIMEOUT_MS))
+        rc, reply, _out, errtext = run_lanista("ui-snapshot", SESSION["pipe"],
+                                               timeout_ms=timeout_ms)
+        if reply is None:
+            return _err("snapshot() got no parseable reply: {}".format(errtext),
+                        code="INFRA" if rc == 4 else "NO_REPLY")
+        if reply.get("type") != "reply":
+            return {"content": [{"type": "text", "text": json.dumps(reply)}], "isError": True}
+        token = uuid.uuid4().hex
+        try:
+            _write_json(path, {"id": token, "query": query, "reply": reply})
+        except OSError as error:
+            return _err("Cannot save snapshot: {}".format(error), code="SNAPSHOT_STORAGE")
+        if full:
+            return _ok(reply)
+
+    keys = ("handle", "objectName", "class", "enabled", "interactive")
+    rows = [row for row in reply["elements"] if not query or any(
+        query.casefold() in str(row.get(k, "")).casefold() for k in keys[:3])]
+    if offset and offset >= len(rows):
+        return _err("Invalid snapshot offset", code="INVALID_REQUEST")
+    items = []
+    page = dict(type="reply", count=0, total=len(rows), elements=items, file=path)
+    for row in rows[offset:offset + limit]:
+        items.append({k: row[k] for k in keys if k in row})
+        page["count"] = len(items)
+        end = offset + len(items)
+        page["next"] = "{}:{}".format(token, end) if end < len(rows) else None
+        if len(json.dumps(page, separators=(",", ":"))) > budget:
+            items.pop()
+            break
+    end = offset + len(items)
+    page.update(count=len(items), next="{}:{}".format(token, end) if end < len(rows) else None)
+    if (rows and not items) or len(json.dumps(page, separators=(",", ":"))) > budget:
+        return _err("Page exceeds maxChars. Full snapshot saved at " + path, code="PAGE_TOO_SMALL")
+    return _ok(page)
 
 
 def tool_wait_for(args):
@@ -576,7 +643,7 @@ def tool_wait_for(args):
     if reply is None:
         return _err("wait_for() got no parseable reply: {}".format(errtext),
                      code="INFRA" if rc == 4 else "NO_REPLY")
-    return {"content": [{"type": "text", "text": json.dumps(reply, indent=2)}],
+    return {"content": [{"type": "text", "text": json.dumps(reply, separators=(",", ":"))}],
             "isError": reply.get("type") != "reply"}
 
 
@@ -601,7 +668,7 @@ def tool_grab(args):
             {"type": "image", "data": data, "mimeType": "image/png"},
             {"type": "text", "text": json.dumps(
                 {k: v for k, v in reply.items() if k != "grabPath"})}]}
-    return {"content": [{"type": "text", "text": json.dumps(reply, indent=2)}],
+    return {"content": [{"type": "text", "text": json.dumps(reply, separators=(",", ":"))}],
             "isError": True}
 
 
@@ -648,7 +715,7 @@ def tool_vault_forensics(args):
     if reply is None:
         return _err("vault_forensics() got no parseable reply: {}".format(errtext),
                      code="INFRA" if rc == 4 else "NO_REPLY")
-    return {"content": [{"type": "text", "text": json.dumps(reply, indent=2)}],
+    return {"content": [{"type": "text", "text": json.dumps(reply, separators=(",", ":"))}],
             "isError": reply.get("type") != "reply"}
 
 
@@ -668,10 +735,8 @@ def tool_warnings(_args):
         return _err("warning_gate.ps1 did not return within 30s", code="MCP_ADAPTER_TIMEOUT")
     verdict = proc.stdout.strip()
     ok = proc.returncode == 0
-    return {"content": [{"type": "text", "text": json.dumps(
-        {"verdict": verdict, "exitCode": proc.returncode,
-         "logPaths": [log_colosseum, log_stderr]}, indent=2)}],
-            "isError": not ok}
+    return _session_result({"verdict": verdict, "exitCode": proc.returncode,
+                            "logPaths": [log_colosseum, log_stderr]}, not ok, LAST_SESSION)
 
 
 # ── legacy 3 tools — same names, same target, deadline-safe transport ──────
@@ -765,8 +830,12 @@ TOOLS = [
                          "timeoutMs": {"type": "integer"}},
                      "required": ["target", "props"]}},
     {"name": "snapshot",
-     "description": "List every interactive element on screen right now, in the active session.",
-     "inputSchema": {"type": "object", "properties": {"timeoutMs": {"type": "integer"}}}},
+     "description": "Find UI items by name, class or handle. Pass next as cursor for the same snapshot. A new snapshot replaces the saved file. Use full for all details.",
+     "inputSchema": {"type": "object", "properties": {
+         "query": {"type": "string"}, "cursor": {"type": "string"}, "full": {"type": "boolean"},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+         "maxChars": {"type": "integer", "minimum": 512, "maximum": 60000},
+         "timeoutMs": {"type": "integer"}}}},
     {"name": "wait_for",
      "description": "Poll one property in the active session until it strictly equals a value.",
      "inputSchema": {"type": "object",

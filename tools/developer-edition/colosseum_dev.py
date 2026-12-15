@@ -19,7 +19,7 @@ RUNTIME = BIN / "scripts/vinyl/runtime/python.exe"
 
 
 def emit(**fields):
-    print(json.dumps(fields, allow_nan=False), flush=True)
+    print(json.dumps(fields, allow_nan=False, separators=(",", ":")), flush=True)
 
 
 class TestProfile:
@@ -63,23 +63,81 @@ class TestProfile:
             _retry_cleanup(lambda: _delete_registry_tree(self.registry))
 
 
-def agent(app, commands, error_type):
-    names = {entry["name"] for entry in commands}
-    emit(ready=True, commands=commands)
+def agent_reply(full, **reply):
+    text = json.dumps(reply, allow_nan=False, separators=(",", ":"))
+    if full or len(text) <= 4096:
+        print(text, flush=True)
+        return
+    # Never repeat a mutation just to retrieve a larger response.
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", prefix="ColosseumDev-reply-",
+                                         suffix=".json", delete=False, encoding="utf-8") as f:
+            f.write(text)
+        emit(ok=reply["ok"], external=True, chars=len(text), file=f.name,
+             **{k: reply[k] for k in ("error", "matched") if k in reply})
+    except OSError:
+        print(text, flush=True)  # preserve the actual outcome if storage fails
+
+
+def agent(app, commands, error_type, *, full=False):
+    names = sorted(entry["name"] for entry in commands)
+    if full:
+        emit(ready=True, commands=commands)
+    else:
+        emit(ready=True, commands=names, describe="exact name or namespace",
+             options=["fields", "expect"])
     for line in sys.stdin:
         try:
             request = json.loads(line)
-            if not isinstance(request, dict) or request.keys() - {"action", "args"}:
-                raise ValueError("Expected an object with action and optional args")
+            if not isinstance(request, dict):
+                raise ValueError("Expected a JSON object")
+            if request.keys() == {"describe"}:
+                key = request["describe"]
+                if not isinstance(key, str) or not key:
+                    raise ValueError("Expected a command name or namespace")
+                matches = [c for c in commands if c["name"] == key or c["name"].startswith(key + ".")]
+                if not matches:
+                    raise ValueError("Unknown command or namespace")
+                agent_reply(full, ok=True, commands=matches)
+                continue
+            if request.keys() - {"action", "args", "fields", "expect"}:
+                raise ValueError("Expected action with optional args, fields and expect")
             action = request.get("action")
             args = request.get("args", {})
+            fields = request.get("fields", [])
+            expect = request.get("expect", {})
             if not isinstance(action, str) or action not in names:
                 raise ValueError("Use a name from the discovered commands")
             if not isinstance(args, dict):
                 raise ValueError("args must be an object")
-            emit(ok=True, result=app.call(action, **args))
+            if not isinstance(fields, list) or not all(isinstance(k, str) for k in fields):
+                raise ValueError("fields must be an array of names")
+            if not isinstance(expect, dict) or ("expect" in request and not expect):
+                raise ValueError("expect must be a nonempty object")
+            result = app.call(action, **args)
+            if not fields and not expect:
+                agent_reply(full, ok=True, result=result)
+                continue
+            data = result if isinstance(result, dict) else {}
+            keys = dict.fromkeys([*fields, *expect])
+            for key in ("accepted", "error"):
+                if key in data:
+                    keys[key] = None
+            missing = [k for k in keys if k not in data]
+            observed = {k: data[k] for k in keys if k in data}
+            # Compare JSON types too. True and 1 are equal in Python.
+            matched = not missing and all(
+                json.dumps(data[k], sort_keys=True) == json.dumps(v, sort_keys=True)
+                for k, v in expect.items())
+            check = {"ok": matched, "result": observed}
+            if expect:
+                check["matched"] = matched
+            if not matched:
+                check.update(error="MISSING_FIELD" if missing else "EXPECTATION_FAILED",
+                             missing=missing, actionReturned=True)
+            agent_reply(full, **check)
         except (ValueError, error_type) as error:
-            emit(ok=False, error=getattr(error, "code", "INVALID_REQUEST"), message=str(error))
+            agent_reply(full, ok=False, error=getattr(error, "code", "INVALID_REQUEST"), message=str(error))
 
 
 def main():
@@ -95,6 +153,7 @@ def main():
     session = modes.add_parser("agent", help="send one JSON request per line until EOF",
         description='Read the ready line, then send e.g. {"action":"shell.state","args":{}}. '
                     'Each reply has ok and result or error. EOF stops this test launch.')
+    session.add_argument("--full", action="store_true", help="emit full schemas and unbounded responses")
     session.add_argument("--media-root", type=Path, help="dedicated test directory (default empty)")
     args = parser.parse_args()
 
@@ -146,7 +205,7 @@ def main():
                 if not commands:
                     raise ValueError("No app commands available")
                 if args.mode == "agent":
-                    agent(app, commands, client.LanistaError)
+                    agent(app, commands, client.LanistaError, full=args.full)
                 elif args.mode == "commands":
                     emit(ok=True, commands=commands, playback=app.commands())
                 else:

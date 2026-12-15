@@ -207,7 +207,7 @@ class LegacyToolsUnchangedTests(unittest.TestCase):
         # 3 legacy tools still resolve to whatever COLOSSEUM_LANISTA_PIPE names
         # at call time, default the daily pipe -- never a session-owned one.
         self.assertEqual(server.LEGACY_PIPE,
-                          os.environ.get("COLOSSEUM_LANISTA_PIPE", "ColosseumLanista"))
+                          os.environ.get("COLOSSEUM_LANISTA_PIPE", "ColosseumDeveloperLanista"))
 
     def test_legacy_schemas_are_byte_identical(self):
         # A hand-pinned snapshot of the 11 legacy schemas as they existed before

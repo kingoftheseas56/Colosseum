@@ -13,7 +13,7 @@ Open **Open Colosseum Developer.cmd** for ordinary use. Open a terminal in this 
 | `.\ColosseumDev.cmd smoke` | Opens a private session and reads the shell. Supply a local test video at least 15 seconds long to exercise playback. |
 | `.\ColosseumDev.cmd agent` | Keeps a separate local test app open for newline-delimited JSON requests on standard input. Close input to stop it. |
 
-For a first call in PowerShell, run `'{"action":"shell.state"}' | .\ColosseumDev.cmd agent`. Read the first stdout line for available commands. Subsequent lines contain one result per request. Send arguments in an optional "args" object. Diagnostic logs go to stderr. Give agents only disposable media through `agent --media-root PATH`. A separate profile is not a filesystem sandbox. App actions can contact external services.
+For a first call in PowerShell, run `'{"action":"shell.state"}' | .\ColosseumDev.cmd agent`. Read the first stdout line for available command names. Use `agent --full` for the original schema list and unlimited inline results. Subsequent lines contain one result per request. Send arguments in an optional "args" object. Diagnostic logs go to stderr. Give agents only disposable media through `agent --media-root PATH`. A separate profile is not a filesystem sandbox. App actions can contact external services.
 
 The installed Harness verifies this package only. Its hashes detect accidental mixing and do not authenticate the publisher. Source analysis and CTest still require the checkout and the matching build. The installed app does not host an HTTP or MCP listener for these tools.
 
@@ -28,3 +28,19 @@ python tools/developer-edition/package_windows.py "D:\Colosseum Developer" --bui
 Use a verified Stremio payload as for the consumer release. The destination must be new and outside the checkout. This creates a private portable build, not a public installer. Run doctor and verify on the staged copy. Use a separate clean consumer build for publication.
 
 If the Qt kit lacks WebP support, pass --webp-plugin with a matching qwebp.dll. For software rendering on machines without OpenGL drivers, pass --software-gl with the Qt opengl32sw.dll. Disable any stale Live++ SDK selection in a reused CMake cache.
+
+
+### Compact agent replies
+
+Send one JSON object per line. Discover commands on the current session without another launch.
+
+```json
+{"describe":"shell"}
+{"describe":"shell.open"}
+{"action":"shell.state","fields":["surface","world"]}
+{"action":"shell.state","expect":{"world":"Home"}}
+```
+
+Checks compare exact top-level JSON values on the returned object. A missing field or failed expectation returns `ok:false` with `actionReturned:true`. A write may already have succeeded. Check the resulting state through a separate read before retrying. Use UI assertions for visible behaviour.
+
+Replies over 4,096 serialized characters go to a unique JSON file in the local temporary directory. Read the returned `file` when `external:true` and delete it after use. Files may contain private application data and survive session exit. If saving fails, the complete reply is returned inline.

@@ -10,7 +10,7 @@ this file only rehydrates the session and prints JSON.
 
 Usage (from the Colosseum repo root):
   python tools/colosseum-harness/qa/qa_lanista.py start [--seed NAME]
-  python tools/colosseum-harness/qa/qa_lanista.py snapshot [--max-chars N]
+  python tools/colosseum-harness/qa/qa_lanista.py snapshot [--query TEXT | --cursor NEXT | --full] [--limit N] [--max-chars N]
   python tools/colosseum-harness/qa/qa_lanista.py click TARGET
   python tools/colosseum-harness/qa/qa_lanista.py key KEY
   python tools/colosseum-harness/qa/qa_lanista.py type TARGET TEXT
@@ -22,6 +22,7 @@ Usage (from the Colosseum repo root):
   python tools/colosseum-harness/qa/qa_lanista.py stop
 """
 
+import argparse
 import json
 import os
 import subprocess
@@ -37,7 +38,7 @@ SHOT_MAX_WIDTH = 1280  # keeps each screenshot small enough for a chat context
 
 
 def emit(obj, code=0):
-    print(json.dumps(obj, indent=1))
+    print(json.dumps(obj, separators=(",", ":")))
     sys.exit(code)
 
 
@@ -65,6 +66,7 @@ def rehydrate():
         "active": True, "id": pointer["sessionId"], "pipe": pointer["pipe"],
         "tag": pointer.get("tag"), "pid": pointer["pid"], "proc": None,
         "dir": pointer["dir"], "manifest_path": manifest_path,
+        "appDataRoot": manifest.get("appDataRoot"),
         "stdoutPath": manifest.get("stdoutPath"), "stderrPath": manifest.get("stderrPath"),
     }
     server.LAST_SESSION = server.SESSION
@@ -121,13 +123,16 @@ def cmd_stop(_argv):
 
 
 def cmd_snapshot(argv):
+    parser = argparse.ArgumentParser(prog="qa_lanista snapshot")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--query", default="")
+    scope.add_argument("--cursor")
+    scope.add_argument("--full", action="store_true")
+    parser.add_argument("--limit", type=int, default=10)
+    parser.add_argument("--max-chars", dest="maxChars", type=int, default=4096)
+    options = parser.parse_args(argv)
     rehydrate()
-    max_chars = int(argv[argv.index("--max-chars") + 1]) if "--max-chars" in argv else 60000
-    out = result_json(server.tool_snapshot({}))
-    text = json.dumps(out["result"])
-    if len(text) > max_chars:
-        out["result"] = text[:max_chars]
-        out["truncated"] = True
+    out = result_json(server.tool_snapshot(vars(options)))
     emit(out, 0 if out["ok"] else 1)
 
 
