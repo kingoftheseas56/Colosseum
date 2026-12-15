@@ -58,7 +58,7 @@ TestCase {
         function statusOf(id) { return { state: state, received: 0, total: 0 } }
         function localBook(id) { return state === "done" ? "/fixture/book.epub" : "" }
         function isDownloaded(id) { return state === "done" }
-        function downloadedBooks() { return state === "done" ? [{ title: "Offline fixture", author: "Author", path: "/fixture/book.epub" }] : [] }
+        function downloadedBooks() { return state === "done" ? [{ id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", title: "Offline fixture", author: "Author", path: "/fixture/book.epub" }] : [] }
         function deleteBook(id) { deletions++; return { success: true } }
         function downloadBook(id, name, title, size, author) { downloads++ }
     }
@@ -121,7 +121,7 @@ TestCase {
         signal removed(string key)
         function isDownloaded(key) { return key !== "" && key === downloadedKey }
         function statusOf(key) { return {state: isDownloaded(key) ? "done" : "none"} }
-        function downloadAudiobook(key, hash, title, author, bookId, path) { downloads++ }
+        function downloadRecording(recording) { downloads++; return true }
     }
     QtObject {
         id: audioSession
@@ -150,6 +150,23 @@ TestCase {
         return item
     }
     function edition() { return { md5: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", format: "epub", best: true } }
+    function test_series_volume_switch_retains_series_and_clears_previous_pair() {
+        const item = page(extensions, promptHost.contentItem)
+        const volumes = [{id:"one", title:"One", audiobookWorkId:"a",volumeNumber:"1"},
+                         {id:"two", title:"Two", audiobookWorkId:"b",volumeNumber:"2"}]
+        item.book = Object.assign({}, volumes[0], {seriesContext:{id:"series",name:"Saga",volumes}})
+        item.volumeRequested.connect(v => item.book = v)
+        item.localPath = "/old.epub"
+        item.audioRecordingKey = "old"
+        item.audioLocal = true
+        tryVerify(() => !!findChild(item, "seriesVolume_1"))
+        findChild(item, "seriesVolume_1").triggered()
+        compare(item.book.title, "Two")
+        compare(item.book.audiobookWorkId, "b")
+        compare(item.volumes.length, 2)
+        compare(item.localPath, "")
+        compare(item.canReadAndListen, false)
+    }
     function test_vault_source_keeps_selected_edition_and_checks_availability() {
         const item = page(extensions)
         vault.epubAvailable = true
@@ -285,7 +302,7 @@ TestCase {
     }
     function initTestCase() {
         originalSearch = BiblioApi.searchLibgen
-        originalAudio = Abb.resolveAudiobook
+        originalAudio = Abb.bookCatalogue
         originalHash = Abb.fetchInfoHash
         Abb.fetchInfoHash = function(slug, done) { suite.hashCallbacks = suite.hashCallbacks.concat([done]) }
         BiblioApi.searchLibgen = function(title, author, done) {
@@ -293,14 +310,14 @@ TestCase {
             suite.searches++
             suite.callbacks = suite.callbacks.concat([done])
         }
-        Abb.resolveAudiobook = function(title, author, done) {
+        Abb.bookCatalogue = function(title, author, matcher, done) {
             suite.audioSearches++
-            suite.audioCallbacks = suite.audioCallbacks.concat([done])
+            suite.audioCallbacks = suite.audioCallbacks.concat([function(result, error) { done(result?.rows || [], !!error, true) }])
         }
     }
     function cleanupTestCase() {
         BiblioApi.searchLibgen = originalSearch
-        Abb.resolveAudiobook = originalAudio
+        Abb.bookCatalogue = originalAudio
         Abb.fetchInfoHash = originalHash
     }
     function init() {
@@ -404,7 +421,7 @@ TestCase {
         action.clicked()
         compare(audioSearches, 2)
         audioCallbacks[1]({rows: []})
-        compare(status.text, "No audiobook found")
+        compare(status.text, "No matching AudioBookBay editions")
         verify(!action.visible)
     }
     function test_audiobook_download_completion_retires_pending_lookup() {
@@ -440,43 +457,38 @@ TestCase {
         extensions.setRows([{ id: "colosseum.well.audiobookbay", enabled: true }])
         verify(!action.visible)
     }
-    function test_audiobookbay_removal_discards_search_and_hash_callbacks() {
+    function test_audiobookbay_removal_discards_verified_and_late_releases() {
+        const row = { slug: "fixture", narrators: [], infoHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
         extensions.setRows([{ id: "colosseum.well.audiobookbay", enabled: true }])
         const item = page(extensions)
         item.startAudiobookLookup()
         compare(audioSearches, 1)
-        audioCallbacks[0]({ rows: [{ slug: "fixture" }] })
+        audioCallbacks[0]({ rows: [row] })
         compare(item.abRows.length, 1)
-        compare(hashCallbacks.length, 0, "release detail must wait for a selection")
-        item.activateAudiobookRow(item.abRows[0])
-        compare(hashCallbacks.length, 1)
+        compare(audiobooks.downloads, 0)
         extensions.setRows([])
-        hashCallbacks[0]({ infoHash: "late" })
+        item.activateAudiobookRow(row)
         compare(audiobooks.downloads, 0)
         compare(item.abRows.length, 0)
         extensions.setRows([{ id: "colosseum.well.audiobookbay", enabled: true }])
         compare(audioSearches, 2)
         extensions.setRows([])
-        audioCallbacks[1]({ rows: [{ slug: "obsolete" }] })
+        audioCallbacks[1]({rows:[row]})
         compare(item.abRows.length, 0)
-        compare(hashCallbacks.length, 1)
     }
-    function test_audiobookbay_disable_during_hash_lookup_allows_later_retry() {
-        const row = { slug: "fixture" }
+    function test_audiobookbay_requires_verified_row_and_allows_later_retry() {
+        const row = { slug: "fixture", narrators: [], infoHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
         extensions.setRows([{ id: "colosseum.well.audiobookbay", enabled: true }])
         const item = page(extensions)
         item.startAudiobookLookup()
         audioCallbacks[0]({ rows: [row] })
-        item.activateAudiobookRow(row)
-        compare(hashCallbacks.length, 1)
-        extensions.setRows([])
-        hashCallbacks[0]({ infoHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
+        item.activateAudiobookRow({slug:"fixture"})
         compare(audiobooks.downloads, 0)
+        extensions.setRows([])
         extensions.setRows([{ id: "colosseum.well.audiobookbay", enabled: true }])
         audioCallbacks[1]({ rows: [row] })
         item.activateAudiobookRow(row)
-        compare(hashCallbacks.length, 2)
-        hashCallbacks[1]({ infoHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
+        compare(hashCallbacks.length, 0)
         compare(audiobooks.downloads, 1)
     }
     function test_audiobook_bridge_line_can_be_activated_by_keyboard() {

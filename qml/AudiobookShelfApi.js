@@ -26,6 +26,14 @@ function cards(items) {
     return _list(items).map(card).filter(function(c) { return c !== null })
 }
 
+function workCard(row, work) {
+    var recording = _list(work.recordings).find(function(edition) { return edition.coverUrl })
+    return { workId: row.workId || row.id, title: row.title, author: FlowData.authorFor(work),
+             series: _list(work.series || row.series),
+             year: work.firstYear || row.firstYear || row.year || "",
+             cover: work.coverUrl || (recording && recording.coverUrl) || row.cover || "" }
+}
+
 function search(catalog, query, done) {
     if (!catalog || typeof catalog.search !== "function") {
         done([], qsTr("The audiobook catalogue is unavailable right now."))
@@ -63,10 +71,7 @@ function search(catalog, query, done) {
         var localDetails = typeof catalog.ready === "function" && catalog.ready() && typeof catalog.work === "function"
         done(rows.filter(function(row) { return row && row.id }).map(function(row) {
             var work = localDetails ? (catalog.work(row.id) || {}) : row
-            var recording = _list(work.recordings).find(function(edition) { return edition.coverUrl })
-            return { workId: row.id, title: row.title, author: FlowData.authorFor(work),
-                     year: work.firstYear || row.firstYear || "",
-                     cover: work.coverUrl || (recording && recording.coverUrl) || "" }
+            return workCard(row, work)
         }), "")
     }
 

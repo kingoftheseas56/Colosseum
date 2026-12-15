@@ -7155,12 +7155,14 @@ Window {
             if (win.androidHost) phoneShell.attachHostedItem(item)
             item.backdrop = wall
             item.audioSessionRef = audioSession
+            item.audiobookCatalog = audiobookFlow.catalog
+            item.volumeRequested.connect(function(volume) { bookLayer.book = BiblioApi.bookForRoute(volume) })
             item.openExtensionsRequested.connect(function() { win.openExtensionsPage("biblio") })
             item.audiobookBridge = Qt.binding(function() {
                 audiobookFlow.downloadsRevision
                 const catalogue = audiobookFlow.catalog
                 if (catalogue) catalogue.revision
-                return AudiobookBridge.describe(catalogue, audiobookFlow.downloads, item.bookDetails)
+                return item ? AudiobookBridge.describe(catalogue, audiobookFlow.downloads, item.bookDetails) : null
             })
             item.audiobookBridgeRequested.connect(function(bridge) {
                 win.openAudiobookBridge(bridge, bridge.recordingKey, null, false)
@@ -7391,9 +7393,9 @@ Window {
             item.androidHost = win.androidHost
             item.audioFirst = searchLayer.audioFirst
             item.audiobookCatalog = audiobookFlow.catalog
+            item.inventoryRevision = Qt.binding(() => win.ebookDownloadRevision + audiobookFlow.downloadsRevision)
             item.backRequested.connect(win.closeSearch)
             item.bookRequested.connect(win.openBook)
-            item.audiobookRequested.connect(function(workId) { audiobookFlow.openWork(workId) })
             item.minimizeRequested.connect(win.minimizeShell)
             item.fullscreenRequested.connect(win.toggleFullscreenShell)
             item.closeRequested.connect(function() { win.requestApplicationQuit() })

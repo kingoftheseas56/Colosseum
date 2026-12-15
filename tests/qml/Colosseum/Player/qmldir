@@ -1,2 +1,3 @@
 module Colosseum.Player
 MpvItem 1.0 MpvItem.qml
+PlayerItem 1.0 MpvItem.qml

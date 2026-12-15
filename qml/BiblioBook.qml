@@ -24,6 +24,61 @@ Item {
     property real contentBottomInset: 0
     objectName: "biblioBookDetail"   // test-only seam: Lanista qml-get reads localPath/readError/pendingReadTransport
     property var book: ({})
+    property var audiobookCatalog: null
+    signal volumeRequested(var volume)
+    readonly property var seriesContext: book.seriesContext || null
+    readonly property var volumes: {
+        if (!seriesContext) return []
+        const known = seriesContext.volumes || []
+        if (!audiobookCatalog?.series) return known
+        audiobookCatalog.revision
+        const works = audiobookCatalog.series(seriesContext.id)?.works || []
+        if (!works.length) return known
+        return Array.from(works).map(row => {
+            const id = row.workId || row.id
+            const match = known.find(v => v.audiobookWorkId === id)
+            return Object.assign({}, match || { id: "audio:" + id, audiobookWorkId: id,
+                title: row.title, cover: row.coverUrl || row.cover || "", author: row.author || "" },
+                {volumeNumber: row.numberText || row.number_text || match?.volumeNumber || ""})
+        })
+    }
+    function selectVolume(volume) {
+        if (!volume || !seriesContext) return
+        const selected = Object.assign({}, volume, {seriesContext})
+        if (!selected.author && audiobookCatalog?.work) {
+            const work = audiobookCatalog.work(selected.audiobookWorkId) || {}
+            selected.author = AudiobookFlowData.authorFor(work)
+        }
+        volumeRequested(selected)
+    }
+    // A remote series row may precede its author and artwork. Only update
+    // the still-selected work when the catalogue publishes its details.
+    function completeWork() {
+        const selected = book
+        if (!selected?.audiobookWorkId || selected.author || !audiobookCatalog?.work) return
+        const work = audiobookCatalog.work(selected.audiobookWorkId) || {}
+        const author = AudiobookFlowData.authorFor(work)
+        if (!author || selected !== book) return
+        const cover = work.coverUrl || work.recordings?.find(r => r.coverUrl)?.coverUrl || ""
+        volumeRequested(Object.assign({}, selected, {author, cover: selected.cover || cover,
+                                                       audioCover: selected.audioCover || cover}))
+    }
+    Connections {
+        target: detail.audiobookCatalog
+        ignoreUnknownSignals: true
+        function onRevisionChanged() {
+            if (detail.book?.audiobookWorkId && !detail.book.author) Qt.callLater(detail.completeWork)
+        }
+    }
+    function listen() {
+        if (audioLocal) toggleLocalAudiobook()
+        else if (hasAudiobookBridge) audiobookBridgeRequested(audiobookBridge)
+        else {
+            startAudiobookLookup()
+            ensureBookItemVisible(audioSources)
+        }
+    }
+
     property var vaultLibrary: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
     property var biblioCatalog: typeof BiblioCatalog !== "undefined" ? BiblioCatalog : null
     readonly property string selectedVaultFileId: String(book.vaultFileId || "")
@@ -83,7 +138,7 @@ Item {
     property string selectedEditionTransport: ""
     property real safeAreaLeft: detail.SafeArea.margins.left
     property real safeAreaRight: detail.SafeArea.margins.right
-    readonly property bool narrowPortrait: !!(detail.Window.window && detail.Window.window.narrowPortrait === true)
+    readonly property bool narrowPortrait: !!(detail.Window.window && detail.Window.window.narrowPortrait === true) || (width > 0 && width < 720)
     readonly property real outerLeftInset: Math.max(narrowPortrait ? 18 : layout.outerPageMargin, safeAreaLeft)
     readonly property real outerRightInset: Math.max(narrowPortrait ? 18 : layout.outerPageMargin, safeAreaRight)
     AdaptiveLayout {
@@ -218,14 +273,6 @@ Item {
     }
 
     // raised illuminated initial: oversize the first letter inline (QML has no CSS float drop-cap)
-    function dropCapHtml(t) {
-        if (!t.length) return "";
-        const escape = text => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-        const first = String.fromCodePoint(t.codePointAt(0));
-        return '<span style="font-family:' + theme.display + '; font-size:62px; color:#f7f7f5;">'
-             + escape(first) + '</span>' + escape(t.slice(first.length));
-    }
-
     function cancelVaultCatalogueRequest() {
         ++detail.vaultCatalogueGeneration
         const cancel = detail.pendingVaultCatalogueRequest
@@ -291,6 +338,8 @@ Item {
     }
 
     onBookChanged: {
+        if (synopsis) synopsis.expanded = false
+        if (book.audiobookWorkId && !book.author) Qt.callLater(detail.completeWork)
         detail.selectedEditionId = String((detail.book && detail.book.editionId) || "")
         detail.selectedEditionTransport = String((detail.book && detail.book.editionTransport) || "")
         detail.loadPinnedAppleDetails()
@@ -984,11 +1033,11 @@ Item {
         }
 
         const copies = []
-        const wanted = detail.pairKey
+        const wanted = detail.book.pairKey || BiblioApi.pairKey(detail.book.title, detail.book.author)
         function add(transport, id, path) {
             id = String(id || "").toLowerCase()
             if (!id || !BiblioApi.readableDownloadedPath(path, detail.epubOnly)
-                    || copies.some(copy => copy.id === id && copy.transport === transport)) return
+                    || copies.some(copy => copy.path === String(path) || (copy.id === id && copy.transport === transport))) return
             const name = String(path).replace(/\\/g, "/").split("/").pop()
             copies.push({ transport: transport, id: id, path: String(path), label: name,
                           meta: transport === "books" ? qsTr("Downloaded from LibGen") : qsTr("Downloaded torrent") })
@@ -1094,6 +1143,14 @@ Item {
         }
     }
 
+    Rectangle {
+        anchors.fill: parent
+        color: "#101116"
+        gradient: Gradient {
+            GradientStop { position: 0; color: detail.seriesContext ? "#263d55" : "#45242d" }
+            GradientStop { position: 0.78; color: "#101116" }
+        }
+    }
     // ── top bar ────────────────────────────────────────────────────────────
     Glass {
         id: bar
@@ -1175,23 +1232,33 @@ Item {
             objectName: "biblioBookBody"
             x: detail.outerLeftInset
             width: detail.width - detail.outerLeftInset - detail.outerRightInset
-            implicitHeight: (detail.narrowPortrait ? textCol.y + textCol.implicitHeight
-                : Math.max(coverCol.implicitHeight, textCol.implicitHeight)) + 36
+            readonly property bool stacked: width < 800
+            readonly property real sourceY: Math.max(coverCol.y + coverCol.height, textCol.y + textCol.height) + 34
+            implicitHeight: Math.max(ebookSources.y + ebookSources.height, audioSources.y + audioSources.height) + 36
+            BiblioSeriesHeader {
+                id: seriesHeader
+                width: parent.width
+                visible: !!detail.seriesContext
+                height: visible ? implicitHeight : 0
+                heading: detail.seriesContext?.name || ""
+                author: detail.seriesContext?.volumes[0]?.author || ""
+                volumes: detail.volumes
+                currentId: detail.book.audiobookWorkId || ""
+                onChosen: volume => detail.selectVolume(volume)
+            }
 
             // ── cover column ──
             Column {
                 id: coverCol
-                x: detail.narrowPortrait ? (body.width - width) / 2 : 0
-                width: detail.narrowPortrait ? Math.min(body.width, layout.bookCoverColumnWidth)
-                    : layout.bookCoverColumnWidth
-                topPadding: layout.bookCoverTopPadding
-                spacing: layout.bookCoverGap
-
+                visible: !detail.seriesContext
+                height: visible ? implicitHeight : 0
+                y: seriesHeader.height + 16
+                x: body.stacked ? (body.width - width) / 2 : 0
+                width: body.stacked ? Math.min(220, body.width) : Math.min(390, body.width * 0.33)
                 // the book as a physical object: soft shadow + cover + spine + page edge
                 Item {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    height: detail.narrowPortrait ? Math.min(layout.bookCoverHeight(page.height), coverCol.width * 1.5)
-                        : layout.bookCoverHeight(page.height)
+                    height: Math.min(coverCol.width * 1.38, body.stacked ? 245 : 475)
                     width: height * 2 / 3
 
                     Rectangle {                       // page edge (right)
@@ -1209,7 +1276,7 @@ Item {
                         source: detail.bookCover
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true; cache: true
-                        layer.enabled: true
+                        layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
                         layer.effect: MultiEffect {
                             shadowEnabled: true
                             shadowColor: Qt.rgba(0, 0, 0, 0.7)
@@ -1232,82 +1299,14 @@ Item {
                             GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0.08) }
                         }
                     }
-                }
-
-                Column {                              // actions
-                    width: parent.width; spacing: 12
-                    Rectangle {
-                        id: primaryCta
-                        objectName: "biblioPrimaryRead"
-                        width: parent.width; height: layout.bookPrimaryHeight; radius: 13; color: theme.gold
-                        opacity: enabled ? 1.0 : 0.5
-                        enabled: detail.localPath.length > 0 || detail.pendingReadActive
-                                 || detail.edLoading || detail.torLoading
-                                 || detail.editions.length > 0 || detail.torrents.length > 0
-                                 || (!!detail.booksRef && !detail.libgenEnabled && !!detail.book?.title)
-                        Text {
-                            anchors.centerIn: parent
-                            text: detail.primaryReadLabel()
-                            color: "#241a05"
-                            font.family: theme.ui; font.pixelSize: 15; font.weight: Font.DemiBold
-                        }
-                        MouseArea {
-                            anchors.fill: parent; enabled: primaryCta.enabled
-                            anchors.topMargin: -layout.targetInset(parent.height)
-                            anchors.bottomMargin: -layout.targetInset(parent.height)
-                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: detail.readBook()
-                        }
-                        KeyboardAction {
-                            id: primaryReadKeyboard; anchors.fill: parent; pointerEnabled: false
-                            anchors.topMargin: -layout.targetInset(parent.height)
-                            anchors.bottomMargin: -layout.targetInset(parent.height)
-                            focusEnabled: primaryCta.enabled; accessibleName: detail.primaryReadLabel()
-                            focusRadius: primaryCta.radius; onTriggered: detail.readBook()
-                        }
-                    }
-                    Rectangle {
-                        id: pairedCta
-                        objectName: "biblioReadAndListen"
-                        width: parent.width; height: layout.bookPrimaryHeight; radius: primaryCta.radius
-                        enabled: detail.canReadAndListen
-                        color: enabled ? theme.gold : "transparent"
-                        border.width: enabled ? 0 : 1; border.color: theme.edge
-                        Text {
-                            id: pairedLabel
-                            anchors.centerIn: parent
-                            text: qsTr("Read & Listen")
-                            color: pairedCta.enabled ? "#181510" : theme.inkDimmer
-                            font.family: theme.ui; font.pixelSize: 15; font.weight: Font.Bold
-                        }
-                        KeyboardAction {
-                            anchors.fill: parent
-                            focusEnabled: pairedCta.enabled; accessibleName: pairedLabel.text
-                            focusRadius: pairedCta.radius
-                            onActiveFocusChanged: if (activeFocus) detail.ensureBookItemVisible(pairedCta)
-                            onTriggered: detail.readAndListen()
-                        }
-                    }
-                    Text {
-                        objectName: "biblioPrimaryReadStatus"
-                        width: parent.width
-                        text: detail.primaryReadStatus()
-                        color: detail.readError.length ? "#e6a3a3" : theme.inkDim
-                        font.family: theme.ui; font.pixelSize: 12
-                        wrapMode: Text.WordWrap
-                        horizontalAlignment: Text.AlignHCenter
-                    }
-                    LibraryButton {
-                        width: parent.width
-                        height: 50
-                        radius: 13
-                        world: "biblio"
-                        entry: detail.collectionEntry()
-                    }
-                    CollectionsUi.AddToCollectionsButton {
-                        objectName: "bookAddToCollections"
-                        width: parent.width
-                        reference: CollectionsReferences.book(detail.book)
+                    Image {
+                        visible: !!source.toString() && detail.book.audioCover !== detail.bookCover
+                        source: detail.book.audioCover || ""
+                        asynchronous: true
+                        width: parent.width * 0.46; height: width
+                        anchors.right: parent.right; anchors.rightMargin: -18
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: -6
+                        fillMode: Image.PreserveAspectFit
                     }
                 }
             }
@@ -1315,25 +1314,31 @@ Item {
             // ── text column ──
             Column {
                 id: textCol
-                anchors.left: detail.narrowPortrait ? body.left : coverCol.right
-                anchors.leftMargin: detail.narrowPortrait ? 0 : layout.bookColumnGap
+                anchors.left: body.stacked || !coverCol.visible ? body.left : coverCol.right
+                anchors.leftMargin: body.stacked || !coverCol.visible ? 0 : 48
                 anchors.right: parent.right
-                y: detail.narrowPortrait ? coverCol.height + 22 : 0
-                topPadding: 18
-                spacing: 0
-
-                Text {                                // eyebrow
-                    width: detail.narrowPortrait ? parent.width : implicitWidth
-                    wrapMode: detail.narrowPortrait ? Text.Wrap : Text.NoWrap
-                    text: detail.bookGenreLine.toUpperCase()
-                    color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
+                y: coverCol.y + (body.stacked ? coverCol.height + 24 : 0)
+                spacing: 12
+                Text {
+                    width: parent.width; elide: Text.ElideRight
+                    text: [detail.book.volumeNumber ? qsTr("Book %1").arg(detail.book.volumeNumber) : "",
+                        detail.bookGenreLine.split(/\s*·\s*/).filter(part => part !== detail.bookDetails.author).join("   /   ")]
+                        .filter(Boolean).join("   /   ").toUpperCase()
+                    visible: !!text
+                    color: theme.gold; font.family: theme.ui; font.pixelSize: 12
                     font.weight: Font.DemiBold; font.letterSpacing: 1.8
                 }
-                Item { width: 1; height: 14 }
-                Text {                                // title
-                    text: detail.bookTitle
-                    color: theme.ink; font.family: theme.display; font.pixelSize: layout.bookTitleSize
-                    width: parent.width; wrapMode: Text.WordWrap; lineHeight: 1.02
+                Text {
+                    text: detail.bookTitle; textFormat: Text.PlainText
+                    color: theme.ink; font.family: theme.display
+                    font.pixelSize: body.stacked ? 48 : detail.seriesContext ? 54 : Math.min(90, body.width * 0.073)
+                    width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.02
+                }
+                Text {
+                    text: detail.bookDetails.author || ""; textFormat: Text.PlainText
+                    visible: !!text && !detail.seriesContext
+                    width: parent.width; wrapMode: Text.Wrap
+                    color: theme.ink; font.family: theme.ui; font.pixelSize: 21
                 }
                 KeyboardAction {
                     id: audiobookAction
@@ -1368,38 +1373,147 @@ Item {
                         Accessible.ignored: true
                     }
                 }
-                Item { width: 1; height: 20 }
-                Text {                                // tagline — the hero
-                    visible: text.length > 0
-                    text: detail.bookTagline ? "“" + detail.bookTagline + "”" : ""
-                    color: theme.ink; opacity: 0.92
-                    font.family: theme.display; font.italic: true; font.pixelSize: layout.bookTaglineSize
-                    width: parent.width; wrapMode: Text.WordWrap; lineHeight: 1.3
-                }
-                Item { width: 1; height: 30 }
-                Item {                                // hairline rule with a gold tick
-                    width: parent.width; height: 3
-                    Rectangle {
-                        anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width; height: 1
-                        gradient: Gradient {
-                            orientation: Gradient.Horizontal
-                            GradientStop { position: 0; color: theme.edge }
-                            GradientStop { position: 0.7; color: "transparent" }
-                        }
-                    }
-                    Rectangle { anchors.left: parent.left; anchors.top: parent.top; width: 34; height: 3; radius: 2; color: theme.gold }
-                }
-                Item { width: 1; height: 26 }
                 Text {                                // synopsis with a raised initial
                     objectName: "biblioBookSynopsis"
                     width: Math.min(parent.width, 640)
-                    textFormat: detail.plainLocalSynopsis ? Text.PlainText : Text.RichText
-                    text: detail.plainLocalSynopsis ? detail.bookSynopsis : detail.dropCapHtml(detail.bookSynopsis)
+                    textFormat: Text.PlainText
+                    text: detail.bookSynopsis
                     color: theme.inkDim; font.family: theme.display; font.pixelSize: 17
-                    wrapMode: Text.WordWrap; lineHeight: 1.7
+                    wrapMode: Text.WordWrap; lineHeight: 1.4
+                    visible: !!text
+                    property bool expanded: false
+                    maximumLineCount: expanded ? 2147483647 : 4
+                    elide: Text.ElideRight
+                    id: synopsis
+                }
+                Button {
+                    visible: synopsis.truncated || synopsis.expanded
+                    text: synopsis.expanded ? qsTr("Show less") : qsTr("Read more")
+                    onClicked: synopsis.expanded = !synopsis.expanded
+                }
+                Row {
+                    id: actions
+                    width: Math.min(parent.width, 660)
+                    spacing: width < 400 ? 6 : 12
+                    readonly property real side: Math.floor((width - 2 * spacing) * 0.263)
+                    Rectangle {
+                        id: primaryCta
+                        objectName: "biblioPrimaryRead"
+                        width: actions.side; height: 54; radius: 13; color: "#16ffffff"; border.color: theme.edge
+                        opacity: enabled ? 1.0 : 0.5
+                        enabled: detail.localPath.length > 0 || detail.pendingReadActive
+                                 || detail.edLoading || detail.torLoading
+                                 || detail.editions.length > 0 || detail.torrents.length > 0
+                                 || (!!detail.booksRef && !detail.libgenEnabled && !!detail.book?.title)
+                        Text {
+                            anchors.centerIn: parent
+                            text: detail.primaryReadLabel()
+                            color: theme.ink; width: parent.width-10; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                            font.family: theme.ui; font.pixelSize: 15; font.weight: Font.DemiBold
+                        }
+                        MouseArea {
+                            anchors.fill: parent; enabled: primaryCta.enabled
+                            anchors.topMargin: -layout.targetInset(parent.height)
+                            anchors.bottomMargin: -layout.targetInset(parent.height)
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: detail.readBook()
+                        }
+                        KeyboardAction {
+                            id: primaryReadKeyboard; anchors.fill: parent; pointerEnabled: false
+                            anchors.topMargin: -layout.targetInset(parent.height)
+                            anchors.bottomMargin: -layout.targetInset(parent.height)
+                            focusEnabled: primaryCta.enabled; accessibleName: detail.primaryReadLabel()
+                            focusRadius: primaryCta.radius; onTriggered: detail.readBook()
+                        }
+                    }
+                    Rectangle {
+                        id: pairedCta
+                        objectName: "biblioReadAndListen"
+                        width: actions.width - 2 * (actions.side + actions.spacing); height: 54; radius: primaryCta.radius
+                        enabled: detail.canReadAndListen
+                        color: enabled ? theme.gold : "transparent"
+                        border.width: enabled ? 0 : 1; border.color: theme.edge
+                        Text {
+                            id: pairedLabel
+                            anchors.centerIn: parent
+                            text: qsTr("Read & Listen")
+                            color: pairedCta.enabled ? "#181510" : theme.inkDimmer
+                            font.family: theme.ui; font.pixelSize: actions.width < 400 ? 13 : 17; font.weight: Font.Bold
+                        }
+                        KeyboardAction {
+                            anchors.fill: parent
+                            focusEnabled: pairedCta.enabled; accessibleName: pairedLabel.text
+                            focusRadius: pairedCta.radius
+                            onActiveFocusChanged: if (activeFocus) detail.ensureBookItemVisible(pairedCta)
+                            onTriggered: detail.readAndListen()
+                        }
+                    }
+                    Rectangle {
+                        objectName: "biblioPrimaryListen"
+                        width: actions.side; height: 54; radius: 13; color: "#16ffffff"; border.color: theme.edge
+                        Text {
+                            anchors.centerIn: parent
+                            text: detail.audioPlayingHere ? qsTr("Pause") : qsTr("Listen")
+                            color: theme.ink; font.family: theme.ui; font.pixelSize: 15; font.weight: Font.DemiBold
+                        }
+                        KeyboardAction {
+                            anchors.fill: parent
+                            accessibleName: detail.audioPlayingHere ? qsTr("Pause") : qsTr("Listen")
+                            onTriggered: detail.listen()
+                        }
+                    }
+                }
+                Column {
+                    width: parent.width; spacing: 10
+                    Rectangle {
+                        property real fraction: detail.readingProgress()
+                        visible: fraction >= 0
+                        width: parent.width; height: 4; radius: 2; color: theme.edge
+                        Rectangle { height: 4; radius: 2; color: theme.gold; width: parent.width * Math.min(1, Math.max(0, parent.fraction)) }
+                    }
+                    Text {
+                        objectName: "biblioPrimaryReadStatus"
+                        width: parent.width
+                        text: detail.primaryReadStatus()
+                        color: detail.readError.length ? "#e6a3a3" : theme.inkDim
+                        font.family: theme.ui; font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: 12
+                        LibraryButton {
+                            width: Math.min(parent.width, 192)
+                            height: 46
+                            radius: 12
+                            world: "biblio"
+                            entry: detail.collectionEntry()
+                        }
+                        CollectionsUi.AddToCollectionsButton {
+                            objectName: "bookAddToCollections"
+                            width: Math.min(parent.width, 218)
+                            reference: CollectionsReferences.book(detail.book)
+                        }
+                    }
+
                 }
 
+            }
+            Column {
+                id: ebookSources
+                width: body.stacked ? body.width : (body.width - 38)/2
+                y: body.sourceY
+                Text { text: qsTr("Ebook"); font.family: theme.display; color: theme.ink; font.pixelSize: 30 }
+                ComboBox {
+                    visible: count > 1
+                    width: parent.width
+                    model: detail.book.searchEditions || []
+                    textRole: "title"
+                    currentIndex: model.findIndex(e => e.id === detail.book.id)
+                    displayText: qsTr("Edition · %1").arg(currentText)
+                    onActivated: index => detail.volumeRequested(Object.assign({}, detail.book, model[index]))
+                }
                 BiblioLocalCopies {
                     width: Math.min(parent.width, 640)
                     copies: detail.vaultCopies
@@ -1669,11 +1783,39 @@ Item {
                     }
                 }
 
-                // Keep AudioBookBay available for ebooks outside the recording catalogue.
+            }
+            Column {
+                id: audioSources
+                width: ebookSources.width
+                x: body.stacked ? 0 : ebookSources.width + 38
+                y: body.stacked ? ebookSources.y + ebookSources.height + 32 : body.sourceY
+                Text { text: qsTr("Audiobook"); font.family: theme.display; color: theme.ink; font.pixelSize: 30 }
+                ComboBox {
+                    visible: count > 1
+                    width: parent.width
+                    model: detail.book.searchRecordings || []
+                    textRole: "title"
+                    currentIndex: model.findIndex(r => r.workId === detail.book.audiobookWorkId)
+                    displayText: qsTr("Edition · %1").arg(currentText)
+                    delegate: ItemDelegate {
+                        required property var modelData
+                        width: parent ? parent.width : implicitWidth
+                        text: [modelData.title, modelData.year, modelData.workId].filter(Boolean).join(" · ")
+                    }
+                    onActivated: index => {
+                        const row = model[index]
+                        const selected = Object.assign({}, detail.book, {audiobookWorkId: row.workId, audioCover: row.cover})
+                        if (String(selected.id).startsWith("audio:")) {
+                            selected.id = "audio:" + row.workId
+                            selected.cover = row.cover
+                        }
+                        detail.volumeRequested(selected)
+                    }
+                }
 
                 Item { width: 1; height: 30 }
                 Text {
-                    text: "AUDIOBOOK" + (detail.audioLocal || detail.abLookupUnavailable
+                    text: "AUDIOBOOKBAY" + (detail.audioLocal || detail.abLookupUnavailable
                           || !detail.audiobookBayEnabled || !detail.abLookupRequested ? "" : detail.abLoading ? "  ·  SEARCHING…"
                           : (detail.abRows.length > 0 ? "  ·  " + detail.abRows.length : "  ·  NONE"))
                     color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
@@ -1826,8 +1968,8 @@ Item {
                                         }
                                         Text {
                                             width: parent.width; elide: Text.ElideRight
-                                            visible: abRow.modelData.narrators.length > 0
-                                            text: qsTr("Narrated by %1").arg(abRow.modelData.narrators.join(", "))
+                                            visible: (abRow.modelData.narrators || []).length > 0
+                                            text: qsTr("Narrated by %1").arg((abRow.modelData.narrators || []).join(", "))
                                             textFormat: Text.PlainText
                                             color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13
                                         }

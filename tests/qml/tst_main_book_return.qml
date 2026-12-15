@@ -19,6 +19,14 @@ TestCase {
             Item {
                 property var backdrop: null
                 property var book: ({})
+                readonly property var bookDetails: book
+                property var audioSessionRef
+                property var audiobookCatalog
+                property var audiobookBridge
+                signal volumeRequested(var volume)
+                signal audiobookBridgeRequested(var bridge)
+                signal readAlongRequested(var ebook, string key)
+                signal openExtensionsRequested()
                 signal backRequested()
                 signal minimizeRequested()
                 signal fullscreenRequested()
@@ -51,6 +59,9 @@ TestCase {
         owner.focusLandingCalls = 0
         shell.bookLayerRef.sourceComponent = bookRouteFixture
         shell.openBook({ id: "book-route" })
+        shell.bookLayerRef.item.volumeRequested({id:"second-volume",title:"Volume Two",audiobookWorkId:"vol2"})
+        compare(shell.bookLayerRef.item.book.id, "second-volume")
+        compare(shell.bookLayerRef.item.book.audiobookWorkId, "vol2")
         verify(shell.bookLayerRef.active)
         shell.bookLayerRef.item.forceActiveFocus(Qt.PopupFocusReason)
         owner.delegateReady = false

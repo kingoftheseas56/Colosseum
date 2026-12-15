@@ -7,8 +7,8 @@ SearchSurface {
 
     property bool audioFirst: false
     property var audiobookCatalog: null
-    property var audioSearchDispatcher: function(query, done) {
-        return AudiobookShelfApi.search(biblio.audiobookCatalog, query, done)
+    property var audioSearchDispatcher: function (query, done) {
+        return AudiobookShelfApi.search(biblio.audiobookCatalog, query, done);
     }
     readonly property int bookResultCount: bookLane.rows.length
     readonly property int audioResultCount: audioLane.rows.length
@@ -16,7 +16,6 @@ SearchSurface {
     readonly property var audioResults: audioLane.rows
 
     signal bookRequested(var book)
-    signal audiobookRequested(string workId)
     property Item returnFocusItem: null
 
     searchMode: "Biblio"
@@ -27,44 +26,308 @@ SearchSurface {
     searchProvider: provider
     activateTopOnEnter: true
     showSearchErrorSummary: false
-    topResult: (audioFirst ? audioLane.loading : bookLane.loading) ? null
-        : audioFirst && provider.audioGroup.items.length ? provider.audioGroup.items[0]
-        : results.length ? results[0] : null
+    unifiedLayout: true
+    keepOpenOnActivation: true
+    resultFilters: [qsTr("All formats"), qsTr("Ebooks"), qsTr("Audiobooks"), qsTr("On device"), qsTr("Series")]
+    resultAction: qsTr("Open book")
+    resultStatus: searching || resolving ? qsTr("Searching…") : searchError || (bookResultCount && !audioResultCount ? qsTr("No audiobook matches") : audioResultCount && !bookResultCount ? qsTr("No ebook matches") : "")
+    topResult: results[0] || null
+    property var workMatcher: typeof AudiobookRecordingMatcher !== "undefined" ? AudiobookRecordingMatcher : null
+    property int inventoryRevision: 0
+    readonly property var audioInventory: {
+        inventoryRevision;
+        const local = {};
+        const downloads = typeof Audiobooks !== "undefined" ? Audiobooks : null;
+        if (downloads?.downloadedAudiobooks) {
+            for (const row of downloads.downloadedAudiobooks() || []) {
+                if (row.pairKey && !row.missing && !row.bundle && downloads.isDownloaded(row.recordingKey || row.pairKey))
+                    local[row.pairKey] = true;
+            }
+        }
+        return local;
+    }
+    readonly property var inventory: {
+        inventoryRevision;
+        const local = {};
+        for (const service of [typeof Books !== "undefined" ? Books : null, typeof BookTorrents !== "undefined" ? BookTorrents : null]) {
+            if (!service?.downloadedBooks)
+                continue;
+            for (const row of service.downloadedBooks()) {
+                if (row.author && !row.missing && BiblioApi.readableDownloadedPath(row.path, androidHost))
+                    local[BiblioApi.pairKey(row.title, row.author)] = true;
+            }
+        }
+        return local;
+    }
+
+    // Remote search has only work IDs and titles. Resolve at most two
+    // concurrently, leaving this provider's cached data and requests in its owner.
+    property var unresolved: []
+    property var pending: []
+    property bool resolving: pending.length > 0 || unresolved.length > 0
+    function stopDetails() {
+        deferred.stop();
+        unresolved = [];
+        pending = [];
+    }
+    function resolveDetails() {
+        const catalog = audiobookCatalog;
+        if (!catalog || provider.currentQuery !== query.trim() || !enabled)
+            return;
+        const todo = unresolved.slice();
+        const active = pending.slice();
+        const rows = audioLane.rows.slice();
+        let changed = false;
+        while (active.length < 2 && todo.length)
+            active.push(todo.shift());
+        const waiting = [];
+        for (const index of active) {
+            const row = rows[index];
+            if (!row)
+                continue;
+            const work = catalog.work(row.workId) || {};
+            if (!work.id && !work.authors) {
+                const state = catalog.remoteQueryState("work", [row.workId]);
+                if (state?.pending)
+                    waiting.push(index);
+                continue;
+            }
+            rows[index] = AudiobookShelfApi.workCard(row, work);
+            changed = true;
+        }
+        if (changed)
+            audioLane.rows = rows;
+        pending = waiting;
+        unresolved = todo;
+        if (waiting.length < 2 && todo.length)
+            deferred.restart();
+    }
+    Timer {
+        id: deferred
+        interval: 60
+        onTriggered: biblio.resolveDetails()
+    }
+    Connections {
+        target: biblio.audiobookCatalog
+        ignoreUnknownSignals: true
+        function onRevisionChanged() {
+            if (biblio.resolving)
+                deferred.restart();
+        }
+        function onRequestFailed() {
+            if (biblio.resolving)
+                deferred.restart();
+        }
+    }
+
+    // Keep the first arriving lane in place as its counterpart fills in.
+    property bool firstWasAudio: false
+    function unify(books, audio) {
+        const rows = [];
+        const grouped = new Map();
+        function add(row, sound) {
+            if (!row?.title || (sound && !row.workId))
+                return;
+            const key = BiblioApi.pairKey(row.title, row.author);
+            const known = /^[^|]+\|[^|]+$/.test(key) && !/[^\x00-\x7F]/.test(row.title + row.author);
+            let item = row.author && rows.find(r => {
+                if (known && r.known && r.key === key)
+                    return true;
+                if (r.title === row.title && r.author === row.author)
+                    return true;
+                return !!workMatcher && !!r.author && (sound ? !r.audio : !r.ebook) && workMatcher.matchesWork(r.title, r.author, row.title, row.author);
+            });
+            if (!item) {
+                item = {
+                    key,
+                    known,
+                    title: row.title,
+                    author: row.author || "",
+                    ebooks: [],
+                    recordings: []
+                };
+                rows.push(item);
+            }
+            if (sound) {
+                if (!item.audio)
+                    item.audio = row;
+                if (!item.recordings.some(a => a.workId === row.workId))
+                    item.recordings.push(row);
+            } else {
+                if (!item.ebook)
+                    item.ebook = row;
+                item.ebooks.push(row);
+            }
+        }
+        if (firstWasAudio)
+            audio.forEach(r => add(r, true));
+        books.forEach(r => add(r, false));
+        if (!firstWasAudio)
+            audio.forEach(r => add(r, true));
+        const items = rows.map(r => {
+            const a = r.audio, e = r.ebook;
+            const book = Object.assign({}, e || {
+                id: "audio:" + a.workId,
+                title: a.title,
+                author: a.author,
+                year: a.year,
+                cover: a.cover
+            });
+            if (a) {
+                book.audiobookWorkId = a.workId;
+                book.audioCover = a.cover;
+                if (r.recordings.length > 1)
+                    book.searchRecordings = r.recordings;
+            }
+            const key = BiblioApi.pairKey(book.title, book.author);
+            const localBook = !!inventory[key];
+            const localAudio = !!audioInventory[key];
+            const ebook = !!e || localBook;
+            const audiobook = !!a || localAudio;
+            const description = [localBook ? qsTr("Ebook on device") : ebook ? qsTr("Ebook") : "", localAudio ? qsTr("Audiobook on device") : audiobook ? qsTr("Audiobook") : ""].filter(Boolean).join("   ·   ");
+            const entry = {
+                title: book.title,
+                subtitle: [book.author, book.year].filter(Boolean).join("   ·   "),
+                description,
+                ebook,
+                audiobook,
+                aspect: e ? 0.662 : 1,
+                local: localBook || localAudio,
+                cover: book.cover || a?.cover || "",
+                secondaryCover: e?.cover && a?.cover && e.cover !== a.cover ? a.cover : "",
+                data: {
+                    kind: "book",
+                    id: e ? book.id || book.title : a.workId,
+                    book
+                }
+            };
+            if (r.ebooks.length > 1)
+                book.searchEditions = r.ebooks;
+            for (const membership of a?.series || []) {
+                if (!membership.name || !membership.id)
+                    continue;
+                if (!grouped.has(membership.id))
+                    grouped.set(membership.id, {
+                        membership,
+                        members: []
+                    });
+                grouped.get(membership.id).members.push({
+                    entry,
+                    number: membership.numberText || membership.number || ""
+                });
+            }
+            return entry;
+        });
+        const term = query.trim().toLowerCase();
+        const series = [];
+        grouped.forEach(group => {
+            const members = group.members.sort((a, b) => Number(a.number) - Number(b.number));
+            const m = group.membership;
+            const volumes = members.map(v => Object.assign({}, v.entry.data.book, {
+                    volumeNumber: v.number
+                }));
+            const first = volumes[0];
+            series.push({
+                title: m.name,
+                subtitle: first.author || "",
+                series: true,
+                covers: members.map(v => v.entry.cover).filter(Boolean),
+                cover: first.cover || "",
+                description: qsTr("Series"),
+                actionLabel: qsTr("Open series"),
+                eyebrow: qsTr("TOP MATCH    /    SERIES"),
+                data: {
+                    kind: "book",
+                    id: "series:" + m.id,
+                    book: Object.assign({}, first, {
+                        seriesContext: {
+                            id: m.id,
+                            name: m.name,
+                            volumes
+                        }
+                    })
+                }
+            });
+        });
+        if (resultFilter === 4)
+            return series;
+        if (resultFilter)
+            return items.filter(r => resultFilter === 1 ? r.ebook : resultFilter === 2 ? r.audiobook : r.local);
+        const lead = series.find(s => s.title.toLowerCase() === term) || series.find(s => s.subtitle.toLowerCase() === term && s.data.book.seriesContext.volumes.length >= 2);
+        if (lead) {
+            const order = lead.data.book.seriesContext.volumes.map(v => v.audiobookWorkId);
+            const ordered = order.map(id => items.find(r => r.data.book.audiobookWorkId === id));
+            const rest = items.filter(r => !ordered.includes(r)).concat(series.filter(s => s !== lead));
+            if (!rest.length)
+                lead.sectionLabel = qsTr("IN READING ORDER");
+            return [lead].concat(ordered, rest);
+        }
+        return items.concat(series);
+    }
 
     readonly property var genreTerms: [
-        { label: qsTr("Fiction"), query: "fiction" },
-        { label: qsTr("Mystery & Thriller"), query: "thriller" },
-        { label: qsTr("Romance"), query: "romance" },
-        { label: qsTr("Sci-Fi & Fantasy"), query: "science fiction" },
-        { label: qsTr("Biography"), query: "biography" },
-        { label: qsTr("History"), query: "history" },
-        { label: qsTr("Nonfiction"), query: "nonfiction" },
-        { label: qsTr("Young Adult"), query: "young adult" }
+        {
+            label: qsTr("Fiction"),
+            query: "fiction"
+        },
+        {
+            label: qsTr("Mystery & Thriller"),
+            query: "thriller"
+        },
+        {
+            label: qsTr("Romance"),
+            query: "romance"
+        },
+        {
+            label: qsTr("Sci-Fi & Fantasy"),
+            query: "science fiction"
+        },
+        {
+            label: qsTr("Biography"),
+            query: "biography"
+        },
+        {
+            label: qsTr("History"),
+            query: "history"
+        },
+        {
+            label: qsTr("Nonfiction"),
+            query: "nonfiction"
+        },
+        {
+            label: qsTr("Young Adult"),
+            query: "young adult"
+        }
     ]
-    genres: genreTerms.map(function(genre) { return genre.label })
-    genreSearchQuery: function(label) {
-        return biblio.genreTerms.find(function(genre) { return genre.label === label }).query
+    genres: genreTerms.map(function (genre) {
+        return genre.label;
+    })
+    genreSearchQuery: function (label) {
+        return biblio.genreTerms.find(function (genre) {
+            return genre.label === label;
+        }).query;
     }
 
     onQueryChanged: {
         if (query.trim() !== provider.currentQuery) {
-            bookLane.reset()
-            audioLane.reset()
+            biblio.stopDetails();
+            bookLane.reset();
+            audioLane.reset();
         }
     }
     onEnabledChanged: {
-        if (!enabled || !visible) return
+        if (!enabled || !visible)
+            return;
+        if (resolving)
+            deferred.restart();
         if (returnFocusItem && returnFocusItem.visible && returnFocusItem.enabled)
-            returnFocusItem.forceActiveFocus()
+            returnFocusItem.forceActiveFocus();
         else
-            focusQuery()
+            focusQuery();
     }
-    onItemRequested: function(data) {
-        returnFocusItem = biblio.Window.activeFocusItem
-        if (data.kind === "audiobook")
-            biblio.audiobookRequested(data.id)
-        else
-            biblio.bookRequested(data.book)
+    onItemRequested: function (data) {
+        returnFocusItem = biblio.Window.activeFocusItem;
+        biblio.bookRequested(data.book);
     }
 
     component ProviderLane: QtObject {
@@ -76,55 +339,50 @@ SearchSurface {
         property int generation: 0
 
         function cancel() {
-            ++generation
-            const request = cancelRequest
-            cancelRequest = null
-            loading = false
-            biblio.cancelHandle(request)
+            ++generation;
+            const request = cancelRequest;
+            cancelRequest = null;
+            loading = false;
+            biblio.cancelHandle(request);
         }
 
         function reset() {
-            rows = []
-            error = ""
+            rows = [];
+            error = "";
         }
 
         function run(query, dispatch) {
-            cancel()
-            error = ""
-            loading = true
-            const token = generation
-            const request = dispatch(query, function(rows, error) {
-                if (token !== lane.generation || query !== biblio.query.trim()) return
-                lane.rows = rows || []
-                lane.error = error || ""
-                lane.cancelRequest = null
-                lane.loading = false
-            })
-            if (token === generation && loading) cancelRequest = request
-        }
-    }
-
-    function searchGroup(key, label, lane, isAudio) {
-        return {
-            key: key, group: label, loading: lane.loading, error: lane.error,
-            emptyText: isAudio ? qsTr("No audiobook matches") : qsTr("No book matches"),
-            items: lane.rows.filter(function(row) { return row && (!isAudio || row.workId) }).map(function(row) {
-                return {
-                    title: row.title,
-                    subtitle: row.author,
-                    meta: [label, isAudio ? row.author : row.genreLine || row.author].filter(Boolean).join(" · "),
-                    synopsis: row.synopsis,
-                    cover: row.cover,
-                    squareCover: isAudio,
-                    data: isAudio ? { kind: "audiobook", id: row.workId }
-                                  : { kind: "book", id: row.id || row.title, book: row }
+            cancel();
+            error = "";
+            loading = true;
+            const token = generation;
+            const request = dispatch(query, function (rows, error) {
+                if (token !== lane.generation || query !== biblio.query.trim())
+                    return;
+                if (!bookLane.rows.length && !audioLane.rows.length && rows?.length)
+                    biblio.firstWasAudio = lane === audioLane;
+                lane.rows = rows || [];
+                if (lane === audioLane && biblio.audiobookCatalog?.work && biblio.audiobookCatalog?.remoteQueryState && !biblio.audiobookCatalog.ready?.()) {
+                    biblio.stopDetails();
+                    biblio.unresolved = lane.rows.map((r, i) => !r.author ? i : -1).filter(i => i >= 0);
+                    if (biblio.resolving)
+                        deferred.restart();
                 }
-            })
+                lane.error = error || "";
+                lane.cancelRequest = null;
+                lane.loading = false;
+            });
+            if (token === generation && loading)
+                cancelRequest = request;
         }
     }
 
-    ProviderLane { id: bookLane }
-    ProviderLane { id: audioLane }
+    ProviderLane {
+        id: bookLane
+    }
+    ProviderLane {
+        id: audioLane
+    }
 
     QtObject {
         id: provider
@@ -132,29 +390,33 @@ SearchSurface {
         readonly property bool showSuggestions: false
         readonly property bool loading: bookLane.loading || audioLane.loading
         readonly property string error: bookLane.error || audioLane.error
-        readonly property var bookGroup: biblio.searchGroup("books", qsTr("Books"), bookLane, false)
-        readonly property var audioGroup: biblio.searchGroup("audiobooks", qsTr("Audiobooks"), audioLane, true)
-        readonly property var groups: [bookGroup, audioGroup]
-        readonly property var results: bookGroup.items.concat(audioGroup.items)
+        readonly property var groups: []
+        readonly property var results: biblio.unify(bookLane.rows, audioLane.rows)
 
         function cancel() {
-            bookLane.cancel()
-            audioLane.cancel()
+            biblio.stopDetails();
+            bookLane.cancel();
+            audioLane.cancel();
         }
 
         function search(query) {
-            currentQuery = query
-            bookLane.reset()
-            audioLane.reset()
-            if (query.length < 2) return
-            bookLane.run(query, biblio.searchDispatcher)
-            audioLane.run(query, biblio.audioSearchDispatcher)
+            currentQuery = query;
+            biblio.stopDetails();
+            bookLane.reset();
+            audioLane.reset();
+            if (query.length < 2)
+                return;
+            bookLane.run(query, biblio.searchDispatcher);
+            audioLane.run(query, biblio.audioSearchDispatcher);
         }
 
         function loadMore(key) {
-            if (currentQuery.length < 2 || currentQuery !== biblio.query.trim()) return
-            if (key === "books") bookLane.run(currentQuery, biblio.searchDispatcher)
-            else if (key === "audiobooks") audioLane.run(currentQuery, biblio.audioSearchDispatcher)
+            if (currentQuery.length < 2 || currentQuery !== biblio.query.trim())
+                return;
+            if (key === "books")
+                bookLane.run(currentQuery, biblio.searchDispatcher);
+            else if (key === "audiobooks")
+                audioLane.run(currentQuery, biblio.audioSearchDispatcher);
         }
     }
 }

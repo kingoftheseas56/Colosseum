@@ -22,6 +22,13 @@ Item {
     // search interaction; each world keeps its existing transport and identity.
     property var searchProvider: null
     // Optional desktop result content. The delegate receives `entry`; this surface owns input.
+    // Opt in per world. The input, cancellation, history and shell remain shared.
+    property bool unifiedLayout: false
+    property var resultFilters: []
+    property int resultFilter: 0
+    property string resultStatus: searchError
+    property string resultAction: qsTr("Open")
+    readonly property bool showingUnified: unifiedLayout && !isEmpty
     property Component resultPresentation: null
     // Optional failure predicate for a result's original open action.
     property var resultOpenFailure: null
@@ -77,7 +84,7 @@ Item {
 
     readonly property bool isEmpty: queryInput.text.trim().length === 0
         && !(searchProvider && searchProvider.showSuggestions)
-    readonly property bool phoneNarrow: surf.androidHost && width < 840
+    readonly property bool phoneNarrow: (surf.androidHost || unifiedLayout) && width < 840
 
     // Harbor's empty-state "Try a genre": chips open an inline, popularity-ranked browse grid in place.
     property var genres: searchProvider ? [] : WorldSearch.genresFor(searchMode)
@@ -345,7 +352,8 @@ Item {
         onActivated: {
             if (surf.searchProvider && surf.activateTopOnEnter
                     && queryInput.text.trim() === surf.lastDispatchedQuery && surf.searched) {
-                if (surf.topResult) surf.openTop()
+                if (surf.showingUnified && unified.item) unified.item.open(surf.results[unified.item.cursor])
+                else if (surf.topResult) surf.openTop()
                 else surf.commitCurrentQuery()
                 return
             }
@@ -396,7 +404,19 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             color: theme.ink; font.family: theme.display; font.pixelSize: surf.phoneNarrow ? 18 : 22
             clip: true; focus: true; selectByMouse: true
-            onTextChanged: { surf.cancelSearch(); debounce.restart() }
+            Keys.onDownPressed: event => {
+                event.accepted = !!unified.item
+                if (unified.item) unified.item.move(1)
+            }
+            Keys.onUpPressed: event => {
+                event.accepted = !!unified.item
+                if (unified.item) unified.item.move(-1)
+            }
+            onTextChanged: {
+                surf.cancelSearch()
+                if (unified.item) unified.item.reset()
+                debounce.restart()
+            }
             onAccepted: {
                 if (!surf.androidHost) return
                 Qt.inputMethod.commit()
@@ -452,8 +472,33 @@ Item {
     // second full-fill MultiEffect blur backdrop — was the black-paint bug (a blurred FBO-backed layer
     // inside a freshly-activated Loader subtree never painted). No backdrop blur, no card clip, no
     // hairline workaround: match the proven painter, don't patch a broken one.
+    Loader {
+        id: unified
+        active: surf.showingUnified
+        anchors.top: field.bottom
+        anchors.topMargin: 8
+        anchors.bottom: parent.bottom
+        width: parent.width
+        sourceComponent: UnifiedSearchResults {
+            results: surf.results
+            formats: surf.resultFilters
+            filter: surf.resultFilter
+            status: surf.resultStatus
+            actionLabel: surf.resultAction
+            bottomInset: surf.bottomInset
+            accent: best?.series ? "#30465b" : "#592b30"
+            emptyLabel: surf.searching ? qsTr("Searching…") : qsTr("No matches")
+            onActivated: entry => surf.openItem(entry.data)
+            onFilterSelected: index => {
+                surf.resultFilter = index
+                reset()
+                surf.focusQuery()
+            }
+        }
+    }
     Flickable {
         id: scroll
+        visible: !surf.showingUnified
         anchors.top: field.bottom; anchors.topMargin: surf.phoneNarrow ? 20 : 30
         anchors.left: parent.left; anchors.leftMargin: surf.phoneNarrow ? 16 : theme.margin
         anchors.right: parent.right; anchors.rightMargin: surf.phoneNarrow ? 16 : theme.margin
@@ -854,7 +899,7 @@ Item {
                 // grouped sections (Movies / Series / Manga) — capped at one row until "See more"
                 Repeater {
                     id: resultSections
-                    model: surf.groupedResults()
+                    model: surf.showingUnified ? [] : surf.groupedResults()
                     delegate: Column {
                         id: section
                         required property var modelData          // { group, items }

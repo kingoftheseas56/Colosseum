@@ -72,7 +72,7 @@ TestCase {
             function search(query, limit) {
                 queries = queries.concat([query])
                 if (!local && query !== completedQuery) return []
-                return [{ id: "dune-english", title: query }, { id: "dune-italian", title: query }]
+                return [{ id: "dune-english", title: query }, { id: "dune-italian", title: query + " in italiano" }]
             }
             function work(id) {
                 return { authors: [{ name: "Frank Herbert" }], recordings: [] }
@@ -313,7 +313,7 @@ TestCase {
         biblio.destroy()
     }
 
-    function test_biblio_empty_audiobook_group_stays_visible_with_book_matches() {
+    function test_biblio_empty_audio_status_with_book_matches() {
         var surface = createTemporaryObject(biblioSearch, testWindow.contentItem, {
             historyStore: history, audioFirst: true,
             width: testWindow.width, height: testWindow.height,
@@ -324,35 +324,37 @@ TestCase {
         })
         verify(surface !== null)
         surface.fillAndSearch("Dune")
-        var status = findItem(surface, "searchGroupStatus_audiobooks")
-        verify(status !== null && status.visible)
-        compare(status.text, "No audiobook matches")
-        compare(surface.groupedResults().map(function(group) { return group.key }),
-                ["books", "audiobooks"])
+        compare(surface.resultStatus, "No audiobook matches")
+        compare(surface.results.length, 2)
         compare(surface.bookResultCount, 2)
     }
 
-    function test_biblio_books_section_precedes_audiobooks_data() {
-        return [{ tag: "books", audioFirst: false }, { tag: "audiobooks", audioFirst: true }]
+    function test_biblio_unified_arrival_data() {
+        return [{tag:"ebook first", audio:false}, {tag:"audio first", audio:true}]
     }
-
-    function test_biblio_books_section_precedes_audiobooks(data) {
-        var surface = createTemporaryObject(biblioSearch, testWindow.contentItem, {
-            historyStore: history, audioFirst: data.audioFirst,
-            width: testWindow.width, height: testWindow.height,
-            searchDispatcher: function(query, done) {
-                done([{ id: 1, title: "Book One" }, { id: 2, title: "Book Two" }])
-            },
-            audioSearchDispatcher: function(query, done) {
-                done([{ workId: "a1", title: "Audio One" }, { workId: "a2", title: "Audio Two" }])
-            }
+    function test_biblio_unified_arrival(data) {
+        var ebooks, sound
+        const surface = createTemporaryObject(biblioSearch, testWindow.contentItem, {
+            historyStore: history, width: testWindow.width, height: testWindow.height,
+            searchDispatcher: (query, done) => { ebooks = done },
+            audioSearchDispatcher: (query, done) => { sound = done }
         })
-        verify(surface !== null)
         surface.fillAndSearch("Dune")
-        verify(findItem(surface, "searchSurfaceResults") !== null)
-        compare(surface.topResult.title, data.audioFirst ? "Audio One" : "Book One")
-        var sections = surface.groupedResults().map(function(group) { return group.key })
-        compare(sections, ["books", "audiobooks"])
+        const e = [{id:7,title:"Dune",author:"Frank Herbert"},{id:9,title:"Dune",author:"Someone Else"}]
+        const a = [{workId:"d1",title:"Dune",author:"Frank Herbert",series:[{name:"Dune Chronicles",id:"dc",numberText:"1"}]}]
+        if (data.audio) sound(a)
+        else ebooks(e)
+        compare(surface.results[0].title, "Dune")
+        if (data.audio) ebooks(e)
+        else sound(a)
+        compare(surface.results.length, 3)
+        compare(surface.results[0].data.book.id, 7)
+        compare(surface.results[0].data.book.audiobookWorkId, "d1")
+        verify(!surface.results[1].audiobook)
+        surface.resultFilter = 2
+        compare(surface.results.length, 1)
+        surface.resultFilter = 4
+        compare(surface.results[0].data.book.seriesContext.volumes[0].id, 7)
     }
 
     function test_biblio_enter_opens_current_match_and_restores_search_state() {
@@ -367,12 +369,11 @@ TestCase {
             },
             audioSearchDispatcher: function(query, done) {
                 audioQueries.push(query)
-                done([{ workId: "dune", title: "Dune" }])
+                done([{ workId: "dune", title: "Dune", author: "Frank Herbert" }])
             }
         })
         var opened = null
         surface.bookRequested.connect(function(book) { opened = book; surface.enabled = false })
-        surface.audiobookRequested.connect(function(workId) { opened = workId; surface.enabled = false })
         var query = findItem(surface, "biblioSearchInput")
         surface.fillAndSearch("Dune")
         query.forceActiveFocus()
@@ -389,12 +390,13 @@ TestCase {
         tryCompare(query, "activeFocus", true)
         surface.audioFirst = true
         keyClick(Qt.Key_Return)
-        compare(opened, "dune")
+        compare(opened.audiobookWorkId, "dune")
+        compare(opened.id, 99)
         compare(bookQueries, ["Dune"])
         compare(audioQueries, ["Dune"])
     }
 
-    function test_biblio_cancels_stale_lanes_and_uses_preferred_top_match() {
+    function test_biblio_cancels_stale_lanes_and_keeps_first_arrival() {
         var requests = []
         function dispatch(lane) {
             return function(query, done) {
@@ -416,11 +418,10 @@ TestCase {
         requests[1].done([{ workId: "old", title: "Old audio" }])
         compare(surface.resultCount, 0)
         requests[2].done([{ id: 2, title: "Current book" }])
-        compare(surface.topResult, null)
-        compare(surface.groupedResults().find(function(group) { return group.key === "books" }).items[0].title,
-                "Current book")
+        compare(surface.topResult.title, "Current book")
+        compare(surface.results[0].data.book.title, "Current book")
         requests[3].done([{ workId: "current", title: "Current audio" }])
-        compare(surface.topResult.title, "Current audio")
+        compare(surface.topResult.title, "Current book")
         compare(surface.resultCount, 2)
     }
 
@@ -442,26 +443,20 @@ TestCase {
         })
         verify(surface !== null)
         var bookOpened = false
-        var workOpened = ""
-        surface.bookRequested.connect(function() { bookOpened = true })
-        surface.audiobookRequested.connect(function(workId) { workOpened = workId })
+        surface.bookRequested.connect(function(book) { bookOpened = book })
         surface.fillAndSearch("Dune")
         compare(catalog.queries, ["Dune"])
         compare(surface.audioResultCount, 2)
         compare(surface.audioResults[0].author, "Frank Herbert")
-        surface.expandedGroups = [qsTr("Audiobooks")]
-        var grid = findItem(surface, "searchGroup_audiobooks")
-        verify(grid !== null)
+        const row = findItem(surface, "searchResult_dune-italian")
+        verify(row !== null)
         if (data.keyboard) {
             tryCompare(testWindow, "active", true)
-            grid.currentIndex = 0
-            grid.forceActiveFocus()
-            tryCompare(grid, "activeFocus", true)
+            row.forceActiveFocus()
+            tryCompare(row, "activeFocus", true)
             keyClick(Qt.Key_Return)
         } else {
-            var row = findItem(grid, "searchResult_dune-italian")
-            verify(row !== null)
-            surface.keepSearchDelegateVisible(row)
+            row.forceActiveFocus()
             waitForRendering(surface)
             if (data.phone) {
                 var touch = touchEvent(row)
@@ -471,8 +466,22 @@ TestCase {
                 mouseClick(row, row.width / 2, row.height / 2)
             }
         }
-        compare(workOpened, "dune-italian")
-        compare(bookOpened, false)
+        compare(bookOpened.audiobookWorkId, "dune-italian")
+        compare(bookOpened.author, "Frank Herbert")
+    }
+
+    function test_biblio_remote_details_join_and_preserve_editions() {
+        const catalog = createTemporaryObject(audiobookCatalog, testWindow, {local:false,completedQuery:"Dune"})
+        const surface = createTemporaryObject(biblioSearch, testWindow.contentItem, {
+            audiobookCatalog:catalog, historyStore:history,
+            searchDispatcher:(q, done) => done([{id:7,title:q,author:"Frank Herbert"}]),
+            audioSearchDispatcher:(q, done) => done([{workId:"a",title:q},{workId:"b",title:q}])
+        })
+        surface.fillAndSearch("Dune")
+        tryCompare(surface, "resolving", false)
+        compare(surface.resultCount, 1)
+        compare(surface.results[0].data.book.id, 7)
+        compare(surface.results[0].data.book.searchRecordings[1].workId, "b")
     }
 
     function test_biblio_catalogue_waits_for_the_current_remote_query() {
