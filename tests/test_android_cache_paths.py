@@ -111,9 +111,45 @@ class AndroidCachePathsTest(unittest.TestCase):
         self.assertIn("${{ steps.android-paths.outputs.sdk }}/ndk/27.2.12479018", workflow)
         self.assertNotIn("${{ steps.android-paths.outputs.toolchain }}/android-sdk", workflow)
         self.assertNotIn("${{ steps.android-paths.outputs.sdk }}\n", workflow)
-        self.assertEqual(2, workflow.count("path: ${{ steps.android-paths.outputs.deps }}"))
+        self.assertEqual(2, workflow.count("deps: ${{ steps.android-paths.outputs.deps }}"))
         self.assertNotIn("${{ env.COLOSSEUM_ANDROID_TOOLCHAIN }}", workflow)
         self.assertNotIn("${{ env.COLOSSEUM_ANDROID_DEPS }}", workflow)
+
+    def test_component_invalidation(self):
+        android = self.root / "scripts/android"
+        android.mkdir(parents=True)
+        script = android / "build_deps.sh"
+        source = (SCRIPT.parent / "build_deps.sh").read_text()
+        patch = android / "openssl_3_qt_android.patch"
+        patch.write_text("first")
+        env = dict(os.environ, ANDROID_NDK_ROOT=".")
+        (self.root / "source.properties").write_bytes(b"Pkg.Revision = 27.2.12479018\n")
+
+        def keys(text, abi="arm64-v8a"):
+            script.write_bytes(text.encode())
+            output = subprocess.check_output(
+                ["bash", "scripts/android/build_deps.sh", "--cache-keys", abi],
+                cwd=self.root, env=env, text=True)
+            return dict(line.split("=", 1) for line in output.splitlines())
+
+        base = keys(source)
+        self.assertEqual(set(base), {"openssl", "boost", "libtorrent"})
+
+        def changed(other):
+            return {name for name in base if base[name] != other[name]}
+
+        self.assertEqual(changed(keys(source)), set())
+        for abi in ("armeabi-v7a", "x86_64"):
+            self.assertEqual(changed(keys(source, abi)), set(base))
+        for var, affected in (("LIBTORRENT_VERSION", {"libtorrent"}),
+                              ("BOOST_SHA256", {"boost", "libtorrent"}),
+                              ("OPENSSL_VERSION", {"openssl", "libtorrent"}),
+                              ("API", set(base))):
+            self.assertEqual(changed(keys(source.replace(var + "=", var + "=changed", 1))), affected)
+        self.assertEqual(changed(keys(source.replace("-Dbuild_tests=OFF", "-Dbuild_tests=ON"))),
+                         {"libtorrent"})
+        patch.write_text("second")
+        self.assertEqual(changed(keys(source)), {"openssl", "libtorrent"})
 
 
 if __name__ == "__main__":
