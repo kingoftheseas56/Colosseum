@@ -167,13 +167,44 @@ TestCase {
         return Qt.createQmlObject('import QtQuick; import "../../qml"; Item {\n'
             + 'component ShellLoadingText: Text {}\n'
             + 'id: worldLoader; property string mode: "Vinyl"; property int status: Loader.Loading; property Item item;\n'
-            + 'QtObject { id: win; property bool androidHost: false; property bool phonePreviewActive: false; property bool televisionMode: false;'
+            + 'QtObject { id: win; property bool androidHost: false; property bool phonePreviewActive: false; property bool televisionMode: false; property bool reducedMotion: false;'
             + 'property var pendingVinylResume: null; function hasPendingVinylResume() { return !!pendingVinylResume; }'
             + 'function hasPendingUniverseVinyl() { return false; } }\n'
             + 'property alias pendingVinylResume: win.pendingVinylResume; property alias androidHost: win.androidHost;\n'
+            + 'QtObject { id: boot; property bool visible: false } property alias bootVisible: boot.visible;\n'
             + 'QtObject { id: phoneShell; property bool nativeAndroid: win.androidHost }\n'
             + 'QtObject { id: topbar; property real implicitHeight: 56 }\n'
             + main.slice(start, end) + '\n}', test, "hostLoadingUnderTest.qml");
+    }
+    function test_worldOpeningArtwork() {
+        var host = makeHostLoading();
+        try {
+            host.width = 390;
+            host.height = 785;
+            host.androidHost = true;
+            host.status = Loader.Ready;
+            verify(!findChild(host, "worldOpeningArt_Vinyl").active);
+            for (var mode of ["Tankoban", "Theatre", "Biblio"]) {
+                host.mode = mode;
+                var art = findChild(host, "worldOpeningArt_" + mode);
+                verify(!art.active, "Ready world must stay instant");
+                host.status = Loader.Loading;
+                verify(art.item);
+                compare(art.item.sceneIndex, {Tankoban:1, Theatre:2, Biblio:3}[mode]);
+                verify(art.width * art.scale <= host.width);
+                host.visible = false;
+                verify(!art.item);
+                host.bootVisible = true;
+                host.visible = true;
+                verify(!art.item);
+                host.bootVisible = false;
+                verify(art.item);
+                host.status = Loader.Error;
+                verify(!art.item);
+                host.status = Loader.Ready;
+                verify(!art.item);
+            }
+        } finally { host.destroy(); }
     }
     function test_01_refreshKeepsContent() {
         var loading=findChild(view,"vinylHomeLoading");

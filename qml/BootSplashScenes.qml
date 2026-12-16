@@ -7,6 +7,7 @@ Item {
     id: scenes
 
     required property int sceneIndex
+    property bool asynchronous: true
     required property bool motion
     required property bool reducedMotion
 
@@ -16,6 +17,7 @@ Item {
 
     WidgetCarouselScene {
         anchors.fill: parent
+        asynchronous: scenes.asynchronous
         sceneComponents: [vinylScene, tankobanScene, theatreScene, biblioScene]
         sceneIndex: scenes.sceneIndex
     }

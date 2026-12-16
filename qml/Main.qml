@@ -6447,11 +6447,31 @@ Window {
                 anchors.fill: parent
                 visible: worldStack.current === mode && !win.immersiveSurfaceOpen
                 readonly property bool continuousVinylLoading: mode === "Vinyl" && !win.androidHost
+                // Reuse the local launch artwork only during a visible, cold world open.
+                // Build the scene ahead of the async page, keeping image decoding async.
+                Loader {
+                    id: openingArt
+                    objectName: "worldOpeningArt_" + worldLoader.mode
+                    readonly property int scene: ["Vinyl", "Tankoban", "Theatre", "Biblio"].indexOf(worldLoader.mode)
+                    active: scene > 0 && worldLoader.visible && !boot.visible
+                            && worldLoader.status === Loader.Loading
+                    anchors.centerIn: parent
+                    width: 1080
+                    height: 420
+                    scale: Math.min(1.08, parent.width * 0.91 / width, parent.height * 0.59 / height)
+                    sourceComponent: BootSplashScenes {
+                        asynchronous: false
+                        sceneIndex: openingArt.scene
+                        motion: !win.reducedMotion
+                        reducedMotion: win.reducedMotion
+                    }
+                }
                 ShellLoadingText {
                     visible: worldLoader.mode === "Vinyl"
                         ? (win.hasPendingVinylResume() || win.hasPendingUniverseVinyl()
                             || (!worldLoader.continuousVinylLoading && worldLoader.status !== Loader.Ready))
-                        : ((phoneShell.nativeAndroid || win.phonePreviewActive) && worldLoader.status !== Loader.Ready)
+                        : ((phoneShell.nativeAndroid || win.phonePreviewActive) && !openingArt.active
+                           && worldLoader.status !== Loader.Ready)
                     text: {
                         if (worldLoader.mode === "Vinyl" && win.hasPendingVinylResume()) {
                             const title = win.pendingVinylResume.entry && win.pendingVinylResume.entry.title
