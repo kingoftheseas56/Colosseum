@@ -275,6 +275,24 @@ struct SessionData {
     std::unique_ptr<Model> model;
     Corpus corpus;
 };
+QString timingDirectory(const QString &epub, const QString &audio) {
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    for (auto path : {epub,audio}) {
+        QFile f(path);
+        if (!f.open(QFile::ReadOnly)) throw QStringLiteral("The local file is unavailable.");
+        hash.addData(QByteArray::number(f.size()));
+        hash.addData(QByteArray::number(QFileInfo(f).lastModified().toMSecsSinceEpoch()));
+        hash.addData(f.read(65536));
+        f.seek(qMax<qint64>(0,f.size()-65536));
+        hash.addData(f.read(65536));
+    }
+#ifdef COLOSSEUM_READALONG_PROBE
+    return QStringLiteral("./cache")
+#else
+    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+#endif
+        +"/read-along/v2/"+QString::fromLatin1(hash.result().toHex())+"/";
+}
 struct Worker {
     std::shared_ptr<SessionData> data;
     QString epub, audio, cache;
@@ -310,22 +328,7 @@ struct Worker {
                     indexed.index(epub);
                     corpus=std::move(indexed);
                 }
-                QCryptographicHash hash(QCryptographicHash::Sha256);
-                for (auto path : {epub,audio}) {
-                    QFile f(path);
-                    if (!f.open(QFile::ReadOnly)) throw QStringLiteral("The local file is unavailable.");
-                    hash.addData(QByteArray::number(f.size()));
-                    hash.addData(QByteArray::number(QFileInfo(f).lastModified().toMSecsSinceEpoch()));
-                    hash.addData(f.read(65536));
-                    f.seek(qMax<qint64>(0,f.size()-65536));
-                    hash.addData(f.read(65536));
-                }
-#ifdef COLOSSEUM_READALONG_PROBE
-                cache=QStringLiteral("./cache")
-#else
-                cache=QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
-#endif
-                    +"/read-along/v2/"+QString::fromLatin1(hash.result().toHex())+"/";
+                cache=timingDirectory(epub,audio);
                 QDir().mkpath(cache);
                 // Keep all validated ranges searchable even while inference is busy.
                 const auto names=QDir(cache).entryList(QDir::Files|QDir::NoSymLinks,QDir::Unsorted);
@@ -465,6 +468,28 @@ bool LiveNarration::available() const {
     return QFileInfo::exists(pack()+"cavaalign.onnx") && QFileInfo::exists(pack()+"onnxruntime.dll")
         && !decoder().isEmpty();
 #endif
+}
+bool LiveNarration::hasSavedTiming(const QString &epub, const QString &audio) const {
+    // Older readers saved timings but no mode. Check the exact file pair only,
+    // without opening a model or creating a cache on a plain reading launch.
+    try {
+        const QDir dir(timingDirectory(epub,audio));
+        for (const auto &name : dir.entryList(QDir::Files | QDir::NoSymLinks, QDir::Unsorted)) {
+            bool ok=false;
+            const int start=name.toInt(&ok);
+            if (!ok || start<0 || start>INT_MAX-hop-2000 || start%hop || name!=QString::number(start)) continue;
+            QFile f(dir.filePath(name));
+            if (!f.open(QFile::ReadOnly) || f.size()<12 || f.size()>16000 || f.size()%12) continue;
+            QDataStream in(&f);
+            Cue c;
+            in >> c.word >> c.from >> c.to;
+            if (in.status()==QDataStream::Ok && c.word>=0 && c.from>=start && c.from<start+hop
+                    && c.to>c.from && c.to<=start+hop+2000) return true;
+        }
+    } catch (const QString &) {
+        return false;
+    }
+    return false;
 }
 void LiveNarration::stop() {
     if (m_state) m_state->cancel();

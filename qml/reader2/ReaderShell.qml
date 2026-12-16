@@ -468,10 +468,22 @@ FocusScope {
     function rememberNarration(enabled) {
         if (!audioPairingStore || !bookId || personalStateSealed || !audioRecordingKey) return
         const key = enabled ? audioRecordingKey : ""
-        if ((audioPairing.resumeNarration || "") === key) return
+        if (audioPairing.resumeNarration === key) return
         audioPairingStore.savePairing(bookId, Object.assign({}, audioPairing, {
             pairKey: audioPairKey, recordingKey: audioRecordingKey, resumeNarration: key
         }))
+    }
+    function shouldResumeNarration() {
+        if (!canReadAndListen || audioPairing.recordingKey !== audioRecordingKey) return false
+        if (audioPairing.resumeNarration !== undefined)
+            return audioPairing.resumeNarration === audioRecordingKey
+        // Legacy pairing alone only proves the recording was downloaded.
+        if (typeof ReadAlong.hasSavedTiming !== "function" || typeof Progress === "undefined") return false
+        const progress = Progress.get("audiobook", audioRecordingKey)
+        const index = Number(progress?.resume?.fileIndex)
+        if (!Number.isInteger(index) || index < 0 || progress.finished || progress.progress >= 1) return false
+        const file = audiobookDownloads.localFiles(audioRecordingKey)[index]
+        return !!file && ReadAlong.hasSavedTiming(bookPath, file)
     }
     function toggleReadAndListen() {
         if (!canReadAndListen) return
@@ -550,7 +562,10 @@ FocusScope {
         followOn = true
         lastPlayhead = null
         paper.setReadAlongStyle(L.readAlongStyle(shell.appearance))
-        ReadAlong.begin(bookId, bookPath, file, audioSession.currentIndex, Math.round(audioSession.position*1000))
+        // Media3 can still report zero when the saved-position seek is in flight.
+        const start = audioSession.resumeSeekTarget >= 0 ? audioSession.resumeSeekTarget
+                    : audioSession.pendingResumeSec >= 0 ? audioSession.pendingResumeSec : audioSession.position
+        ReadAlong.begin(bookId, bookPath, file, audioSession.currentIndex, Math.round(start*1000))
         // A prepared file can signal readyAt synchronously. Sending pause
         // then play in that same turn races the player's pause acknowledgement.
         if (ReadAlong.buffering) pauseForSync()
@@ -569,6 +584,7 @@ FocusScope {
         paper.clearReadAlong()
     }
     NarrationBuffer {
+        id: syncBuffer
         anchors.fill: parent
         z: 2000
         visible: shell.readAlongAvailable && (shell.syncFile === "" || ReadAlong.buffering)
@@ -1338,7 +1354,8 @@ FocusScope {
         readerDebug: shell.readerDebug
         // Android: scene-based sheets need the foreign WebView hidden. Appearance uses
         // its own native overlay so the live page stays visible while settings change.
-        covered: Qt.platform.os === "android" && (chrome.panelOpen || chrome.searchOpen || shell.openErrorShown)
+        covered: Qt.platform.os === "android" && (chrome.panelOpen || chrome.searchOpen
+                 || chrome.narrationOpen || (shell.bookReady && syncBuffer.visible) || shell.openErrorShown)
         onGlueUpChanged: if (glueUp && shell.bookPath !== "" && !shell.personalStateSealed)
                               shell.openAtResume(shell.bookPath)
         onPaperEvent: (name, p) => {
@@ -1949,7 +1966,7 @@ FocusScope {
         bookPath = path
         if (!readAlongKey || !selectAudioRecording(readAlongKey, false)) shell.healAudioPairing()
         // A plain Continue restores only the recording previously used for this EPUB.
-        if (!readAlongKey && canReadAndListen && audioPairing.resumeNarration === audioRecordingKey)
+        if (!readAlongKey && shouldResumeNarration())
             syncRecording = audioRecordingKey
         if (paper.glueUp) shell.openAtResume(path)
     }

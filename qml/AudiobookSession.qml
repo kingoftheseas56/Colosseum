@@ -243,7 +243,12 @@ Item {
         session.pendingResumeFromEndSec = resumeFromEndSec
         session.currentIndex = index
         session.activityDiscontinuity(0)
-        mpv.loadSource(session.files[index])
+        // Media3 normally autoplays on load. Prepare silently in one operation
+        // so a delayed pause cannot let narration escape before alignment.
+        if (paused && typeof mpv.preparePaused === "function")
+            mpv.preparePaused(session.files[index])
+        else
+            mpv.loadSource(session.files[index])
         mpv.pause = paused || !!session.loadError
     }
     function retryPlayback(startPaused) {

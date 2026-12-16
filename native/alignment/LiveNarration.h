@@ -24,6 +24,7 @@ public:
     QString followState() const { return m_follow ? "following" : "detached"; }
     QVariantMap preview() const { return m_preview; }
     Q_INVOKABLE void begin(QString book, QString epub, QString audio, int file, qint64 ms);
+    Q_INVOKABLE bool hasSavedTiming(const QString &epub, const QString &audio) const;
     Q_INVOKABLE void prepareNext(QString audio);
     Q_INVOKABLE void stop();
     Q_INVOKABLE void setPlayhead(QString book, int file, qint64 ms);

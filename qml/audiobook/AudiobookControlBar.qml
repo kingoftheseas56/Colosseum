@@ -389,6 +389,7 @@ Rectangle {
             BarButton { objectName: "abBarChapters"; visible: !root.compact && !root.wideLayout; icon: "list"; accessibleName: "Chapters"; onTriggered: root.chaptersRequested() }
             BarButton {
                 objectName: "abReaderSettings"
+                enabled: true
                 visible: root.readerMode
                 icon: "narration"
                 ink: root.settingsOpen ? theme.gold : "#f4d685"

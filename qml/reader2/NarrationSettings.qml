@@ -29,13 +29,14 @@ Popup {
     readonly property var paletteNames: ["grey", "blue", "yellow", "green", "pink", "orange"]
     readonly property var inks: ["#9a9aa8", "#7ab0ff", "#fff090", "#7ad890", "#ff9abe", "#ffc878"]
     readonly property color accent: inks[Math.max(0, paletteNames.indexOf(host.readAlongColour))]
+    readonly property bool showStyles: host.canReadAndListen || host.readAlongAvailable
     readonly property bool words: host.readAlongMode !== "sentence"
     readonly property bool enlarge: words && host.readAlongEffect === "enlarge"
     property int spoken: 0
     Timer {
         interval: 740
         repeat: true
-        running: sheet.visible && host.readAlongAvailable && sheet.words
+        running: sheet.visible && sheet.showStyles && sheet.words
         onTriggered: sheet.spoken = (sheet.spoken + 1) % 4
     }
     onOpened: { spoken = 0; scroll.contentY = 0 }
@@ -125,9 +126,16 @@ Popup {
                     onPicked: sheet.close()
                 }
             }
+            Pick {
+                targetName: "readerStartNarration"
+                width: parent.width
+                visible: host.canReadAndListen && !host.readAlongAvailable
+                label: qsTr("Read & Listen")
+                onPicked: { sheet.close(); host.readAndListenToggled() }
+            }
             Rectangle {
                 width: parent.width; height: 78; radius: 12
-                visible: host.readAlongAvailable
+                visible: sheet.showStyles
                 color: "#70080a0e"
                 Rectangle {
                     anchors.centerIn: parent
@@ -166,7 +174,7 @@ Popup {
                 }
             }
             Row {
-                width: parent.width; spacing: 5; visible: host.readAlongAvailable
+                width: parent.width; spacing: 5; visible: sheet.showStyles
                 Repeater {
                     model: ["Sentence", "Word", "Both"]
                     delegate: Pick {
@@ -181,7 +189,7 @@ Popup {
                 }
             }
             Flow {
-                width: parent.width; spacing: 5; visible: host.readAlongAvailable && sheet.words
+                width: parent.width; spacing: 5; visible: sheet.showStyles && sheet.words
                 Repeater {
                     model: ["Enlarge", "Highlight", "Underline", "Squiggly", "Strikethrough"]
                     delegate: Pick {
@@ -197,7 +205,7 @@ Popup {
                 }
             }
             Row {
-                width: parent.width; visible: host.readAlongAvailable
+                width: parent.width; visible: sheet.showStyles
                 Caption { width: Math.max(0, body.width - 246); visible: width > 55; height: 35; text: qsTr("Colour") }
                 Repeater {
                     model: sheet.paletteNames
@@ -227,7 +235,7 @@ Popup {
                 }
             }
             Row {
-                width: parent.width; visible: host.readAlongAvailable && sheet.enlarge
+                width: parent.width; visible: sheet.showStyles && sheet.enlarge
                 Caption { width: 85; height: 30; text: qsTr("Word size") }
                 Slider {
                     id: sizeControl

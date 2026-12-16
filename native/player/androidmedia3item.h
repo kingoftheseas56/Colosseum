@@ -105,6 +105,7 @@ public:
     bool gifEncoding() const;
 
     Q_INVOKABLE void loadSource(const QString &url);
+    Q_INVOKABLE void preparePaused(const QString &url) { openSource(url, {}, 0, false); }
     Q_INVOKABLE void loadSource(const QString &url, const QVariantMap &headers) override;
     void reloadSourceForRecovery(const QString &url, const QVariantMap &headers,
                                  const QList<PlayerExternalSubtitle> &subtitles, qint64 positionMs) override;

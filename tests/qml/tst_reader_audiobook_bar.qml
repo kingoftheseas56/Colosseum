@@ -13,6 +13,7 @@ TestCase {
     property var chrome
     property var stub
     property alias bridge: fakeBridge
+    property var progress: ({get: function(kind, key) { return {resume: {fileIndex: 0}} }})
     property alias controller: controller
     QtObject {
         id: controller
@@ -30,6 +31,7 @@ TestCase {
         signal paintRequested(var cue)
         signal navigationRequested(var location)
         signal audioSeekRequested(int chapter, int timeMs, bool play)
+        function hasSavedTiming(path, file) { return path === "legacy.epub" && file === "speech.m4b" }
         function returnToNarration() { ++returns }
         function stop() {}
     }
@@ -44,7 +46,7 @@ TestCase {
         signal personalStateChanged()
         signal dictResult(var result)
     }
-    property var audiobooks: ({ isDownloaded: function(k) { return true }, localFiles: function(k) { return [] }, downloadedAudiobooks: function() { return [] } })
+    property var audiobooks: ({ isDownloaded: function(k) { return true }, localFiles: function(k) { return ["speech.m4b"] }, downloadedAudiobooks: function() { return [] } })
     Component {
         id: sessionComponent
         QtObject {
@@ -93,6 +95,7 @@ TestCase {
         xhr.open("GET", Qt.resolvedUrl("../../qml/reader2/ReaderShell.qml"), false)
         xhr.send()
         var source = xhr.responseText.replace(/Reader2Bridge/g, "tc.bridge")
+            .replace(/\bProgress\b/g, "tc.progress")
             .replace(/\bReadAlong\b/g, "tc.controller")
             .replace(/\bAudiobooks\b/g, "tc.audiobooks")
             .replace("ReaderPaper {", 'Item { signal paperEvent(string name, var p); property bool glueUp: false; property bool readerDebug; property bool covered; property bool automationFocused: false; function setAppearance(a) {} function focusPaper() {} function clearReadAlong() {} function clearSearch() {} function scrub() {} Rectangle { anchors.fill: parent; color: "#eee5d4" } Text { anchors.centerIn: parent; width: 620; text: "12  Unity\\n\\nThe storm had passed in the night, leaving the stone washed clean and the air cold enough to sting. From the terrace, the distant hills almost looked blue beneath the thinning clouds.\\n\\nHe stood for a time without speaking. Below him, the city stirred awake: the muted clang of metal, hurried footsteps, the first voices rising from the market. The world moved forward whether he understood it or not."; wrapMode: Text.WordWrap; font.family: "Georgia"; font.pixelSize: 22; lineHeight: 1.5; color: "#29231c" }')
@@ -114,6 +117,25 @@ TestCase {
     function cleanup() { if (shell) shell.destroy(); if (stub) stub.destroy(); shell = null; chrome = null; stub = null; wait(0) }
     function named(n) { return findChild(shell, n) }
     function panel() { chrome.openPanelTo("audio", "contents"); wait(350) }
+    function test_legacyContinueAndStyleBeforeSync() {
+        shell.openBook("ordinary.epub")
+        verify(!shell.readAlongAvailable)
+        chrome.wake()
+        var button = named("abReaderSettings")
+        tryVerify(function() { return button.visible && button.enabled })
+        mouseClick(button, button.width / 2, button.height / 2)
+        var settings = named("readerNarrationSettings")
+        tryCompare(settings, "opened", true)
+        verify(chrome.narrationOpen)
+        verify(findChild(settings.contentItem, "readAlong_word").visible)
+        verify(findChild(settings.contentItem, "readerStartNarration").visible)
+        settings.close()
+        shell.openBook("legacy.epub")
+        compare(shell.syncRecording, "test-recording")
+        shell.audioPairing = Object.assign({}, shell.audioPairing, {resumeNarration: ""})
+        shell.openBook("legacy.epub")
+        verify(!shell.readAlongAvailable)
+    }
     function test_narrationResumeAndReturn() {
         var saved = { "one.epub": shell.audioPairing }
         var reader = shell

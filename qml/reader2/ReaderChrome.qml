@@ -118,6 +118,7 @@ Item {
 
     // Any of the three overlays open pins the chrome shown; Esc closes whichever is open
     // (ReaderShell's cascade). Search counts too, so Esc dismisses it via closeAnyPanel.
+    readonly property bool narrationOpen: narration.visible
     readonly property bool anyPanelOpen: panelOpen || appearanceOpen || searchOpen || narration.visible
     // Android: the bars are native windows above the scene; a full-screen sheet lives in the
     // scene, so the bars step aside while one is open. Always false elsewhere.
