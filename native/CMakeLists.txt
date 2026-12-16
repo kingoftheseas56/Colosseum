@@ -2705,12 +2705,15 @@ add_executable(manga_tankoban_logic_harness
     engine/MangaTankobanLogic.cpp
     engine/MangaSynopsisEnricher.cpp
     torrent/MangaNyaaSource.cpp
+    torrent/TankorentSite.cpp
     torrent/MangaVolumeIdentity.cpp
     torrent/MangaVolumeIdentity.h
     torrent/MangaTorrentDiscovery.cpp
     torrent/MangaTorrentDiscovery.h
 )
 target_include_directories(manga_tankoban_logic_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(manga_tankoban_logic_harness PRIVATE
+    COLOSSEUM_TANKORENT_TEST_SITES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../server/tankorent-worker/sites")
 target_compile_definitions(manga_tankoban_logic_harness PRIVATE
     TANKOBAN_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/tankoban")
 target_link_libraries(manga_tankoban_logic_harness PRIVATE Qt6::Core Qt6::Network)
@@ -2729,6 +2732,7 @@ add_executable(manga_nyaa_worker_harness
     engine/MangaVolumePacker.cpp
     engine/MangaScraper.h
     torrent/MangaNyaaSource.cpp
+    torrent/TankorentSite.cpp
     torrent/MangaTorrentDiscovery.cpp
     torrent/MangaVolumeIdentity.cpp
     torrent/MangaVolumeTorrentDownloader.cpp
@@ -2739,6 +2743,8 @@ add_executable(manga_nyaa_worker_harness
     third_party/miniz/miniz.c
 )
 target_include_directories(manga_nyaa_worker_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(manga_nyaa_worker_harness PRIVATE
+    COLOSSEUM_TANKORENT_TEST_SITES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../server/tankorent-worker/sites")
 target_compile_definitions(manga_nyaa_worker_harness PRIVATE
     COLOSSEUM_MANGA_NYAA_TESTING=1
     TANKOBAN_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/tankoban")
@@ -2875,6 +2881,7 @@ add_executable(manga_tankoban_service_harness
     engine/MangaVolumePacker.cpp
     engine/MangaScraper.h
     torrent/MangaNyaaSource.cpp
+    torrent/TankorentSite.cpp
     torrent/MangaTorrentDiscovery.cpp
     torrent/MangaTorrentDiscovery.h
     torrent/MangaVolumeTorrentDownloader.cpp
@@ -2890,6 +2897,8 @@ add_executable(manga_tankoban_service_harness
     third_party/miniz/miniz.c
 )
 target_include_directories(manga_tankoban_service_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(manga_tankoban_service_harness PRIVATE
+    COLOSSEUM_TANKORENT_TEST_SITES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../server/tankorent-worker/sites")
 target_compile_definitions(manga_tankoban_service_harness PRIVATE
     TANKOBAN_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/tankoban")
 target_link_libraries(manga_tankoban_service_harness PRIVATE Qt6::Core Qt6::Network Qt6::Sql Qt6::Concurrent)
@@ -2930,11 +2939,14 @@ add_executable(manga_torrent_indexer_harness
     torrent/MangaTorrentIndex.cpp
     torrent/MangaTorrentMetainfoResolver.cpp
     torrent/MangaNyaaSource.cpp
+    torrent/TankorentSite.cpp
     torrent/MangaTorrentDiscovery.cpp
     torrent/MangaVolumeIdentity.cpp
     engine/MangaTankobanLogic.cpp
 )
 target_include_directories(manga_torrent_indexer_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(manga_torrent_indexer_harness PRIVATE
+    COLOSSEUM_TANKORENT_TEST_SITES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../server/tankorent-worker/sites")
 target_link_libraries(manga_torrent_indexer_harness PRIVATE
     Qt6::Core Qt6::Network Qt6::Sql colosseum_libtorrent)
 

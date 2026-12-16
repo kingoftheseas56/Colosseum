@@ -25,6 +25,7 @@
 //     batched-reply merge; we lift it into one pure function instead.
 
 #include "engine/MangaTankobanTypes.h"
+#include "torrent/TankorentSite.h"
 
 #include <QByteArray>
 #include <QHash>
@@ -36,6 +37,8 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+
+#include <optional>
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -89,16 +92,23 @@ public:
     ~MangaNyaaSource() override;
 
 #ifdef COLOSSEUM_MANGA_NYAA_TESTING
-    // Test-only endpoint/deadline seam. Production always uses nyaa.si.
+    // Test-only endpoint/deadline seam. Production uses the installed Nyaa
+    // site file's first mirror.
     MangaNyaaSource(QNetworkAccessManager* nam, const QUrl& rssEndpoint,
                     int deadlineMs, QObject* parent = nullptr);
 #endif
 
-    // RSS results and the native metainfo fetcher both enforce this exact
-    // Nyaa download URL shape before allowing native torrent retrieval.
+    // The Nyaa site file the Tankorent add-on installed. Colosseum holds no Nyaa
+    // address or field names of its own: without the file there is no search.
+    static std::optional<TankorentSite> installedSite();
+
+    // RSS results and the native metainfo fetcher both enforce this download
+    // URL shape (https, inside the Nyaa site file's host fence, a plain
+    // .torrent path) before allowing native torrent retrieval.
     static bool isValidTorrentUrl(const QString& raw);
 
-    // Pure RSS parse with locally derived volume coverage and digital hints.
+    // Pure RSS parse, field names from the installed Nyaa site file, with locally
+    // derived volume coverage and digital hints. No site file: no rows.
     static QList<MangaNyaaCandidate> parseRss(const QByteArray& payload);
     static bool matchesSeriesTitle(const QString& title, const SeriesSnapshot& series);
 
@@ -146,6 +156,7 @@ private:
         SeriesSnapshot series;
         QString targetVolume;
         bool seriesMode = false;
+        TankorentSite site;
         int pendingReplies = 0;
         QList<MangaNyaaCandidate> parsed;
         QStringList errors;

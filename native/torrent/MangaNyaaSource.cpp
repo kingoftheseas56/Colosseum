@@ -28,7 +28,6 @@
 namespace MangaTankoban {
 namespace {
 
-constexpr const char* kNyaaRssEndpoint = "https://nyaa.si/";
 constexpr const char* kTrustResource = ":/tankoban/manga_uploader_trust.json";
 constexpr int kMaxQueryLength = 512;
 constexpr int kMaxQueries = 8;
@@ -325,13 +324,27 @@ QStringList queryVariants(const QString& rawSeriesTitle, const QString& volumeNu
 
 namespace {
 
-bool parseRssPayload(const QByteArray& payload, QList<MangaNyaaCandidate>& candidates,
-                     QString& error)
+bool parseRssPayload(const QByteArray& payload, const TankorentSite& site,
+                     QList<MangaNyaaCandidate>& candidates, QString& error)
 {
     candidates.clear();
     if (payload.isEmpty() || payload.size() > kMaxResponseBytes) {
         error = payload.isEmpty() ? QStringLiteral("RSS response is empty")
                                   : QStringLiteral("RSS response exceeds the 1 MiB limit");
+        return false;
+    }
+
+    // Element names come from the site file ("nyaa:seeders" -> local "seeders").
+    QHash<QString, QString> elementField;
+    for (const QString& name : {QStringLiteral("title"), QStringLiteral("infoHash"),
+                                QStringLiteral("torrentUrl"), QStringLiteral("size"),
+                                QStringLiteral("seeders"), QStringLiteral("leechers")}) {
+        const QString from = site.fields.value(name).from.section(QLatin1Char(':'), -1);
+        if (!from.isEmpty())
+            elementField.insert(from, name);
+    }
+    if (!elementField.values().contains(QStringLiteral("title"))) {
+        error = QStringLiteral("Nyaa site file has no title field");
         return false;
     }
 
@@ -388,7 +401,9 @@ bool parseRssPayload(const QByteArray& payload, QList<MangaNyaaCandidate>& candi
                 leechersText.clear();
                 inItem = true;
             } else if (inItem) {
-                field = name;
+                // "uploader"/"author" are generic credit elements, read when a feed has them.
+                field = (name == QLatin1String("author") || name == QLatin1String("uploader"))
+                    ? name : elementField.value(name);
             }
         } else if (t == QXmlStreamReader::EndElement) {
             --xmlDepth;
@@ -427,7 +442,7 @@ bool parseRssPayload(const QByteArray& payload, QList<MangaNyaaCandidate>& candi
                 }
                 current.digitalHint = titleHasDigitalHint(current.title);
                 parsed.append(current);
-            } else if (inItem && name == field) {
+            } else if (inItem && !field.isEmpty()) {
                 field.clear();
             }
         } else if (t == QXmlStreamReader::Characters && inItem && !field.isEmpty()) {
@@ -446,7 +461,7 @@ bool parseRssPayload(const QByteArray& payload, QList<MangaNyaaCandidate>& candi
                 uploader += text;
             } else if (field == QLatin1String("author")) {
                 fallbackAuthor += text;
-            } else if (field == QLatin1String("link")) {
+            } else if (field == QLatin1String("torrentUrl")) {
                 torrentUrl += text;
             }
         }
@@ -469,9 +484,10 @@ bool parseRssPayload(const QByteArray& payload, QList<MangaNyaaCandidate>& candi
 
 QList<MangaNyaaCandidate> MangaNyaaSource::parseRss(const QByteArray& payload)
 {
+    const auto site = installedSite();
     QList<MangaNyaaCandidate> candidates;
     QString error;
-    if (!parseRssPayload(payload, candidates, error))
+    if (!site || !parseRssPayload(payload, *site, candidates, error))
         return {};
     return candidates;
 }
@@ -550,7 +566,7 @@ QList<MangaNyaaCandidate> MangaNyaaSource::filterAndRank(const SeriesSnapshot& s
 }
 
 MangaNyaaSource::MangaNyaaSource(QNetworkAccessManager* nam, QObject* parent)
-    : QObject(parent), m_nam(nam), m_rssEndpoint(QString::fromLatin1(kNyaaRssEndpoint))
+    : QObject(parent), m_nam(nam)
 {
     qRegisterMetaType<QList<MangaTankoban::MangaNyaaCandidate>>(
         "QList<MangaTankoban::MangaNyaaCandidate>");
@@ -576,19 +592,33 @@ MangaNyaaSource::~MangaNyaaSource()
     cancel();
 }
 
+std::optional<TankorentSite> MangaNyaaSource::installedSite()
+{
+#ifdef COLOSSEUM_TANKORENT_TEST_SITES_DIR
+    const QString dir = QStringLiteral(COLOSSEUM_TANKORENT_TEST_SITES_DIR);
+#else
+    const QString dir = TankorentSiteCatalog::defaultDirectory();
+#endif
+    const auto sites = TankorentSiteCatalog::load(dir);
+    const auto it = sites.constFind(QStringLiteral("nyaa"));
+    if (it == sites.cend() || it->response != QLatin1String("rss") || it->mirrors.isEmpty())
+        return std::nullopt;
+    return *it;
+}
+
 bool MangaNyaaSource::isValidTorrentUrl(const QString& raw)
 {
-    if (raw.size() > kMaxTorrentUrlLength || hasControlCharacters(raw))
+    if (raw.size() > kMaxTorrentUrlLength || hasControlCharacters(raw)
+        || raw.contains(QLatin1Char('%')))
         return false;
-    static const QRegularExpression shape(
-        QStringLiteral("^https://nyaa\\.si/download/[0-9]+\\.torrent$"));
-    if (!shape.match(raw).hasMatch())
-        return false;
+    static const QRegularExpression path(QStringLiteral("^/[A-Za-z0-9/_.-]+\\.torrent$"));
     const QUrl url(raw, QUrl::StrictMode);
-    return url.isValid() && url.scheme() == QLatin1String("https")
-        && url.host() == QLatin1String("nyaa.si") && url.port(-1) == -1
-        && url.userInfo().isEmpty() && url.query().isEmpty()
-        && url.fragment().isEmpty();
+    if (!url.isValid() || url.scheme() != QLatin1String("https") || url.port(-1) != -1
+        || !url.userInfo().isEmpty() || url.hasQuery() || url.hasFragment()
+        || !path.match(url.path()).hasMatch())
+        return false;
+    const auto site = installedSite();
+    return site && site->hostAllowed(url);
 }
 
 void MangaNyaaSource::loadTrustResource()
@@ -636,6 +666,11 @@ void MangaNyaaSource::startSearch(const QString& vid, const SeriesSnapshot& seri
     // ignore the duplicate call.
     if (m_pending.contains(vid))
         return;
+    const auto site = installedSite();
+    if (!site) {
+        emit searchFailed(vid, QStringLiteral("Nyaa search needs the Tankorent add-on"));
+        return;
+    }
     // Arc 18 M2: the query family is planned by MangaTorrentDiscovery —
     // canonical-title variants first (byte-identical to the pre-Arc-18
     // queryVariants family when a series has no aliases), then alias variants,
@@ -649,6 +684,7 @@ void MangaNyaaSource::startSearch(const QString& vid, const SeriesSnapshot& seri
     pending.series = series;
     pending.targetVolume = targetVolume;
     pending.seriesMode = seriesMode;
+    pending.site = *site;
     QStringList validQueries;
     for (const QString& query : queries) {
         if (query.isEmpty() || query.size() > kMaxQueryLength
@@ -662,14 +698,18 @@ void MangaNyaaSource::startSearch(const QString& vid, const SeriesSnapshot& seri
     m_pending.insert(vid, pending);
 
     for (const QString& query : validQueries) {
-        QUrl url = m_rssEndpoint;
-        QUrlQuery params;
-        params.addQueryItem(QStringLiteral("page"), QStringLiteral("rss"));
-        params.addQueryItem(QStringLiteral("c"), QStringLiteral("3_1"));
-        params.addQueryItem(QStringLiteral("s"), QStringLiteral("seeders"));
-        params.addQueryItem(QStringLiteral("o"), QStringLiteral("desc"));
-        params.addQueryItem(QStringLiteral("q"), query);
-        url.setQuery(params);
+        QHash<QString, QString> values = site->switchDefaults;
+        values.insert(QStringLiteral("query"), query);
+        values.insert(QStringLiteral("category"), site->categoryFor(QStringLiteral("tankoban")));
+        QString base = m_rssEndpoint.isValid() ? m_rssEndpoint.toString() : site->mirrors.first();
+        while (base.endsWith(QLatin1Char('/')))
+            base.chop(1);
+        const QString path = TankorentSiteParse::fillTemplate(site->path, values, true);
+        const QUrl url(base + (path.startsWith(QLatin1Char('/')) ? path : QLatin1Char('/') + path));
+        if (!site->hostAllowed(url)) {
+            completeQuery(vid, {}, QStringLiteral("Nyaa address is outside the site file's hosts"));
+            continue;
+        }
 
         QNetworkRequest request(url);
         request.setRawHeader("Accept", "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8");
@@ -776,7 +816,10 @@ void MangaNyaaSource::onReplyFinished(QNetworkReply* reply)
 
     QList<MangaNyaaCandidate> batch;
     QString parseError;
-    if (!parseRssPayload(state.body, batch, parseError)) {
+    const auto pendingIt = m_pending.constFind(state.volumeId);
+    if (pendingIt == m_pending.cend())
+        return;
+    if (!parseRssPayload(state.body, pendingIt->site, batch, parseError)) {
         completeQuery(state.volumeId, {},
                       QStringLiteral("Invalid Nyaa RSS: %1").arg(parseError));
         return;

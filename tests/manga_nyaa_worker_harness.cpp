@@ -233,7 +233,7 @@ void testStrictNyaaUrl()
         QStringLiteral("https://user@nyaa.si/download/123.torrent"),
         QStringLiteral("https://nyaa.si/download/123.torrent?x=1"),
         QStringLiteral("https://nyaa.si/download/123.torrent#fragment"),
-        QStringLiteral("https://nyaa.si/download/abc.torrent"),
+        QStringLiteral("https://nyaa.si/download/123.zip"),
         QStringLiteral("https://nyaa.si.evil.test/download/123.torrent"),
         QStringLiteral("https://nyaa.si/download/%31%32%33.torrent"),
     };
