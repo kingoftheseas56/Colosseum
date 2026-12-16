@@ -1,0 +1,43 @@
+{
+  "format": 1,
+  "id": "nyaa",
+  "name": "Nyaa",
+  "version": "2026.12.16",
+  "notes": "Uses the RSS feed, not the HTML page: one request, every field labelled, and it carries trusted/remake flags. RSS gives a .torrent link and the info hash, no magnet; the engine builds the magnet from infoHash. Category ids are main_sub (3_1 = Literature, English-translated).",
+  "worlds": ["tankoban", "theatre", "vinyl", "biblio"],
+  "access": "public",
+  "mirrors": { "strategy": "race", "urls": ["https://nyaa.si", "https://nyaa.land"] },
+  "politeness": { "minIntervalMs": 2000, "maxConcurrent": 1 },
+  "search": {
+    "request": { "method": "GET", "path": "/?page=rss&q={query}&c={category}&f=0" },
+    "response": "rss",
+    "rows": "item",
+    "fields": {
+      "title":      { "from": "title" },
+      "infoHash":   { "from": "nyaa:infoHash" },
+      "torrentUrl": { "from": "link", "parse": "url" },
+      "detailsUrl": { "from": "guid", "parse": "url" },
+      "size":       { "from": "nyaa:size", "parse": "size" },
+      "seeders":    { "from": "nyaa:seeders", "parse": "count" },
+      "leechers":   { "from": "nyaa:leechers", "parse": "count" },
+      "published":  { "from": "pubDate", "parse": "date" },
+      "category":   { "from": "nyaa:categoryId" },
+      "trusted":    { "from": "nyaa:trusted", "parse": "flag" },
+      "remake":     { "from": "nyaa:remake", "parse": "flag" }
+    }
+  },
+  "categories": {
+    "search": { "tankoban": "3_1", "theatre": "1_2", "vinyl": "2_0", "biblio": "3_1" },
+    "map": {
+      "1_2": { "world": "theatre",  "kind": "anime" },
+      "1_4": { "world": "theatre",  "kind": "anime-raw" },
+      "2_1": { "world": "vinyl",    "kind": "lossless" },
+      "2_2": { "world": "vinyl",    "kind": "lossy" },
+      "3_1": { "world": "tankoban", "kind": "manga" },
+      "3_3": { "world": "tankoban", "kind": "manga-raw" },
+      "4_1": { "world": "theatre",  "kind": "live-action" }
+    }
+  },
+  "signals": { "boost": ["trusted"], "bury": ["remake"], "rejectExtensions": [".exe", ".scr", ".lnk"] },
+  "canary": { "query": "one piece", "world": "tankoban", "minResults": 5, "requireFields": ["title", "infoHash", "seeders"] }
+}
