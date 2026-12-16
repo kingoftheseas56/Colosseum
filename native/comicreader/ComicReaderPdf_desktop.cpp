@@ -5,6 +5,7 @@
 #include <QMutexLocker>
 #include <QPainter>
 #include <QPdfDocument>
+#include <QHash>
 #include <QUrl>
 #include <QVariantMap>
 
@@ -94,9 +95,25 @@ QImage renderPdfPage(const QString& path, int page, QString* error) {
 
 } // namespace comicreader
 
+int comicreader::cachedPdfPageCount(const QString& path, int (*count)(const QString&)) {
+    static QMutex mutex;
+    static QHash<QString, int> counts;
+    {
+        QMutexLocker lock(&mutex);
+        const auto it = counts.constFind(path);
+        if (it != counts.constEnd()) return it.value();
+    }
+    const int n = count(path);   // the one slow call per file, outside the cache lock
+    if (n > 0) {
+        QMutexLocker lock(&mutex);
+        counts.insert(path, n);
+    }
+    return n;
+}
+
 QVariantList PdfPageStore::localPages(const QString& pdfPath) const {
     QVariantList out;
-    const int count = comicreader::pdfPageCount(pdfPath);
+    const int count = comicreader::cachedPdfPageCount(pdfPath, &comicreader::pdfPageCount);
     const QUrl url(pdfPath);
     const QString path = url.isLocalFile() ? url.toLocalFile() : pdfPath;
     for (int i = 0; i < count; ++i) {
@@ -111,5 +128,5 @@ QVariantList PdfPageStore::localPages(const QString& pdfPath) const {
 }
 
 int PdfPageStore::pageCount(const QString& pdfPath) const {
-    return comicreader::pdfPageCount(pdfPath);
+    return comicreader::cachedPdfPageCount(pdfPath, &comicreader::pdfPageCount);
 }

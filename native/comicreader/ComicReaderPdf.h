@@ -33,6 +33,11 @@ inline PdfRenderFn& pdfRendererSlot() {
 inline void setPdfRenderer(PdfRenderFn fn) { pdfRendererSlot() = fn; }
 inline PdfRenderFn pdfRenderer() { return pdfRendererSlot(); }
 
+// Page counts are asked from the GUI thread (page lists, resume), while the decode pool holds the
+// renderer for up to a second per heavy page. Counting once per file and remembering it keeps the
+// GUI thread off the renderer's lock: a 705-page book froze the reader for 4 s without this.
+int cachedPdfPageCount(const QString& path, int (*count)(const QString&));
+
 // Platform backend entry points (ComicReaderPdf_desktop.cpp / ComicReaderPdf_android.cpp).
 int pdfPageCount(const QString& path);   // -1 when the file can't be opened as a PDF
 QImage renderPdfPage(const QString& path, int page, QString* error);
