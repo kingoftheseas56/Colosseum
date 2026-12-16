@@ -13,8 +13,31 @@ TestCase {
     property var chrome
     property var stub
     property alias bridge: fakeBridge
+    property alias controller: controller
+    QtObject {
+        id: controller
+        property bool available: true
+        property bool buffering: false
+        property string error: ""
+        property int scanned: 0
+        property int buffered: 0
+        property int returns: 0
+        property string followState: "following"
+        property var preview: ({})
+        signal holdForSeek()
+        signal readyAt(int ms)
+        signal clearRequested()
+        signal paintRequested(var cue)
+        signal navigationRequested(var location)
+        signal audioSeekRequested(int chapter, int timeMs, bool play)
+        function returnToNarration() { ++returns }
+        function stop() {}
+    }
     QtObject {
         id: fakeBridge
+        function bookmarksGet(id) { return [] }
+        function annotationsGet(id) { return [] }
+        function bookKey(path) { return path }
         property bool personalStateSealed: false
         property int personalStateGeneration: 0
         signal personalStateAboutToChange()
@@ -51,6 +74,8 @@ TestCase {
             function goToChapter(i) { log("chapter", i); currentIndex = i }
             function goToChapterKeepState(i) { log("follow", i); currentIndex = i }
             function cycleSpeed() { log("speed"); speed = speed === 1 ? 1.25 : 1 }
+            property bool syncPositionReady: false
+            function play() { paused = false }
             function togglePlay() { paused = !paused }
             function skipBook(s) { log("skip", s) }
             function backToPrevious() {}
@@ -68,8 +93,9 @@ TestCase {
         xhr.open("GET", Qt.resolvedUrl("../../qml/reader2/ReaderShell.qml"), false)
         xhr.send()
         var source = xhr.responseText.replace(/Reader2Bridge/g, "tc.bridge")
+            .replace(/\bReadAlong\b/g, "tc.controller")
             .replace(/\bAudiobooks\b/g, "tc.audiobooks")
-            .replace("ReaderPaper {", 'Item { signal paperEvent(string name, var p); property bool glueUp: false; property bool readerDebug; property bool covered; property bool automationFocused: false; function setAppearance(a) {} function focusPaper() {} function clearSearch() {} function scrub() {} Rectangle { anchors.fill: parent; color: "#eee5d4" } Text { anchors.centerIn: parent; width: 620; text: "12  Unity\\n\\nThe storm had passed in the night, leaving the stone washed clean and the air cold enough to sting. From the terrace, the distant hills almost looked blue beneath the thinning clouds.\\n\\nHe stood for a time without speaking. Below him, the city stirred awake: the muted clang of metal, hurried footsteps, the first voices rising from the market. The world moved forward whether he understood it or not."; wrapMode: Text.WordWrap; font.family: "Georgia"; font.pixelSize: 22; lineHeight: 1.5; color: "#29231c" }')
+            .replace("ReaderPaper {", 'Item { signal paperEvent(string name, var p); property bool glueUp: false; property bool readerDebug; property bool covered; property bool automationFocused: false; function setAppearance(a) {} function focusPaper() {} function clearReadAlong() {} function clearSearch() {} function scrub() {} Rectangle { anchors.fill: parent; color: "#eee5d4" } Text { anchors.centerIn: parent; width: 620; text: "12  Unity\\n\\nThe storm had passed in the night, leaving the stone washed clean and the air cold enough to sting. From the terrace, the distant hills almost looked blue beneath the thinning clouds.\\n\\nHe stood for a time without speaking. Below him, the city stirred awake: the muted clang of metal, hurried footsteps, the first voices rising from the market. The world moved forward whether he understood it or not."; wrapMode: Text.WordWrap; font.family: "Georgia"; font.pixelSize: 22; lineHeight: 1.5; color: "#29231c" }')
         shell = Qt.createQmlObject(source, win.contentItem, Qt.resolvedUrl("../../qml/reader2/TestReaderShell.qml"))
         verify(shell !== null)
         shell.width = 1280; shell.height = 720
@@ -88,6 +114,44 @@ TestCase {
     function cleanup() { if (shell) shell.destroy(); if (stub) stub.destroy(); shell = null; chrome = null; stub = null; wait(0) }
     function named(n) { return findChild(shell, n) }
     function panel() { chrome.openPanelTo("audio", "contents"); wait(350) }
+    function test_narrationResumeAndReturn() {
+        var saved = { "one.epub": shell.audioPairing }
+        var reader = shell
+        shell.audioPairingStore = {
+            revision: 0,
+            getPairing: function(id) { return saved[id] || {} },
+            savePairing: function(id, record) { saved[id] = record; ++reader.audioPairingRev }
+        }
+        shell.audioPairing = Qt.binding(function() {
+            return reader.lookupPairing(reader.bookId, reader.audioPairingRev)
+        })
+        shell.openBook("one.epub")
+        verify(!shell.readAlongAvailable)
+        panel()
+        var action = named("readerReadAndListen")
+        verify(action.visible)
+        action.picked()
+        verify(shell.readAlongAvailable)
+        verify(!chrome.panelOpen)
+        shell.rememberNarration(true)
+        compare(saved["one.epub"].resumeNarration, "test-recording")
+        shell.openBook("two.epub")
+        verify(!shell.readAlongAvailable)
+        shell.openBook("one.epub")
+        compare(shell.syncRecording, "test-recording")
+        shell.readAlongFollowState = "detached"
+        verify(stub.paused)
+        var before = controller.returns
+        shell.returnToNarration()
+        compare(controller.returns, before + 1)
+        verify(!stub.paused)
+        verify(shell.pendingReadAlongJump)
+        verify(!shell.readAlongFollowDetached)
+        shell.toggleReadAndListen()
+        verify(stub.paused)
+        shell.openBook("one.epub")
+        verify(!shell.readAlongAvailable)
+    }
     function test_readerTransport() {
         tryVerify(function() { return named("abBarPlay").visible })
         verify(named("abBarSpeed").visible)

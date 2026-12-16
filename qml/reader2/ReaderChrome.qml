@@ -56,6 +56,8 @@ Item {
     signal audiobookRequested()
     signal findAudiobookRequested()
     signal openAudiobookPlayerRequested()
+    property bool canReadAndListen: false
+    signal readAndListenToggled()
     signal detachAudioRecordingRequested()
     signal audioRecordingPicked(string key)
     signal readAlongJumpAccepted()
@@ -315,7 +317,7 @@ Item {
     // last one unpins and restarts the idle countdown. Both open-state changes route here.
     // Read the RAW open flags (not the derived anyPanelOpen binding, which can lag one beat
     // behind a change signal) so the pin reflects the just-applied state.
-    function updatePin() { setPanelOpen(narration.visible || (audioHud.item && audioHud.item.interacting) || chrome.panelOpen || chrome.appearanceOpen || chrome.searchOpen || chrome.keyboardFocusWithin) }
+    function updatePin() { setPanelOpen(narration.visible || (audioLoader.item && audioLoader.item.interacting) || chrome.panelOpen || chrome.appearanceOpen || chrome.searchOpen || chrome.keyboardFocusWithin) }
     onPanelOpenChanged: updatePin()
     onAppearanceOpenChanged: updatePin()
     onSearchOpenChanged: updatePin()
@@ -455,39 +457,44 @@ Item {
         onReturnRequested: chrome.returnRequested()
     }
 
-    Loader {
+    ReaderOverlay {
         id: audioHud
-        active: chrome.audioAttached && !!chrome.audioSession
-        visible: active && !chrome.sheetCoversBars
+        visible: chrome.audioAttached && !!chrome.audioSession && !chrome.sheetCoversBars
+        overlayActive: visible && chrome.awake
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: bottomRail.top
         anchors.bottomMargin: 10
         width: Math.min(1060, parent.width - (parent.width < 600 ? 16 : 72))
-        height: item ? item.implicitHeight : 0
-        sourceComponent: AudiobookControlBar {
-            id: bar
-            objectName: "readerAudiobookBar"
-            wide: true
-            readerMode: true
-            readerBackdrop: chrome.paperBackdrop
-            settingsOpen: narration.visible
-            session: chrome.audioSession
-            bookTitle: chrome.audioTitle
-            coverSource: chrome.audioCover
-            awake: chrome.awake && chrome.audioAttached
-            enabled: awake
-            onScrubPreviewed: f => chrome.audioScrubPreviewed(f)
-            onScrubCommitted: f => chrome.audioScrubCommitted(f)
-            onChaptersRequested: chrome.openPanelTo("audio", "audioChapter")
-            onSettingsRequested: narration.visible ? narration.close() : narration.open()
-            onInteractingChanged: chrome.updatePin()
-            HoverHandler {
-                onHoveredChanged: hovered ? chrome.enterBar() : chrome.exitBar()
-            }
-            TapHandler {
-                acceptedButtons: Qt.LeftButton
-                enabled: chrome.audiobookAvailable
-                onLongPressed: chrome.openAudiobookPlayerRequested()
+        height: audioLoader.item ? audioLoader.item.implicitHeight : 0
+        Loader {
+            id: audioLoader
+            anchors.fill: parent
+            active: chrome.audioAttached && !!chrome.audioSession
+            sourceComponent: AudiobookControlBar {
+                id: bar
+                objectName: "readerAudiobookBar"
+                wide: true
+                readerMode: true
+                readerBackdrop: audioHud.nativeOverlay ? null : chrome.paperBackdrop
+                settingsOpen: narration.visible
+                session: chrome.audioSession
+                bookTitle: chrome.audioTitle
+                coverSource: chrome.audioCover
+                awake: chrome.awake && chrome.audioAttached
+                enabled: awake
+                onScrubPreviewed: f => chrome.audioScrubPreviewed(f)
+                onScrubCommitted: f => chrome.audioScrubCommitted(f)
+                onChaptersRequested: chrome.openPanelTo("audio", "audioChapter")
+                onSettingsRequested: narration.visible ? narration.close() : narration.open()
+                onInteractingChanged: chrome.updatePin()
+                HoverHandler {
+                    onHoveredChanged: hovered ? chrome.enterBar() : chrome.exitBar()
+                }
+                TapHandler {
+                    acceptedButtons: Qt.LeftButton
+                    enabled: chrome.audiobookAvailable
+                    onLongPressed: chrome.openAudiobookPlayerRequested()
+                }
             }
         }
     }
@@ -524,8 +531,9 @@ Item {
     // After a manual navigation detaches follow, this gold chip offers a one-tap return to
     // the live narration cue. Rides the chrome reveal, sits above the audio HUD, and is
     // completely absent when dormant (readAlongAvailable false) — no footprint on today's UI.
-    Rectangle {
+    ReaderOverlay {
         id: returnChip
+        overlayActive: visible && !chrome.sheetCoversBars
         visible: opacity > 0.01 && chrome.readAlongAvailable && chrome.readAlongFollowDetached
         opacity: (chrome.awake && chrome.readAlongAvailable && chrome.readAlongFollowDetached) ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 160 } }
@@ -534,33 +542,36 @@ Item {
         anchors.bottomMargin: 10
         width: returnRow.implicitWidth + 30
         height: 34
-        radius: 17
-        color: Theme.bar
-        border.color: Theme.gold
-        border.width: 1
-        Row {
-            id: returnRow
-            anchors.centerIn: parent
-            spacing: 7
-            Rectangle {
-                width: 6; height: 6; radius: 3
-                anchors.verticalCenter: parent.verticalCenter
-                color: Theme.gold
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Return to narration"
-                color: returnMa.containsMouse ? Theme.ink : Theme.inkDim
-                font.family: Theme.ui; font.pixelSize: 12; font.weight: Font.DemiBold
-            }
-        }
-        ReaderKeyboardArea {
-            id: returnMa
+        Rectangle {
             anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            keyboardLabel: "Return to narration"
-            onClicked: chrome.returnToNarrationRequested()
+            radius: 17
+            color: Theme.bar
+            border.color: Theme.gold
+            border.width: 1
+            Row {
+                id: returnRow
+                anchors.centerIn: parent
+                spacing: 7
+                Rectangle {
+                    width: 6; height: 6; radius: 3
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.gold
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Return to narration"
+                    color: returnMa.containsMouse ? Theme.ink : Theme.inkDim
+                    font.family: Theme.ui; font.pixelSize: 12; font.weight: Font.DemiBold
+                }
+            }
+            ReaderKeyboardArea {
+                id: returnMa
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                keyboardLabel: "Return to narration"
+                onClicked: chrome.returnToNarrationRequested()
+            }
         }
     }
 
@@ -593,6 +604,11 @@ Item {
 
         // Audio pane (Task 13) — data down, intent up.
         audioAttached: chrome.audioAttached
+        canReadAndListen: chrome.canReadAndListen
+        onReadAndListenToggled: {
+            chrome.closePanel(false)
+            chrome.readAndListenToggled()
+        }
         audiobookDiscoverable: chrome.audiobookDiscoverable
         audioDetached: chrome.audioDetached
         audioRecordings: chrome.audioRecordings

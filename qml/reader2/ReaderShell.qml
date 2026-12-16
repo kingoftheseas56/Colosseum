@@ -463,7 +463,31 @@ FocusScope {
     property int lastSyncedAudioChapter: -1
 
     // ---- read-along (Task 6): sentence/word alignment driven by the native engine ----
-    // Only an explicit Read & Listen launch opts into local alignment.
+    readonly property bool canReadAndListen: audioAttached && !!audioSession && !personalStateSealed
+        && /[.]epub$/i.test(bookPath) && typeof ReadAlong !== "undefined" && ReadAlong.available
+    function rememberNarration(enabled) {
+        if (!audioPairingStore || !bookId || personalStateSealed || !audioRecordingKey) return
+        const key = enabled ? audioRecordingKey : ""
+        if ((audioPairing.resumeNarration || "") === key) return
+        audioPairingStore.savePairing(bookId, Object.assign({}, audioPairing, {
+            pairKey: audioPairKey, recordingKey: audioRecordingKey, resumeNarration: key
+        }))
+    }
+    function toggleReadAndListen() {
+        if (!canReadAndListen) return
+        if (readAlongAvailable) {
+            rememberNarration(false)
+            stopSync()
+            if (audioSessionLive && !audioSession.paused && !audioSession.loadError)
+                audioSession.togglePlay()
+        } else {
+            syncRecording = audioRecordingKey
+            if (!audioSessionLive) ensureAudioLoaded(true)
+            else if (audioSession.loadError) audioSession.retryPlayback(true)
+            Qt.callLater(startSync)
+        }
+        paper.focusPaper()
+    }
     property string syncRecording: ""
     property string syncFile: ""
     property bool resumeSyncPlayback: true
@@ -521,6 +545,7 @@ FocusScope {
         syncPausePending = false
         resumeSyncPlayback = !syncFile || !audioSession.paused
         syncFile = file
+        rememberNarration(true)
         syncSpine = ""
         followOn = true
         lastPlayhead = null
@@ -554,6 +579,7 @@ FocusScope {
         buffered: shell.readAlongAvailable ? ReadAlong.buffered : 0
         error: shell.readAlongAvailable ? ReadAlong.error || shell.audioSession?.loadError || "" : ""
         onCancel: {
+            shell.rememberNarration(false)
             shell.stopSync()
             if (shell.audioSessionLive) shell.audioSession.play()
             paper.focusPaper()
@@ -852,11 +878,24 @@ FocusScope {
     }
     // Return to narration: re-attach the controller and re-seed it with the current playhead.
     function returnToNarration() {
-        if (!shell.readAlongAvailable) return
+        if (!shell.readAlongAvailable || !shell.canReadAndListen) return
+        shell.followOn = true
+        shell.resumeSyncPlayback = true
+        shell.pendingReadAlongJump = true
+        if (!shell.audioSessionLive) {
+            shell.syncFile = ""
+            shell.ensureAudioLoaded(true)
+            Qt.callLater(shell.startSync)
+            return
+        }
         ReadAlong.returnToNarration()
         shell.readAlongFollowState = "following"
         shell.lastPlayhead = null
         shell.feedPlayhead()
+        if (!ReadAlong.buffering && !shell.syncPausePending) {
+            shell.audioSession.play()
+            if (shell.canStartSync) seekProgress.arm(shell.audioSession.position)
+        }
     }
 
     // Controller → shell: paint/navigate the paper, drive the session seek, mirror follow state.
@@ -1548,6 +1587,8 @@ FocusScope {
         // Audio pane data (Task 13)
         audioSession: shell.audioSession
         audioAttached: shell.audioAttached
+        canReadAndListen: shell.canReadAndListen
+        onReadAndListenToggled: shell.toggleReadAndListen()
         audiobookAvailable: shell.readerAudioAvailable
         audiobookDiscoverable: !!shell.audioBridge.workId
         audioFollowAllowed: shell.audioFollowAllowed
@@ -1907,6 +1948,9 @@ FocusScope {
         shell.openErrorText = ""
         bookPath = path
         if (!readAlongKey || !selectAudioRecording(readAlongKey, false)) shell.healAudioPairing()
+        // A plain Continue restores only the recording previously used for this EPUB.
+        if (!readAlongKey && canReadAndListen && audioPairing.resumeNarration === audioRecordingKey)
+            syncRecording = audioRecordingKey
         if (paper.glueUp) shell.openAtResume(path)
     }
 

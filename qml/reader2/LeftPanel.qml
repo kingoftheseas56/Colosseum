@@ -127,6 +127,8 @@ ReaderOverlay {
     signal audioChapterPicked(int index)         // playlist row tap → play that chapter/file
     signal findAudiobookRequested()
     signal openAudiobookPlayerRequested()
+    property bool canReadAndListen: false
+    signal readAndListenToggled()
     signal detachAudioRecordingRequested()
     signal audioRecordingPicked(string key)
     onAudioRecordingKeyChanged: pickingAudioRecording = false
@@ -728,6 +730,13 @@ ReaderOverlay {
                         }
                     }
 
+                    AudioAction {
+                        objectName: "readerReadAndListen"
+                        visible: panel.canReadAndListen
+                        width: parent.width
+                        label: panel.readAlongAvailable ? qsTr("Read only") : qsTr("Read & Listen")
+                        onPicked: panel.readAndListenToggled()
+                    }
                     AudioAction {
                         objectName: "readerOpenAudiobookPlayer"
                         width: parent.width
