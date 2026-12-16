@@ -167,6 +167,7 @@ void TankorentSiteIndexer::onFinished(QNetworkReply *reply, int mirror)
     m_body.clear();
     if (!parseError.isEmpty() && results.isEmpty())
         return nextMirror(parseError, IndexerHealth::Unreachable);
+    TankorentSiteParse::keepRequestedCategory(m_site, results, m_values.value(QStringLiteral("category")));
     if (results.size() > m_limit)
         results = results.mid(0, m_limit);
 

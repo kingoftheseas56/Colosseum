@@ -334,6 +334,8 @@ def search(site, query, world, limit=30):
         try:
             status, final, payload = fetcher.get(url, req.get("method", "GET"), body, req.get("headers"))
             rows = extract(st, payload, final, fetcher)
+            if site.get("categories", {}).get("keepOnly") and cat:
+                rows = [r for r in rows if str(r.get("category", "")) == str(cat)]
             return mirror, fetcher, rows, errors
         except SiteError as e:
             errors.append(f"{mirror}: {e}")

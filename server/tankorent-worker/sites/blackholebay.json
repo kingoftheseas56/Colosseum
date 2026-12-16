@@ -1,0 +1,171 @@
+{
+  "format": 1,
+  "id": "blackholebay",
+  "name": "Black Hole Bay",
+  "version": "2026.12.17",
+  "notes": "Uses the site's JSON search (/api/search). It mostly repackages other indexes (rows name their origin, often Pirate Bay's API). Its category parameter only reorders results, so keepOnly makes the engine drop rows outside the asked category. The provider's magnet carries its own tracker list, so only info_hash is read and Colosseum builds the magnet.",
+  "worlds": [
+    "biblio"
+  ],
+  "access": "public",
+  "links": "torrent",
+  "mirrors": {
+    "strategy": "ordered",
+    "urls": [
+      "https://theblackholebay.lol"
+    ]
+  },
+  "politeness": {
+    "minIntervalMs": 2000,
+    "maxConcurrent": 1
+  },
+  "search": {
+    "request": {
+      "method": "GET",
+      "path": "/api/search?q={query}&category={category}"
+    },
+    "response": "json",
+    "rows": "results",
+    "fields": {
+      "title": {
+        "from": "name"
+      },
+      "infoHash": {
+        "from": "info_hash"
+      },
+      "size": {
+        "from": "size",
+        "parse": "count"
+      },
+      "seeders": {
+        "from": "seeders",
+        "parse": "count"
+      },
+      "leechers": {
+        "from": "leechers",
+        "parse": "count"
+      },
+      "published": {
+        "from": "added",
+        "parse": "date"
+      },
+      "category": {
+        "from": "category"
+      },
+      "uploader": {
+        "from": "username"
+      }
+    }
+  },
+  "categories": {
+    "keepOnly": true,
+    "search": {
+      "audiobooks": "102",
+      "biblio": "102",
+      "books": "601"
+    },
+    "map": {
+      "101": {
+        "world": "vinyl",
+        "kind": "music"
+      },
+      "104": {
+        "world": "vinyl",
+        "kind": "lossless"
+      },
+      "102": {
+        "world": "biblio",
+        "kind": "audiobook"
+      },
+      "201": {
+        "world": "theatre",
+        "kind": "movie"
+      },
+      "202": {
+        "world": "theatre",
+        "kind": "movie-dvd"
+      },
+      "205": {
+        "world": "theatre",
+        "kind": "tv"
+      },
+      "207": {
+        "world": "theatre",
+        "kind": "movie-hd"
+      },
+      "208": {
+        "world": "theatre",
+        "kind": "tv-hd"
+      },
+      "211": {
+        "world": "theatre",
+        "kind": "movie-uhd"
+      },
+      "212": {
+        "world": "theatre",
+        "kind": "tv-uhd"
+      },
+      "601": {
+        "world": "biblio",
+        "kind": "ebook"
+      },
+      "602": {
+        "world": "tankoban",
+        "kind": "comic"
+      },
+      "500": {
+        "world": "",
+        "kind": "adult"
+      },
+      "501": {
+        "world": "",
+        "kind": "adult"
+      },
+      "502": {
+        "world": "",
+        "kind": "adult"
+      },
+      "503": {
+        "world": "",
+        "kind": "adult"
+      },
+      "504": {
+        "world": "",
+        "kind": "adult"
+      },
+      "505": {
+        "world": "",
+        "kind": "adult"
+      },
+      "506": {
+        "world": "",
+        "kind": "adult"
+      },
+      "507": {
+        "world": "",
+        "kind": "adult"
+      },
+      "599": {
+        "world": "",
+        "kind": "adult"
+      }
+    }
+  },
+  "signals": {
+    "rejectExtensions": [
+      ".exe",
+      ".scr",
+      ".lnk"
+    ]
+  },
+  "canary": {
+    "query": "sherlock holmes",
+    "world": "audiobooks",
+    "minResults": 3,
+    "requireFields": [
+      "title",
+      "infoHash",
+      "seeders"
+    ]
+  }
+}

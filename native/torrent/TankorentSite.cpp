@@ -302,6 +302,7 @@ bool TankorentSite::fromJson(const QByteArray &json, TankorentSite &out, QString
     const QJsonObject catSearch = categories.value(QStringLiteral("search")).toObject();
     for (auto it = catSearch.begin(); it != catSearch.end(); ++it)
         s.searchCategories.insert(it.key(), it.value().toString());
+    s.keepRequestedCategory = categories.value(QStringLiteral("keepOnly")).toBool(false);
     const QJsonObject catMap = categories.value(QStringLiteral("map")).toObject();
     for (auto it = catMap.begin(); it != catMap.end(); ++it) {
         const QJsonObject m = it.value().toObject();
@@ -472,6 +473,13 @@ QList<TorrentResult> rows(const TankorentSite &site, const QByteArray &payload,
             break;
     }
     return out;
+}
+
+void keepRequestedCategory(const TankorentSite &site, QList<TorrentResult> &results,
+                           const QString &asked)
+{
+    if (site.keepRequestedCategory && !asked.isEmpty())
+        results.removeIf([&asked](const TorrentResult &r) { return r.categoryId != asked; });
 }
 
 } // namespace TankorentSiteParse

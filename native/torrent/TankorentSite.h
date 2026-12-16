@@ -42,6 +42,7 @@ struct TankorentSite {
     QHash<QString, QString> searchCategories;          // media type or world -> site category
     QHash<QString, QString> categoryWorld;             // site category -> world
     QHash<QString, QString> categoryKind;              // site category -> kind
+    bool keepRequestedCategory = false;                // site ignores its own category filter
     QStringList rejectExtensions;
     QStringList rejectWords;
     QHash<QString, QString> switchDefaults;            // placeholder -> default value
@@ -74,6 +75,11 @@ QJsonValue fillBody(const QJsonValue &body, const QHash<QString, QString> &value
 // engine-wide rules (no empty or all-zero hash, adult hidden by default).
 QList<TorrentResult> rows(const TankorentSite &site, const QByteArray &payload,
                           const QUrl &baseUrl, QString *error = nullptr);
+
+// For sites that accept a category but ignore it (categories.keepOnly): drop
+// rows outside the asked category. Other sites, or no category asked: unchanged.
+void keepRequestedCategory(const TankorentSite &site, QList<TorrentResult> &results,
+                           const QString &asked);
 }
 
 class TankorentSiteCatalog

@@ -128,6 +128,34 @@ void deterministic()
 
     const QList<TorrentResult> rows = TankorentSiteParse::rows(pb, pirateBayRows(), QUrl("https://apibay.org/q.php"));
     check(rows.size() == 1, "fake zero-hash row, adult row, .exe and duplicate hash are dropped");
+
+    {
+        // Black Hole Bay shape: the site ignores its category filter, keepOnly enforces it.
+        TankorentSite bhb;
+        QString bhbError;
+        const bool bhbOk = TankorentSite::fromJson(R"({"format":1,"id":"bhb","name":"BHB","version":"1",
+          "access":"public","links":"torrent","mirrors":{"urls":["https://bhb.example"]},
+          "search":{"request":{"path":"/api/search?q={query}&category={category}"},"response":"json","rows":"results",
+            "fields":{"title":{"from":"name"},"infoHash":{"from":"info_hash"},"category":{"from":"category"}}},
+          "categories":{"keepOnly":true,"search":{"audiobooks":"102"}}})", bhb, &bhbError);
+        QList<TorrentResult> mixed = TankorentSiteParse::rows(bhb, R"({"results":[
+          {"name":"Sherlock audiobook","info_hash":"1111111111111111111111111111111111111111","category":102},
+          {"name":"Sherlock film","info_hash":"2222222222222222222222222222222222222222","category":207}]})",
+          QUrl(QStringLiteral("https://bhb.example/")));
+        QList<TorrentResult> untouched = mixed;
+        TankorentSiteParse::keepRequestedCategory(bhb, mixed, QStringLiteral("102"));
+        check(bhbOk && mixed.size() == 1 && mixed.first().title == QLatin1String("Sherlock audiobook"),
+              "keepOnly drops rows outside the asked category (numeric category read as text)");
+        TankorentSiteParse::keepRequestedCategory(bhb, untouched, QString());
+        check(untouched.size() == 2, "keepOnly with no category asked keeps everything");
+        bhb.keepRequestedCategory = false;
+        QList<TorrentResult> plain = TankorentSiteParse::rows(bhb, R"({"results":[
+          {"name":"a","info_hash":"1111111111111111111111111111111111111111","category":102},
+          {"name":"b","info_hash":"2222222222222222222222222222222222222222","category":207}]})",
+          QUrl(QStringLiteral("https://bhb.example/")));
+        TankorentSiteParse::keepRequestedCategory(bhb, plain, QStringLiteral("102"));
+        check(plain.size() == 2, "sites without keepOnly are never filtered by the engine");
+    }
     if (!rows.isEmpty()) {
         const TorrentResult &r = rows.first();
         check(r.infoHash == QLatin1String("0123456789abcdef0123456789abcdef01234567"), "hash is canonical lowercase");
@@ -239,7 +267,8 @@ int live(const QString &sitesDir)
         {QStringLiteral("piratebay"), QStringLiteral("sherlock holmes")},
         {QStringLiteral("torrentscsv"), QStringLiteral("sherlock")},
         {QStringLiteral("exttorrents"), QStringLiteral("sherlock")},
-        {QStringLiteral("nyaa"), QStringLiteral("one piece")}};
+        {QStringLiteral("nyaa"), QStringLiteral("one piece")},
+        {QStringLiteral("blackholebay"), QStringLiteral("sherlock holmes")}};
     for (const auto &run : runs) {
         if (!sites.contains(run.first)) {
             check(false, qPrintable(QStringLiteral("%1 site file present").arg(run.first)));
@@ -254,7 +283,8 @@ int live(const QString &sitesDir)
         QObject::connect(&indexer, &TorrentIndexer::searchError, &loop,
                          [&](const QString &e) { err = e; loop.quit(); });
         QTimer::singleShot(45000, &loop, &QEventLoop::quit);
-        indexer.search(run.second, 30, sites.value(run.first).categoryFor(QStringLiteral("books")));
+        const QString media = run.first == QLatin1String("blackholebay") ? QStringLiteral("audiobooks") : QStringLiteral("books");
+        indexer.search(run.second, 30, sites.value(run.first).categoryFor(media));
         loop.exec();
         std::cerr << "  " << qPrintable(run.first) << ": " << got.size() << " results"
                   << (err.isEmpty() ? "" : " error: ") << qPrintable(err) << '\n';
