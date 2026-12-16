@@ -69,6 +69,7 @@ public:
         engine.startAlertWorker();
         const auto check = [](bool ok, const char* name) {
             std::printf("%s: %s\n", ok ? "PASS" : "FAIL", name);
+            std::fflush(stdout);
             return ok;
         };
         const auto waitFor = [](auto predicate) {
@@ -174,6 +175,75 @@ public:
         held.setFilePriorities(hash, {0, 7});
         held.startTorrent(hash, dir.path());
         if (!check(mode(true, false, true), "selection never overrides a saved user pause")) return 1;
+        {
+            // Drive the shutdown drain synchronously so in-flight saves and
+            // move replies cannot race the assertions on the main thread.
+            QTemporaryDir cache;
+            QTemporaryDir payload;
+            if (!cache.isValid() || !payload.isValid()) return 1;
+            TorrentEngine disk(cache.path());
+            disk.ensureDirs();
+            disk.m_session.apply_settings(settings);
+            if (disk.addFromResume(resumePath, payload.path(), true) != hash) return 1;
+            const auto checkpoint = cache.filePath("resume/" + hash + ".fastresume");
+            disk.pauseTorrent(hash);
+            disk.pauseTorrent(hash);
+            if (!check(disk.m_records.value(hash).saveAgain, "pending saves coalesce")) return 1;
+            auto report = disk.saveAllResumeData();
+            if (!check(report.saved == 1 && !report.failed && !report.timedOut
+                       && QFileInfo(checkpoint).size() > 0, "final flush waits for its own save")) return 1;
+            const auto read = [](const QString& path) {
+                QFile f(path);
+                return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray{};
+            };
+            const auto before = read(checkpoint);
+            QDir root(cache.path());
+            if (!root.rename("resume", "backup")) return 1;
+            QFile blocker(cache.filePath("resume"));
+            if (!blocker.open(QIODevice::WriteOnly)) return 1;
+            blocker.close();
+            report = disk.saveAllResumeData();
+            if (!check(report.failed == 1 && !report.saved && !report.timedOut,
+                       "blocked checkpoint directory is a failure, never a save")) return 1;
+            if (!blocker.remove() || !root.rename("backup", "resume")) return 1;
+            if (!check(!before.isEmpty() && read(checkpoint) == before,
+                       "previous checkpoint remains readable after failure")) return 1;
+
+            const auto target = cache.filePath("moved");
+            const auto next = cache.filePath("second");
+            if (!QDir().mkpath(payload.filePath("fixture"))) return 1;
+            QFile source(payload.filePath("fixture/first.cbz"));
+            if (!source.open(QIODevice::WriteOnly) || !source.resize(16384)) return 1;
+            source.close();
+            QFile obstacle(target);
+            if (!obstacle.open(QIODevice::WriteOnly)) return 1;
+            obstacle.close();
+            disk.moveStorage(hash, target);
+            if (!check(disk.m_records.value(hash).savePath == payload.path(),
+                       "move request does not publish an unconfirmed folder")) return 1;
+            report = disk.saveAllResumeData();
+            if (!check(!report.timedOut && disk.m_records.value(hash).moves.isEmpty()
+                       && QDir(disk.m_records.value(hash).savePath) == QDir(payload.path()),
+                       "failed move keeps the actual folder")) return 1;
+            if (!obstacle.remove()) return 1;
+            disk.moveStorage(hash, target);
+            disk.moveStorage(hash, next);
+            if (!check(disk.m_records.value(hash).moves.size() == 2,
+                       "same destination can be retried and moves are serialized")) return 1;
+            report = disk.saveAllResumeData();
+            if (!check(report.saved == 1 && QDir(disk.m_records.value(hash).savePath) == QDir(next)
+                       && QFileInfo::exists(next + "/fixture/first.cbz"),
+                       "flush follows both confirmed moves")) return 1;
+            disk.pauseTorrent(hash);
+            disk.removeTorrent(hash, false);
+            if (disk.addMagnet("magnet:?xt=urn:btih:" + other, payload.path(),
+                               TorrentStartMode::Paused) != other) return 1;
+            report = disk.saveAllResumeData();
+            if (!check(report.saved == 1 && !QFileInfo::exists(checkpoint)
+                       && QFileInfo::exists(cache.filePath("resume/" + other + ".fastresume")),
+                       "late removed save neither resurrects nor satisfies another handle")) return 1;
+        }
+
         QFile corrupt(resumePath);
         if (!corrupt.open(QIODevice::WriteOnly | QIODevice::Truncate)) return 1;
         corrupt.write("bad checkpoint");

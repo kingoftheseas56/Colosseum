@@ -35,6 +35,10 @@ struct TorrentRecord {
     bool userPaused = false;
     PendingStart pendingStart = PendingStart::None;
     QVector<int> selection;
+    enum class Save { Idle, Pending, Saved, Unchanged, Failed };
+    Save save = Save::Idle;
+    bool saveAgain = false;
+    QStringList moves; // first destination is in flight
 #endif
 };
 
@@ -151,8 +155,7 @@ public:
     // "Set Location" — wraps libtorrent::torrent_handle::move_storage(), which
     // copies+verifies files asynchronously and emits storage_moved_alert on
     // success or storage_moved_failed_alert on failure. The engine's in-memory
-    // record's savePath is updated optimistically; consumers should listen on
-    // storageMoveFailed and revert their persisted state if the move fails.
+    // savePath stays at the confirmed location until the move succeeds.
     void    moveStorage(const QString& infoHash, const QString& newSavePath);
     void    resumeTorrent(const QString& infoHash);
     void    pauseTorrent(const QString& infoHash);
@@ -436,7 +439,13 @@ private:
     void applySettings();
     void loadDhtState();
     void saveDhtState();
-    void saveAllResumeData();
+    struct SaveReport {
+        int saved = 0, unchanged = 0, removed = 0, failed = 0, timedOut = 0;
+    };
+    SaveReport saveAllResumeData();
+    void requestSaveLocked(TorrentRecord& rec, bool periodic = false);
+    bool handlePersistenceAlert(const lt::alert* alert, bool notify);
+    void enqueueMoveLocked(TorrentRecord& rec, const QString& path);
     void ensureDirs();
 
     static QString hashToHex(const lt::torrent_handle& h);

@@ -5,6 +5,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QSaveFile>
 #include <QFileInfo>
 #include <QJsonObject>
 #include <QDebug>
@@ -42,7 +43,6 @@ public:
 public slots:
     void run()
     {
-        m_running = true;
         m_traceActive = qEnvironmentVariableIsSet("TANKOBAN_ALERT_TRACE");
         if (m_traceActive) {
             m_traceFile.open("alert_trace.log", std::ios::binary | std::ios::trunc);
@@ -86,7 +86,7 @@ public slots:
 
 private:
     TorrentEngine* m_engine;
-    std::atomic<bool> m_running{false};
+    std::atomic<bool> m_running{true};
     std::chrono::steady_clock::time_point m_lastResumeSave{std::chrono::steady_clock::now()};
     static constexpr int RESUME_SAVE_INTERVAL_S = 30;
 
@@ -194,42 +194,14 @@ private:
                 if (hash.isEmpty()) continue;
                 emit m_engine->torrentFinished(hash);
             }
-            else if (auto* srd = lt::alert_cast<lt::save_resume_data_alert>(a)) {
-                // Pin-only: a resume alert delivered AFTER removeTorrent finds no
-                // pin -> suppress it, so a delayed save never recreates an orphan
-                // .fastresume under the raw get_best() (v2) hash.
-                auto hash = m_engine->pinnedKeyForHandle(srd->handle);
-                if (!hash.isEmpty()) {
-                    auto path = m_engine->m_cacheDir + "/resume/" + hash + ".fastresume";
-                    try {
-                        auto buf = lt::write_resume_data_buf(srd->params);
-                        QByteArray blob(buf.data(), static_cast<int>(buf.size()));
-                        emit m_engine->resumeDataAvailable(hash, blob);
-                        std::ofstream ofs(path.toStdString(), std::ios::binary | std::ios::trunc);
-                        ofs.write(buf.data(), static_cast<std::streamsize>(buf.size()));
-                    } catch (const std::exception& e) {
-                        qWarning() << "Failed to write resume data for" << hash << ":" << e.what();
-                    }
-                }
-            }
-            else if (lt::alert_cast<lt::save_resume_data_failed_alert>(a)) {
-                qWarning() << "Resume data save failed:" << a->message().c_str();
+            else if (m_engine->handlePersistenceAlert(a, true)) {
+                continue;
             }
             else if (auto* changed = lt::alert_cast<lt::file_prio_alert>(a)) {
                 QMutexLocker lock(&m_engine->m_mutex);
                 auto it = m_engine->m_records.find(m_engine->canonicalKeyForHandleLocked(changed->handle));
                 if (it != m_engine->m_records.end() && it->handle == changed->handle)
                     TorrentEngine::releaseSelectedPayload(*it);
-            }
-            else if (auto* sma = lt::alert_cast<lt::storage_moved_alert>(a)) {
-                auto hash = m_engine->canonicalKeyForHandle(sma->handle);
-                QString newPath = QString::fromUtf8(sma->storage_path());
-                emit m_engine->storageMoved(hash, newPath);
-            }
-            else if (auto* smf = lt::alert_cast<lt::storage_moved_failed_alert>(a)) {
-                auto hash = m_engine->canonicalKeyForHandle(smf->handle);
-                emit m_engine->storageMoveFailed(hash,
-                    QString::fromStdString(smf->message()));
             }
             else if (auto* fra = lt::alert_cast<lt::file_renamed_alert>(a)) {
                 auto hash = m_engine->canonicalKeyForHandle(fra->handle);
@@ -299,26 +271,9 @@ private:
         if (elapsed < RESUME_SAVE_INTERVAL_S) return;
         m_lastResumeSave = now;
 
-        // Drafts in metadata-resolution (savePath = resolve_tmp) aren't in
-        // TorrentClient's records.json yet — if the user cancels or the app
-        // crashes before startDownload(), the .fastresume lingers with no
-        // owner. Skipping save_resume_data for drafts closes the leak source.
-        const QString resolveTmp = m_engine->m_cacheDir + QStringLiteral("/resolve_tmp");
-
         QMutexLocker lock(&m_engine->m_mutex);
-        for (auto& rec : m_engine->m_records) {
-            if (!rec.handle.is_valid()) continue;
-            if (rec.savePath == resolveTmp) continue;
-            // A selection hold is temporary. Do not save it as a user pause.
-            if (rec.selectingFiles && !rec.userPaused
-                && (rec.handle.flags() & lt::torrent_flags::paused)) continue;
-            try {
-                rec.handle.save_resume_data(lt::torrent_handle::save_info_dict);
-            } catch (...) {
-                // Periodic resume persistence is best-effort for each handle.
-                continue;
-            }
-        }
+        for (auto& rec : m_engine->m_records)
+            m_engine->requestSaveLocked(rec, true);
     }
 };
 
@@ -355,6 +310,7 @@ TorrentEngine::TorrentEngine(const QString& cacheDir, QObject* parent)
 TorrentEngine::~TorrentEngine()
 {
     stop();
+    m_alertThread.wait(); // worker must relinquish the session before destruction
 }
 
 void TorrentEngine::ensureDirs()
@@ -597,64 +553,158 @@ void TorrentEngine::saveDhtState()
     qDebug() << "Saved DHT state (" << buf.size() << "bytes)";
 }
 
-void TorrentEngine::saveAllResumeData()
+// One outstanding request per handle. A pause or final flush arriving
+// during an older save needs a fresh snapshot after that response.
+void TorrentEngine::requestSaveLocked(TorrentRecord& rec, bool periodic)
 {
-    // Skip drafts (savePath = resolve_tmp) — see triggerPeriodicResumeSaves.
-    const std::string resolveTmp =
-        (m_cacheDir + QStringLiteral("/resolve_tmp")).toStdString();
+    using Save = TorrentRecord::Save;
+    if (rec.save == Save::Pending || !rec.moves.isEmpty()) {
+        if (!periodic) rec.saveAgain = true;
+        return;
+    }
+    rec.saveAgain = false;
+    if (!rec.handle.is_valid()) {
+        rec.save = Save::Failed;
+        return;
+    }
+    if (rec.savePath == m_cacheDir + "/resolve_tmp"
+        || (rec.selectingFiles && !rec.userPaused && (rec.handle.flags() & lt::torrent_flags::paused))) {
+        rec.save = Save::Idle;
+        return;
+    }
+    auto flags = lt::torrent_handle::save_info_dict;
+    if (periodic && rec.save != Save::Failed)
+        flags |= lt::torrent_handle::only_if_modified;
+    try {
+        rec.handle.save_resume_data(flags);
+        rec.save = Save::Pending;
+    } catch (const std::exception& e) {
+        rec.save = Save::Failed;
+        qWarning() << "Cannot request checkpoint" << rec.infoHash << e.what();
+    }
+}
 
-    auto torrents = m_session.get_torrents();
-    int count = 0;
-    for (auto& h : torrents) {
-        if (!h.is_valid()) continue;
-        if (h.status().save_path == resolveTmp) continue;
-        if (h.flags() & lt::torrent_flags::paused) {
-            QMutexLocker lock(&m_mutex);
-            const auto it = m_records.constFind(m_handleKeyById.value(h.id()));
-            if (it != m_records.cend() && it->selectingFiles && !it->userPaused) continue;
+bool TorrentEngine::handlePersistenceAlert(const lt::alert* alert, bool notify)
+{
+    using Save = TorrentRecord::Save;
+    const auto* saved = lt::alert_cast<lt::save_resume_data_alert>(alert);
+    const auto* failed = lt::alert_cast<lt::save_resume_data_failed_alert>(alert);
+    const auto* moved = lt::alert_cast<lt::storage_moved_alert>(alert);
+    const auto* moveFailed = lt::alert_cast<lt::storage_moved_failed_alert>(alert);
+    if (!saved && !failed && !moved && !moveFailed) return false;
+    const auto handle = saved ? saved->handle : failed ? failed->handle
+                            : moved ? moved->handle : moveFailed->handle;
+    const auto key = pinnedKeyForHandle(handle);
+    if (key.isEmpty()) return true;
+
+    if (moved || moveFailed) {
+        const auto path = moved ? QString::fromUtf8(moved->storage_path())
+                                : QString::fromStdString(handle.status().save_path);
+        QMutexLocker lock(&m_mutex);
+        auto it = m_records.find(key);
+        if (it == m_records.end() || it->handle != handle || it->moves.isEmpty()) return true;
+        it->savePath = path;
+        it->moves.removeFirst();
+        while (!it->moves.isEmpty() && it->moves.first() == path) it->moves.removeFirst();
+        if (!it->moves.isEmpty()) {
+            handle.move_storage(it->moves.first().toStdString(), lt::move_flags_t::dont_replace);
+        } else {
+            const auto start = it->pendingStart;
+            it->pendingStart = TorrentRecord::PendingStart::None;
+            if (moved && start != TorrentRecord::PendingStart::None && !it->userPaused)
+                requestPayload(*it, start == TorrentRecord::PendingStart::Forced);
+            requestSaveLocked(*it);
         }
+        lock.unlock();
+        if (notify && moved) emit storageMoved(key, path);
+        if (notify && moveFailed) emit storageMoveFailed(key, QString::fromStdString(moveFailed->message()));
+        return true;
+    }
+
+    // Stage outside the engine lock. Commit under the removal lock only
+    // after confirming the original handle still owns this exact key.
+    QSaveFile file(m_cacheDir + "/resume/" + key + ".fastresume");
+    QByteArray blob;
+    bool staged = false;
+    if (saved) {
         try {
-            h.save_resume_data(lt::torrent_handle::save_info_dict);
-            ++count;
-        } catch (...) {
-            // One bad handle must not block shutdown persistence for the rest.
-            continue;
+            const auto bytes = lt::write_resume_data_buf(saved->params);
+            blob = QByteArray(bytes.data(), qsizetype(bytes.size()));
+            staged = !blob.isEmpty() && file.open(QIODevice::WriteOnly)
+                     && file.write(blob) == blob.size();
+        } catch (const std::exception& e) {
+            qWarning() << "Checkpoint serialization failed" << key << e.what();
         }
     }
-    if (count == 0) return;
 
-    int remaining = count;
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (remaining > 0 && std::chrono::steady_clock::now() < deadline) {
-        auto* alert = m_session.wait_for_alert(std::chrono::milliseconds(250));
-        if (!alert) continue;
-        std::vector<lt::alert*> alerts;
-        m_session.pop_alerts(&alerts);
-        for (auto* a : alerts) {
-            if (auto* srd = lt::alert_cast<lt::save_resume_data_alert>(a)) {
-                // Pin-only (see drainAlerts): skip a delayed post-removal alert so
-                // shutdown never re-writes an orphan .fastresume. Still count it so
-                // the drain loop terminates.
-                auto hash = pinnedKeyForHandle(srd->handle);
-                if (!hash.isEmpty()) {
-                    auto resumePath = m_cacheDir + "/resume/" + hash + ".fastresume";
-                    try {
-                        auto buf = lt::write_resume_data_buf(srd->params);
-                        std::ofstream ofs(resumePath.toStdString(), std::ios::binary | std::ios::trunc);
-                        ofs.write(buf.data(), static_cast<std::streamsize>(buf.size()));
-                    } catch (...) {
-                        // The alert is consumed even if its best-effort disk write fails.
-                        --remaining;
-                        continue;
-                    }
-                }
-                --remaining;
-            } else if (lt::alert_cast<lt::save_resume_data_failed_alert>(a)) {
-                --remaining;
+    QMutexLocker lock(&m_mutex);
+    auto it = m_records.find(key);
+    if (it == m_records.end() || it->handle != handle || it->save != Save::Pending) return true;
+    const bool committed = staged && file.commit();
+    if (committed) it->save = Save::Saved;
+    else if (failed && failed->error == lt::errors::resume_data_not_modified) it->save = Save::Unchanged;
+    else {
+        it->save = Save::Failed;
+        qWarning() << "Checkpoint failed" << key
+                   << (failed ? QString::fromStdString(failed->message()) : file.errorString());
+    }
+    if (it->saveAgain) requestSaveLocked(*it);
+    lock.unlock();
+    if (notify && committed) emit resumeDataAvailable(key, blob);
+    return true;
+}
+
+TorrentEngine::SaveReport TorrentEngine::saveAllResumeData()
+{
+    using Save = TorrentRecord::Save;
+    using namespace std::chrono;
+    const auto deadline = steady_clock::now() + seconds(5);
+    SaveReport result;
+    QHash<QString, lt::torrent_handle> pending;
+    QStringList waiting;
+    {
+        QMutexLocker lock(&m_mutex);
+        for (const auto& rec : std::as_const(m_records)) {
+            if (!rec.handle.is_valid()) continue;
+            if (rec.savePath == m_cacheDir + "/resolve_tmp" && rec.moves.isEmpty()) continue;
+            pending.insert(rec.infoHash, rec.handle);
+            waiting.append(rec.infoHash);
+        }
+    }
+    QHash<QString, lt::torrent_handle> active;
+    while (!pending.isEmpty() && steady_clock::now() < deadline) {
+        {
+            QMutexLocker lock(&m_mutex);
+            // Limit new requests so a large library cannot flood the alert queue.
+            while (!waiting.isEmpty() && active.size() < 128) {
+                const auto key = waiting.takeFirst();
+                auto it = m_records.find(key);
+                if (it != m_records.end() && it->handle == pending.value(key)) requestSaveLocked(*it);
+                active.insert(key, pending.value(key));
+            }
+            for (auto i = active.begin(); i != active.end();) {
+                auto it = m_records.constFind(i.key());
+                if (it == m_records.cend() || it->handle != i.value()) ++result.removed;
+                else if (it->save == Save::Pending || !it->moves.isEmpty()) { ++i; continue; }
+                else if (it->save == Save::Saved) ++result.saved;
+                else if (it->save == Save::Failed) ++result.failed;
+                else ++result.unchanged;
+                pending.remove(i.key());
+                i = active.erase(i);
             }
         }
+        if (active.isEmpty() || (!waiting.isEmpty() && active.size() < 128)) continue;
+        const auto left = duration_cast<milliseconds>(deadline - steady_clock::now());
+        if (left.count() <= 0) break;
+        if (!m_session.wait_for_alert(std::min(left, milliseconds(100)))) continue;
+        std::vector<lt::alert*> alerts;
+        m_session.pop_alerts(&alerts);
+        for (auto* alert : alerts) handlePersistenceAlert(alert, false);
     }
-    qDebug() << "Saved resume data for" << (count - remaining) << "torrents";
+    result.timedOut = int(pending.size());
+    qDebug() << "Checkpoints saved" << result.saved << "unchanged" << result.unchanged
+             << "removed" << result.removed << "failed" << result.failed << "timed out" << result.timedOut;
+    return result;
 }
 
 QString TorrentEngine::hashToHex(const lt::torrent_handle& h)
@@ -715,7 +765,7 @@ QString TorrentEngine::stateToString(lt::torrent_status::state_t s, bool paused)
 
 void TorrentEngine::start()
 {
-    if (m_running) return;
+    if (m_running || m_alertThread.isRunning()) return;
     ensureDirs();
     loadDhtState();
     applySettings();
@@ -759,8 +809,9 @@ void TorrentEngine::stop()
     m_alertThread.quit();
     if (!m_alertThread.wait(5000)) {
         DebugLogBuffer::instance().warning("torrent-engine",
-            QStringLiteral("stop(): alert worker did not finish within 5s — proceeding with teardown"));
-        qWarning() << "TorrentEngine::stop() alert worker wait timed out";
+            QStringLiteral("stop(): alert worker timed out, skipping final checkpoint drain"));
+        m_session.pause();
+        return; // never let two threads drain the same alert queue
     }
 
     saveAllResumeData();
@@ -1123,6 +1174,11 @@ static void runPayload(const TorrentRecord& rec, bool forced)
 
 void TorrentEngine::requestPayload(TorrentRecord& rec, bool forced)
 {
+    if (!rec.moves.isEmpty()) {
+        rec.pendingStart = forced ? TorrentRecord::PendingStart::Forced
+                                  : TorrentRecord::PendingStart::Queued;
+        return;
+    }
     if (!rec.selectingFiles) {
         runPayload(rec, forced);
         return;
@@ -1140,7 +1196,7 @@ void TorrentEngine::requestPayload(TorrentRecord& rec, bool forced)
 void TorrentEngine::releaseSelectedPayload(TorrentRecord& rec)
 {
     if (rec.pendingStart == TorrentRecord::PendingStart::None || rec.userPaused
-        || rec.selection.isEmpty() || !rec.handle.is_valid()) return;
+        || !rec.moves.isEmpty() || rec.selection.isEmpty() || !rec.handle.is_valid()) return;
     const auto ti = rec.handle.torrent_file();
     if (!ti || ti->num_files() != rec.selection.size()) return;
 
@@ -1171,30 +1227,24 @@ void TorrentEngine::startTorrent(const QString& infoHash, const QString& newSave
     // A late metadata callback must never override an explicit pause.
     if (it->userPaused) return;
 
-    // Move storage to the user's chosen destination
-    if (!newSavePath.isEmpty() && newSavePath != it->savePath) {
-        it->handle.move_storage(newSavePath.toStdString());
-        it->savePath = newSavePath;
-    }
-
+    if (!newSavePath.isEmpty()) enqueueMoveLocked(*it, newSavePath);
     requestPayload(*it, false);
+}
+
+void TorrentEngine::enqueueMoveLocked(TorrentRecord& rec, const QString& path)
+{
+    if ((rec.moves.isEmpty() ? rec.savePath : rec.moves.last()) == path) return;
+    rec.moves.append(path);
+    if (rec.moves.size() == 1)
+        rec.handle.move_storage(path.toStdString(), lt::move_flags_t::dont_replace);
 }
 
 void TorrentEngine::moveStorage(const QString& infoHash, const QString& newSavePath)
 {
     if (newSavePath.isEmpty()) return;
-
     QMutexLocker lock(&m_mutex);
     auto it = m_records.find(infoHash);
-    if (it == m_records.end() || !it->handle.is_valid()) return;
-    if (newSavePath == it->savePath) return;
-
-    // libtorrent does the heavy lifting — move existing files, verify, then
-    // serve from the new location. dont_replace preserves any pre-existing
-    // files at the destination (matches qBittorrent's default behavior).
-    it->handle.move_storage(newSavePath.toStdString(),
-                            lt::move_flags_t::dont_replace);
-    it->savePath = newSavePath;
+    if (it != m_records.end() && it->handle.is_valid()) enqueueMoveLocked(*it, newSavePath);
 }
 
 void TorrentEngine::resumeTorrent(const QString& infoHash)
@@ -1215,7 +1265,7 @@ void TorrentEngine::pauseTorrent(const QString& infoHash)
     it->pendingStart = TorrentRecord::PendingStart::None;
     it->handle.unset_flags(lt::torrent_flags::auto_managed);
     it->handle.pause();
-    it->handle.save_resume_data(lt::torrent_handle::save_info_dict);
+    requestSaveLocked(*it);
 }
 
 void TorrentEngine::removeTorrent(const QString& infoHash, bool deleteFiles)
@@ -1228,8 +1278,9 @@ void TorrentEngine::removeTorrent(const QString& infoHash, bool deleteFiles)
         lt::remove_flags_t flags{};
         if (deleteFiles)
             flags = lt::session::delete_files;
+        const auto pinned = it->handle.id();
         m_session.remove_torrent(it->handle, flags);
-        m_handleKeyById.remove(it->handle.id());   // drop the pinned identity too
+        m_handleKeyById.remove(pinned);   // drop the pinned identity too
     }
 
     m_records.erase(it);
@@ -1247,7 +1298,7 @@ bool TorrentEngine::requestOwnedRemoval(const QString& token, const QString& has
     for (const auto& pending : m_ownedRemovals)
         if (pending.second.token == token) return false;
     auto record = m_records.find(hash);
-    if (record == m_records.end() || !record->handle.is_valid()) return false;
+    if (record == m_records.end() || !record->handle.is_valid() || !record->moves.isEmpty()) return false;
     const auto handle = record->handle;
     const QString actual = QFileInfo(QString::fromStdString(handle.status().save_path)).canonicalFilePath();
     if (actual.isEmpty() || actual != expectedPath || m_ownedRemovals.count(handle)) return false;
