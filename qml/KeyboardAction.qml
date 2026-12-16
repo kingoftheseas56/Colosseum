@@ -17,6 +17,7 @@ Item {
     // PlayStation-style map: Enter is the universal primary action. Space remains
     // opt-in for controls whose native/scoped convention actually owns it.
     property bool spaceActivates: false
+    property bool repeatActivates: true
     property bool contextEnabled: false
     property bool longPressEnabled: false
     property QtObject command: null
@@ -83,7 +84,7 @@ Item {
     Keys.onPressed: (event) => {
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Select
                 || (action.spaceActivates && event.key === Qt.Key_Space)) {
-            action.activate(Qt.ShortcutFocusReason)
+            if (action.repeatActivates || !event.isAutoRepeat) action.activate(Qt.ShortcutFocusReason)
             event.accepted = true
             return
         }

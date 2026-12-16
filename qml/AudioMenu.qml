@@ -35,6 +35,7 @@ Item {
     signal delayStep(real delta)
     signal resetDelay()
 
+    readonly property bool tvPlayer: menu.Window.window?.televisionMode === true
     readonly property bool many: (tracks || []).length > 1
     property var focusReturnItem: null
     function restoreFocus() {
@@ -56,8 +57,10 @@ Item {
         if (panelOpen) {
             var w = menu.Window.window; menu.focusReturnItem = w ? w.activeFocusItem : null
             Qt.callLater(function() {
+                if (menu.tvPlayer && !menu.panelOpen) return
                 audioList.currentIndex = menu.selectedRowIndex()
                 if (menu.many) audioList.forceActiveFocus(Qt.PopupFocusReason)
+                else if (menu.tvPlayer) audioSpatial.focusInSection(audioPopover, Qt.Key_Down, Qt.PopupFocusReason)
                 else audioPopover.forceActiveFocus(Qt.PopupFocusReason)
             })
         } else if (menu.focusReturnItem) menu.restoreFocus()
@@ -183,6 +186,10 @@ Item {
         border.color: Qt.rgba(1, 1, 1, 0.14)
         clip: true
         focusPolicy: visible ? Qt.TabFocus : Qt.NoFocus
+        KeyboardSpatialNavigator { id: audioSpatial; root: audioPopover }
+        Keys.onPressed: function(event) {
+            if (menu.tvPlayer) event.accepted = audioSpatial.handleTitleArrow(event)
+        }
         Keys.onEscapePressed: { menu.panelOpen = false; event.accepted = true }
         Keys.onTabPressed: function(event) { event.accepted = FocusContainment.move(menu.Window.window, audioPopover, true) }
         Keys.onBacktabPressed: function(event) { event.accepted = FocusContainment.move(menu.Window.window, audioPopover, false) }

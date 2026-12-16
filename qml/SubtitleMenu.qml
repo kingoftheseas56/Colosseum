@@ -19,6 +19,7 @@ Item {
     onCompactPanelChanged: resetBodyViewport()
     readonly property alias appearancePrefs: subtitleStylePrefs
     property bool panelOpen: false
+    readonly property bool tvPlayer: menu.Window.window?.televisionMode === true
     property var player: null
     property var tracks: []
     property alias delegateModel: menu.tracks
@@ -161,6 +162,18 @@ Item {
     signal styleRequested()
     signal fileLoaded(url fileUrl)
     signal onlinePicked(string fileUrl, string title, string lang)
+
+    function dismissPanelLayer() {
+        if (languageCollection.popup.visible) languageCollection.popup.close()
+        else if (fontPicker.popup.visible) fontPicker.popup.close()
+        else if (menu.appearanceOpen) {
+            menu.appearanceOpen = false
+            subtitleSpatial.focusInSection(styleButton, Qt.Key_Down, Qt.PopupFocusReason)
+        } else if (menu.searching) {
+            menu.searching = false
+            subtitleSpatial.focusInSection(searchButton, Qt.Key_Down, Qt.PopupFocusReason)
+        } else menu.panelOpen = false;
+    }
 
     function movePanelFocus(forward) {
         var w = menu.Window.window
@@ -382,7 +395,12 @@ Item {
             return
         }
         var w = menu.Window.window; menu.focusReturnItem = w ? w.activeFocusItem : null
-        Qt.callLater(function() { menu.resetBodyViewport(); panel.forceActiveFocus(Qt.PopupFocusReason) })
+        Qt.callLater(function() {
+            if (menu.tvPlayer && !menu.panelOpen) return
+            menu.resetBodyViewport()
+            if (menu.tvPlayer) subtitleSpatial.focusInSection(panel, Qt.Key_Down, Qt.PopupFocusReason)
+            else panel.forceActiveFocus(Qt.PopupFocusReason)
+        })
     }
 
     Timer { id: pendingTimer; interval: 8000; onTriggered: menu.failPending() }
@@ -469,13 +487,16 @@ Item {
         clip: true
         focusPolicy: visible ? Qt.TabFocus : Qt.NoFocus
 
+        KeyboardSpatialNavigator { id: subtitleSpatial; root: panel; editableVerticalExit: true }
         Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Escape) {
-                if (menu.appearanceOpen) menu.appearanceOpen = false
+                if (menu.tvPlayer) menu.dismissPanelLayer()
+                else if (menu.appearanceOpen) menu.appearanceOpen = false
                 else if (menu.searching) menu.searching = false
                 else menu.panelOpen = false
                 event.accepted = true
-            } else if (event.key === Qt.Key_Down) event.accepted = menu.movePanelFocus(true)
+            } else if (menu.tvPlayer) event.accepted = subtitleSpatial.handleTitleArrow(event)
+            else if (event.key === Qt.Key_Down) event.accepted = menu.movePanelFocus(true)
             else if (event.key === Qt.Key_Up) event.accepted = menu.movePanelFocus(false)
         }
         Keys.onTabPressed: function(event) { event.accepted = FocusContainment.move(menu.Window.window, panel, true) }
@@ -644,7 +665,7 @@ Item {
                                     event.accepted = step(event.key === Qt.Key_Left ? -1 : 1)
                                 else if (event.key === Qt.Key_Home) { keyboardIndex = 0; event.accepted = true }
                                 else if (event.key === Qt.Key_End) { keyboardIndex = menu.externalCount > 0 ? 2 : menu.embeddedCount > 0 ? 1 : 0; event.accepted = true }
-                                else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) { activate(keyboardIndex); event.accepted = true }
+                                else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space || (menu.tvPlayer && event.key === Qt.Key_Select)) { activate(keyboardIndex); event.accepted = true }
                             }
 
                             SegmentButton {
@@ -675,6 +696,9 @@ Item {
 
                     Controls.ComboBox {
                         id: languageCollection
+                        Keys.onPressed: function(event) {
+                            if (menu.tvPlayer) event.accepted = subtitleSpatial.handleTitleChoice(event, languageCollection)
+                        }
                         anchors.right: parent.right
                         anchors.rightMargin: 20
                         y: menu.compactPanel ? filters.y + filters.height + 8 : 77
@@ -1035,6 +1059,9 @@ Item {
                 }
                 Controls.ComboBox {
                     id: fontPicker
+                    Keys.onPressed: function(event) {
+                        if (menu.tvPlayer) event.accepted = subtitleSpatial.handleTitleChoice(event, fontPicker)
+                    }
                     x: 18
                     y: 90
                     width: parent.width - 36
@@ -1446,7 +1473,8 @@ Item {
                 if (next >= 0 && next < colors.length) { keyboardIndex = next; event.accepted = true }
             } else if (event.key === Qt.Key_Home) { keyboardIndex = 0; event.accepted = true }
             else if (event.key === Qt.Key_End) { keyboardIndex = colors.length - 1; event.accepted = true }
-            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space
+                    || (menu.tvPlayer && event.key === Qt.Key_Select)) {
                 swatches.picked(String(colors[keyboardIndex])); event.accepted = true
             }
         }

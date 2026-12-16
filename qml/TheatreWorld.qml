@@ -134,6 +134,8 @@ WorldPage {
     // series page (honest fallback, never a dead spinner).
     function playNextUp(item) {
         if (!theatre.lifecycleActive) return
+        const w = theatre.Window.window
+        const opener = w?.televisionMode === true ? w.shellActivationItem || w.activeFocusItem : null
         theatre.nextUpPlayStarted()
         theatre.cancelNextUpPlay()
         var generation = theatre.nextUpPlayGeneration
@@ -153,8 +155,16 @@ WorldPage {
                                                             item.cover, meta.year || "")
                       : null
             var epTitle = item.title + " - S" + item.resume.season + "E" + item.resume.episode
-            theatre.playRequested(rows[0].infoHash || "", rows[0].fileIdx || 0, epTitle,
-                                  item.cover || "", "series", item.id, rows, ctx || ({}))
+            // Source resolution is async: the remote may have moved since Play.
+            const restore = w && opener && w.shellActivationItem !== undefined
+            const previous = restore ? w.shellActivationItem : null
+            if (restore) w.shellActivationItem = opener
+            try {
+                theatre.playRequested(rows[0].infoHash || "", rows[0].fileIdx || 0, epTitle,
+                                      item.cover || "", "series", item.id, rows, ctx || ({}))
+            } finally {
+                if (restore) w.shellActivationItem = previous
+            }
         }
         // Same source ladder as the player and the picker. This path used to call
         // Torrentio.js directly with no idea the store existed, so removing Torrentio

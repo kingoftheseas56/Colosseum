@@ -30,6 +30,15 @@ Item {
     anchors.fill: parent
     focus: true
 
+    readonly property bool tvPlayer: root.Window.window?.televisionMode === true
+    readonly property bool tvControlsVisible: root.controlsShown && !root.starting && !root.pipMode
+    onTvControlsVisibleChanged: {
+        if (!root.tvPlayer || !root.visible) return
+        if (!root.tvControlsVisible) root.forceActiveFocus(Qt.OtherFocusReason)
+        else root.focusTvPlayPause()
+    }
+    onAnyMenuOpenChanged: if (root.tvPlayer && !root.anyMenuOpen && root.tvControlsVisible) hideTimer.restart()
+
     // ── lanista test bridge (Agent 1's Theatre scenario, chat 47b0d14/80e2f32) ──────
     // Read-only proxies so an automated scenario asserts "playback actually ADVANCED",
     // never the naive "the page opened". Read via `qml-get {object:"player", props:[…]}`
@@ -285,6 +294,7 @@ Item {
             root.resumeChoiceFocusReturnItem = null
             root.restoreKeyboardFocus(target)
         }
+        if (root.tvPlayer && !root.resumeChoiceOpen && root.tvControlsVisible) hideTimer.restart()
     }
     property real resumeChoiceSec: -1          // the saved position the overlay offers
     property bool resumePromptConsumed: false  // prompt only once per source load
@@ -314,6 +324,7 @@ Item {
 
     // --- hotkeys (Feature 7): keyboard shortcuts sheet visibility ---
     property bool shortcutsOpen: false
+    onShortcutsOpenChanged: if (root.tvPlayer && !root.shortcutsOpen && root.tvControlsVisible) hideTimer.restart()
 
     property bool browserOpen: false      // Feature 8: the episode/source drawer
     // Feature 8: the traveling episode queue (playbackContext.episodeQueue) retained so
@@ -409,7 +420,10 @@ Item {
     }
     function restoreKeyboardFocus(item) {
         var target = item && item.visible && item.enabled ? item : root
-        Qt.callLater(function() { if (target && target.forceActiveFocus) target.forceActiveFocus(Qt.TabFocusReason) })
+        Qt.callLater(function() {
+            if ((!root.tvPlayer || (root.visible && root.tvControlsVisible && !root.anyMenuOpen))
+                    && target && target.forceActiveFocus) target.forceActiveFocus(Qt.TabFocusReason)
+        })
     }
     function moveKeyboardFocus(forward) {
         var item = root.currentKeyboardFocusItem()
@@ -3616,7 +3630,7 @@ Item {
         if (playerTouchSurface) playerTouchSurface.cancelGesture()
         if (root.seeking) root.cancelSeekGesture()
     }
-    function seekTo(sec) {
+    function seekTo(sec, wake) {
         var target = root.clamp(sec, 0, Math.max(0, mpv.duration))
         if (root.fileReady && !root.starting && !root.recoveryResumePending)
             root.recoveryPositionSec = target
@@ -3624,7 +3638,7 @@ Item {
         seekSettleGuard.restart()
         root.activityDiscontinuity(target)   // Activity (§9 Lane A): central seekTo() path
         mpv.seekExact(target)
-        root.wakeChrome()
+        if (wake !== false) root.wakeChrome()
     }
     function seekStep(delta) {
         if (mpv.duration > 0) {
@@ -3667,14 +3681,14 @@ Item {
         if (typeof WatchPartyUi !== "undefined")
             WatchPartyUi.updateLocalParticipantState(roomReady, WatchPartySync.syncStatus)
     }
-    function requestUserSeekTo(sec) {
+    function requestUserSeekTo(sec, wake) {
         var target = root.clamp(sec, 0, Math.max(0, mpv.duration))
         if (typeof WatchPartySync !== "undefined" && WatchPartySync.active) {
             WatchPartySync.requestLocalSeek(target)
-            root.wakeChrome()
+            if (wake !== false) root.wakeChrome()
             return
         }
-        root.seekTo(target)
+        root.seekTo(target, wake)
     }
     function requestUserSeekStep(delta) {
         if (typeof WatchPartySync !== "undefined" && WatchPartySync.active) {
@@ -4097,6 +4111,15 @@ Item {
         if (root.smartPickLoading) { root.backRequested(); return }
         if (root.touchLocked) { root.touchLocked = false; root.wakeChrome(); return }
         if (root.shortcutsOpen) { root.shortcutsOpen = false; return }
+        if (root.tvPlayer && !root.pipMode) {
+            if (subMenu.panelOpen) { subMenu.dismissPanelLayer(); return }
+            if (speedMenu.panelOpen && speedMenu.dismissChoicePopup()) return
+            if (!root.anyMenuOpen && !root.resumeChoiceOpen && root.tvControlsVisible) {
+                hideTimer.stop()
+                root.controlsShown = false
+                return
+            }
+        }
         if (root.anyMenuOpen) root.closeMenus()
         else root.backRequested()
     }
@@ -4138,6 +4161,56 @@ Item {
         else
             mpv.subtitleTrack = tracks[idx + 1].id
     }
+    function focusTvPlayPause() {
+        if (root.tvPlayer && root.tvControlsVisible && root.activeFocus && chrome.visible
+                && !root.anyMenuOpen && !root.resumeChoiceOpen && !root.shortcutsOpen)
+            playPauseButton.keyboardFace.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function seekTvStep(direction) {
+        if (mpv.duration <= 0 || root.starting) return
+        // Repeat from the most recent requested position, even before Media3/mpv
+        // has reported it back. A remote seek must not wake hidden chrome.
+        const base = root.seekTargetSec >= 0 ? root.seekTargetSec : mpv.position
+        root.requestUserSeekTo(base + direction * playerSettings.seekStepSeconds, false)
+    }
+    function handleTvKey(event) {
+        if (!root.tvPlayer || root.pipMode || (event.modifiers & ~Qt.KeypadModifier)) return false
+        const key = event.key
+        if (key === Qt.Key_Back || key === Qt.Key_Escape) {
+            if (!event.isAutoRepeat) root.requestEscape()
+            return true
+        }
+        const arrow = hudSpatial.isDirectionalKey(key)
+        const ok = key === Qt.Key_Select || key === Qt.Key_Return || key === Qt.Key_Enter
+        if (!arrow && !ok) return false
+        // The active panel owns its keys. Do not turn a panel edge into a seek,
+        // volume change or focus move in the transport underneath it.
+        if (root.anyMenuOpen || root.resumeChoiceOpen || root.shortcutsOpen || root.touchLocked)
+            return true
+        if (!root.tvControlsVisible) {
+            if (key === Qt.Key_Left || key === Qt.Key_Right)
+                root.seekTvStep(key === Qt.Key_Left ? -1 : 1)
+            else if (ok) {
+                if (!event.isAutoRepeat) root.togglePlayPause()
+            } else root.wakeChrome()
+            return true
+        }
+        root.wakeChrome()
+        if (root.activeFocus) {
+            root.focusTvPlayPause()
+            if (ok && !event.isAutoRepeat) root.togglePlayPause()
+        } else if (seekKeyboard.activeFocus && (key === Qt.Key_Left || key === Qt.Key_Right)) {
+            root.seekTvStep(key === Qt.Key_Left ? -1 : 1)
+        } else if (arrow && topSpatial.activeItem()) {
+            if (!topSpatial.handle(event) && key === Qt.Key_Down)
+                hudSpatial.focusInSection(bottomDock, key, Qt.TabFocusReason, topSpatial.activeItem())
+        } else if (arrow) {
+            if (!hudSpatial.handle(event) && key === Qt.Key_Up)
+                topSpatial.focusInSection(playerTopScrim, key, Qt.TabFocusReason, hudSpatial.activeItem())
+        }
+        return true
+    }
+
     // Feature 7: key presses resolve to a registry action id, then dispatch through ONE switch
     // that preserves each shortcut's exact prior behavior. (Fullscreen toggle retired — the app
     // is always fullscreen.)
@@ -4341,9 +4414,13 @@ Item {
             streamWatchdog.restart()
         else if (!visible)
             streamWatchdog.stop()
-        if (visible)
+        if (visible) {
             root.forceActiveFocus()
-        else if (typeof Stream !== "undefined") {
+            if (root.tvPlayer && root.tvControlsVisible) {
+                root.focusTvPlayPause()
+                hideTimer.restart()
+            }
+        } else if (typeof Stream !== "undefined") {
             // backed out mid-load on the kept-alive page: don't leave the 1 Hz stats poll running
             Stream.unwatchStats()
             root.streamStatsSeen = false
@@ -5058,7 +5135,8 @@ Item {
         id: hideTimer
         interval: mpv.pause || root.starting ? 4500 : 1800
         repeat: false
-        onTriggered: if (!mpv.pause && !root.starting && !root.seeking && !root.anyMenuOpen) root.controlsShown = false
+        onTriggered: if ((!mpv.pause || (root.tvPlayer && !root.pipMode)) && !root.starting && !root.seeking
+            && !root.anyMenuOpen && (!root.tvPlayer || (!root.resumeChoiceOpen && !root.shortcutsOpen))) root.controlsShown = false
     }
 
     Timer {
@@ -5209,10 +5287,15 @@ Item {
     }
 
     Keys.onPressed: function(event) {
-        root.handlePlayerHotkey(event)
+        if (root.handleTvKey(event)) event.accepted = true
+        else root.handlePlayerHotkey(event)
     }
 
     Keys.onReleased: function(event) {
+        if (root.tvPlayer) {
+            hudSpatial.handleRelease(event)
+            topSpatial.handleRelease(event)
+        }
         if (event.key !== Qt.Key_Space)
             return
         event.accepted = true
@@ -5237,7 +5320,8 @@ Item {
 
     Rectangle {
         id: chrome
-        enabled: !root.touchLocked
+        enabled: !root.touchLocked && (!root.tvPlayer || root.controlsShown)
+        onVisibleChanged: if (visible) root.focusTvPlayPause()
         x: 0
         y: 0
         width: root.chromeVisibleWidth
@@ -5257,6 +5341,9 @@ Item {
         // transparent->black scrim carries edge readability; free-floating groups sit over it.
         // Left: circular back + NOW PLAYING micro-label, title, episode/metadata. Right:
         // minimize + close only. Fullscreen lives ONCE, in the bottom transport group.
+        KeyboardSpatialNavigator { id: hudSpatial; root: bottomDock }
+        KeyboardSpatialNavigator { id: topSpatial; root: playerTopScrim }
+
         Item {
             id: playerTopScrim
             anchors.left: parent.left
@@ -6852,7 +6939,10 @@ Item {
                         readonly property real maximumValue: Math.max(0, mpv.duration)
                         readonly property real stepSize: root.seekForwardSeconds
                         Keys.onPressed: function(event) {
-                            if (event.key === Qt.Key_Left) {
+                            if (root.tvPlayer && !(event.modifiers & ~Qt.KeypadModifier)
+                                    && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
+                                event.accepted = false // TV transport owns repeated seeks.
+                            } else if (event.key === Qt.Key_Left) {
                                 root.requestUserSeekStep(-root.seekBackSeconds); event.accepted = true
                             } else if (event.key === Qt.Key_Right) {
                                 root.requestUserSeekStep(root.seekForwardSeconds); event.accepted = true
@@ -7004,6 +7094,7 @@ Item {
                         onClicked: root.requestUserSeekStep(-root.seekBackSeconds)
                     }
                     RoundButton {
+                        id: playPauseButton
                         objectName: "playerPlayPauseButton"
                         size: tight ? 46 : 48
                         icon: mpv.pause ? "play" : "pause"
@@ -7258,6 +7349,7 @@ Item {
         property string actionLabel: ""
         property bool hero: false
         property bool active: false
+        readonly property alias keyboardFace: roundKeyboard
         signal clicked()
         width: size
         height: size
@@ -7299,8 +7391,10 @@ Item {
             onClicked: rb.clicked()
         }
         KeyboardAction {
+            id: roundKeyboard
             anchors.fill: parent
             pointerEnabled: false
+            repeatActivates: !root.tvPlayer
             accessibleName: rb.actionLabel.length ? rb.actionLabel : rb.icon
             focusRadius: rb.width / 2
             onTriggered: {
@@ -7375,7 +7469,9 @@ Item {
                 readonly property real maximumValue: 100
                 readonly property real stepSize: 5
                 Keys.onPressed: function(event) {
-                    if (event.key === Qt.Key_Left || event.key === Qt.Key_Down) {
+                    if (root.tvPlayer && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+                        event.accepted = false // Up/Down leave the volume slider on TV.
+                    } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Down) {
                         root.adjustVolume(event.modifiers & Qt.ShiftModifier ? -1 : -5)
                         event.accepted = true
                     } else if (event.key === Qt.Key_Right || event.key === Qt.Key_Up) {
@@ -7616,12 +7712,20 @@ Item {
         property bool panelOpen: false
         property bool nonDefault: Math.abs(mpv.speed - 1) > 0.001
         property var focusReturnItem: null
+        function dismissChoicePopup() {
+            if (!qualityChoice.popup.visible) return false
+            qualityChoice.popup.close()
+            return true
+        }
         onPanelOpenChanged: {
             if (panelOpen) {
                 sm.focusReturnItem = root.currentKeyboardFocusItem()
                 var idx = 0; for (var i = 0; i < root.speedChoices.length; ++i) if (Math.abs(root.speedChoices[i] - mpv.speed) < 0.01) { idx = i; break }
                 speedChoiceRepeater.keyboardIndex = idx
-                Qt.callLater(function() { speedChoiceRepeater.forceActiveFocus(Qt.PopupFocusReason) })
+                Qt.callLater(function() {
+                    if (!root.tvPlayer) speedChoiceRepeater.forceActiveFocus(Qt.PopupFocusReason)
+                    else if (sm.panelOpen) speedChoiceRepeater.itemAt(idx)?.focusKeyboard()
+                })
             } else if (sm.focusReturnItem) { var target = sm.focusReturnItem; sm.focusReturnItem = null; root.restoreKeyboardFocus(target) }
         }
         width: 40
@@ -7680,7 +7784,14 @@ Item {
             // Reparented to full-screen chrome so rows above the dock stay clickable.
             parent: chrome
             visible: sm.panelOpen
-            Keys.onEscapePressed: { sm.panelOpen = false; event.accepted = true }
+            KeyboardSpatialNavigator { id: speedSpatial; root: speedPopup }
+            Keys.onPressed: function(event) {
+                if (root.tvPlayer) event.accepted = speedSpatial.handleTitleArrow(event)
+            }
+            Keys.onEscapePressed: {
+                if (!root.tvPlayer || !sm.dismissChoicePopup()) sm.panelOpen = false
+                event.accepted = true
+            }
             Keys.onTabPressed: function(event) { event.accepted = FocusContainment.move(root.Window.window, speedPopup, true) }
             Keys.onBacktabPressed: function(event) { event.accepted = FocusContainment.move(root.Window.window, speedPopup, false) }
             z: 40
@@ -7793,7 +7904,7 @@ Item {
                 id: speedChoiceRepeater
                 property int keyboardIndex: 0
                 model: root.speedChoices
-                focusPolicy: sm.panelOpen ? Qt.TabFocus : Qt.NoFocus
+                focusPolicy: sm.panelOpen && !root.tvPlayer ? Qt.TabFocus : Qt.NoFocus
                 Keys.onPressed: function(event) {
                     if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
                         var next = keyboardIndex + (event.key === Qt.Key_Up ? -1 : 1)
@@ -7813,6 +7924,16 @@ Item {
                     radius: 9
                     property bool selected: Math.abs(mpv.speed - modelData) < 0.01
                     function choose() { mpv.speed = modelData; sm.panelOpen = false; root.wakeChrome() }
+                    function focusKeyboard() { speedRowKey.forceActiveFocus(Qt.PopupFocusReason) }
+                    KeyboardAction {
+                        id: speedRowKey
+                        anchors.fill: parent
+                        pointerEnabled: false
+                        visible: root.tvPlayer
+                        accessibleName: Math.abs(modelData - 1) < 0.01 ? qsTr("Normal") : modelData + "×"
+                        onActiveFocusChanged: if (activeFocus) speedScroll.reveal(parent.y, height)
+                        onTriggered: parent.choose()
+                    }
                     color: selected ? Qt.rgba(1, 1, 1, 0.10) : (speedMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.05) : "transparent")
                     border.width: (selected || (sleepChoiceRepeater.activeFocus && sleepChoiceRepeater.keyboardIndex === index)) ? (sleepChoiceRepeater.activeFocus && sleepChoiceRepeater.keyboardIndex === index ? 2 : 1) : 0
                     border.color: sleepChoiceRepeater.activeFocus && sleepChoiceRepeater.keyboardIndex === index ? theme.gold : Qt.rgba(1, 1, 1, 0.10)
@@ -7853,7 +7974,7 @@ Item {
                 objectName: "playerSleepChoices"
                 property int keyboardIndex: 0
                 model: root.sleepPresets
-                focusPolicy: sm.panelOpen && root.sleepPresets.length > 0 ? Qt.TabFocus : Qt.NoFocus
+                focusPolicy: sm.panelOpen && !root.tvPlayer && root.sleepPresets.length > 0 ? Qt.TabFocus : Qt.NoFocus
                 Keys.onPressed: function(event) {
                     if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
                         var next = keyboardIndex + (event.key === Qt.Key_Up ? -1 : 1)
@@ -7873,6 +7994,13 @@ Item {
                     radius: 9
                     property bool selected: root.sleepPresetSelected(modelData)
                     function choose() { root.setSleepTimer(modelData); sm.panelOpen = false; root.wakeChrome() }
+                    KeyboardAction {
+                        anchors.fill: parent
+                        pointerEnabled: false
+                        visible: root.tvPlayer
+                        accessibleName: modelData.label
+                        onTriggered: parent.choose()
+                    }
                     color: selected ? Qt.rgba(1, 1, 1, 0.10) : (sleepMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.05) : "transparent")
                     border.width: selected ? 1 : 0
                     border.color: Qt.rgba(1, 1, 1, 0.10)
@@ -7912,7 +8040,7 @@ Item {
                 id: cancelSleepRow
                 visible: root.sleepTimerActive
                 focusPolicy: visible && sm.panelOpen ? Qt.TabFocus : Qt.NoFocus
-                Keys.onPressed: function(event) { if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) { root.cancelSleepTimer(); sm.panelOpen = false; event.accepted = true } else if (event.key === Qt.Key_Escape) { sm.panelOpen = false; event.accepted = true } }
+                Keys.onPressed: function(event) { if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space || (root.tvPlayer && event.key === Qt.Key_Select)) { root.cancelSleepTimer(); sm.panelOpen = false; event.accepted = true } else if (event.key === Qt.Key_Escape) { sm.panelOpen = false; event.accepted = true } }
                 x: parent.width / 2 + 8
                 y: 46 + root.sleepPresets.length * 38
                 width: parent.width / 2 - 16
@@ -7967,7 +8095,7 @@ Item {
                     readonly property var values: [5, 10, 30, 60]
                     property int keyboardIndex: Math.max(0, values.indexOf(playerSettings.seekStepSeconds))
                     model: values
-                    focusPolicy: sm.panelOpen ? Qt.TabFocus : Qt.NoFocus
+                    focusPolicy: sm.panelOpen && !root.tvPlayer ? Qt.TabFocus : Qt.NoFocus
                     Keys.onPressed: function(event) {
                         if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
                             var next = keyboardIndex + (event.key === Qt.Key_Left ? -1 : 1)
@@ -7985,6 +8113,13 @@ Item {
                         color: playerSettings.seekStepSeconds === modelData ? Qt.rgba(1, 1, 1, 0.16) : (pillArea.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.05))
                         border.width: skipStepRepeater.activeFocus && skipStepRepeater.keyboardIndex === index ? 2 : 1
                         border.color: (skipStepRepeater.activeFocus && skipStepRepeater.keyboardIndex === index) || playerSettings.seekStepSeconds === modelData ? theme.gold : Qt.rgba(1, 1, 1, 0.10)
+                        KeyboardAction {
+                            anchors.fill: parent
+                            pointerEnabled: false
+                            visible: root.tvPlayer
+                            accessibleName: modelData + "s"
+                            onTriggered: playerSettings.seekStepSeconds = modelData
+                        }
                         Text {
                             anchors.centerIn: parent
                             text: modelData + "s"
@@ -8008,7 +8143,11 @@ Item {
                 color: theme.inkDimmer; font.family: theme.hud; font.pixelSize: 12
             }
             ComboBox {
+                id: qualityChoice
                 objectName: "smartPlayQualityChoice"
+                Keys.onPressed: function(event) {
+                    if (root.tvPlayer) event.accepted = speedSpatial.handleTitleChoice(event, qualityChoice)
+                }
                 x: 150; y: parent.skipStepTop + 66; width: parent.width - 168; height: 32
                 readonly property var values: ["1080p", "4k", "off"]
                 model: [qsTr("1080p"), qsTr("4K"), qsTr("Off")]
@@ -8032,7 +8171,9 @@ Item {
             if (panelOpen) {
                 fm.focusReturnItem = root.currentKeyboardFocusItem()
                 fillChoiceRepeater.keyboardIndex = Math.max(0, root.fillModeIndex)
-                Qt.callLater(function() { fillChoiceRepeater.forceActiveFocus(Qt.PopupFocusReason) })
+                Qt.callLater(function() {
+                    if (!root.tvPlayer || fm.panelOpen) fillChoiceRepeater.forceActiveFocus(Qt.PopupFocusReason)
+                })
             } else if (fm.focusReturnItem) { var target = fm.focusReturnItem; fm.focusReturnItem = null; root.restoreKeyboardFocus(target) }
         }
         width: 48
@@ -8103,7 +8244,7 @@ Item {
                         if (next >= 0 && next < root.fillModes.length) { keyboardIndex = next; event.accepted = true }
                     } else if (event.key === Qt.Key_Home) { keyboardIndex = 0; event.accepted = true }
                     else if (event.key === Qt.Key_End) { keyboardIndex = root.fillModes.length - 1; event.accepted = true }
-                    else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) { root.applyFill(keyboardIndex); fm.panelOpen = false; event.accepted = true }
+                    else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space || (root.tvPlayer && event.key === Qt.Key_Select)) { root.applyFill(keyboardIndex); fm.panelOpen = false; event.accepted = true }
                 }
                 delegate: Rectangle {
                     required property int index

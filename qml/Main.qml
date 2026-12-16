@@ -1871,7 +1871,7 @@ Window {
     }
     Shortcut {
         sequences: escapeCommand.sequences
-        autoRepeat: worldStack.current !== "Vinyl"
+        autoRepeat: worldStack.current !== "Vinyl" && !(win.televisionMode && win.playerOpen)
         enabled: !(feriaLayer.open && feriaLayer.item && feriaLayer.item.hostFullScreenActive)
         onActivated: escapeCommand.invoke("shortcut")
     }
@@ -4230,7 +4230,7 @@ Window {
         win.cancelCatalogueRoute()
         setGuiStallContext("open", "Player")
         win.smartPickPlayerPending = true
-        win.playerOpen = true
+        win.showPlayer()
         if (!playerLayer.item) {
             win.queueSmartPickPlayerOpen(title, backdrop, subType, subId, playbackContext)
             return
@@ -4252,7 +4252,7 @@ Window {
     function openPlayer(infoHash, fileIdx, title, backdrop, subType, subId, streamCandidates, playbackContext) {
         win.cancelCatalogueRoute()
         setGuiStallContext("open", "Player")
-        win.playerOpen = true
+        win.showPlayer()
         if (!playerLayer.item) {
             win.queueDirectPlayerOpen(infoHash, fileIdx, title, backdrop, subType, subId,
                                       streamCandidates || [], playbackContext || ({}))
@@ -4279,7 +4279,7 @@ Window {
             playerLayer.item.syncWatchPartyPlayerObservation()
             return true
         }
-        win.playerOpen = true
+        win.showPlayer()
         if (!playerLayer.item) {
             win.queueWatchPartyPlayerOpen()
             return true
@@ -4290,10 +4290,14 @@ Window {
                                     [candidate], { "watchPartyJoin": true })
         return true
     }
+    function showPlayer() {
+        if (win.televisionMode && !win.playerOpen && !shellLayerFocus.openers.has(playerLayer))
+            shellLayerFocus.remember(playerLayer)
+        win.playerOpen = true
+    }
     onPlayerOpenChanged: {
         if (playerOpen || !win.televisionMode || !shellLayerFocus.openers.has(playerLayer)) return
-        if (vaultLayer.open) shellLayerFocus.restore(playerLayer, () => vaultLayer.item?.focusTvTitleEntry())
-        else shellLayerFocus.discard(playerLayer)
+        shellLayerFocus.restore(playerLayer, () => vaultLayer.open && vaultLayer.item?.focusTvTitleEntry())
     }
     function closePlayer() {
         if (win.smartPickPlayerPending && theatreSeriesLayer.item && theatreSeriesLayer.item.cancelSmartPick)
@@ -5701,7 +5705,7 @@ Window {
         currentSurface = wallpaperWorldForSession(rec)
         refreshWallpaper()
         if (rec.contentKind === "movie") {
-            win.playerOpen = true
+            win.showPlayer()
             if (!playerLayer.item) {
                 win.queuePlayerSessionOpen(rec.id)
                 return

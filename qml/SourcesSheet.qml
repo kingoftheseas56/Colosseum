@@ -239,6 +239,18 @@ Item {
     // downloadError does) but turns the sentence off. Default true: every other world is unchanged.
     property bool showDownloadError: true
 
+    // Picking a transport is part of the card/episode's Play action. On TV,
+    // hand that opener to Main before the sources layer disappears under video.
+    function startPlayback(play) {
+        const w = sheet.Window.window
+        if (w?.televisionMode !== true || w.shellActivationItem === undefined) {
+            play(false)
+            return
+        }
+        const previous = w.shellActivationItem
+        w.shellActivationItem = sheet.focusReturnItem || previous
+        try { play(true) } finally { w.shellActivationItem = previous }
+    }
     function activateSource(index, sourceRows) {
         var available = sourceRows || sheet.visibleRows
         if (index < 0 || index >= available.length) return
@@ -252,8 +264,10 @@ Item {
                 sheet.refreshVaultLocalRows(); return
             }
             var path = row.localPath
-            sheet.hide()
-            sheet.localMediaRequested(path)
+            sheet.startPlayback(function() {
+                sheet.hide()
+                sheet.localMediaRequested(path)
+            })
             return
         }
         if (sheet.mode !== "play") {
@@ -277,7 +291,10 @@ Item {
                     candidates.splice(firstMatch, 0, row)
                 }
             }
-            sheet.playRequested(row.infoHash, row.fileIdx, sheet.title, sheet.backdropUrl, sheet.subType, sheet.subId, candidates, sheet.playbackContext)
+            sheet.startPlayback(function(tv) {
+                sheet.playRequested(row.infoHash, row.fileIdx, sheet.title, sheet.backdropUrl, sheet.subType, sheet.subId, candidates, sheet.playbackContext)
+                if (tv && sheet.Window.window?.playerOpen && !sheet.smartPickInPlayer) sheet.hide()
+            })
         }
     }
     function copySource(index) {
@@ -446,7 +463,7 @@ Item {
         sheet.cancelNuvio();
         sheet.closeSourceContext(false);
         var w=sheet.Window.window
-        sheet.focusReturnItem=w ? w.activeFocusItem : null
+        sheet.focusReturnItem = w ? ((w.televisionMode === true && w.shellActivationItem) || w.activeFocusItem) : null
         sheet.mode = (pickMode === "download" || pickMode === "season") ? pickMode : "play";
         sheet.pickSeason = (context && context.season !== undefined) ? Number(context.season) : 0;
         sheet.subType = type ? type : "";
@@ -711,7 +728,11 @@ Item {
         smartGraceTimer.stop();
         smartCapTimer.stop();
         var target=sheet.focusReturnItem; sheet.focusReturnItem=null
-        if(target) Qt.callLater(function(){ if(target.visible&&target.enabled) target.forceActiveFocus(Qt.PopupFocusReason) })
+        if (target) Qt.callLater(function() {
+            const w = sheet.Window.window
+            if (w?.televisionMode === true && w.playerOpen) return // Do not retake focus from video.
+            if (target.visible && target.enabled) target.forceActiveFocus(Qt.PopupFocusReason)
+        })
     }
 
     // the mode's row universe: season mode sees only full-season torrents,
