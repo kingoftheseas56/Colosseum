@@ -210,15 +210,20 @@ const fullCue = { spineHref: CH, sentence: { start: 0, end: 20 }, word: { start:
     const L = {}
     runInNewContext(logic.replace(/^\.pragma library.*$/m, ''), L)
     const initial = L.readAlongStyle({ readAlong: { wordScale: 1 } })
-    check(initial.effect === 'enlarge' && initial.wordScale === 1.35 && initial.colour === 'grey',
-        'legacy defaults start with Enlarge at 1.35')
+    check(initial.effect === 'enlarge' && initial.wordScale === 1.35 && initial.colour === 'gold' && initial.mode === 'word',
+        'default to the gold Enlarge treatment at 1.35')
+    const base = {wordSpacing: 0.07}
+    check(L.appearanceToPaper(base, true).wordSpacing === 0.24 &&
+          L.appearanceToPaper(base, false).wordSpacing === 0.07 &&
+          L.appearanceToPaper({wordSpacing: 0.4}, true).wordSpacing === 0.4,
+          'Wide spacing is temporary and preserves a wider reader setting')
     const W = makeWorld(initial)
     W.painter.paint(fullCue)
     check(!!cloneLayerOf(W.body), 'enlarged word on first cue')
     let appearance = { theme: 'night' }
-    for (const effect of ['underline', 'highlight', 'squiggly', 'strikethrough', 'enlarge']) {
+    for (const effect of ['underline', 'highlight', 'spotlight', 'flow', 'squiggly', 'strikethrough', 'enlarge']) {
         appearance = L.mergeReadAlong(appearance, { effect })
-        for (const colour of ['grey', 'orange', 'pink', 'blue', 'yellow', 'green']) {
+        for (const colour of ['gold', 'grey', 'orange', 'pink', 'blue', 'yellow', 'green']) {
             appearance = L.mergeReadAlong(appearance, { colour })
             W.painter.setStyle(L.readAlongStyle(JSON.parse(JSON.stringify(appearance))))
             const last = W.overlayRecords[0].draws.at(-1)
@@ -226,6 +231,10 @@ const fullCue = { spineHref: CH, sentence: { start: 0, end: 20 }, word: { start:
                 !!cloneLayerOf(W.body) === (effect === 'enlarge'), effect + ' / ' + colour)
         }
     }
+    W.painter.setStyle({mode: 'sentence'})
+    W.painter.setStyle({mode: 'sentenceWord', effect: 'flow'})
+    check(W.overlayRecords[0].draws.at(-1).kind === 'word' && W.overlayRecords[0].draws.at(-1).o.sentence,
+        'restores the paused word and sentence when changing from sentence-only to Flow')
     check(appearance.theme === 'night', 'preserved unrelated reader settings')
 }
 

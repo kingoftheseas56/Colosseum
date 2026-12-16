@@ -640,7 +640,7 @@ function fontFamilyFor(name) {
 // sizePct 50..300 (→ px 9..54, 100% == 18px), weight snapped to the 100 step, spacings to
 // their rem ranges, enums to their known values. The ruler + readAlong fields are
 // intentionally NOT part of this payload — they drive native overlays, not the paper.
-function appearanceToPaper(settings) {
+function appearanceToPaper(settings, readAndListen) {
     var s = settings || {}
     var pct = Number.isFinite(s.sizePct) ? clamp_(s.sizePct, 50, 300)
             : Number.isFinite(s.sizePx) ? clamp_((s.sizePx / 18) * 100, 50, 300) : 100
@@ -657,7 +657,8 @@ function appearanceToPaper(settings) {
         marginPx: clamp_(s.marginPx === undefined ? 72 : s.marginPx, 24, 160),
         justify: s.justify === undefined ? true : !!s.justify,
         flow: s.flow === "scrolled" ? "scrolled" : "paginated",
-        wordSpacing: clamp_(s.wordSpacing === undefined ? 0 : s.wordSpacing, 0, 1),
+        // Wide is a temporary floor. Never write it into the book's appearance.
+        wordSpacing: clamp_(s.wordSpacing === undefined ? 0 : s.wordSpacing, readAndListen ? 0.24 : 0, 1),
         letterSpacing: clamp_(s.letterSpacing === undefined ? 0 : s.letterSpacing, 0, 0.5),
         paraSpacing: clamp_(s.paraSpacing === undefined ? 0 : s.paraSpacing, 0, 2),
         paraIndent: indent,
@@ -988,14 +989,14 @@ function readAlongModeValid_(mode) {
     return mode === "sentence" || mode === "word" || mode === "sentenceWord"
 }
 function readAlongDefaults() {
-    return { mode: "sentenceWord", effect: "enlarge", colour: "grey", wordScale: 1.35 }
+    return { mode: "word", effect: "enlarge", colour: "gold", wordScale: 1.35 }
 }
 function applyReadAlongOptions_(v, patch) {
     var p = patch || {}
     if (readAlongModeValid_(p.mode)) v.mode = p.mode
-    if (["enlarge", "highlight", "underline", "squiggly", "strikethrough"].indexOf(p.effect) >= 0)
+    if (["enlarge", "highlight", "underline", "spotlight", "flow", "squiggly", "strikethrough"].indexOf(p.effect) >= 0)
         v.effect = p.effect
-    if (["grey", "blue", "yellow", "green", "pink", "orange"].indexOf(p.colour) >= 0)
+    if (["gold", "grey", "blue", "yellow", "green", "pink", "orange"].indexOf(p.colour) >= 0)
         v.colour = p.colour
     // Older profiles used 1.0 to mean no enlargement.
     if (Number.isFinite(p.wordScale) && p.wordScale > 1)

@@ -665,6 +665,7 @@ void LiveNarration::paint() {
     const auto href=corpus.hrefs[w.doc];
     QVariantMap location{{"spineHref",href},{"canonicalStart",w.start},{"canonicalEnd",w.end}};
     QVariantMap value{{"spineHref",href},{"sentence",span(w.sentenceStart,w.sentenceEnd)},{"word",span(w.start,w.end)}};
+    value.insert(QStringLiteral("durationMs"), qMax<qint64>(0, cue->to - s->position));
     emit navigationRequested(location);
     emit paintRequested(value);
 }

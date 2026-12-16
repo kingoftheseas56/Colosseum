@@ -485,6 +485,10 @@ FocusScope {
         const file = audiobookDownloads.localFiles(audioRecordingKey)[index]
         return !!file && ReadAlong.hasSavedTiming(bookPath, file)
     }
+    onReadAlongAvailableChanged: {
+        if (bookReady && !personalStateSealed && bookPath)
+            paper.setAppearance(L.appearanceToPaper(appearance, readAlongAvailable))
+    }
     function toggleReadAndListen() {
         if (!canReadAndListen) return
         if (readAlongAvailable) {
@@ -885,6 +889,8 @@ FocusScope {
         if (shell.bookPath === "" || shell.personalStateSealed) return
         var patch = {}
         patch[key] = value
+        if (key === "effect")
+            patch.mode = ["highlight", "spotlight", "flow"].includes(value) ? "sentenceWord" : "word"
         shell.appearance = L.mergeReadAlong(shell.appearance, patch)
         shell.appearanceStore = L.applyStorePatch(shell.appearanceStore, shell.bookId,
                                                   "readAlong", L.readAlongFrom(shell.appearance))
@@ -940,7 +946,10 @@ FocusScope {
             paper.focusPaper()
         }
         function onClearRequested() { paper.clearReadAlong() }
-        function onPaintRequested(cue) { paper.paintReadAlong(cue) }
+        function onPaintRequested(cue) {
+            const speed = shell.audioSession?.speed || 1
+            paper.paintReadAlong(Object.assign({}, cue, { durationMs: cue.durationMs / speed || 0 }))
+        }
         function onNavigationRequested(location) {
             if (shell.pendingReadAlongJump || shell.syncSpine !== location.spineHref) {
                 shell.syncSpine = location.spineHref
@@ -1079,7 +1088,7 @@ FocusScope {
         shell.appearanceStore = newStore
         shell.appearance = L.effectiveAppearance(newStore, shell.bookId)
         persistAppearanceStore()
-        paper.setAppearance(L.appearanceToPaper(shell.appearance))
+        paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable))
     }
 
     // A single appearance edit from the panel: route it through the STORE (applyStorePatch
@@ -1384,7 +1393,7 @@ FocusScope {
                 // THIS book's effective appearance — defaults overlaid by its own patch.
                 shell.appearanceStore = L.appearanceStore(Reader2Bridge.settingsGet())
                 shell.appearance = L.effectiveAppearance(shell.appearanceStore, shell.bookId)
-                paper.setAppearance(L.appearanceToPaper(shell.appearance))           // first paint = the persisted appearance
+                paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable))           // first paint = the persisted appearance
                 shell.followOn = false                            // read-along Follow resets per book (default OFF)
                 shell.lastSyncedAudioChapter = -1                 // fresh book → no prior audio-chapter sync
                 // Your Colosseum reading activity (Slice D8) — a fresh session + bookkeeping

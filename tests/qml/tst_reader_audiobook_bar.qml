@@ -39,6 +39,8 @@ TestCase {
         id: fakeBridge
         function bookmarksGet(id) { return [] }
         function annotationsGet(id) { return [] }
+        function settingsGet() { return {} }
+        function settingsSaveForGeneration(all, generation) {}
         function bookKey(path) { return path }
         property bool personalStateSealed: false
         property int personalStateGeneration: 0
@@ -117,6 +119,24 @@ TestCase {
     function cleanup() { if (shell) shell.destroy(); if (stub) stub.destroy(); shell = null; chrome = null; stub = null; wait(0) }
     function named(n) { return findChild(shell, n) }
     function panel() { chrome.openPanelTo("audio", "contents"); wait(350) }
+    function test_highlightPresets() {
+        shell.width = 390
+        shell.openBook("ordinary.epub")
+        chrome.wake()
+        var button = named("abReaderSettings")
+        tryVerify(function() { return button.visible && button.enabled })
+        mouseClick(button, button.width / 2, button.height / 2)
+        var settings = named("readerNarrationSettings")
+        tryCompare(settings, "opened", true)
+        for (var effect of ["spotlight", "underline", "flow", "highlight", "enlarge"]) {
+            var option = findChild(settings.contentItem, "readAlong_" + effect)
+            verify(option.visible && option.enabled)
+            mouseClick(option, option.width / 2, option.height / 2)
+            compare(chrome.readAlongEffect, effect)
+            compare(chrome.readAlongMode, ["underline", "enlarge"].includes(effect) ? "word" : "sentenceWord")
+        }
+        settings.close()
+    }
     function test_legacyContinueAndStyleBeforeSync() {
         shell.openBook("ordinary.epub")
         verify(!shell.readAlongAvailable)

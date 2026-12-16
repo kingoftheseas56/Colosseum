@@ -280,7 +280,8 @@ export function createReadAlongPainter(deps) {
         return layer
     }
     const paintClone = (doc, walk, word, rangeDesc) => {
-        const rect = (typeof measure === 'function') ? measure(doc, rangeDesc, colour) : null
+        const rect = (typeof measure === 'function') ? measure(doc, rangeDesc, colour, scale) : null
+        if (rect?.split) return
         const clone = doc.createElement('span')
         clone.setAttribute('data-readalong', 'word-enlarged')
         const from = walk.map[word.start]
@@ -291,13 +292,16 @@ export function createReadAlongPainter(deps) {
         st.transformOrigin = 'center'
         // Keep long words within the adjoining spaces. Punctuation and
         // inline element boundaries may have no spare horizontal space.
-        const before = rangeDesc.startNode.nodeValue?.[rangeDesc.startOffset - 1]
-        const after = rangeDesc.endNode.nodeValue?.[rangeDesc.endOffset]
-        const padded = before && after && /\s/.test(before) && /\s/.test(after)
-        const extra = rect && padded ? rect.height * 0.3 : 0
-        const sx = rect?.width > 0 ? Math.min(scale, 1 + extra / rect.width) : scale
-        st.transform = 'scale(' + sx + ', ' + scale + ')'
+        const left = rect?.leftRoom ?? 0, right = rect?.rightRoom ?? 0
+        const sx = rect?.width > 0 ? Math.min(scale, 1 + (left + right) / rect.width) : scale
+        if (left + right > 0) st.transformOrigin = 100 * left / (left + right) + '% center'
+        const sy = Math.min(scale, rect?.maxHeightScale || scale)
+        st.transform = 'scale(' + sx + ', ' + sy + ')'
         if (rect) {
+            st.width = rect.width + 'px'
+            st.height = rect.height + 'px'
+            st.textAlign = 'center'
+            st.textIndent = '0'
             st.left = rect.left + 'px'; st.top = rect.top + 'px'
             st.font = rect.font; st.letterSpacing = rect.spacing
             st.lineHeight = rect.height + 'px'
@@ -306,7 +310,26 @@ export function createReadAlongPainter(deps) {
             st.borderRadius = '0.1em'
         }
         clone.setAttribute('aria-hidden', 'true')
-        cloneLayerFor(doc).appendChild(clone)
+        const layer = cloneLayerFor(doc)
+        for (const part of rect?.neighbours || []) {
+            const copy = clone.cloneNode(false)
+            copy.setAttribute('data-readalong', 'neighbour')
+            const style = copy.style
+            style.left = part.left + rect.scrollX + 'px'
+            style.width = part.width + 'px'
+            style.color = rect.neighbourInk
+            style.transform = 'none'
+            // A stationary background masks the original while its ink moves.
+            const ink = doc.createElement('span')
+            ink.textContent = part.text
+            ink.style.display = 'inline-block'
+            ink.style.transform = 'translateX(' + part.shift + 'px)'
+            copy.replaceChildren(ink)
+            layer.appendChild(copy)
+            if (ink.animate && !doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches)
+                ink.animate([{transform:'translateX(0)'}, {transform:ink.style.transform}], {duration:120, easing:'ease-out'})
+        }
+        layer.appendChild(clone)
         if (clone.animate && !doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
             clone.animate([{transform: 'scale(1)'}, {transform: st.transform}], {duration: 120, easing: 'ease-out'})
     }
@@ -344,14 +367,15 @@ export function createReadAlongPainter(deps) {
             }
             clearPaint()
             const overlay = overlayFor(sec.doc)
-            if (showsSentence()) overlay.draw('sentence', sentenceRange, { kind: 'sentence', colour, effect })
-            let wordCanon = null
+            if (showsSentence()) overlay.draw('sentence', sentenceRange, { kind: 'sentence', colour,
+                effect: showsWord() ? effect : 'highlight' })
+            const wordCanon = cue.word ? { start: cue.word.start, end: cue.word.end } : null
             if (cue.word && showsWord()) {
                 const wordRange = resolveCanonicalSpan(walk, cue.word.start, cue.word.end)
                 if (wordRange) {
-                    overlay.draw('word', wordRange, { kind: 'word', colour, effect })
+                    overlay.draw('word', wordRange, { kind: 'word', colour, effect,
+                        sentence: showsSentence() ? sentenceRange : null, durationMs: cue.durationMs })
                     if (effect === 'enlarge' && scale > 1) paintClone(sec.doc, walk, cue.word, wordRange)
-                    wordCanon = { start: cue.word.start, end: cue.word.end }
                 }
             }
             painted = { doc: sec.doc, spineHref: sec.spineHref,

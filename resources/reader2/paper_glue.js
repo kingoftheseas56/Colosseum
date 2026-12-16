@@ -891,15 +891,19 @@ const runProgrammatic = async fn => {
   try { return await fn() } catch (e) { /* navigation is best-effort */ } finally { endProgrammatic() }
 }
 
-// A soft harbor wash for the active sentence; a stronger cast for the active word. Both are
-// foliate Overlayer rects in a NON-INTERACTIVE (pointer-events:none) SVG layer, so they never
-// steal the pointer from selection/link/footnote/highlight (which keep their exact behavior).
-// Opacity is soft so the glyphs read through.
-// Original TTS palette, sentence then word.
+// Use the document's own highlights for ink changes, without wrapping EPUB text.
 const narrationColours = {
+  gold: ['#f5cb78', '#f5cb78'],
   grey: ['#8c8c9b', '#9a9aa8'], blue: ['#64a0ff', '#7ab0ff'],
   yellow: ['#ffe664', '#fff090'], green: ['#64c878', '#7ad890'],
   pink: ['#ff82aa', '#ff9abe'], orange: ['#ffb450', '#ffc878'],
+}
+
+const narrationInk = colour => {
+  const palette = narrationColours[colour] || narrationColours.gold
+  if (appearance.isDark !== false) return palette[1]
+  return ({gold:'#8c5107',grey:'#565665',blue:'#174c9b',yellow:'#755900',
+    green:'#176533',pink:'#9a2050',orange:'#96430a'})[colour] || '#8c5107'
 }
 
 // One dedicated Overlayer per section doc, SEPARATE from foliate's annotation overlay so
@@ -912,35 +916,151 @@ const makeReadAlongOverlay = doc => {
   layer.element.style.setProperty('--overlayer-highlight-opacity', '1')
   try { (doc.body || doc.documentElement).appendChild(layer.element) } catch (e) {}
   const toRange = rd => { const r = doc.createRange(); r.setStart(rd.startNode, rd.startOffset); r.setEnd(rd.endNode, rd.endOffset); return r }
+  const win = doc.defaultView
+  const registry = win?.CSS?.highlights
+  const css = registry && win.Highlight && doc.head
+    ? doc.createElementNS('http://www.w3.org/1999/xhtml', 'style') : null
+  if (css) doc.head.appendChild(css)
+  let timer, lastRules
+  const mark = (name, ...ranges) => registry.set('colosseum-' + name, new win.Highlight(...ranges))
+  const styleInk = ink => {
+    const bg = appearance.theme?.bg || '#101114'
+    const fg = appearance.theme?.fg || '#efe9df'
+    const rules = [
+      '::highlight(colosseum-dim){color:color-mix(in srgb,' + fg + ' 55%,' + bg + ')}',
+      '::highlight(colosseum-ink){color:' + ink + '}',
+      '::highlight(colosseum-block){background-color:' + ink + ';color:' + bg + '}',
+    ].join('\n')
+    if (lastRules !== rules) { css.textContent = rules; lastRules = rules }
+  }
+  // Advance the leading edge within the spoken word. Each new audio cue
+  // cancels the old timer and supplies the authoritative range again.
+  const flow = (range, sentence, ms) => {
+    const prefix = sentence ? toRange(sentence) : range.cloneRange()
+    const node = range.startContainer, start = range.startOffset
+    const text = range.toString()
+    const moving = node === range.endContainer && ms > 60 &&
+      !win.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const offsets = [0]
+    if (moving) for (const ch of text) offsets.push(offsets.at(-1) + ch.length)
+    const count = offsets.length - 1
+    const began = win.performance.now()
+    const step = () => {
+      const n = count ? Math.min(count, 1 + Math.floor((win.performance.now() - began) * count / ms)) : 0
+      if (n < count) prefix.setEnd(node, start + offsets[n])
+      else prefix.setEnd(range.endContainer, range.endOffset)
+      mark('ink', prefix)
+      if (n < count) timer = win.setTimeout(step, Math.max(16, ms / count))
+    }
+    step()
+  }
   return {
-    draw(kind, rd, { colour, effect }) {
+    draw(kind, rd, { colour, effect, sentence, durationMs }) {
       try {
-        const [sentence, word] = narrationColours[colour] || narrationColours.grey
-        const line = kind === 'word' && ['underline', 'squiggly', 'strikethrough'].includes(effect)
-        const color = kind === 'sentence' ? sentence + '2e' : word + (line ? '38' : '61')
         const range = toRange(rd)
-        layer.add('readalong-' + kind, range, Overlayer.highlight, { color })
-        if (line) layer.add('readalong-line', range, Overlayer[effect], { color: word })
-      } catch (e) { /* boundary range — skip this frame */ }
+        const ink = narrationInk(colour)
+        const wash = (narrationColours[colour] || narrationColours.gold)[0]
+        if (css) {
+          styleInk(ink)
+          if (kind === 'sentence' && effect === 'spotlight') {
+            const before = doc.createRange(), after = doc.createRange()
+            before.selectNodeContents(doc.body); after.selectNodeContents(doc.body)
+            before.setEnd(range.startContainer, range.startOffset)
+            after.setStart(range.endContainer, range.endOffset)
+            mark('dim', before, after)
+            return
+          }
+          if (effect === 'flow') {
+            if (kind === 'word') flow(range, sentence, durationMs)
+            return
+          }
+          if (kind === 'word') {
+            mark(effect === 'highlight' ? 'block' : 'ink', range)
+            if (effect === 'underline') layer.add('readalong-line', range, Overlayer.underline, { color: ink })
+            if (!['squiggly', 'strikethrough'].includes(effect)) return
+          }
+        }
+        const line = kind === 'word' && ['underline', 'squiggly', 'strikethrough'].includes(effect)
+        if (!line) layer.add('readalong-' + kind, range, Overlayer.highlight,
+          { color: wash + (kind === 'sentence' ? '30' : '61') })
+        if (line) layer.add('readalong-line', range, Overlayer[effect], { color: ink })
+      } catch (e) { /* stale section during navigation */ }
     },
-    clear() { try { layer.remove('readalong-sentence') } catch (e) {} try { layer.remove('readalong-word'); layer.remove('readalong-line') } catch (e) {} },
+    clear() {
+      if (timer != null) { win.clearTimeout(timer); timer = null }
+      if (css) for (const k of ['ink', 'dim', 'block']) registry.delete('colosseum-' + k)
+      for (const k of ['sentence', 'word', 'line']) {
+        try { layer.remove('readalong-' + k) } catch (e) {}
+      }
+    },
   }
 }
 
 // The word's page-space rect (doc-relative, scroll-corrected) so the enlarged clone sits over
 // the word without touching the text flow. Bench-tuned geometry; null on failure.
-const measureReadAlong = (doc, rd, colour) => {
+// Borrow a little of each neighbouring space on the same line. Only move
+// paint copies of plain text. Never split text nodes or shift EPUB positions.
+const narrationRoom = (doc, rd, box, css, scale) => {
+  const size = parseFloat(css.fontSize)
+  const gap = Math.max(0, (parseFloat(css.wordSpacing) || 0) - 0.05 * size)
+  const node = rd.startNode
+  const neighbours = []
+  const side = dir => {
+    const right = dir > 0
+    const bound = right ? rd.endOffset : rd.startOffset
+    const text = node.nodeValue
+    const edge = text[bound - (right ? 0 : 1)]
+    const limit = Math.min(size * 0.85, box.width * (scale - 1) / 2)
+    if (rd.endNode !== node || css.direction !== 'ltr' || !edge || !/\s/.test(edge)) return 0
+    if (limit <= gap) return limit
+    const items = []
+    const probe = doc.createRange()
+    let cursor = bound, previous = box, room = 0
+    for (let i = 0; i < 8 && room < limit; ++i) {
+      const chunk = right ? text.slice(cursor, cursor + 160) : text.slice(Math.max(0, cursor - 160), cursor)
+      const match = right ? /^\s+(\S+)/.exec(chunk) : /(\S+)\s+$/.exec(chunk)
+      if (!match || match[0].length >= 160) break
+      cursor += dir * match[0].length
+      probe.setStart(node, right ? cursor - match[1].length : cursor)
+      probe.setEnd(node, right ? cursor : cursor + match[1].length)
+      const rects = probe.getClientRects()
+      if (!rects.length) break
+      const r = rects[0]
+      if (Math.abs(r.top - box.top) > 2) {
+        // Paragraph margins can be outside the visible column.
+        room += Math.min(size * 0.45, gap + 3)
+        break
+      }
+      const space = right ? r.left - previous.right : previous.left - r.right
+      if (space < 0) break
+      room += Math.max(0, space - size * 0.3)
+      if (room >= limit || rects.length !== 1) break
+      items.push({ text: match[1], left: r.left, width: r.width, used: room })
+      previous = r
+    }
+    const amount = Math.min(limit, room)
+    for (const item of items)
+      if (item.used < amount) neighbours.push({ ...item, shift: dir * (amount - item.used) })
+    return amount
+  }
+  return { leftRoom: side(-1), rightRoom: side(1), neighbours }
+}
+const measureReadAlong = (doc, rd, colour, scale) => {
   try {
     const range = doc.createRange()
     range.setStart(rd.startNode, rd.startOffset); range.setEnd(rd.endNode, rd.endOffset)
     const r = range.getBoundingClientRect()
     const win = doc.defaultView || {}
     const css = win.getComputedStyle(rd.startNode.parentElement)
+    if (!r.width || !r.height || range.getClientRects().length !== 1) return { split: true }
+    const size = parseFloat(css.fontSize)
+    const room = narrationRoom(doc, rd, r, css, scale)
+    const maxHeightScale = Math.max(1, (parseFloat(css.lineHeight) || size * 1.5) / size)
     return { left: r.left + (win.scrollX || 0), top: r.top + (win.scrollY || 0), width: r.width, height: r.height,
       font: css.font || [css.fontStyle, css.fontWeight, css.fontSize, css.fontFamily].join(' '),
-      tint: (narrationColours[colour] || narrationColours.grey)[1] + '38',
-      spacing: css.letterSpacing, ink: css.color, bg: appearance.theme?.bg ?? '#000000' }
-  } catch (e) { return null }
+      ...room, maxHeightScale, neighbourInk: css.color, scrollX: win.scrollX || 0,
+      spacing: css.letterSpacing, ink: narrationInk(colour), bg: appearance.theme?.bg ?? '#000000' }
+  } catch (e) { return { split: true } }
 }
 
 // The on-screen rendered sections, each tagged with its spine href (foliate's section id =

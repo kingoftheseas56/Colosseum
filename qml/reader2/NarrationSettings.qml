@@ -26,8 +26,8 @@ Popup {
         NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 145 }
     }
 
-    readonly property var paletteNames: ["grey", "blue", "yellow", "green", "pink", "orange"]
-    readonly property var inks: ["#9a9aa8", "#7ab0ff", "#fff090", "#7ad890", "#ff9abe", "#ffc878"]
+    readonly property var paletteNames: ["gold", "grey", "blue", "yellow", "green", "pink", "orange"]
+    readonly property var inks: ["#f5cb78", "#9a9aa8", "#7ab0ff", "#fff090", "#7ad890", "#ff9abe", "#ffc878"]
     readonly property color accent: inks[Math.max(0, paletteNames.indexOf(host.readAlongColour))]
     readonly property bool showStyles: host.canReadAndListen || host.readAlongAvailable
     readonly property bool words: host.readAlongMode !== "sentence"
@@ -140,11 +140,13 @@ Popup {
                 Rectangle {
                     anchors.centerIn: parent
                     width: sample.width + 12; height: 34; radius: 4
-                    color: host.readAlongMode === "word" ? "transparent" : Qt.alpha(sheet.accent, 0.18)
+                    color: host.readAlongMode === "sentence" || (host.readAlongMode === "sentenceWord"
+                           && !["spotlight", "flow"].includes(host.readAlongEffect))
+                           ? Qt.alpha(sheet.accent, 0.18) : "transparent"
                     Row {
                         id: sample
                         anchors.centerIn: parent
-                        spacing: 7
+                        spacing: 12
                         Repeater {
                             model: ["The", "night", "was", "still."]
                             delegate: Text {
@@ -156,7 +158,9 @@ Popup {
                                 text: modelData; font.family: "Georgia"
                                 height: 60
                                 verticalAlignment: Text.AlignVCenter
-                                color: "#faf5eb"
+                                color: effect === "highlight" ? "#18191e"
+                                     : current || (sheet.words && host.readAlongEffect === "flow" && index < sheet.spoken)
+                                       ? sheet.accent : "#faf5eb"
                                 font.pixelSize: Math.round(Math.min(24, (body.width - 38) / 13)
                                                            * (effect === "enlarge" ? host.readAlongWordScale : 1))
                                 Behavior on font.pixelSize { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
@@ -164,8 +168,8 @@ Popup {
                                 font.strikeout: effect === "strikethrough"
                                 Rectangle {
                                     anchors.centerIn: parent; width: parent.width; height: parent.implicitHeight; radius: 3; z: -1
-                                    visible: parent.current
-                                    color: Qt.alpha(sheet.accent, parent.effect === "highlight" ? 0.38 : 0.22)
+                                    visible: parent.effect === "highlight"
+                                    color: sheet.accent
                                 }
                                 Wave { y: (parent.height + parent.implicitHeight) / 2; visible: parent.effect === "squiggly" }
                             }
@@ -189,30 +193,31 @@ Popup {
                 }
             }
             Flow {
-                width: parent.width; spacing: 5; visible: sheet.showStyles && sheet.words
+                width: parent.width; spacing: 5; visible: sheet.showStyles
                 Repeater {
-                    model: ["Enlarge", "Highlight", "Underline", "Squiggly", "Strikethrough"]
+                    model: ["Enlarge", "Highlight", "Underline", "Spotlight", "Flow", "Squiggly", "Strikethrough"]
                     delegate: Pick {
                         required property string modelData
                         required property int index
-                        label: index === 4 ? "Strike" : modelData
+                        label: index === 6 ? "Strike" : index === 1 ? "Sentence + word" : modelData
                         effect: modelData.toLowerCase()
-                        width: Math.floor((body.width + 5) / (body.width >= 390 ? 5 : index < 3 ? 3 : 2)) - 5
+                        width: Math.floor((body.width + 5) / (body.width >= 360
+                               ? (index < 3 ? 3 : 4) : (index < 4 ? 2 : 3))) - 5
                         targetName: "readAlong_" + effect
-                        selected: host.readAlongEffect === effect
+                        selected: sheet.words && host.readAlongEffect === effect
                         onPicked: host.readAlongOptionPicked("effect", effect)
                     }
                 }
             }
             Row {
                 width: parent.width; visible: sheet.showStyles
-                Caption { width: Math.max(0, body.width - 246); visible: width > 55; height: 35; text: qsTr("Colour") }
+                Caption { width: Math.max(0, body.width - 287); visible: width > 55; height: 35; text: qsTr("Colour") }
                 Repeater {
                     model: sheet.paletteNames
                     delegate: Item {
                         required property int index
                         required property string modelData
-                        width: Math.min(41, body.width / 6); height: 35
+                        width: Math.min(41, body.width / sheet.paletteNames.length); height: 35
                         Rectangle {
                             anchors.centerIn: parent
                             width: 31; height: width; radius: 16
