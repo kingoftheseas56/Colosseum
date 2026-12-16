@@ -42,7 +42,7 @@ test('health and manifest are stable public metadata routes', async () => {
   assert.deepEqual(value.types, ['comic', 'book', 'audiobook']);
   assert.equal(value.behaviorHints.configurable, true);
   assert.equal(value.contractVersion, 1);
-  assert.deepEqual(value.sources.map(source => source.id), ['piratebay', 'torrentscsv', 'exttorrents', 'blackholebay', 'knaben']);
+  assert.deepEqual(value.sources.map(source => source.id), ['piratebay', 'torrentscsv', 'exttorrents', 'blackholebay']);
   assert.equal((await worker.fetch(request('/healthz', {}))).status, 405);
 });
 
@@ -114,36 +114,6 @@ test('Torrents-CSV ignores category and preserves its size/date mapping', async 
     publishDate: '2023-11-14T22:15:00.000Z',
     detailsUrl: ''
   });
-});
-
-test('Knaben keeps relevance request shape and only forwards positive numeric categories', async () => {
-  let sent;
-  const worker = createWorker({ fetchImpl: async (_input, init) => {
-    sent = JSON.parse(init.body);
-    return jsonResponse({ hits: [{
-      title: 'Knaben result', hash: HASH_A.toUpperCase(), bytes: 99, seeders: 4, peers: 6,
-      magnetUrl: `magnet:?xt=urn:btih:${HASH_A}&dn=Knaben&x-unsafe=drop&tr=javascript:bad&tr=udp://tracker.example/announce`, tracker: '1337x',
-      details: 'https://tracker.example/details/1', date: '2024-01-02T03:04:05Z'
-    }] });
-  } });
-  const response = await worker.fetch(request('/v1/knaben/search', {
-    query: 'knaben title', limit: 301, categoryId: ' 12 '
-  }));
-  const payload = await responseBody(response);
-  assert.equal(response.status, 200);
-  assert.deepEqual(sent, {
-    search_type: 'score', search_field: 'title', query: 'knaben title', hide_unsafe: true,
-    hide_xxx: true, size: 300, categories: [12]
-  });
-  assert.equal(Object.hasOwn(sent, 'order_by'), false);
-  assert.equal(payload.result[0].sourceName, 'Knaben');
-  assert.equal(payload.result[0].category, '1337x');
-  assert.equal(payload.result[0].leechers, 6);
-  assert.equal(payload.result[0].infoHash, HASH_A);
-  assert.equal(payload.result[0].publishDate, '2024-01-02T03:04:05.000Z');
-  assert.match(payload.result[0].magnetUri, new RegExp(`^magnet:\\?xt=urn:btih:${HASH_A}&dn=Knaben%20result&tr=udp%3A%2F%2Ftracker.example%2Fannounce$`));
-  assert.equal(payload.result[0].magnetUri.includes('unsafe'), false);
-  assert.equal(payload.result[0].magnetUri.includes('javascript'), false);
 });
 
 test('result fields are capped and numeric counts remain within the native safe range', async () => {

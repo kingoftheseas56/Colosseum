@@ -29,8 +29,7 @@ const SOURCE_LIST = [
   { id: 'piratebay', name: 'PirateBay', allowedHosts: ['apibay.org'], maxLimit: 300 },
   { id: 'torrentscsv', name: 'Torrents-CSV', allowedHosts: ['torrents-csv.com'], maxLimit: 100 },
   { id: 'exttorrents', name: 'ExtraTorrents', allowedHosts: ['extto.org'], maxLimit: 200 },
-  { id: 'blackholebay', name: 'Black Hole Bay', allowedHosts: ['theblackholebay.lol'], maxLimit: 100 },
-  { id: 'knaben', name: 'Knaben', allowedHosts: ['api.knaben.org'], maxLimit: 300 }
+  { id: 'blackholebay', name: 'Black Hole Bay', allowedHosts: ['theblackholebay.lol'], maxLimit: 100 }
 ];
 
 const SOURCES = new Map(SOURCE_LIST.map(source => [source.id, source]));
@@ -482,37 +481,6 @@ function parseTorrentsCsvResponse(body) {
   return results;
 }
 
-function parseKnabenResponse(body) {
-  const hits = objectRow(body)?.hits;
-  if (!Array.isArray(hits)) throw new SourceError('Upstream returned an unexpected response');
-  const results = [];
-  for (const value of hits) {
-    const row = objectRow(value);
-    if (!row) continue;
-    const title = textValue(row.title, MAX_TITLE_LENGTH);
-    const infoHash = canonicalInfoHash(row.hash);
-    if (!title || !infoHash) continue;
-    const upstreamMagnet = textValue(row.magnetUrl, MAX_MAGNET_LENGTH + 1);
-    const magnetUri = /^magnet:/i.test(upstreamMagnet) ? upstreamMagnet : buildMagnet(infoHash, title);
-    const result = resultRecord({
-      title,
-      magnetUri,
-      sizeBytes: row.bytes,
-      seeders: row.seeders,
-      leechers: row.peers,
-      sourceName: 'Knaben',
-      sourceKey: 'knaben',
-      categoryId: '',
-      category: textValue(row.tracker, 500),
-      infoHash,
-      publishDate: isoDate(row.date),
-      detailsUrl: textValue(row.details, 2_000)
-    });
-    if (result) results.push(result);
-  }
-  return results;
-}
-
 function decodeHtmlEntities(value) {
   const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
   return String(value || '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, name) => {
@@ -888,24 +856,6 @@ async function searchSource(source, input, fetchImpl, budget) {
     return parseTorrentsCsvResponse(await fetchJson(source, url, {}, fetchImpl, budget)).slice(0, input.limit);
   }
   if (source.id === 'exttorrents') return searchExtTorrents(input, source, fetchImpl, budget);
-  if (source.id === 'knaben') {
-    const body = {
-      search_type: 'score',
-      search_field: 'title',
-      query: input.query,
-      hide_unsafe: true,
-      hide_xxx: true,
-      size: input.limit
-    };
-    const category = Number.parseInt(input.categoryId, 10);
-    if (/^\d+$/.test(input.categoryId) && category > 0) body.categories = [category];
-    const response = await fetchJson(source, 'https://api.knaben.org/v1', {
-      method: 'POST',
-      headers: sourceHeaders({ 'content-type': 'application/json' }),
-      body: JSON.stringify(body)
-    }, fetchImpl, budget);
-    return parseKnabenResponse(response).slice(0, input.limit);
-  }
   throw new HttpError(404, 'Source is not available');
 }
 
@@ -953,4 +903,4 @@ export function createWorker({ fetchImpl = globalThis.fetch } = {}) {
   return Object.freeze({ fetch });
 }
 
-export { CONTRACT_VERSION, parseExtList, parseKnabenResponse, parsePirateBayResponse, parseTorrentsCsvResponse };
+export { CONTRACT_VERSION, parseExtList, parsePirateBayResponse, parseTorrentsCsvResponse };

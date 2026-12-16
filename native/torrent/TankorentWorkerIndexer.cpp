@@ -32,7 +32,6 @@ QString displayNameForSource(const QString &sourceId)
     if (sourceId == QLatin1String("exttorrents")) return QStringLiteral("ExtraTorrents");
     if (sourceId == QLatin1String("torrentscsv")) return QStringLiteral("Torrents-CSV");
     if (sourceId == QLatin1String("blackholebay")) return QStringLiteral("Black Hole Bay");
-    if (sourceId == QLatin1String("knaben")) return QStringLiteral("Knaben");
     return {};
 }
 
@@ -298,8 +297,7 @@ bool TankorentWorkerIndexer::supportsSource(const QString &sourceId)
     return sourceId == QLatin1String("piratebay")
         || sourceId == QLatin1String("exttorrents")
         || sourceId == QLatin1String("torrentscsv")
-        || sourceId == QLatin1String("blackholebay")
-        || sourceId == QLatin1String("knaben");
+        || sourceId == QLatin1String("blackholebay");
 }
 
 QUrl TankorentWorkerIndexer::endpointForSource(const QString &sourceId)

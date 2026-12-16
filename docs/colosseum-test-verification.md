@@ -1482,14 +1482,13 @@ this ledger was built from; the classes and gates below are the planning surface
   logic (5), catalogs over SQLite-in-tempdir (5 — no committed .sqlite fixtures; DBs are
   built per-run), stores (progress/collection/search-history/model-manifest), net policy
   units (poster scoreboard, pin proxy factory), window-state policy, reader2 stores/bridge,
-  anime order index, archive (cbz) pair, download file ops, hosted player bridge, knaben
-  indexer, comick pair.
+  anime order index, archive (cbz) pair, download file ops, hosted player bridge, comick pair
+  (knaben indexer deleted 2026-12-16).
 - **Integration with fakes at the boundary (7):** `manga_tankoban_service`,
   `comic_torrent_pack_transport`, `manga_volume_torrent`, `comic_torrents_search`
   (fake torrent/nyaa engines), `reader2_autoattach`, `anime_order_service` (local
   QTcpServer), `loopback_pin_proxy` (loopback sockets + hang failsafe).
-- **Live network — NEVER in a deterministic gate (3):** `knaben_probe` (real Cloudflare
-  verdict), `audiobook_engine_probe` (self-declared triage tool), `torrent_engine_download`
+- **Live network — NEVER in a deterministic gate (2):** `audiobook_engine_probe` (self-declared triage tool), `torrent_engine_download`
   (live DHT, watchdog, exit 2 = timeout).
 - **Infrastructure, not tests (3):** `comic_torrent_seed` + `comic_torrent_pack_seed`
   (loopback seeders that serve for 5 minutes), `torrent_engine_link` (link-only smoke).

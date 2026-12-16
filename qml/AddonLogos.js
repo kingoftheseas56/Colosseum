@@ -35,7 +35,6 @@ var TABLE = [
     { file: "bitsearch.png",   m: function (id, n) { return id === "bitsearch" || /bitsearch/i.test(n); } },
     { file: "rutor.ico",       m: function (id, n) { return id === "rutor" || /rutor/i.test(n); } },
     { file: "nyaa.png",        m: function (id, n) { return id === "nyaa" || /nyaa/i.test(n); } },
-    { file: "knaben.ico",      m: function (id, n) { return id === "knaben" || /knaben/i.test(n); } },
     { file: "easynews.png",    m: function (id, n) { return id.indexOf("easynews") >= 0 || /easy.?news/i.test(n); } },
 
     // ---- catalogs (curated; logos from each add-on's manifest) ----

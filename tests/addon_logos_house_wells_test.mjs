@@ -41,7 +41,6 @@ const cases = [
   ["colosseum.well.indexers",           "Tankorent",         "tankorent.png"],
   ["colosseum.well.nyaa",               "Nyaa",              "nyaa.png"],
   ["piratebay",                         "PirateBay",         "thepiratebay.png"],
-  ["knaben",                            "Knaben",            "knaben.ico"],
 ];
 for (const [id, name, want] of cases) {
   const got = mod.logoFor(id, name);

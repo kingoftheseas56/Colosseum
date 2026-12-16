@@ -2680,16 +2680,6 @@ target_compile_definitions(manga_nyaa_worker_harness PRIVATE
 target_link_libraries(manga_nyaa_worker_harness PRIVATE
     Qt6::Core Qt6::Network Qt6::Sql Qt6::Concurrent)
 
-# knaben_probe — in-process Cloudflare/results gate for the knaben.org meta-search
-# aggregator, a candidate Tankorent indexer. Hits the API through Qt's QNAM (the
-# same TLS/HTTP-2 fingerprint the live indexers present) so the CF verdict is real,
-# not curl's. Qt6::Network only, no libtorrent.
-add_executable(knaben_probe
-    ../tests/knaben_probe.cpp
-)
-target_include_directories(knaben_probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(knaben_probe PRIVATE Qt6::Core Qt6::Network)
-
 # tankorent_worker_transport_harness — mocked QNAM coverage for the native
 # source-agnostic Worker adapter, response validation, routing, and cancellation.
 add_executable(tankorent_worker_transport_harness
