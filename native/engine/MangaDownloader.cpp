@@ -323,7 +323,8 @@ void MangaDownloader::loadIndex()
         e.archive      = DownloadMediaPaths::resolved(o.value(QStringLiteral("archive")).toString());
         e.bytes        = qint64(o.value(QStringLiteral("bytes")).toDouble());
         e.addedAt      = qint64(o.value(QStringLiteral("addedAt")).toDouble());
-        for (const QJsonValue v : o.value(QStringLiteral("files")).toArray())
+        const QJsonArray files = o.value(QStringLiteral("files")).toArray();
+        for (const QJsonValue v : files)
             e.files.append(v.toString());
         if (!e.archive.isEmpty()) {
             if (!e.files.isEmpty())
@@ -921,6 +922,7 @@ void MangaDownloader::cancelDownload(const QString& chapterId)
             Job* j = m_queue.at(i);
             m_queue.removeAt(i);
             delete j;
+            QTimer::singleShot(0, this, [this] { pumpQueue(); });
             emit removed(chapterId);
             return;
         }
@@ -1306,12 +1308,16 @@ void MangaDownloader::pumpQueue()
 {
     if (m_liveJob || !m_stoppingLiveJobs.isEmpty() || !DownloadMediaPaths::ready()) return;
     while (m_active.size() < MAX_CONCURRENT_CHAPTERS && !m_queue.isEmpty()) {
-        Job* job = m_queue.dequeue();
+        Job* job = m_queue.head();
+        if (!DownloadQueue::instance().enter(job->admission, this,
+                QStringLiteral("chapter:") + job->chapterId, [this] { pumpQueue(); })) return;
+        m_queue.dequeue();
         if (job->dir.isEmpty()) {
             job->dir = DownloadMediaPaths::allocate(DownloadMediaPaths::mangaTitlePath(
                 job->seriesTitle, QStringLiteral("Chapter"), job->chapterLabel), true, {},
                 QStringLiteral("chapter:") + job->chapterId);
             if (job->dir.isEmpty()) {
+                job->admission.reset();
                 m_queue.prepend(job);
                 return;
             }

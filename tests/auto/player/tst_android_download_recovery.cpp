@@ -51,8 +51,86 @@ private slots:
         QFile::remove(output()); QFile::remove(output()+".part");
     }
     void cleanup() {
+        DownloadQueue::instance().setLimit(3);
+        DownloadQueue::instance().setSuspended(false);
         const auto path=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
         QVERIFY(path.contains(appName)); QVERIFY(QDir(path).removeRecursively());
+    }
+    void sharedQueue() {
+        auto &q = DownloadQueue::instance();
+        q.setLimit(1);
+        DownloadQueue::Ticket first, second, third, cancelled;
+        QVERIFY(q.enter(first, this, "torrent:a", [] {}));
+        auto start = [&](DownloadQueue::Ticket &ticket, const QString &key) {
+            return q.enter(ticket, this, key, [&, key] {
+                QVERIFY(q.enter(ticket, this, key, [] {}));
+            });
+        };
+        QVERIFY(!start(second, "comic:b"));
+        QVERIFY(!start(third, "book:c"));
+        QVERIFY(!start(cancelled, "chapter:d"));
+        QVERIFY(q.prioritize("book:c"));
+        QVERIFY(!q.prioritize("torrent:a"));
+        cancelled.reset();
+        q.setSuspended(true);
+        first.reset();
+        QCoreApplication::processEvents();
+        QVERIFY(!second->running && !third->running);
+        q.setSuspended(false);
+        QTRY_VERIFY(third->running);
+        QVERIFY(!second->running);
+        QVERIFY(q.hold("comic:b", true));
+        third.reset();
+        QCoreApplication::processEvents();
+        QVERIFY(!second->running);
+        QVERIFY(q.hold("comic:b", false));
+        QTRY_VERIFY(second->running);
+        QCOMPARE(q.snapshot().size(), 1);
+    }
+    void limitChangesAndCancellation() {
+        auto &q = DownloadQueue::instance();
+        q.setLimit(2);
+        DownloadQueue::Ticket a, b, c, d;
+        QVERIFY(q.enter(a, this, "chapter:a", [] {}));
+        QVERIFY(q.enter(b, this, "comic:b", [] {}));
+        int stale = 0;
+        QVERIFY(!q.enter(c, this, "album:c", [&] { ++stale; }));
+        QVERIFY(!q.enter(d, this, "book:d", [&] {
+            QVERIFY(q.enter(d, this, "book:d", [] {}));
+        }));
+        q.setLimit(1);
+        a.reset();
+        QCoreApplication::processEvents();
+        QVERIFY(b->running && !c->running && !d->running);
+        c.reset();
+        q.setLimit(2);
+        QTRY_VERIFY(d->running);
+        QCOMPARE(stale, 0);
+        QVERIFY(!DownloadQueue::fits(payload.path(), std::numeric_limits<qint64>::max()));
+    }
+    void crossBackendRecovery() {
+        auto &q = DownloadQueue::instance();
+        q.setLimit(1);
+        DownloadQueue::Ticket book;
+        QVERIFY(q.enter(book, this, "book:a", [] {}));
+        {
+            DownloadStore store(nullptr, Policy::AndroidPinnedTorrent);
+            store.enqueue({{"id", "one"}});
+            store.enqueue({{"id", "two"}});
+            QVERIFY(store.downloadNext("two"));
+            QCOMPARE(row(store).value("state").toString(), QString("queued"));
+        }
+        QCOMPARE(q.snapshot().size(), 1);
+        DownloadStore restored(nullptr, Policy::AndroidPinnedTorrent);
+        QCoreApplication::processEvents();
+        QCOMPARE(row(restored).value("id").toString(), QString("two"));
+        QCOMPARE(row(restored).value("state").toString(), QString("queued"));
+        book.reset();
+        QTRY_COMPARE(row(restored).value("state").toString(), QString("resolving"));
+        restored.pauseJob("two");
+        QCOMPARE(q.snapshot().first().toMap().value("key").toString(), QString("video:one"));
+        restored.cancelJob("one");
+        QVERIFY(q.snapshot().isEmpty());
     }
     void pinnedResume_data() {
         QTest::addColumn<bool>("metadata"); QTest::addColumn<bool>("sameHash"); QTest::addColumn<int>("file");

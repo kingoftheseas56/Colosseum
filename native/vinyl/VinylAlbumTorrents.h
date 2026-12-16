@@ -1,4 +1,5 @@
 #pragma once
+#include "../engine/DownloadQueue.h"
 
 #include <QHash>
 #include <QObject>
@@ -63,15 +64,17 @@ signals:
 private:
     bool isCurrentOwner(const QString &scope) const;
     bool forgetLocalAlbumsUnder(const QString &folder);
+    void admitAlbum(const QString &id);
     void finishAlbum(const QString &hash);
     void failAlbum(const QString &hash);
 
     struct SearchState { bool answered = false; bool failed = false; };
     struct AlbumJob {
+        DownloadQueue::Ticket admission;
         QString folder; QString profileScope;
         QString title; QString artist; QString magnet;
         QString albumEditionId;
-        QString state = QStringLiteral("downloading");   // downloading | paused | failed
+        QString state = QStringLiteral("downloading");   // queued | downloading | paused | failed
         QString error;
         qint64 received = 0; qint64 total = 0; int speed = 0;
     };

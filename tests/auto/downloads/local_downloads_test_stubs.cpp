@@ -88,6 +88,7 @@ void DownloadStore::revealDownload() {}
 void DownloadStore::resetDownload() {}
 void DownloadStore::enqueue(const QVariantMap&) {}
 void DownloadStore::enqueueBatch(const QVariantList&) {}
+bool DownloadStore::downloadNext(const QString&) { return false; }
 QString DownloadStore::enqueueMusic(const QVariantMap&, int, const QString&) { return {}; }
 QVariantList DownloadStore::musicJobs(const QString&) const { return {}; }
 QString DownloadStore::musicJobState(const QString&, const QString&) const { return {}; }

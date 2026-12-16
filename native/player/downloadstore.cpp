@@ -202,6 +202,7 @@ void DownloadStore::setMusicProfileScope(const QString &profileScope) {
             cleanupJob(job);
             job.state = "queued";
         }
+        job.admission.reset();
         job.retryToken = 0;
         job.url.clear();
         job.request.remove("headers");
@@ -359,6 +360,21 @@ void DownloadStore::resumeJob(const QString &id) {
     pump();
 }
 
+bool DownloadStore::downloadNext(const QString &id) {
+    const int i = jobIndex(id);
+    if (!canControlJob(i) || m_jobs.at(i).state != QStringLiteral("queued")) return false;
+    m_jobs.move(i, 0);
+    if (!saveQueue()) {
+        m_jobs.move(0, i);
+        return false;
+    }
+    for (auto &job : m_jobs)
+        if (job.state == QStringLiteral("queued") && job.id != id) job.admission.reset();
+    touch();
+    pump();
+    return true;
+}
+
 void DownloadStore::pump() {
     if (!executionAllowed() || DownloadMediaPaths::moving())
         return;
@@ -371,6 +387,9 @@ void DownloadStore::pump() {
         const bool music = j.request.value("kind") == "music";
         if (music && (m_musicProfileScope.isEmpty() || j.request.value("profileScope").toString() != m_musicProfileScope))
             continue;
+        if (!DownloadQueue::instance().enter(j.admission, this,
+                (music ? QStringLiteral("music:") : QStringLiteral("video:")) + j.id,
+                [this] { pump(); })) return;
         if (j.url.isEmpty()) {
             j.state = QStringLiteral("resolving");
             touch();
@@ -485,6 +504,7 @@ void DownloadStore::startHttp(Job &job) {
     }
     if (job.outputPath.isEmpty() || DownloadMediaPaths::waitingForDrive(job.outputPath)) {
         job.state = QStringLiteral("queued");
+        job.admission.reset();
         job.error = tr("Waiting for the download drive.");
         saveQueue();
         touch();
@@ -623,6 +643,8 @@ QString DownloadStore::writeHttpBody(Job &job) {
             job.httpSize = job.expectedResponseBytes;
             if (!saveQueue()) return tr("Could not save the download version.");
         }
+        if (!DownloadQueue::fits(job.partPath, job.expectedResponseBytes))
+            return tr("There is not enough space for this download.");
         job.responseValidated = true;
     }
 
@@ -770,6 +792,7 @@ void DownloadStore::finishHttp(Job &job) {
 }
 
 void DownloadStore::cleanupJob(Job &job) {
+    job.admission.reset();
     job.retryToken = 0;
     if (job.reply) {
         job.reply->disconnect(this);

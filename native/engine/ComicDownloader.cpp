@@ -1222,6 +1222,7 @@ void ComicDownloader::cancelDownload(const QString& issueIdIn)
                 && !m_queue[i].assembledStagingDir.isEmpty())
                 result = DownloadFileOps::removeTree(m_queue[i].assembledStagingDir);
             m_queue.removeAt(i);
+            QTimer::singleShot(0, this, [this] { startNextQueued(); });
             if (!result.success) {
                 qWarning() << "[downloads] cancel cleanup failed" << id << result.message;
                 emit failed(id, result.message);
@@ -1330,12 +1331,8 @@ QVariantMap ComicDownloader::deleteIssue(const QString& issueIdIn)
 
 void ComicDownloader::startDownload(InFlight&& f)
 {
-    if (m_active) {
-        m_queue.append(std::move(f));
-        return;
-    }
-    m_active = new InFlight(std::move(f));
-    startAttempt(*m_active);
+    m_queue.append(std::move(f));
+    startNextQueued();
 }
 
 void ComicDownloader::startAttempt(InFlight& f)
@@ -1438,6 +1435,10 @@ bool ComicDownloader::drainReply(InFlight& f)
         startNextUrlOrFail(f);
         return false;
     }
+    if (!f.sanityChecked && !DownloadQueue::fits(f.file->fileName(), f.transfer.total - f.receivedBytes)) {
+        failAndCleanup(f, tr("There is not enough space for this comic."));
+        return false;
+    }
     const QByteArray chunk = reply->readAll();
     if (chunk.isEmpty()) return true;
     if (!f.sanityChecked) {
@@ -1516,6 +1517,7 @@ void ComicDownloader::onFinished()
         return;
     }
     emit progress(f.id, static_cast<double>(f.receivedBytes), static_cast<double>(f.receivedBytes));
+    f.admission.reset();
     ingestArchiveByProbe(f);
 }
 
@@ -1953,6 +1955,10 @@ void ComicDownloader::startNextQueued()
     // stays queued and starts when that job completes.
     if (m_active) return;
     if (!m_queue.isEmpty()) {
+        auto &next = m_queue.first();
+        if (!next.localArchive && !next.assembledIngest &&
+            !DownloadQueue::instance().enter(next.admission, this, QStringLiteral("comic:") + next.id,
+                [this] { startNextQueued(); })) return;
         m_active = new InFlight(std::move(m_queue[0]));
         m_queue.removeAt(0);
         if (m_active->assembledIngest)

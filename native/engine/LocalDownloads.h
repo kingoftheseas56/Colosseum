@@ -55,6 +55,13 @@ public:
     // worlds: "tankoban" | "biblio" | "theatre"
     Q_INVOKABLE QVariantList series(const QString &world) const;
     Q_INVOKABLE QVariantList items(const QString &world, const QString &seriesKey) const;
+    Q_INVOKABLE QVariantList transferQueue() const;
+    Q_INVOKABLE int transferLimit() const;
+    Q_INVOKABLE void setTransferLimit(int limit);
+    Q_INVOKABLE bool queueSuspended() const;
+    Q_INVOKABLE void suspendQueue(bool suspended);
+    Q_INVOKABLE bool prioritizeTransfer(const QString &key);
+    Q_INVOKABLE bool holdTransfer(const QString &key, bool held);
     Q_INVOKABLE QVariantList activeJobs() const;    // cross-world, for the Now-Arriving strip
     Q_INVOKABLE QVariantList portableDownloadIntents() const;
     Q_INVOKABLE QVariantList availableElsewhere() const;
@@ -78,6 +85,7 @@ private slots:
     void onTestVolumeFailed(const QString &id, const QString &reason);
 
 private:
+    void setWaitingHeld(const QString &world, const QString &id, bool held);
     void initialize();
     void armRevision();
     void bump();

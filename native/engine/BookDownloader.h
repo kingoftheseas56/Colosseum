@@ -23,6 +23,7 @@
 // Threading: pure QNetworkAccessManager + QObject lambdas on the main thread.
 
 #pragma once
+#include "../engine/DownloadQueue.h"
 
 #include "DownloadLocation.h"
 #include "HttpDownloadRange.h"
@@ -113,6 +114,7 @@ private:
 
     // ── HTTP streaming download (ported from TB2 BookDownloader, HTTP path) ──
     struct InFlight {
+        DownloadQueue::Ticket admission;
         HttpDownloadRange::Attempt transfer;
         QString     md5;
         QString     title;

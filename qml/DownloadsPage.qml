@@ -432,7 +432,7 @@ Item {
     function vinylJobText(job) {
         if (job.state === "failed") return qsTr("Vinyl · failed");
         if (job.state === "paused") return qsTr("Vinyl · paused — holds its place");
-        if (job.kind === "music" && job.state === "queued") return qsTr("Vinyl · queued");
+        if (job.state === "queued") return qsTr("Vinyl · queued");
         if (job.kind === "music" && job.state === "resolving") return qsTr("Vinyl · resolving");
         if (!(job.total > 0))
             return job.kind === "music" ? qsTr("Vinyl · downloading") : qsTr("Vinyl · resolving — reading the torrent");
@@ -463,6 +463,7 @@ Item {
             ? qsTr("Stopped receiving audio data at %1.").arg(progress)
             : qsTr("Stopped receiving audio data.")
         if (job.state === "failed") return qsTr("Audiobook · failed — %1").arg(job.error || qsTr("download failed"))
+        if (job.state === "queued") return qsTr("Audiobook · queued")
         if (job.state === "resolving") return qsTr("Audiobook · resolving")
         return progress ? qsTr("Audiobook · %1").arg(progress) : qsTr("Audiobook · downloading")
     }

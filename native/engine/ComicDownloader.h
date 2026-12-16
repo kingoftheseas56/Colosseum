@@ -39,6 +39,7 @@
 //   <appdata>/comics/index.json
 
 #pragma once
+#include "../engine/DownloadQueue.h"
 
 #include "DownloadLocation.h"
 #include "HttpDownloadRange.h"
@@ -268,6 +269,7 @@ private:
         bool usesArchive() const { return !archive.isEmpty(); }
     };
     struct InFlight {
+        DownloadQueue::Ticket admission;
         HttpDownloadRange::Attempt transfer;
         QString id;
         QString postUrl;

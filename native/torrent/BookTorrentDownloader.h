@@ -8,6 +8,7 @@
 // On-disk: <appdata>/books-torrent/<infoHash>/<torrent-relative path> + .../index.json
 // (by infoHash). Multi-file packs keep their torrent-relative subfolders under the hash dir.
 #pragma once
+#include "../engine/DownloadQueue.h"
 
 #include "engine/DownloadLocation.h"
 
@@ -53,6 +54,7 @@ signals:
 
 private:
     struct Job {
+        DownloadQueue::Ticket admission;
         QString infoHash, title, author, coverUrl;
         int     pickedIdx = -1;
         QString fileName;              // torrent-relative path from metadata (forward-slashed)
@@ -75,6 +77,7 @@ private:
     void onEngineProgress(const QString& infoHash, float progress, int dl, int ul, int peers, int seeds);
     void onEngineFinished(const QString& infoHash);
     void onEngineFailed(const QString& infoHash, const QString& message);
+    void startPayload(Job *job);
     void applyMetadata(Job* job, const QJsonArray& files);   // pick+priorities+record (signal or synthesize)
     void finalizeJob(Job* job);
     void publishReleasedJob(Job* job);

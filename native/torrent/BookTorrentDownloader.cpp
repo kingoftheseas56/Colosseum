@@ -149,9 +149,16 @@ void BookTorrentDownloader::applyMetadata(Job* job, const QJsonArray& files)
     for (const auto& m : mfs) if (m.idx == pick.idx) job->totalBytes = m.length;
     job->picked = true;
     m_engine->setFilePriorities(job->infoHash, BookTorrentMagnet::pickToPriorities(pick.idx, mfs.size()));
-    m_engine->startTorrent(job->infoHash, {});
+    startPayload(job);
     qInfo() << "[BookTorrentDownloader]" << job->infoHash << "→ picked" << job->fileName
             << "(" << mfs.size() << "files," << job->totalBytes << "bytes )";
+}
+
+void BookTorrentDownloader::startPayload(Job *job)
+{
+    if (!DownloadQueue::instance().enter(job->admission, this,
+            QStringLiteral("book-torrent:") + job->infoHash, [this, job] { startPayload(job); })) return;
+    m_engine->startTorrent(job->infoHash, {});
 }
 
 void BookTorrentDownloader::onEngineProgress(const QString& infoHash, float progress,
@@ -172,6 +179,7 @@ void BookTorrentDownloader::onEngineFinished(const QString& infoHash)
 {
     Job* job = jobForHash(infoHash);
     if (!alive(job) || !job->picked || !job->settlementToken.isEmpty()) return;
+    job->admission.reset();
     finalizeJob(job);
 }
 
@@ -377,7 +385,8 @@ QVariantMap BookTorrentDownloader::statusOf(const QString& infoHash) const
         return s;
     }
     if (Job* j = m_active.value(h, nullptr)) {
-        s[QStringLiteral("state")] = j->picked ? QStringLiteral("downloading") : QStringLiteral("resolving");
+        s[QStringLiteral("state")] = j->admission && !j->admission->running ? QStringLiteral("queued")
+            : j->picked ? QStringLiteral("downloading") : QStringLiteral("resolving");
         if (j->released && !j->copying)
             s[QStringLiteral("error")] = tr("Waiting for the download drive.");
         s[QStringLiteral("received")] = static_cast<double>(j->received);

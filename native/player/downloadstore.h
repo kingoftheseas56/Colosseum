@@ -1,4 +1,5 @@
 #pragma once
+#include "../engine/DownloadQueue.h"
 
 #include "engine/DownloadLocation.h"
 
@@ -47,6 +48,7 @@ public:
 
     // ── queue (season checkout et al.) ──
     Q_INVOKABLE void enqueue(const QVariantMap &request);       // url optional
+    Q_INVOKABLE bool downloadNext(const QString &id);
     Q_INVOKABLE void enqueueBatch(const QVariantList &requests);
     Q_INVOKABLE QString enqueueMusic(const QVariantMap &album, int trackIndex, const QString &profileScope);
     Q_INVOKABLE QVariantList musicJobs(const QString &profileScope) const;
@@ -99,6 +101,7 @@ private:
     bool canControlJob(int index) const;
 
     struct Job {
+        DownloadQueue::Ticket admission;
         QVariantMap request;   // full identity payload (id/kind/title/…/art)
         QString id;
         QString url;           // "" until resolved

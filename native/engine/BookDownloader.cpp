@@ -596,6 +596,7 @@ void BookDownloader::cancelDownload(const QString& md5In)
     for (int i = 0; i < m_queue.size(); ++i) {
         if (m_queue[i].md5 == md5) {
             m_queue.removeAt(i);
+            QTimer::singleShot(0, this, [this] { startQueuedDownload(); });
             emit removed(md5);
             return;
         }
@@ -752,6 +753,10 @@ bool BookDownloader::drainReply(InFlight& f, bool finished)
             f.lastFailure = tr("The provider returned an invalid book range.");
             closeAndDeletePart(f);
             startNextUrlOrFail(f);
+            return false;
+        }
+        if (!DownloadQueue::fits(f.file->fileName(), f.transfer.total - f.receivedBytes)) {
+            failAndCleanup(f, tr("There is not enough space for this book."));
             return false;
         }
         if (previous && !f.receivedBytes) m_digest.reset();
@@ -961,6 +966,8 @@ void BookDownloader::startQueuedDownload()
             return;
         job.partPath = job.finalPath + QStringLiteral(".part");
     }
+    if (!DownloadQueue::instance().enter(job.admission, this, QStringLiteral("book:") + job.md5,
+            [this] { startQueuedDownload(); })) return;
     startResolution(std::move(m_queue.takeFirst()));
 }
 

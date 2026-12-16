@@ -1,4 +1,6 @@
 #include "LocalDownloads.h"
+#include "DownloadQueue.h"
+#include <QSettings>
 
 #include "LocalDownloadsProjection.h"
 #include "DownloadMediaPaths.h"
@@ -80,7 +82,25 @@ LocalDownloads::LocalDownloads(MangaDownloader *manga, BookDownloader *books,
     initialize();
 }
 
+QVariantList LocalDownloads::transferQueue() const {
+    auto rows = DownloadQueue::instance().snapshot();
+    rows.removeIf([](const QVariant &v) { return v.toMap().value("key").toString().isEmpty(); });
+    return rows;
+}
+int LocalDownloads::transferLimit() const { return DownloadQueue::instance().limit(); }
+void LocalDownloads::setTransferLimit(int limit) {
+    DownloadQueue::instance().setLimit(limit);
+    QSettings().setValue("downloads/transferLimit", transferLimit());
+}
+bool LocalDownloads::queueSuspended() const { return DownloadQueue::instance().suspended(); }
+void LocalDownloads::suspendQueue(bool suspended) { DownloadQueue::instance().setSuspended(suspended); }
+bool LocalDownloads::prioritizeTransfer(const QString &key) { return !key.isEmpty() && DownloadQueue::instance().prioritize(key); }
+bool LocalDownloads::holdTransfer(const QString &key, bool held) { return !key.isEmpty() && DownloadQueue::instance().hold(key, held); }
+
 void LocalDownloads::initialize() {
+    auto &queue = DownloadQueue::instance();
+    queue.observe(this, [this] { armRevision(); });
+    queue.setLimit(QSettings().value("downloads/transferLimit", 3).toInt());
     // Every backend mutation bumps the revision; progress signals are chatty
     // (per page / per chunk), so bumps coalesce through a 400 ms timer.
     m_coalesce = new QTimer(this);
@@ -708,19 +728,42 @@ QVariantList LocalDownloads::activeJobs() const {
             });
         }
     }
+    QHash<QString, bool> waiting;
+    const auto admissions = transferQueue();
+    for (const auto &entry : admissions) {
+        const auto ticket = entry.toMap();
+        if (!ticket.value("active").toBool())
+            waiting.insert(ticket.value("key").toString(), ticket.value("held").toBool());
+    }
     for (int i = 0; i < out.size(); ++i) {
         QVariantMap row = out[i].toMap();
         const QString world = row.value(QStringLiteral("world")).toString();
-        const QString state = row.value(QStringLiteral("state")).toString();
         const bool theatre = world == QStringLiteral("theatre");
+        const QString id = row.value("id").toString();
+        const QString item = row.value("itemKind").toString();
+        QString key;
+        if (theatre) key = "video:" + id;
+        else if (item == "chapter") key = "chapter:" + id;
+        else if (item == "volume") key = "volume-torrent:" + row.value("groupKey").toString();
+        else if (item == "issue") key = waiting.contains("comic:" + id) ? "comic:" + id : "comic-torrent:" + id;
+        else if (item == "book") key = waiting.contains("book:" + id) ? "book:" + id : "book-torrent:" + id;
+        // A volume pack has a single shared ticket. Do not present a
+        // pack-wide pause as an individual volume action.
+        const bool canHold = !theatre && item != "volume" && waiting.contains(key);
+        if (waiting.contains(key)) {
+            row.insert("transferKey", key);
+            row.insert("state", waiting.value(key) ? "paused" : "queued");
+        }
+        const QString state = row.value(QStringLiteral("state")).toString();
         row.insert(QStringLiteral("itemKind"),
                    LocalDownloadsProjection::itemKind(row));
         row.insert(QStringLiteral("canPlay"), theatre
             && !row.value(QStringLiteral("url")).toString().isEmpty()
             && state != QStringLiteral("failed"));
         row.insert(QStringLiteral("canRetry"), theatre && state == QStringLiteral("failed"));
-        row.insert(QStringLiteral("canPause"), theatre && state == QStringLiteral("downloading"));
-        row.insert(QStringLiteral("canResume"), theatre && state == QStringLiteral("paused"));
+        row.insert("canPause", (theatre && (state == "downloading" || state == "resolving" || state == "queued"))
+                               || (canHold && state == "queued"));
+        row.insert("canResume", (theatre || canHold) && state == "paused");
         row.insert(QStringLiteral("canCancel"),
                    state != QStringLiteral("failed") && state != QStringLiteral("done"));
         row.insert(QStringLiteral("canDismiss"), false);
@@ -740,12 +783,25 @@ void LocalDownloads::retry(const QString &world, const QString &id) {
 void LocalDownloads::pause(const QString &world, const QString &id) {
     if (world == QStringLiteral("theatre") && m_videos)
         m_videos->pauseJob(id);
-    // Other worlds' engines have no pause yet - honest no-op, no dead buttons drawn.
+    else setWaitingHeld(world, id, true);
 }
 
 void LocalDownloads::resume(const QString &world, const QString &id) {
     if (world == QStringLiteral("theatre") && m_videos)
         m_videos->resumeJob(id);
+    else setWaitingHeld(world, id, false);
+}
+
+void LocalDownloads::setWaitingHeld(const QString &world, const QString &id, bool held) {
+    const auto jobs = activeJobs();
+    for (const auto &value : jobs) {
+        const auto row = value.toMap();
+        if (row.value("world") == world && row.value("id") == id
+            && row.value(held ? "canPause" : "canResume").toBool()) {
+            holdTransfer(row.value("transferKey").toString(), held);
+            return;
+        }
+    }
 }
 
 QVariantMap LocalDownloads::totals() const {

@@ -57,6 +57,23 @@ class tst_local_downloads_failure final : public QObject
     Q_OBJECT
 
 private slots:
+    void sharedPackWaiting() {
+        FakeVolumeOwner owner;
+        owner.setJobs({QVariantMap{{"id", "v1"}, {"state", "resolving"}, {"groupKey", "demo"}}});
+        LocalDownloads downloads(nullptr, nullptr, nullptr, nullptr, &owner);
+        auto &queue = DownloadQueue::instance();
+        DownloadQueue::Ticket pack;
+        downloads.suspendQueue(true);
+        const bool started = queue.enter(pack, &owner, "volume-torrent:demo", [] {});
+        downloads.suspendQueue(false);
+        QVERIFY(!started);
+        QVERIFY(downloads.prioritizeTransfer("volume-torrent:demo"));
+        const auto row = downloads.activeJobs().first().toMap();
+        QCOMPARE(row.value("state").toString(), QString("queued"));
+        QVERIFY(!row.value("canPause").toBool());
+        QVERIFY(downloads.holdTransfer(row.value("transferKey").toString(), true));
+        QCOMPARE(downloads.activeJobs().first().toMap().value("state").toString(), QString("paused"));
+    }
     void failedVolumeUsesHumanTitleFromFailedActiveJob();
     void emptyVolumeTitleNeverLeaksRoutingId();
     void cancelPersistsIntentBeforeVolumeEarlyReturn();

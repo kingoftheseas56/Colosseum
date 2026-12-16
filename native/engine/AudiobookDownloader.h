@@ -21,6 +21,7 @@
 // Threading: pure QNetworkAccessManager + QObject lambdas on the main thread.
 
 #pragma once
+#include "../engine/DownloadQueue.h"
 
 #include "DownloadLocation.h"
 
@@ -150,6 +151,7 @@ private:
         QString partPath;
     };
     struct Job {
+        DownloadQueue::Ticket admission;
         QString pairKey, recordingKey, signalKey, infoHash, title, author;
         QString workId, audiosiloRecordingId, format, abridgement, language, sourceKind, sourceRef;
         QStringList narrators;

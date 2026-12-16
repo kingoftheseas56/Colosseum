@@ -146,7 +146,7 @@ bool VinylAlbumTorrents::downloadAlbum(const QVariantMap &row, const QString &pr
     const auto path = QFileInfo(folder.path()).canonicalFilePath();
     if (path.isEmpty()) return fail(tr("The album download folder could not be created."));
     if (!m_engine->isRunning()) m_engine->start();
-    if (m_engine->addMagnet(magnet, path, false) != hash) return fail(tr("The torrent engine refused this album."));
+    if (m_engine->addMagnet(magnet, path, TorrentStartMode::Paused) != hash) return fail(tr("The torrent engine refused this album."));
     folder.setAutoRemove(false);
     AlbumJob job;
     job.folder = path;
@@ -157,10 +157,23 @@ bool VinylAlbumTorrents::downloadAlbum(const QVariantMap &row, const QString &pr
     job.albumEditionId = row.value("albumEditionId").toString();
     if (job.title.isEmpty()) job.title = row.value("release").toString().trimmed();
     m_jobs.insert(hash, job);
-    m_engine->startTorrent(hash, path);
+    admitAlbum(hash);
     saveLedger();
     notifyChanged();
     return true;
+}
+
+void VinylAlbumTorrents::admitAlbum(const QString &id)
+{
+    auto it = m_jobs.find(id);
+    if (it == m_jobs.end()) return;
+    it->state = QStringLiteral("queued");
+    // The album ledger is profile-scoped. Never expose its hash in the
+    // cross-profile admission list. The album controls check ownership.
+    if (!DownloadQueue::instance().enter(it->admission, this, QString(),
+            [this, id] { admitAlbum(id); notifyChanged(); })) return;
+    it->state = QStringLiteral("downloading");
+    m_engine->resumeTorrent(id);
 }
 
 void VinylAlbumTorrents::finishAlbum(const QString &hash)
@@ -190,6 +203,7 @@ void VinylAlbumTorrents::finishAlbum(const QString &hash)
     }
     m_engine->removeTorrent(hash, false);
     if (paths.isEmpty()) {
+        it->admission.reset();
         it->state = QStringLiteral("failed");
         it->error = tr("No supported local audio was found in this download.");
         saveLedger();
@@ -216,6 +230,7 @@ void VinylAlbumTorrents::failAlbum(const QString &hash)
     auto it = m_jobs.find(hash);
     if (it == m_jobs.end() || it->profileScope.isEmpty() || it->state == QStringLiteral("failed")) return;
     m_engine->removeTorrent(hash, false);
+    it->admission.reset();
     it->state = QStringLiteral("failed");
     it->error = tr("The album download failed.");
     saveLedger();
@@ -227,7 +242,7 @@ void VinylAlbumTorrents::onProgress(const QString &hash, float progress, int dlS
 {
     auto it = m_jobs.find(hash);
     if (it == m_jobs.end() || it->profileScope.isEmpty() || it->state == QStringLiteral("failed")) return;
-    if (it->state == QStringLiteral("paused")) return; // queued progress predating pause
+    if (it->state != QStringLiteral("downloading")) return; // late progress after pause
     const qint64 knownTotal = it->total;
     // metadataReady fires once per handle; a job that rejoined the engine after a
     // restart can miss it, so ask the engine for the size instead of waiting forever.
@@ -269,7 +284,7 @@ QVariantList VinylAlbumTorrents::activeDownloads() const
             {"received", job.received}, {"total", job.total}, {"ratio", ratio},
             {"speed", job.speed},
             {"etaSec", job.speed > 0 && job.total > job.received ? (job.total - job.received) / job.speed : 0},
-            {"canPause", job.state == QStringLiteral("downloading")},
+            {"canPause", job.state == QStringLiteral("downloading") || job.state == QStringLiteral("queued")},
             {"canResume", job.state == QStringLiteral("paused")},
             {"canCancel", !failed}, {"canDismiss", failed}});
     }
@@ -342,8 +357,10 @@ void VinylAlbumTorrents::pauseDownload(const QString &id, const QString &expecte
 {
     if (!isCurrentOwner(expectedProfileScope)) return;
     auto it = m_jobs.find(id);
-    if (it == m_jobs.end() || !isCurrentOwner(it->profileScope) || it->state != QStringLiteral("downloading")) return;
-    m_engine->pauseTorrent(id);
+    if (it == m_jobs.end() || !isCurrentOwner(it->profileScope)
+        || (it->state != QStringLiteral("downloading") && it->state != QStringLiteral("queued"))) return;
+    if (it->state == QStringLiteral("downloading")) m_engine->pauseTorrent(id);
+    it->admission.reset();
     it->state = QStringLiteral("paused");
     it->speed = 0;
     saveLedger();
@@ -355,8 +372,7 @@ void VinylAlbumTorrents::resumeDownload(const QString &id, const QString &expect
     if (!isCurrentOwner(expectedProfileScope)) return;
     auto it = m_jobs.find(id);
     if (it == m_jobs.end() || !isCurrentOwner(it->profileScope) || it->state != QStringLiteral("paused")) return;
-    m_engine->resumeTorrent(id);
-    it->state = QStringLiteral("downloading");
+    admitAlbum(id);
     saveLedger();
     notifyChanged();
 }
@@ -555,12 +571,12 @@ void VinylAlbumTorrents::restoreJobs()
         if (it->profileScope.isEmpty() || it->state == QStringLiteral("failed")) continue;
         if (!started) { if (!m_engine->isRunning()) m_engine->start(); started = true; }
         const bool paused = it->state == QStringLiteral("paused");
-        const auto mode = paused ? TorrentStartMode::Paused : TorrentStartMode::Queued;
+        const auto mode = TorrentStartMode::Paused;
         if (m_engine->hasTorrent(it.key()) || m_engine->addMagnet(it->magnet, it->folder, mode) != it.key()) {
             it->state = QStringLiteral("failed");
             it->error = tr("The album download could not be resumed.");
         } else if (!paused) {
-            m_engine->startTorrent(it.key(), it->folder);
+            admitAlbum(it.key());
         }
     }
     notifyChanged();

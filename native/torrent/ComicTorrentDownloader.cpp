@@ -195,12 +195,20 @@ void ComicTorrentDownloader::applyPickedFile(Job* job, int pickedIdx, const QStr
     job->candidates.clear();
     m_engine->setFilePriorities(job->infoHash,
         BookTorrentMagnet::pickToPriorities(pickedIdx, fileCount));
-    if (wasChoosing) m_engine->resumeTorrent(job->infoHash);
-    else m_engine->startTorrent(job->infoHash, {});
+    startPayload(job, wasChoosing);
     qInfo() << "[ComicTorrentDownloader]" << job->issueId << job->infoHash
             << (automatic ? "auto-picked" : "user-picked") << job->fileName
             << job->totalBytes << "bytes";
     emit fileSelected(job->issueId, job->fileName, automatic);
+}
+
+void ComicTorrentDownloader::startPayload(Job *job, bool resume)
+{
+    if (!DownloadQueue::instance().enter(job->admission, this,
+            QStringLiteral("comic-torrent:") + job->issueId,
+            [this, job, resume] { startPayload(job, resume); })) return;
+    if (resume) m_engine->resumeTorrent(job->infoHash);
+    else m_engine->startTorrent(job->infoHash, {});
 }
 
 bool ComicTorrentDownloader::chooseFile(const QString& issueId, int fileIndex)
@@ -281,6 +289,7 @@ QVariantMap ComicTorrentDownloader::statusOf(const QString& issueId) const
                        {QStringLiteral("total"), 0.0}};
     if (Job* job = jobForIssue(issueId)) {
         status[QStringLiteral("state")] = job->choosing ? QStringLiteral("choosing")
+                                        : job->admission && !job->admission->running ? QStringLiteral("queued")
                                         : job->picked   ? QStringLiteral("downloading")
                                                         : QStringLiteral("resolving");
         status[QStringLiteral("done")] = static_cast<double>(job->received);
@@ -297,6 +306,7 @@ QVariantList ComicTorrentDownloader::activeJobs() const
             {QStringLiteral("id"), job->issueId},
             {QStringLiteral("label"), job->title},
             {QStringLiteral("state"), job->choosing ? QStringLiteral("choosing")
+                                    : job->admission && !job->admission->running ? QStringLiteral("queued")
                                     : job->picked   ? QStringLiteral("downloading")
                                                     : QStringLiteral("resolving")},
             {QStringLiteral("done"), static_cast<double>(job->received)},
@@ -581,7 +591,6 @@ void ComicTorrentDownloader::downloadEdition(const ComicEditionIdentity::ComicEd
 void ComicTorrentDownloader::resolvePackJob(PackJob* job, bool payloadAlreadyFinished)
 {
     const QList<ComicEditionFileSelector::ManifestFile> manifest = toManifest(job->files);
-    QList<ComicEditionFileSelector::ComicPayloadDecision> liveDecisions;
     QList<EditionIntent*> justResolvedLive;
 
     for (EditionIntent& intent : job->intents) {
@@ -614,8 +623,6 @@ void ComicTorrentDownloader::resolvePackJob(PackJob* job, bool payloadAlreadyFin
                 continue;
             }
         }
-        if (!intent.awaitingChoice && intent.decision.failure == ComicSelectionFailure::None)
-            liveDecisions << intent.decision;
     }
 
     if (!hasLivePackIntent(job)) {
@@ -623,20 +630,7 @@ void ComicTorrentDownloader::resolvePackJob(PackJob* job, bool payloadAlreadyFin
         return;
     }
 
-    if (m_engine) {
-        const QVector<int> priorities =
-            ComicEditionFileSelector::unionPriorities(liveDecisions, job->files.size());
-        m_engine->setFilePriorities(job->infoHash, priorities);
-        // Never start the payload while every live intent is still awaiting a
-        // manual choice (Ambiguous/CombinedOnly/IncompleteIssueSet) — mirrors
-        // the legacy path staying paused during chooseFile(). Once ANY intent
-        // has a live selection, starting is safe: zero-priority files simply
-        // never fetch.
-        if (!job->started && !liveDecisions.isEmpty()) {
-            m_engine->startTorrent(job->infoHash, job->saveDir);
-            job->started = true;
-        }
-    }
+    reapplyPackPriorities(job);
 
     if (payloadAlreadyFinished) {
         // Snapshot edition ids first — tryAssembleWhenReady() may re-key/tear
@@ -692,6 +686,21 @@ void ComicTorrentDownloader::reapplyPackPriorities(PackJob* job)
             live << intent.decision;
     const QVector<int> priorities = ComicEditionFileSelector::unionPriorities(live, job->files.size());
     m_engine->setFilePriorities(job->infoHash, priorities);
+    if (live.isEmpty() || job->payloadFinished) {
+        if (job->admission && job->admission->running && !job->payloadFinished)
+            m_engine->pauseTorrent(job->infoHash);
+        job->admission.reset();
+    } else if ((!job->admission || !job->admission->running) &&
+               DownloadQueue::instance().enter(job->admission, this,
+                   QStringLiteral("comic-pack:") + job->infoHash,
+                   [this, job] { reapplyPackPriorities(job); })) {
+        if (job->started) {
+            m_engine->resumeTorrent(job->infoHash);
+        } else {
+            job->started = true;
+            m_engine->startTorrent(job->infoHash, job->saveDir);
+        }
+    }
 }
 
 // Starts assembly on a worker. The worker receives only value-copied request
@@ -985,6 +994,7 @@ QVariantMap ComicTorrentDownloader::statusOfEdition(const QString& editionId) co
                 && intent.decision.failure == ComicSelectionFailure::None;
             status[QStringLiteral("state")] = intent.assemblyWorkerStarted ? QStringLiteral("assembling")
                                              : intent.awaitingChoice ? QStringLiteral("choosing")
+                                             : job->admission && !job->admission->running ? QStringLiteral("queued")
                                              : downloading           ? QStringLiteral("downloading")
                                                                       : QStringLiteral("resolving");
             status[QStringLiteral("done")] = static_cast<double>(intent.received);
@@ -1015,6 +1025,7 @@ bool ComicTorrentDownloader::hasLivePackIntent(const PackJob* job) const
 void ComicTorrentDownloader::maybeTearDownPackJob(PackJob* job)
 {
     if (hasLivePackIntent(job)) return;
+    job->admission.reset();
     if (job->anySuccess) return;   // stays resident — see header comment
     tearDownPackJob(job, /*deleteFiles=*/true);
 }
@@ -1089,6 +1100,7 @@ void ComicTorrentDownloader::onEngineFinished(const QString& infoHash)
     }
     if (PackJob* job = m_packJobs.value(infoHash.toLower())) {
         job->payloadFinished = true;
+        job->admission.reset();
         // Snapshot the assemblable edition ids first: tryAssembleWhenReady()
         // may tear the job down, so iterating job->intents across the calls is
         // unsafe. Each intent assembles once its own files are flushed.

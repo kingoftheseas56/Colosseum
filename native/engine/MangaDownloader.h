@@ -25,6 +25,7 @@
 // can never overwrite a newer chapter completion or deletion.
 
 #pragma once
+#include "../engine/DownloadQueue.h"
 
 #include "DownloadLocation.h"
 
@@ -163,6 +164,7 @@ private:
 
     std::function<QString(const QString&)> m_seriesCoverLookup;
     struct Job {
+        DownloadQueue::Ticket admission;
         QString coverUrl;
         std::unique_ptr<Entry> replacedEntry;
         std::shared_ptr<JobLifetime> lifetime;

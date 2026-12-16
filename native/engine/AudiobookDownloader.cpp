@@ -1056,6 +1056,8 @@ void AudiobookDownloader::promoteQueue()
         if (next->downloadDir.isEmpty())
             return;
     }
+    if (!DownloadQueue::instance().enter(next->admission, this,
+            QStringLiteral("audiobook:") + next->recordingKey, [this] { promoteQueue(); })) return;
     m_active = m_queue.takeFirst();
     const quint64 generation = m_active->generation;
     m_active->nativeTorrent = bool(m_torrent);

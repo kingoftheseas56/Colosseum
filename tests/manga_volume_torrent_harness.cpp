@@ -175,6 +175,30 @@ int main(int argc, char** argv)
     const MangaNyaaCandidate candidate = cand(hash);
     const QJsonArray files = packFiles();
 
+    // Metadata and selection may run while another downloader owns the
+    // only slot. A pack must start once with only the surviving choices.
+    {
+        QTemporaryDir dir;
+        FakeEngine engine;
+        MangaVolumeTorrentDownloader downloader(&engine, dir.filePath("ledger.json"), dir.filePath("dl"));
+        auto &queue = DownloadQueue::instance();
+        queue.setLimit(1);
+        DownloadQueue::Ticket http;
+        require(queue.enter(http, &app, "video:a", [] {}), "HTTP holds the only slot");
+        downloader.download(v2, candidate);
+        engine.emitMetadata(hash, files);
+        downloader.download(v3, candidate);
+        require(queue.snapshot().size() == 2, "two volumes share one waiting entry");
+        require(downloader.cancel(v2.id), "one waiting volume can be dropped");
+        require(engine.startedHashes.isEmpty(), "waiting torrent cannot start under a full cap");
+        http.reset();
+        QCoreApplication::processEvents();
+        require(engine.startedHashes.count(hash) == 1 && engine.priorities == QVector<int>({0, 0, 7}),
+                "only the remaining volume starts on release");
+        require(downloader.cancel(v3.id) && queue.snapshot().isEmpty(), "last cancellation releases the slot");
+        queue.setLimit(3);
+    }
+
     // ── Pinned contract ──────────────────────────────────────────────────────
     {
         QTemporaryDir dir;

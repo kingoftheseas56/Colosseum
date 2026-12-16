@@ -1,4 +1,5 @@
 #pragma once
+#include "../engine/DownloadQueue.h"
 
 // Restart-safe torrent transport for Tankoban volume mode.
 //
@@ -128,6 +129,7 @@ private:
         QString expectPath;
     };
     struct Job {
+        DownloadQueue::Ticket admission;
         QString infoHash;
         QString magnetUri;
         QString saveDir;

@@ -358,9 +358,10 @@ void MangaVolumeTorrentDownloader::resolveJob(Job* job)
     const QVector<int> priorities =
         MangaVolumeFilePicker::unionPriorities(picked, job->files.size());
     m_engine->setFilePriorities(job->infoHash, priorities);
-    if (!job->started) {
-        m_engine->startTorrent(job->infoHash, job->saveDir);
+    if (!job->started && DownloadQueue::instance().enter(job->admission, this,
+            QStringLiteral("volume-torrent:") + job->infoHash, [this, job] { resolveJob(job); })) {
         job->started = true;
+        m_engine->startTorrent(job->infoHash, job->saveDir);
     }
 }
 
@@ -501,6 +502,7 @@ QVariantMap MangaVolumeTorrentDownloader::statusOf(const QString& volumeId) cons
             if (intent.volumeId != volumeId || intent.terminal)
                 continue;
             status[QStringLiteral("state")] =
+                job->admission && !job->admission->running ? QStringLiteral("queued") :
                 (job->metadataKnown && intent.pickedIndex >= 0) ? QStringLiteral("downloading")
                                                                 : QStringLiteral("resolving");
             status[QStringLiteral("done")]  = static_cast<double>(intent.received);

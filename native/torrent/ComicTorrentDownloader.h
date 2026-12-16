@@ -1,4 +1,5 @@
 #pragma once
+#include "../engine/DownloadQueue.h"
 
 // Comic torrent transport: TWO coexisting subsystems sharing one engine seam.
 //
@@ -185,6 +186,7 @@ signals:
 private:
     // ── Legacy structures (unchanged shape/logic) ───────────────────────────
     struct Job {
+        DownloadQueue::Ticket admission;
         QString issueId;
         QString infoHash;
         QString saveDir;
@@ -204,6 +206,7 @@ private:
     Job* jobForIssue(const QString& issueId) const;
     bool alive(Job* job) const;
     void applyMetadata(Job* job, const QJsonArray& files);
+    void startPayload(Job *job, bool resume);
     void applyPickedFile(Job* job, int pickedIdx, const QString& name, qint64 bytes,
                          int fileCount, bool automatic);
     QVariantList toVariantFiles(const QList<ComicArchiveCandidate>& candidates) const;
@@ -228,6 +231,7 @@ private:
         qint64 lastProgressEmit = 0;
     };
     struct PackJob {
+        DownloadQueue::Ticket admission;
         QString infoHash;
         QString magnetUri;
         QString saveDir;
