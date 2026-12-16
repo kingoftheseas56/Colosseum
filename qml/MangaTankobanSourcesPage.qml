@@ -54,6 +54,15 @@ Item {
     // table head (results = H - 410). At Android desktop presentation's launch-zoom heights
     // (~556/533) no complete 150 volume row fits, so there the banner/chrome yield to keep one
     // full row plus a peek. Desktop is unchanged.
+    readonly property bool tvMode: sheet.Window.window?.televisionMode === true
+    KeyboardSpatialNavigator { id: sourcesNav; root: sheet.tvMode ? parent : null }
+    Keys.onPressed: event => {
+        if (!sheet.tvMode || !sheet.open) return
+        if (event.key === Qt.Key_Back || event.key === Qt.Key_Escape) {
+            if (!event.isAutoRepeat) sheet.hide(true)
+            event.accepted = true
+        } else event.accepted = sourcesNav.handleTitleArrow(event)
+    }
     readonly property bool narrowPortrait: !!(sheet.Window.window && sheet.Window.window.narrowPortrait)
     readonly property int bannerInset: sheet.narrowPortrait ? 20 : theme.margin
     readonly property int cardInset: sheet.narrowPortrait ? 12 : theme.margin
@@ -226,7 +235,11 @@ Item {
         sheet.focusReturnItem = w ? w.activeFocusItem : null
         context = contextObject
         open = true
-        Qt.callLater(function() { sourcesBack.forceActiveFocus(Qt.PopupFocusReason) })
+        Qt.callLater(function() {
+            if (!sheet.open) return
+            if (sheet.tvMode) sourcesBack.focusControl(Qt.PopupFocusReason)
+            else sourcesBack.forceActiveFocus(Qt.PopupFocusReason)
+        })
         requestSources()
     }
 
@@ -725,8 +738,9 @@ Item {
     Column {
         objectName: "tankobanSourcesTitleBlock"
         anchors.left: parent.left; anchors.right: parent.right
-        // Short Android banners share the first line with Back instead of overlapping it.
-        anchors.leftMargin: sheet.compactHeight ? sourcesBack.x + sourcesBack.width + 16 : sheet.bannerInset
+        // Keep the full-size TV title in its own lane, clear of the Back focus ring.
+        anchors.leftMargin: sheet.compactHeight || sheet.tvMode
+            ? sourcesBack.x + sourcesBack.width + 16 : sheet.bannerInset
         anchors.rightMargin: sheet.bannerInset
         anchors.top: parent.top
         anchors.topMargin: sheet.compactHeight ? Math.max(sourcesBack.y, bannerStrip.height - height - 12)
@@ -871,6 +885,7 @@ Item {
             model: sheet.rows
             boundsBehavior: Flickable.StopAtBounds
             focusPolicy: sheet.rows.length > 0 ? Qt.TabFocus : Qt.NoFocus
+            keyNavigationEnabled: !sheet.tvMode && interactive
             Keys.onPressed: (event) => sourceKeys.handle(event)
             KeyboardCollectionController {
                 id: sourceKeys; view: list; orientation: "vertical"; count: sheet.rows.length

@@ -30,6 +30,7 @@ Item {
         root: root.tvMode ? parent : null
         titleReady: root.visible
         titlePrimary: houseTab
+        adjacentInRow: true
     }
     Keys.onPressed: event => {
         if (!root.tvMode) return

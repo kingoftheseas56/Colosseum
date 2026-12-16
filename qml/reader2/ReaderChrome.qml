@@ -17,6 +17,7 @@ import QtQuick
 import QtQuick.Window
 import "Reader2Logic.js" as L
 import "../audiobook"
+import "../" as App
 
 Item {
     id: chrome
@@ -208,6 +209,56 @@ Item {
     signal searchResultActivated(string cfi)
 
     // ---- reveal state (pure reducer in Reader2Logic; `awake` mirrors revealState.shown) ----
+    readonly property bool tvReader: chrome.Window.window?.televisionMode === true
+    property bool tvControlsEngaged: false
+    signal tvBackRequested()
+    function focusTvControls() {
+        tvControlsEngaged = true
+        wake()
+        updatePin()
+        Qt.callLater(function() { if (chrome.tvControlsEngaged && chrome.awake) topBar.focusBack() })
+    }
+    function hideTvControls() {
+        tvControlsEngaged = false
+        setPanelOpen(false)
+        toggle()
+    }
+    function handleTvControls(event, nav, other, direction) {
+        if (!tvReader || (event.modifiers & ~Qt.KeypadModifier)) return false
+        if (event.key === Qt.Key_Back || event.key === Qt.Key_Escape) {
+            if (!event.isAutoRepeat) tvBackRequested()
+            return true
+        }
+        if (!nav.isDirectionalKey(event.key)) return nav.handleTitleArrow(event)
+        if (!nav.handle(event) && other && event.key === direction)
+            other.focusInSection(other.root, direction, Qt.TabFocusReason)
+        return true
+    }
+    App.KeyboardSpatialNavigator {
+        id: topNav
+        root: chrome.tvReader ? topBar.surface : null
+        televisionModeHost: chrome
+        adjacentInRow: true
+    }
+    App.KeyboardSpatialNavigator {
+        id: railNav
+        root: chrome.tvReader ? bottomRail.surface : null
+        televisionModeHost: chrome
+    }
+    App.KeyboardSpatialNavigator {
+        id: panelNav
+        root: !chrome.tvReader ? null : chrome.panelOpen ? leftPanel.surface
+            : chrome.appearanceOpen ? appearancePanel.surface : chrome.searchOpen ? searchSheet.surface : null
+        televisionModeHost: chrome
+        editableVerticalExit: true
+    }
+    function handleTvPanel(event) {
+        if (event.key === Qt.Key_Back || event.key === Qt.Key_Escape) {
+            if (!event.isAutoRepeat) tvBackRequested()
+            return true
+        }
+        return panelNav.handleTitleArrow(event)
+    }
     property bool awake: false
     property var revealState: ({ shown: false, lastActive: 0, pinned: false, frozen: false })
 
@@ -328,7 +379,7 @@ Item {
     // last one unpins and restarts the idle countdown. Both open-state changes route here.
     // Read the RAW open flags (not the derived anyPanelOpen binding, which can lag one beat
     // behind a change signal) so the pin reflects the just-applied state.
-    function updatePin() { setPanelOpen(narration.visible || (audioLoader.item && audioLoader.item.interacting) || chrome.panelOpen || chrome.appearanceOpen || chrome.searchOpen || chrome.keyboardFocusWithin) }
+    function updatePin() { setPanelOpen(tvControlsEngaged || narration.visible || (audioLoader.item && audioLoader.item.interacting) || chrome.panelOpen || chrome.appearanceOpen || chrome.searchOpen || chrome.keyboardFocusWithin) }
     onPanelOpenChanged: updatePin()
     onAppearanceOpenChanged: updatePin()
     onSearchOpenChanged: updatePin()
@@ -433,6 +484,7 @@ Item {
         HoverHandler { onHoveredChanged: hovered ? chrome.enterBar() : chrome.exitBar() }
         TopBar {
             id: topBar
+            remoteKeyHandler: event => chrome.handleTvControls(event, topNav, railNav, Qt.Key_Down)
             anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
             shown: chrome.awake && !chrome.cinema
             overlayActive: shown && !chrome.sheetCoversBars
@@ -455,6 +507,7 @@ Item {
 
     BottomRail {
         id: bottomRail
+        remoteKeyHandler: event => chrome.handleTvControls(event, railNav, topNav, Qt.Key_Up)
         objectName: "readerBottomRail"
         anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
         shown: chrome.awake && !chrome.cinema
@@ -619,6 +672,7 @@ Item {
     // above keep working; it fully owns its column + the click-outside catcher when open.
     LeftPanel {
         id: leftPanel
+        remoteKeyHandler: chrome.handleTvPanel
         anchors.fill: parent
         open: chrome.panelOpen
         activeTab: chrome.activeTab
@@ -671,6 +725,7 @@ Item {
     // click-outside catcher when open. Bridge-free: it emits appearanceEdited up to ReaderShell.
     AppearancePanel {
         id: appearancePanel
+        remoteKeyHandler: chrome.handleTvPanel
         anchors.fill: parent
         open: chrome.appearanceOpen
         appearance: chrome.appearance
@@ -685,6 +740,7 @@ Item {
     // submit/activate/close up to ReaderShell, which owns paper.search / goTo / clearSearch.
     SearchSheet {
         id: searchSheet
+        remoteKeyHandler: chrome.handleTvPanel
         anchors.fill: parent
         open: chrome.searchOpen
         results: chrome.searchResults

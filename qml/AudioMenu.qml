@@ -186,9 +186,13 @@ Item {
         border.color: Qt.rgba(1, 1, 1, 0.14)
         clip: true
         focusPolicy: visible ? Qt.TabFocus : Qt.NoFocus
-        KeyboardSpatialNavigator { id: audioSpatial; root: audioPopover }
+        KeyboardSpatialNavigator { id: audioSpatial; root: menu.tvPlayer ? parent : null }
         Keys.onPressed: function(event) {
-            if (menu.tvPlayer) event.accepted = audioSpatial.handleTitleArrow(event)
+            if (!menu.tvPlayer) return
+            if (event.key === Qt.Key_Back) {
+                if (!event.isAutoRepeat) menu.panelOpen = false
+                event.accepted = true
+            } else event.accepted = audioSpatial.handleTitleArrow(event)
         }
         Keys.onEscapePressed: { menu.panelOpen = false; event.accepted = true }
         Keys.onTabPressed: function(event) { event.accepted = FocusContainment.move(menu.Window.window, audioPopover, true) }
@@ -254,6 +258,7 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             model: menu.tracks
             focusPolicy: visible && menu.many ? Qt.TabFocus : Qt.NoFocus
+            keyNavigationEnabled: !menu.tvPlayer && interactive
             Keys.onPressed: function(event) { audioKeyboard.handle(event) }
 
             delegate: Rectangle {

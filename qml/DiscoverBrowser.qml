@@ -1414,6 +1414,8 @@ Item {
         }
     }
 
+    readonly property bool keyboardParkActive: pageParkAnim.running
+    function settleKeyboardPark() { if (pageParkAnim.running) pageParkAnim.complete() }
     NumberAnimation {
         id: pageParkAnim
         target: browser.pageFlick

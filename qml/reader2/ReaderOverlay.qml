@@ -14,6 +14,8 @@ Item {
     // sheets use that: the shell hides the WebView while one is open (ReaderPaper.covered),
     // so they need no native window of their own.
     property bool nativeWindow: true
+    readonly property bool readerTelevisionMode: host.Window.window?.televisionMode === true
+    property var remoteKeyHandler: null
     readonly property bool nativeOverlay: Qt.platform.os === "android" && nativeWindow
 
     property Item surface: Item {
@@ -25,7 +27,12 @@ Item {
         enabled: host.enabled
         // Native overlays move this surface to another window. Keep the existing host's
         // unhandled Escape/Tab handlers reachable across that visual-parent boundary.
+        readonly property bool readerTelevisionMode: host.readerTelevisionMode
         Keys.forwardTo: surfaceItem.parent !== host ? [host] : []
+        Keys.onPressed: event => {
+            if (host.readerTelevisionMode && host.remoteKeyHandler)
+                event.accepted = host.remoteKeyHandler(event)
+        }
     }
 
     Loader {

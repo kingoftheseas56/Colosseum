@@ -123,6 +123,7 @@ TestCase {
     function test_comicReader() {
         fixture.title.visible = true
         fixture.chapter.forceActiveFocus()
+        tryCompare(tv, "activeFocusItem", fixture.chapter)
         press(Qt.Key_Select)
         const reader = fixture.comic
         tryCompare(tv, "activeFocusItem", reader)
@@ -134,10 +135,43 @@ TestCase {
         compare(reader.currentPage, 3)
         press(Qt.Key_Left)
         compare(reader.currentPage, 2)
-        press(Qt.Key_Select)
-        compare(reader.chromeVisible, false)
-        press(Qt.Key_Enter)
+        reader.chromeVisible = false
+        keyClick(Qt.Key_Select, Qt.KeypadModifier)
+        tryVerify(() => tv.activeFocusItem?.accessibleName === "Library")
         compare(reader.chromeVisible, true)
+        press(Qt.Key_Down)
+        press(Qt.Key_Right)
+        const pagesButton = tv.activeFocusItem
+        compare(pagesButton.keyboardLabel, "Pages")
+        compare(reader.currentPage, 2, "HUD navigation must not turn pages")
+        press(Qt.Key_Select)
+        const pages = findChild(reader, "pagesOverlay")
+        tryCompare(pages, "open", true)
+        tryVerify(() => {
+            for (let item = tv.activeFocusItem; item; item = item.parent)
+                if (item instanceof ListView && item.count === 10) return true
+            return false
+        })
+        press(Qt.Key_Right)
+        compare(pages.flowCurrentIndex, 2)
+        press(Qt.Key_Select)
+        compare(reader.currentPage, 3)
+        compare(pages.open, false)
+        tryCompare(tv, "activeFocusItem", pagesButton)
+        for (let i = 0; i < 3; ++i) press(Qt.Key_Right)
+        const layoutButton = tv.activeFocusItem
+        compare(layoutButton.keyboardLabel, "Single page")
+        press(Qt.Key_Select)
+        const layoutPanel = findChild(reader, "layoutPopover")
+        tryCompare(layoutPanel, "open", true)
+        tryVerify(() => tv.activeFocusItem?.keyboardLabel === "Single page"
+                  && tv.activeFocusItem !== layoutButton)
+        press(Qt.Key_Down)
+        compare(tv.activeFocusItem?.keyboardLabel, "Paired pages")
+        press(Qt.Key_Select)
+        compare(reader.layout, "paired_pages")
+        press(Qt.Key_Back)
+        tryCompare(tv, "activeFocusItem", layoutButton)
         press(Qt.Key_Back)
         compare(reader.chromeVisible, false)
         compare(reader.visible, true)
@@ -167,10 +201,33 @@ TestCase {
         compare(fixture.bookMotion, "+-+-")
         const chrome = reader.children.find(item => typeof item.toggle === "function" && item.awake !== undefined)
         verify(chrome)
-        const wasAwake = chrome.awake
+        keyClick(Qt.Key_Select, Qt.KeypadModifier)
+        tryVerify(() => tv.activeFocusItem?.keyboardLabel === "Back")
+        compare(chrome.awake, true)
+        reader.bookToc = [{label: "Chapter one", href: "one"}, {label: "Chapter two", href: "two"}]
+        // Wait for the real slide/fade before sampling the top row's geometry.
+        const bar = findChild(chrome, "bookReaderBack").parent.parent
+        tryCompare(bar, "opacity", 1)
+        press(Qt.Key_Right)
+        compare(tv.activeFocusItem?.keyboardLabel, "Search")
+        press(Qt.Key_Right)
+        const contents = tv.activeFocusItem
+        compare(contents.keyboardLabel, "Contents")
         press(Qt.Key_Select)
-        compare(chrome.awake, !wasAwake)
-        if (!chrome.awake) press(Qt.Key_Return)
+        tryCompare(chrome, "panelOpen", true)
+        tryVerify(() => tv.activeFocusItem !== contents && tv.activeFocusItem?.keyboardLabel === "Contents")
+        const column = tv.activeFocusItem.parent.parent.parent
+        tryVerify(() => column.mapToItem(chrome, 0, 0).x === 0, 1500, "Contents panel finished sliding")
+        press(Qt.Key_Down)
+        let list = tv.activeFocusItem
+        while (list && !(list instanceof ListView)) list = list.parent
+        verify(list, focusDescription())
+        press(Qt.Key_Down)
+        compare(list.currentIndex, 1)
+        press(Qt.Key_Select)
+        compare(fixture.bookTarget, "two")
+        press(Qt.Key_Back)
+        tryCompare(tv, "activeFocusItem", contents)
         press(Qt.Key_Back)
         compare(chrome.awake, false)
         compare(reader.visible, true)

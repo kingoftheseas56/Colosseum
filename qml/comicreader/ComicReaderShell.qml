@@ -43,6 +43,7 @@ import "ComicReaderState.js" as ComicReaderState
 import "../ActivityLaneHelpers.js" as ActivityLaneHelpers
 import "../ComicActivityHelpers.js" as ComicActivityHelpers
 import "../SystemFocusContainment.js" as FocusContainment
+import "../" as App
 
 Item {
     id: reader
@@ -377,8 +378,10 @@ Item {
         // desktop this press toggles the bars and the Library arrow leaves; a phone user pressing
         // Back twice was left standing in the comic (seen on the Nokia, 2026-10-10).
         if (reader.tvReader) {
-            if (wasVisible) chromeVisible = false
-            else reader.backRequested()
+            if (wasVisible) {
+                chromeVisible = false
+                reader.forceActiveFocus(Qt.OtherFocusReason)
+            } else reader.backRequested()
             return
         }
         if (Qt.platform.os === "android") { reader.backRequested(); return }
@@ -1477,7 +1480,28 @@ Item {
     // down ONLY on destruction (Component.onDestruction).
     // Ownership of a temporary surface changing is one of the two moments the cursor could be left
     // blanked under a surface that now owns the pointer. Restore the arrow first, every time.
-    onActiveOverlayChanged: { _cursorIdle = false; cursorIdleTimer.restart() }
+    property Item tvOverlayOpener: null
+    onActiveOverlayChanged: {
+        _cursorIdle = false; cursorIdleTimer.restart()
+        if (!tvReader) return
+        if (activeOverlay.length) {
+            tvOverlayOpener = hud.tvFocusedControl()
+        } else {
+            const opener = tvOverlayOpener
+            tvOverlayOpener = null
+            if (opener?.visible && opener.enabled) opener.forceActiveFocus(Qt.PopupFocusReason)
+            else if (chromeVisible) hud.focusTvControls()
+        }
+    }
+    App.KeyboardSpatialNavigator {
+        id: overlayNav
+        root: !reader.tvReader ? null : reader.activeOverlay === "layout" ? layoutPopover
+            : reader.activeOverlay === "image" ? imagePopover : null
+    }
+    function focusTvOverlay() {
+        if (overlayNav.root?.visible)
+            overlayNav.focusInSection(overlayNav.root, Qt.Key_Down, Qt.PopupFocusReason)
+    }
 
     onVisibleChanged: {
         if (!_ready) return
@@ -2029,13 +2053,24 @@ Item {
     // Mount ORDER = z-order: surfaces (below) -> input (fills the reader, below the HUD) -> HUD
     // (over everything). The shell owns keyboard focus, so it forwards keys into the input's pure map.
     Keys.onPressed: function (event) {
-        if (reader.tvReader && event.modifiers === Qt.NoModifier && !reader.modalOpen) {
-            if (event.key === Qt.Key_Select || event.key === Qt.Key_Enter || event.key === Qt.Key_Return) {
-                if (!event.isAutoRepeat) reader.chromeVisible = !reader.chromeVisible
+        if (reader.tvReader && !(event.modifiers & ~Qt.KeypadModifier)) {
+            if (event.key === Qt.Key_Back || event.key === Qt.Key_Escape) {
+                if (!event.isAutoRepeat) reader.closeTop()
                 event.accepted = true
                 return
             }
-            if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+            if (reader.modalOpen) {
+                event.accepted = overlayNav.root && overlayNav.handleTitleArrow(event)
+                if (event.accepted) return
+            } else if (hud.tvFocusedControl() && hud.handleTvControls(event)) {
+                event.accepted = true
+                return
+            } else if (event.key === Qt.Key_Select || event.key === Qt.Key_Enter || event.key === Qt.Key_Return) {
+                if (!event.isAutoRepeat) hud.focusTvControls()
+                event.accepted = true
+                return
+            }
+            if (!reader.modalOpen && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
                 if ((event.key === Qt.Key_Left) === reader.rtl) reader.pageNext()
                 else reader.pagePrev()
                 event.accepted = true
@@ -2249,6 +2284,7 @@ Item {
         objectName: "imagePopover"
         profile: reader.renderProfile
         open: reader.activeOverlay === "image"
+        onTvFocusReadyChanged: if (reader.tvReader && tvFocusReady) Qt.callLater(reader.focusTvOverlay)
         anchorX: reader.commandAnchorX("image")
         onProfileChangeRequested: function (profile) { reader.setRenderProfile(profile) }
         // Dismissal is a plain assignment, never openOverlay() — openOverlay TOGGLES, so routing a
@@ -2267,6 +2303,7 @@ Item {
         id: layoutPopover
         objectName: "layoutPopover"
         open: reader.activeOverlay === "layout"
+        onTvFocusReadyChanged: if (reader.tvReader && tvFocusReady) Qt.callLater(reader.focusTvOverlay)
         anchorX: reader.commandAnchorX("layout")
         layout: reader.layout
         stripWidthPct: reader.stripWidthPct

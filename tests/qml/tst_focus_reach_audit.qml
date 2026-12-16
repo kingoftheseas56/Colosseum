@@ -302,6 +302,7 @@ TestCase {
     }
 
     function label(item) {
+        if (!item) return "<no focus>"
         if (item.objectName)
             return item.objectName
         for (let ancestor = item.parent; ancestor; ancestor = ancestor.parent) {
@@ -379,6 +380,7 @@ TestCase {
         return a.focus === b.focus && a.index === b.index
     }
 
+    property var parkOwner: null
     function settle() {
         // Same operation the navigator performs before the next directional key.
         // Drain already-requested keyboard glides, rather than sleeping through them.
@@ -387,7 +389,16 @@ TestCase {
         const focused = tv.activeFocusItem
         if (focused instanceof GridView)
             focused.forceLayout()
+        settleKeyboardPark()
         wait(0)
+    }
+
+    function settleKeyboardPark() {
+        if (!parkOwner) return
+        // Like the shared glide registry, complete an already-requested motion
+        // before recording/restoring its viewport. Do not sample a mid-frame map.
+        parkOwner.settleKeyboardPark()
+        tryCompare(parkOwner, "keyboardParkActive", false)
     }
 
     function restore(world, from) {
@@ -400,6 +411,7 @@ TestCase {
             from.indexOwner[from.indexProperty] = from.index
         from.focus.forceActiveFocus(Qt.OtherFocusReason)
         Glides.settleKeyboardGlides()
+        settleKeyboardPark()
         for (const rail of from.rails) {
             rail.item.contentX = rail.x
             if (rail.y !== undefined) rail.item.contentY = rail.y
@@ -686,7 +698,7 @@ TestCase {
         verify(fixture)
         fixture.init()
         tv.requestActivate()
-        settle()
+        tryCompare(tv, "active", true)
         if (data.medium) {
             fixture.medium = data.medium
             fixture.routes.openSearch()
@@ -754,7 +766,7 @@ TestCase {
             tryCompare(page, "resultCount", 2)
             settle()
         }
-        verify(nav.focusableItems().length > 0)
+        waitForStops(page, nav)
         auditTitle(data, page, nav)
     }
 
@@ -810,6 +822,12 @@ TestCase {
                 {tag: "EssentialInstall", component: essentialCard, entry: "essentialInstallAccept"},
                 {tag: "OpenRecent", component: recentFiles, entry: "Reopen One"}]
     }
+    function waitForStops(scope, nav) {
+        tryVerify(() => tv.active && scope.visible && scope.width > 0 && scope.height > 0
+            && FocusContainment.isWithin(tv.activeFocusItem, scope)
+            && nav.focusableItems().length > 0, 5000, "Active fixture, laid-out controls and entry focus")
+    }
+
     function test_auditExtensions(data) {
         const fetch = StoreApi.fetchAll
         StoreApi.fetchAll = callback => callback(StoreApi.withTorrentio([]), "")
@@ -841,6 +859,14 @@ TestCase {
                 surface.registry = auditIndexers
                 surface.openConfiguration("colosseum.well.indexers")
             }
+            if (data.popup) tryCompare(findChild(surface, data.popup), "opened", true)
+            if (data.tag === "ExtensionsHouse") {
+                for (const tile of ["universes", "database", "tankoyomi", "getcomics", "tankorent", "libgen"])
+                    tryVerify(() => {
+                        const item = findChild(surface, "extensionsHouse_" + tile)
+                        return item?.visible && item.width > 0 && item.height > 0
+                    }, 5000, "House tile ready: " + tile)
+            }
             const content = data.popup ? findChild(surface, data.popup).contentItem : null
             const scope = data.popupFrame ? content.parent : content || (data.child ? findChild(surface, data.child) : surface)
             verify(scope)
@@ -857,7 +883,8 @@ TestCase {
             tryVerify(() => isEntry(tv.activeFocusItem), 1300,
                       "Extensions entry: expected " + data.entry + ", got " + label(tv.activeFocusItem))
             const nav = scope.children.find(item => item.root === scope && typeof item.focusableItems === "function")
-            verify(nav && nav.focusableItems().length > 0)
+            verify(nav)
+            waitForStops(scope, nav)
             auditTitle(data, scope, nav)
         } finally {
             surface?.destroy()
@@ -898,6 +925,7 @@ TestCase {
         try {
             audit(data, world, isHome)
         } finally {
+            parkOwner = null
             if (isHome) {
                 // Detach while the dynamic source context is still alive; the
                 // shared glide registry also serves the following world cases.
@@ -920,20 +948,34 @@ TestCase {
             verify(browseLoader)
             browseLoader.active = false
         }
+        let wall = null
+        const waitForWall = () => {
+            if (!wall) return
+            wall.forceLayout()
+            tryVerify(() => wall.visible && wall.count === 12 && wall.currentItem?.width > 0
+                && wall.currentItem?.height > 0 && wall.contentHeight > 0, 5000, "Discover grid laid out its loaded page")
+        }
         if (data.type) {
-            const browser = findChild(world, data.tag.toLowerCase() + "DiscoverBrowser")
+            const prefix = data.tag.toLowerCase()
+            const browser = findChild(world, prefix + "DiscoverBrowser")
             verify(browser)
+            parkOwner = browser
             browser.adapter = fixtureAdapter(data.type)
             world.lifecycleActive = true
             tryVerify(() => !browser.loading && browser.items.length === 12)
+            wall = findChild(browser, prefix + "DiscoverWall")
+            verify(wall)
+            waitForWall()
         }
         const nav = isHome ? world.pageNav
             : world.children.find(item => item.root === world && typeof item.focusableItems === "function")
         verify(nav, "Use the WorldPage's own navigator")
         snapCarouselMotion(world)
         tv.requestActivate()
-        settle()
-        verify(isHome ? world.focusHomePrimary() : world.focusEntry())
+        tryCompare(tv, "active", true)
+        tryVerify(() => isHome ? world.focusHomePrimary() : world.focusEntry(), 5000,
+                  "World entry gets active focus after mounting")
+        waitForStops(world, isHome ? world.topNav : nav)
         settle()
         const activeNav = () => isHome && world._inside(tv.activeFocusItem, world.shellTopBar) ? world.topNav : nav
         const entry = stop(world, activeNav())
@@ -968,6 +1010,7 @@ TestCase {
                         world.dockedTabBar.syncKeyboardIndex()
                     } else {
                         world.activeTab = data.tab
+                        waitForWall()
                     }
                     settle()
                     continue

@@ -8,6 +8,7 @@ TestCase {
     name: "PlayerHudKeyboard"
     when: windowShown
     property string hostSource: ""
+    property string reachSource: ""
     property var host: null
 
     function sourceFor(name) {
@@ -115,8 +116,8 @@ TestCase {
             section(player, 'Timer {\n        id: seekSettleGuard', '    Timer {\n        id: upNextTimer'),
             section(player, 'Keys.onPressed: function(event) {\n        if (root.handleTvKey', '    // Branded buffering face'),
             section(player, 'Rectangle {\n        id: chrome', '        // Harbor-parity top overlay'),
-            'KeyboardSpatialNavigator { id: hudSpatial; root: bottomDock }',
-            'KeyboardSpatialNavigator { id: topSpatial; root: playerTopScrim }',
+            block(player, 'KeyboardSpatialNavigator { id: hudSpatial'),
+            block(player, 'KeyboardSpatialNavigator { id: topSpatial'),
             'Item { id: playerTopScrim; width: parent.width; height: 80 }',
             'Item { id: bottomDock; anchors.bottom: parent.bottom; width: parent.width; height: 118',
             'Item { x: 100; y: 8; width: parent.width - 200; height: 24',
@@ -127,8 +128,11 @@ TestCase {
             'RoundButton { id: playPauseButton; icon: mpv.pause ? "play" : "pause"; onClicked: root.togglePlayPause() }',
             'RoundButton { id: forwardButton; icon: "seekForward"; onClicked: root.requestUserSeekStep(root.seekForwardSeconds) }',
             'AudioMenu { id: audioMenu; anchors.verticalCenter: parent.verticalCenter; overlayParent: chrome; delegateModel: [{ id: "one" }, { id: "two" }];',
+            'onTrackPicked: trackId => selectedId = trackId',
             'onToggleRequested: (wasOpen) => { root.closeMenus(); panelOpen = !wasOpen; root.wakeChrome() } }',
             'SubtitleMenu { id: subMenu; anchors.verticalCenter: parent.verticalCenter; overlayParent: chrome; panelWidth: 760; panelHeight: 520;',
+            'touchInput: win.televisionMode; delegateModel: Array.from({length: 10}, (_, i) => ({id: "sub" + i, lang: "en"}));',
+            'onTrackPicked: trackId => selectedId = trackId',
             'onToggleRequested: (wasOpen) => { root.closeMenus(); panelOpen = !wasOpen; root.wakeChrome() } }',
             'SpeedMenuButton { id: speedMenu; anchors.verticalCenter: parent.verticalCenter }',
             'FillMenuButton { id: fillMenu }',
@@ -138,6 +142,33 @@ TestCase {
             block(player, 'component FillMenuButton:'),
             '} } }'
         ].join('\n')
+        const top = block(player, 'Item {\n            id: playerTopScrim')
+        const dock = block(player, 'Rectangle {\n            id: bottomDockLayer')
+            .replace('icon: "seekForward"', 'id: forwardButton; icon: "seekForward"')
+        const backend = [
+            'property bool desktopWindowControls: false; property bool shellWindowed: true',
+            'property bool tight: false; property bool barTiny: false; property bool barSnug: false',
+            'property string mediaTitle: "Fixture"; property string mediaSubtitle: "Episode"; property string mediaId: "tt01"',
+            'property string nowClock: ""; property string stateLineText: ""; property string endsAtClock: ""',
+            'property bool touchPlayback: true; property bool showRemaining: false; property bool seekSettling: false',
+            'property string hoverThumbUrl: ""; property real seekPreview: 0; property var skipSegments: []',
+            'property var streamCandidates: [1, 2]; property var audioRows: [{id: "one"}, {id: "two"}]',
+            'property var subRows: [{id: "sub0"}, {id: "sub1"}]; property var subtitleSearchMeta: ({type: "movie", imdbId: ""})',
+            'property string audioChipValue: ""; property string subsChipValue: ""; property bool subsLoading: false',
+            'property bool subtitleDelayAvailable: true; property var nativeVideoHost: null; property var watchPartySource: ({})',
+            'function currentStreamCandidate() { return null } function hasAdjacentEpisode(d) { return true }',
+            'function currentCastUrl() { return "fixture" } function downloadIcon() { return "download" }',
+            'function downloadActionLabel() { return "Download" } function subtitleAutoStatusText() { return "" }',
+            'function seekFraction() { return 0.2 } function fmtTime(s) { return String(s) }',
+            'function chapterHoverLabel(s) { return "" } function volumeFraction() { return mpv.volume / 100 }',
+            'property string subStreamId: ""; property bool watchPartySourceMatchesRoom: false',
+        ].join('\n')
+        reachSource = hostSource.replace(section(hostSource, 'Item { id: playerTopScrim;', 'component RoundButton:'), [
+            'property alias topItems: topSpatial; property alias dockItems: hudSpatial',
+            top.replace(/\btight\b/g, 'root.tight'), dock.replace(/\btight\b/g, 'root.tight'),
+            '}', block(player, 'component VolumeControl:'), '\n'
+        ].join('\n')).replace('QtObject { id: watchPartyMenu; property bool panelOpen: false }', backend)
+            .replace('property real panscan: 0;', 'property var audioTracks: [1, 2]; property string audioTrack: "one"; property string subtitleTrack: ""; property real audioDelay: 0; property real subDelay: 0; property real panscan: 0;')
     }
     function init() {
         host = Qt.createQmlObject(hostSource, testCase, Qt.resolvedUrl("PlayerHudProductionExtract.qml"))
@@ -259,6 +290,7 @@ TestCase {
         focusIs(host.hudButton)
         keyClick(Qt.Key_Up)
         focusIs(host.seekButton)
+        keyClick(Qt.Key_Select)
         keyClick(Qt.Key_Right)
         compare(host.playerItem.lastSeek, 150)
         focusIs(host.seekButton)
@@ -280,8 +312,22 @@ TestCase {
         compare(host.speedMenu.panelOpen, true)
         tryVerify(() => host.activeFocusItem !== button && host.activeFocusItem !== host.playerItem)
         compare(host.activeFocusItem.accessibleName, "Normal")
+        keyClick(Qt.Key_Down)
+        verify(host.activeFocusItem.accessibleName !== "Normal")
+        keyClick(Qt.Key_Select)
+        verify(host.playerItem.speed !== 1)
+        tryCompare(host, "activeFocusItem", button)
+        host.playerItem.speed = 1 // Start the sleep leg across from a minute preset.
+        keyClick(Qt.Key_Select)
+        tryVerify(() => host.activeFocusItem !== button)
         keyClick(Qt.Key_Right)
         verify(host.activeFocusItem.accessibleName.endsWith("min"), "Right moves into the sleep choices")
+        keyClick(Qt.Key_Select)
+        compare(host.playerItem.sleepTimerActive, true)
+        tryCompare(host, "activeFocusItem", button)
+        keyClick(Qt.Key_Select)
+        tryVerify(() => host.activeFocusItem !== button)
+        keyClick(Qt.Key_Right)
         let step = 0
         for (let i = 0; i < 12 && !step; ++i) {
             keyClick(Qt.Key_Down)
@@ -324,14 +370,81 @@ TestCase {
             keyClick(data.tag === "subtitles" ? Qt.Key_Right : Qt.Key_Down)
             if (data.tag === "audio") {
                 tryVerify(() => host.activeFocusItem?.index === 1)
-                keyClick(Qt.Key_Down)
-                verify(host.activeFocusItem?.index === undefined, "Down from the last audio track reaches sync controls")
-            } else verify(host.activeFocusItem !== first, "Right navigates the subtitle panel header")
+                keyClick(Qt.Key_Select)
+                compare(menu.selectedId, "two")
+            } else {
+                verify(host.activeFocusItem !== first, "Right navigates the subtitle panel header")
+                function list() {
+                    for (let item = host.activeFocusItem; item; item = item.parent)
+                        if (item instanceof ListView && item.count === 10) return item
+                    return null
+                }
+                for (let i = 0; i < 8 && !list(); ++i) keyClick(Qt.Key_Down)
+                verify(list(), "Arrows enter the populated subtitle list")
+                compare(list().currentIndex, 0)
+                for (let i = 1; i < 10; ++i) {
+                    keyClick(Qt.Key_Down)
+                    compare(list()?.currentIndex, i)
+                    verify(list().currentItem.keyboardCurrent, "The TV highlights the current row")
+                }
+                keyClick(Qt.Key_Select)
+                compare(menu.selectedId, "sub9")
+            }
+            tryCompare(menu, "panelOpen", false)
+            tryCompare(host, "activeFocusItem", button)
+            keyClick(Qt.Key_Select)
+            tryCompare(menu, "panelOpen", true)
             keyClick(Qt.Key_Back)
         }
         compare(menu.panelOpen, false)
         tryCompare(host, "activeFocusItem", button)
         compare(host.playerItem.controlsShown, true)
+    }
+    function test_tv_hudReach() {
+        cleanup()
+        host = Qt.createQmlObject(reachSource, testCase, Qt.resolvedUrl("PlayerHudReachFixture.qml"))
+        host.show()
+        host.requestActivate()
+        tryCompare(host, "active", true)
+        openPlayer(true)
+        hideHud()
+        keyClick(Qt.Key_Down)
+        tryCompare(host, "activeFocusItem", host.hudButton)
+        const p = host.playerItem
+        const chrome = p.children.find(item => item.topItems !== undefined)
+        verify(chrome)
+        const top = chrome.topItems
+        const dock = chrome.dockItems
+        const candidates = () => [...top.focusableItems(), ...dock.focusableItems()]
+        tryCompare(chrome, "opacity", 1)
+        tryVerify(() => top.focusableItems().length > 0 && candidates().includes(host.seekButton)
+                  && candidates().length >= 17, 5000, "Use the production scrim and both dock rows")
+        const stops = candidates()
+        const reached = [host.hudButton]
+        const arrows = [Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down]
+        for (let i = 0; i < reached.length; ++i) {
+            for (const key of arrows) {
+                reached[i].forceActiveFocus(Qt.TabFocusReason)
+                keyClick(key, Qt.NoModifier, 0)
+                const next = host.activeFocusItem
+                verify(stops.includes(next), "HUD focus stays on its visible controls")
+                if (!reached.includes(next)) reached.push(next)
+            }
+        }
+        const label = i => i.accessibleName || i.Accessible.name || i.objectName || String(i)
+        const missed = stops.filter(i => !reached.includes(i)).map(label)
+        console.log("HUD_REACH visible=" + stops.length + " reached=" + reached.length + " missed=" + missed.join(", "))
+        compare(missed, [])
+        keyClick(Qt.Key_Back)
+        tryCompare(p, "controlsShown", false)
+        keyClick(Qt.Key_Down)
+        tryCompare(host, "activeFocusItem", host.hudButton)
+        keyClick(Qt.Key_Up)
+        tryCompare(host, "activeFocusItem", host.seekButton)
+        keyClick(Qt.Key_Right)
+        compare(label(host.activeFocusItem), "Show remaining duration")
+        keyClick(Qt.Key_Select)
+        compare(p.showRemaining, true)
     }
     function test_tv_back_hides_controls_first_then_leaves() {
         openPlayer(true)

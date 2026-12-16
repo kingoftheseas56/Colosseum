@@ -189,7 +189,25 @@ Item {
     // mounted today, so this changes no behaviour on master; it removes the way the hold can be
     // pinned by a command the reader cannot see. The COMMAND still goes gold off `activeOverlay` —
     // that is presentation, and it is not what decides whether the chrome may sleep.
-    readonly property bool _holdChrome: modalOpen || chromeHover.hovered
+    readonly property bool _holdChrome: modalOpen || chromeHover.hovered || !!tvFocusedControl()
+    property bool tvFocusPending: false
+    KeyboardSpatialNavigator {
+        id: chromeNav
+        root: hud.reader?.tvReader ? chromeLayer : null
+        titleSections: [titleBar, commandStrip, progressRail]
+    }
+    function tvFocusedControl() { return chromeNav.activeItem() }
+    function handleTvControls(event) { return chromeNav.handleTitleArrow(event) }
+    function focusTvControls() {
+        tvFocusPending = true
+        reveal()
+        if (chromeLayer.visible) finishTvControlsEntry()
+    }
+    function finishTvControlsEntry() {
+        if (!tvFocusPending || !hud.chromeVisible) return
+        tvFocusPending = false
+        icBack.focusControl(Qt.TabFocusReason)
+    }
     function _autoHide() {
         if (_holdChrome) { autoHideTimer.restart(); return }
         if (reader) reader.chromeVisible = false
@@ -336,6 +354,7 @@ Item {
         anchors.fill: parent
         opacity: hud.chromeVisible ? 1.0 : 0.0
         visible: opacity > 0.001
+        onVisibleChanged: if (visible) hud.finishTvControlsEntry()
         Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
         // a pointer resting anywhere on the chrome holds auto-hide — see hud._holdChrome.
@@ -763,6 +782,7 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     keyboardLabel: "Reading progress"
                     keyboardRole: Accessible.Slider
+                    keyboardActivate: hud.reader?.tvReader ? keyboardIncrease : null
                     keyboardDecrease: function() { hud._emitScrub(Math.max(0, hud.fillRatio() - 0.02)) }
                     keyboardIncrease: function() { hud._emitScrub(Math.min(1, hud.fillRatio() + 0.02)) }
                     keyboardHome: function() { hud._emitScrub(0) }

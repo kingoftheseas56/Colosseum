@@ -24,6 +24,12 @@ Item {
     objectName: "downloadsPage"
     property Item backdrop: null
     property real contentBottomInset: 0
+    readonly property bool tvMode: root.Window.window?.televisionMode === true
+    KeyboardSpatialNavigator { id: downloadsNav; root: root.tvMode ? parent : null }
+    function focusTvTitleEntry() {
+        return downloadsNav.focusInSection(root, Qt.Key_Down, Qt.TabFocusReason)
+    }
+    Keys.onPressed: event => { if (root.tvMode) event.accepted = downloadsNav.handleTitleArrow(event) }
     // Android: no window buttons; under 840 wide the header gives way to the fixed back button
     // and the two metrics lines stay inside the page.
     readonly property bool onAndroid: Qt.platform.os === "android"
@@ -531,6 +537,12 @@ Item {
             ledgerSeasonList = []; openSeasons = ({});
             return;
         }
+        if (root.tvMode) {
+            // Opening a ledger commits to its new controls. An old scroll must
+            // not keep the new Read target moving (or consume the first tap).
+            pageGlide.settleKeyboardGlide();
+            page.cancelFlick();
+        }
         pendingBookLedgerReveal = root.narrowPortrait && world === "biblio" ? key : "";
         openLedgerWorld = world;
         openLedgerKey = key;
@@ -800,7 +812,7 @@ Item {
         enabled: !root.deletingAllDownloads
         objectName: "downloadsPageScroll"   // test-only seam: Lanista ui-scroll target for the ledger Read action
         anchors.fill: parent
-        anchors.bottomMargin: root.contentBottomInset
+        anchors.bottomMargin: Math.max(root.contentBottomInset, downloadsNav.tvDockBottomInset)
         contentWidth: width
         contentHeight: col.implicitHeight + 140
         clip: true
@@ -809,7 +821,7 @@ Item {
         activeFocusOnTab: true
         Accessible.role: Accessible.Pane
         Accessible.name: "Downloads content"
-        Keys.onPressed: (event) => pageKeys.handle(event)
+        Keys.onPressed: (event) => { if (!root.tvMode) pageKeys.handle(event) }
         Keys.onReleased: (event) => pageKeys.handleRelease(event)
         ScrollBar.vertical: HouseScrollBar { flick: page }
 
@@ -2768,7 +2780,7 @@ Item {
                 color: openInput.interactionActive ? "#ffd968" : theme.gold
                 font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
                 KeyboardAction { id: openInput; anchors.fill: parent
-                    accessibleName: parent.text; showFocusFrame: false
+                    accessibleName: parent.text; showFocusFrame: root.tvMode
                     onTriggered: root.openRequested(row.rowData) }
             }
             Text {

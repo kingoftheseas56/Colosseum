@@ -231,6 +231,7 @@ Item {
         ].join('\n'), fixture, Qt.resolvedUrl("TvScreenRoutes.qml"))
         window.tvReaderLayerFocus = focusOwner
     }
+    property string bookTarget: ""
     function mountBook() {
         const readerSource = source("../../qml/reader2/ReaderShell.qml")
             .replace(/\bReader2Bridge\b/g, "fixture.readerBridge")
@@ -242,6 +243,7 @@ Item {
                 function focusPaper() { forceActiveFocus() }
                 function next() { fixture.bookMotion += "+" }
                 function prev() { fixture.bookMotion += "-" }
+                function goTo(target) { fixture.bookTarget = target }
             `)
         bookReader = Qt.createQmlObject(readerSource, fixture, Qt.resolvedUrl("../../qml/reader2/TvBookReaderFixture.qml"))
         bookReader.anchors.fill = fixture

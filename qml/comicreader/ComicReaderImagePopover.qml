@@ -55,6 +55,7 @@ Item {
 
     // ---- open state: the RULE, not the pixels (see the header note) ----
     property bool open: false
+    readonly property bool tvFocusReady: open && panel.opacity > 0.01
     visible: open
     activeFocusOnTab: open
     Keys.onEscapePressed: if (open) root.dismiss()
@@ -65,7 +66,8 @@ Item {
     property bool advancedOpen: false
     onOpenChanged: {
         if (!open) { advancedOpen = false; return }
-        Qt.callLater(function() { root.forceActiveFocus(Qt.OtherFocusReason) })
+        if (root.Window.window?.televisionMode !== true)
+            Qt.callLater(function() { root.forceActiveFocus(Qt.OtherFocusReason) })
     }
 
     // ================= intents =================

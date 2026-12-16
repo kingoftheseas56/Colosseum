@@ -150,7 +150,7 @@ Item {
     Component.onCompleted: applyStyle()
     function restoreFocus() {
         var target = menu.focusReturnItem; menu.focusReturnItem = null
-        Qt.callLater(function() { if (target && target.visible && target.enabled && target.forceActiveFocus) target.forceActiveFocus(Qt.TabFocusReason) })
+        Qt.callLater(function() { if ((!menu.tvPlayer || !menu.panelOpen) && target && target.visible && target.enabled && target.forceActiveFocus) target.forceActiveFocus(Qt.TabFocusReason) })
     }
 
     signal toggleRequested(bool wasOpen)
@@ -487,9 +487,15 @@ Item {
         clip: true
         focusPolicy: visible ? Qt.TabFocus : Qt.NoFocus
 
-        KeyboardSpatialNavigator { id: subtitleSpatial; root: panel; editableVerticalExit: true }
+        KeyboardSpatialNavigator {
+            id: subtitleSpatial
+            root: menu.tvPlayer ? parent : null
+            editableVerticalExit: true
+            titleSections: [header, body]
+            adjacentInRow: true
+        }
         Keys.onPressed: function(event) {
-            if (event.key === Qt.Key_Escape) {
+            if (event.key === Qt.Key_Escape || (menu.tvPlayer && event.key === Qt.Key_Back)) {
                 if (menu.tvPlayer) menu.dismissPanelLayer()
                 else if (menu.appearanceOpen) menu.appearanceOpen = false
                 else if (menu.searching) menu.searching = false
@@ -766,6 +772,7 @@ Item {
                         boundsBehavior: Flickable.StopAtBounds
                         model: menu.visibleTracks
                         focusPolicy: menu.panelOpen && count > 0 ? Qt.TabFocus : Qt.NoFocus
+                        keyNavigationEnabled: !menu.tvPlayer && interactive
                         Keys.onPressed: function(event) { variantKeyboard.handle(event) }
                         delegate: VariantRow {
                             required property var modelData
@@ -773,6 +780,7 @@ Item {
                             track: modelData
                             selected: String(modelData.id) === menu.selectedId || modelData.selected === true
                             pending: menu.pendingId.length > 0 && String(modelData.id) === menu.pendingId
+                            keyboardCurrent: menu.tvPlayer && variants.activeFocus && ListView.isCurrentItem
                             keyboardEnabled: false
                             onClicked: menu.pickTrack(String(modelData.id))
                         }
@@ -915,6 +923,7 @@ Item {
                         boundsBehavior: Flickable.StopAtBounds
                         model: menu.searchResults || []
                         focusPolicy: menu.panelOpen && count > 0 ? Qt.TabFocus : Qt.NoFocus
+                        keyNavigationEnabled: !menu.tvPlayer && interactive
                         Keys.onPressed: function(event) { searchKeyboard.handle(event) }
                         delegate: VariantRow {
                             required property var modelData
@@ -1515,13 +1524,14 @@ Item {
         property bool selected: false
         property bool pending: false
         property bool keyboardEnabled: true
+        property bool keyboardCurrent: false
         signal clicked()
         height: 66
         radius: 14
         color: row.selected ? Qt.rgba(1, 1, 1, 0.07)
                             : rowMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.045) : "transparent"
-        border.width: row.selected ? 1 : 0
-        border.color: Qt.rgba(1, 1, 1, 0.10)
+        border.width: row.keyboardCurrent ? 2 : row.selected ? 1 : 0
+        border.color: row.keyboardCurrent ? theme.gold : Qt.rgba(1, 1, 1, 0.10)
 
         Rectangle {
             x: 18

@@ -251,8 +251,9 @@ TestCase {
         var out = []
         for (var j = 0; j < row.children.length; ++j) {
             var c = row.children[j]
-            if (c.visible && c.source !== undefined && c.accessibleName !== undefined)
-                out.push(c)
+            // Update and Account are Item wrappers, not SysIcon instances. The
+            // semantic hit target is the common contract for every visible icon.
+            if (c.visible && inputOf(c)) out.push(c)
         }
         return { row: row, icons: out }
     }
@@ -265,9 +266,12 @@ TestCase {
         return null
     }
 
+    QtObject { id: testAccount; property string mode: "signedOut"; property string username: "" }
+
     function test_android_topbar_system_icons_touch_hosts() {
         var bar = createTemporaryObject(topBarComponent, testWindow.contentItem,
-                                        { androidHost: true, activeMedium: "Theatre", lifecycleActive: false })
+                                        { androidHost: true, activeMedium: "Theatre", lifecycleActive: false,
+                                          accountController: testAccount })
         verify(bar !== null)
         wait(50)
         var s = sysIcons(bar)
@@ -286,7 +290,7 @@ TestCase {
         }
         // Edge touch inside the extended host routes that icon only.
         var search = null
-        for (var j = 0; j < s.icons.length; ++j) if (s.icons[j].accessibleName === "Search") search = s.icons[j]
+        for (var j = 0; j < s.icons.length; ++j) if (inputOf(s.icons[j]).accessibleName === "Search") search = s.icons[j]
         verify(search !== null)
         var spy = Qt.createQmlObject('import QtTest; SignalSpy { signalName: "searchClicked" }', testCase)
         spy.target = bar

@@ -32,7 +32,7 @@ FocusScope {
         return true
     }
     Keys.onPressed: event => {
-        if (!tvReader || !paper.activeFocus || event.modifiers !== Qt.NoModifier
+        if (!tvReader || !paper.activeFocus || (event.modifiers & ~Qt.KeypadModifier)
                 || chrome.anyPanelOpen || shell.dictShown || shell.footnoteShown || shell.selMenuShown) return
         switch (event.key) {
         case Qt.Key_Right: paper.next(); break
@@ -41,7 +41,7 @@ FocusScope {
         case Qt.Key_Up: if (appearance.flow === "scrolled") paper.prev(); break
         case Qt.Key_Select:
         case Qt.Key_Enter:
-        case Qt.Key_Return: if (!event.isAutoRepeat) chrome.toggle(); break
+        case Qt.Key_Return: if (!event.isAutoRepeat) chrome.focusTvControls(); break
         default: return
         }
         event.accepted = true
@@ -1370,7 +1370,7 @@ FocusScope {
         else if (shell.selMenuShown) shell.dismissSelectionMenu()
         else if (chrome.anyPanelOpen) chrome.closeAnyPanel()
         else if (shell.tvReader && chrome.awake) {
-            chrome.toggle()
+            chrome.hideTvControls()
             paper.focusPaper()
         } else shell.goBack()
     }
@@ -1612,6 +1612,7 @@ FocusScope {
 
     ReaderChrome {
         id: chrome
+        onTvBackRequested: shell.requestEscape()
         paperBackdrop: paper
         anchors.fill: parent
         title: shell.bookTitle

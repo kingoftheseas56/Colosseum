@@ -57,9 +57,11 @@ Item {
 
     // ---- open state: the RULE, not the pixels (see the header note) ----
     property bool open: false
+    readonly property bool tvFocusReady: open && panel.opacity > 0.01
     visible: open
     activeFocusOnTab: open
-    onOpenChanged: if (open) Qt.callLater(function() { root.forceActiveFocus(Qt.OtherFocusReason) })
+    onOpenChanged: if (open && root.Window.window?.televisionMode !== true)
+        Qt.callLater(function() { root.forceActiveFocus(Qt.OtherFocusReason) })
     Keys.onEscapePressed: if (open) root.dismiss()
 
     // THE contextual rule, as a readable property rather than a repeated predicate. The gates
@@ -442,6 +444,7 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
+                        keyboardLabel: root.layoutLabel(choice.modelData)
                         onClicked: choice.tap()
                     }
                 }

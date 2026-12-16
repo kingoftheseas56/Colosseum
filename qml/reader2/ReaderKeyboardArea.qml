@@ -40,17 +40,22 @@ MouseArea {
 
     Keys.onPressed: function(event) {        if (!area.enabled)
             return
-        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+        let tv = area.Window.window?.televisionMode === true
+        for (let p = area.parent; !tv && p; p = p.parent)
+            tv = p.readerTelevisionMode === true
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space
+                || (tv && event.key === Qt.Key_Select)) {
+            if (tv && event.isAutoRepeat) { event.accepted = true; return }
             area.activateFromKeyboard(); event.accepted = true; return
         }
         if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
             if (area.keyboardContext) { area.keyboardContext(); event.accepted = true }
             return
         }
-        if ((event.key === Qt.Key_Left || event.key === Qt.Key_Down) && area.keyboardDecrease) {
+        if ((event.key === Qt.Key_Left || (!tv && event.key === Qt.Key_Down)) && area.keyboardDecrease) {
             area.keyboardDecrease(); event.accepted = true; return
         }
-        if ((event.key === Qt.Key_Right || event.key === Qt.Key_Up) && area.keyboardIncrease) {
+        if ((event.key === Qt.Key_Right || (!tv && event.key === Qt.Key_Up)) && area.keyboardIncrease) {
             area.keyboardIncrease(); event.accepted = true; return
         }
         if (event.key === Qt.Key_Home && area.keyboardHome) {

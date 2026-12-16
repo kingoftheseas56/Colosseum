@@ -32,9 +32,15 @@ Item {
 
     readonly property bool tvPlayer: root.Window.window?.televisionMode === true
     readonly property bool tvControlsVisible: root.controlsShown && !root.starting && !root.pipMode
+    // While the HUD is visible, arrows navigate. OK on a slider gives
+    // Left/Right to that slider; OK, Back or a vertical exit ends adjustment.
+    property Item tvHudAdjusting: null
     onTvControlsVisibleChanged: {
         if (!root.tvPlayer || !root.visible) return
-        if (!root.tvControlsVisible) root.forceActiveFocus(Qt.OtherFocusReason)
+        if (!root.tvControlsVisible) {
+            root.tvHudAdjusting = null
+            root.forceActiveFocus(Qt.OtherFocusReason)
+        }
         else root.focusTvPlayPause()
     }
     onAnyMenuOpenChanged: if (root.tvPlayer && !root.anyMenuOpen && root.tvControlsVisible) hideTimer.restart()
@@ -4115,6 +4121,7 @@ Item {
             if (subMenu.panelOpen) { subMenu.dismissPanelLayer(); return }
             if (speedMenu.panelOpen && speedMenu.dismissChoicePopup()) return
             if (!root.anyMenuOpen && !root.resumeChoiceOpen && root.tvControlsVisible) {
+                if (root.tvHudAdjusting) { root.tvHudAdjusting = null; return }
                 hideTimer.stop()
                 root.controlsShown = false
                 return
@@ -4199,12 +4206,18 @@ Item {
         if (root.activeFocus) {
             root.focusTvPlayPause()
             if (ok && !event.isAutoRepeat) root.togglePlayPause()
-        } else if (seekKeyboard.activeFocus && (key === Qt.Key_Left || key === Qt.Key_Right)) {
-            root.seekTvStep(key === Qt.Key_Left ? -1 : 1)
+        } else if (ok && hudSpatial.activeItem()?.adjustWithRemote) {
+            if (!event.isAutoRepeat) {
+                const target = hudSpatial.activeItem()
+                root.tvHudAdjusting = root.tvHudAdjusting === target ? null : target
+            }
+        } else if (arrow && root.tvHudAdjusting?.activeFocus && (key === Qt.Key_Left || key === Qt.Key_Right)) {
+            root.tvHudAdjusting.adjustWithRemote(key === Qt.Key_Left ? -1 : 1)
         } else if (arrow && topSpatial.activeItem()) {
             if (!topSpatial.handle(event) && key === Qt.Key_Down)
                 hudSpatial.focusInSection(bottomDock, key, Qt.TabFocusReason, topSpatial.activeItem())
         } else if (arrow) {
+            root.tvHudAdjusting = null
             if (!hudSpatial.handle(event) && key === Qt.Key_Up)
                 topSpatial.focusInSection(playerTopScrim, key, Qt.TabFocusReason, hudSpatial.activeItem())
         }
@@ -5341,8 +5354,8 @@ Item {
         // transparent->black scrim carries edge readability; free-floating groups sit over it.
         // Left: circular back + NOW PLAYING micro-label, title, episode/metadata. Right:
         // minimize + close only. Fullscreen lives ONCE, in the bottom transport group.
-        KeyboardSpatialNavigator { id: hudSpatial; root: bottomDock }
-        KeyboardSpatialNavigator { id: topSpatial; root: playerTopScrim }
+        KeyboardSpatialNavigator { id: hudSpatial; root: root.tvPlayer ? bottomDock : null; adjacentInRow: true }
+        KeyboardSpatialNavigator { id: topSpatial; root: root.tvPlayer ? playerTopScrim : null; adjacentInRow: true }
 
         Item {
             id: playerTopScrim
@@ -6938,10 +6951,11 @@ Item {
                         readonly property real minimumValue: 0
                         readonly property real maximumValue: Math.max(0, mpv.duration)
                         readonly property real stepSize: root.seekForwardSeconds
+                        function adjustWithRemote(direction) { root.seekTvStep(direction) }
                         Keys.onPressed: function(event) {
                             if (root.tvPlayer && !(event.modifiers & ~Qt.KeypadModifier)
                                     && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
-                                event.accepted = false // TV transport owns repeated seeks.
+                                event.accepted = false // TV HUD owns focus movement and seek adjustment.
                             } else if (event.key === Qt.Key_Left) {
                                 root.requestUserSeekStep(-root.seekBackSeconds); event.accepted = true
                             } else if (event.key === Qt.Key_Right) {
@@ -6962,7 +6976,7 @@ Item {
                             radius: 7
                             visible: seekKeyboard.activeFocus
                             color: "transparent"
-                            border.width: 2
+                            border.width: root.tvHudAdjusting === seekKeyboard ? 3 : 2
                             border.color: theme.gold
                         }
                         Accessible.role: Accessible.Slider
@@ -7468,9 +7482,10 @@ Item {
                 readonly property real minimumValue: 0
                 readonly property real maximumValue: 100
                 readonly property real stepSize: 5
+                function adjustWithRemote(direction) { root.adjustVolume(5 * direction) }
                 Keys.onPressed: function(event) {
-                    if (root.tvPlayer && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                        event.accepted = false // Up/Down leave the volume slider on TV.
+                    if (root.tvPlayer && hudSpatial.isDirectionalKey(event.key)) {
+                        event.accepted = false // TV HUD owns focus movement and volume adjustment.
                     } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Down) {
                         root.adjustVolume(event.modifiers & Qt.ShiftModifier ? -1 : -5)
                         event.accepted = true
@@ -7489,7 +7504,7 @@ Item {
                     radius: 8
                     visible: volumeKeyboard.activeFocus
                     color: "transparent"
-                    border.width: 2
+                    border.width: root.tvHudAdjusting === volumeKeyboard ? 3 : 2
                     border.color: theme.gold
                 }
                 Accessible.role: Accessible.Slider
@@ -7784,7 +7799,7 @@ Item {
             // Reparented to full-screen chrome so rows above the dock stay clickable.
             parent: chrome
             visible: sm.panelOpen
-            KeyboardSpatialNavigator { id: speedSpatial; root: speedPopup }
+            KeyboardSpatialNavigator { id: speedSpatial; root: root.tvPlayer ? parent : null }
             Keys.onPressed: function(event) {
                 if (root.tvPlayer) event.accepted = speedSpatial.handleTitleArrow(event)
             }

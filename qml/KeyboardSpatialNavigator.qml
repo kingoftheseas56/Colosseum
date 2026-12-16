@@ -20,6 +20,9 @@ Item {
     // not "below"/"above" it; stops whose edge gap is within the band of the nearest form its row.
     property real rowOverlapTolerance: 4
     property real rowBandTolerance: 24
+    // Dense toolbars mix icon sizes and baselines. Within their common row,
+    // Left/Right should take the adjacent stop, not skip to a better angle.
+    property bool adjacentInRow: false
     property bool preserveEditableArrows: true
     // TV remotes have no Tab: Up/Down leave a single-line field (Left/Right keep the cursor).
     property bool editableVerticalExit: false
@@ -896,7 +899,8 @@ Item {
         if (primary < nav.minimumPrimaryDistance)
             return null
         return {
-            alignment: cross / Math.max(1, primary),
+            alignment: nav.adjacentInRow && (key === Qt.Key_Left || key === Qt.Key_Right)
+                ? (laneOverlap ? 0 : 1 + cross / Math.max(1, primary)) : cross / Math.max(1, primary),
             lanePenalty: laneOverlap ? 0 : 1,
             primary: primary,
             cross: cross,
@@ -1246,9 +1250,12 @@ Item {
         return false
     }
 
-    readonly property bool titleTvMode: nav.root?.Window.window?.televisionMode === true
-    readonly property Item tvDockOccluder: titleTvMode ? nav.root.Window.window.tvDockOccluder ?? null : null
-    readonly property real tvDockBottomInset: tvDockOccluder?.visible ? nav.root.Window.window.tvDockBottomInset ?? 0 : 0
+    // Normally the root supplies the window; a reader's Android chrome can be
+    // reparented to a native child window that does not own the shell mode.
+    property Item televisionModeHost: nav.root
+    readonly property bool titleTvMode: nav.televisionModeHost?.Window.window?.televisionMode === true
+    readonly property Item tvDockOccluder: titleTvMode ? nav.root?.Window.window?.tvDockOccluder ?? null : null
+    readonly property real tvDockBottomInset: tvDockOccluder?.visible ? nav.root?.Window.window?.tvDockBottomInset ?? 0 : 0
     function availableBottom(flick, item) { return Viewport.dockBottom(flick, item, tvDockOccluder) }
     property bool titleReady: false
     property Item titlePrimary: null
