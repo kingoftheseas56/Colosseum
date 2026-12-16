@@ -3,7 +3,7 @@
 #
 #   OpenSSL 3.5.9                   static + Qt runtime shared libraries
 #   Boost 1.90.0                    headers + static filesystem (system is header-only)
-#   libtorrent-rasterbar 2.0.14     static, C++20, OpenSSL-backed
+#   libtorrent-rasterbar 2.1.3      static, C++20, OpenSSL-backed
 #
 # One install prefix per ABI: $OUT/<abi>/{include,lib,lib/cmake}. Pass that prefix to the
 # Android configure via CMAKE_PREFIX_PATH/CMAKE_FIND_ROOT_PATH (scripts/android/build_apk.sh).
@@ -27,8 +27,8 @@ OPENSSL_VERSION=3.5.9
 OPENSSL_SHA256=603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
 BOOST_VERSION=1.90.0
 BOOST_SHA256=49551aff3b22cbc5c5a9ed3dbc92f0e23ea50a0f7325b0d198b705e8ee3fc305
-LIBTORRENT_VERSION=2.0.14
-LIBTORRENT_SHA256=1b0b21b9755b5fbec23ca9ba2d2d10434ecb6711c39f37f5fc9d5aa25cf369c9
+LIBTORRENT_VERSION=2.1.3
+LIBTORRENT_SHA256=de05681acc564651211b4351af7d633a7a225587f0604611d657729dec299ae6
 NDK_VERSION=27.2.12479018
 
 OUT="${COLOSSEUM_ANDROID_DEPS:-$HOME/colosseum-android/deps}"
@@ -142,7 +142,7 @@ build_libtorrent() {  # abi prefix work
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=20 -DCMAKE_CXX_STANDARD_REQUIRED=ON \
             -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
             -DBUILD_SHARED_LIBS=OFF -Dbuild_tests=OFF -Dbuild_examples=OFF -Dbuild_tools=OFF \
-            -Dpython-bindings=OFF \
+            -Dpython-bindings=OFF -Dwebtorrent=OFF -Ddeprecated-functions=ON \
             -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_PREFIX_PATH="$components/openssl;$components/boost" \
             -DCMAKE_FIND_ROOT_PATH="$components/openssl;$components/boost" \
             -DOPENSSL_ROOT_DIR="$components/openssl" -DOPENSSL_USE_STATIC_LIBS=ON \
