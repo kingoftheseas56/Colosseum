@@ -21,6 +21,7 @@ import "../" as App
 
 Item {
     id: chrome
+    objectName: "readerChrome"
 
     // ---- inputs from the shell (book metadata + the paper's relocated position) ----
     property string title: ""
@@ -44,6 +45,7 @@ Item {
     property Item paperBackdrop: null
     property var audioSession: null
     property bool audioAttached: false
+    property bool ordinaryEpub: false
     property bool audiobookAvailable: false
     property bool audiobookDiscoverable: false
     property bool audioFollowAllowed: true
@@ -525,7 +527,7 @@ Item {
 
     ReaderOverlay {
         id: audioHud
-        visible: chrome.audioAttached && !!chrome.audioSession && !chrome.sheetCoversBars
+        visible: !chrome.ordinaryEpub && chrome.audioAttached && !!chrome.audioSession && !chrome.sheetCoversBars
         overlayActive: visible && chrome.awake
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: chrome.cinema ? parent.bottom : bottomRail.top
@@ -535,7 +537,7 @@ Item {
         Loader {
             id: audioLoader
             anchors.fill: parent
-            active: chrome.audioAttached && !!chrome.audioSession
+            active: !chrome.ordinaryEpub && chrome.audioAttached && !!chrome.audioSession
             sourceComponent: chrome.cinema ? playerControls : audioControls
         }
         Component {
@@ -590,6 +592,7 @@ Item {
         onVisibleChanged: chrome.updatePin()
     }
     onAudioAttachedChanged: if (!audioAttached) narration.close()
+    onOrdinaryEpubChanged: if (ordinaryEpub) narration.close()
     onVisibleChanged: if (!visible) narration.close()
 
     ReaderOverlay {

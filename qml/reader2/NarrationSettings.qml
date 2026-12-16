@@ -12,18 +12,25 @@ Popup {
     readonly property bool along: host.readAlongAvailable
     readonly property bool light: host.cinema && host.narrationPage.paper === "white"
     readonly property color previewInk: light ? ["#8c5107", "#565665", "#174c9b", "#755900", "#176533", "#9a2050", "#96430a"][Math.max(0, paletteNames.indexOf(host.readAlongColour))] : accent
-    width: Math.min(along ? 390 : 474, host.width - 24)
-    height: Math.min(body.implicitHeight + 36, Math.max(140, host.height - 16))
+    width: Math.min(host.cinema ? 448 : along ? 390 : 474, host.width - 24)
+    height: Math.min(scroll.contentHeight + 36, Math.max(140, host.height - 16))
     padding: 18
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    background: App.Glass {
-        backdrop: sheet.visible ? sheet.host.paperBackdrop : null
-        track: sheet.x + sheet.y
-        radius: 22
-        tint: 0.16
-        scrim: 0.63
-        edge: "#70ffffff"
+    background: Rectangle {
+        color: sheet.host.cinema ? (sheet.light ? "#ffffff" : "#111111") : "transparent"
+        radius: 18
+        border.color: sheet.host.cinema ? (sheet.light ? "#40000000" : "#45ffffff") : "transparent"
+        App.Glass {
+            anchors.fill: parent
+            visible: !sheet.host.cinema
+            backdrop: visible && sheet.visible ? sheet.host.paperBackdrop : null
+            track: sheet.x + sheet.y
+            radius: 22
+            tint: 0.16
+            scrim: 0.63
+            edge: "#70ffffff"
+        }
     }
     enter: Transition {
         NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 145 }
@@ -39,7 +46,7 @@ Popup {
     Timer {
         interval: 740
         repeat: true
-        running: sheet.visible && sheet.showStyles && sheet.words
+        running: sheet.visible && !host.cinema && sheet.showStyles && sheet.words
         onTriggered: sheet.spoken = (sheet.spoken + 1) % 4
     }
     onOpened: { spoken = 0; scroll.contentY = 0 }
@@ -158,11 +165,18 @@ Popup {
         id: scroll
         clip: true
         contentWidth: width
-        contentHeight: body.implicitHeight
+        contentHeight: sheet.host.cinema ? unified.implicitHeight : body.implicitHeight
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: scroll.contentHeight > scroll.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+        ReadAlongPanel {
+            id: unified
+            width: scroll.width
+            visible: sheet.host.cinema
+            host: sheet.host
+        }
         Column {
             id: body
+            visible: !sheet.host.cinema
             width: scroll.width
             spacing: sheet.along ? 9 : 13
             Item {
@@ -185,33 +199,6 @@ Popup {
                 visible: host.canReadAndListen && !host.readAlongAvailable
                 label: qsTr("Read & Listen")
                 onPicked: { sheet.close(); host.readAndListenToggled() }
-            }
-            Row {
-                visible: host.cinema
-                width: parent.width
-                Repeater {
-                    model: ["Georgia", "Literata"]
-                    Option {
-                        required property string modelData
-                        width: body.width * .21
-                        face: modelData; label: modelData
-                        selected: host.narrationPage.typeface === modelData
-                        onPicked: host.readAlongOptionPicked("typeface", modelData)
-                    }
-                }
-                Option { width: body.width * .12; label: "A−"; onPicked: host.readAlongOptionPicked("size", host.narrationPage.size - 2) }
-                Caption { width: body.width * .08; height: 36; horizontalAlignment: Text.AlignHCenter; text: host.narrationPage.size || "" }
-                Option { width: body.width * .12; label: "A+"; onPicked: host.readAlongOptionPicked("size", host.narrationPage.size + 2) }
-                Repeater {
-                    model: ["black", "white"]
-                    Option {
-                        required property string modelData
-                        width: body.width * .13
-                        label: modelData; swatch: modelData
-                        selected: host.narrationPage.paper === modelData
-                        onPicked: host.readAlongOptionPicked("paper", modelData)
-                    }
-                }
             }
             Rectangle {
                 // Trade the slider row for preview space without moving the style targets.

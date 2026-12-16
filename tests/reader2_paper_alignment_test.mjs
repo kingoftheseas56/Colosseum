@@ -216,6 +216,13 @@ const fullCue = { spineHref: CH, sentence: { start: 0, end: 20 }, word: { start:
     runInNewContext(logic.replace(/^\.pragma library.*$/m, ''), L)
     const ordinary = {wordSpacing: 0.6, columns:'spread', customCss:'p{color:red}', readAlong:{paper:'white', typeface:'Literata',size:28}}
     const page = L.appearanceToPaper(ordinary, true, true)
+    check(page.flow === 'scrolled' && L.appearanceToPaper({}).flow === 'paginated',
+        'continuous narration keeps ordinary reading independent')
+    for (const motion of ['Ink', 'Breathe', 'Ripple', 'Typewriter', 'Underline', 'Focus', 'Magnetic']) {
+        const saved = JSON.parse(JSON.stringify(L.mergeReadAlong(ordinary, { motion })))
+        check(L.readAlongStyle(saved).motion === motion, 'restore motion ' + motion)
+    }
+    check(L.readAlongStyle({readAlong:{motion:'unknown'}}).motion === 'Ink', 'safe motion fallback')
     check(page.theme.bg === '#ffffff' && page.theme.fg === '#000000' && page.font.startsWith('Literata')
         && page.sizePx === 28 && page.lineHeight === 1.73 && page.wordSpacing === .24
         && page.columns === 'single' && !page.customCss, 'isolated desktop Read Along preset')

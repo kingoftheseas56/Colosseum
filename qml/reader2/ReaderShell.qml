@@ -565,7 +565,7 @@ FocusScope {
         syncSpine = ""
         followOn = true
         lastPlayhead = null
-        paper.setReadAlongStyle(L.readAlongStyle(shell.appearance))
+        shell.refreshNarrationStyle()
         // Media3 can still report zero when the saved-position seek is in flight.
         const start = audioSession.resumeSeekTarget >= 0 ? audioSession.resumeSeekTarget
                     : audioSession.pendingResumeSec >= 0 ? audioSession.pendingResumeSec : audioSession.position
@@ -900,6 +900,11 @@ FocusScope {
     // A single read-along mode/enlargement edit from the panel: merge into appearance.readAlong,
     // PERSIST under the same namespaced settings.reader2 (read-modify-write, never clobbering the
     // old reader's flat keys or the appearance fields), and LIVE-STYLE the paper.
+    function refreshNarrationStyle() {
+        const style = L.readAlongStyle(appearance)
+        style.paused = !!audioSession?.paused
+        paper.setReadAlongStyle(style)
+    }
     function applyReadAlongPatch(key, value) {
         if (shell.bookPath === "" || shell.personalStateSealed) return
         var patch = {}
@@ -913,7 +918,7 @@ FocusScope {
         if (chrome.cinema && ["typeface", "paper", "size"].includes(key))
             paper.setAppearance(L.appearanceToPaper(shell.appearance, true, true))
         if (shell.readAlongAvailable)
-            paper.setReadAlongStyle(L.readAlongStyle(shell.appearance))
+            shell.refreshNarrationStyle()
     }
     // Return to narration: re-attach the controller and re-seed it with the current playhead.
     function returnToNarration() {
@@ -988,6 +993,7 @@ FocusScope {
         function onPositionChanged() { shell.feedPlayhead() }
         function onCurrentIndexChanged() { Qt.callLater(shell.startSync); shell.feedPlayhead() }
         function onPausedChanged() {
+            if (chrome.cinema) shell.refreshNarrationStyle()
             if (shell.audioSession.paused && !shell.syncPausePending) seekProgress.stop()
             if (shell.syncPausePending && shell.audioSession.paused) {
                 shell.syncPausePending = false
@@ -1432,7 +1438,7 @@ FocusScope {
                 shell.readAlongPreviewActive = false
                 shell.pendingReadAlongJump = false
                 if (shell.readAlongAvailable) {
-                    paper.setReadAlongStyle(L.readAlongStyle(shell.appearance))
+                    shell.refreshNarrationStyle()
                     Qt.callLater(shell.startSync)
                 }
                 chrome.wake()                                     // orientation beat: show briefly on open, recede after 3s idle
@@ -1635,6 +1641,7 @@ FocusScope {
         // Audio pane data (Task 13)
         audioSession: shell.audioSession
         audioAttached: shell.audioAttached
+        ordinaryEpub: /[.]epub($|[?#])/i.test(shell.bookPath) && !shell.readAlongAvailable
         canReadAndListen: shell.canReadAndListen
         onReadAndListenToggled: shell.toggleReadAndListen()
         audiobookAvailable: shell.readerAudioAvailable

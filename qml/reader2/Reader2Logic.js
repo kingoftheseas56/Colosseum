@@ -647,6 +647,7 @@ function appearanceToPaper(settings, readAndListen, cinema) {
         var page = appearanceToPaper({justify:false, paraIndent:"indent", lineHeight:1.73,
             wordSpacing:0.24, marginPx:72, maxLineWidthPx:33 * prefs.size, invertImages:false})
         page.cinema = true
+        page.flow = "scrolled"
         page.isDark = dark
         page.theme = dark ? {bg:"#000000",fg:"#ffffff"} : {bg:"#ffffff",fg:"#000000"}
         page.font = prefs.typeface === "Literata" ? "Literata, Georgia, serif" : "Georgia, Literata, serif"
@@ -1001,11 +1002,13 @@ function speedLabel(rate) {
 function readAlongModeValid_(mode) {
     return mode === "sentence" || mode === "word" || mode === "sentenceWord"
 }
+var motionEffects = ["Ink", "Breathe", "Ripple", "Typewriter", "Underline", "Focus", "Magnetic"]
 function readAlongDefaults() {
-    return { mode: "word", effect: "enlarge", colour: "gold", wordScale: 1.35, paper: "black", typeface: "Georgia", size: 24 }
+    return { motion: "Ink", mode: "word", effect: "enlarge", colour: "gold", wordScale: 1.35, paper: "black", typeface: "Georgia", size: 24 }
 }
 function applyReadAlongOptions_(v, patch) {
     var p = patch || {}
+    if (motionEffects.indexOf(p.motion) >= 0) v.motion = p.motion
     if (p.paper === "black" || p.paper === "white") v.paper = p.paper
     if (p.typeface === "Georgia" || p.typeface === "Literata") v.typeface = p.typeface
     if (Number.isFinite(p.size)) v.size = clamp_(Math.round(p.size), 16, 42)

@@ -230,7 +230,15 @@ let readAlong = null                   // the single createReadAlongPainter inst
 // Foliate can relocate again after the navigation promise resolves (font
 // load, pagination, resize). Only detach follow after a real reader gesture.
 let readerGestureUntil = 0
-const markReaderGesture = () => { readerGestureUntil = Date.now() + 1200 }
+const markReaderGesture = event => {
+  // A click, a modifier or a playback shortcut can be followed by a layout
+  // change. Only a navigation gesture should detach the narrator.
+  if (appearance.cinema && event) {
+    if (event.type === 'pointerdown') return
+    if (event.type === 'keydown' && !/^(Arrow|Page|Home|End)/.test(event.key)) return
+  }
+  readerGestureUntil = Date.now() + 1200
+}
 let programmaticNav = false
 let programmaticDepth = 0
 
@@ -409,6 +417,8 @@ const buildCss = (bg, fg) => {
     ${invertCss}
     /* user custom CSS — LAST so it wins over every dial (Reader 1's contract) */
     ${appearance.cinema ? `
+      :root { --ink: ${fg}; --paper: ${bg}; --dim: ${appearance.isDark ? '#858585' : '#777'};
+              --wash: ${appearance.isDark ? '#fff2' : '#0002'}; --glow: ${appearance.isDark ? '#fff8' : '#0004'}; }
       body { color: ${fg} !important; word-spacing: .24rem !important; }
       p, li, blockquote, dd { font-size: 1rem !important; text-align: start !important; }
       p { margin-block: 0 !important; }
@@ -452,7 +462,9 @@ const applyAppearance = () => {
     currentView.style.display = 'block'
     currentView.style.maxWidth = Math.round(appearance.maxLineWidthPx * 1.09) + 'px'
     currentView.style.marginInline = 'auto'
+    r.style.maskImage = 'linear-gradient(transparent, black 9%, black 91%, transparent)'
   } else {
+    r.style.removeProperty('mask-image')
     currentView.style.removeProperty('display')
     currentView.style.removeProperty('max-width')
     currentView.style.removeProperty('margin-inline')
@@ -470,8 +482,9 @@ const applyAppearance = () => {
   }
   r.setAttribute('flow', appearance.flow === 'scrolled' ? 'scrolled' : 'paginated')
   r.setAttribute('background-color', bg)
-  r.setAttribute('top-margin', `${appearance.marginPx ?? 48}px`)
-  r.setAttribute('bottom-margin', `${appearance.marginPx ?? 48}px`)
+  const verticalMargin = appearance.cinema ? 0 : appearance.marginPx ?? 48
+  r.setAttribute('top-margin', `${verticalMargin}px`)
+  r.setAttribute('bottom-margin', `${verticalMargin}px`)
   const gapPct = Math.max(2, Math.min(18,
     Math.round(((appearance.marginPx ?? 48) / (window.innerWidth || 1000)) * 100)))
   r.setAttribute('gap', `${gapPct}%`)
@@ -1106,9 +1119,91 @@ const toDomRange = (doc, rd) => {
 }
 const parseArg = json => { try { return JSON.parse(json) } catch (e) { return null } }
 
-const paperSetReadAlongStyle = json => { readAlong?.setStyle(parseArg(json)) }
-const paperPaintReadAlong = json => { const cue = parseArg(json); if (cue) readAlong?.paint(cue) }
-const paperClearReadAlong = () => { readAlong?.clear() }
+let motionLayer, motionCue, motionStyle = {}, motionRetry
+const dropMotion = () => {
+  clearTimeout(motionRetry)
+  motionLayer?.dispose()
+  motionLayer = motionCue = null
+}
+const renderMotion = (cue, retries = 8) => {
+  clearTimeout(motionRetry)
+  if (!appearance.cinema || !window.anime?.animate || !cue.word || !motionStyle.motion) {
+    dropMotion()
+    readAlong?.paint(cue)
+    return
+  }
+  motionCue = cue
+  const resolve = span => span && readAlong?.resolveLocation({
+    spineHref: cue.spineHref, canonicalStart: span.start, canonicalEnd: span.end
+  })
+  const hit = resolve(cue.word)
+  if (!hit) {
+    if (retries) motionRetry = setTimeout(() => renderMotion(cue, retries - 1), 60)
+    else dropMotion()
+    return
+  }
+  const {doc} = hit
+  const word = toDomRange(doc, hit.range)
+  if (!doc.defaultView?.CSS?.highlights || !doc.defaultView.Highlight ||
+      word.getClientRects().length !== 1) {
+    dropMotion()
+    readAlong.paint(cue)
+    return
+  }
+  if (motionLayer?.doc !== doc) {
+    motionLayer?.dispose()
+    readAlong.clear()
+    motionLayer = createNarrationLayer(doc, window.anime)
+  }
+  const sentence = resolve(cue.sentence)
+  const effect = motionStyle.motion
+  motionLayer.show({
+    id: [effect, cue.word.start, cue.word.end].join('/'), effect, word,
+    sentence: sentence ? toDomRange(doc, sentence.range) : word, body: doc.body,
+    paused: motionStyle.paused, duration: Math.max(60, cue.durationMs || 250)
+  })
+}
+const paperSetReadAlongStyle = json => {
+  motionStyle = parseArg(json) || {}
+  readAlong?.setStyle(appearance.cinema ? {mode:'word',effect:'underline',colour:'grey',word:true} : motionStyle)
+  if (motionCue && motionLayer) renderMotion(motionCue)
+}
+const paperPaintReadAlong = json => { const cue = parseArg(json); if (cue) renderMotion(cue) }
+const paperClearReadAlong = () => { dropMotion(); readAlong?.clear() }
+
+const reflowMotion = () => {
+  const cue = motionCue
+  dropMotion()
+  if (cue && appearance.cinema) {
+    motionCue = cue
+    motionRetry = setTimeout(() => {
+      renderMotion(cue)
+      const hit = readAlong?.resolveLocation({spineHref: cue.spineHref,
+        canonicalStart: cue.word.start, canonicalEnd: cue.word.end})
+      if (hit) followRange(hit, true)
+    }, 80)
+  }
+}
+window.addEventListener('resize', reflowMotion)
+
+const followRange = (hit, jump) => {
+  const renderer = currentView.renderer
+  const range = toDomRange(hit.doc, hit.range)
+  const container = renderer?.shadowRoot?.getElementById('container')
+  const frame = hit.doc.defaultView?.frameElement
+  if (!appearance.cinema || !renderer?.scrolled || renderer.vertical || !container || !frame)
+    return runProgrammatic(() => renderer?.scrollToAnchor?.(range))
+  const y = frame.getBoundingClientRect().top + range.getBoundingClientRect().top -
+    container.getBoundingClientRect().top
+  const h = container.clientHeight
+  if (!jump && y > h * .3 && y < h * .55) return
+  const top = Math.max(0, container.scrollTop + y - h * .41)
+  if (Math.abs(top - container.scrollTop) < 2) return
+  if (!jump && Date.now() < readerGestureUntil) return
+  readerGestureUntil = 0
+  container.scrollTo({top, behavior: jump || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'})
+}
+
 
 // ensureReadAlongVisible(location): bring a resolved canonical location into the comfort zone
 // with a MINIMAL foliate scroll — programmatic, so no manualNavigation. No text mutation.
@@ -1117,7 +1212,7 @@ const paperEnsureReadAlongVisible = json => {
   if (!loc || !readAlong || !currentView) return
   const hit = readAlong.resolveLocation(loc)
   if (!hit) return                                 // off-screen/unresolvable — the controller decides
-  runProgrammatic(() => currentView.renderer?.scrollToAnchor?.(toDomRange(hit.doc, hit.range)))
+  followRange(hit, false)
 }
 
 // navigateReadAlong(location): programmatically move the view to a canonical location (the
@@ -1129,7 +1224,7 @@ const paperNavigateReadAlong = json => {
   if (!loc || !currentView) return
   const hit = readAlong && readAlong.resolveLocation(loc)
   if (hit) {
-    runProgrammatic(() => currentView.renderer?.scrollToAnchor?.(toDomRange(hit.doc, hit.range)))
+    followRange(hit, true)
     return
   }
   runProgrammatic(async () => {
@@ -1200,6 +1295,7 @@ const paperOpen = async (path, cfi, gen) => {
     }
     annotations.clear()
     flatToc = []
+    dropMotion()
     try { readAlong?.invalidate() } catch (e) {}   // a previous book's paint/caches can't cross over
 
     let file
@@ -1332,6 +1428,7 @@ const paperSetAppearance = json => {
   // declaration above for why this is best-effort/bounded rather than depth-counted.
   tagLayoutRelocate()
   applyAppearance()
+  reflowMotion()
 }
 
 // Cap the number of hits we collect + ship to the UI thread. A common word ("the")
@@ -1409,6 +1506,7 @@ const paperScrub = () => {
   annotations.clear()
   footnoteTaps.clear()
   footnoteRenderPending = false
+  dropMotion()
   try { readAlong?.invalidate() } catch (e) { /* best-effort cache teardown */ }
   if (currentView) {
     try { currentView.close?.() } catch (e) { /* best-effort teardown */ }

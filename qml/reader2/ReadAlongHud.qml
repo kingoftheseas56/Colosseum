@@ -12,7 +12,7 @@ Item {
     signal settingsRequested()
     implicitHeight: 104
     opacity: host.awake ? 1 : 0
-    enabled: host.awake
+    enabled: opacity > 0
     visible: opacity > 0
     Behavior on opacity { NumberAnimation { duration: 180 } }
     Rectangle {

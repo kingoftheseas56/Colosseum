@@ -129,6 +129,9 @@ TestCase {
     function test_highlightPresets() {
         shell.width = 390
         shell.openBook("ordinary.epub")
+        // Exercise the legacy settings independently of the desktop dock.
+        chrome.ordinaryEpub = false
+        wait(1)
         chrome.wake()
         var button = named("abReaderSettings")
         tryVerify(function() { return button.visible && button.enabled })
@@ -148,15 +151,10 @@ TestCase {
         shell.openBook("ordinary.epub")
         verify(!shell.readAlongAvailable)
         chrome.wake()
-        var button = named("abReaderSettings")
-        tryVerify(function() { return button.visible && button.enabled })
-        mouseClick(button, button.width / 2, button.height / 2)
-        var settings = named("readerNarrationSettings")
-        tryCompare(settings, "opened", true)
-        verify(chrome.narrationOpen)
-        verify(findChild(settings.contentItem, "readAlong_word").visible)
-        verify(findChild(settings.contentItem, "readerStartNarration").visible)
-        settings.close()
+        tryVerify(function() { return !named("abReaderSettings") })
+        shell.primaryAudiobookAction()
+        tryVerify(function() { return chrome.panelOpen })
+        chrome.closePanel()
         shell.openBook("legacy.epub")
         compare(shell.syncRecording, "test-recording")
         shell.audioPairing = Object.assign({}, shell.audioPairing, {resumeNarration: ""})
@@ -214,17 +212,16 @@ TestCase {
         tryCompare(settings, "opened", true)
         verify(!findChild(settings.contentItem, "readerFollowToggle").visible)
         verify(!findChild(settings.contentItem, "readerSaveManualSyncPoint").visible)
-        var first = findChild(settings.contentItem, "readAlongStyle_enlarge")
-        var y = first.mapToItem(null, 0, 0).y
-        for (var effect of ["spotlight", "underline", "flow", "highlight", "enlarge"]) {
+        for (var effect of ["Breathe", "Ripple", "Typewriter", "Underline", "Focus", "Magnetic", "Ink"]) {
             var option = findChild(settings.contentItem, "readAlongStyle_" + effect)
-            tryVerify(function() { return Math.abs(option.mapToItem(null, 0, 0).y - y) < 1 })
             verify(option.visible && option.enabled)
             mouseClick(option, option.width / 2, option.height / 2)
-            compare(chrome.readAlongEffect, effect)
+            compare(chrome.narrationPage.motion, effect)
             tryCompare(option.Accessible, "checked", true)
-            if (effect === "spotlight") tryVerify(function() { return !!findChild(settings.contentItem, "spotlightContext0") })
         }
+        var day = findChild(settings.contentItem, "readAlongPaper_white")
+        mouseClick(day, day.width/2, day.height/2)
+        compare(chrome.narrationPage.paper, "white")
         var plus = findChild(settings.contentItem, "A+")
         mouseClick(plus, plus.width/2, plus.height/2)
         compare(chrome.narrationPage.size, 26)
