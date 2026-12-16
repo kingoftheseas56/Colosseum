@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <memory>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -116,7 +117,7 @@ private slots:
                     return;
                 requests.append(buf);
                 if (requests.size() == 1) {
-                    socket->write("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nabc");
+                    socket->write("HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: 6\r\n\r\nabc");
                 } else {
                     socket->write(response);
                     socket->disconnectFromHost();
@@ -133,6 +134,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(store.hasVideo("test") || row(store).value("state") == "failed", 3000);
         QCOMPARE(requests.size(), 2);
         QVERIFY(requests.last().contains("Range: bytes=3-"));
+        QVERIFY(requests.last().contains("If-Range: \"v1\""));
         if (expected.isEmpty()) {
             QVERIFY(!store.hasVideo("test"));
             QVERIFY(!QFile::exists(output()));
@@ -141,6 +143,128 @@ private slots:
             QVERIFY(store.hasVideo("test"));
             QCOMPARE(read(output()), expected);
         }
+    }
+    void directRecovery_data() {
+        QTest::addColumn<QByteArray>("tag");
+        QTest::addColumn<QByteArray>("second");
+        QTest::addColumn<QByteArray>("expected");
+        QTest::addColumn<bool>("restart");
+        const QByteArray strong = "\"v1\"";
+        const QByteArray suffix = "206 Partial Content\r\nETag: \"v1\"\r\nContent-Range: bytes 3-5/6\r\nContent-Length: 3\r\n\r\ndef";
+        const QByteArray replacement = "200 OK\r\nETag: \"v2\"\r\nContent-Length: 6\r\n\r\nuvwxyz";
+        QTest::newRow("lost-connection") << strong << suffix << QByteArray("abcdef") << false;
+        QTest::newRow("reopen-store") << strong << suffix << QByteArray("abcdef") << true;
+        QTest::newRow("etag-changed-full-body") << strong << replacement << QByteArray("uvwxyz") << false;
+        QTest::newRow("etag-changed-partial") << strong << QByteArray(suffix).replace("v1","v2") << QByteArray() << false;
+        QTest::newRow("changed-total") << strong
+            << QByteArray("206 Partial Content\r\nETag: \"v1\"\r\nContent-Range: bytes 3-6/7\r\nContent-Length: 4\r\n\r\ndefg")
+            << QByteArray() << false;
+        QTest::newRow("range-unsatisfiable") << strong
+            << QByteArray("416 Range Not Satisfiable\r\nContent-Length: 0\r\n\r\n") << QByteArray("uvwxyz") << false;
+        QTest::newRow("weak-tag") << QByteArray("W/\"v1\"") << replacement << QByteArray("uvwxyz") << false;
+        QTest::newRow("no-tag") << QByteArray() << replacement << QByteArray("uvwxyz") << false;
+    }
+    void directRecovery() {
+        QFETCH(QByteArray, tag);
+        QFETCH(QByteArray, second);
+        QFETCH(QByteArray, expected);
+        QFETCH(bool, restart);
+        QList<QByteArray> requests;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, &server, [&, socket, buf = QByteArray()]() mutable {
+                buf += socket->readAll();
+                if (!buf.contains("\r\n\r\n")) return;
+                requests.append(buf.toLower());
+                if (requests.size() == 1) {
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n"
+                        + (tag.isEmpty() ? QByteArray() : "ETag: " + tag + "\r\n") + "\r\nabc");
+                    if (restart) return;
+                } else if (requests.size() == 3 && second.startsWith("416")) {
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nuvwxyz");
+                } else {
+                    socket->write("HTTP/1.1 " + second);
+                }
+                socket->disconnectFromHost();
+            });
+        });
+        auto store = std::make_unique<DownloadStore>();
+        const auto url = QString("http://127.0.0.1:%1/video?signature=private").arg(server.serverPort());
+        const QVariantMap headers{{"Authorization","secret-header"}, {"Range","bytes=10-"}, {"If-Range","bad"}};
+        store->enqueue({{"id","test"},{"kind","movie"},{"url",url},{"headers",headers},{"outputPath",output()}});
+        if (restart) {
+            QTRY_COMPARE(row(*store).value("received").toLongLong(), 3);
+            store.reset();
+            const auto queue = read(base()+"/queue.json");
+            QVERIFY(!queue.contains("signature=private") && !queue.contains("secret-header"));
+            store = std::make_unique<DownloadStore>();
+            QTRY_COMPARE(row(*store).value("state").toString(), QString("resolving"));
+            store->feedSource("test", url, headers);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(store->hasVideo("test") || row(*store).value("state") == "failed", 4500);
+        QCOMPARE(requests.size(), second.startsWith("416") ? 3 : 2);
+        if (requests.size() == 3) QVERIFY(!requests.last().contains("range:"));
+        QVERIFY(!requests.first().contains("range:"));
+        QVERIFY(requests.last().contains("authorization: secret-header"));
+        QCOMPARE(requests.at(1).contains("range: bytes=3-"), tag == "\"v1\"");
+        QCOMPARE(requests.at(1).contains("if-range: \"v1\""), tag == "\"v1\"");
+        QCOMPARE(store->hasVideo("test"), !expected.isEmpty());
+        if (expected.isEmpty()) {
+            QVERIFY(!QFile::exists(output()));
+            QCOMPARE(read(output()+".part"), QByteArray("abc"));
+        } else {
+            QCOMPARE(read(output()), expected);
+        }
+    }
+    void retryQueueAndCancel() {
+        int attempts = 0;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, &server, [&, socket] {
+                const auto request = socket->readAll();
+                if (request.startsWith("GET /busy")) {
+                    ++attempts;
+                    socket->write("HTTP/1.1 503 Busy\r\nRetry-After: 1\r\nContent-Length: 0\r\n\r\n");
+                } else {
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+                }
+                socket->disconnectFromHost();
+            });
+        });
+        DownloadStore store;
+        const auto url = QString("http://127.0.0.1:%1/").arg(server.serverPort());
+        store.enqueue({{"id","busy"},{"url",url+"busy"},{"outputPath",output()}});
+        store.enqueue({{"id","next"},{"url",url+"next"},{"outputPath",payload.filePath("next.mp4")}});
+        QTRY_VERIFY_WITH_TIMEOUT(store.hasVideo("next"), 900);
+        QCOMPARE(attempts, 1);
+        store.cancelJob("busy");
+        QTest::qWait(1200);
+        QCOMPARE(attempts, 1);
+        QVERIFY(!QFile::exists(output()+".part"));
+    }
+    void retryLimit() {
+        int attempts = 0;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, &server, [&, socket] {
+                socket->readAll();
+                ++attempts;
+                socket->write("HTTP/1.1 502 Busy\r\nContent-Length: 0\r\n\r\n");
+                socket->disconnectFromHost();
+            });
+        });
+        DownloadStore store;
+        const auto url = QString("http://127.0.0.1:%1/busy").arg(server.serverPort());
+        store.enqueue({{"id","test"},{"url",url},{"outputPath",output()}});
+        QTRY_COMPARE_WITH_TIMEOUT(row(store).value("state").toString(), QString("failed"), 5000);
+        QCOMPARE(attempts, 3);
+        QVERIFY(!store.hasVideo("test"));
     }
     void legacyDefaultDoesNotRecoverPinnedPartial() {
         seed(); DownloadStore store; store.setForeground(false); // must remain legacy, not lifecycle-paused

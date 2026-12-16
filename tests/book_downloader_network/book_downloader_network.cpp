@@ -106,6 +106,42 @@ private:
 private slots:
     void init() { clearOwnData(); }
     void cleanup() { clearOwnData(); }
+    void interruptedBook_data() {
+        QTest::addColumn<bool>("honorRange");
+        QTest::newRow("continue-digest") << true;
+        QTest::newRow("restart-digest") << false;
+    }
+    void interruptedBook() {
+        QFETCH(bool, honorRange);
+        Fixture server;
+        LocalNam nam(server.serverPort());
+        BookDownloader books(&nam);
+        QSignalSpy done(&books,&BookDownloader::finished);
+        int attempts = 0;
+        const auto n = QByteArray::number(bookA.size());
+        server.handle = [&](QTcpSocket* socket, const QUrl& url) {
+            if (url.path() == "/ads.php") { Fixture::send(socket,Fixture::links(A)); return; }
+            if (++attempts == 1) {
+                socket->write("HTTP/1.1 200 OK\r\nETag: \"edition\"\r\nConnection: close\r\nContent-Length: "
+                              + n + "\r\n\r\n" + bookA.left(100));
+            } else {
+                const auto req = socket->property("request").toByteArray().toLower();
+                QVERIFY(req.contains("range: bytes=100-"));
+                QVERIFY(req.contains("if-range: \"edition\""));
+                if (!honorRange) { Fixture::send(socket, bookA); return; }
+                socket->write("HTTP/1.1 206 Partial Content\r\nETag: \"edition\"\r\nContent-Range: bytes 100-"
+                              + QByteArray::number(bookA.size()-1) + "/" + n + "\r\nContent-Length: "
+                              + QByteArray::number(bookA.size()-100) + "\r\n\r\n" + bookA.mid(100));
+            }
+            socket->disconnectFromHost();
+        };
+        books.downloadBook(A, "a.epub");
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 8000);
+        QCOMPARE(attempts, 2);
+        QFile file(books.localBook(A));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), bookA);
+    }
     void queuedLinksAreResolvedOnlyWhenTransferSlotIsFree() {
         Fixture server; LocalNam nam(server.serverPort()); nam.setTransferTimeout(3000); BookDownloader books(&nam);
         QSignalSpy failed(&books,&BookDownloader::failed), done(&books,&BookDownloader::finished);

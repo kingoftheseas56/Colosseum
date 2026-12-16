@@ -20,6 +20,9 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QNetworkAccessManager>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QNetworkProxy>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -546,13 +549,23 @@ bool runActiveExtractionCancelScenario(QNetworkAccessManager* nam)
     QObject::connect(&comics, &ComicDownloader::failed, &comics,
         [&](const QString& id, const QString&) { if (id == queuedId) ++queuedFailedCount; });
 
-    // No event-loop pump between these calls: the first local CBR has started
-    // extraction, while the second occupies the downloader's queue.
+    // The first CBR is probed asynchronously before extraction starts.
     comics.ingestLocalArchive(activeId, QStringLiteral("gc:test"), QStringLiteral("Test Series"),
                               QStringLiteral("Active Cancel"), activeArchive);
     comics.ingestLocalArchive(queuedId, QStringLiteral("gc:test"), QStringLiteral("Test Series"),
                               QStringLiteral("Queued After Cancel"), queuedArchive);
 
+    // Process only events already queued so the new extractor cannot
+    // finish in the same pass that launches it.
+    QElapsedTimer probeTimer;
+    probeTimer.start();
+    while (comics.statusOf(activeId).value("state").toString() != QStringLiteral("extracting")) {
+        if (failedCount || queuedFinishedCount || probeTimer.elapsed() > 5000) {
+            std::printf("FAIL: did not reach active extraction before cancellation\n");
+            return false;
+        }
+        QCoreApplication::processEvents(QEventLoop::AllEvents);
+    }
     QElapsedTimer cancelTimer;
     cancelTimer.start();
     comics.cancelDownload(activeId);
@@ -663,6 +676,73 @@ bool runExtractorFailedStartScenario(QNetworkAccessManager* nam)
 }
 } // namespace
 
+// Keep production URL parsing but route every request to the local fixture.
+class ComicFixtureNetwork : public QNetworkAccessManager {
+public:
+    int port = 0;
+    QNetworkReply* createRequest(Operation op, const QNetworkRequest& original, QIODevice* data) override {
+        auto request = original;
+        auto url = original.url();
+        url.setScheme("http");
+        url.setHost("127.0.0.1");
+        url.setPort(port);
+        request.setUrl(url);
+        return QNetworkAccessManager::createRequest(op, request, data);
+    }
+};
+
+static bool interruptedComic(const QString& path)
+{
+    QFile fixture(path);
+    if (!fixture.open(QIODevice::ReadOnly)) return false;
+    const auto bytes = fixture.readAll();
+    int busy = 0, attempts = 0;
+    bool validRange = false;
+    QTcpServer server;
+    if (!server.listen(QHostAddress::LocalHost)) return false;
+    ComicFixtureNetwork network;
+    network.setProxy(QNetworkProxy::NoProxy);
+    network.port = server.serverPort();
+    QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+        auto* socket = server.nextPendingConnection();
+        QObject::connect(socket, &QTcpSocket::readyRead, &server, [&, socket, request = QByteArray()]() mutable {
+            request += socket->readAll();
+            if (!request.contains("\r\n\r\n")) return;
+            if (request.startsWith("GET /post")) {
+                const QByteArray post = "<a href=\"https://getcomics.org/dls/one:sig\">DOWNLOAD NOW</a>"
+                                        "<a href=\"https://getcomics.org/dls/two:sig\">mirror</a>";
+                socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(post.size()) + "\r\n\r\n" + post);
+            } else if (request.startsWith("GET /dls/one")) {
+                ++busy;
+                socket->write("HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n\r\n");
+            } else if (++attempts == 1) {
+                socket->write("HTTP/1.1 200 OK\r\nETag: \"comic\"\r\nContent-Length: "
+                              + QByteArray::number(bytes.size()) + "\r\n\r\n" + bytes.left(100));
+            } else {
+                validRange = request.toLower().contains("range: bytes=100-")
+                          && request.toLower().contains("if-range: \"comic\"");
+                socket->write("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 100-"
+                    + QByteArray::number(bytes.size()-1) + "/" + QByteArray::number(bytes.size())
+                    + "\r\nContent-Length: " + QByteArray::number(bytes.size()-100)
+                    + "\r\nETag: \"comic\"\r\n\r\n" + bytes.mid(100));
+            }
+            socket->disconnectFromHost();
+        });
+    });
+    ComicDownloader comics(&network);
+    const auto id = QStringLiteral("http-resume-%1").arg(QCoreApplication::applicationPid());
+    bool done = false, failed = false;
+    QObject::connect(&comics, &ComicDownloader::finished, &comics, [&](const QString&) { done = true; });
+    QObject::connect(&comics, &ComicDownloader::failed, &comics, [&](const QString&, const QString&) { failed = true; });
+    comics.downloadIssue(id, "https://getcomics.org/post", id, id, id);
+    const bool ok = waitFor([&] { return done || failed; }) && done && !failed && busy == 3
+        && attempts == 2 && validRange && comics.localPages(id).size() == 2;
+    if (done) comics.deleteIssue(id);
+    std::printf("%s: comic mirror budget, verified resume and two readable pages (%d + %d requests)\n",
+                ok ? "PASS" : "FAIL", busy, attempts);
+    return ok;
+}
+
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
@@ -677,6 +757,7 @@ int main(int argc, char** argv)
         return 1;
     }
 
+    if (app.arguments().contains("--http")) return interruptedComic(firstArchive) ? 0 : 1;
     QNetworkAccessManager nam;
 
     {
@@ -730,11 +811,9 @@ int main(int argc, char** argv)
     // ── Task 6: imported CBZ takes the FAST path (no extraction) ─────────────
     // ingestLocalArchive() now routes through the same two-path ingest as
     // onFinished(): a natively-readable CBZ moves into the library
-    // archive-in-place. Proven "no extraction" by: it completes SYNCHRONOUSLY
-    // (a same-volume fast-path move is inline; extraction is inherently async
-    // -- it spawns a bsdtar subprocess and needs the event loop), no loose
-    // page folder is created, and the pages come back as decodable
-    // {archive, entry} descriptors. And the ownership-transfer contract holds:
+    // archive-in-place. The probe runs asynchronously on both paths.
+    // Compare the published bytes and check the archive descriptors below.
+    // On success the downloader takes ownership and
     // the caller's source file is consumed on success.
     {
         const QString id = QStringLiteral("import-cbz-fast");
@@ -750,19 +829,22 @@ int main(int argc, char** argv)
         QObject::connect(&comics, &ComicDownloader::failed, &comics,
             [&](const QString& fid, const QString& r) { if (fid == id) { sawFailed = true; failReason = r; } });
 
+        QFile original(firstArchive);
+        if (!original.open(QIODevice::ReadOnly)) return 1;
+        const auto originalBytes = original.readAll();
+        original.close();
         comics.ingestLocalArchive(id, seriesId, QStringLiteral("Test Series"), label, firstArchive);
-        const bool finishedSynchronously = sawFinished;   // captured BEFORE any event-loop pump
-
         if (!waitFor([&] { return sawFinished || sawFailed; })) {
             std::printf("FAIL: imported CBZ ingest did not complete within timeout\n");
             return 1;
         }
         if (sawFailed) { std::printf("FAIL: imported CBZ ingest failed: %s\n", qPrintable(failReason)); return 1; }
-        if (!finishedSynchronously) {
-            std::printf("FAIL: imported CBZ did NOT take the synchronous fast path "
-                        "(it went async -- extraction ran instead of an archive-in-place move)\n");
+        QFile published(issueArchivePathMirror(seriesId, label, id));
+        if (!published.open(QIODevice::ReadOnly) || published.readAll() != originalBytes) {
+            std::printf("FAIL: imported CBZ bytes changed during ingest\n");
             return 1;
         }
+        published.close();
         if (QDir(issueDirMirror(seriesId, label, id)).exists()) {
             std::printf("FAIL: imported CBZ created a loose page folder -- not archive-in-place\n");
             return 1;

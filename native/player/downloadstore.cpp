@@ -1,5 +1,6 @@
 #include "downloadstore.h"
 #include "engine/DownloadFileOps.h"
+#include "engine/HttpDownloadRange.h"
 #include "engine/DownloadMediaPaths.h"
 #include "vinyl/VinylPlaybackRecording.h"
 
@@ -18,6 +19,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
+#include <QTimer>
 
 namespace {
 
@@ -39,28 +41,17 @@ bool isTransientTransportError(QNetworkReply::NetworkError error) {
     }
 }
 
+using HttpDownloadRange::completeRangeLength;
+using HttpDownloadRange::strongTag;
+
+QByteArray sourceKey(const QString &url, const QString &output) {
+    return QCryptographicHash::hash(QUrl(url).toEncoded() + '\0' + output.toUtf8(),
+                                    QCryptographicHash::Sha256).toHex();
+}
+
 bool hasExactTorrentIdentity(const QString &infoHash, int fileIdx) {
     static const QRegularExpression validHash(QStringLiteral("^(?:[0-9a-f]{40}|[0-9a-f]{64})$"));
     return fileIdx >= 0 && validHash.match(infoHash.trimmed().toLower()).hasMatch();
-}
-
-qint64 completeRangeLength(const QByteArray &header, qint64 expectedStart) {
-    static const QRegularExpression contentRange(
-        QStringLiteral("^bytes\\s+(\\d+)-(\\d+)/(\\d+)$"),
-        QRegularExpression::CaseInsensitiveOption);
-    const auto match = contentRange.match(QString::fromLatin1(header).trimmed());
-    if (!match.hasMatch())
-        return -1;
-    bool startOk = false;
-    bool endOk = false;
-    bool totalOk = false;
-    const qint64 start = match.captured(1).toLongLong(&startOk);
-    const qint64 end = match.captured(2).toLongLong(&endOk);
-    const qint64 total = match.captured(3).toLongLong(&totalOk);
-    if (!startOk || !endOk || !totalOk || start != expectedStart || end < start
-        || total <= end || end != total - 1)
-        return -1;
-    return total - start;
 }
 
 QString musicJobId(const QString &scope, const QString &videoId) {
@@ -211,6 +202,7 @@ void DownloadStore::setMusicProfileScope(const QString &profileScope) {
             cleanupJob(job);
             job.state = "queued";
         }
+        job.retryToken = 0;
         job.url.clear();
         job.request.remove("headers");
         job.resumeFromPart = false;
@@ -322,9 +314,9 @@ void DownloadStore::retryJob(const QString &id) {
         return;
     Job &j = m_jobs[i];
     j.state = QStringLiteral("queued");
-    j.url.clear();            // identity payload survives; the URL never does
-    // Retry may follow a process restart, so reconstruct append eligibility
-    // only from the durable exact torrent hash/file pin.
+    j.url.clear();            // re-resolve before a manual retry
+    j.retries = 0;
+    // Torrent pins and direct HTTP validators are independent.
     if (pinnedRecovery())
         j.resumeFromPart = hasExactTorrentIdentity(j.partialInfoHash, j.partialFileIdx);
     j.error.clear();
@@ -374,7 +366,7 @@ void DownloadStore::pump() {
         return;   // MAX_ACTIVE_VIDEO = 1: one live job at a time
     for (int i = 0; i < m_jobs.size(); ++i) {
         Job &j = m_jobs[i];
-        if (j.state != QStringLiteral("queued"))
+        if (j.state != QStringLiteral("queued") || j.retryToken)
             continue;
         const bool music = j.request.value("kind") == "music";
         if (music && (m_musicProfileScope.isEmpty() || j.request.value("profileScope").toString() != m_musicProfileScope))
@@ -401,22 +393,12 @@ void DownloadStore::feedUrl(const QString &id, const QString &url) {
 }
 
 void DownloadStore::feedSource(const QString &id, const QString &url, const QVariantMap &headers) {
-    const int musicIndex = jobIndex(id);
-    if (musicIndex >= 0 && m_jobs.at(musicIndex).request.value("kind") == "music") return;
-    if (!pinnedRecovery()) {
-        const int i = jobIndex(id);
-        if (i < 0 || url.isEmpty()) return;
-        Job &j = m_jobs[i];
-        j.url = url;
-        j.request.insert(QStringLiteral("headers"), headers);
-        if (j.state == QStringLiteral("resolving")) startHttp(j);
-        return;
-    }
     const int i = jobIndex(id);
-    if (i < 0 || url.isEmpty() || !executionAllowed()
+    if (i < 0 || url.isEmpty() || !executionAllowed() || m_jobs.at(i).request.value("kind") == "music"
         || m_jobs.at(i).state != QStringLiteral("resolving"))
         return;
     Job &j = m_jobs[i];
+    j.torrentRoute = false;
     j.url = url;
     j.request.insert(QStringLiteral("headers"), headers);
     // A direct source replacing a torrent cannot inherit the old file prefix.
@@ -514,16 +496,28 @@ void DownloadStore::startHttp(Job &job) {
         return;
     }
     job.error.clear();
-    saveQueue();
 
     job.baseOffset = 0;
     job.responseValidated = false;
     job.responseBytes = 0;
     job.expectedResponseBytes = -1;
     const qint64 partSize = QFile::exists(job.partPath) ? QFileInfo(job.partPath).size() : 0;
-    const bool tryResume = job.resumeFromPart && partSize > 0;
+    const bool directResume = !job.torrentRoute && !job.httpTag.isEmpty()
+        && job.httpSource == sourceKey(job.url, job.outputPath)
+        && (job.httpSize < 0 || partSize < job.httpSize);
+    const bool tryResume = partSize > 0 && (job.torrentRoute ? job.resumeFromPart : directResume);
+    if (!tryResume && !job.httpTag.isEmpty()) {
+        job.httpTag.clear();
+        job.httpSource.clear();
+        job.httpResource.clear();
+        job.httpSize = -1;
+    }
     job.resumeFromPart = false;
 
+    if (!saveQueue()) {
+        failJob(job.id, tr("Could not save the download queue."), true);
+        return;
+    }
     job.file = new QFile(job.partPath, this);
     QIODevice::OpenMode openMode = QIODevice::WriteOnly | QIODevice::Unbuffered;
     if (tryResume)
@@ -540,22 +534,29 @@ void DownloadStore::startHttp(Job &job) {
     for (auto it = sourceHeaders.constBegin(); it != sourceHeaders.constEnd(); ++it) {
         const QByteArray name = it.key().toUtf8();
         const QByteArray value = it.value().toString().toUtf8();
+        if (name.compare("Range", Qt::CaseInsensitive) == 0
+            || name.compare("If-Range", Qt::CaseInsensitive) == 0) continue;
         if (!name.isEmpty() && !value.isEmpty())
             req.setRawHeader(name, value);
     }
     req.setRawHeader(QByteArrayLiteral("Accept-Encoding"), QByteArrayLiteral("identity"));
+    if (!job.torrentRoute) req.setTransferTimeout(60000);
     if (tryResume) {
         job.baseOffset = partSize;
+        if (directResume) req.setRawHeader("If-Range", job.httpTag);
         req.setRawHeader(QByteArrayLiteral("Range"),
                          QByteArrayLiteral("bytes=") + QByteArray::number(partSize) + "-");
         qInfo() << "[videoq] Range resume" << job.id << "offset" << partSize
                 << "torrent" << job.partialInfoHash << "file" << job.partialFileIdx;
     }
+    job.received = job.baseOffset;
+    job.total = directResume && job.httpSize > 0 ? job.httpSize : 0;
+    job.ratio = job.total > 0 ? double(job.received) / job.total : 0.0;
     job.reply = m_network.get(req);
     const QString id = job.id;
-    connect(job.reply, &QNetworkReply::readyRead, this, [this, id]() {
+    connect(job.reply, &QNetworkReply::readyRead, this, [this, id, reply = job.reply]() {
         const int i = jobIndex(id);
-        if (i < 0)
+        if (i < 0 || m_jobs.at(i).reply != reply)
             return;
         Job &j = m_jobs[i];
         if (j.reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() >= 300)
@@ -565,12 +566,13 @@ void DownloadStore::startHttp(Job &job) {
             failHttp(j, error);
             return;
         }
+        const auto previousSample = j.lastSampleMs;
         sampleProgress(j, j.responseBytes, j.expectedResponseBytes, QDateTime::currentMSecsSinceEpoch());
-        emit changed();
+        if (j.lastSampleMs != previousSample) emit changed();
     });
-    connect(job.reply, &QNetworkReply::finished, this, [this, id]() {
+    connect(job.reply, &QNetworkReply::finished, this, [this, id, reply = job.reply]() {
         const int i = jobIndex(id);
-        if (i >= 0)
+        if (i >= 0 && m_jobs.at(i).reply == reply)
             finishHttp(m_jobs[i]);
     });
     touch();
@@ -592,6 +594,13 @@ QString DownloadStore::writeHttpBody(Job &job) {
                 job.reply->rawHeader(QByteArrayLiteral("Content-Range")), job.baseOffset);
             if (rangeLength < 0 || (lengthOk && length != rangeLength))
                 return tr("The server did not return the complete requested download range.");
+            if (job.baseOffset > 0 && !job.torrentRoute) {
+                if (job.httpTag.isEmpty()
+                    || job.httpResource != sourceKey(job.reply->url().toString(), job.outputPath)
+                    || (job.reply->hasRawHeader("ETag") && job.reply->rawHeader("ETag") != job.httpTag)
+                    || (job.httpSize > 0 && job.httpSize - job.baseOffset != rangeLength))
+                    return tr("The server changed the file during resume.");
+            }
             job.expectedResponseBytes = rangeLength;
         } else if (status == 200) {
             if (job.reply->hasRawHeader(QByteArrayLiteral("Content-Range")))
@@ -606,6 +615,13 @@ QString DownloadStore::writeHttpBody(Job &job) {
             job.expectedResponseBytes = lengthOk ? length : -1;
         } else {
             return tr("The server did not return a downloadable response.");
+        }
+        if (!job.torrentRoute && job.baseOffset == 0) {
+            job.httpTag = strongTag(job.reply->rawHeader("ETag"));
+            job.httpSource = job.httpTag.isEmpty() ? QByteArray{} : sourceKey(job.url, job.outputPath);
+            job.httpResource = sourceKey(job.reply->url().toString(), job.outputPath);
+            job.httpSize = job.expectedResponseBytes;
+            if (!saveQueue()) return tr("Could not save the download version.");
         }
         job.responseValidated = true;
     }
@@ -634,12 +650,52 @@ void DownloadStore::failHttp(Job &job, const QString &reason) {
     failJob(job.id, reason, keepPrefix);
 }
 
+bool DownloadStore::scheduleRetry(Job &job, int status) {
+    if (job.torrentRoute || job.retries >= 2) return false;
+    int delay = job.retries == 0 ? 500 : 1500;
+    const auto retryAfter = job.reply->rawHeader("Retry-After").trimmed();
+    if (!retryAfter.isEmpty()) {
+        bool ok = false;
+        const auto seconds = retryAfter.toLongLong(&ok);
+        const auto wait = ok ? seconds : QDateTime::currentDateTimeUtc().secsTo(
+            QDateTime::fromString(QString::fromLatin1(retryAfter), Qt::RFC2822Date));
+        if (wait < 0 || wait > 60 || (!ok && wait == 0)) return false;
+        delay = qMax(delay, int(wait) * 1000);
+    } else if (status == 429) {
+        delay = job.retries == 0 ? 5000 : 15000;
+    }
+    // A stale prefix is not evidence that the file is complete. Request
+    // a fresh body once instead of repeating an unsatisfiable range.
+    if (status == 416) job.httpTag.clear();
+    cleanupJob(job);
+    ++job.retries;
+    job.state = QStringLiteral("queued");
+    job.speed = 0;
+    job.etaSec = -1;
+    job.lastSampleMs = 0;
+    job.lastSampleBytes = 0;
+    job.error = tr("Connection interrupted. Retrying…");
+    job.retryToken = ++m_nextRetry;
+    QTimer::singleShot(delay, Qt::PreciseTimer, this, [this, id = job.id, token = job.retryToken] {
+        const int i = jobIndex(id);
+        if (i < 0 || m_jobs.at(i).retryToken != token) return;
+        m_jobs[i].retryToken = 0;
+        pump();
+    });
+    saveQueue();
+    touch();
+    pump(); // other jobs can use the slot during backoff
+    return true;
+}
+
 void DownloadStore::finishHttp(Job &job) {
     if (!job.reply)
         return;
     const auto err = job.reply->error();
-    const QString errText = job.reply->errorString();
     const int status = job.reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    // Qt's errorString can include signed URLs. Only persist the status or error code.
+    const QString errText = status >= 400 ? tr("Download failed (HTTP %1).").arg(status)
+                                         : tr("Download failed (network error %1).").arg(int(err));
 
     if (status == 200 || status == 206) {
         const QString error = writeHttpBody(job);
@@ -660,6 +716,19 @@ void DownloadStore::finishHttp(Job &job) {
     const bool incomplete = job.expectedResponseBytes >= 0
         && job.responseBytes != job.expectedResponseBytes;
     if (err != QNetworkReply::NoError || incomplete || !job.responseValidated || bytes <= 0) {
+        const bool transient = (status == 416 && job.baseOffset > 0)
+            || status == 408 || status == 429 || status == 500
+            || status == 502 || status == 503 || status == 504
+            || (status < 300 && (isTransientTransportError(err)
+                || err == QNetworkReply::OperationCanceledError
+                || (err == QNetworkReply::NoError && incomplete)));
+        if (transient && scheduleRetry(job, status)) return;
+        const bool directPrefix = !job.torrentRoute && !job.httpTag.isEmpty() && bytes > 0
+            && (job.responseValidated || job.baseOffset > 0);
+        if (directPrefix) {
+            failJob(job.id, tr("The download was interrupted. Retry to continue."), true);
+            return;
+        }
         const bool verifiedPrefix = pinnedRecovery() && bytes > 0
             && hasExactTorrentIdentity(job.partialInfoHash, job.partialFileIdx)
             && (job.responseValidated || job.baseOffset > 0)
@@ -701,6 +770,7 @@ void DownloadStore::finishHttp(Job &job) {
 }
 
 void DownloadStore::cleanupJob(Job &job) {
+    job.retryToken = 0;
     if (job.reply) {
         job.reply->disconnect(this);
         job.reply->abort();
@@ -996,6 +1066,8 @@ void DownloadStore::loadQueue() {
         const QJsonObject o = v.toObject();
         Job j;
         j.request = o.value(QStringLiteral("request")).toObject().toVariantMap();
+        j.request.remove("headers");
+        j.request.remove("url");
         j.id = j.request.value(QStringLiteral("id")).toString();
         if (j.id.isEmpty())
             continue;
@@ -1013,6 +1085,10 @@ void DownloadStore::loadQueue() {
         if (!j.outputPath.isEmpty())
             j.partPath = j.outputPath + QStringLiteral(".part");
         j.error = o.value(QStringLiteral("error")).toString();
+        j.httpTag = strongTag(o.value("httpETag").toString().toLatin1());
+        j.httpSource = o.value("httpSource").toString().toLatin1();
+        j.httpResource = o.value("httpResource").toString().toLatin1();
+        j.httpSize = o.value("httpSize").toInteger(-1);
         if (pinnedRecovery()) {
             j.partialInfoHash = o.value(QStringLiteral("partialInfoHash")).toString();
             j.partialFileIdx = o.value(QStringLiteral("partialFileIdx")).toInt(-1);
@@ -1036,22 +1112,28 @@ void DownloadStore::loadQueue() {
         qInfo("[download] restored %d queued video jobs", int(m_jobs.size()));
 }
 
-void DownloadStore::saveQueue() const {
+bool DownloadStore::saveQueue() const {
     QJsonArray arr;
     for (const Job &j : m_jobs) {
         if (j.state == QStringLiteral("done"))
             continue;   // display-only lingering; a restart starts the zone fresh
         auto durable = j.request;
-        if (durable.value("kind") == "music") {
-            durable.remove("url");
-            durable.remove("headers");
-        }
+        // Always resolve again after restart. Never serialize bearer headers
+        // or the signed URL used for this attempt.
+        durable.remove("url");
+        durable.remove("headers");
         QJsonObject entry{
             {QStringLiteral("request"), QJsonObject::fromVariantMap(durable)},
             {QStringLiteral("state"), j.state},
             {QStringLiteral("error"), j.error},
             {QStringLiteral("outputPath"), j.outputPath}
         };
+        if (!j.httpTag.isEmpty()) {
+            entry.insert("httpETag", QString::fromLatin1(j.httpTag));
+            entry.insert("httpSource", QString::fromLatin1(j.httpSource));
+            entry.insert("httpSize", j.httpSize);
+            entry.insert("httpResource", QString::fromLatin1(j.httpResource));
+        }
         if (pinnedRecovery()) {
             entry.insert(QStringLiteral("partialInfoHash"), j.partialInfoHash);
             entry.insert(QStringLiteral("partialFileIdx"), j.partialFileIdx);
@@ -1059,10 +1141,8 @@ void DownloadStore::saveQueue() const {
         arr.append(entry);
     }
     QSaveFile f(baseDir() + QStringLiteral("/queue.json"));
-    if (!f.open(QIODevice::WriteOnly))
-        return;
-    f.write(QJsonDocument(arr).toJson(QJsonDocument::Compact));
-    f.commit();
+    const auto data = QJsonDocument(arr).toJson(QJsonDocument::Compact);
+    return f.open(QIODevice::WriteOnly) && f.write(data) == data.size() && f.commit();
 }
 
 void DownloadStore::recordFinished(const Job &job, qint64 bytes) {
@@ -1376,29 +1456,28 @@ bool DownloadStore::executionAllowed() const {
 
 void DownloadStore::feedTorrentUrl(const QString &id, const QString &url,
                                    const QString &infoHash, int fileIdx) {
-    if (!pinnedRecovery()) { feedSource(id, url, {}); return; }
     const int i = jobIndex(id);
-    if (i < 0 || url.isEmpty() || !executionAllowed()
+    if (i < 0 || url.isEmpty() || !executionAllowed() || m_jobs.at(i).request.value("kind") == "music"
         || m_jobs.at(i).state != QStringLiteral("resolving"))
         return;
-    const QString hash = infoHash.trimmed().toLower();
-    static const QRegularExpression validHash(QStringLiteral("^(?:[0-9a-f]{40}|[0-9a-f]{64})$"));
-    if (!validHash.match(hash).hasMatch() || fileIdx < 0) {
-        failJob(id, QStringLiteral("Invalid resolved torrent identity"));
-        return;
-    }
     Job &j = m_jobs[i];
-    if (j.partialInfoHash != hash || j.partialFileIdx != fileIdx)
-        j.resumeFromPart = false;
-    j.partialInfoHash = hash;
-    j.partialFileIdx = fileIdx;
-    // Pin rank-best/hash-only selections too: reconnect must resolve this file.
-    j.request.insert(QStringLiteral("infoHash"), hash);
-    j.request.insert(QStringLiteral("fileIdx"), fileIdx);
-    j.request.insert(QStringLiteral("headers"), QVariantMap{});
+    if (pinnedRecovery()) {
+        const QString hash = infoHash.trimmed().toLower();
+        if (!hasExactTorrentIdentity(hash, fileIdx)) {
+            failJob(id, QStringLiteral("Invalid resolved torrent identity"));
+            return;
+        }
+        if (j.partialInfoHash != hash || j.partialFileIdx != fileIdx)
+            j.resumeFromPart = false;
+        j.partialInfoHash = hash;
+        j.partialFileIdx = fileIdx;
+        j.request.insert(QStringLiteral("infoHash"), hash);
+        j.request.insert(QStringLiteral("fileIdx"), fileIdx);
+    }
+    j.torrentRoute = true;
+    j.request.remove("headers");
     j.url = url;
     startHttp(j);
-    saveQueue();
 }
 
 

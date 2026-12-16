@@ -1121,6 +1121,7 @@ void ComicDownloader::downloadIssue(const QString& issueIdIn, const QString& pos
 
     // Resolve the FULL signed DOWNLOAD NOW href from the release post.
     QNetworkRequest req{QUrl(postUrl)};
+    req.setTransferTimeout(30000);
     req.setRawHeader("User-Agent", kUserAgent);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::NoLessSafeRedirectPolicy);
@@ -1365,7 +1366,19 @@ void ComicDownloader::startAttempt(InFlight& f)
     }
 
     const int delay = attemptDelayMs(f.attempt);
-    if (delay <= 0) {
+    if (delay > 0) {
+        const auto serial = f.serial = ++m_nextJobSerial;
+        QTimer::singleShot(delay, this, [this, serial] {
+            if (m_active && m_active->serial == serial) issueAttempt(*m_active);
+        });
+        return;
+    }
+    issueAttempt(f);
+}
+
+void ComicDownloader::issueAttempt(InFlight& f)
+{
+    if (!f.file) {
         QDir().mkpath(baseDir());
         f.archivePath = baseDir() + QStringLiteral("/dl_") + hash10(f.id) + QStringLiteral(".archive");
         f.partPath    = f.archivePath + QStringLiteral(".part");
@@ -1376,79 +1389,82 @@ void ComicDownloader::startAttempt(InFlight& f)
             failAndCleanup(f, QStringLiteral("cannot open .part file: %1").arg(err));
             return;
         }
-        f.receivedBytes = 0; f.sanityChecked = false;
-        f.lastProgressEmit = 0; f.lastProgressBytes = 0;
-
-        QNetworkRequest req{QUrl(url)};
-        req.setRawHeader("User-Agent", kUserAgent);
-        req.setRawHeader("Referer", kReferer);
-        req.setRawHeader("Accept", "*/*");
-        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::NoLessSafeRedirectPolicy);
-        QNetworkReply* reply = m_nam->get(req);
-        f.reply = reply;
-        connect(reply, &QNetworkReply::readyRead,        this, &ComicDownloader::onReadyRead);
-        connect(reply, &QNetworkReply::finished,         this, &ComicDownloader::onFinished);
-        connect(reply, &QNetworkReply::downloadProgress, this, &ComicDownloader::onProgressFromReply);
-        // Mirror rotation discipline: if the signed link redirects to a host we
-        // KNOW is blocked from this ISP (pixeldrain, probed dead 2026-07-10),
-        // abort and advance to the next candidate immediately — never sit out
-        // the socket timeout on a dead host.
-        connect(reply, &QNetworkReply::redirected, this, [this, reply](const QUrl& to) {
-            if (!m_active || m_active->reply.data() != reply) return;
-            if (to.host().contains(QStringLiteral("pixeldrain"), Qt::CaseInsensitive)) {
-                qInfo() << "[ComicDownloader] redirect to blocked host" << to.host() << "— skipping mirror";
-                m_active->redirectBlocked = true;
-                reply->abort();
-            }
-        });
-    } else {
-        const QString id = f.id;
-        QTimer::singleShot(delay, this, [this, id]() {
-            if (!m_active || m_active->id != id) return;
-            m_active->attempt = 0;   // collapse to the immediate-issue branch
-            startAttempt(*m_active);
-        });
+        f.receivedBytes = 0;
+        f.transfer = {};
     }
+    f.sanityChecked = false;
+    f.lastProgressEmit = 0; f.lastProgressBytes = 0;
+    QNetworkRequest req{QUrl(f.urls.value(f.urlIdx))};
+    f.transfer.prepare(req, f.receivedBytes);
+    req.setTransferTimeout(60000);
+    req.setRawHeader("User-Agent", kUserAgent);
+    req.setRawHeader("Referer", kReferer);
+    req.setRawHeader("Accept", "*/*");
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                     QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply* reply = m_nam->get(req);
+    f.reply = reply;
+    connect(reply, &QNetworkReply::readyRead,        this, &ComicDownloader::onReadyRead);
+    connect(reply, &QNetworkReply::finished,         this, &ComicDownloader::onFinished);
+    connect(reply, &QNetworkReply::downloadProgress, this, &ComicDownloader::onProgressFromReply);
+    // Mirror rotation discipline: if the signed link redirects to a host we
+    // KNOW is blocked from this ISP (pixeldrain, probed dead 2026-07-10),
+    // abort and advance to the next candidate immediately — never sit out
+    // the socket timeout on a dead host.
+    connect(reply, &QNetworkReply::redirected, this, [this, reply](const QUrl& to) {
+        if (!m_active || m_active->reply.data() != reply) return;
+        if (to.host().contains(QStringLiteral("pixeldrain"), Qt::CaseInsensitive)) {
+            qInfo() << "[ComicDownloader] redirect to blocked host" << to.host() << "— skipping mirror";
+            m_active->redirectBlocked = true;
+            reply->abort();
+        }
+    });
 }
 
 void ComicDownloader::onReadyRead()
 {
-    if (!m_active || !m_active->reply) return;
-    InFlight& f = *m_active;
+    if (!m_active || sender() != m_active->reply.data()) return;
+    drainReply(*m_active);
+}
+
+bool ComicDownloader::drainReply(InFlight& f)
+{
     QNetworkReply* reply = f.reply.data();
-    if (!reply) return;
-
+    if (!reply || !f.file) return false;
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (status >= 300) return true;
+    if (!f.transfer.accept(*reply, *f.file, f.receivedBytes)) {
+        closeAndDeletePart(f);
+        startNextUrlOrFail(f);
+        return false;
+    }
     const QByteArray chunk = reply->readAll();
-    if (chunk.isEmpty()) return;
-
+    if (chunk.isEmpty()) return true;
     if (!f.sanityChecked) {
         f.sanityChecked = true;
         const QString ct = reply->header(QNetworkRequest::ContentTypeHeader).toString();
-        if (looksLikeHtml(chunk, ct)) {
-            qWarning() << "[ComicDownloader] got HTML (ad-gate/interstitial) from"
-                       << f.urls.value(f.urlIdx) << "— failing over";
-            reply->disconnect(this);
-            reply->abort();
-            reply->deleteLater();
-            f.reply.clear();
-            if (f.file) { f.file->close(); f.file->remove(); delete f.file; f.file = nullptr; }
+        if (looksLikeHtml(f.transfer.offset ? QByteArray{} : chunk, ct)) {
+            closeAndDeletePart(f);
             startNextUrlOrFail(f);
-            return;
+            return false;
         }
     }
-
-    if (f.file) {
-        const qint64 written = f.file->write(chunk);
-        if (written < 0) { failAndCleanup(f, QStringLiteral("disk write failed: %1").arg(f.file->errorString())); return; }
-        f.receivedBytes += written;
+    if (f.file->write(chunk) != chunk.size()) {
+        failAndCleanup(f, QStringLiteral("disk write failed: %1").arg(f.file->errorString()));
+        return false;
     }
+    f.receivedBytes += chunk.size();
+    return true;
 }
 
 void ComicDownloader::onProgressFromReply(qint64 received, qint64 total)
 {
-    if (!m_active || !m_active->reply) return;
+    if (!m_active || sender() != m_active->reply.data()) return;
     InFlight& f = *m_active;
+    if (f.transfer.checked && f.transfer.offset) {
+        received += f.transfer.offset;
+        total = f.transfer.total;
+    }
     // `expectedBytes` is a byte hint from metadata. Preserve a larger valid hint
     // when a response reports no/garbled length, and never publish total < received.
     if (total > 0 && (f.expectedBytes <= 0 || total > f.expectedBytes))
@@ -1469,39 +1485,30 @@ void ComicDownloader::onProgressFromReply(qint64 received, qint64 total)
 
 void ComicDownloader::onFinished()
 {
-    if (!m_active || !m_active->reply) return;
+    if (!m_active || sender() != m_active->reply.data()) return;
     InFlight& f = *m_active;
-    QNetworkReply* reply = f.reply.data();
-    if (!reply) return;
-
-    const QNetworkReply::NetworkError err = reply->error();
-    const QString errString = reply->errorString();
-    const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-
-    if (err == QNetworkReply::NoError) {
-        const QByteArray tail = reply->readAll();
-        if (!tail.isEmpty() && f.file) { f.file->write(tail); f.receivedBytes += tail.size(); }
-    }
+    auto* reply = f.reply.data();
+    const auto err = reply->error();
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if ((status == 200 || status == 206) && !drainReply(f)) return;
     reply->deleteLater();
     f.reply.clear();
 
-    if (err != QNetworkReply::NoError) {
-        qWarning() << "[ComicDownloader] reply error" << err << "http=" << httpStatus << errString;
-        if (f.redirectBlocked) {                       // deliberate abort — skip this URL, don't retry it
-            f.redirectBlocked = false;
-            closeAndDeletePart(f);
-            startNextUrlOrFail(f);
-            return;
-        }
-        retryOrFailover(f, QStringLiteral("HTTP error: %1 (status %2)").arg(errString).arg(httpStatus));
+    if (f.redirectBlocked || (status >= 400 && status < 500 && status != 408 && status != 429)) {
+        f.redirectBlocked = false;
+        closeAndDeletePart(f);
+        startNextUrlOrFail(f);
         return;
     }
-    if (f.file) { f.file->close(); delete f.file; f.file = nullptr; }
-    if (f.receivedBytes <= 0) {
-        QFile::remove(f.partPath);
-        failAndCleanup(f, QStringLiteral("server returned empty body"));
+    if (err != QNetworkReply::NoError || !f.transfer.complete(f.receivedBytes)) {
+        retryOrFailover(f, QStringLiteral("HTTP status %1, network error %2").arg(status).arg(int(err)));
         return;
     }
+    if (!f.file || !f.file->flush() || f.file->size() != f.receivedBytes) {
+        failAndCleanup(f, tr("Could not save the complete comic archive."));
+        return;
+    }
+    closePart(f);
     if (QFile::exists(f.archivePath)) QFile::remove(f.archivePath);
     if (!QFile::rename(f.partPath, f.archivePath)) {
         QFile::remove(f.partPath);
@@ -1834,8 +1841,9 @@ void ComicDownloader::completeSafeMove(InFlight& f, const QString& tempCanonical
 
 void ComicDownloader::retryOrFailover(InFlight& f, const QString& reason)
 {
-    closeAndDeletePart(f);
     f.attempt += 1;
+    if (f.attempt >= kMaxAttempts || !f.transfer.canContinue(f.receivedBytes))
+        closeAndDeletePart(f);
     if (f.attempt < kMaxAttempts) { startAttempt(f); return; }
     qInfo() << "[ComicDownloader] link exhausted, failover:" << reason;
     startNextUrlOrFail(f);

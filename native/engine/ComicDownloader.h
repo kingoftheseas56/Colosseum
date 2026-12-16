@@ -41,6 +41,7 @@
 #pragma once
 
 #include "DownloadLocation.h"
+#include "HttpDownloadRange.h"
 
 #include "DownloadFileOps.h"
 #include "engine/CbzArchive.h"
@@ -267,6 +268,7 @@ private:
         bool usesArchive() const { return !archive.isEmpty(); }
     };
     struct InFlight {
+        HttpDownloadRange::Attempt transfer;
         QString id;
         QString postUrl;
         // Empty today — no producer sets this yet. A future multi-part GetComics fix (one
@@ -377,6 +379,8 @@ private:
     QStringList parsePostHtml(const QByteArray& html) const;
     void startDownload(InFlight&& f);
     void startAttempt(InFlight& f);
+    void issueAttempt(InFlight& f);
+    bool drainReply(InFlight& f);
     void onReadyRead();
     void onProgressFromReply(qint64 received, qint64 total);
     void onFinished();

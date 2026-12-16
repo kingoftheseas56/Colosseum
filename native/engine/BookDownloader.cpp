@@ -695,25 +695,30 @@ void BookDownloader::issueAttempt(InFlight& f)
     if (f.expectedBytes > 0) {
         const QStorageInfo storage(DownloadMediaPaths::enabled() ? DownloadMediaPaths::root() : baseDir());
         if (storage.isValid() && storage.isReady()
-            && storage.bytesAvailable() < f.expectedBytes + kDiskSpaceSafetyBytes) {
+            && storage.bytesAvailable() < qMax<qint64>(0, f.expectedBytes - (f.file ? f.receivedBytes : 0)) + kDiskSpaceSafetyBytes) {
             failAndCleanup(f, QStringLiteral("insufficient disk space for download"));
             return;
         }
     }
 
-    if (!pickTargetFilename(f)) { failAndCleanup(f, QStringLiteral("could not prepare destination path")); return; }
-    f.file = new QFile(f.partPath);
-    if (!f.file->open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-        const QString err = f.file->errorString();
-        delete f.file; f.file = nullptr;
-        failAndCleanup(f, QStringLiteral("cannot open .part file: %1").arg(err));
-        return;
+    if (!f.file) {
+        if (!pickTargetFilename(f)) { failAndCleanup(f, QStringLiteral("could not prepare destination path")); return; }
+        f.file = new QFile(f.partPath);
+        if (!f.file->open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            const QString err = f.file->errorString();
+            delete f.file; f.file = nullptr;
+            failAndCleanup(f, QStringLiteral("cannot open .part file: %1").arg(err));
+            return;
+        }
+        f.receivedBytes = 0;
+        f.transfer = {};
+        m_digest.reset();
     }
-    f.receivedBytes = 0; f.headersChecked = false;
-    m_digest.reset();
+    f.headersChecked = false;
     f.lastProgressEmit = 0; f.lastProgressBytes = 0;
 
     QNetworkRequest req{QUrl(f.urls.value(f.urlIdx))};
+    f.transfer.prepare(req, f.receivedBytes);
     req.setTransferTimeout(requestTimeout(m_nam));
     req.setRawHeader("User-Agent", kUserAgent);
     req.setRawHeader("Accept", "*/*");
@@ -739,11 +744,23 @@ void BookDownloader::onReadyRead()
 bool BookDownloader::drainReply(InFlight& f, bool finished)
 {
     QNetworkReply* reply = f.reply.data();
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (status >= 300 && !finished) return true;
+    if (!f.transfer.checked) {
+        const auto previous = f.receivedBytes;
+        if (!f.transfer.accept(*reply, *f.file, f.receivedBytes)) {
+            f.lastFailure = tr("The provider returned an invalid book range.");
+            closeAndDeletePart(f);
+            startNextUrlOrFail(f);
+            return false;
+        }
+        if (previous && !f.receivedBytes) m_digest.reset();
+    }
     if (!f.headersChecked) {
         const QString type = reply->header(QNetworkRequest::ContentTypeHeader).toString();
         const QByteArray prefix = reply->peek(4096).trimmed().toLower();
         if (type.contains(QLatin1String("text/html"), Qt::CaseInsensitive)
-            || prefix.startsWith("<html") || prefix.startsWith("<!doctype")) {
+            || (!f.transfer.offset && (prefix.startsWith("<html") || prefix.startsWith("<!doctype")))) {
             f.lastFailure = tr("The provider returned an HTML page instead of a book.");
             closeAndDeletePart(f);
             startNextUrlOrFail(f);
@@ -791,6 +808,10 @@ void BookDownloader::onProgressFromReply(qint64 received, qint64 total)
 {
     if (!m_active || !m_active->reply || sender() != m_active->reply.data()) return;
     InFlight& f = *m_active;
+    if (f.transfer.checked && f.transfer.offset) {
+        received += f.transfer.offset;
+        total = f.transfer.total;
+    }
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     const qint64 elapsedMs = (f.lastProgressEmit == 0) ? (kProgressThrottleMs + 1)
                                                        : (nowMs - f.lastProgressEmit);
@@ -814,18 +835,16 @@ void BookDownloader::onFinished()
 
     if (err != QNetworkReply::NoError) {
         qWarning() << "[BookDownloader] download:" << reason;
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if ((status == 200 || status == 206) && reply->bytesAvailable() && !drainReply(f, true)) return;
         retryOrFailover(f, reason);
         return;
     }
     if (!drainReply(f, true))
         return;
-    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const auto contentLength = reply->header(QNetworkRequest::ContentLengthHeader);
-    const bool sizeMatches = !contentLength.isValid() || !reply->rawHeader("Content-Encoding").isEmpty()
-        || contentLength.toLongLong() == f.receivedBytes;
     reply->deleteLater();
     f.reply.clear();
-    if (status != 200 || !sizeMatches) {
+    if (!f.transfer.complete(f.receivedBytes)) {
         f.lastFailure = tr("The provider returned an incomplete book.");
         closeAndDeletePart(f);
         startNextUrlOrFail(f);
@@ -886,9 +905,15 @@ void BookDownloader::finalizeSuccess(InFlight& f)
 
 void BookDownloader::retryOrFailover(InFlight& f, const QString& reason)
 {
-    closeAndDeletePart(f);
     f.lastFailure = reason;
     f.attempt += 1;
+    if (f.attempt < kMaxAttempts && f.transfer.canContinue(f.receivedBytes)) {
+        f.reply->disconnect(this);
+        f.reply->deleteLater();
+        f.reply.clear();
+    } else {
+        closeAndDeletePart(f);
+    }
     if (f.attempt < kMaxAttempts) { startAttempt(f); return; }
     qInfo() << "[BookDownloader] url exhausted, failover:" << reason;
     startNextUrlOrFail(f);

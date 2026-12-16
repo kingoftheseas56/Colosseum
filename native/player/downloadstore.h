@@ -58,7 +58,7 @@ public:
     Q_INVOKABLE void cancelJob(const QString &id);   // drops the job entirely
     Q_INVOKABLE void retryJob(const QString &id);    // failed → queued (re-resolve)
     Q_INVOKABLE void pauseJob(const QString &id);    // keeps the .part; frees the cap slot
-    Q_INVOKABLE void resumeJob(const QString &id);   // paused → queued (Range-append if same-session url)
+    Q_INVOKABLE void resumeJob(const QString &id);   // paused → queued (append only to a verified representation)
     Q_INVOKABLE QVariantList jobs() const;
     Q_INVOKABLE bool localFileAvailable(const QString &path) const;
     Q_INVOKABLE bool hasVideo(const QString &id) const;   // already in the library
@@ -112,7 +112,14 @@ private:
         qint64 lastSampleMs = 0;
         qint64 lastSampleBytes = 0;
         qint64 baseOffset = 0;       // resume: bytes already in .part before this reply
-        bool resumeFromPart = false;   // set by resumeJob when the paused url is still valid
+        bool resumeFromPart = false;
+        bool torrentRoute = false;
+        QByteArray httpTag;
+        QByteArray httpSource;
+        QByteArray httpResource;
+        qint64 httpSize = -1;
+        int retries = 0;
+        quint64 retryToken = 0;
         bool responseValidated = false;
         qint64 responseBytes = 0;
         qint64 expectedResponseBytes = -1;
@@ -152,6 +159,7 @@ private:
     QString writeHttpBody(Job &job);
     void failHttp(Job &job, const QString &reason);
     void finishHttp(Job &job);
+    bool scheduleRetry(Job &job, int status);
     void sampleProgress(Job &job, qint64 received, qint64 total, qint64 nowMs);
     void pruneGroupIfSettled(const QString &groupKey);
     void cleanupJob(Job &job);
@@ -161,7 +169,7 @@ private:
     void loadIndex();
     bool saveIndex() const;
     void loadQueue();
-    void saveQueue() const;
+    bool saveQueue() const;
     void recordFinished(const Job &job, qint64 bytes);
 
     static constexpr int MAX_ACTIVE_VIDEO = 1;   // videos are GBs; raise deliberately
@@ -174,6 +182,7 @@ private:
     QList<Job> m_jobs;
     QHash<QString, Entry> m_index;
     int m_queueRevision = 0;
+    quint64 m_nextRetry = 0;
     bool m_foreground = true;
     bool m_backgroundExecutionAllowed = false;
 };

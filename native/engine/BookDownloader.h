@@ -25,6 +25,7 @@
 #pragma once
 
 #include "DownloadLocation.h"
+#include "HttpDownloadRange.h"
 
 #include <QCryptographicHash>
 #include <QObject>
@@ -112,6 +113,7 @@ private:
 
     // ── HTTP streaming download (ported from TB2 BookDownloader, HTTP path) ──
     struct InFlight {
+        HttpDownloadRange::Attempt transfer;
         QString     md5;
         QString     title;
         QStringList urls;          // remaining URLs to try (front = current)
