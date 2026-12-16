@@ -179,7 +179,7 @@ int main()
                 "games/anime sharing only a common word are dropped; the real comic edition survives");
     }
 
-    // ── Serious media filter drops video by container/codec, incl. Knaben's
+    // ── Serious media filter drops video by container/codec, incl. aggregator
     //    anime-capture firehose (.ts / .mkv / MPEG2). ──
     {
         const QList<RankedComicTorrent> filteredVideo = ComicTorrentRanker::rankForEdition(

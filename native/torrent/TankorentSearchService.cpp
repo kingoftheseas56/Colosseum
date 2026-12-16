@@ -13,8 +13,6 @@ namespace {
 // MOVED VERBATIM from TankorentPage.cpp during the headless-service extraction
 // (HELP.md 2026-05-21). Any future edit MUST keep this as the single source
 // of truth — the page no longer carries its own copy.
-// Knaben remains outside the media allowlists, but is reachable for an explicit
-// source pick and for unfiltered searches, matching the existing routing.
 const QHash<QString, QSet<QString>> kMediaTypeIndexers = {
     { "books",      { "piratebay", "exttorrents", "torrentscsv" } },
     { "audiobooks", { "piratebay", "exttorrents", "torrentscsv", "blackholebay" } },
@@ -78,7 +76,6 @@ QList<TorrentIndexer*> TankorentSearchService::buildIndexersFor(const QString& m
     addIf("piratebay",    new TankorentWorkerIndexer(m_nam, QStringLiteral("piratebay"), this));
     addIf("exttorrents",  new TankorentWorkerIndexer(m_nam, QStringLiteral("exttorrents"), this));
     addIf("torrentscsv",  new TankorentWorkerIndexer(m_nam, QStringLiteral("torrentscsv"), this));
-    addIf("knaben",       new TankorentWorkerIndexer(m_nam, QStringLiteral("knaben"), this));
 
     return out;
 }
@@ -184,9 +181,8 @@ void TankorentSearchService::selfTest(const QString& query)
                 qInfo() << "[torrent-smoke] indexer returned" << r.size() << "rows";
                 for (const auto& t : r)
                     if (t.infoHash.size() == 40 && t.seeders > 0)
-                        // Show source + origin tracker (knaben carries the real
-                        // origin, e.g. 1337x, in `category`) so multi-indexer
-                        // provenance is legible in the smoke.
+                        // Show source + category so multi-indexer provenance is
+                        // legible in the smoke.
                         qInfo().noquote() << "  [hit]" << t.sourceKey
                                           << (t.category.isEmpty() ? QString() : "(" + t.category + ")")
                                           << t.seeders << "seeders" << t.infoHash << t.title;

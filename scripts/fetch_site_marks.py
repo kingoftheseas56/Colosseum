@@ -32,7 +32,6 @@ TARGETS = {
     "piratebay":     "https://thepiratebay.org",
     "exttorrents":   "https://extto.org",
     "torrentscsv":   "https://torrents-csv.com",
-    "knaben":        "https://knaben.org",
     "applebooks":    "https://www.apple.com/apple-books/",
     # A house CATALOGUE, not a well — the manga search and series artwork behind
     # Tankoban. Same rule applies: it is a real site with real iconography, so it gets

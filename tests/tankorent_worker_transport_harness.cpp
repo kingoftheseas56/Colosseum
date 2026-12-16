@@ -152,7 +152,7 @@ QString sourceName(const QString &sourceId)
     if (sourceId == QLatin1String("piratebay")) return QStringLiteral("PirateBay");
     if (sourceId == QLatin1String("exttorrents")) return QStringLiteral("ExtraTorrents");
     if (sourceId == QLatin1String("torrentscsv")) return QStringLiteral("Torrents-CSV");
-    return QStringLiteral("Knaben");
+    return QStringLiteral("Black Hole Bay");
 }
 
 QByteArray validEnvelope(const QString &sourceId, const QString &sourceKey = {})
@@ -342,19 +342,17 @@ int main(int argc, char **argv)
         TankorentSearchService service(&nam);
         const QString knabenHandle = service.startSearch(QStringLiteral("books"), QStringLiteral("knaben"),
                                                          QStringLiteral("Some title"), 9);
-        check(!knabenHandle.isEmpty() && awaitSearch(service, knabenHandle)
-                  && nam.requests.size() == 1
-                  && nam.requests.first().request.url().path() == QLatin1String("/v1/knaben/search"),
-              "explicit Knaben selection bypasses the media allowlist", failures);
+        check(knabenHandle.isEmpty() && nam.requests.isEmpty(),
+              "Knaben is gone: an explicit Knaben pick searches nothing", failures);
 
         const QString allHandle = service.startSearch({}, QStringLiteral("all"),
                                                       QStringLiteral("Some title"), 9,
                                                       QStringLiteral("42"));
         check(!allHandle.isEmpty() && awaitSearch(service, allHandle)
-                  && nam.requests.size() == 5,
-              "unfiltered search includes Knaben and every enabled source", failures);
+                  && nam.requests.size() == 3,
+              "unfiltered search covers every enabled general source, no Knaben", failures);
         bool customCategoryForwarded = true;
-        for (int i = 1; i < nam.requests.size(); ++i) {
+        for (int i = 0; i < nam.requests.size(); ++i) {
             const QJsonObject body = QJsonDocument::fromJson(nam.requests.at(i).body).object();
             customCategoryForwarded = customCategoryForwarded
                 && body.value(QStringLiteral("categoryId")).toString() == QLatin1String("42");
@@ -366,9 +364,9 @@ int main(int argc, char **argv)
         FakeNam nam;
         Response response;
         response.status = 503;
-        response.body = errorEnvelope(QStringLiteral("knaben"), QStringLiteral("rate_limited"));
+        response.body = errorEnvelope(QStringLiteral("blackholebay"), QStringLiteral("rate_limited"));
         nam.respond = [response](const RequestRecord &) { return response; };
-        TankorentWorkerIndexer indexer(&nam, QStringLiteral("knaben"));
+        TankorentWorkerIndexer indexer(&nam, QStringLiteral("blackholebay"));
         bool succeeded = false;
         QString error;
         indexer.search(QStringLiteral("title"));
@@ -415,13 +413,13 @@ int main(int argc, char **argv)
         };
         for (const InvalidCase &testCase : cases) {
             FakeNam nam;
-            QByteArray body = validEnvelope(QStringLiteral("knaben"));
+            QByteArray body = validEnvelope(QStringLiteral("blackholebay"));
             QJsonObject root = QJsonDocument::fromJson(body).object();
             testCase.mutate(root);
             Response response;
             response.body = QJsonDocument(root).toJson(QJsonDocument::Compact);
             nam.respond = [response](const RequestRecord &) { return response; };
-            TankorentWorkerIndexer indexer(&nam, QStringLiteral("knaben"));
+            TankorentWorkerIndexer indexer(&nam, QStringLiteral("blackholebay"));
             bool succeeded = false;
             QString error;
             indexer.search(QStringLiteral("title"));
@@ -439,9 +437,9 @@ int main(int argc, char **argv)
         FakeNam nam;
         Response response;
         response.status = 302;
-        response.body = validEnvelope(QStringLiteral("knaben"));
+        response.body = validEnvelope(QStringLiteral("blackholebay"));
         nam.respond = [response](const RequestRecord &) { return response; };
-        TankorentWorkerIndexer indexer(&nam, QStringLiteral("knaben"));
+        TankorentWorkerIndexer indexer(&nam, QStringLiteral("blackholebay"));
         bool succeeded = false;
         QString error;
         indexer.search(QStringLiteral("title"));
@@ -457,7 +455,7 @@ int main(int argc, char **argv)
         response.body = QByteArray(1024 * 1024 + 1, 'x');
         response.readyBeforeFinish = true;
         nam.respond = [response](const RequestRecord &) { return response; };
-        TankorentWorkerIndexer indexer(&nam, QStringLiteral("knaben"));
+        TankorentWorkerIndexer indexer(&nam, QStringLiteral("blackholebay"));
         bool succeeded = false;
         QString error;
         int errors = 0;
@@ -501,7 +499,7 @@ int main(int argc, char **argv)
         response.neverFinish = true;
         response.lateFinishDelayMs = 26500;
         nam.respond = [response](const RequestRecord &) { return response; };
-        TankorentWorkerIndexer indexer(&nam, QStringLiteral("knaben"));
+        TankorentWorkerIndexer indexer(&nam, QStringLiteral("blackholebay"));
         bool succeeded = false;
         QString error;
         int errors = 0;
@@ -545,7 +543,7 @@ int main(int argc, char **argv)
     {
         FakeNam nam;
         nam.respond = [](const RequestRecord &) { return Response{}; };
-        TankorentWorkerIndexer indexer(&nam, QStringLiteral("knaben"));
+        TankorentWorkerIndexer indexer(&nam, QStringLiteral("blackholebay"));
         bool succeeded = false;
         QString error;
         indexer.search(QString(513, QLatin1Char('x')));

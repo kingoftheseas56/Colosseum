@@ -15,7 +15,7 @@ The configuration targets the dedicated `colosseum-tankorent` service. Provider 
 - `GET /manifest.json`: stable extension ID `colosseum.well.indexers`, source inventory and configurable capability.
 - `POST /v1/<sourceId>/search`: JSON `{ "query": "title", "limit": 30, "categoryId": "" }`.
 
-Supported source IDs are `piratebay`, `torrentscsv`, `exttorrents` and `knaben`. Success returns `{ "contractVersion": 1, "sourceId": "...", "result": [] }`, using the existing TorrentResult field names. Failure returns a non-success HTTP status and an error envelope, with source health when available. User enablement and media filters remain local; adding a server route does not enable a source in the app's normal ladder.
+Supported source IDs are `piratebay`, `torrentscsv`, `exttorrents` and `blackholebay`. Success returns `{ "contractVersion": 1, "sourceId": "...", "result": [] }`, using the existing TorrentResult field names. Failure returns a non-success HTTP status and an error envelope, with source health when available. User enablement and media filters remain local; adding a server route does not enable a source in the app's normal ladder.
 
 Requests require JSON content type. Input/body sizes, HTTPS destination hosts, every redirect, upstream body size, result size, request count, concurrency and total search duration are bounded. Ordinary individual EXT detail failures preserve usable rows; deadline/budget exhaustion fails the search. Magnets are rebuilt from valid hashes with reviewed tracker parameters. Source queries and credentials are not logged by application code.
 

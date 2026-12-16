@@ -124,14 +124,12 @@ private slots:
         for (const auto &type : {QStringLiteral("books"),
                                  QStringLiteral("comics"), QStringLiteral("music")})
             QCOMPARE(search.ids(type), three);
-        // An unknown media type historically has no allowlist, so ALL four
-        // general indexers are eligible (including Knaben). Preserve that path.
-        const QStringList four{QStringLiteral("exttorrents"), QStringLiteral("knaben"),
-                               QStringLiteral("piratebay"), QStringLiteral("torrentscsv")};
-        QCOMPARE(search.ids(QStringLiteral("videos")), four);
-        QCOMPARE(search.ids(QStringLiteral("unknown")), four);
-        QCOMPARE(search.ids(QString()), four);
-        QCOMPARE(search.ids(QStringLiteral("music"), QStringLiteral("knaben")), QStringList{QStringLiteral("knaben")});
+        // An unknown media type has no allowlist, so every general indexer
+        // is eligible. Knaben is gone (Hemanth, 2026-12-16).
+        QCOMPARE(search.ids(QStringLiteral("videos")), three);
+        QCOMPARE(search.ids(QStringLiteral("unknown")), three);
+        QCOMPARE(search.ids(QString()), three);
+        QVERIFY(search.ids(QStringLiteral("music"), QStringLiteral("knaben")).isEmpty());
         // The live Pirate Bay path is the Worker adapter; assert its real mapping.
         TankorentWorkerIndexer pirateBay(&network, QStringLiteral("piratebay"));
         QCOMPARE(pirateBay.categoryFor(QStringLiteral("books")), QStringLiteral("601"));
