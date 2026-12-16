@@ -22,6 +22,7 @@ Item {
     height: root.phoneNarrow ? chrome.height + hero.height : 263
 
     property bool tankobanMode: true
+    property var titleNavigator: null
     property bool allowTankobanMode: true
     property string publicationLabel: "Manga"
     property string seriesTitle: ""
@@ -236,6 +237,12 @@ Item {
                     }
                     MultiEffect { anchors.fill: libraryGlyph; source: libraryGlyph; colorization: 1.0; colorizationColor: root.librarySaved ? theme.gold : theme.ink }
                     MouseArea { id: libraryMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleLibrary() }
+                    KeyboardAction {
+                        anchors.fill: parent; pointerEnabled: false
+                        focusEnabled: televisionMode && visible && enabled
+                        accessibleName: qsTr("Library")
+                        onTriggered: root.toggleLibrary()
+                    }
                     Keys.onPressed: function(event) {
                         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) { root.toggleLibrary(); event.accepted = true }
                     }
@@ -339,6 +346,9 @@ Item {
                         ? String(root.chapterLanguages[languageIndex].label || "English") : "Unavailable"
                     return root.hasSeriesLanguageOverride ? name : "Default · " + name
                 }
+                Keys.onPressed: event => {
+                    if (root.titleNavigator?.handleTitleChoice(event, languageCombo)) event.accepted = true
+                }
                 onActivated: function(index) {
                     if (root.tankobanMode) return
                     if (index === 0) root.chapterDefaultLanguageRequested()
@@ -418,6 +428,12 @@ Item {
                     color: root.tankobanMode ? theme.gold : "transparent"
                     Text { anchors.centerIn: parent; text: "Tankoban Mode"; color: root.tankobanMode ? "#191407" : theme.inkDim; font.family: theme.ui; font.pixelSize: 12; font.weight: root.tankobanMode ? Font.DemiBold : Font.Normal }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.tankobanRequested() }
+                    KeyboardAction {
+                        anchors.fill: parent; pointerEnabled: false
+                        focusEnabled: televisionMode && !root.tankobanMode && visible && enabled
+                        accessibleName: qsTr("Tankoban Mode")
+                        onTriggered: root.tankobanRequested()
+                    }
                 }
                 Rectangle {
                     objectName: "mangaModeChapter"
@@ -425,6 +441,12 @@ Item {
                     color: !root.tankobanMode ? theme.gold : "transparent"
                     Text { anchors.centerIn: parent; text: "Chapter Mode"; color: !root.tankobanMode ? "#191407" : theme.inkDim; font.family: theme.ui; font.pixelSize: 12; font.weight: !root.tankobanMode ? Font.DemiBold : Font.Normal }
                     MouseArea { anchors.fill: parent; enabled: root.allowTankobanMode; cursorShape: Qt.PointingHandCursor; onClicked: root.chapterRequested() }
+                    KeyboardAction {
+                        anchors.fill: parent; pointerEnabled: false
+                        focusEnabled: televisionMode && root.tankobanMode && root.allowTankobanMode && visible && enabled
+                        accessibleName: qsTr("Chapter Mode")
+                        onTriggered: root.chapterRequested()
+                    }
                 }
             }
         }

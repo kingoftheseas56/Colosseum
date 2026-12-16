@@ -2,6 +2,7 @@
 // Visual oracle: Preflight Arc 39 mockups/chapter-mode-theatre-oracle-v1.html.
 // One page selector only; every page materializes at most ten chapter thumbnail delegates.
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import "EssentialInstall.js" as EssentialInstall
 import "MangaChapterGrouping.js" as Grouping
@@ -127,6 +128,11 @@ Item {
         }
     }
 
+    readonly property alias keyboardContinue: continueAction
+    readonly property var titleKeyboardSections: [sharedHeader, scroll]
+    readonly property bool tvKeyboard: root.Window.window?.televisionMode === true
+    property var titleNavigator: null
+
     Theme { id: theme }
 
     Rectangle { anchors.fill: parent; color: "#050608" }
@@ -150,6 +156,7 @@ Item {
 
     MangaSeriesSharedHeader {
         id: sharedHeader
+        titleNavigator: root.titleNavigator
         parent: root.phoneNarrow ? phoneStack : root
         anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
         tankobanMode: false
@@ -225,11 +232,18 @@ Item {
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.togglePageMenu() }
                     Keys.onReturnPressed: root.togglePageMenu()
                     Keys.onEnterPressed: root.togglePageMenu()
+                    Keys.onPressed: (event) => {
+                        if (root.tvKeyboard && event.key === Qt.Key_Select) {
+                            root.togglePageMenu()
+                            event.accepted = true
+                        }
+                    }
                     Keys.onEscapePressed: pagePopup.close()
                 }
                 // Resume the exact saved/downloaded chapter. Missing downloads remain
                 // visible as a recovery explanation without replacing Progress.
                 MangaContinueButton {
+                    id: continueAction
                     objectName: "mangaChapterContinueAction"
                     visible: root.continueChapterReady
                     width: Math.min(root.phoneNarrow ? parent.width - 32 : 300, 264)
@@ -491,6 +505,14 @@ Item {
                                     }
                                 }
                                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(1,1,1,.05) }
+                                KeyboardAction {
+                                    objectName: "mangaChapterRow_" + row.chapterId
+                                    anchors.fill: rowMouse
+                                    focusEnabled: root.tvKeyboard && visible && enabled
+                                    pointerEnabled: false
+                                    accessibleName: row.chapterLabel
+                                    onTriggered: root.readChapterRequested(row.chapterId, row.chapterLabel)
+                                }
                                 MouseArea {
                                     id: rowMouse
                                     anchors.fill: parent
@@ -582,6 +604,12 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             Keys.onReturnPressed: root.selectPage(currentIndex)
             Keys.onEnterPressed: root.selectPage(currentIndex)
+            Keys.onPressed: (event) => {
+                if (root.tvKeyboard && event.key === Qt.Key_Select) {
+                    root.selectPage(currentIndex)
+                    event.accepted = true
+                }
+            }
             Keys.onEscapePressed: pagePopup.close()
             delegate: Rectangle {
                 required property int index

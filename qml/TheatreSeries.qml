@@ -919,8 +919,25 @@ Item {
 
     Theme { id: theme }
     Keys.priority: Keys.AfterItem
-    Keys.onPressed: (event) => { if (!event.accepted) theatreSeriesScrollKeys.handle(event) }
-    Keys.onReleased: (event) => theatreSeriesScrollKeys.handleRelease(event)
+    Keys.onPressed: (event) => {
+        if (!sources.open && !page.episodeContextOpen && !page.seasonMenuOpen
+                && titleNav.handleTitleArrow(event)) event.accepted = true
+        else if (!event.accepted) theatreSeriesScrollKeys.handle(event)
+    }
+    Keys.onReleased: (event) => {
+        titleNav.handleRelease(event)
+        theatreSeriesScrollKeys.handleRelease(event)
+    }
+    function focusTvTitleEntry() { return titleNav.focusTitleEntry() }
+    readonly property string automationFocusedObject: titleNav.automationActiveFocusIdentity
+    KeyboardSpatialNavigator {
+        id: titleNav
+        root: page
+        editableVerticalExit: true
+        titleReady: !page.loading && flick.opacity > 0.01
+        titlePrimary: heroWatchKeyboard
+        titleSections: [backBtn, detailHero, seasonChromeFloat, episodeVirtualSpace, castRow, relatedRow]
+    }
 
     onItemDataChanged: resolve()
     onEpisodesChanged: {
@@ -1454,6 +1471,7 @@ Item {
                             }
                             KeyboardAction {
                                 id: heroWatchKeyboard; anchors.fill: parent
+                                objectName: "theatreWatchAction"
                                 anchors.leftMargin: -touchMetrics.targetInset(parent.width)
                                 anchors.rightMargin: -touchMetrics.targetInset(parent.width)
                                 anchors.topMargin: -touchMetrics.targetInset(parent.height)
@@ -1599,6 +1617,11 @@ Item {
                         property int currentIndex: page.episodeKeyboardIndex
                         onCurrentIndexChanged: page.episodeKeyboardIndex = currentIndex
                         focusPolicy: page.episodes.length > 0 ? Qt.TabFocus : Qt.NoFocus
+                        function keyboardFocusEntry(reason) {
+                            page.scrollToEpisodeIndex(currentIndex)
+                            forceActiveFocus(reason)
+                            return activeFocus
+                        }
                         Keys.onPressed: (event) => episodeKeys.handle(event)
                         KeyboardCollectionController {
                             id: episodeKeys; view: episodeVirtualSpace; orientation: "vertical"
@@ -1916,6 +1939,7 @@ Item {
             }
 
             CastRow {
+                id: castRow
                 x: page.bodyInset
                 width: parent.width - 2 * page.bodyInset
                 people: page.castPeople
@@ -1930,6 +1954,7 @@ Item {
             }
 
             MoreLikeThisRow {
+                id: relatedRow
                 x: page.bodyInset
                 width: parent.width - 2 * page.bodyInset
                 cards: page.moreLikeCards
@@ -2174,7 +2199,8 @@ Item {
                                     else if(event.key===Qt.Key_Down)page.seasonMenuKeyboardIndex=(page.seasonMenuKeyboardIndex+1)%n
                                     else if(event.key===Qt.Key_Home)page.seasonMenuKeyboardIndex=0
                                     else if(event.key===Qt.Key_End)page.seasonMenuKeyboardIndex=n-1
-                                    else if(event.key===Qt.Key_Return||event.key===Qt.Key_Enter||event.key===Qt.Key_Space){page.activateSeasonMenu(page.seasonMenuKeyboardIndex);event.accepted=true;return}
+                                    else if(event.key===Qt.Key_Return||event.key===Qt.Key_Enter||event.key===Qt.Key_Space
+                         || (titleNav.titleTvMode && event.key===Qt.Key_Select)){page.activateSeasonMenu(page.seasonMenuKeyboardIndex);event.accepted=true;return}
                                     else return
                                     seasonMenuList.positionViewAtIndex(page.seasonMenuKeyboardIndex,ListView.Contain);event.accepted=true
                                 }
@@ -2224,6 +2250,7 @@ Item {
 
                 Flickable {
                     id: seasonStrip
+                    objectName: "theatreSeasonStrip"
                     visible: !page.seasonMenuAvailable && page.effectiveEpisodeOrder !== "absolute"
                     property int currentIndex: Math.max(0, page.seasons.indexOf(page.activeSeason))
                     onCurrentIndexChanged: if (activeFocus && currentIndex < page.seasons.length) page.selectSeason(page.seasons[currentIndex])

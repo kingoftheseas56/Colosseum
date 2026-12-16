@@ -496,6 +496,10 @@ Item {
         x: world.headerOuterMargin; y: world.headerTopInset
         width: world.width - world.headerOuterMargin * 2
         onHomeRequested: world.homeRequested()
+        onBoundaryArrowRequested: (key, fromItem) => {
+            if (key === Qt.Key_Up && world.televisionMode && world.lifecycleActive)
+                world.dockFocusRequested()
+        }
         onMediumSelected: (m) => world.mediumSelected(m)
         onSearchClicked: world.searchClicked()
         onUpdateClicked: world.updateClicked()

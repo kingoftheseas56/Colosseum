@@ -114,7 +114,18 @@ Item {
     // without the property (harness fakes) keep the button for back-compat.
     readonly property bool accountEntryAvailable: accountController
         && accountController.accountFeaturesAvailable !== false
-    Keys.onPressed: (event) => spatialNav.handle(event)
+    Keys.onPressed: (event) => {
+        if (event.key === Qt.Key_Up && bar.Window.window?.televisionMode === true
+                && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+            const from = bar.Window.window.activeFocusItem
+            bar.boundaryArrowRequested(event.key, from)
+            if (bar.Window.window.activeFocusItem !== from) {
+                event.accepted = true
+                return
+            }
+        }
+        spatialNav.handle(event)
+    }
     Keys.onReleased: (event) => spatialNav.handleRelease(event)
 
     signal mediumSelected(string medium)

@@ -566,6 +566,9 @@ Item {
             volumeFlow.selectIndex(root.focusIndex, true)
     }
 
+    readonly property alias keyboardPrimary: actionReadKeyboard
+    readonly property var titleKeyboardSections: [actionBar, flowHead, volumeFlow]
+
     function activateCurrent() {
         if (!root.currentRow) return
         root.primaryAction(root.currentRow)
@@ -777,8 +780,8 @@ Item {
                 }
                 KeyboardAction {
                     id: actionDownloadKeyboard; anchors.fill: parent; pointerEnabled: false
-                    anchors.topMargin: -adaptive.targetInset(parent.height)
-                    anchors.bottomMargin: -adaptive.targetInset(parent.height)
+                    anchors.topMargin: televisionMode ? 0 : -adaptive.targetInset(parent.height)
+                    anchors.bottomMargin: televisionMode ? 0 : -adaptive.targetInset(parent.height)
                     focusEnabled: root.currentDownloadEnabled; accessibleName: "Download current volume"
                     focusRadius: parent.radius; onTriggered: root.downloadAction(root.currentRow)
                 }
@@ -805,8 +808,9 @@ Item {
                 }
                 KeyboardAction {
                     id: actionReadKeyboard; anchors.fill: parent; pointerEnabled: false
-                    anchors.topMargin: -adaptive.targetInset(parent.height)
-                    anchors.bottomMargin: -adaptive.targetInset(parent.height)
+                    objectName: "tankobanVolumePrimary"
+                    anchors.topMargin: televisionMode ? 0 : -adaptive.targetInset(parent.height)
+                    anchors.bottomMargin: televisionMode ? 0 : -adaptive.targetInset(parent.height)
                     focusEnabled: root.currentRow !== null; accessibleName: root.currentActionLabel
                     focusRadius: parent.radius; onTriggered: root.activateCurrent()
                 }

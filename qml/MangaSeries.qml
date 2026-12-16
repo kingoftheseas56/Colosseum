@@ -19,6 +19,21 @@ import QtQuick.Window
 Item {
     id: page
     objectName: "mangaSeriesPage"
+    function focusTvTitleEntry() { return titleNav.focusTitleEntry() }
+    readonly property string automationFocusedObject: titleNav.automationActiveFocusIdentity
+    Keys.onPressed: (event) => {
+        if (!page.openChapterId.length && !sourcesPage.open && titleNav.handleTitleArrow(event))
+            event.accepted = true
+    }
+    Keys.onReleased: (event) => titleNav.handleRelease(event)
+    KeyboardSpatialNavigator {
+        id: titleNav
+        root: page
+        titleReady: !page.loading && (page.chapterMode || readingRoom.opacity > 0.01)
+        titlePrimary: page.chapterMode ? chapterSeriesView.keyboardContinue.keyboardAction : readingRoom.library.keyboardPrimary
+        titleSections: page.chapterMode ? chapterSeriesView.titleKeyboardSections
+            : [readingRoom.keyboardHeader, ...readingRoom.library.titleKeyboardSections]
+    }
     property Item backdrop
     property string seriesTitle: ""
     property string vaultMangaGroupKey: ""
@@ -170,7 +185,11 @@ Item {
     readonly property bool chapterCanReadLive: !!page.downloadsRef
         && (page.fromVault ? vaultSources.onlineEnabled : page.tankoyomiEnabled && !page.chapterCatalogueOnly)
         && typeof page.downloadsRef.startLive === "function"
-    onChapterModeChanged: page.chapterReadLive = false
+    onChapterModeChanged: {
+        page.chapterReadLive = false
+        if (titleNav.titleTvMode && !page.loading && !page.openChapterId.length && titleNav.activeItem())
+            Qt.callLater(page.focusTvTitleEntry)
+    }
     property bool _readerAtLast: false
     property bool _pendingReadAtLast: false
     readonly property bool liveReadingEnabled: !!(page.mangaEngineRef
@@ -1368,6 +1387,7 @@ Item {
 
     MangaChapterSeriesView {
         id: chapterSeriesView
+        titleNavigator: titleNav
         anchors.fill: parent
         z: 45
         visible: !page.loading && page.chapterMode && page.malMatches.length === 0

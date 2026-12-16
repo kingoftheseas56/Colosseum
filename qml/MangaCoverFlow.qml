@@ -1,6 +1,7 @@
 // Shared glass-table volume display. Consumers own acquisition and route state.
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Window
 
 FocusScope {
     id: flow
@@ -187,6 +188,10 @@ FocusScope {
         coverW: Math.round(coverH * 0.69)
         compactLayout: flow.compact
         reducedMotion: flow.reducedMotion
+        // The short-series fan and the long-series flow share one selection on
+        // TV. OK must use the flow's activation, not the fan's pointer gesture.
+        keyboardOwnedByParent: flow.Window.window?.televisionMode === true
+        keyboardSelectionActive: keyboardOwnedByParent ? flow.activeFocus : activeFocus
         currentIndex: flow.currentIndex
         automationNameFor: index => "tankobanVolumeCard_" + flow.tokenFor(flow.volumes[index])
         decoration: fanMarks

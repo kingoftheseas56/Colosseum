@@ -50,8 +50,22 @@ Item {
     // underneath); it now raises upward like the other three verbs, so Main.qml can route it
     // through the same teardown authority Close already uses and land on the Tankoban library.
     signal readerBackRequested()
-    Keys.onPressed: comicSeriesPageKeys.handle(event)
-    Keys.onReleased: comicSeriesPageKeys.handleRelease(event)
+    Keys.onPressed: (event) => {
+        if (!page.openChapterId.length && !torrentSources.open && titleNav.handleTitleArrow(event)) event.accepted = true
+        else comicSeriesPageKeys.handle(event)
+    }
+    Keys.onReleased: (event) => {
+        titleNav.handleRelease(event)
+        comicSeriesPageKeys.handleRelease(event)
+    }
+    function focusTvTitleEntry() { return titleNav.focusTitleEntry() }
+    readonly property string automationFocusedObject: titleNav.automationActiveFocusIdentity
+    KeyboardSpatialNavigator {
+        id: titleNav
+        root: page
+        titleReady: !page.loading && flick.opacity > 0.01
+        titleSections: [backBtn, pageCol]
+    }
 
     // --- resolved state ---
     property bool loading: true
@@ -627,6 +641,7 @@ Item {
                             }
                             KeyboardAction {
                                 id: issueKeyboard
+                                objectName: "comicIssueAction_" + row.modelData.issueId
                                 anchors.fill: parent
                                 pointerEnabled: false
                                 focusEnabled: !row.gcUnmatched && row.dlState !== "dead"

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 
 Column {
@@ -43,6 +44,9 @@ Column {
         height: width < 700 ? 224 : 283
         orientation: ListView.Horizontal
         clip: true
+        // On TV the title navigator lands each volume face. Do not let the
+        // ListView redirect focus to its model-selected current delegate.
+        keyNavigationEnabled: shelf.Window.window?.televisionMode !== true
         spacing: width < 700 ? 14 : 26
         model: shelf.volumes
         currentIndex: shelf.volumes.findIndex(v => String(v.id) === shelf.currentId)

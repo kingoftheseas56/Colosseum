@@ -13,6 +13,8 @@ FocusScope {
     id: flow
 
     property var world: null
+    property var shellFocus: null
+    readonly property bool televisionMode: flow.Window.window?.televisionMode === true
     property var catalog: (typeof AudiobookCatalog !== "undefined") ? AudiobookCatalog : null
     property var vaultLibrary: (typeof VaultLibrary !== "undefined") ? VaultLibrary : null
     property var collectionStore: (typeof Collection !== "undefined") ? Collection : null
@@ -62,10 +64,11 @@ FocusScope {
         const download = item && item.recordingKey && item.downloaded !== false && !item.missing ? item : null
         const pin = cataloguePin && cataloguePin.workId === workId && cataloguePin.recordingId === recordingId
             && cataloguePin.title ? cataloguePin : null
-        if (workId || download)
-            routeStack.pushItem(bookPage, { workId: String(workId || ""), selectedRecording: String(recordingId || ""),
-                                download: download, cataloguePin: pin },
-                                StackView.Immediate)
+        if (!workId && !download) return
+        if (flow.televisionMode && !flow.active && flow.shellFocus)
+            flow.shellFocus.remember(flow)
+        routeStack.pushItem(bookPage, { workId: String(workId || ""), selectedRecording: String(recordingId || ""),
+                            download: download, cataloguePin: pin }, StackView.Immediate)
     }
 
     function openVaultCopy(fileId, copy, cover, synopsis) {
@@ -253,17 +256,20 @@ FocusScope {
         else {
             const reader = returnSessionId
             const vaultCopy = page && (page.vaultFileId || (page.route && page.route.vaultFileId))
-            clear()
+            clear(flow.televisionMode && !reader && !vaultCopy)
             if (reader) returnToReaderRequested(reader)
             else if (vaultCopy) returnToVaultRequested()
         }
     }
 
-    function clear() {
+    function clear(restoreOpener) {
+        const restore = restoreOpener && flow.shellFocus && flow.shellFocus.openers.has(flow)
         if (currentPage && typeof currentPage.cancelSourceLookup === "function")
             currentPage.cancelSourceLookup()
         returnSessionId = ""
         routeStack.clear(StackView.Immediate)
+        if (restore) flow.shellFocus.restore(flow)
+        else if (flow.shellFocus) flow.shellFocus.discard(flow)
     }
 
     Connections {
@@ -358,6 +364,8 @@ FocusScope {
             property var download: null
             property var cataloguePin: null
             property string catalogueStatus
+            property bool cataloguePending: false
+            titleDataReady: !cataloguePending
             property var chosenUpload: null
             property var cancelLookup: null
             property int lookupGeneration: 0
@@ -438,8 +446,9 @@ FocusScope {
                 const state = catalog && workId && typeof catalog.remoteQueryState === "function"
                     ? catalog.remoteQueryState("work", [workId]) : null
                 const pending = state ? state.pending : catalog && catalog.remotePending && catalog.remotePending()
+                cataloguePending = !vaultFileId && !next.id && !next.workId && !download && !!pending
                 catalogueStatus = vaultFileId || next.id || next.workId || download ? ""
-                    : pending ? qsTr("Loading audiobook…") : qsTr("This audiobook is unavailable right now.")
+                    : cataloguePending ? qsTr("Loading audiobook…") : qsTr("This audiobook is unavailable right now.")
             }
 
             function submitUpload(request, smartContext) {
@@ -512,7 +521,14 @@ FocusScope {
             Component.onCompleted: refresh()
             Component.onDestruction: cancelSourceLookup()
             onVaultCopyChanged: if (vaultFileId) refresh()
-            StackView.onActivated: forceActiveFocus()
+            property bool tvEntryVisited: false
+            StackView.onActivated: {
+                forceActiveFocus()
+                if (flow.televisionMode && flow.shellFocus && !tvEntryVisited) {
+                    tvEntryVisited = true
+                    flow.shellFocus.enter(detail)
+                }
+            }
             StackView.onDeactivating: cancelSourceLookup()
             onSourceEnabledChanged: if (!sourceEnabled) cancelSourceLookup()
             Connections {

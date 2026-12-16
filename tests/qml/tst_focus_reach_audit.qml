@@ -4,6 +4,7 @@ import QtTest
 import "../../qml" as App
 import "../../qml/vinyl" as Vinyl
 import "../../qml/ScrollGlideRegistry.js" as Glides
+import "../../qml/SystemFocusContainment.js" as FocusContainment
 
 TestCase {
     id: suite
@@ -22,6 +23,7 @@ TestCase {
         property bool feriaComingSoon: true
         Item { id: wallpaper; anchors.fill: parent }
     }
+    readonly property var win: tv
     QtObject { id: theme; readonly property real margin: 28 } // Theatre overlay context
     readonly property var installedUniverses: [
         { extensionId: "com.colosseum.universe.onepiece", name: "One Piece", banner: "", logo: "" },
@@ -345,7 +347,7 @@ TestCase {
 
     function stop(world, nav) {
         const focus = tv.activeFocusItem
-        verify(focus && world._inside(focus, world), "Arrow focus must stay in the mounted world")
+        verify(focus && FocusContainment.isWithin(focus, world), "Arrow focus must stay in the mounted surface")
         const semantic = nav.activeItem()
         // List/Grid and tab owners can move the visible highlight without changing
         // Window.activeFocusItem. Expand each index once, not just the owner item.
@@ -365,12 +367,14 @@ TestCase {
             // a SwipeView or Discover's bound page-flow GridView.
             if (node.keyboardReturnOwner === true && node.contentX !== undefined)
                 rails.push({ item: node, x: node.contentX })
+            else if (!world.pageFlickable && node instanceof Flickable)
+                rails.push({ item: node, x: node.contentX, y: node.contentY })
         }
         const shown = (focus instanceof GridView && focus.currentItem)
             || (focus.focusEnabled === true ? focus : (semantic || focus))
         return { focus: focus, semantic: semantic, indexOwner: indexOwner, indexProperty: indexProperty, index: index,
             label: label(shown) + (indexProperty && shown === focus ? "[" + index + "]" : ""),
-            group: group(shown, world), pageY: world.pageFlickable.contentY,
+            group: group(shown, world), pageY: world.pageFlickable?.contentY,
             rails: rails, returnPoint: coordinate(world) }
     }
 
@@ -391,16 +395,19 @@ TestCase {
 
     function restore(world, from) {
         // Restore the arrival viewport first (e.g. a docked tab only exists there).
-        world.pageFlickable.contentY = from.pageY
+        if (world.pageFlickable) world.pageFlickable.contentY = from.pageY
+        else for (const rail of from.rails) { rail.item.contentX = rail.x; rail.item.contentY = rail.y }
         verify(from.focus && from.focus.visible && from.focus.enabled,
                "Cannot restore " + (from.focus ? label(from.focus) : "destroyed focus item"))
         if (from.indexOwner && from.indexOwner[from.indexProperty] !== from.index)
             from.indexOwner[from.indexProperty] = from.index
         from.focus.forceActiveFocus(Qt.OtherFocusReason)
         Glides.settleKeyboardGlides()
-        for (const rail of from.rails)
+        for (const rail of from.rails) {
             rail.item.contentX = rail.x
-        world.pageFlickable.contentY = from.pageY
+            if (rail.y !== undefined) rail.item.contentY = rail.y
+        }
+        if (world.pageFlickable) world.pageFlickable.contentY = from.pageY
         const c = from.returnPoint
         if (c) {
             if (c.owner)
@@ -423,6 +430,274 @@ TestCase {
             }
         }
         return item
+    }
+
+    function test_titleJourney_data() {
+        return [
+            { tag: "MangaSeries", action: "series", entry: "mangaChapterContinueKeyboardAction", list: "mangaChapterRow_" },
+            { tag: "TankobanSeriesView", action: "series", entry: "tankobanChapterContinueKeyboardAction", list: "mangaChapterRow_" },
+            { tag: "MangaSeries-volumes", file: "MangaSeries", action: "series", volumeMode: true,
+                entry: "tankobanVolumePrimary", list: "volumeFlow" },
+            { tag: "TankobanSeriesView-volumes", file: "TankobanSeriesView", action: "series", volumeMode: true,
+                entry: "tankobanVolumePrimary", list: "volumeFlow" },
+            { tag: "ComicSeriesPage", action: "comicSeries", entry: "backAction", list: "comicIssueAction_" },
+            { tag: "ComicSeries", action: "western", entry: "backAction", list: "comicReleaseAction_" },
+            { tag: "BiblioBook", action: "book", entry: "biblioPrimaryRead", list: "seriesVolume_" },
+            { tag: "AudiobookBookPage", file: "audiobook/AudiobookBookPage", action: "audiobook",
+                entry: "audiobookPrimaryAction", list: "audiobookSeries_" },
+            { tag: "TheatreSeries", action: "theatreSeries", entry: "theatreWatchAction", list: "theatreEpisodeVirtualSpace" },
+            { tag: "TheatreSeriesView", action: "theatreSeries", entry: "theatreWatchAction", list: "theatreEpisodeVirtualSpace" },
+            { tag: "TheatreSeries-movie", file: "TheatreSeries", action: "theatreSeries", movie: true,
+                entry: "theatreWatchAction" },
+            { tag: "TheatreSeriesView-movie", file: "TheatreSeriesView", action: "theatreSeries", movie: true,
+                entry: "theatreWatchAction" }
+        ]
+    }
+
+    function mountTitleRoute(data) {
+        const request = new XMLHttpRequest()
+        request.open("GET", Qt.resolvedUrl("../../qml/Main.qml"), false)
+        request.send()
+        const helper = request.responseText.match(/^    QtObject \{\r?\n        id: shellLayerFocus\b[\s\S]*?^    \}/m)
+        verify(helper, "Read Main's exact title entry and opener-restore helper")
+        return Qt.createQmlObject([
+            'import QtQuick', 'import "../../qml"',
+            'import "../../qml/SystemFocusContainment.js" as FocusContainment',
+            'import "../../qml/ShellBackPolicy.js" as ShellBackPolicy',
+            'Item { id: win; anchors.fill: parent',
+            'property bool televisionMode: tv.televisionMode; property Item shellActivationItem: null',
+            'property Item activeFocusItem: tv.activeFocusItem; property Item contentItem: tv.contentItem',
+            'property bool namedCollectionsRouteBypass: false',
+            'property alias card: card; property alias titleLayer: layer; property Item titlePage: null; property string openedAction: "' + data.action + '"',
+            'function focusReopenedSurface(reason) {}',
+            helper[0],
+            'CataloguePosterGrid { id: card; width: 620; height: 400; items: [{title: "First"}, {title: "Title fixture"}];',
+            data.action === 'audiobook'
+                ? '    onItemRequested: audioWorld.audiobookRequested({workId: "a1"}) }'
+                : '    onItemRequested: { shellLayerFocus.remember(layer); suite.openTitleFixture(win) } }',
+            'Item { id: layer; anchors.fill: parent }',
+            data.action === 'audiobook' ? [
+                'QtObject { id: audioWorld; signal audiobookRequested(var item);',
+                '    signal audiobookGenreRequested(string genre); signal audiobookShelfRequested(string key) }',
+                'AudiobookFlow { id: flow; anchors.fill: parent; shellFocus: shellLayerFocus;',
+                '    world: audioWorld; catalog: suite.audioCatalogue;',
+                '    onCurrentPageChanged: win.titlePage = currentPage }'
+            ].join('\n') : '',
+            'function enter() { shellLayerFocus.enter(titlePage) }',
+            'Shortcut { sequence: "Back"; enabled: !!win.titlePage; onActivated: {',
+            '    const state = {}; state[win.openedAction + "Active"] = true;',
+            '    if (ShellBackPolicy.actionFor(state) !== win.openedAction) return;',
+            data.action === 'audiobook' ? '    flow.back(); } }'
+                : '    win.titlePage.visible = false; shellLayerFocus.restore(layer); } }',
+            '}'
+        ].join('\n'), tv.contentItem, Qt.resolvedUrl('TitleRouteFixture.qml'))
+    }
+
+    property var titleFixtureData
+    property var titleComponent
+    property alias audioCatalogue: audioCatalogue
+    QtObject {
+        id: audioCatalogue
+        property int revision: 0
+        function work(id) {
+            return { id: id, title: "Audiobook " + id, series: [{ id: "fixture", name: "Audiobook series" }] }
+        }
+        function series(id) {
+            return { works: [1, 2, 3].map(i => ({ id: "a" + i, title: "Audiobook " + i, number: i })) }
+        }
+    }
+    property var titles: ["Volume one", "Volume two", "Volume three"].map((title, i) => ({id: "book-" + i, title: title}))
+    QtObject {
+        id: mangaProgress
+        property int revision: 0
+        function get(kind, id) { return kind === "manga" ? { resume: { chapterId: "fixture-1" } } : {} }
+    }
+    QtObject {
+        id: mangaDownloads
+        function statusOf(id) { return { state: "done" } }
+        function localPages(id) { return [] }
+        function fetchThumb(series, id) {}
+    }
+    QtObject {
+        id: mangaVolumeCatalog
+        function ready() { return true }
+        function seriesInfo(id) { return { volumeCount: 3 } }
+    }
+    QtObject {
+        id: mangaVolumes
+        function volumesForSeries(id) {
+            return [1, 2, 3].map(i => ({ id: "volume-" + i, number: i, title: "Volume " + i, state: "ready" }))
+        }
+    }
+    function openTitleFixture(route) {
+        const data = titleFixtureData
+        const props = { width: tv.width, height: tv.height, backdrop: wallpaper }
+        if (data.action !== "book") props.loading = true
+        const page = titleComponent.createObject(route.titleLayer, props)
+        verify(page, titleComponent.errorString())
+        route.titlePage = page
+        route.enter()
+        // Deliver offline payloads after opening so the asynchronous entry is exercised.
+        Qt.callLater(() => seedTitleFixture(page, data))
+    }
+
+    function seedTitleFixture(page, data) {
+        if (data.action === "series") {
+            if (data.volumeMode) page.tankobanVolumesRef = mangaVolumes
+            page.seriesId = "mal:42"
+            page.chapterMode = !data.volumeMode
+            if (data.volumeMode) {
+                page.tankobanCatalogRef = mangaVolumeCatalog
+                page.resolvedMalId = 42
+            } else {
+                page.progressRef = mangaProgress
+                page.downloadsRef = mangaDownloads
+                page.chaptersModel = [1, 2, 3].map(i => ({id: "fixture-" + i, name: "Chapter " + i, number: i}))
+            }
+        } else if (data.action === "book") {
+            page.book = { id: titles[0].id, title: titles[0].title, seriesContext: { name: "Fixture series", volumes: titles } }
+            page.localPath = "/fixture/book.epub"
+        } else if (data.action === "theatreSeries") {
+            page.title = data.movie ? "Fixture movie" : "Fixture show"
+            page.mediaType = data.movie ? "movie" : "series"
+            if (!data.movie) {
+                const episodes = []
+                for (const season of [1, 2]) for (const i of [1, 2, 3])
+                    episodes.push({id: "tt5000:" + season + ":" + i, title: "Episode " + i,
+                        sourceSeason: season, sourceEpisode: i, season: season, episode: i})
+                page.animeOrder = { defaultOrder: "seasons", episodes: episodes }
+                page.seasons = [1, 2]
+                page.activeSeason = 1
+            }
+        } else if (data.action === "comicSeries") {
+            page.gcTag = "fixture"
+            page.gcMatch = { byIssue: { a: {id: "a"}, b: {id: "b"} }, collections: [] }
+            page.locgIssuesRaw = [{id: "b", title: "Issue 2"}, {id: "a", title: "Issue 1"}]
+        } else {
+            page.bakedReleases = [{id: "a", name: "Issue 1"}, {id: "b", name: "Issue 2"}]
+        }
+        if (data.action !== "book") page.loading = false
+    }
+
+    function test_titleJourney(data) {
+        titleFixtureData = data
+        titleComponent = Qt.createComponent(Qt.resolvedUrl("../../qml/" + (data.file || data.tag) + ".qml"))
+        compare(titleComponent.status, Component.Ready, titleComponent.errorString())
+        const route = mountTitleRoute(data)
+        try {
+            tv.requestActivate()
+            settle()
+            route.card.currentIndex = 1
+            route.card.forceActiveFocus()
+            tryCompare(tv, "activeFocusItem", route.card.currentItem)
+            const opener = tv.activeFocusItem
+            keyClick(Qt.Key_Select)
+            tryVerify(() => route.titlePage)
+            const world = route.titlePage
+            const nav = world.children.find(item => item.root === world && typeof item.focusableItems === "function")
+            verify(nav)
+            tryVerify(() => tv.activeFocusItem?.visible && (tv.activeFocusItem.objectName === data.entry
+                      || (data.entry === "backAction" && tv.activeFocusItem.accessibleName === "Back")),
+                      1300, "Title entry: expected " + data.entry + ", got " + label(tv.activeFocusItem))
+            const episodes = findChild(world, "theatreEpisodeVirtualSpace")
+            const initialEpisode = episodes?.currentIndex
+            auditTitle(data, world, nav)
+            if (episodes) episodes.currentIndex = initialEpisode
+            if (data.movie) {
+                keyClick(Qt.Key_Select)
+                verify(world.requestEscape(), "movie Watch opens nested Sources")
+                keyClick(Qt.Key_Back)
+                tryCompare(tv, "activeFocusItem", opener)
+                compare(route.card.currentIndex, 1)
+                compare(world.visible, false)
+                return
+            }
+            let focused = tv.activeFocusItem
+            const volumeFlow = data.volumeMode ? findChild(world, data.list) : null
+            const inList = () => volumeFlow ? volumeFlow.activeFocus : focused.objectName.startsWith(data.list)
+            for (let i = 0; i < 8 && !inList(); ++i) {
+                keyClick(Qt.Key_Down)
+                settle()
+                focused = tv.activeFocusItem
+                if (data.tag === "TankobanSeriesView" && focused.objectName.startsWith("mangaChapterDownload_fixture-")) {
+                    keyClick(Qt.Key_Left)
+                    settle()
+                    focused = tv.activeFocusItem
+                }
+            }
+            verify(inList(), "Down must reach " + data.list + ", got " + label(focused))
+            if (data.action === "audiobook" || data.action === "book") {
+                keyClick(Qt.Key_Right)
+                settle()
+                verify(tv.activeFocusItem !== focused)
+                focused = tv.activeFocusItem
+                verify(inList(), "Right must stay in the series shelf")
+            }
+            if (volumeFlow) {
+                const before = volumeFlow.currentIndex
+                const step = before + 1 < volumeFlow.count ? 1 : -1
+                keyClick(step > 0 ? Qt.Key_Right : Qt.Key_Left)
+                tryCompare(volumeFlow, "currentIndex", before + step)
+            }
+            if (data.action === "theatreSeries") {
+                keyClick(Qt.Key_Down)
+                compare(focused.currentIndex, 1)
+                const episodeId = world.episodes[1].id
+                keyClick(Qt.Key_Select)
+                tryVerify(() => world.sheetEpisode?.id === episodeId)
+                verify(world.requestEscape(), "close nested Sources before returning to the card")
+            } else {
+                const signal = createTemporaryObject(titleActivationSpy, suite, {
+                    target: data.action === "book" || data.action === "audiobook" ? world
+                        : data.volumeMode ? findChild(world, "readingRoomLibrary") : focused,
+                    signalName: { book: "volumeRequested", audiobook: "seriesBookRequested" }[data.action]
+                        || (data.volumeMode ? "readVolumeRequested" : "triggered")
+                })
+                verify(signal.valid)
+                const selected = focused.objectName.slice(data.list.length)
+                keyClick(Qt.Key_Select)
+                tryCompare(signal, "count", 1)
+                if (data.action === "audiobook") compare(world.workId, selected)
+                if (data.action === "book") compare(signal.signalArguments[0][0].id, titles[Number(selected)].id)
+                if (data.action === "series") {
+                    if (volumeFlow) compare(world.openChapterId, "volume-" + (volumeFlow.currentIndex + 1))
+                    else verify(world.openChapterId.startsWith("fixture-"))
+                    // The native-reader lifecycle is a separate suite. Return to
+                    // the visible title before exercising its shell Back here.
+                    world.openChapterId = ""
+                    focused.forceActiveFocus()
+                }
+            }
+            keyClick(Qt.Key_Back)
+            tryCompare(tv, "activeFocusItem", opener)
+            compare(route.card.currentIndex, 1)
+            if (data.action === "audiobook") compare(route.titlePage, null)
+            else compare(world.visible, false)
+        } finally { route.destroy() }
+    }
+
+    Component { id: titleActivationSpy; SignalSpy {} }
+
+    function auditTitle(data, world, nav) {
+        const entry = stop(world, nav)
+        const candidates = [...new Set(nav.focusableItems().map(candidateStop))]
+        const reached = [entry]
+        let presses = 0
+        for (let head = 0; head < reached.length; ++head) {
+            for (const key of [Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right]) {
+                verify(++presses <= 400, "Title reach audit exceeded 400 keys")
+                restore(world, reached[head])
+                keyClick(key, Qt.NoModifier, 0)
+                settle()
+                const to = stop(world, nav)
+                if (!reached.some(previous => sameStop(previous, to))) reached.push(to)
+            }
+        }
+        const missed = candidates.filter(item => !reached.some(to => item === to.focus || item === to.semantic))
+        console.log("FOCUS_AUDIT_SUMMARY " + data.tag + " focusable=" + candidates.length
+                    + " unreachable=" + missed.length + (missed.length ? " " + missed.map(label).join(", ") : ""))
+        compare(missed.length, 0)
+        restore(world, entry)
     }
 
     function test_audit(data) {

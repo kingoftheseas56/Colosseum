@@ -367,6 +367,9 @@ Item {
         id: selector
         height: 42
         property bool recording: false
+        Keys.onPressed: event => {
+            if (titleNav.handleTitleChoice(event, selector)) event.accepted = true
+        }
         indicator: CollectionsUi.CollectionIcon {
             name: "down"; x: selector.width - 30; anchors.verticalCenter: parent.verticalCenter
         }
@@ -385,8 +388,24 @@ Item {
         }
     }
     Keys.priority: Keys.AfterItem
-    Keys.onPressed: (event) => { if (!event.accepted) biblioBookScrollKeys.handle(event) }
-    Keys.onReleased: (event) => biblioBookScrollKeys.handleRelease(event)
+    Keys.onPressed: (event) => {
+        if (titleNav.handleTitleArrow(event)) event.accepted = true
+        else if (!event.accepted) biblioBookScrollKeys.handle(event)
+    }
+    Keys.onReleased: (event) => {
+        titleNav.handleRelease(event)
+        biblioBookScrollKeys.handleRelease(event)
+    }
+    function focusTvTitleEntry() { return titleNav.focusTitleEntry() }
+    readonly property string automationFocusedObject: titleNav.automationActiveFocusIdentity
+    KeyboardSpatialNavigator {
+        id: titleNav
+        root: detail
+        editableVerticalExit: true
+        titleReady: !!detail.book.title
+        titlePrimary: primaryReadKeyboard
+        titleSections: [bar, coverCol, textCol, seriesHeader, ebookSources, audioSources]
+    }
     MouseArea { anchors.fill: parent }                 // swallow clicks to the world beneath
     // SOLID page (doctrine: books = page solid, frame OS) — a calm dark reading ground so the busy
     // world page never bleeds through and the long-form text stays legible.

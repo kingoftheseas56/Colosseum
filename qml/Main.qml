@@ -1538,6 +1538,7 @@ Window {
             Qt.callLater(function() {
                 // Loader.onLoaded can run before its visible binding settles.
                 if (generation !== openingGeneration || !surface || !surface.visible || !surface.enabled) return
+                if (surface.focusTvTitleEntry && surface.focusTvTitleEntry()) return
                 const active = win.activeFocusItem
                 if (active !== surface && FocusContainment.isWithin(active, surface) && active.activeFocusOnTab)
                     return
@@ -1729,6 +1730,10 @@ Window {
     // Native C++ (Android Back) invokes this exact zero-argument entry; keep it parameterless.
     function handleEscape() { win.handleShellBack(true) }
     function handleShellBack(keyboardBack) {
+        if (keyboardBack && win.tvDockHasFocus && win.tvBrowseFocusAvailable) {
+            win.returnFromTvDock()
+            return
+        }
         const worldKeyboardBack = keyboardBack && (win.televisionMode || !win.androidHost)
         if (theatreRemoval.shown) {
             theatreRemoval.closeRequested()
@@ -6067,7 +6072,9 @@ Window {
         trackersActive: syncCenterLayer.active
         onTrackersClicked: win.toggleSyncCenterPage()
         onBoundaryArrowRequested: (key, fromItem) => {
-            if (key === Qt.Key_Down && page.visible) {
+            if (key === Qt.Key_Up && page.visible && win.televisionMode) {
+                win.focusTvDock()
+            } else if (key === Qt.Key_Down && page.visible) {
                 if (win.televisionMode && homeUniverses.keyboardRouteFromTop)
                     homeUniverses.focusSectionTabs()
                 else
@@ -7392,6 +7399,7 @@ Window {
         id: audiobookFlow
         parent: dockScene
         objectName: "audiobookFlow"
+        shellFocus: shellLayerFocus
         anchors.fill: parent
         z: replacingDownload ? 57 : 54 // Above ebook detail (53), below Downloads (56) during browsing.
         backdrop: wall
@@ -8578,9 +8586,19 @@ Window {
         && !syncCenterLayer.active && !updateLayer.active && !wallpaperLayer.active
         && !accountHost.visible && !accountCenter.visible && !accountFlyout.visible
         && !watchPartyJoinSheet.opened && !openRecentPanel.visible
+    readonly property bool tvDockHasFocus: win.televisionMode
+        && taskbar.visible && taskbar.enabled && FocusContainment.isWithin(win.activeFocusItem, taskbar)
+    Shortcut {
+        id: tvDockMenuShortcut
+        sequence: "Menu" // Qt.Key_Menu (Android remote KEYCODE_MENU)
+        autoRepeat: false
+        enabled: win.televisionMode && win.tvBrowseFocusAvailable && taskbar.visible && taskbar.enabled
+        onActivated: win.tvDockHasFocus ? win.returnFromTvDock() : win.focusTvDock()
+    }
     function focusTvDock() {
+        if (win.tvDockHasFocus) return true
         if (!win.televisionMode || !win.tvBrowseFocusAvailable
-                || !taskbar.visible || !taskbar.enabled || taskbar.dockExpanded)
+                || !taskbar.visible || !taskbar.enabled)
             return false
         const previous = win.activeFocusItem
         if (!taskbar.focusPickerButton())
@@ -8597,6 +8615,7 @@ Window {
         const previous = win.tvDockReturnItem
         const sameWorld = win.tvDockReturnWorld === worldStack.current
         win.tvDockReturnItem = null
+        if (taskbar.open) taskbar.open = false
         if (sameWorld && previous && previous.visible && previous.enabled) {
             previous.forceActiveFocus(Qt.BacktabFocusReason)
             if (previous.activeFocus) return true

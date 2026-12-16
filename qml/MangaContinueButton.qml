@@ -72,7 +72,9 @@ Rectangle {
         hoverEnabled: true
         onClicked: root.triggered()
     }
+    readonly property alias keyboardAction: keyboardAction
     KeyboardAction {
+        id: keyboardAction
         anchors.fill: parent
         pointerEnabled: false
         objectName: root.keyboardObjectName

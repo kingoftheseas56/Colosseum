@@ -64,8 +64,23 @@ Item {
     // through the same teardown authority Close already uses and land on the Tankoban library.
     signal readerBackRequested()
 
-    Keys.onPressed: comicSeriesKeys.handle(event)
-    Keys.onReleased: (event) => comicSeriesKeys.handleRelease(event)
+    Keys.onPressed: (event) => {
+        if (!page.openChapterId.length && titleNav.handleTitleArrow(event)) event.accepted = true
+        else comicSeriesKeys.handle(event)
+    }
+    Keys.onReleased: (event) => {
+        titleNav.handleRelease(event)
+        comicSeriesKeys.handleRelease(event)
+    }
+    function focusTvTitleEntry() { return titleNav.focusTitleEntry() }
+    readonly property string automationFocusedObject: titleNav.automationActiveFocusIdentity
+    KeyboardSpatialNavigator {
+        id: titleNav
+        root: page
+        editableVerticalExit: true
+        titleReady: !page.loading && flick.opacity > 0.01
+        titleSections: [backBtn, pageCol]
+    }
 
     // --- resolved state ---
     property var releases: []              // [{id,url,name,cover,year,sizeMB,synopsis,collection}]
@@ -955,6 +970,7 @@ Item {
 
                                         KeyboardAction {
                                             id: rowKeyboard
+                                            objectName: "comicReleaseAction_" + row.relId
                                             anchors.fill: parent
                                             pointerEnabled: false
                                             focusEnabled: !row.nativeCatalogueOnly && row.dlState !== "dead"

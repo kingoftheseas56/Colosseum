@@ -20,6 +20,21 @@ import "CollectionsReferences.js" as CollectionsReferences
 Item {
     id: page
     objectName: "mangaSeriesPage"
+    function focusTvTitleEntry() { return titleNav.focusTitleEntry() }
+    readonly property string automationFocusedObject: titleNav.automationActiveFocusIdentity
+    Keys.onPressed: (event) => {
+        if (!page.openChapterId.length && !sourcesPage.open && titleNav.handleTitleArrow(event))
+            event.accepted = true
+    }
+    Keys.onReleased: (event) => titleNav.handleRelease(event)
+    KeyboardSpatialNavigator {
+        id: titleNav
+        root: page
+        titleReady: !page.loading
+        titlePrimary: page.chapterMode ? chapterContinue.keyboardAction
+            : (primaryAction.visible ? primaryAction : tankLib.keyboardPrimary)
+        titleSections: [titleBar, masthead, ...(page.chapterMode ? chapterList.titleKeyboardSections : tankLib.titleKeyboardSections)]
+    }
     property Item backdrop
     property string seriesTitle: ""
     property string vaultMangaGroupKey: ""
@@ -190,7 +205,11 @@ Item {
     readonly property bool chapterCanReadLive: !!page.downloadsRef
         && (page.fromVault ? vaultSources.onlineEnabled : page.tankoyomiEnabled)
         && typeof page.downloadsRef.startLive === "function"
-    onChapterModeChanged: page.chapterReadLive = false
+    onChapterModeChanged: {
+        page.chapterReadLive = false
+        if (titleNav.titleTvMode && !page.loading && !page.openChapterId.length && titleNav.activeItem())
+            Qt.callLater(page.focusTvTitleEntry)
+    }
     property bool _readerAtLast: false
     property bool _pendingReadAtLast: false
     readonly property bool liveReadingEnabled: !!(page.mangaEngineRef
@@ -1532,6 +1551,7 @@ Item {
                 // Chapter Mode gets a direct saved-chapter action when its exact
                 // downloaded ID is still present. No new chapter/source is guessed.
                 MangaContinueButton {
+                    id: chapterContinue
                     objectName: "tankobanChapterContinueAction"
                     visible: page.chapterMode && page.savedChapterReady
                     height: 60
@@ -1572,6 +1592,7 @@ Item {
                     }
                     KeyboardAction {
                         id: primaryAction
+                        objectName: "tankobanSearchAction"
                         anchors.fill: parent
                         accessibleName: readingRoom.continueText
                         focusRadius: parent.radius
@@ -1670,6 +1691,9 @@ Item {
                         var name = languageIndex >= 0 && page.chapterLanguages[languageIndex]
                             ? String(page.chapterLanguages[languageIndex].label || "English") : "Unavailable"
                         return page.hasSeriesLanguageOverride ? name : "Default · " + name
+                    }
+                    Keys.onPressed: (event) => {
+                        if (titleNav.handleTitleChoice(event, languageCombo)) event.accepted = true
                     }
                     onActivated: function(index) {
                         if (index === 0) page._useDefaultChapterLanguage()

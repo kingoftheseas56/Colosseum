@@ -18,6 +18,8 @@ Item {
     property bool reducedMotion: false
     // A parent can use the fan as artwork for one group-level action.
     property bool decorative: false
+    property bool keyboardOwnedByParent: false
+    property bool keyboardSelectionActive: f.activeFocus
     property bool boundSpread: false
     readonly property bool maskCovers: GraphicsInfo.api !== GraphicsInfo.Software
     readonly property int count: Math.min(5, books.length)
@@ -26,9 +28,10 @@ Item {
 
     width: 560
     height: f.coverH + (f.compactLayout ? 48 : 72)
-    focusPolicy: !decorative && count > 0 ? Qt.TabFocus : Qt.NoFocus
-    onCountChanged: currentIndex = count > 0 ? Math.min(Math.max(0, currentIndex), count - 1) : -1
-    Keys.onPressed: (event) => { if (!f.decorative) fanKeys.handle(event) }
+    focusPolicy: !decorative && !keyboardOwnedByParent && count > 0 ? Qt.TabFocus : Qt.NoFocus
+    onCountChanged: if (!keyboardOwnedByParent)
+        currentIndex = count > 0 ? Math.min(Math.max(0, currentIndex), count - 1) : -1
+    Keys.onPressed: (event) => { if (!f.decorative && !f.keyboardOwnedByParent) fanKeys.handle(event) }
 
     KeyboardCollectionController {
         id: fanKeys; view: f; orientation: "horizontal"; count: f.count
@@ -131,7 +134,7 @@ Item {
             // resting inset edge: 1px white 8%; becomes 2px soft gold on hover (the shared gallery edge).
             Rectangle {
                 anchors.fill: parent; radius: f.coverRadius; color: "transparent"
-                readonly property bool keyboardSelected: f.activeFocus && f.currentIndex === card.index
+                readonly property bool keyboardSelected: f.keyboardSelectionActive && f.currentIndex === card.index
                 border.width: cma.containsMouse || keyboardSelected ? 2 : 1
                 border.color: cma.containsMouse || keyboardSelected
                               ? Qt.rgba(240 / 255, 196 / 255, 74 / 255, 0.72)

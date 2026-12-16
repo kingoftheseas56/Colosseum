@@ -10,6 +10,7 @@ FocusScope {
     property real contentBottomInset: 0
     property bool androidHost: Qt.platform.os === "android"
     property var work: ({})
+    property bool titleDataReady: true
     // Enriched catalogue recordings may supply canonical recordingKey/local state.
     property var recordings: work.recordings || []
     // Catalogue series(id).works for the first membership in work.series.
@@ -75,7 +76,18 @@ FocusScope {
     readonly property real desktopScale: Math.min(1, width / 1280)
     readonly property real inset: Math.max(0, (width - 1280) / 2)
     function focusBackControl() { back.focusControl(Qt.TabFocusReason); }
+    readonly property string automationFocusedObject: titleNav.automationActiveFocusIdentity
+    function focusTvTitleEntry() { return titleNav.focusTitleEntry() }
     Keys.onEscapePressed: root.backRequested()
+    Keys.onPressed: event => { if (titleNav.handleTitleArrow(event)) event.accepted = true }
+    Keys.onReleased: event => titleNav.handleRelease(event)
+    KeyboardSpatialNavigator {
+        id: titleNav
+        root: root
+        titleReady: root.titleDataReady
+        titlePrimary: primaryAction
+        titleSections: [header, artColumn, details, shelf]
+    }
     onWorkChanged: scroll.contentY = 0
 
     Theme { id: theme }

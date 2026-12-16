@@ -7,6 +7,7 @@
 // distance. No candidate means "boundary": the key stays unaccepted for an outer
 // owner to handle.
 import QtQuick
+import QtQuick.Window
 import "KeyboardViewport.js" as Viewport
 import "ScrollGlideRegistry.js" as GlideRegistry
 
@@ -1208,6 +1209,118 @@ Item {
 
     function move(key) {
         return nav.moveFrom(nav.activeItem(), key)
+    }
+
+    // Title pages declare their visual sections just as WorldPage declares its
+    // board order. Child collection controllers still get each key first.
+    function focusInSection(section, key, reason, fromItem) {
+        if (!section || !section.visible || !section.enabled)
+            return false
+        if (typeof section.keyboardFocusEntry === "function" && section.keyboardFocusEntry(reason))
+            return true
+        const stops = []
+        nav._appendFocusable(section, stops, true)
+        const horizontal = key === Qt.Key_Left || key === Qt.Key_Right
+        if (fromItem && !horizontal) {
+            // Pick the section's facing edge first, then preserve the source lane.
+            const source = nav._rect(fromItem)
+            const rows = stops.filter(item => nav._crossAxisVisible(item)).map(item => {
+                const rect = nav._rect(item)
+                return { item: item, rect: rect, gap: key === Qt.Key_Up ? -rect.bottom : rect.top }
+            })
+            const closest = nav._nearestRowTarget(rows, source)
+            if (closest && nav._land(closest, key, reason, Number.MAX_VALUE)) return true
+        }
+        for (const stop of stops) {
+            if (nav._land(stop, key, reason, Number.MAX_VALUE)) return true
+        }
+        return false
+    }
+
+    readonly property bool titleTvMode: nav.root?.Window.window?.televisionMode === true
+    property bool titleReady: false
+    property Item titlePrimary: null
+    property var titleSections: []
+    property bool _titleEntryPending: false
+    onTitleReadyChanged: if (titleReady && _titleEntryPending) Qt.callLater(nav.finishTitleEntry)
+
+    function focusTitleEntry() {
+        if (!nav.titleTvMode) return false
+        if (!nav.titleReady) {
+            nav._titleEntryPending = true
+            nav.root.forceActiveFocus(Qt.TabFocusReason)
+            return true
+        }
+        return nav.finishTitleEntry()
+    }
+
+    function finishTitleEntry() {
+        if (!nav.root.visible || !nav.root.enabled || !nav.titleTvMode || !nav.titleReady) return false
+        if (nav._titleEntryPending && nav.activeItem() !== nav.root) {
+            nav._titleEntryPending = false
+            return false
+        }
+        nav._titleEntryPending = false
+        const primary = nav.titlePrimary
+        if (primary && nav._isFocusable(primary, true)
+                && nav._land(primary, Qt.Key_Down, Qt.TabFocusReason, Number.MAX_VALUE))
+            return true
+        return nav.focusInSection(nav.root, Qt.Key_Down, Qt.TabFocusReason)
+    }
+
+    // ComboBox consumes directional keys even while closed. Use the page route
+    // until OK opens it, then leave Up/Down to the popup.
+    function handleTitleChoice(event, control) {
+        if (!nav.titleTvMode) return false
+        if (!control.popup.visible && nav.isDirectionalKey(event.key))
+            return nav.handleTitleArrow(event)
+        const select = event.key === Qt.Key_Select
+        if (control.popup.visible && !select) return false
+        if (!select && event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return false
+        if (!event.isAutoRepeat) {
+            if (!control.popup.visible) control.popup.open()
+            else {
+                const index = control.highlightedIndex
+                control.popup.close()
+                if (index >= 0) control.activated(index)
+            }
+        }
+        return true
+    }
+
+    function handleTitleArrow(event) {
+        if (!nav.titleTvMode || (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)))
+            return false
+        if (!nav.isDirectionalKey(event.key)) {
+            // Some title actions are Controls.Button rather than KeyboardAction.
+            // If the control did not accept OK, invoke its normal click path.
+            if (event.key !== Qt.Key_Select && event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter)
+                return false
+            const button = nav._activeItem(nav.root)
+            if (!button?.enabled || !button.visible || typeof button.click !== "function") return false
+            if (!event.isAutoRepeat) button.click()
+            return true
+        }
+        GlideRegistry.settleKeyboardGlides()
+        const from = nav.activeItem()
+        const key = event.key
+        if (!from || (nav._isEditable(from) && !nav._verticalExit(from, key))) return false
+        nav.beginNavigation(key)
+        const vertical = key === Qt.Key_Up || key === Qt.Key_Down
+        const step = key === Qt.Key_Up || key === Qt.Key_Left ? -1 : 1
+        const reason = step < 0 ? Qt.BacktabFocusReason : Qt.TabFocusReason
+        const order = nav.titleSections.filter(item => item && item.visible && item.enabled)
+        const index = order.findIndex(section => Viewport.contains(section, from))
+        const scope = index < 0 ? nav.root : order[index]
+        const target = index >= 0 && from === scope ? null : nav.targetFrom(from, key, scope, true)
+        if (target && nav._land(target, key, reason, Number.MAX_VALUE)) return true
+        if (vertical && index >= 0) {
+            for (let i = index + step; i >= 0 && i < order.length; i += step) {
+                if (nav.focusInSection(order[i], key, reason, from)) return true
+            }
+        }
+        // Do not let an exhausted title arrow scroll away from its focus stop.
+        return true
     }
 
     function handle(event) {

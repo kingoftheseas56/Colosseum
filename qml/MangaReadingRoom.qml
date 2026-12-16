@@ -170,6 +170,7 @@ Item {
     }
 
     property alias library: tankLib
+    readonly property alias keyboardHeader: sharedHeader
     readonly property string continueText: {
         if (root.library.continueVolumeId.length) {
             var n = root.library.currentNumber

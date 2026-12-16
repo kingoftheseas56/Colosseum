@@ -10,6 +10,7 @@
 // cause), so the dormant exact-volume mode in MangaChapterGrouping.js is never fed.
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import "MangaChapterGrouping.js" as Grouping
 import "EssentialInstall.js" as EssentialInstall
@@ -17,6 +18,8 @@ import "EssentialInstall.js" as EssentialInstall
 Item {
     id: root
     objectName: "mangaChapterSeriesView"
+    readonly property var titleKeyboardSections: [bar, modeBar, scroll]
+    readonly property bool tvKeyboard: root.Window.window?.televisionMode === true
 
     property string seriesId: ""              // canonical Colosseum identity (mal:N)
     property string sourceSeriesId: ""        // Tankoyomi provider identity
@@ -274,6 +277,12 @@ Item {
                     activeFocusOnTab: true
                     Keys.onReturnPressed: { if (root.goToChapter(text)) text = "" }
                     Keys.onEnterPressed: { if (root.goToChapter(text)) text = "" }
+                    Keys.onPressed: (event) => {
+                        if (root.tvKeyboard && event.key === Qt.Key_Select) {
+                            if (root.goToChapter(text)) text = ""
+                            event.accepted = true
+                        }
+                    }
                     Keys.onEscapePressed: { text = ""; root.focusFirstRow() }
                     Keys.onDownPressed: root.focusFirstRow()
                 }
@@ -337,6 +346,12 @@ Item {
                 boundsBehavior: Flickable.StopAtBounds
                 Keys.onReturnPressed: root.selectPage(currentIndex)
                 Keys.onEnterPressed: root.selectPage(currentIndex)
+                Keys.onPressed: (event) => {
+                    if (root.tvKeyboard && event.key === Qt.Key_Select) {
+                        root.selectPage(currentIndex)
+                        event.accepted = true
+                    }
+                }
                 Keys.onEscapePressed: pageMenu.visible = false
                 delegate: Rectangle {
                     id: pageRow
