@@ -540,10 +540,16 @@ Item {
         }
         Component {
             id: playerControls
-            ReadAlongHud {
-                host: chrome
-                onSettingsRequested: narration.visible ? narration.close() : narration.open()
+            Loader {
+                id: desktopDock
+                readonly property bool interacting: !!item && item.interacting
                 onInteractingChanged: chrome.updatePin()
+                Component.onCompleted: if (chrome.desktopReader)
+                    setSource("ReadAlongHud.qml", { host: chrome })
+                Connections {
+                    target: desktopDock.item
+                    function onSettingsRequested() { narration.visible ? narration.close() : narration.open() }
+                }
             }
         }
         Component {
