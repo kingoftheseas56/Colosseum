@@ -2,6 +2,8 @@
 
 **What it is:** one small JSON file per torrent site that tells Colosseum's
 on-device search engine how to search that site and read its results.
+It covers both torrent sites and direct-download sites (LibGen, GetComics,
+AudioBookBay and the like): Hemanth, 2026-12-16, "keep it under tankorent".
 **What it's for:** adding or fixing a site is editing a file, not shipping a new
 Colosseum. The files ship as the Tankorent add-on; the engine inside Colosseum
 contains no site.
@@ -68,6 +70,7 @@ quirks, and the vocabulary avoids regex so escaping rarely matters.
 | `version` | Date-stamped file version; the add-on updates by it. |
 | `worlds` | Which Colosseum worlds this site serves. |
 | `access` | `public` for v1. `account` (login) is reserved, not built. |
+| `links` | `torrent` (results carry a magnet, hash or .torrent) or `direct` (results carry a file link for Downloads' HTTP side). |
 
 ### Mirrors and politeness
 
@@ -79,6 +82,11 @@ quirks, and the vocabulary avoids regex so escaping rarely matters.
 - `transport` (optional): `"direct"` (default) or `"onion-ok"` when the site
   has a `.onion` mirror listed in `urls`. Ties in with Tankorent's existing
   onion discovery.
+- **Encrypted DNS is always on.** The engine resolves every mirror host over
+  DNS-over-HTTPS, because ISPs block well-known sites by DNS: on 2026-12-16
+  1337x, rutor, FileMood and MixtapeTorrent did not even connect from
+  Hemanth's Jio line. A file cannot turn this off. Cloudflare challenge pages
+  (403 walls) are not solved; such sites stay out until they open up.
 
 ### `search`: the first stage, fast
 
@@ -140,8 +148,11 @@ resolve), `examples/knaben.json` (JSON API, POST).
 | `url` | absolute URL resolved against the mirror, then fenced to its host | `/post-detail/9137a8/...` |
 | `credits` | names in the title's last `( … )` group, split on `,` and `+` | `(Digital) (danke-Empire + nao, Rillant)` → danke-Empire, nao, Rillant |
 
-**Identity fields.** A row needs `title` plus at least one of `magnet`,
-`infoHash`, `torrentUrl`, or `detailsUrl` with a `resolve` stage. A magnet the
+**Identity fields.** A torrent row needs `title` plus at least one of `magnet`,
+`infoHash`, `torrentUrl`, or `detailsUrl` with a `resolve` stage. A direct row
+needs `title` plus `downloadUrl`, or `detailsUrl` with a `resolve` stage
+(LibGen-style sites: results page, then mirror page, then the file).
+Direct rows may also give `fileName` and `format` (`epub`, `cbz`, `m4b`...). A magnet the
 site gives is **kept whole** (trackers, `xt` v1 and v2); the engine only builds a
 magnet from a bare hash when the site gives nothing else.
 

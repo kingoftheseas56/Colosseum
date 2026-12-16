@@ -19,6 +19,9 @@ has reviewed it in chat.md. Built on today's `TorrentResult`
 | `infoHashV1` | 40 hex, lowercase | From the site or parsed from `magnet` (`urn:btih:`, hex or base32). Empty if unknown. |
 | `infoHashV2` | 64 hex, lowercase | From `urn:btmh:1220…` in the magnet. Empty if v1-only. |
 | `torrentUrl` | URL | A `.torrent` link when the site has one (Nyaa). |
+| `downloadUrl` | URL | Direct-download sites only: the file itself, for Downloads' HTTP side. Fetched with the site's host fence. |
+| `fileName`, `format` | text | Direct sites only, when given (`epub`, `cbz`, `m4b`). |
+| `links` | `torrent` \| `direct` | Which half of Downloads takes this row. |
 | `detailsUrl` | URL | The site's page for this result. |
 | `needsResolve` | bool | True when no magnet, hash or torrentUrl yet; call `resolve` before downloading. |
 | `size` | bytes | 0 = unknown. |
@@ -29,7 +32,7 @@ has reviewed it in chat.md. Built on today's `TorrentResult`
 | `trusted` | bool | Site-level trust evidence (Nyaa trusted flag). |
 
 **Identity of a result** is `infoHashV1`, else `infoHashV2`, else
-`siteId + detailsUrl`. Duplicates across sites merge on the hash; the merged
+`siteId + detailsUrl` (always the case for direct rows). Duplicates across sites merge on the hash; the merged
 row keeps every site's name and the magnet with the most trackers.
 
 **Magnet rule (Agent 4 requirement 1).** Downloads uses `magnet` as given
@@ -66,9 +69,19 @@ sites answered" rather than "could not be reached".
 Site files, mirrors, selectors, politeness. Search owns all of it; the seam
 is the result row, `resolve`, and the per-site status.
 
+## Direct downloads (added 2026-12-16)
+
+LibGen, GetComics, AudioBookBay and similar move out of the app's native code
+(`BookDownloader`, `ComicDownloader`, `AudiobookDownloader`, `ComicDlsParse`)
+into Tankorent site files with `"links": "direct"`. Search hands Downloads a
+`downloadUrl` (after `resolve` when the site hides it behind mirror pages);
+Downloads' HTTP side owns fetching, resume and verification.
+
 ## Open for Agent 4
 
 1. Does Porla want `torrentUrl` passed through, or should search always turn
    it into a magnet/hash first?
 2. Is −1 for unknown seeders/leechers fine for the Downloads UI?
 3. Anything else Phase I already persists that keys on today's `sourceKey`?
+4. For direct links: does your HTTP side want the site's headers/referer
+   passed with `downloadUrl`, or only the URL?
