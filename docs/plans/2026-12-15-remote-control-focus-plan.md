@@ -317,3 +317,22 @@ Remote keys: Up from the Tankoban pill → dock; Back → Tankoban pill; Menu �
 Tankoban → featured Invincible → OK opens the comic series page with focus on Back (no Read action
 without GetComics); Down → + Library; Back → the hero's Read button. Known, not this slice: the dock
 overlaps the bottom of title pages (Compendium #1 row).
+
+## Batch test for Hemanth (slices 5–6, TCL G10, remote only)
+
+Build: master after f90d67d4d, fixed test key (installs over the current app; data kept).
+Agent installs it with `adb install -r` once Wireless debugging is on.
+
+1. **Play something.** Theatre → a movie or episode → Watch → a source. Does video play at all on the TV?
+   (Never tried on the TCL before; the most important line on this list.)
+2. **Player, controls hidden:** Left/Right skip by your seek step; OK pauses/plays; Up or Down shows controls.
+3. **Player, controls showing:** arrows move between buttons; open subtitles with OK; Back closes the
+   subtitle menu; Back again hides the controls; Back again leaves and you land on the card you started from.
+   Feel call: does Left/Right = skip and OK = pause feel right? Change it here if not.
+4. **Dock:** from any page, Up from the top pills (or Menu) → dock. Downloads/Vault open with OK; Back returns.
+5. **Nothing hidden under the dock:** scroll to the bottom of a title page — the last row is visible.
+6. **Search:** search icon → OK types with the TV keyboard; Down goes into results; Back → search icon.
+7. **A reader:** open a manga chapter or a book; Left/Right turn pages; OK shows controls; Back → the chapter.
+8. **Vinyl:** move through Vinyl's rows; open an album; Down to tracks; Back to the card.
+9. **Vault:** dock → Vault; move around; OK opens an item; Back → Vault, Back → dock.
+10. **Settings:** account icon → settings; switches flip with OK; Back out.
