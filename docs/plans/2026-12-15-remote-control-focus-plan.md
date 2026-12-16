@@ -309,3 +309,11 @@ account, Right to the Update button, OK opens Update, ONE Back closes it and the
 on the Update button. Earlier builds needed two Backs: Android's keyboard Back callback outranked
 ours after sign-in; c825a3959 hides it via InputMethodManager when focus leaves a text field.
 TV builds now sign with one fixed test key, so later APKs install over this one (`adb install -r`).
+
+## Slice 5 part 1 on the TCL, 2026-12-16
+
+98dfefd8e installed with `adb install -r` over the fixed-key build: data kept, straight to Home.
+Remote keys: Up from the Tankoban pill → dock; Back → Tankoban pill; Menu → dock; Menu → Tankoban pill.
+Tankoban → featured Invincible → OK opens the comic series page with focus on Back (no Read action
+without GetComics); Down → + Library; Back → the hero's Read button. Known, not this slice: the dock
+overlaps the bottom of title pages (Compendium #1 row).
