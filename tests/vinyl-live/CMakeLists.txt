@@ -13,11 +13,7 @@ add_library(vinyl_torrent_support STATIC
     ../../native/torrent/TankorentSearchService.cpp
     ../../native/torrent/TankorentWorkerIndexer.cpp
     ../../native/torrent/TankorentWorkerIndexer.h
-    ../../native/torrent/TorrentIndexer.cpp
-    ../../native/torrent/PirateBayIndexer.cpp
-    ../../native/torrent/ExtTorrentsIndexer.cpp
-    ../../native/torrent/TorrentsCsvIndexer.cpp
-    ../../native/torrent/KnabenIndexer.cpp)
+    ../../native/torrent/TorrentIndexer.cpp)
 target_include_directories(vinyl_torrent_support PUBLIC ../../native)
 target_link_libraries(vinyl_torrent_support PUBLIC Qt6::Core Qt6::Network)
 add_executable(vinyl_live_harness main.cpp
