@@ -131,7 +131,8 @@ private:
                 m_engine->observeOwnedRemoval(failed->handle, false, true, failed->error.value());
             }
             else if (auto* mra = lt::alert_cast<lt::metadata_received_alert>(a)) {
-                auto hash = m_engine->canonicalKeyForHandle(mra->handle);
+                auto hash = m_engine->pinnedKeyForHandle(mra->handle);
+                if (hash.isEmpty()) continue;
                 QString name;
                 qint64 totalSize = 0;
                 QJsonArray files;
@@ -153,10 +154,9 @@ private:
                 // Update record
                 {
                     QMutexLocker lock(&m_engine->m_mutex);
-                    if (m_engine->m_records.contains(hash)) {
-                        m_engine->m_records[hash].metadataReady = true;
-                        m_engine->m_records[hash].name = name;
-                    }
+                    if (m_engine->m_records.value(hash).handle != mra->handle) continue;
+                    m_engine->m_records[hash].metadataReady = true;
+                    m_engine->m_records[hash].name = name;
                 }
 
                 emit m_engine->metadataReady(hash, name, totalSize, files);
@@ -178,12 +178,20 @@ private:
                     emit m_engine->torrentAddedConfirmed(hash);
                 }
             }
+            else if (auto* rejected = lt::alert_cast<lt::fastresume_rejected_alert>(a)) {
+                // libtorrent rechecks local pieces itself. Keep this handle and
+                // its selected files. checkedOnly suppresses premature completion.
+                const auto key = m_engine->pinnedKeyForHandle(rejected->handle);
+                if (!key.isEmpty()) qWarning() << "Rechecking torrent" << key << rejected->error.value();
+            }
             else if (auto* tea = lt::alert_cast<lt::torrent_error_alert>(a)) {
-                auto hash = m_engine->canonicalKeyForHandle(tea->handle);
+                auto hash = m_engine->pinnedKeyForHandle(tea->handle);
+                if (hash.isEmpty()) continue;
                 emit m_engine->torrentError(hash, QString::fromStdString(tea->message()));
             }
             else if (auto* tfa = lt::alert_cast<lt::torrent_finished_alert>(a)) {
-                auto hash = m_engine->canonicalKeyForHandle(tfa->handle);
+                auto hash = m_engine->pinnedKeyForHandle(tfa->handle);
+                if (hash.isEmpty()) continue;
                 emit m_engine->torrentFinished(hash);
             }
             else if (auto* srd = lt::alert_cast<lt::save_resume_data_alert>(a)) {
@@ -301,6 +309,9 @@ private:
         for (auto& rec : m_engine->m_records) {
             if (!rec.handle.is_valid()) continue;
             if (rec.savePath == resolveTmp) continue;
+            // A selection hold is temporary. Do not save it as a user pause.
+            if (rec.selectingFiles && !rec.userPaused
+                && (rec.handle.flags() & lt::torrent_flags::paused)) continue;
             try {
                 rec.handle.save_resume_data(lt::torrent_handle::save_info_dict);
             } catch (...) {
@@ -597,6 +608,11 @@ void TorrentEngine::saveAllResumeData()
     for (auto& h : torrents) {
         if (!h.is_valid()) continue;
         if (h.status().save_path == resolveTmp) continue;
+        if (h.flags() & lt::torrent_flags::paused) {
+            QMutexLocker lock(&m_mutex);
+            const auto it = m_records.constFind(m_handleKeyById.value(h.id()));
+            if (it != m_records.cend() && it->selectingFiles && !it->userPaused) continue;
+        }
         try {
             h.save_resume_data(lt::torrent_handle::save_info_dict);
             ++count;
@@ -868,6 +884,80 @@ QString TorrentEngine::addMagnet(const QString& magnetUri, const QString& savePa
     if (handle.is_valid()) m_handleKeyById.insert(handle.id(), hash);   // pin identity for life
 
     return hash;
+}
+
+bool TorrentEngine::openSelection(const QString& hash, const QString& magnet,
+                                  const QString& savePath, bool replay)
+{
+    lt::error_code ec;
+    auto request = lt::parse_magnet_uri(magnet.toStdString(), ec);
+    if (ec || !request.info_hashes.has_v1()
+        || QByteArray::fromStdString(request.info_hashes.v1.to_string()).toHex() != hash.toLatin1())
+        return false;
+
+    // Never alias a handle already owned by another download or a stream.
+    request.save_path = savePath.toStdString();
+    request.flags |= lt::torrent_flags::upload_mode | lt::torrent_flags::duplicate_is_error;
+    request.flags &= ~(lt::torrent_flags::auto_managed | lt::torrent_flags::paused);
+    bool userPaused = false;
+    const auto restore = [&]() -> lt::torrent_handle {
+        QFile file(m_cacheDir + "/resume/" + hash + ".fastresume");
+        if (!file.open(QIODevice::ReadOnly) || file.size() <= 0 || file.size() > 64 * 1024 * 1024)
+            return {};
+        const auto data = file.readAll();
+        auto saved = lt::read_resume_data({data.constData(), static_cast<int>(data.size())}, ec);
+        if (ec || !saved.renamed_files.empty()
+            || QDir::cleanPath(QString::fromStdString(saved.save_path)) != QDir::cleanPath(savePath))
+            return {};
+        const auto hashes = saved.ti ? saved.ti->info_hashes() : saved.info_hashes;
+        if (hashes.v1 != request.info_hashes.v1 || saved.info_hashes.v1 != hashes.v1
+            || (request.info_hashes.has_v2() && request.info_hashes.v2 != hashes.v2)
+            || (saved.info_hashes.has_v2() && saved.info_hashes.v2 != hashes.v2))
+            return {};
+
+        // Even a valid checkpoint may describe cancelled siblings. Discard
+        // its admission policy and priorities before the session sees it.
+        const bool paused = (saved.flags & lt::torrent_flags::paused)
+                         && !(saved.flags & lt::torrent_flags::auto_managed);
+        if (!saved.ti) {
+            // A pause during metadata lookup must survive restart too.
+            if (paused) {
+                request.flags |= lt::torrent_flags::paused;
+                userPaused = true;
+            }
+            return {};
+        }
+        saved.flags = request.flags | lt::torrent_flags::paused;
+        saved.file_priorities.clear();
+        saved.piece_priorities.clear();
+        saved.save_path = request.save_path;
+        saved.trackers = request.trackers;
+        saved.tracker_tiers = request.tracker_tiers;
+        auto handle = m_session.add_torrent(std::move(saved), ec);
+        if (!ec && handle.is_valid()) userPaused = paused;
+        return handle;
+    };
+
+    QMutexLocker lock(&m_mutex);
+    if (m_records.contains(hash)) return false;
+    auto handle = replay ? restore() : lt::torrent_handle{};
+    if (!handle.is_valid()) {
+        ec.clear();
+        handle = m_session.add_torrent(std::move(request), ec);
+    }
+    if (ec || !handle.is_valid()) return false;
+    TorrentRecord rec;
+    rec.infoHash = hash;
+    rec.handle = handle;
+    rec.savePath = savePath;
+    rec.selectingFiles = true;
+    rec.userPaused = userPaused;
+    const auto status = handle.status();
+    rec.name = QString::fromStdString(status.name);
+    rec.metadataReady = status.has_metadata;
+    m_records.insert(hash, rec);
+    m_handleKeyById.insert(handle.id(), hash);
+    return true;
 }
 
 QString TorrentEngine::addFromResume(const QString& resumePath,
@@ -1393,7 +1483,7 @@ QJsonArray TorrentEngine::torrentFiles(const QString& infoHash) const
 // Mirrors torrentFiles() session/handle access pattern. piece_granularity flag
 // means libtorrent accumulates completed piece bytes per file rather than
 // waiting for the whole file to finish — critical for onPieceFinished callers.
-QJsonArray TorrentEngine::torrentFileProgress(const QString& infoHash) const
+QJsonArray TorrentEngine::torrentFileProgress(const QString& infoHash, bool checkedOnly) const
 {
     QJsonArray result;
     QMutexLocker lock(&m_mutex);
@@ -1406,6 +1496,12 @@ QJsonArray TorrentEngine::torrentFileProgress(const QString& infoHash) const
     if (!ti)
         return result;  // metadata not yet received
 
+    if (checkedOnly) {
+        const auto st = it->handle.status();
+        if (it->selectingFiles || st.state == lt::torrent_status::checking_files
+            || st.state == lt::torrent_status::checking_resume_data || st.errc)
+            return {};
+    }
     std::vector<int64_t> progress;
     it->handle.file_progress(progress, lt::torrent_handle::piece_granularity);
     for (int64_t bytes : progress)
@@ -2088,6 +2184,7 @@ void TorrentEngine::start() { qWarning("TorrentEngine: built without libtorrent"
 void TorrentEngine::stop() {}
 QString TorrentEngine::addMagnet(const QString&, const QString&, TorrentStartMode) { return {}; }
 QString TorrentEngine::addFromResume(const QString&, const QString&, bool) { return {}; }
+bool TorrentEngine::openSelection(const QString&, const QString&, const QString&, bool) { return false; }
 TorrentEngine::ResumeDiskState TorrentEngine::resumeDataDiskState(const QString&, const QString&) const { return {}; }
 void TorrentEngine::startTorrent(const QString&, const QString&) {}
 void TorrentEngine::moveStorage(const QString&, const QString&) {}
@@ -2122,7 +2219,7 @@ QList<TorrentStatus> TorrentEngine::allStatuses() const { return {}; }
 QJsonArray TorrentEngine::torrentFiles(const QString&) const { return {}; }
 bool TorrentEngine::hasTorrent(const QString&) const { return false; }
 bool TorrentEngine::hasMetadata(const QString&) const { return false; }
-QJsonArray TorrentEngine::torrentFileProgress(const QString&) const { return {}; }
+QJsonArray TorrentEngine::torrentFileProgress(const QString&, bool) const { return {}; }
 bool TorrentEngine::haveContiguousBytes(const QString&, int, qint64, qint64) const { return false; }
 bool TorrentEngine::havePiece(const QString&, int) const { return false; }
 void TorrentEngine::setPiecePriority(const QString&, int, int) {}

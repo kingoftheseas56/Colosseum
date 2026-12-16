@@ -52,14 +52,17 @@ class FakeEngine : public IMangaTorrentEngine {
 public:
     using IMangaTorrentEngine::IMangaTorrentEngine;
 
-    QString addMagnet(const QString& magnetUri, const QString& savePath, bool paused) override
+    QJsonArray verifiedBytes(const QString&) const override { return bytes; }
+    QJsonArray bytes;
+    QJsonArray sizes;
+    bool openSelection(const QString&, const QString& magnetUri, const QString& savePath, bool replay) override
     {
-        lastPaused = paused;
+        lastReplay = replay;
         lastMagnet = magnetUri;
         lastSavePath = savePath;
         ++addMagnetCount;
         callLog << QStringLiteral("addMagnet");
-        return QString(); // engine handle key unused by the downloader (v1 BTIH magnets)
+        return true;
     }
     void setFilePriorities(const QString& infoHash, const QVector<int>& p) override
     {
@@ -86,10 +89,18 @@ public:
     void emitMetadata(const QString& hash, const QJsonArray& files)
     {
         known.insert(hash.toLower(), files);
+        bytes = {};
+        sizes = {};
+        for (const auto& file : files) sizes.append(file.toObject().value("size"));
         emit metadataReady(hash, QStringLiteral("torrent"), 0, files);
     }
-    void emitProgress(const QString& hash, float fraction) { emit torrentProgress(hash, fraction, 0, 0, 0, 0); }
-    void emitFinished(const QString& hash) { emit torrentFinished(hash); }
+    void emitProgress(const QString& hash, float fraction) {
+        bytes = {};
+        for (const auto& size : sizes) bytes.append(qint64(size.toDouble() * fraction));
+        emit torrentProgress(hash, fraction, 0, 0, 0, 0);
+        bytes = {};
+    }
+    void emitFinished(const QString& hash) { if (bytes.isEmpty()) bytes = sizes; emit torrentFinished(hash); }
     void emitError(const QString& hash, const QString& msg) { emit torrentError(hash, msg); }
 
     bool removedHash(const QString& hash, bool deleteFiles) const
@@ -107,7 +118,7 @@ public:
         return false;
     }
 
-    bool lastPaused = false;
+    bool lastReplay = false;
     QString lastMagnet;
     QString lastSavePath;
     int addMagnetCount = 0;
@@ -174,9 +185,14 @@ int main(int argc, char** argv)
         MangaVolumeRequestLedger ledger(ledgerPath);
 
         downloader.download(v2, candidate);
-        require(engine.lastPaused, "metadata is inspected before payload download");
+        require(!engine.lastReplay && engine.startedHashes.isEmpty(), "metadata is inspected before payload download");
         engine.emitMetadata(hash, files);
         require(engine.priorities == QVector<int>({0, 7, 0}), "only v2 starts");
+        auto conflicting = candidate;
+        conflicting.magnetUri += QStringLiteral("&xt=urn:btmh:1220") + QString(64, 'b');
+        downloader.download(v3, conflicting);
+        require(downloader.ledgerRow(v3.id).volumeId.isEmpty(),
+                "a different set of torrent identities never silently joins the pack");
         downloader.download(v3, candidate);
         require(engine.priorities == QVector<int>({0, 7, 7}), "same hash unions requested files");
         ledger.reload();
@@ -237,6 +253,9 @@ int main(int argc, char** argv)
         require(QFileInfo::exists(finishedPaths.value(v2.id)), "the finished archive exists on disk");
         require(engine.removedHash(hash, false), "torrent removed but files kept after all volumes finish");
 
+        require(downloader.ledgerRow(v2.id).state == "validating", "transport waits for import");
+        downloader.importResult(v2.id, true);
+        downloader.importResult(v3.id, true);
         // Terminal rows leave active(); completed states persist.
         MangaVolumeRequestLedger ledger(ledgerPath);
         require(ledger.active().isEmpty(), "no active rows after all volumes complete");
@@ -331,10 +350,83 @@ int main(int argc, char** argv)
         FakeEngine engine2;
         MangaVolumeTorrentDownloader d2(&engine2, ledgerPath, saveRoot);
         require(engine2.addMagnetCount == 1, "replay re-adds the persisted torrent");
-        require(engine2.lastPaused, "replay re-adds PAUSED so metadata is re-inspected first");
+        require(engine2.lastReplay, "replay re-adds PAUSED so metadata is re-inspected first");
         require(engine2.startedHashes.isEmpty(), "replay does not start the payload before metadata");
         require(d2.statusOf(v2.id).value(QStringLiteral("state")).toString() != QStringLiteral("none"),
                 "the replayed intent is tracked by the fresh downloader");
+    }
+
+    {
+        QTemporaryDir dir;
+        const QString ledger = dir.filePath("ledger.json");
+        const QString root = dir.filePath("dl");
+        {
+            FakeEngine e;
+            MangaVolumeTorrentDownloader d(&e, ledger, root);
+            d.download(v2, candidate);
+            d.download(v3, candidate);
+            e.emitMetadata(hash, files);
+            require(d.cancel(v3.id), "cancel one pack member before exit");
+        }
+        {
+            FakeEngine e;
+            e.known.insert(hash, files);
+            MangaVolumeTorrentDownloader d(&e, ledger, root);
+            QCoreApplication::processEvents();
+            require(e.priorities == QVector<int>({0, 7, 0}), "saved metadata selects only the survivor");
+            const auto count = e.callLog.size();
+            e.emitMetadata(hash, files);
+            require(e.callLog.size() == count, "duplicate metadata has no effect");
+        }
+        {
+            FakeEngine e;
+            MangaVolumeTorrentDownloader d(&e, ledger, root);
+            e.known.insert(hash, files);
+            e.emitProgress(hash, 0);
+            require(e.priorities == QVector<int>({0, 7, 0}), "progress recovers a missed metadata event");
+            QFile archive(root + '/' + hash + "/Series v02.cbz");
+            require(archive.open(QIODevice::WriteOnly), "materialise survivor");
+            archive.close();
+            e.bytes = {0, 0, 0};
+            e.emitFinished(hash);
+            require(d.ledgerRow(v2.id).state == "downloading", "early finish cannot publish unchecked data");
+            e.sizes = {0, 48 * 1024 * 1024, 0};
+            e.emitProgress(hash, 1);
+            require(d.ledgerRow(v2.id).state == "validating", "verified data needs no second finish alert");
+        }
+        FakeEngine e;
+        MangaVolumeTorrentDownloader d(&e, ledger, root);
+        int imports = 0;
+        QObject::connect(&d, &MangaVolumeTorrentDownloader::finished, &d,
+                         [&](const QString& id, const QString&) { ++imports; d.importResult(id, true); });
+        QCoreApplication::processEvents();
+        require(imports == 1 && !e.addMagnetCount && MangaVolumeRequestLedger(ledger).active().isEmpty(),
+                "pending import recovers locally without a network session");
+        require(d.ledgerRow(v3.id).state == "cancelled", "cancelled sibling stays cancelled");
+    }
+
+    {
+        QTemporaryDir dir;
+        const QString ledger = dir.filePath("ledger.json");
+        const QString root = dir.filePath("dl");
+        {
+            FakeEngine e;
+            MangaVolumeTorrentDownloader d(&e, ledger, root);
+            d.download(v2, candidate);
+        }
+        FakeEngine e;
+        e.known.insert(hash, files);
+        MangaVolumeTorrentDownloader d(&e, ledger, root);
+        require(d.cancel(v2.id), "cancel before queued replay callback");
+        e.known.clear();
+        d.download(v3, candidate);
+        QCoreApplication::processEvents();
+        require(e.startedHashes.isEmpty(), "old metadata cannot start a replacement generation");
+        FakeEngine recovered;
+        MangaVolumeTorrentDownloader ready(&recovered, ledger, root, nullptr, true);
+        ready.replayActive([&](const QString& id) { return id == v3.id; });
+        require(!recovered.addMagnetCount && ready.ledgerRow(v3.id).state == "completed",
+                "already published volume needs no torrent after a crash");
     }
 
     // ── M-3(a) torrentError fails every requested volume + discards torrent ───
@@ -401,6 +493,8 @@ int main(int argc, char** argv)
         require(engine.removedHash(hash, false), "files kept because one volume landed (M-4)");
 
         MangaVolumeRequestLedger ledger(ledgerPath);
+        downloader.importResult(v2.id, true);
+        ledger.reload();
         require(ledger.row(v2.id).state == QStringLiteral("completed"), "v2 journaled completed");
         require(ledger.row(v3.id).state == QStringLiteral("failed"), "v3 journaled failed");
     }
@@ -582,7 +676,7 @@ int main(int argc, char** argv)
             // persisted expectation; matching metadata proceeds.
             FakeEngine engine2;
             MangaVolumeTorrentDownloader d2(&engine2, ledgerPath, saveRoot);
-            require(engine2.addMagnetCount == 1 && engine2.lastPaused,
+            require(engine2.addMagnetCount == 1 && engine2.lastReplay,
                     "replay re-adds the persisted torrent paused");
             engine2.emitMetadata(hash, files);
             require(engine2.priorities == QVector<int>({0, 7, 0}),

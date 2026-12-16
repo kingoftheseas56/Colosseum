@@ -37,6 +37,7 @@ struct VolumeRequestRow {
     QString expectedFilePath;
     QString state;  // awaiting_metadata / downloading / validating / completed / failed / cancelled
     QString coverUrl;
+    QString pickedFilePath;
 };
 
 class MangaVolumeRequestLedger {
@@ -49,7 +50,7 @@ public:
     // Advance a row's state (found by volumeId) and persist.
     void setState(const QString& volumeId, const QString& state);
     // One write that records the resolved file index AND the downloading state.
-    void markDownloading(const QString& volumeId, int pickedFileIndex);
+    void markDownloading(const QString& volumeId, int pickedFileIndex, const QString& path = {});
 
     // Snapshots (in insertion order).
     QList<VolumeRequestRow> all() const { return m_rows; }

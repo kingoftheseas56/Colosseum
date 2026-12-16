@@ -202,23 +202,10 @@ void MangaTorrentMetainfoFetcher::fetch(const QString& url, const QString& reque
 MangaTorrentEngineAdapter::MangaTorrentEngineAdapter(TorrentEngine* engine, QObject* parent)
     : IMangaTorrentEngine(parent), m_engine(engine)
 {
-    if (!m_engine)
-        return;
-
-    // Re-emit engine signals via QUEUED connections: a synchronous re-emit that
-    // TorrentEngine could fire while we are inside removeTorrent() (teardown)
-    // then lands on the transport on the next event-loop turn, never re-entrant.
-    connect(m_engine, &TorrentEngine::metadataReady,
-            this, &IMangaTorrentEngine::metadataReady, Qt::QueuedConnection);
-    connect(m_engine, &TorrentEngine::torrentProgress,
-            this, &IMangaTorrentEngine::torrentProgress, Qt::QueuedConnection);
-    connect(m_engine, &TorrentEngine::torrentFinished,
-            this, &IMangaTorrentEngine::torrentFinished, Qt::QueuedConnection);
-    connect(m_engine, &TorrentEngine::torrentError,
-            this, &IMangaTorrentEngine::torrentError, Qt::QueuedConnection);
 }
 
-QString MangaTorrentEngineAdapter::addMagnet(const QString& magnetUri, const QString& savePath, bool paused)
+bool MangaTorrentEngineAdapter::openSelection(const QString& hash, const QString& magnetUri,
+                                               const QString& savePath, bool replay)
 {
     // Bring the shared engine LIVE on first use — exactly like the comic/book downloaders
     // (ComicTorrentDownloader / BookTorrentDownloader) do. The engine is constructed dormant
@@ -243,11 +230,41 @@ QString MangaTorrentEngineAdapter::addMagnet(const QString& magnetUri, const QSt
     QString magnet = magnetUri;
     if (!magnet.contains(QStringLiteral("&tr="), Qt::CaseInsensitive)
         && !magnet.contains(QStringLiteral("?tr="), Qt::CaseInsensitive)) {
-        const QString hash = ComicTorrentMagnet::infoHash(magnet);
-        if (!hash.isEmpty())
-            magnet = BookTorrentMagnet::buildMagnet(hash);
+        const QString augmented = BookTorrentMagnet::buildMagnet(hash);
+        const auto trackers = augmented.indexOf(QStringLiteral("&tr="));
+        if (trackers >= 0) magnet += augmented.mid(trackers);
     }
-    return m_engine->addMagnet(magnet, savePath, paused);
+    if (m_routes.contains(hash)) return false;
+
+    // A cancelled registration cannot deliver queued events to a retry.
+    auto* route = new QObject(this);
+    m_routes.insert(hash, route);
+    const auto current = [this, route, hash](const QString& key) {
+        return key == hash && m_routes.value(key) == route;
+    };
+    connect(m_engine, &TorrentEngine::metadataReady, route,
+            [this, current](const QString& key, const QString& name, qint64 size, const QJsonArray& files) {
+                if (current(key)) emit metadataReady(key, name, size, files);
+            }, Qt::QueuedConnection);
+    connect(m_engine, &TorrentEngine::torrentProgress, route,
+            [this, current](const QString& key, float done, int dl, int ul, int peers, int seeds) {
+                if (current(key)) emit torrentProgress(key, done, dl, ul, peers, seeds);
+            }, Qt::QueuedConnection);
+    connect(m_engine, &TorrentEngine::torrentFinished, route, [this, current](const QString& key) {
+        if (current(key)) emit torrentFinished(key);
+    }, Qt::QueuedConnection);
+    connect(m_engine, &TorrentEngine::torrentError, route,
+            [this, current](const QString& key, const QString& message) {
+                if (current(key)) emit torrentError(key, message);
+            }, Qt::QueuedConnection);
+    if (m_engine->openSelection(hash, magnet, savePath, replay)) return true;
+    delete m_routes.take(hash);
+    return false;
+}
+
+QJsonArray MangaTorrentEngineAdapter::verifiedBytes(const QString& hash) const
+{
+    return m_engine->torrentFileProgress(hash, true);
 }
 
 void MangaTorrentEngineAdapter::setFilePriorities(const QString& infoHash, const QVector<int>& priorities)
@@ -264,8 +281,10 @@ void MangaTorrentEngineAdapter::startTorrent(const QString& infoHash, const QStr
 
 void MangaTorrentEngineAdapter::removeTorrent(const QString& infoHash, bool deleteFiles)
 {
-    if (m_engine)
+    if (auto* route = m_routes.take(infoHash)) {
+        route->deleteLater();
         m_engine->removeTorrent(infoHash, deleteFiles);
+    }
 }
 
 QJsonArray MangaTorrentEngineAdapter::torrentFiles(const QString& infoHash) const
@@ -306,7 +325,7 @@ MangaTankobanService::MangaTankobanService(QNetworkAccessManager* searchNam,
         adapter,
         mv + QStringLiteral("/torrent/volume-requests.json"),
         mv + QStringLiteral("/torrent"),
-        this);
+        this, /*deferReplay=*/true);
 
     m_index    = new MangaVolumeIndex(base, this);
     // Startup recovery is deliberately detached from construction. The worker
@@ -340,6 +359,9 @@ MangaTankobanService::MangaTankobanService(QNetworkAccessManager* searchNam,
     m_recoveryWatcher = new QFutureWatcher<void>(this);
     connect(m_recoveryWatcher, &QFutureWatcher<void>::finished, this, [this]() {
         m_index->reload();
+        m_transport->replayActive([this](const QString& id) {
+            return m_index->statusOf(id).value(QStringLiteral("state")).toString() == QStringLiteral("ready");
+        });
         m_recoveryReady = true;
         emit recoveryReadyChanged();
 
@@ -443,9 +465,15 @@ void MangaTankobanService::wireSignals()
     }
 
     connect(m_ingestor, &MangaVolumeArchiveIngestor::finished, this,
-            [this](const QString& volId) { onAcquired(volId); });
+            [this](const QString& volId) {
+                m_transport->importResult(volId, true);
+                onAcquired(volId);
+            });
     connect(m_ingestor, &MangaVolumeArchiveIngestor::failed, this,
-            [this](const QString& volId, const QString& reason) { onFailed(volId, reason); });
+            [this](const QString& volId, const QString& reason) {
+                m_transport->importResult(volId, false);
+                onFailed(volId, reason);
+            });
 
     if (m_packer) {
         connect(m_packer, &MangaVolumePacker::progress, this,

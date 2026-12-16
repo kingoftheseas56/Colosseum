@@ -125,6 +125,10 @@ public:
                          ? TorrentStartMode::MetadataOnly : TorrentStartMode::Queued);
     }
     QString addFromResume(const QString& resumePath, const QString& savePath, bool paused);
+    // The owning journal supplies the v1 key and destination. A checkpoint
+    // can supply verified metadata and progress, never the file selection.
+    bool openSelection(const QString& hash, const QString& magnet, const QString& savePath,
+                       bool replay);
     // EXTERNAL_DELETE_RECONCILE (2026-06-12) — pre-add disk probe for the
     // startup restore loop. Parses a .fastresume WITHOUT touching the session
     // and reports whether the torrent had prior progress and whether any of
@@ -268,7 +272,7 @@ public:
     // Uses piece_granularity flag so the count updates on every piece_finished
     // alert rather than waiting for file completion. Empty array on unknown hash
     // or no torrent_info yet (metadata still pending).
-    QJsonArray torrentFileProgress(const QString& infoHash) const;
+    QJsonArray torrentFileProgress(const QString& infoHash, bool checkedOnly = false) const;
 
     // Check if contiguous bytes [fileOffset .. fileOffset+length) are fully downloaded.
     // Used by StreamEngine to verify the file header is available before handing to player.

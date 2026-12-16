@@ -118,7 +118,7 @@ private:
 
 #ifdef HAS_LIBTORRENT
 // Real torrent-engine seam: wraps the concrete, non-virtual TorrentEngine and
-// forwards addMagnet/setFilePriorities/startTorrent/removeTorrent/torrentFiles,
+// forwards openSelection/setFilePriorities/startTorrent/removeTorrent/torrentFiles,
 // re-emitting metadataReady/torrentProgress/torrentFinished/torrentError. The
 // re-emit is connected Qt::QueuedConnection so a synchronous engine callback
 // during removeTorrent can never re-enter the transport's teardown.
@@ -126,12 +126,15 @@ class MangaTorrentEngineAdapter : public IMangaTorrentEngine {
     Q_OBJECT
 public:
     explicit MangaTorrentEngineAdapter(TorrentEngine* engine, QObject* parent = nullptr);
-    QString addMagnet(const QString& magnetUri, const QString& savePath, bool paused) override;
+    bool openSelection(const QString& hash, const QString& magnetUri,
+                       const QString& savePath, bool replay) override;
+    QJsonArray verifiedBytes(const QString& hash) const override;
     void setFilePriorities(const QString& infoHash, const QVector<int>& priorities) override;
     void startTorrent(const QString& infoHash, const QString& savePath) override;
     void removeTorrent(const QString& infoHash, bool deleteFiles) override;
     QJsonArray torrentFiles(const QString& infoHash) const override;
 private:
+    QHash<QString, QObject*> m_routes;
     TorrentEngine* m_engine = nullptr;
 };
 #endif // HAS_LIBTORRENT

@@ -147,6 +147,42 @@ public:
         restarted.resumeTorrent(hash);
         if (!check(mode(false, true, false), "restored download rejoins the queue")) return 1;
         restarted.stop();
+
+        TorrentEngine selected(dir.path());
+        selected.m_session.apply_settings(settings);
+        if (!check(!selected.openSelection(other, magnet, dir.path(), true),
+                   "journal identity must match the magnet")) return 1;
+        if (!check(selected.openSelection(hash, magnet, dir.path(), true)
+                   && selected.torrentFiles(hash).size() == 2,
+                   "journal replay exposes saved metadata without a peer")) return 1;
+        h = selected.m_records.value(hash).handle;
+        selected.startAlertWorker();
+        if (!check(mode(true, false, true) && !selected.openSelection(hash, magnet, dir.path(), true),
+                   "restoration holds one paused handle before selection")) return 1;
+        selected.setFilePriorities(hash, {7, 0});
+        selected.startTorrent(hash, dir.path());
+        if (!check(waitFor([&]{ return mode(false, true, false); })
+                   && h.get_file_priorities().size() == 2
+                   && h.get_file_priorities()[1] == lt::dont_download,
+                   "survivors replace stale priorities before queue admission")) return 1;
+        selected.pauseTorrent(hash);
+        selected.stop();
+
+        TorrentEngine held(dir.path());
+        if (!check(held.openSelection(hash, magnet, dir.path(), true), "restore explicit pause")) return 1;
+        h = held.m_records.value(hash).handle;
+        held.setFilePriorities(hash, {0, 7});
+        held.startTorrent(hash, dir.path());
+        if (!check(mode(true, false, true), "selection never overrides a saved user pause")) return 1;
+        QFile corrupt(resumePath);
+        if (!corrupt.open(QIODevice::WriteOnly | QIODevice::Truncate)) return 1;
+        corrupt.write("bad checkpoint");
+        corrupt.close();
+        TorrentEngine fallback(dir.path());
+        if (!check(fallback.openSelection(hash, magnet, dir.path(), true), "bad checkpoint falls back")) return 1;
+        h = fallback.m_records.value(hash).handle;
+        if (!check(mode(false, false, true) && fallback.torrentFiles(hash).isEmpty(),
+                   "fallback admits metadata only")) return 1;
         std::puts("TORRENT_CONTROLS_OK");
         return 0;
     }

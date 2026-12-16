@@ -6,10 +6,8 @@
 // pick + priorities, progress throttle, finished-verify-then-emit) but with the
 // two behaviours volume mode needs:
 //
-//   1. Metadata is inspected BEFORE any payload downloads. A candidate is added
-//      PAUSED; only after its metadata arrives, the exact volume file is
-//      resolved, priorities are set to that file, and the torrent is STARTED.
-//      (ComicTorrent adds paused=false and lets everything trickle.)
+//   1. Only metadata may be fetched until the surviving requests have
+//      been matched to specific files and their priorities applied.
 //
 //   2. One torrent can serve SEVERAL requested volumes. Jobs are keyed by
 //      infoHash; each carries a set of requested volume intents. Adding a second
@@ -20,13 +18,13 @@
 // replay exactly the downloads still in flight.
 //
 // The engine is reached through the abstract IMangaTorrentEngine seam so this
-// unit is harness-testable without libtorrent. The concrete adapter over the
-// real TorrentEngine is wired in a later task.
+// unit is harness-testable without libtorrent. MangaTankobanService supplies the adapter.
 
 #include "MangaVolumeRequestLedger.h"
 #include "MangaNyaaSource.h"          // MangaTankoban::MangaNyaaCandidate
 #include "engine/MangaTankobanTypes.h" // MangaTankoban::VolumeRecord
 
+#include <functional>
 #include <QHash>
 #include <QJsonArray>
 #include <QList>
@@ -43,7 +41,10 @@ class IMangaTorrentEngine : public QObject {
     Q_OBJECT
 public:
     using QObject::QObject;
-    virtual QString addMagnet(const QString& magnetUri, const QString& savePath, bool paused) = 0;
+    virtual bool openSelection(const QString& hash, const QString& magnetUri,
+                               const QString& savePath, bool replay) = 0;
+    // Per-file piece-verified counts. Empty while checking or awaiting selection.
+    virtual QJsonArray verifiedBytes(const QString&) const = 0;
     virtual void setFilePriorities(const QString& infoHash, const QVector<int>& priorities) = 0;
     virtual void startTorrent(const QString& infoHash, const QString& savePath) = 0;
     virtual void removeTorrent(const QString& infoHash, bool deleteFiles) = 0;
@@ -75,7 +76,9 @@ public:
     MangaVolumeTorrentDownloader(IMangaTorrentEngine* engine,
                                  const QString& ledgerPath,
                                  const QString& saveRoot,
-                                 QObject* parent = nullptr);
+                                 QObject* parent = nullptr, bool deferReplay = false);
+    void replayActive(const std::function<bool(const QString&)>& alreadyReady = {});
+    void importResult(const QString& volumeId, bool success);
     ~MangaVolumeTorrentDownloader() override;
 
     // Request `volume` from `candidate`. If the candidate's torrent is already
@@ -130,6 +133,8 @@ private:
         QString saveDir;
         bool    metadataKnown = false;
         bool    started = false;
+        bool    replay = false;
+        quint64 generation = 0;
         QJsonArray files;
         QList<Intent> intents;  // one per requested volume of this torrent
     };
@@ -139,9 +144,10 @@ private:
     void onProgress(const QString& infoHash, float fraction,
                     int dl, int ul, int peers, int seeds);
     void onFinished(const QString& infoHash);
+    void reconcile(Job* job, const QJsonArray& bytes);
     void onError(const QString& infoHash, const QString& message);
 
-    void replayActive();
+    void attach(Job* job, bool replay);
     void addIntent(Job* job, const MangaTankoban::VolumeRecord& volume, const QString& state,
                    const MangaVolumeExpectation& expectation = MangaVolumeExpectation{});
     void writeLedgerRow(Job* job, const MangaTankoban::VolumeRecord& volume, const QString& state,
@@ -161,6 +167,8 @@ private:
     IMangaTorrentEngine* m_engine = nullptr;
     MangaTankoban::MangaVolumeRequestLedger m_ledger;
     QString m_saveRoot;
+    bool m_replayed = false;
+    quint64 m_generation = 0;
     QHash<QString, Job*> m_jobs;             // by infoHash
     QHash<QString, QString> m_hashByVolume;  // volumeId -> infoHash
 };

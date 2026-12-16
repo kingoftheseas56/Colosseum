@@ -147,11 +147,14 @@ class FakeEngine : public IMangaTorrentEngine {
 public:
     using IMangaTorrentEngine::IMangaTorrentEngine;
 
-    QString addMagnet(const QString& magnetUri, const QString& savePath, bool paused) override
+    QJsonArray verifiedBytes(const QString&) const override { return bytes; }
+    QJsonArray bytes;
+    QJsonArray sizes;
+    bool openSelection(const QString&, const QString& magnetUri, const QString& savePath, bool replay) override
     {
-        lastPaused = paused; lastMagnet = magnetUri; lastSavePath = savePath;
+        lastReplay = replay; lastMagnet = magnetUri; lastSavePath = savePath;
         ++addMagnetCount;
-        return QString();
+        return true;
     }
     void setFilePriorities(const QString&, const QVector<int>& p) override { priorities = p; }
     void startTorrent(const QString& infoHash, const QString&) override { startedHashes << infoHash.toLower(); }
@@ -161,13 +164,21 @@ public:
     void emitMetadata(const QString& hash, const QJsonArray& files)
     {
         known.insert(hash.toLower(), files);
+        bytes = {};
+        sizes = {};
+        for (const auto& file : files) sizes.append(file.toObject().value("size"));
         emit metadataReady(hash, QStringLiteral("torrent"), 0, files);
     }
-    void emitFinished(const QString& hash) { emit torrentFinished(hash); }
+    void emitFinished(const QString& hash) { if (bytes.isEmpty()) bytes = sizes; emit torrentFinished(hash); }
     void emitProgress(const QString& hash, float fraction)
-    { emit torrentProgress(hash, fraction, 0, 0, 0, 0); }
+    {
+        bytes = {};
+        for (const auto& size : sizes) bytes.append(qint64(size.toDouble() * fraction));
+        emit torrentProgress(hash, fraction, 0, 0, 0, 0);
+        bytes = {};
+    }
 
-    bool lastPaused = false;
+    bool lastReplay = false;
     QString lastMagnet, lastSavePath;
     int addMagnetCount = 0;
     QVector<int> priorities;
@@ -533,7 +544,7 @@ int main(int argc, char** argv)
             "an un-acquired volume reports state none");
     service.downloadNyaa(vol2Id, hash2);
     require(engine.addMagnetCount == 1, "the chosen candidate reaches the transport");
-    require(engine.lastPaused, "the candidate is added paused for metadata inspection");
+    require(!engine.lastReplay && engine.startedHashes.isEmpty(), "the candidate is added paused for metadata inspection");
     engine.emitMetadata(hash2, packFiles());
     require(engine.startedHashes.count(hash2) == 1, "the resolved volume torrent starts");
 
@@ -665,6 +676,7 @@ int main(int argc, char** argv)
                 "a resumed torrent that finishes ingests with ledger-recovered provenance");
         require(rService.statusOf(rVolId).value(QStringLiteral("state")).toString() == QStringLiteral("ready"),
                 "the resumed volume becomes exactly one canonical ready record (no orphan)");
+        require(rTransport.ledgerRow(rVolId).state == "completed", "library commit acknowledges import");
         require(rIndex.localPages(rVolId).size() == 3,
                 "the ledger-recovered ready volume exposes its three extracted pages");
     }

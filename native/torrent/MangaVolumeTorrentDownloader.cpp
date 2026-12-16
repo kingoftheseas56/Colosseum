@@ -5,7 +5,8 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
-#include <QSet>
+#include <QRegularExpression>
+#include <QUrlQuery>
 
 using MangaTankoban::MangaNyaaCandidate;
 using MangaTankoban::VolumeRecord;
@@ -13,12 +14,43 @@ using MangaTankoban::VolumeRequestRow;
 
 namespace {
 constexpr int kProgressThrottleMs = 500;
+
+QStringList identities(const QString& magnet)
+{
+    auto keys = QUrlQuery(QUrl(magnet)).allQueryItemValues(QStringLiteral("xt"), QUrl::FullyDecoded);
+    for (auto& key : keys) key = key.toLower();
+    keys.sort();
+    return keys;
+}
+
+bool validRequest(const QString& hash, const QString& magnet)
+{
+    static const QRegularExpression hex(QStringLiteral("^[0-9a-f]{40}$"));
+    const auto keys = identities(magnet);
+    return hash.size() == 40 && hex.match(hash).hasMatch() && QUrl(magnet).scheme() == "magnet"
+        && keys.filter(QStringLiteral("urn:btih:")).size() == 1
+        && keys.contains(QStringLiteral("urn:btih:") + hash)
+        && keys.filter(QStringLiteral("urn:btmh:")).size() <= 1;
+}
+
+bool safeFile(const QString& dir, const QString& relative)
+{
+    if (relative.isEmpty() || relative.contains(':') || relative.contains('\\')
+        || QDir::isAbsolutePath(relative) || QFileInfo(dir).isSymLink()) return false;
+    QString path = dir;
+    for (const auto& part : relative.split('/')) {
+        if (part.isEmpty() || part == "." || part == "..") return false;
+        path += '/' + part;
+        if (QFileInfo(path).isSymLink()) return false;
+    }
+    return true;
+}
 } // namespace
 
 MangaVolumeTorrentDownloader::MangaVolumeTorrentDownloader(IMangaTorrentEngine* engine,
                                                            const QString& ledgerPath,
                                                            const QString& saveRoot,
-                                                           QObject* parent)
+                                                           QObject* parent, bool deferReplay)
     : QObject(parent), m_engine(engine), m_ledger(ledgerPath), m_saveRoot(saveRoot)
 {
     if (m_engine) {
@@ -31,7 +63,7 @@ MangaVolumeTorrentDownloader::MangaVolumeTorrentDownloader(IMangaTorrentEngine* 
         connect(m_engine, &IMangaTorrentEngine::torrentError,
                 this, &MangaVolumeTorrentDownloader::onError);
     }
-    replayActive();
+    if (!deferReplay) replayActive();
 }
 
 MangaVolumeTorrentDownloader::~MangaVolumeTorrentDownloader()
@@ -58,39 +90,97 @@ QString MangaVolumeTorrentDownloader::reasonFor(int pickFailure)
 }
 
 // ── Replay after restart ────────────────────────────────────────────────────
-// Reconstruct every still-in-flight intent from the journal and re-add each
-// torrent PAUSED so metadata is re-inspected before any payload resumes. The
-// prior pick is forgotten deliberately: libtorrent re-emits metadata on re-add
-// and the file is re-resolved from that, keeping the restart path honest.
-void MangaVolumeTorrentDownloader::replayActive()
+void MangaVolumeTorrentDownloader::replayActive(const std::function<bool(const QString&)>& alreadyReady)
 {
-    const QList<VolumeRequestRow> rows = m_ledger.active();
-    for (const VolumeRequestRow& row : rows) {
+    if (m_replayed) return;
+    m_replayed = true;
+    const auto rows = m_ledger.active();
+    for (const auto& row : rows) {
+        if (row.volumeId.isEmpty() || m_hashByVolume.contains(row.volumeId)) continue;
+        if (alreadyReady && alreadyReady(row.volumeId)) {
+            m_ledger.setState(row.volumeId, QStringLiteral("completed"));
+            continue;
+        }
+        const QString dir = saveDirFor(row.infoHash);
+        if (!validRequest(row.infoHash, row.magnetUri)
+            || (row.state != "awaiting_metadata" && row.state != "downloading" && row.state != "validating")
+            || (!row.savePath.isEmpty() && QDir::cleanPath(row.savePath) != QDir::cleanPath(dir))
+            || QFileInfo(dir).isSymLink()) continue;
+
+        const QString path = dir + '/' + row.pickedFilePath;
+        if (row.state == "validating" && row.pickedFileIndex >= 0
+            && (row.expectedFileIndex < 0 || (row.expectedFileIndex == row.pickedFileIndex
+                && QDir::fromNativeSeparators(row.expectedFilePath) == row.pickedFilePath))
+            && safeFile(dir, row.pickedFilePath) && QFileInfo(path).isFile()) {
+            QMetaObject::invokeMethod(this, [this, id = row.volumeId, path] {
+                if (m_ledger.row(id).state == "validating") emit finished(id, path);
+            }, Qt::QueuedConnection);
+            continue;
+        }
+
         Job* job = m_jobs.value(row.infoHash);
         if (!job) {
             job = new Job;
-            job->infoHash  = row.infoHash;
+            job->infoHash = row.infoHash;
             job->magnetUri = row.magnetUri;
-            job->saveDir   = row.savePath.isEmpty() ? saveDirFor(row.infoHash) : row.savePath;
+            job->saveDir = dir;
             m_jobs.insert(row.infoHash, job);
+        } else if (identities(job->magnetUri) != identities(row.magnetUri)) {
+            continue;
         }
         Intent intent;
-        intent.volumeId     = row.volumeId;
+        intent.volumeId = row.volumeId;
         intent.volumeNumber = row.volumeNumber;
-        intent.seriesId     = row.seriesId;
-        // Arc 18 M6: a persisted expectation rides the replay, so a resumed
-        // download re-confirms the indexed identity against fresh metadata.
-        intent.expectIndex  = row.expectedFileIndex;
-        intent.expectPath   = row.expectedFilePath;
+        intent.seriesId = row.seriesId;
+        intent.expectIndex = row.expectedFileIndex;
+        intent.expectPath = row.expectedFilePath;
+        if (intent.expectIndex < 0 && !row.pickedFilePath.isEmpty()) {
+            intent.expectIndex = row.pickedFileIndex;
+            intent.expectPath = row.pickedFilePath;
+        }
         job->intents.append(intent);
         m_hashByVolume.insert(row.volumeId, row.infoHash);
-        m_ledger.setState(row.volumeId, QStringLiteral("awaiting_metadata"));
     }
-    for (Job* job : m_jobs) {
-        QDir().mkpath(job->saveDir);
-        if (m_engine)
-            m_engine->addMagnet(job->magnetUri, job->saveDir, /*paused=*/true);
+    const auto keys = m_jobs.keys();
+    for (const auto& key : keys)
+        if (Job* job = m_jobs.value(key); job && !job->generation) attach(job, true);
+}
+
+void MangaVolumeTorrentDownloader::attach(Job* job, bool replay)
+{
+    const QString hash = job->infoHash;
+    const auto generation = job->generation = ++m_generation;
+    job->replay = replay;
+    if (!m_engine || QFileInfo(job->saveDir).isSymLink() || !QDir().mkpath(job->saveDir)
+        || !QFileInfo(job->saveDir).isWritable()
+        || !m_engine->openSelection(hash, job->magnetUri, job->saveDir, replay)) {
+        m_jobs.remove(hash);
+        for (auto& intent : job->intents) {
+            m_hashByVolume.remove(intent.volumeId);
+            if (!replay) failIntent(intent, QStringLiteral("cannot open torrent or destination"));
+        }
+        delete job;
+        return;
     }
+    const auto intents = job->intents;
+    for (const auto& intent : intents) {
+        emit resolving(intent.volumeId);
+        if (m_jobs.value(hash) != job || job->generation != generation) return;
+    }
+    const auto files = m_engine->torrentFiles(hash);
+    if (files.isEmpty()) return;
+    auto deliver = [this, hash, generation, files] {
+        const auto current = m_jobs.value(hash);
+        if (current && current->generation == generation) onMetadataReady(hash, {}, 0, files);
+    };
+    if (replay) QMetaObject::invokeMethod(this, deliver, Qt::QueuedConnection);
+    else deliver();
+}
+
+void MangaVolumeTorrentDownloader::importResult(const QString& id, bool success)
+{
+    if (m_ledger.row(id).state == "validating")
+        m_ledger.setState(id, success ? QStringLiteral("completed") : QStringLiteral("failed"));
 }
 
 void MangaVolumeTorrentDownloader::writeLedgerRow(Job* job, const VolumeRecord& volume,
@@ -142,11 +232,11 @@ void MangaVolumeTorrentDownloader::download(const VolumeRecord& volume,
 {
     const QString volumeId = volume.id;
     const QString hash = candidate.infoHash.trimmed().toLower();
-    if (volumeId.isEmpty() || hash.size() != 40) {
+    if (volumeId.isEmpty() || !validRequest(hash, candidate.magnetUri)) {
         emit failed(volumeId, QStringLiteral("bad volume id / infoHash"));
         return;
     }
-    if (m_hashByVolume.contains(volumeId))
+    if (m_hashByVolume.contains(volumeId) || m_ledger.row(volumeId).state == "validating")
         return;  // this exact volume is already requested
     if (!m_engine) {
         emit failed(volumeId, QStringLiteral("torrent engine unavailable"));
@@ -155,29 +245,19 @@ void MangaVolumeTorrentDownloader::download(const VolumeRecord& volume,
 
     Job* job = m_jobs.value(hash);
     if (!job) {
-        // Brand-new torrent: add PAUSED, journal the intent, and wait for metadata
-        // before touching the payload. Nyaa magnets are v1 BTIH, so the engine's
-        // signals key on the same infoHash we passed (a later task adds hybrid
-        // v1/v2 rebind if a source ever needs it).
         job = new Job;
         job->infoHash  = hash;
         job->magnetUri = candidate.magnetUri;
         job->saveDir   = saveDirFor(hash);
         m_jobs.insert(hash, job);
 
-        QDir().mkpath(job->saveDir);
-        m_engine->addMagnet(candidate.magnetUri, job->saveDir, /*paused=*/true);
         addIntent(job, volume, QStringLiteral("awaiting_metadata"), expectation);
-        emit resolving(volumeId);
+        attach(job, false);
+        return;
+    }
 
-        // Mirror ComicTorrent: if the engine already holds metadata (e.g. a
-        // re-add of a live torrent) resolve immediately instead of waiting.
-        const QJsonArray existing = m_engine->torrentFiles(hash);
-        if (!existing.isEmpty()) {
-            job->metadataKnown = true;
-            job->files = existing;
-            resolveJob(job);
-        }
+    if (identities(job->magnetUri) != identities(candidate.magnetUri)) {
+        emit failed(volumeId, QStringLiteral("conflicting torrent identity"));
         return;
     }
 
@@ -248,22 +328,25 @@ void MangaVolumeTorrentDownloader::resolveJob(Job* job)
             intent.pickedIndex = p.index;
             intent.pickedName  = livePath;
             intent.fileSize    = p.size;
-            picked.append(p.index);
-            m_ledger.markDownloading(intent.volumeId, p.index);
+        } else {
+            const MangaVolumeFilePicker::MangaVolumePick p =
+                MangaVolumeFilePicker::pick(intent.volumeNumber, job->files);
+            if (p.index < 0 || p.failure != MangaVolumeFilePicker::PickFailure::None) {
+                failIntent(intent, reasonFor(static_cast<int>(p.failure)));
+                continue;
+            }
+            intent.pickedIndex = p.index;
+            intent.pickedName  = p.path;
+            intent.pickedName.replace(QLatin1Char('\\'), QLatin1Char('/'));
+            intent.fileSize    = p.size;
+        }
+        if (intent.pickedIndex >= job->files.size() || intent.fileSize <= 0
+            || !safeFile(job->saveDir, intent.pickedName)) {
+            failIntent(intent, QStringLiteral("invalid archive path or size"));
             continue;
         }
-        const MangaVolumeFilePicker::MangaVolumePick p =
-            MangaVolumeFilePicker::pick(intent.volumeNumber, job->files);
-        if (p.index < 0 || p.failure != MangaVolumeFilePicker::PickFailure::None) {
-            failIntent(intent, reasonFor(static_cast<int>(p.failure)));
-            continue;
-        }
-        intent.pickedIndex = p.index;
-        intent.pickedName  = p.path;
-        intent.pickedName.replace(QLatin1Char('\\'), QLatin1Char('/'));
-        intent.fileSize    = p.size;
-        picked.append(p.index);
-        m_ledger.markDownloading(intent.volumeId, p.index);
+        picked.append(intent.pickedIndex);
+        m_ledger.markDownloading(intent.volumeId, intent.pickedIndex, intent.pickedName);
     }
 
     if (!hasLiveIntent(job)) {
@@ -285,37 +368,51 @@ void MangaVolumeTorrentDownloader::onMetadataReady(const QString& infoHash, cons
                                                    qint64, const QJsonArray& files)
 {
     Job* job = m_jobs.value(infoHash.toLower());
-    if (!job)
+    if (!job || job->metadataKnown || files.isEmpty())
         return;
     job->metadataKnown = true;
     job->files = files;
     resolveJob(job);
 }
 
-void MangaVolumeTorrentDownloader::onProgress(const QString& infoHash, float fraction,
+void MangaVolumeTorrentDownloader::onProgress(const QString& infoHash, float,
                                               int, int, int, int)
 {
     Job* job = m_jobs.value(infoHash.toLower());
     if (!job)
         return;
+    if (!job->metadataKnown) {
+        onMetadataReady(infoHash, {}, 0, m_engine->torrentFiles(job->infoHash));
+        return;
+    }
+    const auto bytes = m_engine->verifiedBytes(job->infoHash);
+    if (bytes.isEmpty()) return;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    for (Intent& intent : job->intents) {
-        if (intent.terminal || intent.pickedIndex < 0 || intent.fileSize <= 0)
-            continue;
-        intent.received = static_cast<qint64>(fraction * static_cast<float>(intent.fileSize));
+    const auto generation = job->generation;
+    const auto hash = job->infoHash;
+    for (auto& intent : job->intents) {
+        if (intent.terminal || intent.pickedIndex < 0) continue;
+        intent.received = bytes.at(intent.pickedIndex).toInteger();
         if (intent.lastProgressEmit == 0 || now - intent.lastProgressEmit >= kProgressThrottleMs) {
             intent.lastProgressEmit = now;
-            emit progress(intent.volumeId, static_cast<double>(intent.received),
-                          static_cast<double>(intent.fileSize));
+            emit progress(intent.volumeId, double(intent.received), double(intent.fileSize));
+            if (m_jobs.value(hash) != job || job->generation != generation) return;
         }
     }
+    reconcile(job, bytes);
 }
 
 void MangaVolumeTorrentDownloader::onFinished(const QString& infoHash)
 {
-    Job* job = m_jobs.value(infoHash.toLower());
-    if (!job)
-        return;
+    if (Job* job = m_jobs.value(infoHash.toLower()); job && job->started)
+        reconcile(job, m_engine->verifiedBytes(job->infoHash));
+}
+
+void MangaVolumeTorrentDownloader::reconcile(Job* job, const QJsonArray& bytes)
+{
+    if (!job->started || bytes.size() != job->files.size()) return;
+    for (const auto& intent : job->intents)
+        if (!intent.terminal && bytes.at(intent.pickedIndex).toInteger(-1) < intent.fileSize) return;
 
     // Emit finished per requested volume INDEPENDENTLY so each can be ingested
     // on its own; verify the resolved archive exists before claiming success.
@@ -323,15 +420,14 @@ void MangaVolumeTorrentDownloader::onFinished(const QString& infoHash)
     for (Intent& intent : job->intents) {
         if (intent.terminal || intent.pickedIndex < 0)
             continue;
-        m_ledger.setState(intent.volumeId, QStringLiteral("validating"));
         const QString path = job->saveDir + QLatin1Char('/') + intent.pickedName;
-        if (!QFileInfo::exists(path)) {
+        if (!safeFile(job->saveDir, intent.pickedName) || !QFileInfo(path).isFile()) {
             failIntent(intent, QStringLiteral("finished but archive is missing: %1")
                                    .arg(intent.pickedName));
             continue;
         }
         intent.terminal = true;
-        m_ledger.setState(intent.volumeId, QStringLiteral("completed"));
+        m_ledger.setState(intent.volumeId, QStringLiteral("validating"));
         m_hashByVolume.remove(intent.volumeId);
         anySuccess = true;
         emit finished(intent.volumeId, path);
@@ -360,8 +456,11 @@ bool MangaVolumeTorrentDownloader::cancel(const QString& volumeId)
 {
     const QString hash = m_hashByVolume.value(volumeId);
     Job* job = m_jobs.value(hash);
-    if (!job)
-        return false;
+    if (!job) {
+        if (m_ledger.row(volumeId).state != "validating") return false;
+        m_ledger.setState(volumeId, QStringLiteral("cancelled"));
+        return true;
+    }
 
     bool found = false;
     for (Intent& intent : job->intents) {
@@ -463,7 +562,9 @@ void MangaVolumeTorrentDownloader::tearDown(Job* job, bool deleteFiles)
         m_hashByVolume.remove(intent.volumeId);
     m_jobs.remove(hash);
 
+    for (const auto& row : m_ledger.active())
+        if (row.infoHash == hash) deleteFiles = false;
     if (m_engine)
-        m_engine->removeTorrent(hash, deleteFiles);
+        m_engine->removeTorrent(hash, deleteFiles && !job->replay);
     delete job;
 }
