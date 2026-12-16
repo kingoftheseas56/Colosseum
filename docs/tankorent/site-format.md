@@ -123,9 +123,9 @@ No other substitution exists. In a JSON `body`, a value that is exactly one
 placeholder takes its natural type (`"{limit}"` becomes the number 30), so
 APIs that want numbers get numbers.
 
-Worked examples, checked against the live sites on 2026-12-16:
-`examples/nyaa.json` (RSS), `examples/extratorrents.json` (HTML, with lazy
-resolve), `examples/knaben.json` (JSON API, POST).
+The shipped site files live with the add-on in `server/tankorent-worker/sites/`
+(Nyaa RSS; Pirate Bay, Torrents-CSV and ExtraTorrents JSON), each checked live
+with `server/tankorent-worker/checker/check_site.py`.
 
 **`response`** picks how `rows` and `from` are read:
 

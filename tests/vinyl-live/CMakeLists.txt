@@ -15,6 +15,8 @@ add_library(vinyl_torrent_support STATIC
     ../../native/torrent/TankorentSite.h
     ../../native/torrent/TankorentSiteIndexer.cpp
     ../../native/torrent/TankorentSiteIndexer.h
+    ../../native/torrent/TankorentSiteSync.cpp
+    ../../native/torrent/TankorentSiteSync.h
     ../../native/torrent/TankorentWorkerIndexer.cpp
     ../../native/torrent/TankorentWorkerIndexer.h
     ../../native/torrent/TorrentIndexer.cpp)
