@@ -1,0 +1,253 @@
+// Tankorent site engine harness.
+//
+// Default: deterministic checks of site-file loading, request building and
+// row reading against canned responses, plus search-service routing.
+// --live <sitesDir>: runs each core site file against its live site through
+// the C++ engine (never part of a deterministic gate).
+
+#include "torrent/TankorentSearchService.h"
+#include "torrent/TankorentSite.h"
+#include "torrent/TankorentSiteIndexer.h"
+#include "torrent/TankorentWorkerIndexer.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QEventLoop>
+#include <QFile>
+#include <QNetworkAccessManager>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QTimer>
+
+#include <iostream>
+
+namespace {
+int failures = 0;
+
+void check(bool ok, const char *label)
+{
+    std::cerr << (ok ? "ok   " : "FAIL ") << label << '\n';
+    if (!ok)
+        ++failures;
+}
+
+const char *kPirateBay = R"({
+  "format": 1, "id": "piratebay", "name": "PirateBay", "version": "t",
+  "worlds": ["biblio"], "access": "public", "links": "torrent",
+  "mirrors": {"strategy": "ordered", "urls": ["https://apibay.org"]},
+  "politeness": {"minIntervalMs": 0},
+  "search": {
+    "request": {"method": "GET", "path": "/q.php?q={query}&cat={category}"},
+    "response": "json", "rows": ".",
+    "fields": {
+      "title": {"from": "name"}, "infoHash": {"from": "info_hash"},
+      "size": {"from": "size", "parse": "count"},
+      "seeders": {"from": "seeders", "parse": "count"},
+      "leechers": {"from": "leechers", "parse": "count"},
+      "published": {"from": "added", "parse": "date"},
+      "category": {"from": "category"}
+    }
+  },
+  "categories": {"search": {"books": "601", "audiobooks": "102"},
+                 "map": {"601": {"world": "biblio", "kind": "ebook"},
+                         "501": {"world": "", "kind": "adult"}}},
+  "signals": {"rejectExtensions": [".exe"], "rejectWords": ["No results returned"]},
+  "canary": {"query": "sherlock holmes"}
+})";
+
+const char *kNyaa = R"({
+  "format": 1, "id": "nyaa", "name": "Nyaa", "version": "t",
+  "worlds": ["tankoban"], "access": "public", "links": "torrent",
+  "mirrors": {"strategy": "ordered", "urls": ["https://nyaa.si"]},
+  "politeness": {"minIntervalMs": 0},
+  "search": {
+    "request": {"method": "GET", "path": "/?page=rss&q={query}&c={category}&f={trustedOnly}"},
+    "response": "rss", "rows": "item",
+    "fields": {
+      "title": {"from": "title"}, "infoHash": {"from": "nyaa:infoHash"},
+      "torrentUrl": {"from": "link", "parse": "url"},
+      "detailsUrl": {"from": "guid", "parse": "url"},
+      "size": {"from": "nyaa:size", "parse": "size"},
+      "seeders": {"from": "nyaa:seeders", "parse": "count"},
+      "published": {"from": "pubDate", "parse": "date"},
+      "category": {"from": "nyaa:categoryId"}
+    }
+  },
+  "switches": {"trustedOnly": {"default": "0", "on": "2"}},
+  "canary": {"query": "one piece"}
+})";
+
+const char *kNyaaRss = R"(<?xml version="1.0" encoding="utf-8"?>
+<rss xmlns:atom="http://www.w3.org/2005/Atom" xmlns:nyaa="https://nyaa.si/xmlns/nyaa" version="2.0">
+<channel><title>Nyaa</title>
+<item>
+  <title>[1r0n] One Piece v01 (Digital)</title>
+  <link>https://nyaa.si/download/1.torrent</link>
+  <guid isPermaLink="true">https://nyaa.si/view/1</guid>
+  <pubDate>Tue, 16 Dec 2026 10:00:00 -0000</pubDate>
+  <nyaa:seeders>42</nyaa:seeders>
+  <nyaa:infoHash>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</nyaa:infoHash>
+  <nyaa:categoryId>3_1</nyaa:categoryId>
+  <nyaa:size>1.5 GiB</nyaa:size>
+</item>
+<item>
+  <title>Offsite link</title>
+  <link>https://evil.example/x.torrent</link>
+  <guid>https://evil.example/view</guid>
+  <nyaa:infoHash>bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</nyaa:infoHash>
+</item>
+</channel></rss>)";
+
+QByteArray pirateBayRows()
+{
+    return R"([
+      {"name":"The Hound of the Baskervilles EPUB","info_hash":"0123456789ABCDEF0123456789ABCDEF01234567",
+       "size":"524288","seeders":"11","leechers":"2","added":"1700000000","category":"601"},
+      {"name":"No results returned","info_hash":"0000000000000000000000000000000000000000",
+       "size":"0","seeders":"0","leechers":"0","added":"0","category":"0"},
+      {"name":"Adult imageset","info_hash":"1111111111111111111111111111111111111111",
+       "size":"1","seeders":"1","leechers":"0","added":"1700000000","category":"501"},
+      {"name":"setup.exe","info_hash":"2222222222222222222222222222222222222222",
+       "size":"1","seeders":"9","leechers":"0","added":"1700000000","category":"601"},
+      {"name":"Duplicate hash","info_hash":"0123456789abcdef0123456789abcdef01234567",
+       "size":"1","seeders":"1","leechers":"0","added":"1700000000","category":"601"}
+    ])";
+}
+
+void deterministic()
+{
+    TankorentSite pb;
+    QString error;
+    check(TankorentSite::fromJson(kPirateBay, pb, &error), "Pirate Bay site file loads");
+    check(pb.engineSupports(), "engine supports a JSON torrent site");
+    check(pb.categoryFor(QStringLiteral("books")) == QLatin1String("601")
+              && pb.categoryFor(QStringLiteral("audiobooks")) == QLatin1String("102")
+              && pb.categoryFor(QStringLiteral("videos")).isEmpty(),
+          "media-type categories match the old Worker mapping");
+
+    const QList<TorrentResult> rows = TankorentSiteParse::rows(pb, pirateBayRows(), QUrl("https://apibay.org/q.php"));
+    check(rows.size() == 1, "fake zero-hash row, adult row, .exe and duplicate hash are dropped");
+    if (!rows.isEmpty()) {
+        const TorrentResult &r = rows.first();
+        check(r.infoHash == QLatin1String("0123456789abcdef0123456789abcdef01234567"), "hash is canonical lowercase");
+        check(r.magnetUri.startsWith(QLatin1String("magnet:?xt=urn:btih:0123456789abcdef")), "magnet is built from the hash");
+        check(r.sizeBytes == 524288 && r.seeders == 11 && r.leechers == 2, "counts are read");
+        check(r.publishDate.toSecsSinceEpoch() == 1700000000, "unix date string is read");
+        check(r.sourceKey == QLatin1String("piratebay") && r.sourceName == QLatin1String("PirateBay"),
+              "source id and name stay stable");
+        check(r.categoryId == QLatin1String("601") && r.category == QLatin1String("ebook"), "category is labelled");
+    }
+
+    TankorentSite nyaa;
+    check(TankorentSite::fromJson(kNyaa, nyaa, &error), "Nyaa site file loads");
+    const QList<TorrentResult> nrows = TankorentSiteParse::rows(nyaa, kNyaaRss, QUrl("https://nyaa.si/?page=rss"));
+    check(nrows.size() == 2, "both RSS items with hashes are read");
+    if (!nrows.isEmpty()) {
+        const TorrentResult &r = nrows.first();
+        check(r.title == QLatin1String("[1r0n] One Piece v01 (Digital)"), "RSS title is read");
+        check(r.infoHash == QString(40, QLatin1Char('a')), "namespaced nyaa:infoHash is read");
+        check(r.seeders == 42 && r.sizeBytes == qint64(1.5 * 1024 * 1024 * 1024), "nyaa counts and GiB size are read");
+        check(r.detailsUrl == QLatin1String("https://nyaa.si/view/1"), "details URL inside the fence is kept");
+        check(r.publishDate.isValid(), "RFC 2822 date is read");
+    }
+    if (nrows.size() == 2)
+        check(nrows.at(1).detailsUrl.isEmpty(), "details URL outside the host fence is dropped");
+
+    QNetworkAccessManager nam;
+    check(TankorentSiteParse::fillTemplate(nyaa.path,
+              {{QStringLiteral("query"), QStringLiteral("one piece & co")},
+               {QStringLiteral("category"), QStringLiteral("3_1")},
+               {QStringLiteral("trustedOnly"), QStringLiteral("0")}}, true)
+              == QLatin1String("/?page=rss&q=one%20piece%20%26%20co&c=3_1&f=0"),
+          "query is percent-encoded into the path");
+
+    TankorentSite bad;
+    check(!TankorentSite::fromJson(R"({"format":2})", bad, &error), "a newer format is refused");
+    check(!TankorentSite::fromJson(QByteArray(kPirateBay).replace("https://apibay.org", "http://apibay.org"), bad, &error),
+          "plain-http mirrors are refused");
+    check(TankorentSite::fromJson(QByteArray(kPirateBay).replace("\"json\"", "\"html\""), bad, &error)
+              && !bad.engineSupports(),
+          "html sites load but the engine leaves them to the Worker for now");
+
+    // Routing: with Pirate Bay's file installed, search uses the engine for it
+    // and keeps the Worker for the others.
+    QTemporaryDir dir;
+    QFile f(dir.filePath(QStringLiteral("piratebay.json")));
+    f.open(QIODevice::WriteOnly);
+    f.write(kPirateBay);
+    f.close();
+    QFile junk(dir.filePath(QStringLiteral("broken.json")));
+    junk.open(QIODevice::WriteOnly);
+    junk.write("{ not json");
+    junk.close();
+    QStringList errors;
+    const auto catalog = TankorentSiteCatalog::load(dir.path(), &errors);
+    check(catalog.size() == 1 && errors.size() == 1, "catalog loads good files and reports broken ones");
+
+    struct Peek : TankorentSearchService {
+        using TankorentSearchService::TankorentSearchService;
+        using TankorentSearchService::buildIndexersFor;
+    };
+    Peek service(&nam);
+    service.setSitesDirectory(dir.path());
+    const QList<TorrentIndexer *> built = service.buildIndexersFor(QStringLiteral("books"), QStringLiteral("all"));
+    bool pbEngine = false, othersWorker = true;
+    for (TorrentIndexer *idx : built) {
+        if (idx->id() == QLatin1String("piratebay"))
+            pbEngine = qobject_cast<TankorentSiteIndexer *>(idx) != nullptr;
+        else
+            othersWorker = othersWorker && qobject_cast<TankorentWorkerIndexer *>(idx) != nullptr;
+        delete idx;
+    }
+    check(pbEngine, "installed Pirate Bay file routes Pirate Bay through the engine");
+    check(othersWorker, "sources without a file keep the Worker");
+}
+
+int live(const QString &sitesDir)
+{
+    QNetworkAccessManager nam;
+    const auto sites = TankorentSiteCatalog::load(sitesDir);
+    const QList<QPair<QString, QString>> runs{
+        {QStringLiteral("piratebay"), QStringLiteral("sherlock holmes")},
+        {QStringLiteral("torrentscsv"), QStringLiteral("sherlock")},
+        {QStringLiteral("exttorrents"), QStringLiteral("sherlock")},
+        {QStringLiteral("nyaa"), QStringLiteral("one piece")}};
+    for (const auto &run : runs) {
+        if (!sites.contains(run.first)) {
+            check(false, qPrintable(QStringLiteral("%1 site file present").arg(run.first)));
+            continue;
+        }
+        TankorentSiteIndexer indexer(&nam, sites.value(run.first));
+        QEventLoop loop;
+        QList<TorrentResult> got;
+        QString err;
+        QObject::connect(&indexer, &TorrentIndexer::searchFinished, &loop,
+                         [&](const QList<TorrentResult> &r) { got = r; loop.quit(); });
+        QObject::connect(&indexer, &TorrentIndexer::searchError, &loop,
+                         [&](const QString &e) { err = e; loop.quit(); });
+        QTimer::singleShot(45000, &loop, &QEventLoop::quit);
+        indexer.search(run.second, 30, sites.value(run.first).categoryFor(QStringLiteral("books")));
+        loop.exec();
+        std::cerr << "  " << qPrintable(run.first) << ": " << got.size() << " results"
+                  << (err.isEmpty() ? "" : " error: ") << qPrintable(err) << '\n';
+        for (int i = 0; i < qMin(2, got.size()); ++i)
+            std::cerr << "    " << qPrintable(got.at(i).title.left(70)) << "  S" << got.at(i).seeders << '\n';
+        check(err.isEmpty() && got.size() >= 3, qPrintable(QStringLiteral("%1 answers live through the engine").arg(run.first)));
+    }
+    return failures;
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("ColosseumTankorentSiteEngineHarness"));
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    const QStringList args = app.arguments();
+    const int liveAt = args.indexOf(QStringLiteral("--live"));
+    if (liveAt >= 0 && liveAt + 1 < args.size())
+        return live(args.at(liveAt + 1)) ? 1 : 0;
+    deterministic();
+    std::cerr << (failures ? "FAILED " : "PASSED ") << failures << " failure(s)\n";
+    return failures ? 1 : 0;
+}

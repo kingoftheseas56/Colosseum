@@ -1,6 +1,7 @@
 #include "TankorentSearchService.h"
 
 #include "TorrentIndexer.h"
+#include "TankorentSiteIndexer.h"
 #include "TankorentWorkerIndexer.h"
 
 #include <QCoreApplication>
@@ -24,7 +25,7 @@ const QHash<QString, QSet<QString>> kMediaTypeIndexers = {
 
 TankorentSearchService::TankorentSearchService(QNetworkAccessManager* nam,
                                                QObject* parent)
-    : QObject(parent), m_nam(nam)
+    : QObject(parent), m_nam(nam), m_sitesDir(TankorentSiteCatalog::defaultDirectory())
 {
 }
 
@@ -71,11 +72,22 @@ QList<TorrentIndexer*> TankorentSearchService::buildIndexersFor(const QString& m
             delete indexer;
     };
 
+    // A source whose site file is installed (Tankorent add-on) runs on this
+    // device through the site engine; the rest still use the Worker until
+    // their files ship. Same ids either way, so settings and transfers carry.
+    const QHash<QString, TankorentSite> sites = TankorentSiteCatalog::load(m_sitesDir);
+    auto make = [&](const QString& id) -> TorrentIndexer* {
+        const auto site = sites.find(id);
+        if (site != sites.end() && site->engineSupports())
+            return new TankorentSiteIndexer(m_nam, *site, this);
+        return new TankorentWorkerIndexer(m_nam, id, this);
+    };
+
     if (mediaType == QStringLiteral("audiobooks"))
-        addIf("blackholebay", new TankorentWorkerIndexer(m_nam, QStringLiteral("blackholebay"), this));
-    addIf("piratebay",    new TankorentWorkerIndexer(m_nam, QStringLiteral("piratebay"), this));
-    addIf("exttorrents",  new TankorentWorkerIndexer(m_nam, QStringLiteral("exttorrents"), this));
-    addIf("torrentscsv",  new TankorentWorkerIndexer(m_nam, QStringLiteral("torrentscsv"), this));
+        addIf("blackholebay", make(QStringLiteral("blackholebay")));
+    addIf("piratebay",    make(QStringLiteral("piratebay")));
+    addIf("exttorrents",  make(QStringLiteral("exttorrents")));
+    addIf("torrentscsv",  make(QStringLiteral("torrentscsv")));
 
     return out;
 }
@@ -162,6 +174,8 @@ void TankorentSearchService::cleanupContext(SearchContext& ctx)
         idx->disconnect(this);
         if (auto *worker = qobject_cast<TankorentWorkerIndexer *>(idx))
             worker->cancel();
+        else if (auto *site = qobject_cast<TankorentSiteIndexer *>(idx))
+            site->cancel();
         idx->deleteLater();
     }
     ctx.activeIndexers.clear();

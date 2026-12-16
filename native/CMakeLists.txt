@@ -796,6 +796,10 @@ qt_add_executable(colosseum
     torrent/TorrentIndexer.cpp
     torrent/TorrentIndexer.h
     torrent/TankorentSearchService.cpp
+    torrent/TankorentSite.cpp
+    torrent/TankorentSite.h
+    torrent/TankorentSiteIndexer.cpp
+    torrent/TankorentSiteIndexer.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
@@ -2075,6 +2079,10 @@ add_executable(audiobook_torrents_harness
     torrent/BookTorrentRanker.cpp
     torrent/BookTorrentRanker.h
     torrent/TankorentSearchService.cpp
+    torrent/TankorentSite.cpp
+    torrent/TankorentSite.h
+    torrent/TankorentSiteIndexer.cpp
+    torrent/TankorentSiteIndexer.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
@@ -2255,6 +2263,10 @@ add_executable(comic_downloader_archive_ingest_harness
     torrent/ComicTorrentQueryPlanner.cpp
     torrent/ComicTorrentQueryPlanner.h
     torrent/TankorentSearchService.cpp
+    torrent/TankorentSite.cpp
+    torrent/TankorentSite.h
+    torrent/TankorentSiteIndexer.cpp
+    torrent/TankorentSiteIndexer.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
@@ -2307,6 +2319,10 @@ add_executable(comic_downloader_legacy_migration_harness
     torrent/ComicTorrentQueryPlanner.cpp
     torrent/ComicTorrentQueryPlanner.h
     torrent/TankorentSearchService.cpp
+    torrent/TankorentSite.cpp
+    torrent/TankorentSite.h
+    torrent/TankorentSiteIndexer.cpp
+    torrent/TankorentSiteIndexer.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
@@ -2355,6 +2371,10 @@ add_executable(comic_downloader_ingest_harness
     torrent/ComicTorrentQueryPlanner.cpp
     torrent/ComicTorrentQueryPlanner.h
     torrent/TankorentSearchService.cpp
+    torrent/TankorentSite.cpp
+    torrent/TankorentSite.h
+    torrent/TankorentSiteIndexer.cpp
+    torrent/TankorentSiteIndexer.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
@@ -2410,6 +2430,10 @@ add_executable(comic_downloader_pack_demux_harness
     torrent/ComicTorrentQueryPlanner.cpp
     torrent/ComicTorrentQueryPlanner.h
     torrent/TankorentSearchService.cpp
+    torrent/TankorentSite.cpp
+    torrent/TankorentSite.h
+    torrent/TankorentSiteIndexer.cpp
+    torrent/TankorentSiteIndexer.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
@@ -2458,6 +2482,10 @@ add_executable(comic_torrents_search_harness
     torrent/ComicTorrentQueryPlanner.cpp
     torrent/ComicTorrentQueryPlanner.h
     torrent/TankorentSearchService.cpp
+    torrent/TankorentSite.cpp
+    torrent/TankorentSite.h
+    torrent/TankorentSiteIndexer.cpp
+    torrent/TankorentSiteIndexer.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
@@ -2516,6 +2544,10 @@ add_executable(comic_torrent_pack_transport_harness
     torrent/ComicTorrentQueryPlanner.cpp
     torrent/ComicTorrentQueryPlanner.h
     torrent/TankorentSearchService.cpp
+    torrent/TankorentSite.cpp
+    torrent/TankorentSite.h
+    torrent/TankorentSiteIndexer.cpp
+    torrent/TankorentSiteIndexer.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
@@ -2699,9 +2731,29 @@ target_link_libraries(manga_nyaa_worker_harness PRIVATE
 
 # tankorent_worker_transport_harness — mocked QNAM coverage for the native
 # source-agnostic Worker adapter, response validation, routing, and cancellation.
+add_executable(tankorent_site_engine_harness
+    ../tests/tankorent_site_engine_harness.cpp
+    torrent/TankorentSearchService.cpp
+    torrent/TankorentSearchService.h
+    torrent/TankorentSite.cpp
+    torrent/TankorentSite.h
+    torrent/TankorentSiteIndexer.cpp
+    torrent/TankorentSiteIndexer.h
+    torrent/TankorentWorkerIndexer.cpp
+    torrent/TankorentWorkerIndexer.h
+    torrent/TorrentIndexer.cpp
+    torrent/TorrentIndexer.h
+)
+target_include_directories(tankorent_site_engine_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(tankorent_site_engine_harness PRIVATE Qt6::Core Qt6::Network)
+
 add_executable(tankorent_worker_transport_harness
     ../tests/tankorent_worker_transport_harness.cpp
     torrent/TankorentSearchService.cpp
+    torrent/TankorentSite.cpp
+    torrent/TankorentSite.h
+    torrent/TankorentSiteIndexer.cpp
+    torrent/TankorentSiteIndexer.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h

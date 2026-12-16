@@ -31,6 +31,10 @@ class TankorentSearchService : public QObject
 {
     Q_OBJECT
 public:
+    // Where installed Tankorent site files are read from (tests point it
+    // at a fixture folder).
+    void setSitesDirectory(const QString& dir) { m_sitesDir = dir; }
+
     explicit TankorentSearchService(QNetworkAccessManager* nam,
                                     QObject* parent = nullptr);
     ~TankorentSearchService() override;
@@ -101,6 +105,7 @@ private:
     void cleanupContext(SearchContext& ctx);
 
     QNetworkAccessManager* m_nam = nullptr;
+    QString m_sitesDir;   // installed Tankorent site files
     QHash<QString, SearchContext> m_contexts;
     quint64 m_handleSeq = 0;
 };
