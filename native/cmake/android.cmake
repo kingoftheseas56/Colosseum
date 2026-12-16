@@ -237,7 +237,8 @@ set(_reader_root "${CMAKE_CURRENT_SOURCE_DIR}/../resources/reader2")
 file(GLOB_RECURSE _reader_assets CONFIGURE_DEPENDS LIST_DIRECTORIES false
     RELATIVE "${_reader_root}" "${_reader_root}/vendor/*")
 list(FILTER _reader_assets EXCLUDE REGEX "(^|/)[.][^/]+|/pdfjs/|/(pdf|mobi|fb2|comic-book|book)[.]js$")
-list(APPEND _reader_assets android_paper.html android_boot.js paper_glue.js alignment_text.js)
+list(APPEND _reader_assets android_paper.html android_boot.js paper_glue.js alignment_text.js
+     prose-motion.js vendor/animejs/anime.umd.min.js vendor/animejs/LICENSE.md)
 foreach(_reader_asset IN LISTS _reader_assets)
     get_filename_component(_reader_dir "${COLOSSEUM_ANDROID_PACKAGE_DIR}/assets/reader2/${_reader_asset}" DIRECTORY)
     file(MAKE_DIRECTORY "${_reader_dir}")

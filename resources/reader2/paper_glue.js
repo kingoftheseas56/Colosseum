@@ -700,7 +700,9 @@ const attachSelection = (view, doc, index, gen) => {
   //   • double-click on EMPTY space (a margin / whitespace, no word selected) → emit
   //     'toggleChrome'; ReaderShell routes that to chrome.toggle() — the same reveal
   //     Hemanth ratified, minus the selection-blocking overlay.
-  doc.addEventListener('dblclick', () => {
+  let tapTimer
+  doc.addEventListener('dblclick', e => {
+    clearTimeout(tapTimer)
     let hasText = false, selRange = null
     try {
       const sel = doc.getSelection && doc.getSelection()
@@ -710,6 +712,25 @@ const attachSelection = (view, doc, index, gen) => {
         if (hasText) selRange = range
       }
     } catch (e) { /* treat as empty → toggle */ }
+    // WebView can report a double tap without selecting any text. Resolve
+    // the word under the finger, rejecting taps in the gap between lines.
+    if (!selRange && appearance.cinema && window.bridge?.touchTaps) {
+      const caret = doc.caretRangeFromPoint?.(e.clientX, e.clientY)
+      const node = caret?.startContainer
+      if (node?.nodeType === 3) {
+        const offset = caret.startOffset
+        const left = node.data.slice(0, offset).match(/[\p{L}\p{M}\p{N}’'-]+$/u)?.[0] || ''
+        const right = node.data.slice(offset).match(/^[\p{L}\p{M}\p{N}’'-]+/u)?.[0] || ''
+        caret.setStart(node, offset - left.length)
+        caret.setEnd(node, offset + right.length)
+        const box = caret.getBoundingClientRect()
+        if (!caret.collapsed && e.clientX >= box.left && e.clientX <= box.right &&
+            e.clientY >= box.top && e.clientY <= box.bottom) {
+          selRange = caret
+          hasText = true
+        }
+      }
+    }
     if (selRange && readAlong && gen === openGen) {
       const handled = readAlong.handleDoubleClick({
         startNode: selRange.startContainer, startOffset: selRange.startOffset,
@@ -730,6 +751,13 @@ const attachSelection = (view, doc, index, gen) => {
       if (t && t.closest && t.closest('a[href]')) return
       const sel = doc.getSelection && doc.getSelection()
       if (sel && !sel.isCollapsed) return
+      if (appearance.cinema) {
+        clearTimeout(tapTimer)
+        tapTimer = setTimeout(() => {
+          if (gen === openGen && appearance.cinema && doc.defaultView) emit('toggleChrome', { gen })
+        }, 300)
+        return
+      }
       const frame = doc.defaultView && doc.defaultView.frameElement
       const left = frame ? frame.getBoundingClientRect().left : 0
       const x = e.clientX + left

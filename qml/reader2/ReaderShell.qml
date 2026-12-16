@@ -487,7 +487,7 @@ FocusScope {
     }
     onReadAlongAvailableChanged: {
         if (bookReady && !personalStateSealed && bookPath)
-            paper.setAppearance(L.appearanceToPaper(appearance, readAlongAvailable, chrome.desktopReader))
+            paper.setAppearance(L.appearanceToPaper(appearance, readAlongAvailable, chrome.cinema))
     }
     function toggleReadAndListen() {
         if (!canReadAndListen) return

@@ -88,7 +88,7 @@ Item {
     // to-narration chip stay hidden, so the chrome reads byte-for-byte as today.
     property bool readAlongAvailable: false
     readonly property bool desktopReader: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
-    readonly property bool cinema: readAlongAvailable && desktopReader
+    readonly property bool cinema: readAlongAvailable && (desktopReader || Qt.platform.os === "android")
     property var narrationPage: ({})
     property string seekNotice: ""
     Timer { id: noticeTimer; interval: 2400; onTriggered: chrome.seekNotice = "" }
@@ -132,10 +132,13 @@ Item {
     // Any of the three overlays open pins the chrome shown; Esc closes whichever is open
     // (ReaderShell's cascade). Search counts too, so Esc dismisses it via closeAnyPanel.
     readonly property bool narrationOpen: narration.visible
-    readonly property bool anyPanelOpen: panelOpen || appearanceOpen || searchOpen || narration.visible
+    property bool touchStyleOpen: false
+    readonly property bool anyPanelOpen: panelOpen || appearanceOpen || searchOpen || narration.visible || touchStyleOpen
+    onTouchStyleOpenChanged: updatePin()
+    onCinemaChanged: if (!cinema) touchStyleOpen = false
     // Android: the bars are native windows above the scene; a full-screen sheet lives in the
     // scene, so the bars step aside while one is open. Always false elsewhere.
-    readonly property bool sheetCoversBars: Qt.platform.os === "android" && anyPanelOpen
+    readonly property bool sheetCoversBars: Qt.platform.os === "android" && (panelOpen || appearanceOpen || searchOpen || narration.visible)
     // A sheet hides the page on Android, so picking a destination must return to it. The jump
     // runs while the sheet still covers the page; the sheet closes when the reader reports the
     // new location (or after a short fallback). Revealing the WebView in the same beat as the
@@ -308,6 +311,7 @@ Item {
     // opening one closes the others (keep it simple, per the task).
     property string panelInvoker: ""
     function openPanelTo(tab, invoker) {
+        touchStyleOpen = false
         narration.close()
         appearanceOpen = false; searchOpen = false
         if (invoker) panelInvoker = String(invoker)
@@ -371,6 +375,7 @@ Item {
 
     // Esc / a shared close: drop whichever overlay is open.
     function closeAnyPanel() {
+        if (touchStyleOpen) { touchStyleOpen = false; return }
         if (narration.visible) { narration.close(); return }
         var hadOpen = panelOpen || appearanceOpen || searchOpen
         panelOpen = false; appearanceOpen = false; searchOpen = false
@@ -381,7 +386,7 @@ Item {
     // last one unpins and restarts the idle countdown. Both open-state changes route here.
     // Read the RAW open flags (not the derived anyPanelOpen binding, which can lag one beat
     // behind a change signal) so the pin reflects the just-applied state.
-    function updatePin() { setPanelOpen(tvControlsEngaged || narration.visible || (audioLoader.item && audioLoader.item.interacting) || chrome.panelOpen || chrome.appearanceOpen || chrome.searchOpen || chrome.keyboardFocusWithin) }
+    function updatePin() { setPanelOpen(tvControlsEngaged || anyPanelOpen || (audioLoader.item && audioLoader.item.interacting) || chrome.keyboardFocusWithin) }
     onPanelOpenChanged: updatePin()
     onAppearanceOpenChanged: updatePin()
     onSearchOpenChanged: updatePin()
@@ -533,12 +538,43 @@ Item {
         anchors.bottom: chrome.cinema ? parent.bottom : bottomRail.top
         anchors.bottomMargin: chrome.cinema ? 0 : 10
         width: chrome.cinema ? parent.width : Math.min(1060, parent.width - (parent.width < 600 ? 16 : 72))
-        height: audioLoader.item ? audioLoader.item.implicitHeight : 0
+        readonly property real barHeight: audioLoader.item ? audioLoader.item.implicitHeight : 0
+        height: barHeight + touchPanel.height
+        // Keep settings in the same native window as the Android transport.
+        // A scene popup would require hiding the WebView during every edit.
+        Loader {
+            id: touchPanel
+            active: chrome.touchStyleOpen
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(448, parent.width - 16)
+            height: active && item ? Math.min(item.implicitHeight, Math.max(0, chrome.height - audioHud.barHeight - 12)) : 0
+            sourceComponent: Rectangle {
+                implicitHeight: touchOptions.implicitHeight + 28
+                radius: 18
+                color: touchOptions.light ? "white" : "#111111"
+                border.color: touchOptions.light ? "#40000000" : "#45ffffff"
+                Flickable {
+                    anchors.fill: parent
+                    anchors.margins: 14
+                    clip: true
+                    contentWidth: width
+                    contentHeight: touchOptions.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
+                    ReadAlongPanel {
+                        id: touchOptions
+                        host: chrome
+                        width: parent.width
+                    }
+                }
+            }
+        }
         Loader {
             id: audioLoader
-            anchors.fill: parent
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: audioHud.barHeight
             active: !chrome.ordinaryEpub && chrome.audioAttached && !!chrome.audioSession
-            sourceComponent: chrome.cinema ? playerControls : audioControls
+            sourceComponent: chrome.cinema && chrome.desktopReader ? playerControls : audioControls
         }
         Component {
             id: playerControls
@@ -562,7 +598,7 @@ Item {
                 wide: true
                 readerMode: true
                 readerBackdrop: audioHud.nativeOverlay ? null : chrome.paperBackdrop
-                settingsOpen: narration.visible
+                settingsOpen: narration.visible || chrome.touchStyleOpen
                 session: chrome.audioSession
                 bookTitle: chrome.audioTitle
                 coverSource: chrome.audioCover
@@ -571,7 +607,11 @@ Item {
                 onScrubPreviewed: f => chrome.audioScrubPreviewed(f)
                 onScrubCommitted: f => chrome.audioScrubCommitted(f)
                 onChaptersRequested: chrome.openPanelTo("audio", "audioChapter")
-                onSettingsRequested: narration.visible ? narration.close() : narration.open()
+                onSettingsRequested: {
+                    if (chrome.cinema) chrome.touchStyleOpen = !chrome.touchStyleOpen
+                    else if (narration.visible) narration.close()
+                    else narration.open()
+                }
                 onInteractingChanged: chrome.updatePin()
                 HoverHandler {
                     onHoveredChanged: hovered ? chrome.enterBar() : chrome.exitBar()
@@ -593,7 +633,7 @@ Item {
     }
     onAudioAttachedChanged: if (!audioAttached) narration.close()
     onOrdinaryEpubChanged: if (ordinaryEpub) narration.close()
-    onVisibleChanged: if (!visible) narration.close()
+    onVisibleChanged: if (!visible) { touchStyleOpen = false; narration.close() }
 
     ReaderOverlay {
         anchors.horizontalCenter: parent.horizontalCenter

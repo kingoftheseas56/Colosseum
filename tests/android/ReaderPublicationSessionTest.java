@@ -31,6 +31,10 @@ public final class ReaderPublicationSessionTest {
               a.url, "relocated", 7), "unexpected top-level context rejected");
         check(!first.acceptsEvent(ReaderPublicationSession.ORIGIN, true,
               ReaderPublicationSession.SHELL_URL, "authorizeBook", 7), "unknown event rejected");
+        check(first.acceptsEvent(ReaderPublicationSession.ORIGIN, true,
+              ReaderPublicationSession.SHELL_URL, "alignedDoubleClick", 7), "current word seek accepted");
+        check(!first.acceptsEvent(ReaderPublicationSession.ORIGIN, true,
+              ReaderPublicationSession.SHELL_URL, "alignedDoubleClick", 6), "stale word seek rejected");
         ReaderPublicationSession.Publication b = first.open("file:///private/next.epub", 8);
         check(!b.path.equals(a.path) && first.resolve(a.path) == null, "supersession revokes old token");
         check(!first.acceptsEvent(ReaderPublicationSession.ORIGIN, true,

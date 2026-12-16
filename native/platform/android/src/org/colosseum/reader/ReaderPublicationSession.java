@@ -13,7 +13,7 @@ public final class ReaderPublicationSession {
     private static final Set<String> BOOK_EVENTS = new HashSet<>(Arrays.asList(
         "ready", "relocated", "error", "selection", "selectionCleared", "highlightTapped",
         "searchResults", "manualNavigation", "toggleChrome", "escape", "footnote",
-        "readAlongRangeMissing"));
+        "readAlongRangeMissing", "alignedDoubleClick"));
 
     public static final class Publication {
         public final String source;
