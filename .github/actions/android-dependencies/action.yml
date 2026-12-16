@@ -1,0 +1,62 @@
+name: Android native dependencies
+description: Restore and build OpenSSL, Boost and libtorrent for one ABI.
+inputs:
+  abi:
+    description: Android ABI
+    required: true
+  deps:
+    description: Canonical dependency root from prepare_cache_paths.sh
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: keys
+      shell: bash
+      env:
+        ABI: ${{ inputs.abi }}
+      run: |
+        source "$COLOSSEUM_ANDROID_TOOLCHAIN/env.sh"
+        scripts/android/build_deps.sh --cache-keys "$ABI" >> "$GITHUB_OUTPUT"
+    - name: Restore openssl
+      id: openssl
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ inputs.deps }}/components/${{ inputs.abi }}/openssl
+        key: ${{ steps.keys.outputs.openssl }}
+    - name: Restore boost
+      id: boost
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ inputs.deps }}/components/${{ inputs.abi }}/boost
+        key: ${{ steps.keys.outputs.boost }}
+    - name: Restore libtorrent
+      id: libtorrent
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ inputs.deps }}/components/${{ inputs.abi }}/libtorrent
+        key: ${{ steps.keys.outputs.libtorrent }}
+    - name: Assemble Android dependency prefix
+      shell: bash
+      env:
+        ABI: ${{ inputs.abi }}
+      run: |
+        source "$COLOSSEUM_ANDROID_TOOLCHAIN/env.sh"
+        scripts/android/build_deps.sh "$ABI" 2>&1 | tee "build-deps-$ABI.log"
+    - name: Save openssl
+      if: steps.openssl.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ inputs.deps }}/components/${{ inputs.abi }}/openssl
+        key: ${{ steps.keys.outputs.openssl }}
+    - name: Save boost
+      if: steps.boost.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ inputs.deps }}/components/${{ inputs.abi }}/boost
+        key: ${{ steps.keys.outputs.boost }}
+    - name: Save libtorrent
+      if: steps.libtorrent.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ inputs.deps }}/components/${{ inputs.abi }}/libtorrent
+        key: ${{ steps.keys.outputs.libtorrent }}

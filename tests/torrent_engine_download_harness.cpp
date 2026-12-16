@@ -49,8 +49,9 @@ public:
         engine.ensureDirs();
         lt::settings_pack settings;
         settings.set_int(lt::settings_pack::auto_manage_interval, 1);
+        const auto mask = lt::alert_category::status | lt::alert_category::storage | lt::alert_category::error;
         settings.set_int(lt::settings_pack::alert_mask,
-                         int(lt::alert_category::status | lt::alert_category::storage | lt::alert_category::error));
+                         static_cast<int>(static_cast<lt::alert_category_t::underlying_type>(mask)));
         engine.m_session.apply_settings(settings);
 
         lt::file_storage files;

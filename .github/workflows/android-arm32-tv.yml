@@ -80,17 +80,14 @@ jobs:
           python tests/android_qml_preflight.py --qt-root "$QT_HOST" 2>&1 | tee qml-preflight.log
           QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$QT_HOST/bin/qmltestrunner" -input tests/qml/tst_account_choice_accessibility.qml 2>&1 | tee qml-accessibility.log
           QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$QT_HOST/bin/qmltestrunner" -input tests/qml/tst_tv_dpad_navigation.qml 2>&1 | tee qml-tv-dpad.log
-      - name: Restore ARM32 dependency prefix only
-        id: deps-cache
-        uses: actions/cache/restore@v4
+      - name: Prepare armeabi-v7a dependencies
+        uses: ./.github/actions/android-dependencies
         with:
-          path: ${{ steps.android-paths.outputs.deps }}/armeabi-v7a
-          key: android-experimental-armeabi-v7a-ndk27-api28-v1-${{ hashFiles('scripts/android/build_deps.sh', 'scripts/android/openssl_3_qt_android.patch', 'scripts/android/install_toolchain.sh') }}
-      - name: Build pinned ARM32 OpenSSL, Boost and libtorrent
+          abi: armeabi-v7a
+          deps: ${{ steps.android-paths.outputs.deps }}
+      - name: Verify ARM32 dependency architecture
         run: |
           source "$COLOSSEUM_ANDROID_TOOLCHAIN/env.sh"
-          set -o pipefail
-          scripts/android/build_deps.sh armeabi-v7a 2>&1 | tee build-deps-arm32.log
           bash scripts/android/verify_openssl_runtime_pair.sh "$COLOSSEUM_ANDROID_DEPS/armeabi-v7a/lib"
           python - <<'PY'
           import os, pathlib, re, subprocess
@@ -106,12 +103,6 @@ jobs:
               print(f"{name}: {len(classes)} ELF32 ARM objects")
           PY
           df -h "$GITHUB_WORKSPACE"
-      - name: Save ARM32 dependency prefix
-        if: steps.deps-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ steps.android-paths.outputs.deps }}/armeabi-v7a
-          key: android-experimental-armeabi-v7a-ndk27-api28-v1-${{ hashFiles('scripts/android/build_deps.sh', 'scripts/android/openssl_3_qt_android.patch', 'scripts/android/install_toolchain.sh') }}
       - name: Fetch pinned donor and apply audited hardening
         run: |
           set -euo pipefail

@@ -107,25 +107,16 @@ jobs:
           python tests/android_qml_preflight.py --qt-root "$QT_HOST" 2>&1 | tee qml-preflight.log
           QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$QT_HOST/bin/qmltestrunner" -input tests/qml/tst_account_choice_accessibility.qml 2>&1 | tee qml-accessibility.log
 
-      - name: Restore dependency prefixes
-        id: deps-cache
-        uses: actions/cache/restore@v4
+      - name: Prepare arm64-v8a dependencies
+        uses: ./.github/actions/android-dependencies
         with:
-          path: ${{ steps.android-paths.outputs.deps }}
-          key: android-deps-v1-${{ hashFiles('scripts/android/build_deps.sh') }}
-
-      - name: Build OpenSSL / Boost / libtorrent (cache miss only)
-        if: steps.deps-cache.outputs.cache-hit != 'true'
-        run: |
-          source "$COLOSSEUM_ANDROID_TOOLCHAIN/env.sh"
-          scripts/android/build_deps.sh arm64-v8a x86_64
-
-      - name: Save built dependency prefixes
-        if: steps.deps-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+          abi: arm64-v8a
+          deps: ${{ steps.android-paths.outputs.deps }}
+      - name: Prepare x86_64 dependencies
+        uses: ./.github/actions/android-dependencies
         with:
-          path: ${{ steps.android-paths.outputs.deps }}
-          key: android-deps-v1-${{ hashFiles('scripts/android/build_deps.sh') }}
+          abi: x86_64
+          deps: ${{ steps.android-paths.outputs.deps }}
 
       - name: Decode stable test signing key
         # Test-only keystore shared by every CI build so a new APK installs over the previous one.

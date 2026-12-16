@@ -283,7 +283,13 @@ if(LibtorrentRasterbar_FOUND AND Boost_FOUND AND TARGET OpenSSL::SSL AND TARGET 
             HAS_LIBTORRENT=1 TORRENT_USE_OPENSSL)
     endif()
 elseif(WIN32)
-    set(LIBTORRENT_ROOT "C:/tools/libtorrent-2.0-msvc" CACHE PATH "libtorrent MSVC install")
+    set(LIBTORRENT_ROOT "C:/tools/libtorrent-2.1.3-msvc" CACHE PATH "libtorrent MSVC install")
+    # find_path/find_library cache absolute paths independently of the prefix.
+    if(DEFINED COLOSSEUM_LAST_LT_ROOT AND NOT COLOSSEUM_LAST_LT_ROOT STREQUAL LIBTORRENT_ROOT)
+        unset(LIBTORRENT_INCLUDE_DIR CACHE)
+        unset(LIBTORRENT_LIBRARY CACHE)
+    endif()
+    set(COLOSSEUM_LAST_LT_ROOT "${LIBTORRENT_ROOT}" CACHE INTERNAL "Last MSVC libtorrent prefix")
     # The prebuilt library and the Boost headers must be the same Boost release.
     # Boost.Asio is header-only, so its inline code is compiled into both the
     # library and the app and the linker keeps one copy: with 1.84 headers
@@ -309,10 +315,21 @@ elseif(WIN32)
     endif()
     if(LIBTORRENT_INCLUDE_DIR AND LIBTORRENT_LIBRARY AND BOOST_INCLUDE_DIR)
         message(STATUS "libtorrent found via C:/tools fallback: ${LIBTORRENT_LIBRARY}")
+        # Header-only Boost installations may lack BoostConfig.cmake. Read
+        # the static build's ABI switches even on this manual link path.
+        set(_lt_defines TORRENT_USE_OPENSSL BOOST_ALL_NO_LIB _WIN32_WINNT=0x0A00)
+        get_filename_component(_lt_libdir "${LIBTORRENT_LIBRARY}" DIRECTORY)
+        set(_lt_targets "${_lt_libdir}/cmake/LibtorrentRasterbar/LibtorrentRasterbarTargets.cmake")
+        if(EXISTS "${_lt_targets}" AND NOT TARGET LibtorrentRasterbar::torrent-rasterbar)
+            include("${_lt_targets}")
+            get_target_property(_lt_exported LibtorrentRasterbar::torrent-rasterbar INTERFACE_COMPILE_DEFINITIONS)
+            list(FILTER _lt_exported INCLUDE REGEX "^(BOOST_|TORRENT_)")
+            list(APPEND _lt_defines ${_lt_exported})
+            list(REMOVE_DUPLICATES _lt_defines)
+        endif()
         target_include_directories(colosseum_libtorrent INTERFACE
             "${LIBTORRENT_INCLUDE_DIR}" "${BOOST_INCLUDE_DIR}" "${OPENSSL_MSVC_ROOT}/include")
-        target_compile_definitions(colosseum_libtorrent INTERFACE
-            HAS_LIBTORRENT=1 TORRENT_USE_OPENSSL BOOST_ALL_NO_LIB _WIN32_WINNT=0x0A00)
+        target_compile_definitions(colosseum_libtorrent INTERFACE HAS_LIBTORRENT=1 ${_lt_defines})
         target_link_libraries(colosseum_libtorrent INTERFACE
             "${LIBTORRENT_LIBRARY}"
             "${OPENSSL_MSVC_ROOT}/lib/libssl.lib"
@@ -328,7 +345,7 @@ elseif(WIN32)
             ws2_32 mswsock crypt32 iphlpapi bcrypt user32 advapi32)
         include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckLibtorrentAbi.cmake")
     else()
-        message(FATAL_ERROR "libtorrent NOT found (find_package or C:/tools/libtorrent-2.0-msvc) — the tankorent engine requires it. See TB2 CMakeLists TANKORENT_DOWNLOAD_FLOW_FIX comment.")
+        message(FATAL_ERROR "libtorrent not found via find_package or ${LIBTORRENT_ROOT}. Set LIBTORRENT_ROOT to the MSVC installation.")
     endif()
 elseif(ANDROID)
     message(FATAL_ERROR

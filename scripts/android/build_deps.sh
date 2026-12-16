@@ -3,7 +3,7 @@
 #
 #   OpenSSL 3.5.9                   static + Qt runtime shared libraries
 #   Boost 1.90.0                    headers + static filesystem (system is header-only)
-#   libtorrent-rasterbar 2.0.14     static, C++20, OpenSSL-backed
+#   libtorrent-rasterbar 2.1.3      static, C++20, OpenSSL-backed
 #
 # One install prefix per ABI: $OUT/<abi>/{include,lib,lib/cmake}. Pass that prefix to the
 # Android configure via CMAKE_PREFIX_PATH/CMAKE_FIND_ROOT_PATH (scripts/android/build_apk.sh).
@@ -27,9 +27,9 @@ OPENSSL_VERSION=3.5.9
 OPENSSL_SHA256=603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
 BOOST_VERSION=1.90.0
 BOOST_SHA256=49551aff3b22cbc5c5a9ed3dbc92f0e23ea50a0f7325b0d198b705e8ee3fc305
-LIBTORRENT_VERSION=2.0.14
-LIBTORRENT_SHA256=1b0b21b9755b5fbec23ca9ba2d2d10434ecb6711c39f37f5fc9d5aa25cf369c9
-STAMP_KEY="api${API}-openssl${OPENSSL_VERSION}-boost${BOOST_VERSION}-libtorrent${LIBTORRENT_VERSION}-cxx20-qt-tls-v6"
+LIBTORRENT_VERSION=2.1.3
+LIBTORRENT_SHA256=de05681acc564651211b4351af7d633a7a225587f0604611d657729dec299ae6
+NDK_VERSION=27.2.12479018
 
 OUT="${COLOSSEUM_ANDROID_DEPS:-$HOME/colosseum-android/deps}"
 SRC_CACHE="${COLOSSEUM_ANDROID_SRC_CACHE:-$HOME/colosseum-android/src-cache}"
@@ -41,9 +41,9 @@ log() { printf '[android-deps] %s\n' "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
 
 [[ -n "${ANDROID_NDK_ROOT:-}" && -f "$ANDROID_NDK_ROOT/source.properties" ]] \
-    || die "ANDROID_NDK_ROOT must point at NDK 27.2.12479018"
-grep -q 'Pkg.Revision = 27.2.12479018' "$ANDROID_NDK_ROOT/source.properties" \
-    || die "NDK revision is not 27.2.12479018"
+    || die "ANDROID_NDK_ROOT must point at NDK $NDK_VERSION"
+grep -Fxq "Pkg.Revision = $NDK_VERSION" "$ANDROID_NDK_ROOT/source.properties" \
+    || die "NDK revision is not $NDK_VERSION"
 TOOLCHAIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64"
 
 fetch() {  # url sha256 -> path
@@ -58,10 +58,6 @@ fetch() {  # url sha256 -> path
     echo "$file"
 }
 
-OPENSSL_TGZ=$(fetch "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz" "$OPENSSL_SHA256")
-BOOST_TBZ=$(fetch "https://archives.boost.io/release/$BOOST_VERSION/source/boost_${BOOST_VERSION//./_}.tar.bz2" "$BOOST_SHA256")
-LIBTORRENT_TGZ=$(fetch "https://github.com/arvidn/libtorrent/releases/download/v$LIBTORRENT_VERSION/libtorrent-rasterbar-$LIBTORRENT_VERSION.tar.gz" "$LIBTORRENT_SHA256")
-
 abi_triple() {
     case "$1" in
         arm64-v8a) echo aarch64-linux-android ;;
@@ -75,6 +71,8 @@ build_openssl() {  # abi prefix work
     local abi="$1" prefix="$2" work="$3" target
     case "$abi" in arm64-v8a) target=android-arm64 ;; armeabi-v7a) target=android-arm ;; x86_64) target=android-x86_64 ;; esac
     log "$abi: OpenSSL $OPENSSL_VERSION"
+    local OPENSSL_TGZ
+    OPENSSL_TGZ=$(fetch "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz" "$OPENSSL_SHA256")
     tar xzf "$OPENSSL_TGZ" -C "$work"
     (
         cd "$work/openssl-$OPENSSL_VERSION"
@@ -108,6 +106,8 @@ build_boost() {  # abi prefix work
         x86_64)    arch=x86; abiflag=sysv ;;
     esac
     log "$abi: Boost $BOOST_VERSION (headers + filesystem)"
+    local BOOST_TBZ
+    BOOST_TBZ=$(fetch "https://archives.boost.io/release/$BOOST_VERSION/source/boost_${BOOST_VERSION//./_}.tar.bz2" "$BOOST_SHA256")
     tar xjf "$BOOST_TBZ" -C "$work"
     local src="$work/boost_${BOOST_VERSION//./_}"
     (
@@ -132,6 +132,8 @@ EOF
 build_libtorrent() {  # abi prefix work
     local abi="$1" prefix="$2" work="$3"
     log "$abi: libtorrent-rasterbar $LIBTORRENT_VERSION"
+    local LIBTORRENT_TGZ
+    LIBTORRENT_TGZ=$(fetch "https://github.com/arvidn/libtorrent/releases/download/v$LIBTORRENT_VERSION/libtorrent-rasterbar-$LIBTORRENT_VERSION.tar.gz" "$LIBTORRENT_SHA256")
     tar xzf "$LIBTORRENT_TGZ" -C "$work"
     (
         cmake -S "$work/libtorrent-rasterbar-$LIBTORRENT_VERSION" -B "$work/libtorrent-build" -G Ninja \
@@ -140,37 +142,87 @@ build_libtorrent() {  # abi prefix work
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=20 -DCMAKE_CXX_STANDARD_REQUIRED=ON \
             -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
             -DBUILD_SHARED_LIBS=OFF -Dbuild_tests=OFF -Dbuild_examples=OFF -Dbuild_tools=OFF \
-            -Dpython-bindings=OFF \
-            -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_PREFIX_PATH="$prefix" \
-            -DCMAKE_FIND_ROOT_PATH="$prefix" \
-            -DOPENSSL_ROOT_DIR="$prefix" -DOPENSSL_USE_STATIC_LIBS=ON \
-            -DBoost_ROOT="$prefix" \
-            >"$work/libtorrent-configure.log" 2>&1
-        cmake --build "$work/libtorrent-build" --parallel "$JOBS" >"$work/libtorrent-build.log" 2>&1
+            -Dpython-bindings=OFF -Dwebtorrent=OFF -Ddeprecated-functions=ON \
+            -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_PREFIX_PATH="$components/openssl;$components/boost" \
+            -DCMAKE_FIND_ROOT_PATH="$components/openssl;$components/boost" \
+            -DOPENSSL_ROOT_DIR="$components/openssl" -DOPENSSL_USE_STATIC_LIBS=ON \
+            -DBoost_ROOT="$components/boost" \
+            >"$work/libtorrent-configure.log" 2>&1 || exit 1
+        cmake --build "$work/libtorrent-build" --parallel "$JOBS" >"$work/libtorrent-build.log" 2>&1 || exit 1
         cmake --install "$work/libtorrent-build" >"$work/libtorrent-install.log" 2>&1
     ) || { grep -iE 'error|fatal' "$work"/libtorrent-*.log | head -40 >&2; die "$abi: libtorrent failed"; }
 }
 
+# Include the recipe as well as the source pin. A change to either input
+# library invalidates the consumer, never the other input library.
+fingerprint() { printf '%s\0' "$@" | sha256sum | cut -d' ' -f1; }
+
+component_keys() {
+    local base="android-v2-$1-ndk$NDK_VERSION-api$API"
+    local patch
+    patch=$(sha256sum < "$REPO/scripts/android/openssl_3_qt_android.patch")
+    openssl_key="$base-openssl-$(fingerprint "$OPENSSL_VERSION" "$OPENSSL_SHA256" "$patch" "$(declare -f build_openssl)")"
+    boost_key="$base-boost-$(fingerprint "$BOOST_VERSION" "$BOOST_SHA256" "$(declare -f abi_triple build_boost)")"
+    libtorrent_key="$base-libtorrent-$(fingerprint "$LIBTORRENT_VERSION" "$LIBTORRENT_SHA256" "$openssl_key" "$boost_key" "$(declare -f build_libtorrent)")"
+}
+
+ensure_component() {
+    local name="$1" key="$2" folder="$components/$1" work file
+    shift 2
+    local valid=true
+    for file in "$@"; do
+        [[ -s "$folder/$file" ]] || valid=false
+        [[ -s "$prefix/$file" ]] || assemble=true
+    done
+    if [[ "$valid" == true && -f "$folder/.stamp" && "$(<"$folder/.stamp")" == "$key" ]]; then
+        log "$abi: reuse $name"
+        return
+    fi
+    assemble=true
+    work=$(mktemp -d "${TMPDIR:-/tmp}/colosseum-android-$name-$abi.XXXXXX")
+    rm -rf -- "$folder"
+    mkdir -p "$folder"
+    "build_$name" "$abi" "$folder" "$work"
+    for file in "$@"; do
+        [[ -s "$folder/$file" ]] || die "$abi: missing $folder/$file"
+    done
+    rm -rf -- "$work"
+    printf '%s\n' "$key" > "$folder/.stamp"
+}
+
+if [[ "${1:-}" == --cache-keys ]]; then
+    abi_triple "$2" >/dev/null
+    component_keys "$2"
+    printf 'openssl=%s\nboost=%s\nlibtorrent=%s\n' "$openssl_key" "$boost_key" "$libtorrent_key"
+    exit 0
+fi
+
 for abi in "${ABIS[@]}"; do
     abi_triple "$abi" >/dev/null
+    component_keys "$abi"
+    components="$OUT/components/$abi"
     prefix="$OUT/$abi"
+    assemble=false
+    ensure_component openssl "$openssl_key" include/openssl/ssl.h lib/libssl.a lib/libcrypto.a lib/libssl_3.so lib/libcrypto_3.so
+    ensure_component boost "$boost_key" include/boost/version.hpp lib/libboost_filesystem.a
+    ensure_component libtorrent "$libtorrent_key" include/libtorrent/version.hpp lib/libtorrent-rasterbar.a \
+        lib/cmake/LibtorrentRasterbar/LibtorrentRasterbarConfig.cmake
+
+    # Preserve the single prefix consumed by Qt and build_apk.sh. Never mix
+    # stale headers from a previous install with newly restored archives.
     stamp="$prefix/.colosseum-deps-stamp"
-    if [[ -f "$stamp" && "$(cat "$stamp")" == "$STAMP_KEY" ]]; then
+    if [[ "$assemble" == false && -f "$stamp" && "$(<"$stamp")" == "$libtorrent_key" ]]; then
         log "$abi: up to date ($prefix)"
         continue
     fi
-    rm -rf "$prefix"
-    mkdir -p "$prefix"
-    work=$(mktemp -d "${TMPDIR:-/tmp}/colosseum-android-deps-$abi.XXXXXX")
-    build_openssl "$abi" "$prefix" "$work"
-    build_boost "$abi" "$prefix" "$work"
-    build_libtorrent "$abi" "$prefix" "$work"
-    rm -rf "$work"
-    for f in lib/libssl.a lib/libcrypto.a lib/libssl_3.so lib/libcrypto_3.so \
-             lib/libboost_filesystem.a lib/libtorrent-rasterbar.a \
-             lib/cmake/LibtorrentRasterbar/LibtorrentRasterbarConfig.cmake; do
-        [[ -f "$prefix/$f" ]] || die "$abi: missing $prefix/$f"
+    stage=$(mktemp -d "$OUT/.assemble-$abi.XXXXXX")
+    for name in openssl boost libtorrent; do
+        cp -a "$components/$name/." "$stage/"
     done
-    echo "$STAMP_KEY" > "$stamp"
+    rm -f "$stage/.stamp"
+    bash "$REPO/scripts/android/verify_openssl_runtime_pair.sh" "$stage/lib"
+    printf '%s\n' "$libtorrent_key" > "$stage/.colosseum-deps-stamp"
+    rm -rf -- "$prefix"
+    mv "$stage" "$prefix"
     log "$abi: done ($prefix)"
 done

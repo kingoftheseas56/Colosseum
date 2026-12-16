@@ -1061,7 +1061,7 @@ void TorrentEngine::releaseSelectedPayload(TorrentRecord& rec)
     for (int i = 0; i < rec.selection.size(); ++i) {
         if (ti->files().pad_file_at(lt::file_index_t{i})) continue;
         const auto priority = size_t(i) < actual.size() ? actual[i] : lt::default_priority;
-        if (int(priority) != rec.selection[i]) return;
+        if (priority != static_cast<lt::download_priority_t>(rec.selection[i])) return;
         wanted |= rec.selection[i] > 0;
     }
     if (!wanted) return;

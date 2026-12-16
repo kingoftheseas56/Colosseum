@@ -9,6 +9,7 @@ file(MAKE_DIRECTORY "${_colosseum_abi_dir}")
 set(_colosseum_abi_exe "${_colosseum_abi_dir}/probe${CMAKE_EXECUTABLE_SUFFIX}")
 set(_colosseum_abi_saved_configuration "${CMAKE_TRY_COMPILE_CONFIGURATION}")
 set(CMAKE_TRY_COMPILE_CONFIGURATION Release)
+list(TRANSFORM _lt_defines PREPEND "-D" OUTPUT_VARIABLE _lt_probe_defines)
 try_compile(_colosseum_abi_compiled
     "${_colosseum_abi_dir}/build"
     SOURCES "${CMAKE_CURRENT_LIST_DIR}/../../tests/libtorrent_abi_probe.cpp"
@@ -17,7 +18,7 @@ try_compile(_colosseum_abi_compiled
         "-DCMAKE_CXX_STANDARD:STRING=${CMAKE_CXX_STANDARD}"
         "-DCMAKE_MSVC_RUNTIME_LIBRARY:STRING=MultiThreadedDLL"
         "-DINCLUDE_DIRECTORIES:STRING=${_colosseum_abi_includes}"
-    COMPILE_DEFINITIONS -DBOOST_ALL_NO_LIB -DTORRENT_USE_OPENSSL -D_WIN32_WINNT=0x0A00
+    COMPILE_DEFINITIONS ${_lt_probe_defines}
     LINK_LIBRARIES ${_colosseum_abi_libraries}
     COPY_FILE "${_colosseum_abi_exe}"
     OUTPUT_VARIABLE _colosseum_abi_build_output)
