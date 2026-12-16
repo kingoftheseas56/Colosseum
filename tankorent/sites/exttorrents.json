@@ -3,124 +3,53 @@
   "id": "exttorrents",
   "name": "ExtraTorrents",
   "version": "2026.12.16",
-  "notes": "HTML results page. As of 2026-12-16 the magnet is on the results row (a.search-magnet-btn); older rows lacked it, so resolve covers that case from the detail page. Cells carry mobile labels ('Seeds 50'), which the count/size parsers skip. id kept as 'exttorrents' to match today's worker source id.",
-  "worlds": [
-    "theatre",
-    "biblio",
-    "vinyl"
-  ],
+  "notes": "extto.org serves a JSON twin of every HTML page (robots.txt says so): /browse/?...&format=json. Rows carry the info hash (h), size in bytes (s), seeders (se), leechers (le), category name (c), unix date (a), uploader (u), tags (tg) and an IMDb id (i). Category filter is filter=c=<Name>; an empty category returns nothing, so 'any' is ALL. Audiobooks sit inside Books. Adult is category XXX.",
+  "worlds": ["theatre", "vinyl", "biblio", "tankoban"],
   "access": "public",
   "links": "torrent",
-  "mirrors": {
-    "strategy": "ordered",
-    "urls": [
-      "https://extto.org"
-    ]
-  },
-  "politeness": {
-    "minIntervalMs": 1500,
-    "maxConcurrent": 1
-  },
+  "mirrors": {"strategy": "ordered", "urls": ["https://extto.org"]},
+  "politeness": {"minIntervalMs": 1500, "maxConcurrent": 1},
   "search": {
-    "request": {
-      "method": "GET",
-      "path": "/browse/?q={query}"
-    },
-    "response": "html",
-    "rows": "tbody tr",
+    "request": {"method": "GET", "path": "/browse/?filter=c={category}&q={query}&format=json"},
+    "response": "json",
+    "rows": "results",
     "fields": {
-      "title": {
-        "from": "a.torrent-title-link b"
-      },
-      "detailsUrl": {
-        "from": "a.torrent-title-link",
-        "attr": "href",
-        "parse": "url"
-      },
-      "magnet": {
-        "from": "a.search-magnet-btn",
-        "attr": "href",
-        "parse": "magnet"
-      },
-      "size": {
-        "from": "td:nth-child(2)",
-        "parse": "size"
-      },
-      "published": {
-        "from": "td:nth-child(4)",
-        "parse": "date"
-      },
-      "seeders": {
-        "from": "td:nth-child(5)",
-        "parse": "count"
-      },
-      "leechers": {
-        "from": "td:nth-child(6)",
-        "parse": "count"
-      },
-      "category": {
-        "from": ".related-posted a:last-of-type strong"
-      }
-    }
-  },
-  "resolve": {
-    "when": "missing-magnet",
-    "request": {
-      "method": "GET",
-      "path": "{detailsUrl}"
-    },
-    "response": "html",
-    "fields": {
-      "magnet": {
-        "from": "a[href^='magnet:']",
-        "attr": "href",
-        "parse": "magnet"
-      }
+      "title": {"from": "n"},
+      "infoHash": {"from": "h"},
+      "size": {"from": "s", "parse": "count"},
+      "seeders": {"from": "se", "parse": "count"},
+      "leechers": {"from": "le", "parse": "count"},
+      "published": {"from": "a", "parse": "date"},
+      "category": {"from": "c"},
+      "uploader": {"from": "u"}
     }
   },
   "categories": {
+    "search": {
+      "any": "ALL",
+      "books": "Books",
+      "audiobooks": "Books",
+      "comics": "Books",
+      "music": "Music",
+      "theatre": "Movies",
+      "vinyl": "Music",
+      "biblio": "Books",
+      "tankoban": "Books"
+    },
     "map": {
-      "Books": {
-        "world": "biblio",
-        "kind": "ebook"
-      },
-      "Movies": {
-        "world": "theatre",
-        "kind": "movie"
-      },
-      "TV": {
-        "world": "theatre",
-        "kind": "tv"
-      },
-      "Anime": {
-        "world": "theatre",
-        "kind": "anime"
-      },
-      "Music": {
-        "world": "vinyl",
-        "kind": "music"
-      }
+      "Movies": {"world": "theatre", "kind": "movie"},
+      "TV": {"world": "theatre", "kind": "tv"},
+      "Anime": {"world": "theatre", "kind": "anime"},
+      "Music": {"world": "vinyl", "kind": "music"},
+      "Books": {"world": "biblio", "kind": "book"},
+      "Games": {"world": "", "kind": "software"},
+      "Apps": {"world": "", "kind": "software"},
+      "XXX": {"world": "", "kind": "adult"}
     }
   },
   "signals": {
-    "rejectExtensions": [
-      ".exe",
-      ".scr",
-      ".lnk"
-    ],
-    "rejectWords": [
-      "CAMRip",
-      "HDCAM"
-    ]
+    "rejectExtensions": [".exe", ".scr", ".lnk"],
+    "rejectWords": []
   },
-  "canary": {
-    "query": "sherlock",
-    "world": "biblio",
-    "minResults": 5,
-    "requireFields": [
-      "title",
-      "magnet",
-      "seeders"
-    ]
-  }
+  "canary": {"query": "sherlock", "world": "biblio", "minResults": 5, "requireFields": ["title", "infoHash", "seeders"]}
 }

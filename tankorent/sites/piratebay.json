@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "piratebay",
-  "name": "The Pirate Bay",
+  "name": "PirateBay",
   "version": "2026.12.16",
   "notes": "Uses the site's own JSON API (apibay.org/q.php), not the HTML mirrors. Answers home connections but returns 429 to Cloudflare Workers (2026-12-16), so it only works on-device. No results comes back as one placeholder row titled 'No results returned' with an all-zero hash; rejectWords drops it. 'status' is vip/trusted/member/helper; there is no flag parser for it yet, so it is not used for ranking. Categories: 100s audio, 200s video, 601 ebooks, 102 audiobooks. Adult: categories 500-599 are porn and map to kind 'adult' (world empty); apibay has no hide-adult switch, so world searches pass a non-adult category and the 500s are only ever labelled, never shown as a world. 'No results returned' fake row (id 0, all-zero hash) is dropped by rejectWords.",
   "worlds": [
@@ -65,7 +65,9 @@
       "theatre": "200",
       "vinyl": "100",
       "biblio": "601",
-      "tankoban": "601"
+      "tankoban": "601",
+      "books": "601",
+      "audiobooks": "102"
     },
     "map": {
       "101": {

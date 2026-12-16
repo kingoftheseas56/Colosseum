@@ -251,3 +251,11 @@ sites need nothing new.
 
 Logins and private trackers, captchas, cookies, paging past page 1, custom
 code of any kind. Each comes back only when a site Hemanth wants needs it.
+
+
+## Category defaults (added 2026-12-16)
+
+`categories.search` may key Colosseum media types (`books`, `audiobooks`,
+`comics`, `music`, `videos`) as well as worlds, and may give `any`: the value
+sent when a search has no category (ExtraTorrents returns nothing for an empty
+category, so its `any` is `ALL`).
