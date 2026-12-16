@@ -426,3 +426,15 @@ test('Black Hole Bay only admits distinct audiobook hashes, before limiting', as
   assert.equal(result[0].seeders, 7);
   assert.ok(result[0].magnetUri.includes(HASH_A));
 });
+
+test('site files are served for the app to run on-device', async () => {
+  const worker = createWorker({ fetchImpl: async () => { throw new Error('no upstream call'); } });
+  const response = await worker.fetch(new Request('https://worker.test/v1/sites'));
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.deepEqual(payload.sites.map(site => site.id).sort(), ['exttorrents', 'nyaa', 'piratebay', 'torrentscsv']);
+  assert.ok(payload.sites.every(site => site.format === 1 && site.mirrors.urls.every(u => u.startsWith('https://'))));
+  assert.match(payload.revision, /piratebay@/);
+  const post = await worker.fetch(new Request('https://worker.test/v1/sites', { method: 'POST' }));
+  assert.equal(post.status, 405);
+});

@@ -1,3 +1,14 @@
+import siteExtTorrents from '../sites/exttorrents.json' with { type: 'json' };
+import siteNyaa from '../sites/nyaa.json' with { type: 'json' };
+import sitePirateBay from '../sites/piratebay.json' with { type: 'json' };
+import siteTorrentsCsv from '../sites/torrentscsv.json' with { type: 'json' };
+
+// Tankorent site files (docs/tankorent/site-format.md). The app downloads these
+// when Tankorent is installed and searches each site from the user's device;
+// this Worker only hands them out.
+export const SITE_FILES = Object.freeze([sitePirateBay, siteTorrentsCsv, siteExtTorrents, siteNyaa]);
+export const SITES_REVISION = SITE_FILES.map(site => `${site.id}@${site.version}`).join(',');
+
 const CONTRACT_VERSION = 1;
 const MAX_REQUEST_BYTES = 8 * 1024;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
@@ -867,6 +878,10 @@ export function createWorker({ fetchImpl = globalThis.fetch } = {}) {
     if (url.pathname === '/healthz') {
       if (request.method !== 'GET') return errorResponse('unknown', new HttpError(405, 'Method not allowed'));
       return jsonResponse({ ok: true, contractVersion: CONTRACT_VERSION, revision: manifest.version });
+    }
+    if (url.pathname === '/v1/sites') {
+      if (request.method !== 'GET') return errorResponse('unknown', new HttpError(405, 'Method not allowed'));
+      return jsonResponse({ contractVersion: CONTRACT_VERSION, revision: SITES_REVISION, sites: SITE_FILES });
     }
     if (url.pathname === '/manifest.json') {
       if (request.method !== 'GET') return errorResponse('unknown', new HttpError(405, 'Method not allowed'));

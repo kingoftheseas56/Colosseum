@@ -193,6 +193,8 @@
 #include "watchparty/WatchPartyUiController.h"
 #include "player/streamserver.h"
 #include "torrent/TankorentSearchService.h"
+#include "torrent/TankorentSite.h"
+#include "torrent/TankorentSiteSync.h"
 #include "vinyl/VinylTorrentProvider.h"
 #include "vinyl/VinylAlbumTorrents.h"
 #include "torrent/BookTorrentDownloader.h"
@@ -2069,6 +2071,22 @@ int main(int argc, char *argv[]) {
     };
     updateMangaTorrentConsent();
     QObject::connect(extensions, &ExtensionsStore::changed, tankobanVolumes, updateMangaTorrentConsent);
+    // Tankorent's site files follow the add-on: installed or enabled fetches
+    // them (search then runs on this device), removed or disabled deletes them.
+    auto *tankorentSites = new TankorentSiteSync(dlNam, TankorentSiteCatalog::defaultDirectory(), extensions);
+    const auto syncTankorentSites = [extensions, tankorentSites] {
+        for (const auto &item : extensions->installed()) {
+            const auto row = item.toMap();
+            if (row.value(QStringLiteral("id")).toString() == QLatin1String("colosseum.well.indexers")
+                && row.value(QStringLiteral("enabled")).toBool()) {
+                tankorentSites->sync(QUrl(row.value(QStringLiteral("transportUrl")).toString()));
+                return;
+            }
+        }
+        tankorentSites->clear();
+    };
+    QTimer::singleShot(0, extensions, syncTankorentSites);
+    QObject::connect(extensions, &ExtensionsStore::changed, tankorentSites, syncTankorentSites);
     const auto sourceEnabled = [extensions](const QString &id) {
         for (const auto &item : extensions->installed()) {
             const auto row = item.toMap();

@@ -1,0 +1,74 @@
+{
+  "format": 1,
+  "id": "torrentscsv",
+  "name": "Torrents-CSV",
+  "version": "2026.12.16",
+  "notes": "Open torrent database with a JSON search API (/service/search). Rows carry the info hash, no magnet; the engine builds one. No category filter, so results are unlabelled and the matchers route them by title. Adult: Torrents-CSV has no categories and no hide-adult switch, so adult rows cannot be told apart from this site's data; they arrive unlabelled in every world.",
+  "worlds": [
+    "theatre",
+    "vinyl",
+    "biblio",
+    "tankoban"
+  ],
+  "access": "public",
+  "links": "torrent",
+  "mirrors": {
+    "strategy": "ordered",
+    "urls": [
+      "https://torrents-csv.com"
+    ]
+  },
+  "politeness": {
+    "minIntervalMs": 1000,
+    "maxConcurrent": 1
+  },
+  "search": {
+    "request": {
+      "method": "GET",
+      "path": "/service/search?q={query}&size={limit}"
+    },
+    "response": "json",
+    "rows": "torrents",
+    "fields": {
+      "title": {
+        "from": "name"
+      },
+      "infoHash": {
+        "from": "infohash"
+      },
+      "size": {
+        "from": "size_bytes",
+        "parse": "count"
+      },
+      "seeders": {
+        "from": "seeders",
+        "parse": "count"
+      },
+      "leechers": {
+        "from": "leechers",
+        "parse": "count"
+      },
+      "published": {
+        "from": "created_unix",
+        "parse": "date"
+      }
+    }
+  },
+  "signals": {
+    "rejectExtensions": [
+      ".exe",
+      ".scr",
+      ".lnk"
+    ]
+  },
+  "canary": {
+    "query": "sherlock",
+    "world": "theatre",
+    "minResults": 5,
+    "requireFields": [
+      "title",
+      "infoHash",
+      "seeders"
+    ]
+  }
+}

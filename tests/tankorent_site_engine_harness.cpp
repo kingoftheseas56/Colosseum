@@ -8,6 +8,7 @@
 #include "torrent/TankorentSearchService.h"
 #include "torrent/TankorentSite.h"
 #include "torrent/TankorentSiteIndexer.h"
+#include "torrent/TankorentSiteSync.h"
 #include "torrent/TankorentWorkerIndexer.h"
 
 #include <QCoreApplication>
@@ -201,6 +202,33 @@ void deterministic()
     }
     check(pbEngine, "installed Pirate Bay file routes Pirate Bay through the engine");
     check(othersWorker, "sources without a file keep the Worker");
+
+    // Delivery: the add-on's /v1/sites payload becomes the installed files.
+    check(TankorentSiteSync::sitesUrlFor(QUrl("https://w.example/manifest.json"))
+              == QUrl("https://w.example/v1/sites"),
+          "site list address sits beside the add-on manifest");
+    check(!TankorentSiteSync::sitesUrlFor(QUrl("http://w.example/manifest.json")).isValid(),
+          "plain-http add-ons get no site files");
+    QTemporaryDir installDir;
+    QFile stale(installDir.filePath(QStringLiteral("oldsite.json")));
+    stale.open(QIODevice::WriteOnly);
+    stale.write("{}");
+    stale.close();
+    const QByteArray payload = QByteArray(R"({"contractVersion":1,"sites":[)") + kPirateBay + "," + kNyaa
+        + R"(,{"format":9,"id":"future"}]})";
+    QString installError;
+    const int written = TankorentSiteSync::install(payload, installDir.path(), &installError);
+    const auto installed = TankorentSiteCatalog::load(installDir.path());
+    check(written == 2 && installed.size() == 2 && installed.contains(QStringLiteral("nyaa")),
+          "valid site files install, a newer-format file is skipped");
+    check(!QFile::exists(installDir.filePath(QStringLiteral("oldsite.json"))),
+          "files the add-on no longer lists are removed");
+    check(TankorentSiteSync::install("{ broken", installDir.path(), &installError) == -1
+              && TankorentSiteCatalog::load(installDir.path()).size() == 2,
+          "a broken download leaves the installed files alone");
+    TankorentSiteSync sync(&nam, installDir.path());
+    sync.clear();
+    check(TankorentSiteCatalog::load(installDir.path()).isEmpty(), "removing Tankorent deletes its site files");
 }
 
 int live(const QString &sitesDir)

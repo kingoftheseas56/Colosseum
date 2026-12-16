@@ -1,0 +1,55 @@
+{
+  "format": 1,
+  "id": "exttorrents",
+  "name": "ExtraTorrents",
+  "version": "2026.12.16",
+  "notes": "extto.org serves a JSON twin of every HTML page (robots.txt says so): /browse/?...&format=json. Rows carry the info hash (h), size in bytes (s), seeders (se), leechers (le), category name (c), unix date (a), uploader (u), tags (tg) and an IMDb id (i). Category filter is filter=c=<Name>; an empty category returns nothing, so 'any' is ALL. Audiobooks sit inside Books. Adult is category XXX.",
+  "worlds": ["theatre", "vinyl", "biblio", "tankoban"],
+  "access": "public",
+  "links": "torrent",
+  "mirrors": {"strategy": "ordered", "urls": ["https://extto.org"]},
+  "politeness": {"minIntervalMs": 1500, "maxConcurrent": 1},
+  "search": {
+    "request": {"method": "GET", "path": "/browse/?filter=c={category}&q={query}&format=json"},
+    "response": "json",
+    "rows": "results",
+    "fields": {
+      "title": {"from": "n"},
+      "infoHash": {"from": "h"},
+      "size": {"from": "s", "parse": "count"},
+      "seeders": {"from": "se", "parse": "count"},
+      "leechers": {"from": "le", "parse": "count"},
+      "published": {"from": "a", "parse": "date"},
+      "category": {"from": "c"},
+      "uploader": {"from": "u"}
+    }
+  },
+  "categories": {
+    "search": {
+      "any": "ALL",
+      "books": "Books",
+      "audiobooks": "Books",
+      "comics": "Books",
+      "music": "Music",
+      "theatre": "Movies",
+      "vinyl": "Music",
+      "biblio": "Books",
+      "tankoban": "Books"
+    },
+    "map": {
+      "Movies": {"world": "theatre", "kind": "movie"},
+      "TV": {"world": "theatre", "kind": "tv"},
+      "Anime": {"world": "theatre", "kind": "anime"},
+      "Music": {"world": "vinyl", "kind": "music"},
+      "Books": {"world": "biblio", "kind": "book"},
+      "Games": {"world": "", "kind": "software"},
+      "Apps": {"world": "", "kind": "software"},
+      "XXX": {"world": "", "kind": "adult"}
+    }
+  },
+  "signals": {
+    "rejectExtensions": [".exe", ".scr", ".lnk"],
+    "rejectWords": []
+  },
+  "canary": {"query": "sherlock", "world": "biblio", "minResults": 5, "requireFields": ["title", "infoHash", "seeders"]}
+}

@@ -800,6 +800,8 @@ qt_add_executable(colosseum
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
+    torrent/TankorentSiteSync.cpp
+    torrent/TankorentSiteSync.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
@@ -2083,6 +2085,8 @@ add_executable(audiobook_torrents_harness
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
+    torrent/TankorentSiteSync.cpp
+    torrent/TankorentSiteSync.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
@@ -2267,6 +2271,8 @@ add_executable(comic_downloader_archive_ingest_harness
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
+    torrent/TankorentSiteSync.cpp
+    torrent/TankorentSiteSync.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
@@ -2323,6 +2329,8 @@ add_executable(comic_downloader_legacy_migration_harness
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
+    torrent/TankorentSiteSync.cpp
+    torrent/TankorentSiteSync.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
@@ -2375,6 +2383,8 @@ add_executable(comic_downloader_ingest_harness
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
+    torrent/TankorentSiteSync.cpp
+    torrent/TankorentSiteSync.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
@@ -2434,6 +2444,8 @@ add_executable(comic_downloader_pack_demux_harness
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
+    torrent/TankorentSiteSync.cpp
+    torrent/TankorentSiteSync.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
@@ -2486,6 +2498,8 @@ add_executable(comic_torrents_search_harness
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
+    torrent/TankorentSiteSync.cpp
+    torrent/TankorentSiteSync.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
@@ -2548,6 +2562,8 @@ add_executable(comic_torrent_pack_transport_harness
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
+    torrent/TankorentSiteSync.cpp
+    torrent/TankorentSiteSync.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
@@ -2739,6 +2755,8 @@ add_executable(tankorent_site_engine_harness
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
+    torrent/TankorentSiteSync.cpp
+    torrent/TankorentSiteSync.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
     torrent/TorrentIndexer.cpp
@@ -2754,6 +2772,8 @@ add_executable(tankorent_worker_transport_harness
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
+    torrent/TankorentSiteSync.cpp
+    torrent/TankorentSiteSync.h
     torrent/TankorentSearchService.h
     torrent/TankorentWorkerIndexer.cpp
     torrent/TankorentWorkerIndexer.h
