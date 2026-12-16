@@ -12,7 +12,7 @@ Use Windows 10 or 11 with:
 - Qt 6.11.1, MSVC 2022 64-bit, with Quick, QML, Network, GUI, SQL, Concurrent, WebEngineQuick, WebChannel, and WebSockets. Install Qt Quick 3D and Qt Shader Tools for the Dexter Tribute;
 - MpvQt built for the same MSVC toolchain;
 - a libmpv development package containing `include/mpv/client.h` and `lib/mpv.lib`;
-- libtorrent-rasterbar, Boost, and OpenSSL built for the same architecture/toolchain.
+- libtorrent-rasterbar, Boost, and OpenSSL built for the same architecture/toolchain. The MSVC static build uses libtorrent 2.1.3, Boost 1.90 and OpenSSL 3. Build libtorrent with C++20, the DLL runtime and `-DBUILD_SHARED_LIBS=OFF -Dwebtorrent=OFF`. Install its CMake exports alongside the library so the app and shutdown probe use the same ABI flags.
 
 Python 3 is useful for repository verification and catalogue tooling, but it is not required merely to compile the desktop executable. Release/runtime media features also use ffmpeg/ffprobe and the Stremio stream-server payload; the public release packager bundles those separately from compilation.
 
@@ -34,6 +34,8 @@ $OpenSsl = "$Deps\openssl"
 ```
 
 Before configuring, verify that those prefixes contain the headers and libraries described above. All dependencies must match the 64-bit MSVC toolchain used by Qt. Boost headers must also match the version used to build libtorrent: mixing Asio layouts can link successfully and crash during shutdown. The Windows static-library fallback runs a session shutdown ABI probe during configuration and rejects an incompatible pair.
+
+When switching an existing 2.0 build to 2.1, pass `-ULIBTORRENT_LIBRARY -ULIBTORRENT_INCLUDE_DIR` together with the new `-DLIBTORRENT_ROOT` on the first configure. Back up the previous resume files before running the new app. The [2.1 resume format](https://libtorrent.org/upgrade_to_2.1-ref.html) changes how piece completion is stored.
 
 ## Build MpvQt for native Theatre video
 

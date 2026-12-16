@@ -4,6 +4,8 @@
 #include <libtorrent/session.hpp>
 #include <libtorrent/session_params.hpp>
 #include <libtorrent/settings_pack.hpp>
+#include <libtorrent/version.hpp>
+#include <string_view>
 #include <boost/asio/io_context.hpp>
 #include <boost/version.hpp>
 #include <iostream>
@@ -22,6 +24,11 @@ int main(int argc, char**)
         destructor(nullptr);
 
     std::cout << "BOOST_VERSION=" << BOOST_VERSION << std::endl;
+    std::cout << "LIBTORRENT_VERSION=" << libtorrent::version() << std::endl;
+    if (std::string_view(libtorrent::version()) != LIBTORRENT_VERSION) {
+        std::cerr << "Header version mismatch: " << LIBTORRENT_VERSION << std::endl;
+        return 1;
+    }
     {
         libtorrent::session_params params;
         params.settings.set_str(libtorrent::settings_pack::listen_interfaces, "");
