@@ -54,10 +54,17 @@ Item {
     function verifyFirstPage() {
         check(view.pageCount === 3, "25 chapters must expose 3 pages")
         view.sourceEnabled = false
+        var status = findNamed(view, "mangaChapterStatus_ch-1")
+        check(status && status.text === "Download the Tankoyomi extension to read here", "missing extension is named")
+        view.tankoyomiEntry = { enabled: false }
+        check(status.text === "Enable Tankoyomi to read here", "installed extension needs enabling")
+        view.tankoyomiEntry = { enabled: true }
+        check(status.text === "Enable a source in Tankoyomi to read here", "enabled extension needs a provider")
         check(view.extensionGateVisible === true, "disabled source exposes the Extensions gate")
         view.requestExtensions()
         check(harness.extensionRequests === 1, "Extensions gate emits exactly one navigation request")
         view.sourceEnabled = true
+        check(status.text === "Available", "readable chapters keep their status")
         check(view.extensionGateVisible === false, "enabled source hides the Extensions gate")
         check(view.currentPageIndex === 0, "initial page index")
         check(view.pageSelectorLabel === "Page 1", "single selector starts at Page 1")

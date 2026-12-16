@@ -150,16 +150,17 @@ Item {
         if (page.chapterMode) page._loadChapterCatalogue(true)
     }
     property bool _lastTankoyomiEnabled: false
-    readonly property bool tankoyomiEnabled: {
+    readonly property var tankoyomiEntry: {
         var ext = page.extensionsRef
-        if (!ext) return false
+        if (!ext) return null
         var revision = ext.revision
         var rows = ext.installed() || []
         for (var i = 0; i < rows.length; ++i)
             if (rows[i] && String(rows[i].id || "") === "colosseum.well.tankoyomi")
-                return rows[i].enabled === true
-        return false
+                return rows[i]
+        return null
     }
+    readonly property bool tankoyomiEnabled: page.tankoyomiEntry?.enabled === true
 
     // Chapter mode is the Manhwa default and a sibling choice for other publications.
     // Enabled sources supply readable chapters. Weeb Central supplies the English catalogue before setup.
@@ -1424,6 +1425,7 @@ Item {
         loading: page.fromVault ? vaultSources.loading : page.chaptersLoading
         errorText: page.fromVault ? vaultSources.error : page.chaptersError
         sourceEnabled: page.fromVault ? vaultSources.onlineEnabled : page.tankoyomiEnabled && !page.chapterCatalogueOnly
+        tankoyomiEntry: page.tankoyomiEntry
         onBackRequested: { page._clearPendingChapterRead(); page.backRequested() }
         onMinimizeRequested: page.minimizeRequested()
         onFullscreenRequested: page.fullscreenRequested()

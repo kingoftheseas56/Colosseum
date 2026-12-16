@@ -53,6 +53,11 @@ Item {
     property bool loading: false
     property string errorText: ""
     property bool sourceEnabled: true
+    property var tankoyomiEntry: null
+    readonly property string sourcePrompt: !tankoyomiEntry ? qsTr("Download the Tankoyomi extension to read here")
+        : !tankoyomiEntry.enabled ? qsTr("Enable Tankoyomi to read here")
+        : vaultFilesAvailable ? qsTr("Enable Weeb Central in Tankoyomi to read here")
+        : qsTr("Enable a source in Tankoyomi to read here")
     property bool vaultFilesAvailable: false
     signal vaultFilesRequested()
     property bool allowTankobanMode: true
@@ -449,8 +454,10 @@ Item {
                                     }
                                     Text {
                                         id: chapterStatus
+                                        objectName: "mangaChapterStatus_" + row.chapterId
                                         width: parent.width
                                         textFormat: Text.PlainText
+                                        wrapMode: root.phoneNarrow ? Text.Wrap : Text.NoWrap
                                         text: row.chapterId === root.pendingReadChapterId
                                     ? (root.pendingReadChapterError.length
                                         ? root.pendingReadChapterError : qsTr("Opening…"))
@@ -462,7 +469,7 @@ Item {
                                             : row.dlState === "queued" ? "Queued…"
                                             : row.dlState === "downloading" ? (row.dlTotal > 0 ? ("Downloading " + Math.round(row.dlDone / row.dlTotal * 100) + "%") : "Downloading…")
                                             : row.dlState === "error" ? "Failed · Retry"
-                                            : root.sourceEnabled ? "Available" : qsTr("Set up a source to read")
+                                            : root.sourceEnabled ? "Available" : root.sourcePrompt
                                         color: row.modelData.vaultSource || row.dlState === "done" ? theme.gold : (row.dlState === "error" ? "#e6a3a3" : theme.inkDimmer)
                                         font.family: theme.ui; font.pixelSize: 12
                                     }
