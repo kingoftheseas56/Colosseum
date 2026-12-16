@@ -316,6 +316,8 @@ Column {
             Layout.minimumWidth: 0
             Layout.maximumWidth: universes.narrowPortrait ? parent.width : Infinity
             placeholderText: qsTr("Search universes")
+            onActiveFocusChanged: if (activeFocus && universes.televisionMode)
+                universes.revealRequested(hallSearch)
             onAccepted: if (universes.shown.length)
                 universes.universeRequested(universes.shown[0], hallSearch, ledgerRepeater.itemAt(0))
             Keys.onUpPressed: (event) => {

@@ -21,6 +21,9 @@ TestCase {
         property bool androidHost: true
         property bool desktopPresentation: true
         property bool feriaComingSoon: true
+        property var tvReaderLayerFocus: null
+        property Item tvDockOccluder: null
+        property real tvDockBottomInset: tvDockOccluder ? 84 : 0
         Item { id: wallpaper; anchors.fill: parent }
     }
     readonly property var win: tv
@@ -222,6 +225,37 @@ TestCase {
                 done(generation, { items: items, nextCursor: null, exhausted: true })
                 return null
             }
+        }
+    }
+
+    Component {
+        id: dockFootprint
+        Item { y: parent.height - 80; width: parent.width / 2; height: 64 }
+    }
+
+    function test_homeSearchClearsDock() {
+        const home = mountHome()
+        verify(home)
+        try {
+            tv.tvDockOccluder = createTemporaryObject(dockFootprint, tv.contentItem)
+            tv.requestActivate()
+            tryCompare(home.widgets, "sceneReady", true)
+            home.hall.showUniverses()
+            settle()
+            const flick = home.pageFlickable
+            const field = findChild(home.hall, "universesSearch")
+            const dock = tv.tvDockOccluder
+            const row = field.mapToItem(flick.contentItem, 0, 0)
+            const dockTop = dock.mapToItem(flick, 0, 0).y
+            flick.contentY = row.y + field.height / 2 - dockTop
+            verify(field.mapToItem(dock, 0, field.height).y > 0, "Start under the dock")
+            verify(field.mapToItem(dock, 0, 0).x < dock.width)
+            field.forceActiveFocus(Qt.TabFocusReason)
+            tryVerify(() => field.mapToItem(dock, 0, field.height).y <= 0)
+        } finally {
+            tv.tvDockOccluder = null
+            home.pageGlide.flick = null
+            home.destroy()
         }
     }
 
@@ -677,6 +711,58 @@ TestCase {
     }
 
     Component { id: titleActivationSpy; SignalSpy {} }
+    Component { id: tvScreens; TvScreensFixture { window: tv } }
+
+    function test_auditTvScreen_data() {
+        return [{tag: "Search-Theatre", medium: "Theatre"}, {tag: "Search-Biblio", medium: "Biblio"},
+            {tag: "Settings"}, {tag: "ComicReader"}, {tag: "BookReader"}]
+    }
+
+    function test_auditTvScreen(data) {
+        const fixture = createTemporaryObject(tvScreens, tv.contentItem)
+        verify(fixture)
+        fixture.init()
+        tv.requestActivate()
+        settle()
+        if (data.medium) {
+            fixture.medium = data.medium
+            fixture.routes.openSearch()
+            tryVerify(() => fixture.opened)
+            fixture.opened.fillAndSearch(data.medium === "Theatre" ? "Needle" : "Dune")
+            tryVerify(() => fixture.opened.resultCount > 1)
+        } else if (data.tag === "Settings") {
+            fixture.settings.open("privacy")
+            tryCompare(fixture.settings, "opacity", 1)
+        }
+        else {
+            fixture.title.visible = true
+            fixture.chapter.forceActiveFocus()
+            fixture.openBookFromChapter = data.tag === "BookReader"
+            keyClick(Qt.Key_Select)
+        }
+        tryVerify(() => fixture.opened)
+        const surface = fixture.opened
+        settle()
+        if (data.tag.endsWith("Reader")) {
+            // Reading mode is one directional focus stop. Its arrows operate the
+            // viewport; the journey separately checks OK and both layers of Back.
+            const expected = data.tag === "BookReader" ? "reader2Paper" : "comicReaderShell"
+            tryCompare(surface, "automationFocusedObject", expected)
+            for (const key of [Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down]) {
+                keyClick(key)
+                compare(surface.automationFocusedObject, expected)
+            }
+            console.log("FOCUS_AUDIT_SUMMARY " + data.tag + " focusable=1 unreachable=0")
+        } else {
+            const nav = surface.children.find(item => item.root === surface && typeof item.focusableItems === "function")
+            verify(nav)
+            const expected = data.medium ? surface.searchInputObjectName : "privacySearchHistorySwitch"
+            tryCompare(surface, "automationFocusedObject", expected)
+            verify(nav.focusableItems().length > 0, "Audit must enumerate actual stops")
+            auditTitle(data, surface, nav)
+        }
+        tv.tvReaderLayerFocus = null
+    }
 
     function auditTitle(data, world, nav) {
         const entry = stop(world, nav)

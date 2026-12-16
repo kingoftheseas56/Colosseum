@@ -297,7 +297,7 @@ Item {
         anchors.fill: parent
         contentWidth: width
         anchors.topMargin: page.narrowPortrait ? backBtn.y + backBtn.height + 12 : 0
-        contentHeight: pageCol.height + pageCol.y + page.contentBottomInset
+        contentHeight: pageCol.height + pageCol.y + Math.max(page.contentBottomInset, titleNav.tvDockBottomInset)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: HouseScrollBar { flick: flick }   // gold sliver, same as every page

@@ -24,7 +24,28 @@ import "../Reader2ActivityHelpers.js" as AH   // Your Colosseum reading activity
 FocusScope {
     id: shell
     objectName: "bookReaderShell"   // test-only seam: Lanista qml-get reads bookPath/bookReady
+    readonly property bool tvReader: shell.Window.window?.televisionMode === true
     readonly property string automationFocusedObject: paper.automationFocused ? paper.objectName : ""
+    function focusTvTitleEntry() {
+        if (!tvReader || !paper.visible || !paper.enabled) return false
+        paper.focusPaper()
+        return true
+    }
+    Keys.onPressed: event => {
+        if (!tvReader || !paper.activeFocus || event.modifiers !== Qt.NoModifier
+                || chrome.anyPanelOpen || shell.dictShown || shell.footnoteShown || shell.selMenuShown) return
+        switch (event.key) {
+        case Qt.Key_Right: paper.next(); break
+        case Qt.Key_Left: paper.prev(); break
+        case Qt.Key_Down: if (appearance.flow === "scrolled") paper.next(); break
+        case Qt.Key_Up: if (appearance.flow === "scrolled") paper.prev(); break
+        case Qt.Key_Select:
+        case Qt.Key_Enter:
+        case Qt.Key_Return: if (!event.isAutoRepeat) chrome.toggle(); break
+        default: return
+        }
+        event.accepted = true
+    }
     readonly property bool automationFocusedObjectFullyVisible:
         paper.automationFocused && paper.visible && paper.enabled
         && paper.width > 0 && paper.height > 0
@@ -1262,7 +1283,10 @@ FocusScope {
         else if (shell.footnoteShown) shell.dismissFootnote()
         else if (shell.selMenuShown) shell.dismissSelectionMenu()
         else if (chrome.anyPanelOpen) chrome.closeAnyPanel()
-        else shell.goBack()
+        else if (shell.tvReader && chrome.awake) {
+            chrome.toggle()
+            paper.focusPaper()
+        } else shell.goBack()
     }
     // Minimize: flush the position, then let the embedder park the session (the resume seam
     // brings the book back to this exact page when the taskbar tile reopens it).

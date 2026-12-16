@@ -9,6 +9,7 @@ import ".."
 Item {
     id: root
     objectName: "accountDataPrivacyPage"
+    readonly property alias firstSetting: searchHistorySwitch
 
     property bool showAccountControls: true
 
@@ -76,7 +77,7 @@ Item {
                 return
             }
         }
-        keyboardScroll.handle(event)
+        if (root.Window.window?.televisionMode !== true) keyboardScroll.handle(event)
     }
     Keys.onReleased: function(event) {
         keyboardScroll.handleRelease(event)
@@ -329,6 +330,7 @@ Item {
                             }
 
                             AccountAuthoritativeSwitch {
+                                id: searchHistorySwitch
                                 objectName: "privacySearchHistorySwitch"
                                 authoritativeChecked: root.rememberSearchHistory
                                 busy: root.rememberSearchHistoryBusy

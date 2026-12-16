@@ -75,9 +75,21 @@ function setPosition(flick, horizontal, value) {
     return true
 }
 
+// The dock is an occluder, not a smaller layout viewport. Only targets in
+// its horizontal lane need the extra reveal, and only in a vertical scroller.
+function dockBottom(flick, item, dock) {
+    if (!dock || !dock.visible) return flick.height
+    var a = item.mapToItem(flick, 0, 0)
+    var b = item.mapToItem(flick, item.width, item.height)
+    var p = dock.mapToItem(flick, 0, 0)
+    var q = dock.mapToItem(flick, dock.width, dock.height)
+    return a.x < q.x && b.x > p.x && q.y > 0 && p.y > 0
+        ? Math.min(flick.height, p.y - 4) : flick.height
+}
+
 // Compute every inner-to-outer scroll before mutating anything. A fixed clip or
 // an unreachable scroll extent rejects the plan, never a hidden final landing.
-function revealPlan(item, root, horizontal) {
+function revealPlan(item, root, horizontal, dock) {
     var plan = []
     for (var ancestor = item.parent; ancestor; ancestor = ancestor.parent) {
         if (ancestor.clip || ancestor === root) {
@@ -104,6 +116,8 @@ function revealPlan(item, root, horizontal) {
             if (crossCenter < 0 || crossCenter > crossExtent)
                 return null
             if (isFlickable(ancestor) && contains(ancestor.contentItem, item)) {
+                if (dock && !horizontal && maximum(ancestor, false) > minimum(ancestor, false))
+                    extent = dockBottom(ancestor, item, dock)
                 var delta = start < 0 ? start : (end > extent ? end - extent : 0)
                 // Oversized content needs an identifiable portion, not impossible containment.
                 if (end - start > extent)

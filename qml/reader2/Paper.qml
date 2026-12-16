@@ -19,6 +19,7 @@ Item {
     objectName: "reader2Paper"
     signal paperEvent(string name, var payload)
     property bool glueUp: false
+    property bool tvReader: false
     readonly property bool automationFocused: web.activeFocus
     // Forward the paper page's console messages to the Qt log ONLY when debugging (Part C5):
     // default false so a shipped embedding never spams; the standalone harness flips it on.
@@ -77,7 +78,7 @@ Item {
         id: web
         anchors.fill: parent
         backgroundColor: "#000000"
-        focus: true
+        focus: !paper.tvReader
         // The web view OWNS focus + pointer + keyboard (the old reader's proven model).
         // We deliberately do NOT set activeFocusOnPress:false: that starved the paper of
         // the press/focus that TEXT SELECTION and the glue's double-click listener need
@@ -96,6 +97,8 @@ Item {
         onJavaScriptConsoleMessage: (lvl, msg, line, src) => { if (paper.readerDebug) console.log("[paper]", msg) }
         // When paper.html finishes loading, hand it active focus so the in-page keyboard
         // is live without needing a click first (ReaderShell also focuses it on book-ready).
-        onLoadingChanged: (info) => { if (info.status === WebEngineView.LoadSucceededStatus) web.forceActiveFocus() }
+        onLoadingChanged: (info) => {
+            if (!paper.tvReader && info.status === WebEngineView.LoadSucceededStatus) web.forceActiveFocus()
+        }
     }
 }

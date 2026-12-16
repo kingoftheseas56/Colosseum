@@ -185,6 +185,22 @@ Rectangle {
             focusReturnItem = active
     }
 
+    readonly property Item activeSettingsPage: ({ profile: profilePage, security: securityPage,
+        devices: devicesPage, recovery: recoveryPage, privacy: privacyPage })[activeSection] || null
+    readonly property bool tvSettings: settingsNav.titleTvMode && !root.feriaOnly
+    readonly property string automationFocusedObject: settingsNav.automationActiveFocusIdentity
+    function focusTvTitleEntry() { return tvSettings && settingsNav.focusTitleEntry() }
+    KeyboardSpatialNavigator {
+        id: settingsNav
+        root: root
+        // The existing fade starts at opacity zero (not a focusable surface).
+        titleReady: root.visible && root.opacity > 0.01
+        titlePrimary: root.activeSection === "privacy" ? privacyPage.firstSetting : null
+        titleEntrySection: root.activeSettingsPage
+        titleSections: [windowControls, backAction, railColumn, root.activeSettingsPage]
+        editableVerticalExit: true
+    }
+
     function focusRail() {
         Qt.callLater(function() {
             if (root.visible) {
@@ -220,8 +236,9 @@ Rectangle {
         activeSection = railSections.some(function(row) { return row.id === section })
             ? section : railSections[0].id
         root.visible = true
-        focusRail()
+        if (!root.tvSettings) focusRail()
         if (layerFocusOwner) Qt.callLater(function() { layerFocusOwner.enter(root) })
+        else if (root.tvSettings) Qt.callLater(root.focusTvTitleEntry)
     }
 
     function close(restoreFocus = true) {
@@ -237,6 +254,7 @@ Rectangle {
     }
 
     Keys.priority: Keys.AfterItem
+    Keys.onReleased: event => { if (root.tvSettings) settingsNav.handleRelease(event) }
     Keys.onPressed: function(event) {
         if (event.key === Qt.Key_Escape) {
             root.close()
@@ -245,6 +263,8 @@ Rectangle {
             const forward = !(event.modifiers & Qt.ShiftModifier)
             if (SystemFocusContainment.move(root.Window.window, root, forward))
                 event.accepted = true
+        } else if (root.tvSettings && settingsNav.handleTitleArrow(event)) {
+            event.accepted = true
         }
     }
 
@@ -270,6 +290,7 @@ Rectangle {
     }
 
     HouseWindowControls {
+        id: windowControls
         objectPrefix: "accountCenterWindow"
         anchors.right: parent.right; anchors.rightMargin: 32
         y: 30
@@ -301,7 +322,21 @@ Rectangle {
                 Accessible.role: Accessible.List
                 Accessible.name: root.feriaOnly ? qsTr("Feria settings sections") : qsTr("Account settings sections")
 
+                function keyboardFocusEntry(reason) {
+                    if (!root.tvSettings) return false
+                    forceActiveFocus(reason)
+                    return activeFocus
+                }
                 Keys.onPressed: function(event) {
+                    if (root.tvSettings && railSessionAction.activeFocus && event.key === Qt.Key_Up) {
+                        event.accepted = railColumn.keyboardFocusEntry(Qt.BacktabFocusReason)
+                        return
+                    }
+                    if (root.tvSettings && (event.key === Qt.Key_Right || event.key === Qt.Key_Select
+                            || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                        event.accepted = settingsNav.focusInSection(root.activeSettingsPage, Qt.Key_Down, Qt.TabFocusReason)
+                        return
+                    }
                     let next = root.activeRailIndex
                     if (event.key === Qt.Key_Up)
                         next -= 1
@@ -322,6 +357,10 @@ Rectangle {
 
                     if (next >= 0 && next < root.railSections.length) {
                         root.activeSection = root.railSections[next].id
+                        event.accepted = true
+                    } else if (root.tvSettings && railColumn.activeFocus && !railSessionAction.activeFocus
+                            && event.key === Qt.Key_Down && railSessionAction.visible) {
+                        railSessionAction.forceActiveFocus(Qt.TabFocusReason)
                         event.accepted = true
                     } else {
                         event.accepted = false
@@ -423,6 +462,10 @@ Rectangle {
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
                     Accessible.name: text
+                    Keys.onSelectPressed: event => {
+                        event.accepted = root.tvSettings
+                        if (event.accepted && !event.isAutoRepeat) root.runSessionAction()
+                    }
                     Keys.onReturnPressed: root.runSessionAction()
                     Keys.onEnterPressed: root.runSessionAction()
                     Keys.onSpacePressed: root.runSessionAction()
@@ -472,6 +515,10 @@ Rectangle {
                 activeFocusOnTab: true
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Back from Account Centre")
+                Keys.onSelectPressed: event => {
+                    event.accepted = root.tvSettings
+                    if (event.accepted && !event.isAutoRepeat) root.close()
+                }
                 Keys.onReturnPressed: root.close()
                 Keys.onEnterPressed: root.close()
                 Keys.onSpacePressed: root.close()
@@ -497,6 +544,7 @@ Rectangle {
             }
 
             AccountProfilePage {
+                id: profilePage
                 x: root.contentInset
                 y: 64
                 width: parent.width - 2 * root.contentInset
@@ -542,6 +590,7 @@ Rectangle {
             }
 
             AccountSecurityPage {
+                id: securityPage
                 x: root.contentInset
                 y: 64
                 width: parent.width - 2 * root.contentInset
@@ -552,6 +601,7 @@ Rectangle {
             }
 
             AccountDevicesPage {
+                id: devicesPage
                 x: root.contentInset
                 y: 64
                 width: parent.width - 2 * root.contentInset
@@ -562,6 +612,7 @@ Rectangle {
             }
 
             AccountRecoveryPage {
+                id: recoveryPage
                 x: root.contentInset
                 y: 64
                 width: parent.width - 2 * root.contentInset

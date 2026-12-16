@@ -15,6 +15,11 @@ Item {
     property string emptyLabel: qsTr("No matches")
     property color accent: "#592b30"
     property real bottomInset: 0
+    property real tvDockBottomInset: 0
+    property bool tvSearch: false
+    property var tvNavigator: null
+    readonly property Item formatAction: filterButton.keyboardAction
+    readonly property alias resultViewport: page
     // Biblio's audio-only jackets are square in the hero but had narrow list slots.
     property bool useEntryRowAspect: true
     signal activated(var entry)
@@ -71,6 +76,7 @@ Item {
         property string symbol: ""
         property bool main: false
         signal hit
+        readonly property alias keyboardAction: tap
         height: 46
         implicitWidth: labelGroup.width + 30
         radius: 11
@@ -95,6 +101,7 @@ Item {
         }
         KeyboardAction {
             id: tap
+            objectName: win.tvSearch ? btn.objectName : ""
             anchors.fill: parent
             accessibleName: btn.caption
             onTriggered: btn.hit()
@@ -206,6 +213,7 @@ Item {
             }
             ButtonFace {
                 id: filterButton
+                objectName: win.tvSearch ? "unifiedFormatAction" : ""
                 visible: win.formats.length > 0
                 height: 40
                 symbol: "lucide/sliders-horizontal"
@@ -232,6 +240,10 @@ Item {
         }
         Flickable {
             id: page
+            function keyboardFocusEntry(reason) {
+                return win.tvSearch && reason !== Qt.BacktabFocusReason
+                    && win.tvNavigator.focusInSection(action.keyboardAction, Qt.Key_Down, reason)
+            }
             ScrollBar.vertical: HouseScrollBar {
                 flick: page
             }
@@ -241,7 +253,7 @@ Item {
             height: Math.max(0, parent.height - y)
             clip: true
             contentWidth: width
-            contentHeight: body.height + 32 + win.bottomInset
+            contentHeight: body.height + 32 + Math.max(win.bottomInset, win.tvDockBottomInset)
             boundsBehavior: Flickable.StopAtBounds
             Item {
                 id: body
@@ -307,6 +319,7 @@ Item {
                         KeyboardAction {
                             anchors.fill: parent
                             z: 5
+                            focusEnabled: !win.tvSearch // same action as Open; keep the pointer target
                             accessibleName: best?.title || ""
                             onTriggered: win.open(best)
                         }
@@ -358,6 +371,10 @@ Item {
                         main: true
                         height: mobile ? 48 : 54
                         onHit: win.open(best)
+                        Keys.onRightPressed: event => {
+                            event.accepted = win.tvSearch && !win.mobile
+                                && win.tvNavigator.focusInSection(more, Qt.Key_Down, Qt.TabFocusReason)
+                        }
                     }
                 }
                 Rectangle {
@@ -373,6 +390,10 @@ Item {
                     y: mobile ? spot.height + 20 : 0
                     width: parent.width - x
                     visible: !!best && results.length > 1
+                    Keys.onLeftPressed: event => {
+                        event.accepted = win.tvSearch && !win.mobile
+                            && win.tvNavigator.focusInSection(action.keyboardAction, Qt.Key_Up, Qt.BacktabFocusReason)
+                    }
                     Item {
                         width: parent.width
                         height: mobile ? 32 : 39
@@ -458,7 +479,7 @@ Item {
                                 objectName: "searchResult_" + (entry.modelData.data?.id || entry.index)
                                 onActiveFocusChanged: if (activeFocus) {
                                     win.cursor = entry.index + 1;
-                                    win.move(0);
+                                    if (!win.tvSearch) win.move(0);
                                 }
                                 anchors.fill: parent
                                 accessibleName: entry.modelData.title
@@ -477,7 +498,7 @@ Item {
         KeyboardScrollController {
             flick: page
             glide: glide
-            arrowScrolling: false
+            arrowScrolling: win.tvSearch
         }
     }
 }

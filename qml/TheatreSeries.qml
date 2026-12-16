@@ -1225,8 +1225,8 @@ Item {
         objectName: "theatreSeriesScroll"
         anchors.fill: parent
         contentWidth: width
-        contentHeight: pageCol.height + (touchMetrics.androidHost && page.Window.window
-            ? (page.Window.window.browseBottomInset || 0) : 0)
+        contentHeight: pageCol.height + Math.max(titleNav.tvDockBottomInset,
+            touchMetrics.androidHost && page.Window.window ? (page.Window.window.browseBottomInset || 0) : 0)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: HouseScrollBar { flick: flick; showTrack: !touchMetrics.androidHost }

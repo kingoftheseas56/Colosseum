@@ -183,7 +183,7 @@ FocusScope {
         contentWidth: width
         contentHeight: Math.max(height, Math.max(artColumn.y + artColumn.height,
             root.hasSeries ? shelf.y + shelf.height : details.y + details.height) + (root.compact ? 100 : 24)
-            + root.contentBottomInset)
+            + Math.max(root.contentBottomInset, titleNav.tvDockBottomInset))
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         ScrollBar.vertical: ScrollBar {}

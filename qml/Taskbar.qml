@@ -44,6 +44,7 @@ Item {
     readonly property int bottomGap: 16
     readonly property int closedSize: 64
     readonly property real contentBottomInset: visible ? height - dock.y : 0
+    readonly property Item dockFace: dock
     readonly property bool portraitDock: Window.window?.narrowPortrait === true
     readonly property bool showDownloads: portraitDock ? downloadsBadge > 0 : (open || !!pickerScene)
     readonly property int portraitButtonCount: 2 + Number(searchAvailable) + Number(showDownloads)

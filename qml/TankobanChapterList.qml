@@ -413,7 +413,7 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         contentWidth: width
-        contentHeight: listCol.height + 110
+        contentHeight: listCol.height + 110 + (Window.window?.televisionMode ? Window.window.tvDockBottomInset ?? 0 : 0)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: HouseScrollBar { flick: scroll }

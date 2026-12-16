@@ -194,7 +194,7 @@ Item {
         height: root.phoneNarrow ? content.height + 54 : 0
         interactive: !root.phoneNarrow
         contentWidth: width
-        contentHeight: content.height + 54
+        contentHeight: content.height + 54 + (Window.window?.televisionMode ? Window.window.tvDockBottomInset ?? 0 : 0)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 

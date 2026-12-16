@@ -553,7 +553,7 @@ Item {
         contentWidth: width
         bottomMargin: world.narrowPortrait ? world.contentBottomInset : 0
         contentHeight: board.implicitHeight - world.dockedViewportInset + 50 + world.contentEndPadding
-            + (world.narrowPortrait ? 0 : world.contentBottomInset)
+            + (world.narrowPortrait ? 0 : Math.max(world.contentBottomInset, spatialNav.tvDockBottomInset))
         clip: true
         pixelAligned: false
         flickableDirection: Flickable.VerticalFlick

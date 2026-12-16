@@ -1375,7 +1375,7 @@ Item {
         anchors.left: parent.left; anchors.right: parent.right
         y: 108; height: detail.height - 108
         contentWidth: width
-        contentHeight: body.implicitHeight + 70 + detail.contentBottomInset
+        contentHeight: body.implicitHeight + 70 + Math.max(detail.contentBottomInset, titleNav.tvDockBottomInset)
         clip: true
         flickableDirection: Flickable.VerticalFlick
         boundsBehavior: Flickable.StopAtBounds

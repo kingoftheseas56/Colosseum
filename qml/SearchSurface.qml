@@ -102,6 +102,20 @@ Item {
 
     Theme { id: theme }
 
+    // Vinyl has its own route; the shared surface only opts the other worlds in.
+    readonly property bool tvSearch: searchMode !== "Vinyl" && searchNav.titleTvMode
+    readonly property string automationFocusedObject: searchNav.automationActiveFocusIdentity
+    function focusTvTitleEntry() { return tvSearch && searchNav.focusTitleEntry() }
+    KeyboardSpatialNavigator {
+        id: searchNav
+        root: surf
+        titleReady: surf.tvSearch
+        titlePrimary: queryInput
+        editableVerticalExit: true
+        titleSections: [searchBack, unified.item?.formatAction, field,
+            unified.item?.resultViewport ?? scroll, pageControls, winChrome]
+    }
+
     // One tappable, full-width row per hit on a phone; desktop cover grids stay unchanged.
     component PhoneSearchResult: Rectangle {
         id: phoneRow
@@ -148,8 +162,14 @@ Item {
     }
 
     Keys.priority: Keys.AfterItem
-    Keys.onPressed: (event) => { if (!event.accepted) searchScrollKeys.handle(event) }
-    Keys.onReleased: (event) => searchScrollKeys.handleRelease(event)
+    Keys.onPressed: (event) => {
+        if (surf.tvSearch) event.accepted = searchNav.handleTitleArrow(event)
+        else if (!event.accepted) searchScrollKeys.handle(event)
+    }
+    Keys.onReleased: (event) => {
+        if (surf.tvSearch) searchNav.handleRelease(event)
+        else searchScrollKeys.handleRelease(event)
+    }
     MouseArea { anchors.fill: parent }
     Component.onCompleted: {
         surf.loadRecent()
@@ -371,7 +391,7 @@ Item {
     Timer { id: debounce; interval: 220; onTriggered: surf.runSearch() }
 
     Shortcut {
-        enabled: !surf.androidHost && surf.visible && surf.enabled
+        enabled: !surf.tvSearch && !surf.androidHost && surf.visible && surf.enabled
             && (surf.showingUnified ? queryInput.activeFocus
                 : !surf.searchProvider || !surf.activateTopOnEnter || queryInput.activeFocus)
         sequences: ["Return", "Enter"]
@@ -410,7 +430,9 @@ Item {
         width: surf.phoneNarrow ? Math.max(0, surf.width - 32)
                                 : surf.width - x - theme.margin - (winChrome.visible ? winChrome.width + 24 : 0)
         height: surf.phoneNarrow ? 56 : 72; radius: 16
-        color: Qt.rgba(0, 0, 0, 0.30); border.width: 1; border.color: theme.edge
+        color: Qt.rgba(0, 0, 0, 0.30)
+        border.width: surf.tvSearch && queryInput.activeFocus ? 2 : 1
+        border.color: surf.tvSearch && queryInput.activeFocus ? theme.gold : theme.edge
 
         Canvas {
             id: glass; width: surf.phoneNarrow ? 19 : 21; height: width
@@ -430,13 +452,22 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             color: theme.ink; font.family: theme.display; font.pixelSize: surf.phoneNarrow ? 18 : 22
             clip: true; focus: true; selectByMouse: true
+            activeFocusOnTab: surf.tvSearch
+            Keys.onPressed: event => {
+                if (!surf.tvSearch) return
+                if (!Qt.inputMethod.visible && (event.key === Qt.Key_Select
+                           || event.key === Qt.Key_Enter || event.key === Qt.Key_Return)) {
+                    Qt.inputMethod.show()
+                    event.accepted = true
+                }
+            }
             Keys.onDownPressed: event => {
-                event.accepted = !!unified.item
-                if (unified.item) unified.item.move(1)
+                event.accepted = surf.tvSearch ? searchNav.handleTitleArrow(event) : !!unified.item
+                if (!surf.tvSearch && unified.item) unified.item.move(1)
             }
             Keys.onUpPressed: event => {
-                event.accepted = !!unified.item
-                if (unified.item) unified.item.move(-1)
+                event.accepted = surf.tvSearch ? searchNav.handleTitleArrow(event) : !!unified.item
+                if (!surf.tvSearch && unified.item) unified.item.move(-1)
             }
             onTextChanged: {
                 surf.cancelSearch()
@@ -450,7 +481,7 @@ Item {
                 surf.runSearch()
                 surf.commitCurrentQuery()
                 Qt.inputMethod.hide()
-                queryInput.focus = false
+                if (!surf.tvSearch) queryInput.focus = false
             }
             Keys.onEscapePressed: { surf.cancelAllRequests(); surf.commitCurrentQuery(); surf.backRequested() }
         }
@@ -507,6 +538,8 @@ Item {
         anchors.bottomMargin: pageControls.visible ? pageControls.height + 8 : 0
         width: parent.width
         sourceComponent: UnifiedSearchResults {
+            tvSearch: surf.tvSearch
+            tvNavigator: searchNav
             results: surf.unifiedResults
             useEntryRowAspect: surf.searchMode !== "Biblio"
             formats: surf.resultFilters
@@ -514,6 +547,7 @@ Item {
             status: surf.resultStatus
             actionLabel: surf.resultAction
             bottomInset: surf.bottomInset
+            tvDockBottomInset: surf.tvSearch ? searchNav.tvDockBottomInset : 0
             accent: best?.series ? "#30465b" : "#592b30"
             emptyLabel: surf.searching ? qsTr("Searching…")
                 : surf.unifiedPageGroups.some(group => !!group.error) ? "" : qsTr("No matches")
@@ -1164,7 +1198,7 @@ Item {
 
     ScrollGlide { id: searchGlide; flick: scroll }
     KeyboardScrollController {
-        id: searchScrollKeys; flick: scroll; glide: searchGlide; arrowScrolling: false
+        id: searchScrollKeys; flick: scroll; glide: searchGlide; arrowScrolling: surf.tvSearch
     }
 
     // window chrome (fullscreen rule removed 2026-07-20): the canonical

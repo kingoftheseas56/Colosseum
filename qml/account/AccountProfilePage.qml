@@ -48,7 +48,7 @@ Item {
 
     Keys.priority: Keys.AfterItem
     Keys.onPressed: function(event) {
-        keyboardScroll.handle(event)
+        if (root.Window.window?.televisionMode !== true) keyboardScroll.handle(event)
     }
     Keys.onReleased: function(event) {
         keyboardScroll.handleRelease(event)
@@ -381,6 +381,7 @@ Item {
 
                         Button {
                             id: avatarButton
+                            objectName: "accountProfileMedallion_" + modelData.id
                             required property var modelData
                             required property int index
                             readonly property bool selected: root.persistedAvatarId === modelData.id
@@ -390,7 +391,7 @@ Item {
                             hoverEnabled: true
                             focusPolicy: Qt.StrongFocus
                             enabled: root.controller && root.controller.mode === "signedIn"
-                                && !root.avatarRequestPending
+                                && (!root.avatarRequestPending || root.Window.window?.televisionMode === true)
                             Accessible.name: qsTr("Use %1 medallion").arg(modelData.label)
                             Accessible.description: selected ? qsTr("Current medallion") : ""
                             Keys.onPressed: function(event) { root.handleAvatarKey(event, index) }

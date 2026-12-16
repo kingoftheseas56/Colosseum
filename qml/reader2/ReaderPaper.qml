@@ -5,6 +5,9 @@ import QtQuick
 
 Item {
     id: host
+    objectName: "reader2Paper"
+    readonly property bool tvReader: host.Window.window?.televisionMode === true
+    readonly property bool automationFocused: tvReader ? activeFocus : !!loader.item?.automationFocused
 
     signal paperEvent(string name, var payload)
     property bool readerDebug: false
@@ -31,7 +34,10 @@ Item {
     function clearReadAlong() { _call("clearReadAlong") }
     function ensureReadAlongVisible(value) { _call("ensureReadAlongVisible", [value]) }
     function navigateReadAlong(value) { _call("navigateReadAlong", [value]) }
-    function focusPaper() { _call("focusPaper") }
+    function focusPaper() {
+        if (tvReader) host.forceActiveFocus(Qt.OtherFocusReason)
+        else _call("focusPaper")
+    }
 
     onReaderDebugChanged: {
         if (loader.item && loader.item.readerDebug !== undefined)
@@ -43,6 +49,7 @@ Item {
         anchors.fill: parent
         source: Qt.platform.os === "android" ? "AndroidPaper.qml" : "Paper.qml"
         onLoaded: {
+            if (item.tvReader !== undefined) item.tvReader = Qt.binding(() => host.tvReader)
             if (item.readerDebug !== undefined)
                 item.readerDebug = host.readerDebug
             if (item.covered !== undefined)

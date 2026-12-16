@@ -48,7 +48,7 @@ Item {
             event.accepted = true
             return
         }
-        keyboardScroll.handle(event)
+        if (root.Window.window?.televisionMode !== true) keyboardScroll.handle(event)
     }
     Keys.onReleased: function(event) {
         keyboardScroll.handleRelease(event)

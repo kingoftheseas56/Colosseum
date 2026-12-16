@@ -195,6 +195,8 @@ Window {
     readonly property bool feriaComingSoon: !win.feriaAvailable || typeof FeriaLiveEnabled === "undefined" || !FeriaLiveEnabled
     property bool feriaRuntimeReady: false
     readonly property alias televisionMode: phoneShell.televisionMode
+    readonly property Item tvDockOccluder: televisionMode && taskbar.visible ? taskbar.dockFace : null
+    readonly property real tvDockBottomInset: tvDockOccluder ? taskbar.contentBottomInset + 4 : 0
     property var vinylWorld: null
     readonly property bool vinylWorldFront: !!win.vinylWorld && worldStack.current === "Vinyl"
         && win.vinylWorld.visible && !win.vinylWorld.searchOpen && !win.vinylWorld.artistSearchOpen
@@ -1500,6 +1502,7 @@ Window {
     }
 
     property Item shellActivationItem: null
+    readonly property var tvReaderLayerFocus: televisionMode ? shellLayerFocus : null
 
     // Keep one return target per open surface, not a second Back stack. Some pages
     // replace one another and others park an underlying page without destroying it.
@@ -2416,8 +2419,8 @@ Window {
             sourceRequiredMarkers: ["colored", "full color", "full colour"]
         }, "13")
     }
-    function openSeries(title, malId, profile, requestedVolumeNumber, pickerIntent) {
-        if (!seriesLayer.active) shellLayerFocus.remember(seriesLayer, undefined, win.vaultOpener("tankoban"))
+    function openSeries(title, malId, profile, requestedVolumeNumber, pickerIntent, opener) {
+        if (!seriesLayer.active) shellLayerFocus.remember(seriesLayer, undefined, opener || win.vaultOpener("tankoban"))
         const pickerReturn = win.prepareDockPickDetail(seriesLayer, pickerIntent)
         seriesLayer.exactCollectionReference = null
  if (win.cancelCatalogueRoute) win.cancelCatalogueRoute();
@@ -2551,8 +2554,8 @@ Window {
     function catalogueRouteSnapshot() {
         return String(currentSurface) + "|" + JSON.stringify(win.shellEscapeState());
     }
-    function openWestern(d) {
-        const opener = shellLayerFocus.capture(westernLayer)
+    function openWestern(d, returnFocus) {
+        const opener = returnFocus || shellLayerFocus.capture(westernLayer)
         win.cancelCatalogueRoute();
         var generation = _catalogueRouteGeneration;
         var snapshot = win.catalogueRouteSnapshot();
@@ -2978,9 +2981,9 @@ Window {
 
 
     // ---- Theatre detail: its own layer (Cinemeta meta + Torrentio sources), parallel to series ----
-    function openTheatreSeries(item, pickerIntent) {
+    function openTheatreSeries(item, pickerIntent, opener) {
         if (!theatreSeriesLayer.active)
-            shellLayerFocus.remember(theatreSeriesLayer, undefined, win.vaultOpener("theatre"))
+            shellLayerFocus.remember(theatreSeriesLayer, undefined, opener || win.vaultOpener("theatre"))
         win.cancelCatalogueRoute()
         if (win.smartPickPlayerPending) win.closePlayer()
         const pickerReturn = win.prepareDockPickDetail(theatreSeriesLayer, pickerIntent)
@@ -4686,6 +4689,7 @@ Window {
     //      (it derives identity + resumes through Reader2Bridge/BookStores). ----
     function openBookReader(path, book) {
         if (!path) return
+        if (win.televisionMode && !bookReaderLayer.active) shellLayerFocus.remember(bookReaderLayer)
         setGuiStallContext("open", "Reader")
         bookReaderLayer.bookPath = path
         bookReaderLayer.bookMeta = book || ({})
@@ -4727,9 +4731,12 @@ Window {
         var w = worldStack.current
         if (w === "Vinyl" && win.vinylWorld) { win.vinylWorld.enterDiscoverSearch(true, false); return }
         if (w === "Biblio") {
+            if (win.televisionMode && !searchLayer.active) shellLayerFocus.remember(searchLayer)
             searchLayer.active = true
             return
         }
+        if (win.televisionMode && !worldSearchLayer.active && (w === "Tankoban" || w === "Theatre"))
+            shellLayerFocus.remember(worldSearchLayer)
         if (w === "Tankoban") {
             worldSearchLayer.searchMode = "Tankoban"
             worldSearchLayer.placeholder = "Search manga…"
@@ -4741,23 +4748,29 @@ Window {
         }
     }
     function closeSearch() {
+        const restore = win.televisionMode && searchLayer.active
         searchLayer.active = false
+        if (restore) shellLayerFocus.restore(searchLayer)
         setGuiStallContext("navigate", currentSurface || "Home")
     }
-    function closeWorldSearch() {
+    function closeWorldSearch(restoreFocus = true) {
         if (win.vinylWorld && win.vinylWorld.searchOpen) win.vinylWorld.closeSearch()
+        const restore = win.televisionMode && worldSearchLayer.active && restoreFocus
         worldSearchLayer.active = false
+        if (restore) shellLayerFocus.restore(worldSearchLayer)
         setGuiStallContext("navigate", currentSurface || "Home")
     }
     function routeWorldSearchItem(data) {
         if (data && data.notice) return   // a cooldown/status notice row isn't clickable content
-        win.closeWorldSearch()
+        const opener = win.televisionMode ? shellLayerFocus.openers.get(worldSearchLayer) : null
+        if (win.televisionMode) shellLayerFocus.discard(worldSearchLayer)
+        win.closeWorldSearch(false)
         if (worldSearchLayer.searchMode === "Tankoban") {
-            if (data && data.locg) win.openComicSeries(data)        // LOCG catalogue series → resolve+attach
-            else if (data && data.gcd) win.openGcdSeries(data)      // catalogue run page
-            else if (data && data.western) win.openWestern(data)   // GetComics shelf, not WeebCentral
-            else win.openSeries(data.title, data.malId)
-        } else if (worldSearchLayer.searchMode === "Theatre") win.openTheatreSeries(data)
+            if (data && data.locg) win.openComicSeries(data, undefined, opener)
+            else if (data && data.gcd) win.openGcdSeries(data, opener)
+            else if (data && data.western) win.openWestern(data, opener)
+            else win.openSeries(data.title, data.malId, undefined, undefined, undefined, opener)
+        } else if (worldSearchLayer.searchMode === "Theatre") win.openTheatreSeries(data, undefined, opener)
     }
 
     function openWallpaperSearch(world, invoker) {
@@ -5538,8 +5551,20 @@ Window {
         win.restoreDockPickDetail(layer, snapshot)
         return true
     }
+    // An inline reader does not own a session: uncover the same title instead
+    // of reloading its catalogue (which would destroy its opening delegate).
+    function returnFromTvEmbeddedReader(layer) {
+        const page = layer.item
+        if (!win.televisionMode || !layer.active || !page?.openChapterId || !page.focusTvTitleEntry)
+            return false
+        if (Sessions.get(Sessions.activeId)?.contentKind === "comic") return false
+        const reader = page.lanistaReader
+        page.openChapterId = ""
+        shellLayerFocus.restore(reader, () => page.focusTvTitleEntry())
+        return true
+    }
     function backFromMangaReader() {
-        if (win.returnDockComicDetail(seriesLayer)) return
+        if (win.returnDockComicDetail(seriesLayer) || win.returnFromTvEmbeddedReader(seriesLayer)) return
         var page = seriesLayer.item
         if (!page || !page.openChapterId) { win.closeComicReader(); return }
         var title = page.seriesTitle
@@ -5581,8 +5606,10 @@ Window {
         win.dockPickAudiobookReturn = null
         if (rec && rec.contentKind === "book") win.closeSession(rec.id)
         else win.closeBookReader()
-        if (pick && rec && rec.id === pick.sessionId && win.canReturnToDockPick(pick.intent))
+        if (pick && rec && rec.id === pick.sessionId && win.canReturnToDockPick(pick.intent)) {
             taskbar.restorePicker(pick.intent.state)
+            if (win.televisionMode) shellLayerFocus.discard(bookReaderLayer)
+        } else if (win.televisionMode) shellLayerFocus.restore(bookReaderLayer)
     }
     // (minimizeAudiobook / closeAudiobookSession retired with the standalone player, 2026-07-18.)
 
@@ -5728,6 +5755,7 @@ Window {
             } else seriesLayer.active = true
             if (seriesLayer.item && seriesLayer.item.restoreState) seriesLayer.item.restoreState(st)  // Task 4
         } else if (rec.contentKind === "book") {
+            if (win.televisionMode && !bookReaderLayer.active) shellLayerFocus.remember(bookReaderLayer)
             bookReaderLayer.bookPath = t.path
             bookReaderLayer.bookMeta = t.book || ({})
             // Fresh-reader contract (the old item.open(path, book) survived the swap here and
@@ -6201,7 +6229,7 @@ Window {
         height: Math.max(0, win.layoutHeight - y)
         contentWidth: width
         // Keep the viewport behind the Android dock, but let the final row clear it.
-        contentHeight: contentCol.implicitHeight + 40 + win.browseBottomInset
+        contentHeight: contentCol.implicitHeight + 40 + Math.max(win.browseBottomInset, homePageSpatialNav.tvDockBottomInset)
         clip: true
         flickableDirection: Flickable.VerticalFlick
         boundsBehavior: Flickable.StopAtBounds
@@ -6210,7 +6238,7 @@ Window {
             id: homePageSpatialNav
             root: page
             onLanded: (item, key) => {
-                if (key === Qt.Key_Up || key === Qt.Key_Down) page.revealFocusedItem(item)
+                if (win.televisionMode || key === Qt.Key_Up || key === Qt.Key_Down) page.revealFocusedItem(item)
             }
             onBoundaryRequested: (key, fromItem) => {
                 if (key === Qt.Key_Up && topbar.visible) {
@@ -6240,15 +6268,16 @@ Window {
         function revealFocusedItem(item) {
             if (!item || !page.isInsidePage(item)) return
             var point = item.mapToItem(page, 0, 0)
-            if (item.height + 36 > page.height) {
-                if (point.y >= page.height || point.y + item.height <= 0)
+            const bottom = homePageSpatialNav.availableBottom(page, item)
+            if (item.height + 36 > bottom) {
+                if (point.y >= bottom || point.y + item.height <= 0)
                     page.contentY = Math.min(Math.max(0, page.contentHeight - page.height),
                                              Math.max(0, page.contentY + point.y - 18))
             } else if (point.y < 18)
                 page.contentY = Math.max(0, page.contentY + point.y - 18)
-            else if (point.y + item.height > page.height - 18)
+            else if (point.y + item.height > bottom - 18)
                 page.contentY = Math.min(Math.max(0, page.contentHeight - page.height),
-                                         page.contentY + point.y + item.height - page.height + 18)
+                                         page.contentY + point.y + item.height - bottom + 18)
         }
         // Keep rail-owned arrows first. TV uses the same spatial, clip-aware
         // directional navigation as the desktop keyboard, not global Tab order.
@@ -7016,7 +7045,9 @@ Window {
             item.readerMinimizeRequested.connect(win.minimizeComicReader)
             item.readerFullscreenRequested.connect(win.toggleFullscreenShell)
             item.readerCloseRequested.connect(win.closeComicReader)
-            item.readerBackRequested.connect(win.closeComicReader)
+            item.readerBackRequested.connect(function() {
+                if (!win.returnFromTvEmbeddedReader(westernLayer)) win.closeComicReader()
+            })
             if (!item.openChapterId.length) shellLayerFocus.enter(item)
         }
     }
@@ -7054,7 +7085,8 @@ Window {
             item.readerFullscreenRequested.connect(win.toggleFullscreenShell)
             item.readerCloseRequested.connect(win.closeComicReader)
             item.readerBackRequested.connect(function() {
-                if (!win.returnDockComicDetail(comicSeriesLayer)) win.closeComicReader()
+                if (!win.returnDockComicDetail(comicSeriesLayer) && !win.returnFromTvEmbeddedReader(comicSeriesLayer))
+                    win.closeComicReader()
             })
             item.locgMeta = comicSeriesLayer.locgMeta
             item.locgId = comicSeriesLayer.locgSid       // set LAST — triggers attach()
@@ -7539,6 +7571,7 @@ Window {
                 Qt.callLater(function() {
                     if (bookReaderLayer.item) bookReaderLayer.item.openAudioPanel()
                 })
+            else shellLayerFocus.enter(item)
             item.closed.connect(win.closeBookReaderSession)
             item.minimized.connect(win.minimizeBookReader)
             item.fullscreenRequested.connect(win.toggleFullscreenShell)
@@ -7603,6 +7636,7 @@ Window {
             item.minimizeRequested.connect(win.minimizeShell)
             item.fullscreenRequested.connect(win.toggleFullscreenShell)
             item.closeRequested.connect(function() { win.requestApplicationQuit() })
+            shellLayerFocus.enter(item)
         }
     }
 
@@ -7627,6 +7661,7 @@ Window {
             item.minimizeRequested.connect(win.minimizeShell)
             item.fullscreenRequested.connect(win.toggleFullscreenShell)
             item.closeRequested.connect(function() { win.requestApplicationQuit() })
+            shellLayerFocus.enter(item)
         }
     }
 

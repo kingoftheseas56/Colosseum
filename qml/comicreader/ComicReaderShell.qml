@@ -42,9 +42,20 @@ import "ComicReaderState.js" as ComicReaderState
 // ONLY this lane's own pure logic (identity/kind derivation, cover sanitizing, page-key shape).
 import "../ActivityLaneHelpers.js" as ActivityLaneHelpers
 import "../ComicActivityHelpers.js" as ComicActivityHelpers
+import "../SystemFocusContainment.js" as FocusContainment
 
 Item {
     id: reader
+    readonly property bool tvReader: reader.Window.window?.televisionMode === true
+    readonly property string automationFocusedObject: reader.activeFocus ? reader.objectName : ""
+
+    function rememberTvTitleOpener() {
+        const window = reader.Window.window
+        const opener = window?.activeFocusItem
+        if (tvReader && parent?.focusTvTitleEntry && opener
+                && FocusContainment.isWithin(opener, parent) && !FocusContainment.isWithin(opener, reader))
+            window.tvReaderLayerFocus?.remember(reader, opener)
+    }
 
     // ================= public caller contract (byte-compatible with MangaReader.qml) =================
     // --- input properties ---
@@ -365,6 +376,11 @@ Item {
         // Android's Back key leaves the reader once nothing is open on top of the page. On a
         // desktop this press toggles the bars and the Library arrow leaves; a phone user pressing
         // Back twice was left standing in the comic (seen on the Nokia, 2026-10-10).
+        if (reader.tvReader) {
+            if (wasVisible) chromeVisible = false
+            else reader.backRequested()
+            return
+        }
         if (Qt.platform.os === "android") { reader.backRequested(); return }
         chromeVisible = !wasVisible
     }
@@ -1472,7 +1488,11 @@ Item {
         // this same instance on back and show it again to reopen, so a stop with no matching re-arm
         // meant the pointer never slept again for the rest of the session. The shell gate caught it.)
         _pokeCursor()
-        if (visible) { forceActiveFocus(); return }
+        if (visible) {
+            rememberTvTitleOpener()
+            forceActiveFocus()
+            return
+        }
         // hide = flush only, never core.closeEntry() — the entry stays open so coming back is instant.
         recordProgress()
         // ...but flush the BOOK's record too (E6). Hiding is leaving: the reader goes away when you
@@ -2009,6 +2029,19 @@ Item {
     // Mount ORDER = z-order: surfaces (below) -> input (fills the reader, below the HUD) -> HUD
     // (over everything). The shell owns keyboard focus, so it forwards keys into the input's pure map.
     Keys.onPressed: function (event) {
+        if (reader.tvReader && event.modifiers === Qt.NoModifier && !reader.modalOpen) {
+            if (event.key === Qt.Key_Select || event.key === Qt.Key_Enter || event.key === Qt.Key_Return) {
+                if (!event.isAutoRepeat) reader.chromeVisible = !reader.chromeVisible
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+                if ((event.key === Qt.Key_Left) === reader.rtl) reader.pageNext()
+                else reader.pagePrev()
+                event.accepted = true
+                return
+            }
+        }
         if (comicInput.keyAction(event.key, event.modifiers) !== "") event.accepted = true
     }
 

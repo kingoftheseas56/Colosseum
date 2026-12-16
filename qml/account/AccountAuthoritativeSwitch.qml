@@ -29,6 +29,13 @@ Button {
         + (control.authoritativeChecked ? qsTr(", on") : qsTr(", off"))
 
     onClicked: control.changeRequested(!control.authoritativeChecked)
+    Keys.onPressed: event => {
+        if (control.Window.window?.televisionMode !== true) return
+        if (event.key === Qt.Key_Select || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            if (!event.isAutoRepeat) control.click()
+            event.accepted = true
+        }
+    }
 
     contentItem: Item {
         Rectangle {

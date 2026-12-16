@@ -589,7 +589,7 @@ Item {
         anchors.fill: parent
         anchors.topMargin: page.narrowPortrait ? backBtn.y + backBtn.height + 12 : 0
         contentWidth: width
-        contentHeight: pageCol.height + page.contentBottomInset
+        contentHeight: pageCol.height + Math.max(page.contentBottomInset, titleNav.tvDockBottomInset)
         clip: true
         pixelAligned: false
         boundsBehavior: Flickable.StopAtBounds

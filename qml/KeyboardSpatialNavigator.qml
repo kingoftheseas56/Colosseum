@@ -1157,7 +1157,7 @@ Item {
         // collection delegate remains clipped. Reveal and validate the
         // semantic delegate first, then project focus back to the owner.
         var semanticTarget = nav._collectionSemanticTarget(target)
-        var plan = Viewport.revealPlan(semanticTarget, nav.root, horizontal)
+        var plan = Viewport.revealPlan(semanticTarget, nav.root, horizontal, horizontal ? null : nav.tvDockOccluder)
         if (plan === null)
             return false
         if (!nav._planAuthorized(plan))
@@ -1167,6 +1167,14 @@ Item {
             before.push({ flick: plan[p].flick, position: Viewport.position(plan[p].flick, horizontal) })
         if (!Viewport.applyPlan(plan, horizontal, maxDistance))
             return false
+        if (horizontal && nav.tvDockOccluder) {
+            const dock = nav.tvDockOccluder
+            const r = nav._rectIn(semanticTarget, dock)
+            if (r.left < dock.width && r.right > 0 && r.bottom > 0 && r.top < dock.height) {
+                const vertical = Viewport.revealPlan(semanticTarget, nav.root, false, dock)
+                if (vertical && nav._planAuthorized(vertical)) Viewport.applyPlan(vertical, false)
+            }
+        }
         if (!nav._landingEligible(semanticTarget))
             return false
         // Collection-managed rails keep focus on their Flickable owner while delegates
@@ -1238,8 +1246,12 @@ Item {
     }
 
     readonly property bool titleTvMode: nav.root?.Window.window?.televisionMode === true
+    readonly property Item tvDockOccluder: titleTvMode ? nav.root.Window.window.tvDockOccluder ?? null : null
+    readonly property real tvDockBottomInset: tvDockOccluder?.visible ? nav.root.Window.window.tvDockBottomInset ?? 0 : 0
+    function availableBottom(flick, item) { return Viewport.dockBottom(flick, item, tvDockOccluder) }
     property bool titleReady: false
     property Item titlePrimary: null
+    property Item titleEntrySection: null
     property var titleSections: []
     property bool _titleEntryPending: false
     onTitleReadyChanged: if (titleReady && _titleEntryPending) Qt.callLater(nav.finishTitleEntry)
@@ -1265,7 +1277,8 @@ Item {
         if (primary && nav._isFocusable(primary, true)
                 && nav._land(primary, Qt.Key_Down, Qt.TabFocusReason, Number.MAX_VALUE))
             return true
-        return nav.focusInSection(nav.root, Qt.Key_Down, Qt.TabFocusReason)
+        return nav.focusInSection(nav.titleEntrySection, Qt.Key_Down, Qt.TabFocusReason)
+            || nav.focusInSection(nav.root, Qt.Key_Down, Qt.TabFocusReason)
     }
 
     // ComboBox consumes directional keys even while closed. Use the page route
