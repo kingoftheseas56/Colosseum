@@ -118,14 +118,25 @@ Popup {
         Rectangle {
             anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
             width: 20; height: 2; radius: 1; color: Theme.gold
-            visible: touch.activeFocus || (option.selected && option.swatch.a === 0)
+            visible: option.selected && option.swatch.a === 0
         }
         ReaderKeyboardArea {
             id: touch
             anchors.fill: parent; objectName: option.name
             cursorShape: Qt.PointingHandCursor; hoverEnabled: true
             keyboardLabel: option.label
-            onClicked: option.picked()
+            showPointerFocus: false
+            Accessible.checkable: option.name.startsWith("readAlongStyle_") || option.swatch.a !== 0 || option.face !== Theme.ui
+            Accessible.checked: option.selected
+            // Focus and selection are distinct. Mouse press selects a desktop style
+            // immediately. Touch keeps release-to-select so the sheet can scroll.
+            readonly property bool pickOnPress: host.cinema && option.name.startsWith("readAlongStyle_")
+            onPressed: mouse => {
+                if (pickOnPress && mouse.source === Qt.MouseEventNotSynthesized) option.picked()
+            }
+            onClicked: mouse => {
+                if (!pickOnPress || !mouse || mouse.source !== Qt.MouseEventNotSynthesized) option.picked()
+            }
         }
     }
     component Wave: Canvas {
@@ -203,9 +214,29 @@ Popup {
                 }
             }
             Rectangle {
-                width: parent.width; height: 78; radius: 12
+                // Trade the slider row for preview space without moving the style targets.
+                width: parent.width
+                height: 78 + (sheet.along && !sheet.enlarge ? scaleRow.height + body.spacing : 0)
+                radius: 12
+                clip: true
                 visible: sheet.showStyles
                 color: sheet.light ? "white" : "black"
+                Repeater {
+                    model: sheet.words && host.readAlongEffect === "spotlight"
+                        ? [qsTr("The wind had fallen."), qsTr("A door opened softly.")] : []
+                    Text {
+                        required property int index
+                        required property string modelData
+                        objectName: "spotlightContext" + index
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: (parent.height - height) / 2 + (index ? 1 : -1) * parent.height * .30
+                        text: modelData
+                        font.family: host.cinema ? host.narrationPage.typeface : "Georgia"
+                        font.pixelSize: Math.min(17, body.width / 14)
+                        color: sheet.light ? "black" : "white"
+                        opacity: .55
+                    }
+                }
                 Rectangle {
                     anchors.centerIn: parent
                     width: sample.width + 12; height: 34; radius: 4
@@ -233,7 +264,12 @@ Popup {
                                 font.pixelSize: Math.round(Math.min(host.cinema ? host.narrationPage.size : 24, (body.width - 48) / 13))
                                 scale: effect === "enlarge" ? Math.min(host.readAlongWordScale, 1 + sample.spacing * 2 / width) : 1
                                 Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                                font.underline: effect === "underline"
+                                Rectangle {
+                                    visible: parent.effect === "underline"
+                                    width: parent.width; height: 2; radius: 1
+                                    y: (parent.height + parent.implicitHeight) / 2
+                                    color: sheet.previewInk
+                                }
                                 font.strikeout: effect === "strikethrough"
                                 Rectangle {
                                     anchors.centerIn: parent; width: parent.width; height: parent.implicitHeight; radius: 3; z: -1
@@ -260,6 +296,29 @@ Popup {
                         onPicked: host.readAlongModePicked(mode)
                     }
                 }
+            }
+            Row {
+                id: scaleRow
+                width: parent.width; height: 30; visible: sheet.showStyles && sheet.enlarge
+                Caption { width: 85; height: 30; text: qsTr("Word size") }
+                Slider {
+                    id: sizeControl
+                    objectName: "readAlongScale"
+                    width: body.width - 143; height: 30
+                    from: 1.1; to: 2; stepSize: 0.05
+                    value: host.readAlongWordScale
+                    onMoved: host.readAlongScaleChanged(value)
+                    background: Rectangle {
+                        x: 9; y: 14; width: sizeControl.width - 18; height: 3; radius: 2; color: "#36ffffff"
+                        Rectangle { width: parent.width * sizeControl.position; height: 3; radius: 2; color: Theme.gold }
+                    }
+                    handle: Rectangle {
+                        x: sizeControl.position * (sizeControl.width - width); y: 7
+                        width: 16; height: 16; radius: 8; color: Theme.gold
+                        border.width: sizeControl.activeFocus ? 2 : 0; border.color: "white"
+                    }
+                }
+                Caption { width: 58; height: 30; horizontalAlignment: Text.AlignRight; text: host.readAlongWordScale.toFixed(2) + "×" }
             }
             Row {
                 visible: sheet.along
@@ -322,28 +381,6 @@ Popup {
                         }
                     }
                 }
-            }
-            Row {
-                width: parent.width; visible: sheet.showStyles && sheet.enlarge
-                Caption { width: 85; height: 30; text: qsTr("Word size") }
-                Slider {
-                    id: sizeControl
-                    objectName: "readAlongScale"
-                    width: body.width - 143; height: 30
-                    from: 1.1; to: 2; stepSize: 0.05
-                    value: host.readAlongWordScale
-                    onMoved: host.readAlongScaleChanged(value)
-                    background: Rectangle {
-                        x: 9; y: 14; width: sizeControl.width - 18; height: 3; radius: 2; color: "#36ffffff"
-                        Rectangle { width: parent.width * sizeControl.position; height: 3; radius: 2; color: Theme.gold }
-                    }
-                    handle: Rectangle {
-                        x: sizeControl.position * (sizeControl.width - width); y: 7
-                        width: 16; height: 16; radius: 8; color: Theme.gold
-                        border.width: sizeControl.activeFocus ? 2 : 0; border.color: "white"
-                    }
-                }
-                Caption { width: 58; height: 30; horizontalAlignment: Text.AlignRight; text: host.readAlongWordScale.toFixed(2) + "×" }
             }
             Rectangle { visible: !sheet.along; width: parent.width; height: 1; color: "#24ffffff" }
             Item {

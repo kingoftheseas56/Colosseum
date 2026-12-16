@@ -196,7 +196,7 @@ Item {
     signal audioScrubPreviewed(real fraction)  // hover/drag → preview only
     signal audioScrubCommitted(real fraction)  // release → one committed seek
     signal returnToNarrationRequested()        // the chip after a manual navigation detach
-    signal readAlongOptionPicked(string key, string value)
+    signal readAlongOptionPicked(string key, var value)
     signal readAlongModePicked(string mode)    // forwarded from NarrationSettings
     signal readAlongScaleChanged(real scale)
     // appearance edits forwarded to ReaderShell (which merges + persists + live-applies)

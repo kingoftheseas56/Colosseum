@@ -16,6 +16,7 @@ MouseArea {
     // True while this area holds focus because of a pointer press. Reader chrome
     // pins itself awake only for keyboard focus, so a click still lets it idle away.
     property bool pointerFocused: false
+    property bool showPointerFocus: true
 
     // Qt focus traversal already skips disabled/effectively-hidden items; keep eligibility stable
     // while a focused popup is closing so activeFocusOnTab never flips underneath active focus.
@@ -83,7 +84,7 @@ MouseArea {
         border.width: 2
         border.color: "#F0C24A"
         radius: 4
-        visible: area.activeFocus && area.keyboardTabStop
+        visible: area.activeFocus && area.keyboardTabStop && (area.showPointerFocus || !area.pointerFocused)
         z: 10000
     }
 }
