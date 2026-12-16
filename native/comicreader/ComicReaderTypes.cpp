@@ -36,12 +36,16 @@ QVariantMap PageMeta::toVariantMap() const {
     QVariantMap m;
     m.insert(QStringLiteral("index"), index);
     m.insert(QStringLiteral("sourceKind"),
-             sourceKind == PageSourceKind::CbzEntry
-                 ? QStringLiteral("cbz_entry")
-                 : QStringLiteral("local_file"));
+             sourceKind == PageSourceKind::CbzEntry  ? QStringLiteral("cbz_entry")
+             : sourceKind == PageSourceKind::PdfPage ? QStringLiteral("pdf_page")
+                                                     : QStringLiteral("local_file"));
     m.insert(QStringLiteral("localPath"), localPath);
     m.insert(QStringLiteral("archivePath"), archivePath);
     m.insert(QStringLiteral("archiveEntry"), archiveEntry);
+    if (sourceKind == PageSourceKind::PdfPage) {
+        m.insert(QStringLiteral("pdfPath"), pdfPath);
+        m.insert(QStringLiteral("pdfPage"), pdfPage);
+    }
     m.insert(QStringLiteral("sourceWidth"), sourceSize.width());
     m.insert(QStringLiteral("sourceHeight"), sourceSize.height());
     m.insert(QStringLiteral("decoded"), decoded);
@@ -58,10 +62,12 @@ QVariantMap PageMeta::toVariantMap() const {
 PageMeta PageMeta::fromVariantMap(const QVariantMap& map) {
     PageMeta p;
     p.index = map.value(QStringLiteral("index"), -1).toInt();
-    p.sourceKind =
-        map.value(QStringLiteral("sourceKind")).toString() == QLatin1String("cbz_entry")
-            ? PageSourceKind::CbzEntry
-            : PageSourceKind::LocalFile;
+    const QString kind = map.value(QStringLiteral("sourceKind")).toString();
+    p.sourceKind = kind == QLatin1String("cbz_entry") ? PageSourceKind::CbzEntry
+                 : kind == QLatin1String("pdf_page")  ? PageSourceKind::PdfPage
+                                                      : PageSourceKind::LocalFile;
+    p.pdfPath = map.value(QStringLiteral("pdfPath")).toString();
+    p.pdfPage = map.value(QStringLiteral("pdfPage"), -1).toInt();
     p.localPath = map.value(QStringLiteral("localPath")).toString();
     p.archivePath = map.value(QStringLiteral("archivePath")).toString();
     p.archiveEntry = map.value(QStringLiteral("archiveEntry")).toString();

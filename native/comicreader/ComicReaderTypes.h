@@ -33,7 +33,7 @@ inline void raiseMax(std::atomic<quint64>& target, quint64 value) {
 enum class Mode { LongStrip, DoublePage };
 enum class Direction { Ltr, Rtl };
 enum class PageError { None, MissingFile, DecodeFailed, UnsupportedImage, DownloadFailed };
-enum class PageSourceKind { LocalFile, CbzEntry };
+enum class PageSourceKind { LocalFile, CbzEntry, PdfPage };
 enum class CouplingMode { Auto, Manual };
 enum class CouplingPhase { Normal, Shifted };
 
@@ -46,6 +46,8 @@ struct PageMeta {
     QString localPath;
     QString archivePath;
     QString archiveEntry;
+    QString pdfPath;                   // PdfPage source (see ComicReaderPdf.h)
+    int pdfPage = -1;
     QSize sourceSize;
     bool decoded = false;
     bool pending = false;              // declared live source; not yet published on disk

@@ -443,6 +443,7 @@ Item {
                 order: hud.order
                 activeOverlay: hud.activeOverlay
                 bookmarked: hud.bookmarkedHere
+                hiddenCommands: (hud.reader && hud.reader.documentMode) ? ["order"] : []
                 // the chrome RAISES intents; the shell's coordinator decides what opens
                 onCommandTriggered: function (command) {
                     switch (command) {
@@ -636,6 +637,7 @@ Item {
                 glyphKindProp: "prev"
                 verbName: "Previous chapter"
                 enabledArrow: hud.prevEnabled
+                visible: !(hud.reader && hud.reader.documentMode)
                 anchors.left: parent.left
                 anchors.leftMargin: 16
                 anchors.verticalCenter: parent.verticalCenter
@@ -659,6 +661,7 @@ Item {
                 glyphKindProp: "next"
                 verbName: "Next chapter"
                 enabledArrow: hud.nextEnabled
+                visible: !(hud.reader && hud.reader.documentMode)
                 anchors.right: parent.right
                 anchors.rightMargin: 16
                 anchors.verticalCenter: parent.verticalCenter

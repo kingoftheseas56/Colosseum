@@ -2,6 +2,7 @@
 #include "comicreader/ComicReaderDecode.h"
 
 #include "comicreader/ComicReaderPageCache.h"
+#include "comicreader/ComicReaderPdf.h"
 #include "engine/CbzArchive.h"
 
 #include <QBuffer>
@@ -81,7 +82,23 @@ public:
         PageError error = PageError::None;
 
         QByteArray bytes;
-        if (m_meta.sourceKind == PageSourceKind::CbzEntry) {
+        bool rendered = false;   // PdfPage: the image comes straight from the renderer
+        if (m_meta.sourceKind == PageSourceKind::PdfPage) {
+            rendered = true;
+            const PdfRenderFn render = pdfRenderer();
+            QString why;
+            if (render)
+                image = render(m_meta.pdfPath, m_meta.pdfPage, &why);
+            else
+                why = QStringLiteral("no PDF renderer installed");
+            if (image.isNull()) {
+                error = PageError::DecodeFailed;
+                qWarning() << "ComicReaderDecode: PDF render failed"
+                           << "generation" << m_gen << "page" << m_page
+                           << "pdf" << m_meta.pdfPath << "pdfPage" << m_meta.pdfPage
+                           << "reason" << why;
+            }
+        } else if (m_meta.sourceKind == PageSourceKind::CbzEntry) {
             MangaTankoban::ComicArchive::Error archiveError;
             bytes = MangaTankoban::ComicArchive::readEntry(
                 m_meta.archivePath, m_meta.archiveEntry, &archiveError);
@@ -110,7 +127,7 @@ public:
             }
         }
 
-        if (error == PageError::None) {
+        if (error == PageError::None && !rendered) {
                 // EARLY DIMENSION HINT (TB2 DecodeTask parity). The header names
                 // the page's true size for a fraction of the decode's cost, so
                 // the strip column can snap to real geometry — and pairing can

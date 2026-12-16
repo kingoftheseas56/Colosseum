@@ -923,6 +923,15 @@ add_library(tankoyomi_addon_store STATIC
 target_include_directories(tankoyomi_addon_store PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tankoyomi_addon_store PRIVATE Qt6::Core Qt6::Network colosseum_update_crypto)
 target_link_libraries(colosseum PRIVATE tankoyomi_addon_store colosseum_stream_picker)
+# Biblio PDFs in the comic reader: PDF pages render through the platform backend.
+target_sources(colosseum PRIVATE comicreader/ComicReaderPdf.h)
+if(ANDROID)
+    target_sources(colosseum PRIVATE comicreader/ComicReaderPdf_android.cpp)
+else()
+    find_package(Qt6 REQUIRED COMPONENTS Pdf)
+    target_sources(colosseum PRIVATE comicreader/ComicReaderPdf_desktop.cpp)
+    target_link_libraries(colosseum PRIVATE Qt6::Pdf)
+endif()
 target_sources(colosseum PRIVATE stream/SmartPlayBridge.cpp stream/SmartPlayBridge.h)
 if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR (ANDROID AND COLOSSEUM_NUVIO_ANDROID))
     add_subdirectory(nuvio)
@@ -3333,6 +3342,16 @@ add_executable(comicreader_live_pages_harness
     ../tests/comicreader_live_pages_harness.cpp ${COMICREADER_LIVE_TEST_SOURCES})
 target_include_directories(comicreader_live_pages_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(comicreader_live_pages_harness PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick)
+
+# ── Biblio PDFs in the comic reader (Agent 1, 2026-12-16): the desktop Qt PDF backend, the
+#    {pdf, pdfPage} descriptor, and a core decode through the installed render hook. ──
+if(NOT ANDROID AND TARGET Qt6::Pdf)
+    add_executable(comicreader_pdf_harness
+        ../tests/comicreader_pdf_harness.cpp ${COMICREADER_LIVE_TEST_SOURCES}
+        comicreader/ComicReaderPdf.h comicreader/ComicReaderPdf_desktop.cpp)
+    target_include_directories(comicreader_pdf_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(comicreader_pdf_harness PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Pdf)
+endif()
 
 
 # ── Comic Reader overhaul (plan 2026-07-28, Task 1): the image-provider seam on

@@ -137,6 +137,7 @@
 #include "engine/MangaTankobanService.h"
 #include "engine/LocalLaunch.h"
 #include "engine/VaultPageStore.h"
+#include "comicreader/ComicReaderPdf.h"
 #include "engine/VaultIndex.h"
 #include "engine/VaultConfig.h"
 #include "engine/VaultIdentity.h"
@@ -1238,6 +1239,11 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("LocalLaunch"), localLaunch);
     auto *vaultPageStore = new VaultPageStore(&backendServices);
     engine.rootContext()->setContextProperty(QStringLiteral("VaultPageStore"), vaultPageStore);
+    // Biblio PDFs read in the comic reader: install the platform PDF page renderer
+    // (Qt PDF on desktop, PdfRenderer on Android) and the PDF page-list store.
+    comicreader::setPdfRenderer(&comicreader::renderPdfPage);
+    engine.rootContext()->setContextProperty(QStringLiteral("PdfPageStore"),
+                                             new PdfPageStore(&backendServices));
 
     // VaultLibrary — the Vault's single QML façade: the read-model the page + door + shelves
     // paint from, plus the scan/confirm commands. It wraps the rebuildable VaultIndex (SQLite at

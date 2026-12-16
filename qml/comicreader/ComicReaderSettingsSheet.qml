@@ -36,6 +36,7 @@ Item {
 
     // ================= the shell seam =================
     property var reader: null
+    readonly property bool documentMode: !!(reader && reader.documentMode)
 
     // ---- open state (source of truth; the shell binds modalOpen off `opened`) ----
     property bool _open: false
@@ -337,6 +338,7 @@ Item {
             // Strip (vertical scroll). Direction is baked into the choice; no RTL/LTR toggle.
             SettingRow {
                 width: parent.width
+                visible: !root.documentMode   // the Layout command covers single/paired/strip for documents
                 label: "Mode"
                 Chip { objectName: "settingsModeManga"; label: "Manga"; active: root.readingMode === "manga"; onTapped: root.setReadingMode("manga") }
                 Chip { objectName: "settingsModeComic"; label: "Comic"; active: root.readingMode === "comic"; onTapped: root.setReadingMode("comic") }
@@ -364,6 +366,7 @@ Item {
                 // by hand (and every further tap flips again). The gold chip names who's deciding.
                 SettingRow {
                     width: parent.width
+                    visible: !root.documentMode
                     label: "Coupling"
                     Chip { objectName: "settingsCouplingAuto";  label: "Auto";  active: root.couplingMode === "auto";   onTapped: root.resetCoupling() }
                     Chip { objectName: "settingsCouplingNudge"; label: "Nudge"; active: root.couplingMode !== "auto";   onTapped: root.nudgeCoupling() }
@@ -500,6 +503,7 @@ Item {
                 }
                 DangerAction {
                     objectName: "settingsDangerResetSeries"
+                    visible: !root.documentMode
                     width: parent.cellW
                     anchors.verticalCenter: parent.verticalCenter
                     label: "Reset series"

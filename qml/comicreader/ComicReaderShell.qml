@@ -68,6 +68,14 @@ Item {
     property string chapterId: ""              // incoming open target
     property string chapterLabel: ""           // incoming fallback label
     property bool   western: false             // GetComics comic vs manga (Comics store + "comic" namespace)
+    // Document mode (Biblio PDFs, 2026-12-16): the same reader with its manga/comic-only controls
+    // hidden — reading order (always left to right), double-page coupling, chapter arrows, Reset
+    // series. Hemanth's approved list. Off for every comic and manga lane.
+    property bool   documentMode: false
+    // Who owns this reading in stats: comic lanes are "tankoban"; a Biblio PDF hands in its Biblio
+    // identity ({kind, titleKey, itemKey, syncable}) so its reading counts as the same Biblio book.
+    property string activityWorld: "tankoban"
+    property var    activityIdentityOverride: null
     property var    pageStore: null            // injected page store (Tankoban volumes / any lane); overrides the default store
     property string entryKind: "manga"         // "manga" chapters | "tankoban" volumes
     property string entryLabelPrefix: ""        // e.g. "Vol. " for tankoban
@@ -859,6 +867,7 @@ Item {
     }
     function setOrder(value) {
         if (!ComicReaderState.orderIsValid(value)) return
+        if (documentMode && value !== "ltr") return   // documents always read left to right
         if (value === order) return
         order = value
         if (_ready) {
@@ -1249,6 +1258,10 @@ Item {
     // this is read from inside onCurChapterIdChanged, the handler for exactly the property
     // (curChapterId) the identity depends on.
     function _activityIdentity() {
+        if (reader.activityIdentityOverride) {
+            var o = reader.activityIdentityOverride
+            return { kind: o.kind, titleKey: o.titleKey, itemKey: o.itemKey, syncable: o.syncable }
+        }
         var idf = ComicActivityHelpers.identityFor(reader.seriesId, reader.curChapterId, reader.progressKind)
         if (!idf) return null
         var portable = ComicActivityHelpers.activityItemIdentity(reader.seriesId, reader.curChapterId)
@@ -1285,7 +1298,7 @@ Item {
     // their stable logical series id and stay local-only.
     function _activityCommonFields(idf) {
         return {
-            world: "tankoban",
+            world: reader.activityWorld,
             kind: idf.kind,
             titleKey: idf.titleKey,
             itemKey: idf.itemKey,

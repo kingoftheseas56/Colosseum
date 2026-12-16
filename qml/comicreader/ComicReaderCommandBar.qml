@@ -42,7 +42,10 @@ Item {
 
     // The approved six, in the approved order. Fixed, not configurable: this is the shallow layer,
     // and a seventh command is a design decision, not a runtime one.
+    // A host may hide commands that mean nothing for its content (a PDF has no reading order).
+    property var hiddenCommands: []
     readonly property var commands: ["bookmark", "pages", "loupe", "image", "layout", "order"]
+        .filter(function (c) { return bar.hiddenCommands.indexOf(c) < 0 })
 
     signal commandTriggered(string command)
 

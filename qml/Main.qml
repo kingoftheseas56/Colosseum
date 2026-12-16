@@ -4712,9 +4712,11 @@ Window {
         setGuiStallContext("open", "Reader")
         bookReaderLayer.bookPath = path
         bookReaderLayer.bookMeta = book || ({})
-        if (bookReaderLayer.active && bookReaderLayer.item) {
+        if (bookReaderLayer.reuses(path)) {
             bookReaderLayer.item.bookMeta = bookReaderLayer.bookMeta   // fresh catalog identity per book
             bookReaderLayer.item.openBook(path)
+        } else if (bookReaderLayer.item) {
+            bookReaderLayer.item.bookMeta = bookReaderLayer.bookMeta   // just reloaded for a new format
         } else bookReaderLayer.active = true
     }
     function closeBookReader() {
@@ -5785,7 +5787,7 @@ Window {
             bookReaderLayer.bookMeta = t.book || ({})
             // Fresh-reader contract (the old item.open(path, book) survived the swap here and
             // THREW when the layer was already live — Continue resume into an open reader died).
-            if (bookReaderLayer.active && bookReaderLayer.item) {
+            if (bookReaderLayer.reuses(t.path)) {
                 bookReaderLayer.item.bookMeta = bookReaderLayer.bookMeta
                 bookReaderLayer.item.openBook(t.path, win.takeAudiobookArrival(t.path))
                 if (bookReaderLayer.bookMeta.openAudio) {
@@ -7582,13 +7584,27 @@ Window {
         onStatusChanged: if (status === Loader.Error) win.dockPickAudiobookReturn = null
         property string bookPath: ""
         property var bookMeta: ({})
+        // Biblio PDFs read in the comic reader (Agent 1, 2026-12-16, Hemanth's call): fixed pages
+        // with page fit, spreads and the filmstrip, instead of reader2's reflowing paper. Same
+        // slot, same verbs, so sessions/minimize/Escape/TV focus are untouched.
+        readonly property bool pdfBook: /\.pdf([?#].*)?$/i.test(bookPath)
+        // A format switch reloads the slot, and onLoaded opens the book; the caller that set
+        // bookPath must not open it a second time in the same turn.
+        property string freshLoadPath: ""
+        function reuses(path) {
+            if (!active || !item) return false
+            if (freshLoadPath.length && freshLoadPath === path) { freshLoadPath = ""; return false }
+            return true
+        }
         // The FRESH reader (Task 16 swap): reader2/ReaderShell replaces the imported TB2
         // foliate web-app. Contract mapping per the ratified plan: open(path, meta) →
         // openBook(path) (meta stays on this layer for session records), closed() → the same
         // session-aware close. minimized() (restored 2026-07-18 on Hemanth's call) parks the
         // book as a taskbar tile via minimizeBookReader — the resume seam reopens it in place.
-        source: "reader2/ReaderShell.qml"
+        source: pdfBook ? "comicreader/BiblioPdfReader.qml" : "reader2/ReaderShell.qml"
         onLoaded: {
+            bookReaderLayer.freshLoadPath = bookReaderLayer.bookPath
+            Qt.callLater(function() { bookReaderLayer.freshLoadPath = "" })
             item.audioSession = audioSession   // the ONE shared audiobook engine → read-along Audio tab
             item.bookMeta = bookReaderLayer.bookMeta   // catalog identity → the pairing self-heal
             item.openBook(bookReaderLayer.bookPath, win.takeAudiobookArrival(bookReaderLayer.bookPath))

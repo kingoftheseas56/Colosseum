@@ -171,6 +171,17 @@ void ComicReaderCore::parsePages(const QVariantList& pages) {
         const QVariantMap pm = pages[i].toMap();
         PageMeta meta;
         meta.index = i;   // authoritative dense index (the strip model asserts pages[i].index==i)
+        const QString pdf = pm.value(QStringLiteral("pdf")).toString();
+        if (!pdf.isEmpty()) {
+            // A page inside a PDF (Biblio PDFs): rendered lazily by the decode pool.
+            meta.pdfPath = pdf;
+            meta.pdfPage = pm.value(QStringLiteral("pdfPage"), i).toInt();
+            meta.sourceKind = PageSourceKind::PdfPage;
+            if (!pdf.startsWith(QLatin1String("content://")) && !QFileInfo::exists(pdf))
+                meta.error = PageError::MissingFile;
+            m_pages.append(meta);
+            continue;
+        }
         const QString archive = pm.value(QStringLiteral("archive")).toString();
         const QString entry = pm.value(QStringLiteral("entry")).toString();
         if (!archive.isEmpty() && !entry.isEmpty()) {
@@ -339,7 +350,9 @@ void ComicReaderCore::openEntry(QString entryId, QVariantList pages, QString dir
         const bool hasSource =
             (m.sourceKind == PageSourceKind::LocalFile && !m.localPath.isEmpty())
             || (m.sourceKind == PageSourceKind::CbzEntry
-                && !m.archivePath.isEmpty() && !m.archiveEntry.isEmpty());
+                && !m.archivePath.isEmpty() && !m.archiveEntry.isEmpty())
+            || (m.sourceKind == PageSourceKind::PdfPage
+                && !m.pdfPath.isEmpty() && m.pdfPage >= 0);
         if (m.error == PageError::None && hasSource) {
             m_analyzable = true;
             break;
