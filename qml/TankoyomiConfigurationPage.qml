@@ -39,9 +39,23 @@ Item {
         return false
     }
 
+    readonly property bool tvMode: root.Window.window?.televisionMode === true
+    KeyboardSpatialNavigator {
+        id: configurationNav
+        root: root.tvMode ? parent : null
+        titleReady: root.visible
+        titleEntrySection: configurationBack
+    }
+    Keys.onPressed: event => { if (root.tvMode) event.accepted = configurationNav.handleTitleArrow(event) }
+    function dismissLanguageMenu() {
+        if (!root.languageMenuOpen) return false
+        root.languageMenuOpen = false
+        defaultLanguageAction.forceActiveFocus(Qt.BacktabFocusReason)
+        return true
+    }
     function takeKeyboardFocus() {
         root.focusReturnItem = root.Window.window ? root.Window.window.activeFocusItem : null
-        page.forceActiveFocus(Qt.TabFocusReason)
+        if (!configurationNav.focusTitleEntry()) page.forceActiveFocus(Qt.TabFocusReason)
     }
 
     function _languageCode(row) {
@@ -181,7 +195,7 @@ Item {
         var target = root.focusReturnItem
         root.focusReturnItem = null
         root.backRequested()
-        if (target && target.visible && target.enabled)
+        if (!root.tvMode && target && target.visible && target.enabled)
             Qt.callLater(function() { target.forceActiveFocus(Qt.BacktabFocusReason) })
     }
 
@@ -360,8 +374,14 @@ Item {
                     currentIndex = Math.max(0, Math.min(1, i))
                     root.activeTab = currentIndex === 1 ? "about" : "configuration"
                 }
-                Keys.onLeftPressed: selectIndex(currentIndex - 1)
-                Keys.onRightPressed: selectIndex(currentIndex + 1)
+                Keys.onLeftPressed: event => {
+                    event.accepted = !root.tvMode
+                    if (event.accepted) selectIndex(currentIndex - 1)
+                }
+                Keys.onRightPressed: event => {
+                    event.accepted = !root.tvMode
+                    if (event.accepted) selectIndex(currentIndex + 1)
+                }
                 Repeater {
                     model: [ { key: "configuration", label: "Configuration" }, { key: "about", label: "About" } ]
                     delegate: Item {
@@ -482,7 +502,7 @@ Item {
                                    color: theme.ink; font.family: theme.ui; font.pixelSize: 13 }
                             Text { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; text: root.languageMenuOpen ? "▲" : "▼"; color: theme.inkDimmer; font.pixelSize: 11 }
                             MouseArea { anchors.fill: parent; onClicked: root.languageMenuOpen = !root.languageMenuOpen }
-                            KeyboardAction { anchors.fill: parent; pointerEnabled: false; focusEnabled: true; accessibleName: "Default chapter language"
+                            KeyboardAction { id: defaultLanguageAction; anchors.fill: parent; pointerEnabled: false; focusEnabled: true; accessibleName: "Default chapter language"
                                 onTriggered: root.languageMenuOpen = !root.languageMenuOpen }
                         }
                         Column {
@@ -687,7 +707,7 @@ Item {
         Text { visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true; text: "⏻"; color: powerInput.interactionActive ? theme.ink : theme.inkDim; font.pixelSize: 17
                KeyboardAction { id: powerInput; anchors.fill: parent; accessibleName: "Close Colosseum"; focusRadius: 5; onTriggered: root.closeRequested() } }
     }
-    BackAction { objectName: "tankoyomiConfigurationBack"; variant: "capsule"; tip: "Back to Extensions"
+    BackAction { id: configurationBack; objectName: "tankoyomiConfigurationBack"; variant: "capsule"; tip: "Back to Extensions"
         anchors.top: parent.top; anchors.left: parent.left; anchors.topMargin: 21; anchors.leftMargin: theme.margin - 10
         onTriggered: root.closeFromPage() }
 }

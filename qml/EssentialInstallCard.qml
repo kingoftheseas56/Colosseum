@@ -21,6 +21,15 @@ Item {
     property string secondaryObjectName: "essentialInstallCancel"
     property bool primaryEnabled: true
     readonly property alias primaryButton: accept
+    readonly property bool tvMode: card.Window.window?.televisionMode === true
+    KeyboardSpatialNavigator {
+        id: confirmNav
+        root: card.tvMode ? parent : null
+        titleReady: card.visible
+        titlePrimary: accept
+    }
+    function focusTvTitleEntry() { return confirmNav.focusTitleEntry() }
+    Keys.onPressed: event => { if (card.tvMode) event.accepted = confirmNav.handleTitleArrow(event) }
     readonly property bool compact: width < 360
     readonly property int inset: compact ? 18 : 24
     readonly property bool frosted: showSurface && backdrop !== null && GraphicsInfo.api !== GraphicsInfo.Software
@@ -164,6 +173,7 @@ Item {
             spacing: 8
             Item { Layout.fillWidth: true; visible: !card.compact }
             InstallAction {
+                id: cancel
                 objectName: card.secondaryObjectName
                 text: card.secondaryText
                 Layout.fillWidth: card.compact
@@ -171,6 +181,8 @@ Item {
             }
             InstallAction {
                 id: accept
+                onEnabledChanged: if (card.tvMode && card.visible && !enabled && activeFocus)
+                                      cancel.forceActiveFocus(Qt.BacktabFocusReason)
                 objectName: card.primaryObjectName
                 labelObjectName: card.primaryLabelObjectName
                 primary: true

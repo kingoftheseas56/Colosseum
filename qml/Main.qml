@@ -3931,9 +3931,14 @@ Window {
         pendingPlaySourcesBrowse = false
         extensionsLayer.item.openPlaySources()
     }
+    property bool tvExtensionsFromPicker: false
     function openExtensionsPage(world, configurationId, suggestedStreamSource) {
         if (win.guardNamedCollectionsNavigation(function() { win.openExtensionsPage(world, configurationId, suggestedStreamSource) })) return
-        if (!extensionsLayer.active) shellLayerFocus.remember(extensionsLayer)
+        if (!extensionsLayer.active) {
+            const opener = shellLayerFocus.remember(extensionsLayer)
+            win.tvExtensionsFromPicker = win.televisionMode && taskbar.pickerShown
+                && opener?.objectName === "dockShortcut_extensions"
+        }
 
         developerToolsLayer.active = false
         pendingExtensionConfiguration = String(configurationId || "")
@@ -3973,6 +3978,8 @@ Window {
         pendingPlaySourcesBrowse = false
         pendingVinylResolver = false
         extensionsLayer.active = false
+        if (restoreFocus && win.tvExtensionsFromPicker) taskbar.open = true
+        win.tvExtensionsFromPicker = false
         if (restoreFocus) shellLayerFocus.restore(extensionsLayer)
         else shellLayerFocus.discard(extensionsLayer)
     }
@@ -8666,6 +8673,7 @@ Window {
         sequence: "Menu" // Qt.Key_Menu (Android remote KEYCODE_MENU)
         autoRepeat: false
         enabled: win.televisionMode && win.tvBrowseFocusAvailable && taskbar.visible && taskbar.enabled
+            && !(taskbar.pickerShown && win.activeFocusItem?.objectName === "dockShortcut_media")
         onActivated: win.tvDockHasFocus ? win.returnFromTvDock() : win.focusTvDock()
     }
     function focusTvDock() {
@@ -9037,12 +9045,22 @@ Window {
 
         function refresh() { model = (typeof LocalLaunch !== "undefined") ? LocalLaunch.recentItems() : [] }
         shellOwnsFocusReturn: true
+        property bool tvFromPicker: false
         function toggle() { open = !open }
         onOpenChanged: {
             if (open) {
-                shellLayerFocus.remember(openRecentPanel)
+                const opener = shellLayerFocus.remember(openRecentPanel)
+                tvFromPicker = win.televisionMode && taskbar.pickerShown
+                    && opener?.objectName === "dockShortcut_media"
+                if (tvFromPicker) taskbar.open = false
                 refresh()
-            } else if (!openingRecent) shellLayerFocus.restore(openRecentPanel)
+            } else {
+                if (!openingRecent) {
+                    if (tvFromPicker) taskbar.open = true
+                    shellLayerFocus.restore(openRecentPanel)
+                }
+                tvFromPicker = false
+            }
             opacity = open ? 1 : 0
         }
         property bool openingRecent: false

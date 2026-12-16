@@ -109,7 +109,7 @@ Popup {
         }
     }
 
-    onOpened: card.primaryButton.forceActiveFocus(Qt.PopupFocusReason)
+    onOpened: if (!card.focusTvTitleEntry()) card.primaryButton.forceActiveFocus(Qt.PopupFocusReason)
     onAboutToHide: request = null
     onClosed: {
         if (returnFocus && returnFocus.visible)

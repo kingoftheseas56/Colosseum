@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import "ExtensionsStoreApi.js" as StoreApi
+import "SystemFocusContainment.js" as FocusContainment
 
 Item {
     id: root
@@ -21,10 +22,12 @@ Item {
     signal searchClicked()
     signal catalogueWorldRequested(string world)
 
+    property var registry: typeof Extensions !== "undefined" ? Extensions : null
     property var nuvioRepositoryStore: typeof NuvioRepos !== "undefined" ? NuvioRepos : null
     property real bottomInset: 24
     property var catalogue: StoreApi.withTorrentio([]) // every cleaned add-on, most starred first; the bundled Torrentio card is present while/if the catalogue cannot load
     property string loadError: ""
+    property url setupSheetSource: Qt.platform.os === "android" ? "ExtensionsSetupSheetAndroid.qml" : "ExtensionsSetupSheet.qml"
     property bool loading: true
     property int revision: 0                 // bumps on every Extensions change
     readonly property bool limitArtworkToViewport: {
@@ -60,7 +63,7 @@ Item {
     property int urlInstallerGeneration: 0
     readonly property var installedEntries: {
         root.revision
-        return typeof Extensions !== "undefined" ? Extensions.installed() : []
+        return root.registry ? root.registry.installed() : []
     }
     readonly property var directoryEntries: root.catalogue.filter(function(a) {
         return StoreApi.visible(a, root.showExplicit)
@@ -85,6 +88,68 @@ Item {
     }))
     readonly property var rows: StoreApi.rows(root.catalogue, root.showExplicit)
     readonly property var setup: setupLoader.item
+    readonly property bool tvMode: root.Window.window?.televisionMode === true
+    readonly property var tvOpeners: new Map()
+
+    function rememberTvOpener(surface) {
+        if (!root.tvMode) return
+        const window = root.Window.window
+        const focused = window.activeFocusItem
+        tvOpeners.set(surface, FocusContainment.captureOpener(window, surface,
+            FocusContainment.isWithin(focused, root) ? focused : null))
+    }
+    function restoreTvOpener(surface) {
+        if (!root.tvMode) return false
+        const saved = tvOpeners.get(surface)
+        tvOpeners.delete(surface)
+        Qt.callLater(function() {
+            if (root.visible) FocusContainment.restoreOpener(saved, true, root.takeKeyboardFocus)
+        })
+        return true
+    }
+    function openInstalled(index) {
+        root.rememberTvOpener(management)
+        management.initialIndex = index
+        root.managingInstalled = true
+    }
+    function openBrowse(row, search = false) {
+        if (!seeAll.visible) root.rememberTvOpener(seeAll)
+        root.seeAllRow = row
+        root.searching = search
+    }
+    function closeBrowse() {
+        root.seeAllRow = null
+        root.searching = false
+        root.restoreTvOpener(seeAll)
+    }
+
+    KeyboardSpatialNavigator {
+        id: storeNav
+        root: root.tvMode ? parent : null
+        titleReady: storeWorld.visible
+        titleEntrySection: tributeHero.visible ? tributeHero : headerActions
+        titleSections: [storeWorld.shellTopBar, storeActions, tributeHero, headerActions,
+                        essentialsRail, moreSourcesRail, enrichmentRail, cataloguesRail, categoryMosaic]
+    }
+    function handleStoreArrow(event) {
+        const focused = storeNav.activeItem()
+        if (event.key === Qt.Key_Down && FocusContainment.isWithin(focused, headerActions)
+                && storeNav.focusInSection(essentialsRail, event.key, Qt.TabFocusReason)) return true
+        if (event.key === Qt.Key_Left && FocusContainment.isWithin(focused, tierBoard)) {
+            const row = [essentialsRail, moreSourcesRail, enrichmentRail, cataloguesRail, categoryMosaic]
+                .find(section => FocusContainment.isWithin(focused, section))
+            if (row && !storeNav.targetFrom(focused, event.key, row, true)
+                    && storeNav.focusInSection(sectionIndex, event.key, Qt.BacktabFocusReason)) return true
+        } else if (event.key === Qt.Key_Right && FocusContainment.isWithin(focused, sectionIndex)) {
+            const section = sectionIndex.rows[sectionIndex.currentIndex]?.target || essentialsRail
+            if (storeNav.focusInSection(section, event.key, Qt.TabFocusReason)) return true
+        }
+        return storeNav.handleTitleArrow(event)
+    }
+    Keys.onPressed: event => {
+        if (!root.tvMode || !storeWorld.visible || root.installUrlOpen || root.setup?.open) return
+        event.accepted = root.handleStoreArrow(event)
+    }
 
     Theme { id: theme }
     FontLoader {
@@ -104,25 +169,25 @@ Item {
     }
 
     function isInstalled(a) {
-        if (!a || typeof Extensions === "undefined") return false
-        return (!!a.id && Extensions.isInstalled(a.id))
-            || (!!a.manifestUrl && Extensions.isInstalled(a.manifestUrl))
+        if (!a || !root.registry) return false
+        return (!!a.id && root.registry.isInstalled(a.id))
+            || (!!a.manifestUrl && root.registry.isInstalled(a.manifestUrl))
     }
     function isDisabled(a) {
-        if (!a || typeof Extensions === "undefined") return false
+        if (!a || !root.registry) return false
         var matches = root.installedEntries.filter(function(entry) {
             return entry.id === a.id || entry.transportUrl === a.manifestUrl
         })
         return matches.length > 0 && !matches.some(function(entry) { return entry.enabled === true })
     }
     function enableInstalledUrl(url) {
-        if (root.pendingInstallOperation) return false
-        var normalized = Extensions.normalizeUrl(url)
-        var existing = Extensions.installed().find(function(entry) { return entry.transportUrl === normalized })
+        if (root.pendingInstallOperation || !root.registry) return false
+        var normalized = root.registry.normalizeUrl(url)
+        var existing = root.registry.installed().find(function(entry) { return entry.transportUrl === normalized })
         if (!existing || existing.core) return false
         if (existing.enabled === true) return true
-        Extensions.setEnabledInstance(normalized, true)
-        var updated = Extensions.installed().find(function(entry) { return entry.transportUrl === normalized })
+        root.registry.setEnabledInstance(normalized, true)
+        var updated = root.registry.installed().find(function(entry) { return entry.transportUrl === normalized })
         return !!updated && updated.enabled === true
     }
     function safeInstallMessage(message) {
@@ -140,12 +205,13 @@ Item {
         root.busy = next
     }
     function beginInstall(url, details) {
+        if (!root.registry) return false
         if (root.pendingInstallOperation) {
             root.showInstallError(qsTr("An add-on install is already finishing. Try again shortly."))
             return false
         }
         var operation = Object.assign({}, details || {})
-        operation.url = Extensions.normalizeUrl(url)
+        operation.url = root.registry.normalizeUrl(url)
         operation.profileGeneration = root.profileGeneration
         operation.startedAt = Date.now()
         root.pendingInstallOperation = operation
@@ -158,6 +224,7 @@ Item {
         }
         root.setupGeneration++
         root.replacingInstance = replacement || null
+        root.rememberTvOpener(setup)
         setup.addon = addon
         return true
     }
@@ -167,7 +234,7 @@ Item {
         root.setupGeneration++
         root.replacingInstance = null
         if (setup) setup.addon = null
-        Qt.callLater(root.takeKeyboardFocus)
+        if (!root.restoreTvOpener(setup)) Qt.callLater(root.takeKeyboardFocus)
         return true
     }
     function failInstallOperation(operation, message) {
@@ -195,7 +262,7 @@ Item {
             root.setBusy(operation.slug || "", false)
             return // profile switching invalidates this UI transaction
         }
-        var rows = Extensions.installed()
+        var rows = root.registry.installed()
         var installed = rows.find(function(entry) { return entry.transportUrl === operation.url })
         if (!installed) return // another surface's completion; this operation is still pending
         if (installed.id !== id) return // installFinished is shared; ignore unrelated add-ons
@@ -207,8 +274,8 @@ Item {
 
         var desiredEnabled = operation.replacingUrl ? operation.replacingEnabled : true
         if (installed.enabled !== desiredEnabled) {
-            Extensions.setEnabledInstance(operation.url, desiredEnabled)
-            installed = Extensions.installed().find(function(entry) { return entry.transportUrl === operation.url })
+            root.registry.setEnabledInstance(operation.url, desiredEnabled)
+            installed = root.registry.installed().find(function(entry) { return entry.transportUrl === operation.url })
             if (!installed || installed.enabled !== desiredEnabled) {
                 root.pendingInstallOperation = null
                 var message = operation.replacingUrl
@@ -220,8 +287,8 @@ Item {
         }
 
         if (operation.replacingUrl && operation.replacingUrl !== operation.url) {
-            Extensions.removeInstance(operation.replacingUrl)
-            if (Extensions.installed().some(function(entry) { return entry.transportUrl === operation.replacingUrl })) {
+            root.registry.removeInstance(operation.replacingUrl)
+            if (root.registry.installed().some(function(entry) { return entry.transportUrl === operation.replacingUrl })) {
                 root.pendingInstallOperation = null
                 root.failInstallOperation(operation, qsTr("The new configuration was added, but the previous one couldn't be removed. Both remain installed."))
                 return
@@ -236,9 +303,12 @@ Item {
             root.installUrlComplete = true
         } else if (operation.kind === "setup" && root.setupGeneration === operation.setupGeneration
                    && setup.open) {
-            root.replacingInstance = null
-            setup.addon = null
-            Qt.callLater(root.takeKeyboardFocus)
+            if (root.tvMode) root.closeSetup()
+            else {
+                root.replacingInstance = null
+                setup.addon = null
+                Qt.callLater(root.takeKeyboardFocus)
+            }
         }
     }
     function activate(a) {
@@ -258,7 +328,7 @@ Item {
             root.setBusy(a.slug, false)
             return
         }
-        Extensions.install(a.manifestUrl)
+        root.registry.install(a.manifestUrl)
     }
     function essentialInstanceIndices(addon) {
         var indices = []
@@ -271,8 +341,7 @@ Item {
     function enableAddon(addon) {
         const indices = root.essentialInstanceIndices(addon)
         if (indices.length > 1) {
-            management.initialIndex = indices[0]
-            root.managingInstalled = true
+            root.openInstalled(indices[0])
             return
         }
         const entry = root.installedEntries[indices[0]]
@@ -293,8 +362,7 @@ Item {
         }
         var indices = root.essentialInstanceIndices(addon)
         if (indices.length > 1) {
-            management.initialIndex = indices[0]
-            root.managingInstalled = true
+            root.openInstalled(indices[0])
         } else if (indices.length && root.canConfigure(root.installedEntries[indices[0]])) {
             root.configureInstalled(root.installedEntries[indices[0]])
         } else {
@@ -303,6 +371,7 @@ Item {
     }
     function browseCatalogue(addon) {
         if (addon.world === "Tributes") {
+            if (root.tvMode && !seeAll.visible) root.rememberTvOpener(seeAll)
             root.seeAllRow = { title: qsTr("Tributes"), items: root.tributes.map(function(tribute) {
                 return { slug: tribute.extensionId, title: tribute.name, logo: tribute.logo,
                          description: "", world: "Tribute", tribute: tribute }
@@ -367,14 +436,21 @@ Item {
 
     function openConfiguration(extensionId) {
         if (extensionId === "colosseum.well.indexers") {
-            if (Extensions.isInstalled(extensionId))
+            if (root.registry?.isInstalled(extensionId)) {
+                root.rememberTvOpener(tankorentConfiguration.contentItem)
                 tankorentConfiguration.open()
+            }
             return
         }
+        root.rememberTvOpener(tankoyomiConfiguration)
         root.replacingInstance = null
         root.configuringExtensionId = extensionId
     }
-    function closeConfiguration() { root.replacingInstance = null; root.configuringExtensionId = "" }
+    function closeConfiguration() {
+        root.replacingInstance = null
+        root.configuringExtensionId = ""
+        root.restoreTvOpener(tankoyomiConfiguration)
+    }
 
     function instanceLabel(index) {
         var entry = root.installedEntries[index]
@@ -417,16 +493,16 @@ Item {
     function toggleInstalled(entry) {
         if (entry.core) return
         management.actionError = ""
-        Extensions.setEnabledInstance(entry.transportUrl, !entry.enabled)
-        var updated = Extensions.installed().find(function(e) { return e.transportUrl === entry.transportUrl })
+        root.registry.setEnabledInstance(entry.transportUrl, !entry.enabled)
+        var updated = root.registry.installed().find(function(e) { return e.transportUrl === entry.transportUrl })
         if (!updated || updated.enabled === entry.enabled)
             management.actionError = qsTr("Couldn't save the change. Try again.")
     }
     function removeInstalled(entry) {
         if (entry.core) return
         management.actionError = ""
-        Extensions.removeInstance(entry.transportUrl)
-        if (Extensions.installed().some(function(e) { return e.transportUrl === entry.transportUrl })) {
+        root.registry.removeInstance(entry.transportUrl)
+        if (root.registry.installed().some(function(e) { return e.transportUrl === entry.transportUrl })) {
             const message = qsTr("Couldn't remove the add-on. Try again.")
             if (root.managingInstalled) management.actionError = message
             else root.showInstallError(message)
@@ -434,6 +510,7 @@ Item {
     }
 
     function openUrlInstaller() {
+        root.rememberTvOpener(urlInstallOverlay)
         root.installUrlNormalized = ""
         root.installUrlManifest = null
         root.installUrlError = ""
@@ -449,28 +526,31 @@ Item {
         if (root.installUrlPreviewing || root.installUrlInstalling) return
         root.urlInstallerGeneration++
         root.installUrlOpen = false
-        Qt.callLater(root.takeKeyboardFocus)
+        if (!root.restoreTvOpener(urlInstallOverlay)) Qt.callLater(root.takeKeyboardFocus)
     }
     function previewInstallUrl() {
         if (root.installUrlPreviewing || root.installUrlInstalling) return
         var pasted = urlInput.text.trim()
         if (!pasted.length) { root.installUrlError = "Paste an add-on link first."; return }
-        var normalized = Extensions.normalizeUrl(pasted)
+        if (!root.registry) return
+        var normalized = root.registry.normalizeUrl(pasted)
         if (!normalized.length) { root.installUrlError = "That isn't a valid add-on address."; return }
         root.installUrlManifest = null
         root.installUrlComplete = false
         root.installUrlError = ""
         root.installUrlNormalized = normalized
+        if (root.tvMode) cancelUrlAction.forceActiveFocus(Qt.TabFocusReason)
         root.installUrlPreviewing = true
-        Extensions.preview(pasted)
+        root.registry.preview(pasted)
     }
     function installPreviewedUrl() {
         if (!root.installUrlPreviewReady || root.installUrlInstalling || root.installUrlComplete) return
-        if (Extensions.isInstalled(root.installUrlNormalized)) {
+        if (root.registry.isInstalled(root.installUrlNormalized)) {
             root.installUrlError = "This add-on address is already installed."
             return
         }
         root.installUrlError = ""
+        if (root.tvMode) cancelUrlAction.forceActiveFocus(Qt.TabFocusReason)
         root.installUrlInstalling = true
         if (!root.beginInstall(root.installUrlNormalized, {
             kind: "url", expectedId: String(root.installUrlManifest.id || ""),
@@ -479,13 +559,15 @@ Item {
             root.installUrlInstalling = false
             return
         }
-        Extensions.install(root.installUrlNormalized)
+        root.registry.install(root.installUrlNormalized)
     }
     function configurePreviewedUrl() {
         if (!root.installUrlPreviewReady || !root.installUrlNormalized.length) return
         var url = root.installUrlNormalized
-        root.installUrlOpen = false
-        root.urlInstallerGeneration++
+        if (!root.tvMode) {
+            root.installUrlOpen = false
+            root.urlInstallerGeneration++
+        }
         root.openSetup({
             id: String(root.installUrlManifest.id || ""),
             name: String(root.installUrlManifest.name || "Extension"),
@@ -549,30 +631,35 @@ Item {
     }
 
     function takeKeyboardFocus() {
+        if (root.tvMode && root.setup?.open) return root.setup.focusTvTitleEntry()
         if (tankoyomiConfiguration.visible) tankoyomiConfiguration.takeKeyboardFocus()
         else if (management.visible) management.takeKeyboardFocus()
         else if (categoryLoader.visible && categoryLoader.status === Loader.Ready)
             categoryLoader.item.takeKeyboardFocus()
         else if (seeAll.visible) seeAll.takeKeyboardFocus()
-        else storeWorld.forceActiveFocus()
+        else if (!storeNav.focusTitleEntry()) storeWorld.forceActiveFocus()
     }
     // Main asks first: setup closes, then a settings page, then search / See all, then the world.
     function requestEscape() {
         if (sectionIndex.dismissPortraitIndex()) return true
         if (tankorentConfiguration.opened) { tankorentConfiguration.close(); return true }
         if (urlTextMenu.opened) { urlTextMenu.close(); return true }
-        if (root.installUrlOpen) { root.closeUrlInstaller(); return true }
+        if (root.installUrlOpen && !(root.tvMode && setup?.open)) { root.closeUrlInstaller(); return true }
         if (setup && setup.open) { root.closeSetup(); return true }
-        if (root.configuringExtensionId.length) { root.replacingInstance = null; root.closeConfiguration(); return true }
+        if (root.configuringExtensionId.length) {
+            if (root.tvMode && tankoyomiConfiguration.dismissLanguageMenu()) return true
+            root.closeConfiguration()
+            return true
+        }
         if (management.dismissRemoval()) return true
         if (nuvioDrawer.visible) { nuvioDrawer.close(); return true }
         if (root.managingInstalled) return management.requestEscape()
         if (root.categoryName.length) {
             root.categoryName = ""
-            Qt.callLater(root.takeKeyboardFocus)
+            if (!root.restoreTvOpener(categoryLoader)) Qt.callLater(root.takeKeyboardFocus)
             return true
         }
-        if (root.seeAllRow || root.searching) { root.seeAllRow = null; root.searching = false; return true }
+        if (root.seeAllRow || root.searching) { root.closeBrowse(); return true }
         return false
     }
 
@@ -581,7 +668,7 @@ Item {
         if (root.vinylPackage) root.vinylPackage.checkForUpdate()
     }
 
-    onConfiguringExtensionIdChanged: Qt.callLater(root.takeKeyboardFocus)
+    onConfiguringExtensionIdChanged: if (!root.tvMode || configuringExtensionId.length) Qt.callLater(root.takeKeyboardFocus)
 
     Connections {
         target: typeof NamedCollectionsProfileScope !== "undefined" ? NamedCollectionsProfileScope : null
@@ -605,12 +692,12 @@ Item {
     }
 
     Connections {
-        target: (typeof Extensions !== "undefined") ? Extensions : null
+        target: root.registry
         function onChanged() { root.revision++ }
         function onInstallFinished(id, name) { root.finishInstallOperation(id) }
         function onInstallFailed(url, reason) {
             var operation = root.pendingInstallOperation
-            if (!operation || Extensions.normalizeUrl(url) !== operation.url) return
+            if (!operation || root.registry.normalizeUrl(url) !== operation.url) return
             root.pendingInstallOperation = null
             root.failInstallOperation(operation, qsTr("Couldn't install it: %1").arg(reason))
         }
@@ -622,13 +709,13 @@ Item {
         }
         function onPreviewFailed(url, reason) {
             if (!root.installUrlOpen || !root.installUrlPreviewing
-                    || Extensions.normalizeUrl(url) !== root.installUrlNormalized) return
+                    || root.registry.normalizeUrl(url) !== root.installUrlNormalized) return
             root.installUrlPreviewing = false
             root.installUrlError = qsTr("Couldn't preview it: %1").arg(root.safeInstallMessage(reason))
         }
     }
     Connections {
-        target: typeof Extensions !== "undefined" ? Extensions : null
+        target: root.registry
         ignoreUnknownSignals: true
         function onNuvioRepositoryPreviewed(url) {
             if (!root.installUrlOpen || !root.installUrlPreviewing || url !== root.installUrlNormalized)
@@ -682,6 +769,7 @@ Item {
         visible: !categoryLoader.visible && !seeAll.visible
             && !tankoyomiConfiguration.visible && !management.visible
         medium: "Extensions"
+        tvArrowHandler: root.tvMode && !root.installUrlOpen && !root.setup?.open ? root.handleStoreArrow : null
         prominentScrollBar: true
         contentBottomInset: root.bottomInset
         topBarBackOnly: true
@@ -718,6 +806,7 @@ Item {
             }
 
             FeaturedCarousel {
+                id: tributeHero
                 width: parent.width
                 height: Math.round(Math.max(width < 520 ? 160 : 236, Math.min(320, width * 0.24)))
                 visible: slides.length > 0
@@ -842,13 +931,17 @@ Item {
                 items: root.catalogues
             }
             GenreMosaic {
+                id: categoryMosaic
                 objectName: "extensionsCategoryMosaic"
                 visible: genres.length > 0
                 title: qsTr("Categories")
                 genres: root.categories
                 columns: Math.max(1, Math.min(5, Math.floor(width / 158)))
                 navigable: false
-                onGenreClicked: index => root.categoryName = root.categories[index].name
+                onGenreClicked: index => {
+                    root.rememberTvOpener(categoryLoader)
+                    root.categoryName = root.categories[index].name
+                }
             }
         }
 
@@ -988,6 +1081,13 @@ Item {
         }
         contentItem: Flickable {
             id: repoScroll
+            KeyboardSpatialNavigator {
+                id: repoNav
+                parent: repoScroll
+                root: root.tvMode ? parent : null
+                editableVerticalExit: true
+            }
+            Keys.onPressed: event => { if (root.tvMode) event.accepted = repoNav.handleTitleArrow(event) }
             contentWidth: width
             contentHeight: nuvioBar.height
             clip: true
@@ -1054,10 +1154,7 @@ Item {
                 onRemoveRequested: management.requestRemoval(root.essentialInstanceIndices(addon))
             }
             onGenreRequested: name => root.categoryName = name
-            onBackRequested: {
-                root.categoryName = ""
-                Qt.callLater(root.takeKeyboardFocus)
-            }
+            onBackRequested: root.requestEscape()
             onMinimizeRequested: root.minimizeRequested()
             onFullscreenRequested: root.fullscreenRequested()
             onCloseRequested: root.closeRequested()
@@ -1080,9 +1177,9 @@ Item {
         onAddonConfigured: addon => root.configureEssential(addon)
         onAddonRemoved: addon => management.requestRemoval(root.essentialInstanceIndices(addon))
         onCatalogueRequested: addon => root.browseCatalogue(addon)
-        onBackRequested: { root.seeAllRow = null; root.searching = false }
+        onBackRequested: root.closeBrowse()
         onVisibleChanged: if (visible) Qt.callLater(seeAll.takeKeyboardFocus)
-                          else Qt.callLater(root.takeKeyboardFocus)
+                          else if (!root.tvMode) Qt.callLater(root.takeKeyboardFocus)
     }
 
     ExtensionsInstalledPage {
@@ -1099,7 +1196,7 @@ Item {
         configurableFor: root.canConfigure
         onBackRequested: {
             root.managingInstalled = false
-            Qt.callLater(root.takeKeyboardFocus)
+            if (!root.restoreTvOpener(management)) Qt.callLater(root.takeKeyboardFocus)
         }
         onToggleRequested: (entry) => root.toggleInstalled(entry)
         onConfigureRequested: (entry) => root.configureInstalled(entry)
@@ -1124,10 +1221,7 @@ Item {
             width: installedLabel.implicitWidth + 30
             height: 44
             accessibleName: qsTr("Installed add-ons")
-            onTriggered: {
-                management.initialIndex = 0
-                root.managingInstalled = true
-            }
+            onTriggered: root.openInstalled(0)
             Rectangle {
                 anchors.fill: parent
                 radius: 12
@@ -1151,7 +1245,7 @@ Item {
             width: 44
             height: 44
             accessibleName: qsTr("Search add-ons")
-            onTriggered: root.searching = true
+            onTriggered: root.openBrowse(null, true)
             Image {
                 anchors.centerIn: parent
                 width: 22
@@ -1199,8 +1293,9 @@ Item {
     Loader {
         id: setupLoader
         anchors.fill: parent
+        visible: !root.tvMode || item?.open === true
         z: 20
-        source: Qt.platform.os === "android" ? "ExtensionsSetupSheetAndroid.qml" : "ExtensionsSetupSheet.qml"
+        source: root.setupSheetSource
     }
     Connections {
         target: setupLoader.item
@@ -1211,14 +1306,14 @@ Item {
             else root.setup.status = qsTr("Couldn't enable the add-on. Try again in Your Add-ons.")
         }
         function onInstallRequested(url) {
-            if (!root.setup || !root.setup.open) return
-            root.setup.pendingUrl = Extensions.normalizeUrl(url)
+            if (!root.setup || !root.setup.open || !root.registry) return
+            root.setup.pendingUrl = root.registry.normalizeUrl(url)
             if (!root.setup.pendingUrl.length) {
                 root.setup.status = qsTr("That isn't a valid add-on address.")
                 return
             }
             if (root.replacingInstance && root.setup.pendingUrl !== root.replacingInstance.url
-                    && Extensions.isInstalled(root.setup.pendingUrl)) {
+                    && root.registry.isInstalled(root.setup.pendingUrl)) {
                 root.setup.status = qsTr("That configuration is already installed. Choose a different configuration.")
                 return
             }
@@ -1232,7 +1327,7 @@ Item {
                 replacingEnabled: root.replacingInstance ? root.replacingInstance.enabled : true
             }
             if (!root.beginInstall(root.setup.pendingUrl, operation)) return
-            Extensions.install(url)
+            root.registry.install(url)
         }
     }
 
@@ -1245,27 +1340,43 @@ Item {
         title: qsTr("Tankorent")
         standardButtons: Dialog.Close
         onOpened: tankorentNyaaSwitch.forceActiveFocus()
+        onClosed: root.restoreTvOpener(tankorentConfiguration.contentItem)
+        Shortcut {
+            sequences: ["Select", "Return", "Enter"]
+            enabled: root.tvMode && tankorentConfiguration.opened
+                && tankorentConfiguration.standardButton(Dialog.Close)?.activeFocus === true
+            onActivated: tankorentConfiguration.standardButton(Dialog.Close).click()
+        }
         contentItem: Column {
+            KeyboardSpatialNavigator {
+                id: tankorentNav
+                parent: tankorentConfiguration.contentItem.parent
+                root: root.tvMode ? parent : null
+            }
+            Keys.onPressed: event => { if (root.tvMode) event.accepted = tankorentNav.handleTitleArrow(event) }
             Switch {
                 id: tankorentNyaaSwitch
+                KeyNavigation.down: root.tvMode ? tankorentAbbSwitch : null
                 objectName: "tankorentNyaaSwitch"
                 text: qsTr("Nyaa manga volumes")
-                checked: Extensions.tankorentNyaaSelected === true
+                checked: root.registry?.tankorentNyaaSelected === true
                 onToggled: {
-                    if (!Extensions.setTankorentNyaaSelected(checked)) {
-                        checked = Qt.binding(function() { return Extensions.tankorentNyaaSelected })
+                    if (!root.registry?.setTankorentNyaaSelected(checked)) {
+                        checked = Qt.binding(function() { return root.registry?.tankorentNyaaSelected === true })
                         root.showInstallError(qsTr("Couldn't save the Nyaa setting. Try again."))
                     }
                 }
             }
             Switch {
                 id: tankorentAbbSwitch
+                KeyNavigation.up: root.tvMode ? tankorentNyaaSwitch : null
+                KeyNavigation.down: root.tvMode ? tankorentConfiguration.standardButton(Dialog.Close) : null
                 objectName: "tankorentAbbSwitch"
                 text: qsTr("AudioBookBay audiobooks")
-                checked: Extensions.tankorentAbbSelected === true
+                checked: root.registry?.tankorentAbbSelected === true
                 onToggled: {
-                    if (!Extensions.setTankorentAbbSelected(checked)) {
-                        checked = Qt.binding(function() { return Extensions.tankorentAbbSelected })
+                    if (!root.registry?.setTankorentAbbSelected(checked)) {
+                        checked = Qt.binding(function() { return root.registry?.tankorentAbbSelected === true })
                         root.showInstallError(qsTr("Couldn't save the AudioBookBay setting. Try again."))
                     }
                 }
@@ -1290,11 +1401,18 @@ Item {
     // A catalogue-independent entry point into the existing native preview/install flow.
     Item {
         id: urlInstallOverlay
+        objectName: "extensionsInstallUrlOverlay"
         anchors.fill: parent
         z: 40
-        visible: root.installUrlOpen
-        focus: visible
+        visible: root.installUrlOpen && !(root.tvMode && root.setup?.open)
+        focus: !root.tvMode && visible
         Keys.onEscapePressed: root.closeUrlInstaller()
+        KeyboardSpatialNavigator {
+            id: urlNav
+            root: root.tvMode ? parent : null
+            editableVerticalExit: true
+        }
+        Keys.onPressed: event => { if (root.tvMode) event.accepted = urlNav.handleTitleArrow(event) }
 
         Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.72) }
         MouseArea { anchors.fill: parent; onClicked: root.closeUrlInstaller() }
@@ -1375,6 +1493,10 @@ Item {
                         }
                         enabled: !root.installUrlPreviewing && !root.installUrlInstalling
                         onAccepted: root.previewInstallUrl()
+                        Keys.onSelectPressed: event => {
+                            event.accepted = root.tvMode
+                            if (event.accepted && !event.isAutoRepeat) Qt.inputMethod.show()
+                        }
                         onTextChanged: {
                             root.installUrlManifest = null
                             root.installUrlComplete = false
@@ -1463,6 +1585,7 @@ Item {
                     }
                     KeyboardAction {
                         id: cancelUrlAction
+                        objectName: "extensionsInstallUrlCancel"
                         anchors.fill: parent; focusRadius: 21
                         accessibleName: "Cancel URL installation"
                         onTriggered: root.closeUrlInstaller()
@@ -1479,7 +1602,7 @@ Item {
                                  || (root.installUrlManifest !== null && !root.installUrlPreviewReady)) ? "Checking…"
                               : root.installUrlInstalling ? "Installing…"
                               : root.installUrlManifest
-                                ? (Extensions.isInstalled(root.installUrlNormalized)
+                                ? (root.registry?.isInstalled(root.installUrlNormalized)
                                    ? "Already installed"
                                    : root.needsSetup(root.installUrlManifest) ? "Set up add-on" : "Install add-on")
                                 : "Preview add-on"
@@ -1493,7 +1616,7 @@ Item {
                         enabled: !root.installUrlPreviewing && !root.installUrlInstalling
                                  && (root.installUrlComplete
                                      || (root.installUrlPreviewReady
-                                         && !Extensions.isInstalled(root.installUrlNormalized))
+                                         && !root.registry?.isInstalled(root.installUrlNormalized))
                                      || (root.installUrlManifest === null
                                          && urlInput.text.trim().length > 0))
                         accessibleName: root.installUrlComplete ? "Done"

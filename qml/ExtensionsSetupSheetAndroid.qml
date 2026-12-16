@@ -44,6 +44,18 @@ Item {
     visible: sheet.open
     Theme { id: theme }
 
+    readonly property bool tvMode: sheet.Window.window?.televisionMode === true
+    function focusTvTitleEntry() { return setupNav.focusTitleEntry() }
+    onOpenChanged: if (sheet.tvMode && sheet.open) Qt.callLater(sheet.focusTvTitleEntry)
+    KeyboardSpatialNavigator {
+        id: setupNav
+        root: sheet.tvMode ? parent : null
+        titleReady: sheet.open
+        titlePrimary: closeAction
+        editableVerticalExit: true
+    }
+    Keys.onPressed: event => { if (sheet.tvMode) event.accepted = setupNav.handleTitleArrow(event) }
+
     function isAddonLink(url) {
         var u = String(url)
         return u.indexOf("stremio://") === 0 || /\/manifest\.json(\?.*)?$/i.test(u)
@@ -134,6 +146,7 @@ Item {
                         Text { anchors.centerIn: parent; text: "×"; color: theme.inkDim; font.pixelSize: 22 }
                         KeyboardAction {
                             id: closeAction
+                            objectName: "extensionsSetupClose"
                             anchors.fill: parent
                             accessibleName: "Close setup"
                             focusRadius: 17
@@ -172,6 +185,10 @@ Item {
                 TextField {
                     id: paste
                     objectName: "extensionsSetupLink"
+                    Keys.onSelectPressed: event => {
+                        event.accepted = sheet.tvMode
+                        if (event.accepted && !event.isAutoRepeat) Qt.inputMethod.show()
+                    }
                     width: parent.width; height: 44
                     leftPadding: 16; rightPadding: 16
                     placeholderText: "Paste the add-on link the page gave you"

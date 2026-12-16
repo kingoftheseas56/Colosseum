@@ -45,6 +45,7 @@ Item {
     readonly property int closedSize: 64
     readonly property real contentBottomInset: visible ? height - dock.y : 0
     readonly property Item dockFace: dock
+    readonly property bool tvMode: bar.Window.window?.televisionMode === true
     readonly property bool portraitDock: Window.window?.narrowPortrait === true
     readonly property bool showDownloads: portraitDock ? downloadsBadge > 0 : (open || !!pickerScene)
     readonly property int portraitButtonCount: 2 + Number(searchAvailable) + Number(showDownloads)
@@ -120,7 +121,10 @@ Item {
     }
 
     onOpenChanged: if (!open) fan.visible = false
-    onPickerShownChanged: if (pickerShown) picker.focusEntry()
+    onPickerShownChanged: if (pickerShown) {
+        picker.focusEntry()
+        if (bar.tvMode) Qt.callLater(picker.focusTvEntry)
+    }
     function restorePicker(state) {
         if (!visible || !pickerScene || !state)
             return false
@@ -263,9 +267,16 @@ Item {
             shortcut.run(invoker)
         }
         onChooseFilesRequested: bar.requestOpenMedia()
-        onRecentRequested: { bar.open = false; bar.openRecentRequested() }
+        onRecentRequested: {
+            if (bar.tvMode) bar.openRecentRequested()
+            else { bar.open = false; bar.openRecentRequested() }
+        }
         onJoinRequested: { bar.open = false; bar.watchPartyJoinClicked() }
-        onExtensionsRequested: { bar.open = false; bar.extensionsClicked() }
+        onExtensionsRequested: {
+            // Let Main capture the still-visible shortcut before it closes the picker.
+            if (bar.tvMode) bar.extensionsClicked()
+            else { bar.open = false; bar.extensionsClicked() }
+        }
         onActivityRequested: { bar.open = false; bar.historyStatsClicked() }
     }
 

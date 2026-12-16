@@ -24,7 +24,31 @@ Item {
     property bool prototypeMode: (typeof Extensions === "undefined")
     property var installedRows: []
 
-    function takeKeyboardFocus() { houseTab.forceActiveFocus(Qt.TabFocusReason) }
+    readonly property bool tvMode: root.Window.window?.televisionMode === true
+    KeyboardSpatialNavigator {
+        id: houseNav
+        root: root.tvMode ? parent : null
+        titleReady: root.visible
+        titlePrimary: houseTab
+    }
+    Keys.onPressed: event => {
+        if (!root.tvMode) return
+        const target = houseNav.activeItem()
+        if ((event.key === Qt.Key_Select || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                && typeof target?.tvActivate === "function") {
+            if (!event.isAutoRepeat) target.tvActivate()
+            event.accepted = true
+        } else if (target === storeTab && event.key === Qt.Key_Right) {
+            manageButton.forceActiveFocus(Qt.TabFocusReason)
+            event.accepted = true
+        } else if (target === manageButton && event.key === Qt.Key_Left) {
+            storeTab.forceActiveFocus(Qt.BacktabFocusReason)
+            event.accepted = true
+        } else event.accepted = houseNav.handleTitleArrow(event)
+    }
+    function takeKeyboardFocus() {
+        if (!houseNav.focusTitleEntry()) houseTab.forceActiveFocus(Qt.TabFocusReason)
+    }
 
     function extensionBackground(extensionId, fallback) {
         for (var i = 0; i < root.installedRows.length; ++i) {
@@ -230,6 +254,9 @@ Item {
 
             Rectangle {
                 id: chainTab
+                objectName: "extensionsHouseChainTab"
+                function tvActivate() { root.sectionRequested("chain") }
+                FocusRing { anchors.fill: parent; radius: parent.radius; shown: root.tvMode && parent.activeFocus }
                 width: 70
                 height: 34
                 radius: height / 2
@@ -258,6 +285,9 @@ Item {
 
             Rectangle {
                 id: houseTab
+                objectName: "extensionsHouseTab"
+                function tvActivate() { houseTab.forceActiveFocus(Qt.TabFocusReason) }
+                FocusRing { anchors.fill: parent; radius: parent.radius; shown: root.tvMode && parent.activeFocus }
                 width: 72
                 height: 34
                 radius: height / 2
@@ -282,6 +312,9 @@ Item {
 
             Rectangle {
                 id: storeTab
+                objectName: "extensionsHouseStoreTab"
+                function tvActivate() { root.sectionRequested("store") }
+                FocusRing { anchors.fill: parent; radius: parent.radius; shown: root.tvMode && parent.activeFocus }
                 width: 68
                 height: 34
                 radius: height / 2
@@ -312,6 +345,9 @@ Item {
 
     Rectangle {
         id: manageButton
+        objectName: "extensionsHouseManage"
+        function tvActivate() { root.manageRequested() }
+        FocusRing { anchors.fill: parent; radius: parent.radius; shown: root.tvMode && parent.activeFocus }
         x: root.width - width - 44
         y: 21
         width: 88
@@ -424,6 +460,8 @@ Item {
 
                     Rectangle {
                         id: appTile
+                        objectName: "extensionsHouse_" + tileItem.tileKind
+                        function tvActivate() { if (tileItem.tileKind === "universes") root.universesRequested() }
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
                         width: root.width < 1250 ? 104 : 122
@@ -527,6 +565,8 @@ Item {
 
                         Rectangle {
                             id: downloadButton
+                            objectName: "extensionsHouseToggle_" + tileItem.tileKind
+                            function tvActivate() { root.toggleInstall(tileItem.extensionId) }
                             visible: tileItem.downloadable
                             readonly property bool installedState: root.isInstalled(tileItem.extensionId)
                             width: root.width < 1250 ? 28 : 30

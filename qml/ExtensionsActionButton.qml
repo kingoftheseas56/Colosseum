@@ -34,6 +34,10 @@ Button {
                 && (event.modifiers & Qt.ShiftModifier) === 0) {
             control.tabNavigationRequested(1)
             event.accepted = true
+        } else if (control.Window.window?.televisionMode === true && control.enabled
+                   && (event.key === Qt.Key_Select || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+            if (!event.isAutoRepeat) control.click()
+            event.accepted = true
         }
     }
 }

@@ -32,6 +32,7 @@ FocusScope {
     signal extensionsRequested()
     signal activityRequested()
 
+    readonly property bool tvMode: picker.Window.window?.televisionMode === true
     readonly property bool narrowPortrait: !!(picker.Window.window && picker.Window.window.narrowPortrait)
     readonly property int firstPage: narrowPortrait ? -1 : 0
     readonly property real inset: Math.min(24, height * .045)
@@ -216,6 +217,22 @@ FocusScope {
         entryFocus.forceActiveFocus(Qt.PopupFocusReason)
     }
 
+    function focusTvEntry() {
+        if (picker.visible && entryFocus.activeFocus && !focusOnArrival && !focusHeaderOnArrival)
+            picker.focusTvShortcut(0, 1)
+    }
+
+    function focusTvShortcut(index, step) {
+        for (let i = index; i >= 0 && i < shortcuts.count; i += step) {
+            const action = shortcuts.itemAt(i)?.action
+            if (action && action.visible && action.enabled) {
+                action.forceActiveFocus(step < 0 ? Qt.BacktabFocusReason : Qt.TabFocusReason)
+                return true
+            }
+        }
+        return false
+    }
+
     function focusActivity() {
         if (narrowPortrait && deckPage !== firstPage) {
             showMap(false, false)
@@ -296,7 +313,9 @@ FocusScope {
                     ].concat(picker.utilityShortcuts)
                     delegate: Item {
                         id: shortcut
+                        required property int index
                         required property var modelData
+                        readonly property alias action: input
                         width: shortcutRail.width
                         height: picker.narrowPortrait ? Math.max(44, shortcutLabel.implicitHeight + 12) : Math.max(34, Math.min(52, (shortcutRail.height - railHeading.height) /
                             Math.max(1, shortcuts.count) - shortcutGrid.spacing))
@@ -357,6 +376,12 @@ FocusScope {
                                     shortcutRail.contentY = top
                                 else if (top + shortcut.height > shortcutRail.contentY + shortcutRail.height)
                                     shortcutRail.contentY = top + shortcut.height - shortcutRail.height
+                            }
+                            Keys.onUpPressed: event => {
+                                event.accepted = picker.tvMode && picker.focusTvShortcut(shortcut.index - 1, -1)
+                            }
+                            Keys.onDownPressed: event => {
+                                event.accepted = picker.tvMode && picker.focusTvShortcut(shortcut.index + 1, 1)
                             }
                             onContextRequested: picker.recentRequested()
                             Component.onCompleted: if (shortcut.modelData.key === "activity") picker.activityControl = input

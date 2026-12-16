@@ -31,6 +31,7 @@ Item {
     readonly property bool hasLabel: !iconOnly && label.length > 0
     readonly property bool hovered: input.hovered
     property alias focusOnPointer: input.focusOnPointer
+    readonly property alias keyboardControl: input
     function focusControl(reason) { input.forceActiveFocus(reason === undefined ? Qt.TabFocusReason : reason); }
     signal triggered()
 

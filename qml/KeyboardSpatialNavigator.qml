@@ -228,7 +228,8 @@ Item {
     }
 
     function _appendFocusable(node, result, includeOffscreen) {
-        if (!node || node === nav || node.visible === false || node.enabled === false)
+        if (!node || node === nav || node.visible === false || node.enabled === false
+                || node.keyboardSpatialExcluded === true)
             return 0
 
         var before = result.length

@@ -51,7 +51,17 @@ Item {
 
     Theme { id: theme }
     Keys.priority: Keys.AfterItem
-    Keys.onPressed: (event) => { if (!event.accepted) pageScrollKeys.handle(event) }
+    readonly property bool tvMode: root.Window.window?.televisionMode === true
+    KeyboardSpatialNavigator {
+        id: genreNav
+        root: root.tvMode ? parent : null
+        editableVerticalExit: true
+        titleSections: [genreChrome, genres, filterField, listingControls, grid]
+    }
+    Keys.onPressed: event => {
+        if (root.tvMode && genreNav.handleTitleArrow(event)) event.accepted = true
+        else if (!event.accepted) pageScrollKeys.handle(event)
+    }
     Keys.onReleased: (event) => pageScrollKeys.handleRelease(event)
 
     property var genreData: ({ count: 0, desc: "", cards: [], montage: [] })
@@ -230,6 +240,7 @@ Item {
 
                 // ---- sibling-genre hop ----
                 Flow {
+                    id: genres
                     width: parent.width; spacing: 9
                     Repeater {
                         model: root.siblingGenres
@@ -254,7 +265,9 @@ Item {
                                 onClicked: if (!parent.selected) root.openGenre(modelData)
                             }
                             KeyboardAction {
+                                objectName: "genreSibling_" + modelData
                                 anchors.fill: parent; pointerEnabled: false
+                                focusEnabled: !root.tvMode || !parent.selected
                                 accessibleName: "Open " + modelData + " genre"
                                 focusRadius: 17
                                 onTriggered: if (!parent.selected) root.openGenre(modelData)
@@ -307,12 +320,21 @@ Item {
                         color: theme.glassTint
                         border.color: filterField.activeFocus ? theme.gold : theme.edge
                     }
-                    Keys.onDownPressed: if (grid.currentIndex >= 0) grid.forceActiveFocus()
+                    Keys.onDownPressed: event => {
+                        if (root.tvMode) event.accepted = genreNav.handleTitleArrow(event)
+                        else if (grid.currentIndex >= 0) grid.forceActiveFocus()
+                        else event.accepted = false
+                    }
+                    Keys.onSelectPressed: event => {
+                        event.accepted = root.tvMode
+                        if (event.accepted && !event.isAutoRepeat) Qt.inputMethod.show()
+                    }
                     Keys.onEscapePressed: root.backRequested()
                 }
 
                 // ---- listing controls ----
                 Item {
+                    id: listingControls
                     visible: !root.suppliedResults
                     width: parent.width; height: 40; y: 0
                     Item { height: 26 }
@@ -465,6 +487,7 @@ Item {
 
     // ---- fixed back / system controls over the page (mirrors UniversePage) ----
     Item {
+        id: genreChrome
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
         height: 52; z: 30
         BackAction {

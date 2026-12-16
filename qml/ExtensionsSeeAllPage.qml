@@ -10,6 +10,16 @@ import "ExtensionsStoreApi.js" as StoreApi
 Item {
     id: page
 
+    objectName: "extensionsSeeAllPage"
+    readonly property bool tvMode: page.Window.window?.televisionMode === true
+    KeyboardSpatialNavigator {
+        id: resultsNav
+        root: page.tvMode ? parent : null
+        editableVerticalExit: true
+        titleSections: [back, head, page.phoneLayout ? phoneList : grid]
+    }
+    Keys.onPressed: event => { if (page.tvMode) event.accepted = resultsNav.handleTitleArrow(event) }
+
     property var row: null                   // { title, sub, all } from ExtensionsStoreApi.rows
     property bool searching: false           // search mode: `pool` filtered by the typed query
     property var pool: []                    // every add-on the Store shows, most starred first
@@ -41,13 +51,19 @@ Item {
 
     Theme { id: theme }
 
-    function takeKeyboardFocus() { if (page.searching) box.forceActiveFocus(); else if (page.phoneLayout) phoneList.forceActiveFocus(); else grid.forceActiveFocus() }
+    function takeKeyboardFocus() {
+        if (page.searching) box.forceActiveFocus()
+        else if (page.tvMode) back.focusControl()
+        else if (page.phoneLayout) phoneList.forceActiveFocus()
+        else grid.forceActiveFocus()
+    }
 
     // Transparent: the Store hides its board while this is open, so the wallpaper shows through.
     MouseArea { anchors.fill: parent }
 
     BackAction {
         id: back
+        objectName: "extensionsResultsBack"
         anchors.left: parent.left; anchors.leftMargin: page.sideMargin
         anchors.top: parent.top; anchors.topMargin: 44
         label: qsTr("Extensions")
@@ -78,8 +94,14 @@ Item {
             }
             onTextChanged: page.query = text
             Keys.onEscapePressed: page.backRequested()
+            KeyNavigation.priority: KeyNavigation.BeforeItem
+            KeyNavigation.up: page.tvMode ? back.keyboardControl : null
             Keys.onDownPressed: if (page.items.length) (page.phoneLayout ? phoneList : grid).forceActiveFocus()
             Keys.onReturnPressed: if (page.items.length) (page.phoneLayout ? phoneList : grid).forceActiveFocus()
+            Keys.onSelectPressed: event => {
+                event.accepted = page.tvMode
+                if (event.accepted && !event.isAutoRepeat) Qt.inputMethod.show()
+            }
         }
         Text {
             visible: !page.searching
@@ -106,6 +128,7 @@ Item {
         cellHeight: 190
         clip: true
         focus: page.visible
+        activeFocusOnTab: page.tvMode && count > 0
         keyNavigationEnabled: true
         boundsBehavior: Flickable.StopAtBounds
         model: page.items
@@ -113,9 +136,14 @@ Item {
         Keys.onReturnPressed: page.activateCard(grid.currentIndex, grid.currentItem)
         Keys.onUpPressed: (event) => {
             if (page.searching && grid.currentIndex < grid.columns) box.forceActiveFocus()
+            else if (page.tvMode && grid.currentIndex < grid.columns) back.focusControl()
             else event.accepted = false
         }
         Keys.onEnterPressed: page.activateCard(grid.currentIndex, grid.currentItem)
+        Keys.onSelectPressed: event => {
+            event.accepted = page.tvMode
+            if (event.accepted && !event.isAutoRepeat) page.activateCard(grid.currentIndex, grid.currentItem)
+        }
         Keys.onEscapePressed: page.backRequested()
         delegate: ResultCard {
             required property var modelData
@@ -140,9 +168,15 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         model: page.phoneLayout ? page.items : []
         focus: page.visible && page.phoneLayout
+        activeFocusOnTab: page.tvMode && count > 0
+        keyNavigationEnabled: page.tvMode
         ScrollBar.vertical: HouseScrollBar { flick: phoneList; glassStyle: true }
         Keys.onReturnPressed: page.activateCard(currentIndex, currentItem)
         Keys.onEnterPressed: page.activateCard(currentIndex, currentItem)
+        Keys.onSelectPressed: event => {
+            event.accepted = page.tvMode
+            if (event.accepted && !event.isAutoRepeat) page.activateCard(currentIndex, currentItem)
+        }
         Keys.onEscapePressed: page.backRequested()
         delegate: ResultCard {
             required property var modelData

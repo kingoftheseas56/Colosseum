@@ -16,6 +16,9 @@ Rectangle {
     signal reopenRequested(var entry)
     signal clearRequested()
     signal dismissRequested()
+    readonly property bool tvMode: panel.Window.window?.televisionMode === true
+    KeyboardSpatialNavigator { id: recentNav; root: panel.tvMode ? parent : null }
+    Keys.onPressed: event => { if (panel.tvMode) event.accepted = recentNav.handleTitleArrow(event) }
     Keys.onEscapePressed: (event) => { panel.dismissRequested(); event.accepted = true }
     function focusableActions() {
         const out = []

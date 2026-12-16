@@ -217,7 +217,14 @@ Item {
         return true
     }
 
+    // An embedded board (e.g. Extensions) can own the TV route across both
+    // the WorldPage and its surrounding header controls.
+    property var tvArrowHandler: null
     Keys.onPressed: function(event) {
+        if (televisionMode && tvArrowHandler && tvArrowHandler(event)) {
+            event.accepted = true
+            return
+        }
         if (orderedKeyboardRoute && (televisionMode || !androidHost) && (event.key === Qt.Key_Escape
                 || (televisionMode && event.key === Qt.Key_Back))) {
             if (world.returnToKeyboardTabs()) event.accepted = true

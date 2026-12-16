@@ -4,6 +4,7 @@ import QtTest
 import "../../qml" as App
 import "../../qml/ScrollGlideRegistry.js" as Glides
 import "../../qml/SystemFocusContainment.js" as FocusContainment
+import "../../qml/ExtensionsStoreApi.js" as StoreApi
 
 TestCase {
     id: suite
@@ -757,6 +758,113 @@ TestCase {
         auditTitle(data, page, nav)
     }
 
+    Component { id: extensionStore; App.ExtensionsStorePage { reducedMotion: true } }
+    Component { id: extensionHouse; App.ExtensionsHousePage { prototypeMode: true } }
+    Component { id: extensionSetup; App.ExtensionsSetupSheet {} }
+    Component { id: extensionSetupAndroid; App.ExtensionsSetupSheetAndroid {} }
+    Component { id: extensionInstalled; App.ExtensionsInstalledPage {
+        entries: [{id: "fixture", enabled: true, manifest: {name: "Fixture"}}]
+        capabilitiesFor: () => "Playback sources"
+        instanceLabelFor: () => ""
+        configurableFor: () => true
+    } }
+    Component { id: extensionConfiguration; App.TankoyomiConfigurationPage {} }
+    Component { id: essentialCard; App.EssentialInstallCard { addonName: "Fixture"; primaryText: "Install" } }
+    Component { id: recentFiles; App.OpenRecentPanel {
+        model: [{title: "One", available: true}, {title: "Missing", available: false}, {title: "Two", available: true}]
+    } }
+    QtObject {
+        id: auditRepoStore
+        property var repositories: []
+        property bool busy: false
+        property string error: ""
+        signal changed()
+    }
+
+    QtObject {
+        id: auditIndexers
+        property bool tankorentNyaaSelected: false
+        property bool tankorentAbbSelected: false
+        signal changed()
+        signal installFinished(string id, string name)
+        signal installFailed(string url, string reason)
+        signal previewReady(string url, var manifest)
+        signal previewFailed(string url, string reason)
+        function installed() { return [{id: "colosseum.well.indexers", enabled: true}] }
+        function isInstalled(id) { return id === "colosseum.well.indexers" }
+    }
+
+    function test_auditExtensions_data() {
+        return [{tag: "ExtensionsStore", component: extensionStore, entry: "extensionsInstallUrlButton"},
+                {tag: "ExtensionsHouse", component: extensionHouse, entry: "extensionsHouseTab"},
+                {tag: "ExtensionsSetup", component: extensionSetup, entry: "extensionsSetupClose"},
+                {tag: "ExtensionsSetupAndroid", component: extensionSetupAndroid, entry: "extensionsSetupClose"},
+                {tag: "ExtensionsSearch", component: extensionStore, entry: "extensionsSearchField", child: "extensionsSeeAllPage"},
+                {tag: "ExtensionsCategory", component: extensionStore, entry: "backAction", child: "extensionsCategoryPage"},
+                {tag: "ExtensionsUrlPreview", component: extensionStore, entry: "extensionsInstallUrlField", child: "extensionsInstallUrlOverlay"},
+                {tag: "ExtensionsInstalled", component: extensionInstalled, entry: "backAction"},
+                {tag: "ExtensionsRemoval", component: extensionInstalled, entry: "extensionsCancelRemoval", popup: "extensionsRemoveDialog"},
+                {tag: "TankoyomiConfiguration", component: extensionConfiguration, entry: "backAction"},
+                {tag: "ExtensionsNuvio", component: extensionStore, entry: "nuvioRepositoryAddress", popup: "extensionsNuvioRepositoryDrawer"},
+                {tag: "TankorentConfiguration", component: extensionStore, entry: "tankorentNyaaSwitch", popup: "tankorentConfiguration", popupFrame: true},
+                {tag: "EssentialInstall", component: essentialCard, entry: "essentialInstallAccept"},
+                {tag: "OpenRecent", component: recentFiles, entry: "Reopen One"}]
+    }
+    function test_auditExtensions(data) {
+        const fetch = StoreApi.fetchAll
+        StoreApi.fetchAll = callback => callback(StoreApi.withTorrentio([]), "")
+        let surface
+        try {
+            surface = data.component.createObject(tv.contentItem, {width: tv.width, height: tv.height})
+            verify(surface)
+            tv.requestActivate()
+            tryCompare(tv, "active", true)
+            settle()
+            if (data.tag === "ExtensionsSearch") {
+                surface.openBrowse(null, true)
+                findChild(surface, "extensionsSearchField").text = "Torrentio"
+            }
+            if (data.tag === "ExtensionsCategory") surface.categoryName = "movies"
+            if (data.tag === "ExtensionsUrlPreview") {
+                surface.openUrlInstaller()
+                findChild(surface, "extensionsInstallUrlField").text = "https://example.test/manifest.json"
+                surface.installUrlNormalized = "https://example.test/manifest.json"
+                surface.installUrlManifest = {id: "fixture", name: "Preview fixture", resources: ["stream"]}
+                tryCompare(surface, "installUrlPreviewReady", true)
+            }
+            if (data.tag === "ExtensionsRemoval") surface.requestRemoval([0])
+            if (data.tag === "ExtensionsNuvio") {
+                surface.nuvioRepositoryStore = auditRepoStore
+                findChild(surface, data.popup).open()
+            }
+            if (data.tag === "TankorentConfiguration") {
+                surface.registry = auditIndexers
+                surface.openConfiguration("colosseum.well.indexers")
+            }
+            const content = data.popup ? findChild(surface, data.popup).contentItem : null
+            const scope = data.popupFrame ? content.parent : content || (data.child ? findChild(surface, data.child) : surface)
+            verify(scope)
+            if (data.tag.startsWith("ExtensionsSetup")) {
+                surface.addon = {name: "Fixture", configureUrl: "about:blank", setupRequired: true}
+                findChild(surface, "extensionsSetupLink").text = "https://example.test/manifest.json"
+            } else if (data.tag === "EssentialInstall") surface.focusTvTitleEntry()
+            else if (data.tag === "OpenRecent") surface.focusableActions()[0].forceActiveFocus()
+            else if (!data.popup && data.tag !== "ExtensionsUrlPreview") surface.takeKeyboardFocus()
+            settle()
+            const isEntry = item => data.entry === "backAction"
+                ? /^(Extensions|Back|Back to Extensions)$/.test(item?.accessibleName || "")
+                : item?.objectName === data.entry || item?.accessibleName === data.entry
+            tryVerify(() => isEntry(tv.activeFocusItem), 1300,
+                      "Extensions entry: expected " + data.entry + ", got " + label(tv.activeFocusItem))
+            const nav = scope.children.find(item => item.root === scope && typeof item.focusableItems === "function")
+            verify(nav && nav.focusableItems().length > 0)
+            auditTitle(data, scope, nav)
+        } finally {
+            surface?.destroy()
+            StoreApi.fetchAll = fetch
+        }
+    }
+
     function auditTitle(data, world, nav) {
         const entry = stop(world, nav)
         const candidates = [...new Set(nav.focusableItems().map(candidateStop))]
@@ -774,7 +882,8 @@ TestCase {
         }
         const missed = candidates.filter(item => !reached.some(to => item === to.focus || item === to.semantic))
         console.log("FOCUS_AUDIT_SUMMARY " + data.tag + " focusable=" + candidates.length
-                    + " unreachable=" + missed.length + (missed.length ? " " + missed.map(label).join(", ") : ""))
+                    + " unreachable=" + missed.length + (missed.length ? " " + missed.map(label).join(", ")
+                                                        + " reached=" + reached.map(to => to.label).join(", ") : ""))
         compare(missed.length, 0)
         restore(world, entry)
     }

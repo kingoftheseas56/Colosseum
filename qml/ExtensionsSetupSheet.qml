@@ -29,6 +29,19 @@ Item {
     visible: sheet.open
     Theme { id: theme }
 
+    readonly property bool tvMode: sheet.Window.window?.televisionMode === true
+    function focusTvTitleEntry() { return setupNav.focusTitleEntry() }
+    onOpenChanged: if (sheet.tvMode && sheet.open) Qt.callLater(sheet.focusTvTitleEntry)
+    KeyboardSpatialNavigator {
+        id: setupNav
+        root: sheet.tvMode ? parent : null
+        titleReady: sheet.open
+        titlePrimary: closeAction
+        titleSections: [head, blockedPage, foot]
+        editableVerticalExit: true
+    }
+    Keys.onPressed: event => { if (sheet.tvMode) event.accepted = setupNav.handleTitleArrow(event) }
+
     function isAddonLink(url) {
         var u = String(url)
         return u.indexOf("stremio://") === 0 || /\/manifest\.json(\?.*)?$/i.test(u)
@@ -117,6 +130,7 @@ Item {
                 Text { anchors.centerIn: parent; text: "✕"; color: theme.inkDim; font.pixelSize: 15 }
                 KeyboardAction {
                     id: closeAction
+                    objectName: "extensionsSetupClose"
                     anchors.fill: parent
                     accessibleName: "Close setup"
                     focusRadius: 17
@@ -127,6 +141,8 @@ Item {
 
         WebEngineView {
             id: web
+            // Chromium's internal render item is not a D-pad route into the DOM.
+            readonly property bool keyboardSpatialExcluded: sheet.tvMode
             anchors.top: head.bottom; anchors.bottom: foot.top
             width: parent.width
             backgroundColor: "#0e1016"
@@ -158,6 +174,7 @@ Item {
         }
 
         Rectangle {
+            id: blockedPage
             visible: sheet.pageBlocked && !sheet.pageLoaded
             anchors.fill: web
             color: "#0e1016"
@@ -218,6 +235,11 @@ Item {
                 }
                 TextField {
                     id: paste
+                    objectName: "extensionsSetupLink"
+                    Keys.onSelectPressed: event => {
+                        event.accepted = sheet.tvMode
+                        if (event.accepted && !event.isAutoRepeat) Qt.inputMethod.show()
+                    }
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - 260 - pasteClip.width - 12 - (skip.visible ? skip.width + 12 : 0)
                     placeholderText: "Paste the add-on link the page gave you"

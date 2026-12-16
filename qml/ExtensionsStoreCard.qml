@@ -17,6 +17,7 @@ Item {
     property bool artworkActive: true
     property bool essentialsLayout: false
     property bool builtIn: false
+    readonly property bool tvMode: card.Window.window?.televisionMode === true
     readonly property var packageOwner: addon.localPackage && typeof VinylResolverAddon !== "undefined"
                                         ? VinylResolverAddon : null
     readonly property bool actionBusy: busy || !!(packageOwner && packageOwner.busy)
@@ -301,6 +302,7 @@ Item {
         }
         ExtensionsActionButton {
             id: installAction
+            KeyNavigation.left: card.tvMode ? (configuration.visible ? configuration : enableAction.visible ? enableAction : null) : null
             objectName: "essentialsAction_" + (card.addon.slug || "")
             visible: card.essentialsLayout && (!card.builtIn || card.browsable)
             enabled: visible && !card.actionBusy
@@ -324,6 +326,8 @@ Item {
         }
         KeyboardAction {
             id: configuration
+            KeyNavigation.right: card.tvMode ? installAction : null
+            KeyNavigation.left: card.tvMode && enableAction.visible ? enableAction : null
             objectName: "essentialsConfigure_" + (card.addon.slug || "")
             visible: card.essentialsLayout && !!card.addon.configurable && !card.builtIn
             enabled: !card.busy

@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import "SystemFocusContainment.js" as FocusContainment
 
 Item {
     id: page
@@ -34,6 +35,15 @@ Item {
     signal removeRequested(var entry)
     Theme { id: theme }
     readonly property int sideMargin: width < 840 ? 16 : theme.margin
+    readonly property bool tvMode: page.Window.window?.televisionMode === true
+    property var removalOpener: null
+    KeyboardSpatialNavigator {
+        id: installedNav
+        root: page.tvMode ? parent : null
+        editableVerticalExit: true
+        titleSections: [back, search, list]
+    }
+    Keys.onPressed: event => { if (page.tvMode) event.accepted = installedNav.handleTitleArrow(event) }
     function takeKeyboardFocus() { back.focusControl() }
     function focusInstalledIndex(index) {
         if (index >= list.count) {
@@ -63,6 +73,7 @@ Item {
         page.removalEntry = null
         page.removalInstanceLabel = ""
         if (indices.length === 1) page.selectRemoval(indices[0])
+        if (page.tvMode) page.removalOpener = FocusContainment.captureOpener(page.Window.window, removeDialog.contentItem)
         removeDialog.open()
     }
     function requestEscape() {
@@ -155,6 +166,10 @@ Item {
             border.color: search.activeFocus ? theme.gold : theme.edge
         }
         Keys.onDownPressed: if (list.count) page.focusInstalledIndex(0)
+        Keys.onSelectPressed: event => {
+            event.accepted = page.tvMode
+            if (event.accepted && !event.isAutoRepeat) Qt.inputMethod.show()
+        }
     }
 
     ListView {
@@ -177,6 +192,10 @@ Item {
         }
         Keys.onReturnPressed: page.focusCurrentIndex()
         Keys.onSpacePressed: page.focusCurrentIndex()
+        Keys.onSelectPressed: event => {
+            event.accepted = page.tvMode
+            if (event.accepted && !event.isAutoRepeat) page.focusCurrentIndex()
+        }
         model: page.visible ? page.filteredEntries : []
         ScrollBar.vertical: HouseScrollBar { flick: list; glassStyle: true }
         delegate: ExtensionsInstalledCard {
@@ -230,9 +249,20 @@ Item {
         closePolicy: Popup.CloseOnEscape
         background: Rectangle { radius: 18; color: "#141820"; border.color: theme.edge }
         onOpened: cancelRemoval.forceActiveFocus()
-        onClosed: if (page.visible) page.takeKeyboardFocus()
+        onClosed: {
+            if (page.tvMode) {
+                const saved = page.removalOpener
+                page.removalOpener = null
+                Qt.callLater(function() {
+                    if (page.Window.window)
+                        FocusContainment.restoreOpener(saved, true, page.visible ? page.takeKeyboardFocus : null)
+                })
+            } else if (page.visible) page.takeKeyboardFocus()
+        }
         contentItem: Column {
             spacing: 18
+            KeyboardSpatialNavigator { id: removalNav; root: page.tvMode ? parent : null }
+            Keys.onPressed: event => { if (page.tvMode) event.accepted = removalNav.handleTitleArrow(event) }
             Text {
                 width: parent.width
                 text: page.removalEntry ? qsTr("Uninstall %1?").arg(String(page.removalEntry.manifest.name))
@@ -290,6 +320,7 @@ Item {
                 spacing: 10
                 ExtensionsActionButton {
                     id: cancelRemoval
+                    objectName: "extensionsCancelRemoval"
                     text: qsTr("Cancel")
                     onClicked: removeDialog.close()
                 }
