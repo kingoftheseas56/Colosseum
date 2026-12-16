@@ -2243,14 +2243,6 @@ add_executable(comic_downloader_archive_ingest_harness
     torrent/TankorentWorkerIndexer.h
     torrent/TorrentIndexer.cpp
     torrent/TorrentIndexer.h
-    torrent/PirateBayIndexer.cpp
-    torrent/PirateBayIndexer.h
-    torrent/ExtTorrentsIndexer.cpp
-    torrent/ExtTorrentsIndexer.h
-    torrent/TorrentsCsvIndexer.cpp
-    torrent/TorrentsCsvIndexer.h
-    torrent/KnabenIndexer.cpp
-    torrent/KnabenIndexer.h
     torrent/engine/TorrentEngine.cpp
     torrent/engine/TorrentEngine.h
     torrent/engine/DebugLogBuffer.cpp
@@ -2303,14 +2295,6 @@ add_executable(comic_downloader_legacy_migration_harness
     torrent/TankorentWorkerIndexer.h
     torrent/TorrentIndexer.cpp
     torrent/TorrentIndexer.h
-    torrent/PirateBayIndexer.cpp
-    torrent/PirateBayIndexer.h
-    torrent/ExtTorrentsIndexer.cpp
-    torrent/ExtTorrentsIndexer.h
-    torrent/TorrentsCsvIndexer.cpp
-    torrent/TorrentsCsvIndexer.h
-    torrent/KnabenIndexer.cpp
-    torrent/KnabenIndexer.h
     torrent/engine/TorrentEngine.cpp
     torrent/engine/TorrentEngine.h
     torrent/engine/DebugLogBuffer.cpp
@@ -2359,14 +2343,6 @@ add_executable(comic_downloader_ingest_harness
     torrent/TankorentWorkerIndexer.h
     torrent/TorrentIndexer.cpp
     torrent/TorrentIndexer.h
-    torrent/PirateBayIndexer.cpp
-    torrent/PirateBayIndexer.h
-    torrent/ExtTorrentsIndexer.cpp
-    torrent/ExtTorrentsIndexer.h
-    torrent/TorrentsCsvIndexer.cpp
-    torrent/TorrentsCsvIndexer.h
-    torrent/KnabenIndexer.cpp
-    torrent/KnabenIndexer.h
     torrent/engine/TorrentEngine.cpp
     torrent/engine/TorrentEngine.h
     torrent/engine/DebugLogBuffer.cpp
@@ -2422,14 +2398,6 @@ add_executable(comic_downloader_pack_demux_harness
     torrent/TankorentWorkerIndexer.h
     torrent/TorrentIndexer.cpp
     torrent/TorrentIndexer.h
-    torrent/PirateBayIndexer.cpp
-    torrent/PirateBayIndexer.h
-    torrent/ExtTorrentsIndexer.cpp
-    torrent/ExtTorrentsIndexer.h
-    torrent/TorrentsCsvIndexer.cpp
-    torrent/TorrentsCsvIndexer.h
-    torrent/KnabenIndexer.cpp
-    torrent/KnabenIndexer.h
     torrent/engine/TorrentEngine.cpp
     torrent/engine/TorrentEngine.h
     torrent/engine/DebugLogBuffer.cpp
@@ -2478,14 +2446,6 @@ add_executable(comic_torrents_search_harness
     torrent/TankorentWorkerIndexer.h
     torrent/TorrentIndexer.cpp
     torrent/TorrentIndexer.h
-    torrent/PirateBayIndexer.cpp
-    torrent/PirateBayIndexer.h
-    torrent/ExtTorrentsIndexer.cpp
-    torrent/ExtTorrentsIndexer.h
-    torrent/TorrentsCsvIndexer.cpp
-    torrent/TorrentsCsvIndexer.h
-    torrent/KnabenIndexer.cpp
-    torrent/KnabenIndexer.h
     torrent/engine/TorrentEngine.cpp
     torrent/engine/TorrentEngine.h
     torrent/engine/DebugLogBuffer.cpp
@@ -2544,14 +2504,6 @@ add_executable(comic_torrent_pack_transport_harness
     torrent/TankorentWorkerIndexer.h
     torrent/TorrentIndexer.cpp
     torrent/TorrentIndexer.h
-    torrent/PirateBayIndexer.cpp
-    torrent/PirateBayIndexer.h
-    torrent/ExtTorrentsIndexer.cpp
-    torrent/ExtTorrentsIndexer.h
-    torrent/TorrentsCsvIndexer.cpp
-    torrent/TorrentsCsvIndexer.h
-    torrent/KnabenIndexer.cpp
-    torrent/KnabenIndexer.h
     torrent/engine/TorrentEngine.cpp
     torrent/engine/TorrentEngine.h
     torrent/engine/DebugLogBuffer.cpp
@@ -2737,18 +2689,6 @@ add_executable(knaben_probe
 )
 target_include_directories(knaben_probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(knaben_probe PRIVATE Qt6::Core Qt6::Network)
-
-# knaben_indexer_harness — pure contract test for KnabenIndexer's request shape
-# (relevance, never seeder-sorted) and JSON->TorrentResult parse. No network.
-add_executable(knaben_indexer_harness
-    ../tests/knaben_indexer_harness.cpp
-    torrent/KnabenIndexer.cpp
-    torrent/KnabenIndexer.h
-    torrent/TorrentIndexer.cpp
-    torrent/TorrentIndexer.h
-)
-target_include_directories(knaben_indexer_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(knaben_indexer_harness PRIVATE Qt6::Core Qt6::Network)
 
 # tankorent_worker_transport_harness — mocked QNAM coverage for the native
 # source-agnostic Worker adapter, response validation, routing, and cancellation.

@@ -2,7 +2,7 @@
 #include "player/streamserver.h"
 #include "torrent/TankorentSearchService.h"
 #include "torrent/TorrentIndexer.h"
-#include "torrent/PirateBayIndexer.h"
+#include "torrent/TankorentWorkerIndexer.h"
 #include <QNetworkAccessManager>
 #include <QElapsedTimer>
 #include <QSignalSpy>
@@ -132,10 +132,10 @@ private slots:
         QCOMPARE(search.ids(QStringLiteral("unknown")), four);
         QCOMPARE(search.ids(QString()), four);
         QCOMPARE(search.ids(QStringLiteral("music"), QStringLiteral("knaben")), QStringList{QStringLiteral("knaben")});
-        PirateBayIndexer pirateBay(&network);
+        // The live Pirate Bay path is the Worker adapter; assert its real mapping.
+        TankorentWorkerIndexer pirateBay(&network, QStringLiteral("piratebay"));
         QCOMPARE(pirateBay.categoryFor(QStringLiteral("books")), QStringLiteral("601"));
         QCOMPARE(pirateBay.categoryFor(QStringLiteral("audiobooks")), QStringLiteral("102"));
-        QCOMPARE(pirateBay.categoryFor(QStringLiteral("music")), QStringLiteral("100"));
         QVERIFY(pirateBay.categoryFor(QStringLiteral("videos")).isEmpty());
     }
     void exactFileUsesScopedStream() {
