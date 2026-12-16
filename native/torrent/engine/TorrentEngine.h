@@ -19,6 +19,8 @@
 #endif
 
 // ── Per-torrent record (thread-safe via m_mutex) ────────────────────────────
+enum class TorrentStartMode { MetadataOnly, Paused, Queued };
+
 struct TorrentRecord {
     QString   infoHash;
     QString   name;
@@ -26,6 +28,13 @@ struct TorrentRecord {
     bool      metadataReady = false;
 #ifdef HAS_LIBTORRENT
     lt::torrent_handle handle;
+    // File priorities are applied asynchronously. Keep the payload blocked
+    // until both a start request and the selected priorities are in effect.
+    enum class PendingStart { None, Queued, Forced };
+    bool selectingFiles = false;
+    bool userPaused = false;
+    PendingStart pendingStart = PendingStart::None;
+    QVector<int> selection;
 #endif
 };
 
@@ -109,7 +118,12 @@ public:
     bool isRunning() const { return m_running; }
 
     // Torrent operations (all thread-safe)
-    QString addMagnet(const QString& magnetUri, const QString& savePath, bool paused = true);
+    QString addMagnet(const QString& magnetUri, const QString& savePath, TorrentStartMode mode);
+    // Existing media adapters use true to fetch metadata before choosing files.
+    QString addMagnet(const QString& magnetUri, const QString& savePath, bool metadataOnly = true) {
+        return addMagnet(magnetUri, savePath, metadataOnly
+                         ? TorrentStartMode::MetadataOnly : TorrentStartMode::Queued);
+    }
     QString addFromResume(const QString& resumePath, const QString& savePath, bool paused);
     // EXTERNAL_DELETE_RECONCILE (2026-06-12) — pre-add disk probe for the
     // startup restore loop. Parses a .fastresume WITHOUT touching the session
@@ -390,6 +404,10 @@ private:
     class AlertWorker;
     friend class AlertWorker;
 
+    friend class TorrentControlTest;
+    void startAlertWorker();
+    static void requestPayload(TorrentRecord& record, bool forced);
+    static void releaseSelectedPayload(TorrentRecord& record);
     friend class AudiobookOwnedRemovalTest;
     struct PendingOwnedRemoval {
         QString token, hash, path;

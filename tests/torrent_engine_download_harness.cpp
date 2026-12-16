@@ -6,6 +6,7 @@
 //   resume lane (--resume): the .fastresume from the fresh lane parses with
 //                progress intact (kill-and-restart survival, offline) -> exit 0
 // Usage:
+//   torrent_engine_download_harness.exe --controls   (offline, synthetic)
 //   torrent_engine_download_harness.exe <workDir> [magnetUri]
 //   torrent_engine_download_harness.exe --resume <workDir>
 // Exit: 0 PASS · 1 FAIL · 2 TIMEOUT. Verdict rides the exit code; the watchdog
@@ -19,6 +20,11 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QTimer>
+#include <QElapsedTimer>
+#include <QTemporaryDir>
+#include <libtorrent/create_torrent.hpp>
+#include <libtorrent/magnet_uri.hpp>
+#include <libtorrent/torrent_info.hpp>
 #include <QVector>
 #include <cstdio>
 #include "torrent/engine/TorrentEngine.h"
@@ -31,6 +37,120 @@ const char* kDefaultMagnet =
     "&tr=udp%3A%2F%2Ftracker.torrent.eu.org%3A451%2Fannounce";
 }
 
+// Offline control checks use the real engine, alert thread and disk jobs.
+// Leave the session's listeners, DHT and discovery disabled throughout.
+class TorrentControlTest {
+public:
+    static int run()
+    {
+        QTemporaryDir dir;
+        if (!dir.isValid()) return 1;
+        TorrentEngine engine(dir.path());
+        engine.ensureDirs();
+        lt::settings_pack settings;
+        settings.set_int(lt::settings_pack::auto_manage_interval, 1);
+        settings.set_int(lt::settings_pack::alert_mask,
+                         int(lt::alert_category::status | lt::alert_category::storage | lt::alert_category::error));
+        engine.m_session.apply_settings(settings);
+
+        lt::file_storage files;
+        files.add_file("fixture/first.cbz", 16384);
+        files.add_file("fixture/second.cbz", 16384);
+        lt::create_torrent creator(files, 16384, lt::create_torrent::v1_only);
+        creator.set_hash(lt::piece_index_t{0}, lt::sha1_hash("12345678901234567890"));
+        creator.set_hash(lt::piece_index_t{1}, lt::sha1_hash("12345678901234567891"));
+        auto data = creator.generate_buf();
+        lt::torrent_info ti(data.data(), int(data.size()));
+        const auto magnet = QString::fromStdString(lt::make_magnet_uri(ti));
+        const auto hash = engine.addMagnet(magnet, dir.path(), TorrentStartMode::MetadataOnly);
+        if (hash.isEmpty()) return 1;
+        auto h = engine.m_records.value(hash).handle;
+        engine.startAlertWorker();
+        const auto check = [](bool ok, const char* name) {
+            std::printf("%s: %s\n", ok ? "PASS" : "FAIL", name);
+            return ok;
+        };
+        const auto waitFor = [](auto predicate) {
+            QElapsedTimer timer;
+            timer.start();
+            while (!predicate()) {
+                if (timer.elapsed() > 8000) return false;
+                QThread::msleep(20);
+            }
+            return true;
+        };
+        const auto mode = [&](bool paused, bool managed, bool metadataOnly) {
+            const auto f = h.status().flags;
+            return bool(f & lt::torrent_flags::paused) == paused
+                && bool(f & lt::torrent_flags::auto_managed) == managed
+                && bool(f & lt::torrent_flags::upload_mode) == metadataOnly;
+        };
+        if (!check(mode(false, false, true) && !engine.allStatuses().first().forceStarted,
+                   "metadata-only is outside the queue and is not a forced start")) return 1;
+        engine.pauseTorrent(hash);
+        engine.resumeTorrent(hash);
+        if (!check(mode(false, false, true), "resume before selection only resolves metadata")) return 1;
+        if (!check(h.set_metadata(ti.info_section()) && waitFor([&]{ return engine.hasMetadata(hash); }),
+                   "local two-file metadata accepted")) return 1;
+        engine.setFilePriorities(hash, {0, 0});
+        engine.forceStart(hash);
+        QThread::msleep(1200);
+        if (!check(mode(false, false, true), "force cannot bypass an empty selection")) return 1;
+        engine.pauseTorrent(hash);
+        engine.setFilePriorities(hash, {0, 4});
+        engine.startTorrent(hash, {});
+        QThread::msleep(2200);
+        if (!check(mode(true, false, true), "pause wins over a late selection and queue ticks")) return 1;
+        engine.resumeTorrent(hash);
+        if (!check(waitFor([&]{ return mode(false, true, false); }), "selected transfer enters the queue")) return 1;
+        const auto priorities = h.get_file_priorities();
+        if (!check(priorities.size() == 2 && priorities[0] == lt::dont_download
+                   && priorities[1] == lt::default_priority, "only the requested file is selected")) return 1;
+        engine.pauseTorrent(hash);
+        engine.addMagnet(magnet, dir.path(), TorrentStartMode::Queued);
+        QThread::msleep(2200);
+        if (!check(mode(true, false, false) && engine.allStatuses().size() == 1,
+                   "paused transfer survives duplicate add and queue ticks")) return 1;
+        engine.forceStart(hash);
+        if (!check(mode(false, false, false) && engine.allStatuses().first().forceStarted,
+                   "forced transfer bypasses queue")) return 1;
+        engine.pauseTorrent(hash);
+        engine.resumeTorrent(hash);
+        if (!check(mode(false, true, false), "ordinary resume restores queue management")) return 1;
+
+        const auto other = engine.addMagnet(QStringLiteral("magnet:?xt=urn:btih:1111111111111111111111111111111111111111"),
+                                            dir.path(), TorrentStartMode::Paused);
+        if (other.isEmpty()) return 1;
+        {
+            QMutexLocker lock(&engine.m_mutex);
+            h = engine.m_records.value(other).handle;
+        }
+        QThread::msleep(2200);
+        if (!check(mode(true, false, false), "paused album restore stays inert")) return 1;
+        engine.resumeTorrent(other);
+        if (!check(mode(false, true, false), "restored album resumes normally")) return 1;
+        engine.pauseTorrent(hash);
+        engine.stop();
+
+        TorrentEngine restarted(dir.path());
+        restarted.m_session.apply_settings(settings);
+        const QString resumePath = dir.filePath("resume/" + hash + ".fastresume");
+        if (!check(restarted.addFromResume(resumePath, dir.path(), true) == hash,
+                   "fresh session restores the saved torrent identity")) return 1;
+        h = restarted.m_records.value(hash).handle;
+        restarted.startAlertWorker();
+        QThread::msleep(2200);
+        if (!check(mode(true, false, false), "saved pause survives restart and queue ticks")) return 1;
+        const auto restored = h.get_file_priorities();
+        if (!check(restored == priorities, "restart preserves file selection")) return 1;
+        restarted.resumeTorrent(hash);
+        if (!check(mode(false, true, false), "restored download rejoins the queue")) return 1;
+        restarted.stop();
+        std::puts("TORRENT_CONTROLS_OK");
+        return 0;
+    }
+};
+
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
@@ -39,6 +159,7 @@ int main(int argc, char** argv)
     QCoreApplication::setOrganizationName(QStringLiteral("Brotherhood"));
     QCoreApplication::setApplicationName(QStringLiteral("ColosseumEngineHarness"));
     const QStringList args = app.arguments();
+    if (args.contains(QStringLiteral("--controls"))) return TorrentControlTest::run();
     const bool resumeLane = args.contains(QStringLiteral("--resume"));
     QString workDir;
     QString magnet = QString::fromLatin1(kDefaultMagnet);
@@ -142,6 +263,7 @@ int main(int argc, char** argv)
             QVector<int> prio(int(files.size()), 0);  // 0 = skip
             prio[pickIdx] = 4;                        // libtorrent default priority
             engine.setFilePriorities(infoHash, prio);
+            engine.startTorrent(infoHash, {});
             watchdog.start(120000);  // download phase
             std::printf("picked file %d (%lld bytes), all others skipped\n",
                         pickIdx, static_cast<long long>(pickSize));
@@ -181,7 +303,7 @@ int main(int argc, char** argv)
             app.exit(0);
         });
 
-    ourHash = engine.addMagnet(magnet, saveDir, /*paused=*/false);
+    ourHash = engine.addMagnet(magnet, saveDir, TorrentStartMode::MetadataOnly);
     if (ourHash.isEmpty()) { std::printf("FAIL: addMagnet returned empty hash\n"); return 1; }
     std::printf("added %s — waiting on swarm...\n", qPrintable(ourHash));
 

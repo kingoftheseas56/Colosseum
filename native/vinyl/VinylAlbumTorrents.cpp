@@ -227,6 +227,7 @@ void VinylAlbumTorrents::onProgress(const QString &hash, float progress, int dlS
 {
     auto it = m_jobs.find(hash);
     if (it == m_jobs.end() || it->profileScope.isEmpty() || it->state == QStringLiteral("failed")) return;
+    if (it->state == QStringLiteral("paused")) return; // queued progress predating pause
     const qint64 knownTotal = it->total;
     // metadataReady fires once per handle; a job that rejoined the engine after a
     // restart can miss it, so ask the engine for the size instead of waiting forever.
@@ -554,7 +555,8 @@ void VinylAlbumTorrents::restoreJobs()
         if (it->profileScope.isEmpty() || it->state == QStringLiteral("failed")) continue;
         if (!started) { if (!m_engine->isRunning()) m_engine->start(); started = true; }
         const bool paused = it->state == QStringLiteral("paused");
-        if (m_engine->hasTorrent(it.key()) || m_engine->addMagnet(it->magnet, it->folder, paused) != it.key()) {
+        const auto mode = paused ? TorrentStartMode::Paused : TorrentStartMode::Queued;
+        if (m_engine->hasTorrent(it.key()) || m_engine->addMagnet(it->magnet, it->folder, mode) != it.key()) {
             it->state = QStringLiteral("failed");
             it->error = tr("The album download could not be resumed.");
         } else if (!paused) {

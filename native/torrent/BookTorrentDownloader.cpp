@@ -104,7 +104,7 @@ void BookTorrentDownloader::download(const QString& infoHashIn, const QString& t
 
     QDir().mkpath(dirFor(infoHash));
     const QString hash = m_engine->addMagnet(BookTorrentMagnet::buildMagnet(infoHash),
-                                             dirFor(infoHash), /*paused=*/false);
+                                             dirFor(infoHash), TorrentStartMode::MetadataOnly);
     if (hash.isEmpty()) { failJob(job, QStringLiteral("engine rejected magnet")); return; }
 
     // A duplicate add (cancel+retry, or the same torrent already active on the shared
@@ -149,6 +149,7 @@ void BookTorrentDownloader::applyMetadata(Job* job, const QJsonArray& files)
     for (const auto& m : mfs) if (m.idx == pick.idx) job->totalBytes = m.length;
     job->picked = true;
     m_engine->setFilePriorities(job->infoHash, BookTorrentMagnet::pickToPriorities(pick.idx, mfs.size()));
+    m_engine->startTorrent(job->infoHash, {});
     qInfo() << "[BookTorrentDownloader]" << job->infoHash << "→ picked" << job->fileName
             << "(" << mfs.size() << "files," << job->totalBytes << "bytes )";
 }
