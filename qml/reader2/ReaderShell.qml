@@ -487,7 +487,7 @@ FocusScope {
     }
     onReadAlongAvailableChanged: {
         if (bookReady && !personalStateSealed && bookPath)
-            paper.setAppearance(L.appearanceToPaper(appearance, readAlongAvailable))
+            paper.setAppearance(L.appearanceToPaper(appearance, readAlongAvailable, chrome.desktopReader))
     }
     function toggleReadAndListen() {
         if (!canReadAndListen) return
@@ -583,6 +583,9 @@ FocusScope {
         syncPausePending = false
         syncRecording = ""
         syncFile = ""
+        readAlongFollowState = "following"
+        pendingReadAlongJump = false
+        chrome.seekNotice = ""
         followOn = false
         ReadAlong.stop()
         paper.clearReadAlong()
@@ -600,8 +603,7 @@ FocusScope {
         error: shell.readAlongAvailable ? ReadAlong.error || shell.audioSession?.loadError || "" : ""
         onCancel: {
             shell.rememberNarration(false)
-            shell.stopSync()
-            if (shell.audioSessionLive) shell.audioSession.play()
+            shell.exitNarration()
             paper.focusPaper()
         }
     }
@@ -796,6 +798,7 @@ FocusScope {
     // (feedPlayhead → paint), so we attach the controller instead of the old chapter-sync.
     // DORMANT keeps today's behavior exactly (audio follows the page: syncAudioToPage).
     function setFollow(on) {
+        if (readAlongAvailable && !on) return
         if (chapterBridgeEnabled && !readAlongAvailable) {
             followOn = on && audioFollowAllowed
             if (!followOn) readAlongJump = null
@@ -813,8 +816,6 @@ FocusScope {
             } else {
                 shell.syncAudioToPage(true)          // dormant: audio follows the page (today)
             }
-        } else if (shell.readAlongAvailable) {
-            ReadAlong.detachFollow()                 // stop driving the page from audio
         }
     }
 
@@ -869,17 +870,31 @@ FocusScope {
         }
     }
 
-    // performControllerSeek: the controller's audioSeekRequested is the ONE place a read-along
-    // seek actually touches the session (every user gesture funnels through commitX → this).
-    function performControllerSeek(chapter, timeMs, play) {
-        if (!shell.audioSession) return
-        shell.pendingReadAlongJump = true                         // its navigationRequested navigates
-        var n = (shell.audioSession.chapterModel || []).length
-        if (Number.isFinite(chapter) && chapter >= 0 && chapter < n && chapter !== shell.audioSession.currentIndex)
-            shell.audioSession.goToChapterKeepState(chapter)
-        shell.audioSession.seekTo(L.audioSeekTargetSec(chapter, timeMs, shell.audioChapterBoundsMs))
-        if (play === true) shell.audioSession.play()
-        shell.lastPlayhead = null                                 // a jump re-seeds the feed
+    // LiveNarration resolves a location synchronously against the current audio file.
+    // A miss must leave both the playhead and a detached reader untouched.
+    property bool wordResolved: false
+    function seekWord(location) {
+        if (!audioSessionLive || !readAlongAvailable) return
+        wordResolved = false
+        ReadAlong.commitLocation(bookId, location)
+        if (!wordResolved && chrome.cinema)
+            chrome.showSeekNotice(qsTr("No timing for this word yet"))
+    }
+    function performControllerSeek(file, timeMs, play) {
+        if (!audioSessionLive || file !== audioSession.currentIndex) return
+        wordResolved = true
+        chrome.seekNotice = ""
+        audioSession.markJumpOrigin()
+        audioSession.seekTo(timeMs / 1000)
+        lastPlayhead = null
+        followOn = true
+        pendingReadAlongJump = true
+        ReadAlong.commitTime(bookId, file, timeMs)
+        if (readAlongFollowDetached) ReadAlong.returnToNarration()
+        if (play && !ReadAlong.buffering) {
+            audioSession.play()
+            if (canStartSync) seekProgress.arm(timeMs / 1000)
+        }
     }
 
     // A single read-along mode/enlargement edit from the panel: merge into appearance.readAlong,
@@ -895,6 +910,8 @@ FocusScope {
         shell.appearanceStore = L.applyStorePatch(shell.appearanceStore, shell.bookId,
                                                   "readAlong", L.readAlongFrom(shell.appearance))
         persistAppearanceStore()
+        if (chrome.cinema && ["typeface", "paper", "size"].includes(key))
+            paper.setAppearance(L.appearanceToPaper(shell.appearance, true, true))
         if (shell.readAlongAvailable)
             paper.setReadAlongStyle(L.readAlongStyle(shell.appearance))
     }
@@ -1088,7 +1105,7 @@ FocusScope {
         shell.appearanceStore = newStore
         shell.appearance = L.effectiveAppearance(newStore, shell.bookId)
         persistAppearanceStore()
-        paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable))
+        paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable, chrome.cinema))
     }
 
     // A single appearance edit from the panel: route it through the STORE (applyStorePatch
@@ -1338,7 +1355,12 @@ FocusScope {
 
     // Leave the reader: FLUSH any pending save first (so a page turn within the debounce window
     // isn't lost when the book closes), then tell the embedder. Used everywhere we'd emit closed().
-    function goBack() { shell.stopSync(); shell.flushProgressSave(); shell.closed() }
+    function exitNarration() {
+        const owned = syncRecording && audioSession && audioSession.activePairKey === syncRecording
+        stopSync()
+        if (owned) audioSession.stop()
+    }
+    function goBack() { shell.exitNarration(); shell.flushProgressSave(); shell.closed() }
     // One Escape cascade shared by the web paper and the application-level shell shortcut.
     // Reader-local cards/panels always get the first press; only a clean reader leaves,
     // through goBack(), so the pending progress write is flushed before the session closes.
@@ -1355,7 +1377,7 @@ FocusScope {
     // Minimize: flush the position, then let the embedder park the session (the resume seam
     // brings the book back to this exact page when the taskbar tile reopens it).
     function goMinimize() { shell.flushProgressSave(); shell.minimized() }
-    Component.onDestruction: { shell.stopSync(); shell.flushProgressSave() }
+    Component.onDestruction: { shell.exitNarration(); shell.flushProgressSave() }
 
     ReaderPaper {
         id: paper
@@ -1393,8 +1415,8 @@ FocusScope {
                 // THIS book's effective appearance — defaults overlaid by its own patch.
                 shell.appearanceStore = L.appearanceStore(Reader2Bridge.settingsGet())
                 shell.appearance = L.effectiveAppearance(shell.appearanceStore, shell.bookId)
-                paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable))           // first paint = the persisted appearance
-                shell.followOn = false                            // read-along Follow resets per book (default OFF)
+                paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable, chrome.cinema))           // first paint = the persisted appearance
+                shell.followOn = shell.readAlongAvailable
                 shell.lastSyncedAudioChapter = -1                 // fresh book → no prior audio-chapter sync
                 // Your Colosseum reading activity (Slice D8) — a fresh session + bookkeeping
                 // per book open. The FIRST relocate after 'ready' (the resume/initial position)
@@ -1415,6 +1437,10 @@ FocusScope {
                 }
                 chrome.wake()                                     // orientation beat: show briefly on open, recede after 3s idle
                 paper.focusPaper()                                // the web view owns keys — focus it so keys work immediately
+            } else if (name === "wakeNarration" || name === "toggleNarration") {
+                if (!chrome.cinema || !shell.acceptPaperBookEvent(p)) return
+                if (name === "wakeNarration") chrome.wake()
+                else if (!chrome.anyPanelOpen && !ReadAlong.buffering) shell.audioPlayToggle()
             } else if (name === "toggleChrome") {
                 // double-click on EMPTY paper space (glue). If an overlay is open, dismiss it
                 // first (same cascade as Esc: pen cards → selection popover → panel/search),
@@ -1547,13 +1573,8 @@ FocusScope {
                     followSyncTimer.restart()
                 }
             } else if (name === "alignedDoubleClick") {
-                // Read-along (Task 6): a double-click that landed within a painted sentence/word.
-                // Converge on a controller commit → it emits audioSeekRequested (ONE seek) +
-                // navigationRequested (the page jump). Gated + gen-checked like other book events.
-                if (!shell.readAlongAvailable) return
-                if (!shell.acceptPaperBookEvent(p)) return
-                shell.pendingReadAlongJump = true
-                ReadAlong.commitLocation(shell.bookId, p.location)
+                if (!shell.readAlongAvailable || !shell.acceptPaperBookEvent(p)) return
+                shell.seekWord(p.location)
             } else if (name === "manualNavigation") {
                 // A READER-initiated move (wheel/drag/page-turn/TOC/search/bookmark). Detach the
                 // audio follow WITHOUT pausing — the paint freezes at the last trusted spot and
@@ -1581,7 +1602,7 @@ FocusScope {
         // On only when the setting is enabled, the current page is real TEXT (not a cover /
         // full-image page — a focus band over a cover is a bug), AND no overlay is up (the
         // ruler recedes behind an open search sheet / panel / selection popover / pen card).
-        on: (shell.appearance ? !!shell.appearance.rulerOn : false)
+        on: !chrome.cinema && (shell.appearance ? !!shell.appearance.rulerOn : false)
             && shell.currentPageIsText
             && !chrome.anyPanelOpen && !shell.selMenuShown && !shell.dictShown && !shell.footnoteShown
         heightPx: (shell.appearance && Number.isFinite(shell.appearance.rulerHeightPx)) ? shell.appearance.rulerHeightPx : 92
@@ -1645,6 +1666,7 @@ FocusScope {
         // read-along Text Sync data (Task 6) — all inert while dormant (readAlongAvailable false)
         readAlongAvailable: shell.readAlongAvailable
         bookId: shell.bookId                       // resolves the Sync-status card to this book (Task 7)
+        narrationPage: L.readAlongFrom(shell.appearance)
         readAlongMode: shell.readAlongMode
         readAlongWordScale: shell.readAlongWordScale
         readAlongEffect: L.readAlongFrom(shell.appearance).effect
@@ -1965,7 +1987,7 @@ FocusScope {
         shell.currentTocIndex = -1
         shell.followOn = false
         shell.readAlongJump = null
-        shell.stopSync()
+        shell.exitNarration()
         if (readAlongKey && typeof ReadAlong !== "undefined" && ReadAlong.available && /[.]epub$/i.test(path))
             shell.syncRecording = readAlongKey
         shell.readAlongArrivalKey = shell.readAlongAvailable ? "" : readAlongKey || ""

@@ -7,9 +7,12 @@ Popup {
     objectName: "readerNarrationSettings"
     required property Item host
     required property Item dock
-    x: Math.max(8, dock.x + dock.width - width)
+    x: Math.max(8, dock.x + dock.width - width - (host.cinema ? 32 : 0))
     y: Math.max(8, dock.y - height - 12)
-    width: Math.min(474, host.width - 16)
+    readonly property bool along: host.readAlongAvailable
+    readonly property bool light: host.cinema && host.narrationPage.paper === "white"
+    readonly property color previewInk: light ? ["#8c5107", "#565665", "#174c9b", "#755900", "#176533", "#9a2050", "#96430a"][Math.max(0, paletteNames.indexOf(host.readAlongColour))] : accent
+    width: Math.min(along ? 390 : 474, host.width - 24)
     height: Math.min(body.implicitHeight + 36, Math.max(140, host.height - 16))
     padding: 18
     focus: true
@@ -87,6 +90,44 @@ Popup {
             onClicked: choice.picked()
         }
     }
+    component Option: Item {
+        id: option
+        required property string label
+        property string face: Theme.ui
+        property string name: label
+        property bool selected: false
+        property color swatch: "transparent"
+        signal picked()
+        height: 36
+        Text {
+            anchors.centerIn: parent
+            text: option.label
+            visible: option.swatch.a === 0
+            font.family: option.face
+            font.pixelSize: option.face === Theme.ui ? 12 : 15
+            color: option.selected ? Theme.gold : touch.containsMouse ? "white" : "#cdccd0"
+        }
+        Rectangle {
+            visible: option.swatch.a !== 0
+            anchors.centerIn: parent
+            width: 26; height: 26; radius: 13
+            color: "transparent"
+            border.color: option.selected ? Theme.gold : "#4affffff"
+            Rectangle { anchors.centerIn: parent; width: 20; height: 20; radius: 10; color: option.swatch }
+        }
+        Rectangle {
+            anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
+            width: 20; height: 2; radius: 1; color: Theme.gold
+            visible: touch.activeFocus || (option.selected && option.swatch.a === 0)
+        }
+        ReaderKeyboardArea {
+            id: touch
+            anchors.fill: parent; objectName: option.name
+            cursorShape: Qt.PointingHandCursor; hoverEnabled: true
+            keyboardLabel: option.label
+            onClicked: option.picked()
+        }
+    }
     component Wave: Canvas {
         width: parent.width; height: 5; y: parent.height
         property color ink: sheet.accent
@@ -112,8 +153,9 @@ Popup {
         Column {
             id: body
             width: scroll.width
-            spacing: 13
+            spacing: sheet.along ? 9 : 13
             Item {
+                visible: !sheet.along
                 width: parent.width; height: 30
                 Caption {
                     anchors.verticalCenter: parent.verticalCenter
@@ -133,10 +175,37 @@ Popup {
                 label: qsTr("Read & Listen")
                 onPicked: { sheet.close(); host.readAndListenToggled() }
             }
+            Row {
+                visible: host.cinema
+                width: parent.width
+                Repeater {
+                    model: ["Georgia", "Literata"]
+                    Option {
+                        required property string modelData
+                        width: body.width * .21
+                        face: modelData; label: modelData
+                        selected: host.narrationPage.typeface === modelData
+                        onPicked: host.readAlongOptionPicked("typeface", modelData)
+                    }
+                }
+                Option { width: body.width * .12; label: "A−"; onPicked: host.readAlongOptionPicked("size", host.narrationPage.size - 2) }
+                Caption { width: body.width * .08; height: 36; horizontalAlignment: Text.AlignHCenter; text: host.narrationPage.size || "" }
+                Option { width: body.width * .12; label: "A+"; onPicked: host.readAlongOptionPicked("size", host.narrationPage.size + 2) }
+                Repeater {
+                    model: ["black", "white"]
+                    Option {
+                        required property string modelData
+                        width: body.width * .13
+                        label: modelData; swatch: modelData
+                        selected: host.narrationPage.paper === modelData
+                        onPicked: host.readAlongOptionPicked("paper", modelData)
+                    }
+                }
+            }
             Rectangle {
                 width: parent.width; height: 78; radius: 12
                 visible: sheet.showStyles
-                color: "#70080a0e"
+                color: sheet.light ? "white" : "black"
                 Rectangle {
                     anchors.centerIn: parent
                     width: sample.width + 12; height: 34; radius: 4
@@ -155,15 +224,15 @@ Popup {
                                 readonly property bool current: sheet.words && sheet.spoken === index
                                 readonly property string effect: current ? host.readAlongEffect : ""
                                 z: current ? 1 : 0
-                                text: modelData; font.family: "Georgia"
+                                text: modelData; font.family: host.cinema ? host.narrationPage.typeface : "Georgia"
                                 height: 60
                                 verticalAlignment: Text.AlignVCenter
                                 color: effect === "highlight" ? "#18191e"
                                      : current || (sheet.words && host.readAlongEffect === "flow" && index < sheet.spoken)
-                                       ? sheet.accent : "#faf5eb"
-                                font.pixelSize: Math.round(Math.min(24, (body.width - 38) / 13)
-                                                           * (effect === "enlarge" ? host.readAlongWordScale : 1))
-                                Behavior on font.pixelSize { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                       ? sheet.previewInk : sheet.light ? "black" : "white"
+                                font.pixelSize: Math.round(Math.min(host.cinema ? host.narrationPage.size : 24, (body.width - 48) / 13))
+                                scale: effect === "enlarge" ? Math.min(host.readAlongWordScale, 1 + sample.spacing * 2 / width) : 1
+                                Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                                 font.underline: effect === "underline"
                                 font.strikeout: effect === "strikethrough"
                                 Rectangle {
@@ -178,7 +247,7 @@ Popup {
                 }
             }
             Row {
-                width: parent.width; spacing: 5; visible: sheet.showStyles
+                width: parent.width; spacing: 5; visible: sheet.showStyles && !sheet.along
                 Repeater {
                     model: ["Sentence", "Word", "Both"]
                     delegate: Pick {
@@ -192,8 +261,23 @@ Popup {
                     }
                 }
             }
+            Row {
+                visible: sheet.along
+                width: parent.width
+                Repeater {
+                    model: ["Enlarge", "Highlight", "Underline", "Spotlight", "Flow"]
+                    Option {
+                        required property string modelData
+                        width: body.width / 5
+                        label: modelData
+                        name: "readAlongStyle_" + modelData.toLowerCase()
+                        selected: host.readAlongEffect === modelData.toLowerCase() && sheet.words
+                        onPicked: host.readAlongOptionPicked("effect", modelData.toLowerCase())
+                    }
+                }
+            }
             Flow {
-                width: parent.width; spacing: 5; visible: sheet.showStyles
+                width: parent.width; spacing: 5; visible: sheet.showStyles && !sheet.along
                 Repeater {
                     model: ["Enlarge", "Highlight", "Underline", "Spotlight", "Flow", "Squiggly", "Strikethrough"]
                     delegate: Pick {
@@ -211,13 +295,13 @@ Popup {
             }
             Row {
                 width: parent.width; visible: sheet.showStyles
-                Caption { width: Math.max(0, body.width - 287); visible: width > 55; height: 35; text: qsTr("Colour") }
+                Caption { width: Math.max(0, body.width - 287); visible: !sheet.along && width > 55; height: 35; text: qsTr("Colour") }
                 Repeater {
                     model: sheet.paletteNames
                     delegate: Item {
                         required property int index
                         required property string modelData
-                        width: Math.min(41, body.width / sheet.paletteNames.length); height: 35
+                        width: sheet.along ? body.width / sheet.paletteNames.length : Math.min(41, body.width / sheet.paletteNames.length); height: 35
                         Rectangle {
                             anchors.centerIn: parent
                             width: 31; height: width; radius: 16
@@ -261,8 +345,9 @@ Popup {
                 }
                 Caption { width: 58; height: 30; horizontalAlignment: Text.AlignRight; text: host.readAlongWordScale.toFixed(2) + "×" }
             }
-            Rectangle { width: parent.width; height: 1; color: "#24ffffff" }
+            Rectangle { visible: !sheet.along; width: parent.width; height: 1; color: "#24ffffff" }
             Item {
+                visible: !sheet.along
                 width: parent.width; height: Math.max(38, followLabel.implicitHeight + 23)
                 Caption { text: qsTr("Follow my reading"); font.weight: Font.DemiBold }
                 Caption {
@@ -270,7 +355,7 @@ Popup {
                     objectName: "readerFollowExplanation"
                     y: 20; width: parent.width - 65; wrapMode: Text.WordWrap; font.pixelSize: 11; color: "#adaeb9"
                     text: !host.audioFollowAllowed ? qsTr("This recording's chapters don't line up with the book.")
-                          : host.readAlongAvailable ? qsTr("Turn pages with the narration") : qsTr("Audio keeps pace with your page turns")
+                          : qsTr("Audio keeps pace with your page turns")
                 }
                 Pick {
                     targetName: "readerFollowToggle"; anchors.right: parent.right
@@ -280,6 +365,7 @@ Popup {
                 }
             }
             Row {
+                visible: !sheet.along
                 spacing: 6
                 Pick {
                     objectName: "readerSaveManualSyncPoint"; width: jump.visible ? (body.width - 6) * 0.44 : body.width

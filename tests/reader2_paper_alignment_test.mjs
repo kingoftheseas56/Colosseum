@@ -163,7 +163,12 @@ const fullCue = { spineHref: CH, sentence: { start: 0, end: 20 }, word: { start:
     const hit = W.painter.handleDoubleClick({ startNode: W.t3, startOffset: 3, endNode: W.t3, endOffset: 7 })
     check(hit === false, 'double-click outside the painted range is not handled')
     check(!W.events.some(e => e.name === 'alignedDoubleClick'), 'no alignedDoubleClick outside the painted range')
-    // and with nothing painted, a double-click never emits
+    W.painter.clear()
+    const sel = { startNode: W.t3, startOffset: 3, endNode: W.t3, endOffset: 7 }
+    check(!W.painter.handleDoubleClick(sel, {}), 'ignore a discarded document')
+    check(W.painter.handleDoubleClick(sel, W.doc), 'desktop can seek while browsing detached')
+    check(W.events.at(-1).payload.location.canonicalStart === 15, 'detached word maps to correct offset')
+    // Without an explicit document the ordinary reader stays selection-only.
     const W2 = makeWorld({ style: 'sentence_word', scale: 1.5 })
     check(W2.painter.handleDoubleClick({ startNode: W2.t1, startOffset: 4, endNode: W2.t1, endOffset: 7 }) === false,
         'double-click with nothing painted is a no-op')
@@ -209,6 +214,13 @@ const fullCue = { spineHref: CH, sentence: { start: 0, end: 20 }, word: { start:
     const logic = readFileSync(new URL('../qml/reader2/Reader2Logic.js', import.meta.url), 'utf8')
     const L = {}
     runInNewContext(logic.replace(/^\.pragma library.*$/m, ''), L)
+    const ordinary = {wordSpacing: 0.6, columns:'spread', customCss:'p{color:red}', readAlong:{paper:'white', typeface:'Literata',size:28}}
+    const page = L.appearanceToPaper(ordinary, true, true)
+    check(page.theme.bg === '#ffffff' && page.theme.fg === '#000000' && page.font.startsWith('Literata')
+        && page.sizePx === 28 && page.lineHeight === 1.73 && page.wordSpacing === .24
+        && page.columns === 'single' && !page.customCss, 'isolated desktop Read Along preset')
+    check(!L.appearanceToPaper(ordinary).cinema && L.appearanceToPaper(ordinary).wordSpacing === .6,
+        'leaving Read Along restores ordinary reader')
     const initial = L.readAlongStyle({ readAlong: { wordScale: 1 } })
     check(initial.effect === 'enlarge' && initial.wordScale === 1.35 && initial.colour === 'gold' && initial.mode === 'word',
         'default to the gold Enlarge treatment at 1.35')

@@ -384,18 +384,16 @@ export function createReadAlongPainter(deps) {
             return 'painted'
         },
         clear() { clearPaint(); lastKey = null },
-        // handleDoubleClick(sel) -> did it emit? A double-click that lands within the
-        // currently-painted sentence emits alignedDoubleClick with the double-clicked word's
-        // canonical offsets (seek-to-that-word). Outside any painted range → false, no emit.
-        handleDoubleClick(sel) {
-            if (!painted || !sel) return false
-            const walk = walks.get(painted.doc)
-            if (!walk) return false
-            const span = canonicalRangeFromDom(walk, sel)
+        // Desktop Read Along can seek on a browsed page even after the paint was cleared.
+        handleDoubleClick(sel, doc) {
+            if (!sel) return false
+            const section = doc ? liveSections().find(s => s.doc === doc) : painted
+            if (!section) return false
+            const span = canonicalRangeFromDom(walkFor(section.doc), sel)
             if (!span) return false
-            if (span.start >= painted.sentence.end || span.end <= painted.sentence.start) return false
+            if (!doc && (span.start >= painted.sentence.end || span.end <= painted.sentence.start)) return false
             emit('alignedDoubleClick', { gen: gen(),
-                location: { spineHref: painted.spineHref, canonicalStart: span.start, canonicalEnd: span.end } })
+                location: { spineHref: section.spineHref, canonicalStart: span.start, canonicalEnd: span.end } })
             return true
         },
         // resolveLocation(location) -> { doc, spineHref, range } | null (does NOT move the

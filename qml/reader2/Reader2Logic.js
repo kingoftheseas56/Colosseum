@@ -640,7 +640,19 @@ function fontFamilyFor(name) {
 // sizePct 50..300 (→ px 9..54, 100% == 18px), weight snapped to the 100 step, spacings to
 // their rem ranges, enums to their known values. The ruler + readAlong fields are
 // intentionally NOT part of this payload — they drive native overlays, not the paper.
-function appearanceToPaper(settings, readAndListen) {
+function appearanceToPaper(settings, readAndListen, cinema) {
+    if (readAndListen && cinema) {
+        var prefs = readAlongFrom(settings)
+        var dark = prefs.paper === "black"
+        var page = appearanceToPaper({justify:false, paraIndent:"indent", lineHeight:1.73,
+            wordSpacing:0.24, marginPx:72, maxLineWidthPx:33 * prefs.size, invertImages:false})
+        page.cinema = true
+        page.isDark = dark
+        page.theme = dark ? {bg:"#000000",fg:"#ffffff"} : {bg:"#ffffff",fg:"#000000"}
+        page.font = prefs.typeface === "Literata" ? "Literata, Georgia, serif" : "Georgia, Literata, serif"
+        page.sizePx = prefs.size
+        return page
+    }
     var s = settings || {}
     var pct = Number.isFinite(s.sizePct) ? clamp_(s.sizePct, 50, 300)
             : Number.isFinite(s.sizePx) ? clamp_((s.sizePx / 18) * 100, 50, 300) : 100
@@ -649,6 +661,7 @@ function appearanceToPaper(settings, readAndListen) {
     // The outer clamp_ on sizePx/fontWeight is defensive insurance: the inner clamp already
     // bounds the range, so it's a no-op today — kept so a future range-constant edit can't leak.
     return {
+        cinema: false,
         theme: appearanceThemeColors(s),
         font: fontFamilyFor(s.font),
         sizePx: clamp_(Math.round(18 * pct / 100), 9, 54),
@@ -989,10 +1002,13 @@ function readAlongModeValid_(mode) {
     return mode === "sentence" || mode === "word" || mode === "sentenceWord"
 }
 function readAlongDefaults() {
-    return { mode: "word", effect: "enlarge", colour: "gold", wordScale: 1.35 }
+    return { mode: "word", effect: "enlarge", colour: "gold", wordScale: 1.35, paper: "black", typeface: "Georgia", size: 24 }
 }
 function applyReadAlongOptions_(v, patch) {
     var p = patch || {}
+    if (p.paper === "black" || p.paper === "white") v.paper = p.paper
+    if (p.typeface === "Georgia" || p.typeface === "Literata") v.typeface = p.typeface
+    if (Number.isFinite(p.size)) v.size = clamp_(Math.round(p.size), 16, 42)
     if (readAlongModeValid_(p.mode)) v.mode = p.mode
     if (["enlarge", "highlight", "underline", "spotlight", "flow", "squiggly", "strikethrough"].indexOf(p.effect) >= 0)
         v.effect = p.effect

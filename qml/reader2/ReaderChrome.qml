@@ -84,6 +84,16 @@ Item {
     // readAlongAvailable is false (native engine absent) the scrub preview label + the Return-
     // to-narration chip stay hidden, so the chrome reads byte-for-byte as today.
     property bool readAlongAvailable: false
+    readonly property bool desktopReader: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+    readonly property bool cinema: readAlongAvailable && desktopReader
+    property var narrationPage: ({})
+    property string seekNotice: ""
+    Timer { id: noticeTimer; interval: 2400; onTriggered: chrome.seekNotice = "" }
+    function showSeekNotice(message) {
+        seekNotice = message
+        noticeTimer.restart()
+        wake()
+    }
     property string readAlongMode: "sentenceWord"
     property string readAlongEffect: "enlarge"
     property string readAlongColour: "grey"
@@ -393,6 +403,7 @@ Item {
     // The near-black RGB comes from Theme.scrim (the shared token); each gradient stop just
     // varies its alpha. (Qt.rgba wants 0..1 channels — Theme.scrim.r/g/b already are.)
     Rectangle {
+        visible: !chrome.cinema
         anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
         height: 130
         opacity: chrome.awake ? 1 : 0
@@ -416,13 +427,14 @@ Item {
     // ---------- 4. the bars ----------
     Item {
         id: topRevealBand
+        visible: !chrome.cinema
         anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
         height: chrome.revealBandPx
         HoverHandler { onHoveredChanged: hovered ? chrome.enterBar() : chrome.exitBar() }
         TopBar {
             id: topBar
             anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
-            shown: chrome.awake
+            shown: chrome.awake && !chrome.cinema
             overlayActive: shown && !chrome.sheetCoversBars
             title: chrome.title
             author: chrome.author
@@ -445,7 +457,7 @@ Item {
         id: bottomRail
         objectName: "readerBottomRail"
         anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
-        shown: chrome.awake
+        shown: chrome.awake && !chrome.cinema
         overlayActive: shown && !chrome.sheetCoversBars
         fraction: chrome.percent / 100
         pageInChapter: chrome.pageInChapter
@@ -463,15 +475,27 @@ Item {
         visible: chrome.audioAttached && !!chrome.audioSession && !chrome.sheetCoversBars
         overlayActive: visible && chrome.awake
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: bottomRail.top
-        anchors.bottomMargin: 10
-        width: Math.min(1060, parent.width - (parent.width < 600 ? 16 : 72))
+        anchors.bottom: chrome.cinema ? parent.bottom : bottomRail.top
+        anchors.bottomMargin: chrome.cinema ? 0 : 10
+        width: chrome.cinema ? parent.width : Math.min(1060, parent.width - (parent.width < 600 ? 16 : 72))
         height: audioLoader.item ? audioLoader.item.implicitHeight : 0
         Loader {
             id: audioLoader
             anchors.fill: parent
             active: chrome.audioAttached && !!chrome.audioSession
-            sourceComponent: AudiobookControlBar {
+            sourceComponent: chrome.cinema ? playerControls : audioControls
+        }
+        Component {
+            id: playerControls
+            ReadAlongHud {
+                host: chrome
+                onSettingsRequested: narration.visible ? narration.close() : narration.open()
+                onInteractingChanged: chrome.updatePin()
+            }
+        }
+        Component {
+            id: audioControls
+            AudiobookControlBar {
                 id: bar
                 objectName: "readerAudiobookBar"
                 wide: true

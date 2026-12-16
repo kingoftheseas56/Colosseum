@@ -408,7 +408,13 @@ const buildCss = (bg, fg) => {
     ${hyphCss}
     ${invertCss}
     /* user custom CSS — LAST so it wins over every dial (Reader 1's contract) */
-    ${appearance.customCss || ''}
+    ${appearance.cinema ? `
+      body { color: ${fg} !important; word-spacing: .24rem !important; }
+      p, li, blockquote, dd { font-size: 1rem !important; text-align: start !important; }
+      p { margin-block: 0 !important; }
+      h1, h2 { font-weight: normal !important; text-align: center !important;
+               line-height: 1.25 !important; word-spacing: normal !important; }
+    ` : appearance.customCss || ''}
   `
 }
 
@@ -440,6 +446,17 @@ const applyAppearance = () => {
   if (document.body) document.body.style.backgroundColor = bg
   const r = currentView?.renderer
   if (!r) return
+  // Foliate lays out paginated columns across its viewport. Constrain the
+  // viewport itself so publisher body widths cannot stretch a spoken line.
+  if (appearance.cinema && !currentView.isFixedLayout) {
+    currentView.style.display = 'block'
+    currentView.style.maxWidth = Math.round(appearance.maxLineWidthPx * 1.09) + 'px'
+    currentView.style.marginInline = 'auto'
+  } else {
+    currentView.style.removeProperty('display')
+    currentView.style.removeProperty('max-width')
+    currentView.style.removeProperty('margin-inline')
+  }
   // FIXED-LAYOUT FORMATS (PDF, CBZ): the pages are images, not reflowable text, so the
   // reflow knobs — font / size / line-height / margins / justify / columns — have no
   // meaning. Degrade GRACEFULLY: apply just the theme background (shown around the fixed
@@ -582,6 +599,11 @@ const handleKeydown = e => {
   const tag = (t && t.tagName) ? String(t.tagName).toLowerCase() : ''
   if (tag === 'input' || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable)) return
 
+  if (appearance.cinema && (e.key === ' ' || e.key === 'h' || e.key === 'H')) {
+    if (!e.repeat) emit(e.key === ' ' ? 'toggleNarration' : 'toggleChrome', { gen: openGen })
+    e.preventDefault()
+    return
+  }
   switch (e.key) {
     case 'ArrowLeft':
     case 'PageUp':
@@ -624,6 +646,12 @@ const attachSelection = (view, doc, index, gen) => {
   for (const event of ['wheel', 'touchmove', 'pointerdown', 'keydown'])
     doc.addEventListener(event, markReaderGesture, { passive: true, capture: true })
 
+  let lastWake = -Infinity
+  doc.addEventListener('pointermove', () => {
+    if (!appearance.cinema || performance.now() - lastWake < 250) return
+    lastWake = performance.now()
+    emit('wakeNarration', { gen })
+  }, { passive: true })
   let hadSelection = false             // track the non-empty -> empty transition for selectionCleared
   const tryEmit = () => {
     const sel = doc.getSelection && doc.getSelection()
@@ -669,18 +697,12 @@ const attachSelection = (view, doc, index, gen) => {
         if (hasText) selRange = range
       }
     } catch (e) { /* treat as empty → toggle */ }
-    // Read-along seek: a double-click that lands WITHIN a painted sentence/word emits
-    // 'alignedDoubleClick' with the clicked word's canonical offset — IN ADDITION to the
-    // 'selection' the word-select already produced (both are fine; the controller uses the
-    // aligned event to seek). It never fires on empty space (there's no selection there), so
-    // the toggleChrome reveal below is untouched.
-    if (selRange && readAlong) {
-      try {
-        readAlong.handleDoubleClick({
-          startNode: selRange.startContainer, startOffset: selRange.startOffset,
-          endNode: selRange.endContainer, endOffset: selRange.endOffset,
-        })
-      } catch (e) { /* alignment optional — never break the reveal */ }
+    if (selRange && readAlong && gen === openGen) {
+      const handled = readAlong.handleDoubleClick({
+        startNode: selRange.startContainer, startOffset: selRange.startOffset,
+        endNode: selRange.endContainer, endOffset: selRange.endOffset,
+      }, appearance.cinema ? doc : null)
+      if (handled && appearance.cinema) doc.getSelection()?.removeAllRanges()
     }
     if (!hasText) emit('toggleChrome', {})
   })

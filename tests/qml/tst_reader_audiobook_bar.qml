@@ -34,6 +34,11 @@ TestCase {
         function hasSavedTiming(path, file) { return path === "legacy.epub" && file === "speech.m4b" }
         function returnToNarration() { ++returns }
         function stop() {}
+        function commitLocation(book, location) {
+            if (location.canonicalStart === 15) audioSeekRequested(1, 12340, true)
+        }
+        function commitTime(book, file, time) {}
+
     }
     QtObject {
         id: fakeBridge
@@ -80,6 +85,8 @@ TestCase {
             function cycleSpeed() { log("speed"); speed = speed === 1 ? 1.25 : 1 }
             property bool syncPositionReady: false
             function play() { paused = false }
+            function stop() { log("stop"); paused = true }
+            function seekTo(seconds) { log("word", seconds) }
             function togglePlay() { paused = !paused }
             function skipBook(s) { log("skip", s) }
             function backToPrevious() {}
@@ -100,7 +107,7 @@ TestCase {
             .replace(/\bProgress\b/g, "tc.progress")
             .replace(/\bReadAlong\b/g, "tc.controller")
             .replace(/\bAudiobooks\b/g, "tc.audiobooks")
-            .replace("ReaderPaper {", 'Item { signal paperEvent(string name, var p); property bool glueUp: false; property bool readerDebug; property bool covered; property bool automationFocused: false; function setAppearance(a) {} function focusPaper() {} function clearReadAlong() {} function clearSearch() {} function scrub() {} Rectangle { anchors.fill: parent; color: "#eee5d4" } Text { anchors.centerIn: parent; width: 620; text: "12  Unity\\n\\nThe storm had passed in the night, leaving the stone washed clean and the air cold enough to sting. From the terrace, the distant hills almost looked blue beneath the thinning clouds.\\n\\nHe stood for a time without speaking. Below him, the city stirred awake: the muted clang of metal, hurried footsteps, the first voices rising from the market. The world moved forward whether he understood it or not."; wrapMode: Text.WordWrap; font.family: "Georgia"; font.pixelSize: 22; lineHeight: 1.5; color: "#29231c" }')
+            .replace("ReaderPaper {", 'Item { signal paperEvent(string name, var p); property bool glueUp: false; property bool readerDebug; property bool covered; property bool automationFocused: false; function setAppearance(a) {} function setReadAlongStyle(s) {} function focusPaper() {} function clearReadAlong() {} function clearSearch() {} function scrub() {} Rectangle { anchors.fill: parent; color: "#eee5d4" } Text { anchors.centerIn: parent; width: 620; text: "12  Unity\\n\\nThe storm had passed in the night, leaving the stone washed clean and the air cold enough to sting. From the terrace, the distant hills almost looked blue beneath the thinning clouds.\\n\\nHe stood for a time without speaking. Below him, the city stirred awake: the muted clang of metal, hurried footsteps, the first voices rising from the market. The world moved forward whether he understood it or not."; wrapMode: Text.WordWrap; font.family: "Georgia"; font.pixelSize: 22; lineHeight: 1.5; color: "#29231c" }')
         shell = Qt.createQmlObject(source, win.contentItem, Qt.resolvedUrl("../../qml/reader2/TestReaderShell.qml"))
         verify(shell !== null)
         shell.width = 1280; shell.height = 720
@@ -193,6 +200,50 @@ TestCase {
         verify(stub.paused)
         shell.openBook("one.epub")
         verify(!shell.readAlongAvailable)
+    }
+    function test_desktopReadAlong() {
+        shell.openBook("legacy.epub")
+        chrome.wake()
+        verify(chrome.cinema)
+        var rail = named("readAlongSeek")
+        verify(!!rail)
+        compare(rail.dur, stub.chapterDuration)
+        verify(!named("readerBottomRail").shown)
+        var settings = named("readerNarrationSettings")
+        settings.open()
+        tryCompare(settings, "opened", true)
+        verify(!findChild(settings.contentItem, "readerFollowToggle").visible)
+        verify(!findChild(settings.contentItem, "readerSaveManualSyncPoint").visible)
+        for (var effect of ["spotlight", "underline", "flow", "highlight", "enlarge"]) {
+            var option = findChild(settings.contentItem, "readAlongStyle_" + effect)
+            verify(option.visible && option.enabled)
+            mouseClick(option, option.width / 2, option.height / 2)
+            compare(chrome.readAlongEffect, effect)
+        }
+        settings.close()
+        shell.followOn = true
+        shell.setFollow(false)
+        verify(shell.followOn)
+        shell.readAlongFollowState = "detached"
+        shell.seekWord({canonicalStart: 3})
+        verify(chrome.seekNotice.length > 0)
+        verify(shell.readAlongFollowDetached)
+        verify(!stub.names().includes("word"))
+        var before = controller.returns
+        shell.seekWord({canonicalStart: 15})
+        compare(controller.returns, before + 1)
+        compare(stub.calls[stub.calls.length - 1][1], 12.34)
+        compare(chrome.seekNotice, "")
+        verify(!stub.paused)
+        shell.goBack()
+        verify(stub.paused)
+        compare(stub.names().filter(n => n === "stop").length, 1)
+    }
+    function test_exitPreservesOtherRecording() {
+        shell.openBook("legacy.epub")
+        stub.activePairKey = "other"
+        shell.goBack()
+        verify(!stub.names().includes("stop"))
     }
     function test_readerTransport() {
         tryVerify(function() { return named("abBarPlay").visible })
