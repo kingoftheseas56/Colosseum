@@ -3,7 +3,7 @@
 #
 #   OpenSSL 3.5.9                   static + Qt runtime shared libraries
 #   Boost 1.90.0                    headers + static filesystem (system is header-only)
-#   libtorrent-rasterbar 2.0.14     static, C++17, OpenSSL-backed
+#   libtorrent-rasterbar 2.0.14     static, C++20, OpenSSL-backed
 #
 # One install prefix per ABI: $OUT/<abi>/{include,lib,lib/cmake}. Pass that prefix to the
 # Android configure via CMAKE_PREFIX_PATH/CMAKE_FIND_ROOT_PATH (scripts/android/build_apk.sh).
@@ -29,7 +29,7 @@ BOOST_VERSION=1.90.0
 BOOST_SHA256=49551aff3b22cbc5c5a9ed3dbc92f0e23ea50a0f7325b0d198b705e8ee3fc305
 LIBTORRENT_VERSION=2.0.14
 LIBTORRENT_SHA256=1b0b21b9755b5fbec23ca9ba2d2d10434ecb6711c39f37f5fc9d5aa25cf369c9
-STAMP_KEY="api${API}-openssl${OPENSSL_VERSION}-boost${BOOST_VERSION}-libtorrent${LIBTORRENT_VERSION}-cxx17-qt-tls-v6"
+STAMP_KEY="api${API}-openssl${OPENSSL_VERSION}-boost${BOOST_VERSION}-libtorrent${LIBTORRENT_VERSION}-cxx20-qt-tls-v6"
 
 OUT="${COLOSSEUM_ANDROID_DEPS:-$HOME/colosseum-android/deps}"
 SRC_CACHE="${COLOSSEUM_ANDROID_SRC_CACHE:-$HOME/colosseum-android/src-cache}"
@@ -122,7 +122,7 @@ EOF
             toolset=clang-android target-os=android architecture="$arch" address-model="$address_model" \
             abi="$abiflag" binary-format=elf \
             link=static runtime-link=shared threading=multi variant=release \
-            cxxstd=17 cxxflags="-fPIC" \
+            cxxstd=20 cxxflags="-fPIC" \
             --with-filesystem --with-system \
             --prefix="$prefix" --build-dir="$work/boost-build" \
             install >"$work/boost-build.log" 2>&1
@@ -137,7 +137,7 @@ build_libtorrent() {  # abi prefix work
         cmake -S "$work/libtorrent-rasterbar-$LIBTORRENT_VERSION" -B "$work/libtorrent-build" -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI="$abi" -DANDROID_PLATFORM="android-$API" -DANDROID_STL=c++_shared \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_STANDARD_REQUIRED=ON \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=20 -DCMAKE_CXX_STANDARD_REQUIRED=ON \
             -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
             -DBUILD_SHARED_LIBS=OFF -Dbuild_tests=OFF -Dbuild_examples=OFF -Dbuild_tools=OFF \
             -Dpython-bindings=OFF \

@@ -13,7 +13,7 @@ add_executable(vault_seed
     ../../native/engine/VaultLocation.h
     ../../native/engine/VaultStoreIo.h)
 set_target_properties(vault_seed PROPERTIES AUTOMOC ON)
-target_compile_features(vault_seed PRIVATE cxx_std_17)
+target_compile_features(vault_seed PRIVATE cxx_std_20)
 target_include_directories(vault_seed PRIVATE ../../native)
 target_link_libraries(vault_seed PRIVATE Qt6::Core Qt6::Sql)
 if(MSVC)

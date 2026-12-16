@@ -44,7 +44,7 @@ def main():
             ["pkg-config", "--cflags", "--libs", "Qt6Quick", "Qt6QuickTest", "Qt6Qml", "Qt6Gui"],
             env=env, text=True).split()
         binary = work / "android_font_scale"
-        subprocess.check_call(["g++", "-std=c++17", "-fPIC", f"-I{native}", f"-I{work}",
+        subprocess.check_call(["g++", "-std=c++20", "-fPIC", f"-I{native}", f"-I{work}",
                                str(harness), str(native / "platform/PlatformRuntime.cpp"),
                                str(native / "platform/PlatformKind.cpp"),
                                str(work / "moc_PlatformRuntime.cpp"), *flags, "-o", str(binary)],

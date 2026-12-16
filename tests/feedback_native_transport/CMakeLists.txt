@@ -10,6 +10,6 @@ add_executable(tst_feedback_native_transport
     ../../native/feedback/FeedbackRequestService.cpp
     ../../native/feedback/FeedbackRequestService.h
 )
-target_compile_features(tst_feedback_native_transport PRIVATE cxx_std_17)
+target_compile_features(tst_feedback_native_transport PRIVATE cxx_std_20)
 target_link_libraries(tst_feedback_native_transport PRIVATE Qt6::Network Qt6::Test)
 add_test(NAME feedback_native_transport COMMAND tst_feedback_native_transport)

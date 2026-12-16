@@ -5,7 +5,7 @@ function(server1_register_k03_tests)
     "${SERVER1_K03_ROOT}/tests/test_scheduler_selections.cpp")
   target_link_libraries(server1_k03_scheduler_selections_test PRIVATE
     server1_k03_scheduler_selections)
-  target_compile_features(server1_k03_scheduler_selections_test PRIVATE cxx_std_17)
+  target_compile_features(server1_k03_scheduler_selections_test PRIVATE cxx_std_20)
   target_compile_options(server1_k03_scheduler_selections_test PRIVATE
     "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>")
 

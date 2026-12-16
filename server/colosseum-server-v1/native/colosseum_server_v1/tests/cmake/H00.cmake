@@ -1,7 +1,7 @@
 function(server1_register_h00_tests)
   add_executable(server1_h00_http_contract
     "${CMAKE_CURRENT_SOURCE_DIR}/test_http_contract.cpp")
-  target_compile_features(server1_h00_http_contract PRIVATE cxx_std_17)
+  target_compile_features(server1_h00_http_contract PRIVATE cxx_std_20)
   target_compile_options(server1_h00_http_contract PRIVATE
     "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>"
     "$<$<CXX_COMPILER_ID:MSVC>:/Zc:__cplusplus>"

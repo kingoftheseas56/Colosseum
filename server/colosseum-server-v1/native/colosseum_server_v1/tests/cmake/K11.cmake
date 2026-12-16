@@ -5,7 +5,7 @@ function(server1_register_k11_tests)
     "${SERVER1_K11_ROOT}/tests/test_engine_registry.cpp")
   target_link_libraries(server1_k11_engine_registry_test PRIVATE
     server1_k11_engine)
-  target_compile_features(server1_k11_engine_registry_test PRIVATE cxx_std_17)
+  target_compile_features(server1_k11_engine_registry_test PRIVATE cxx_std_20)
   target_compile_options(server1_k11_engine_registry_test PRIVATE
     "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>")
 

@@ -16,7 +16,7 @@ add_executable(named_collections_qml_test
     "${COLOSSEUM_COLLECTIONS_QML_ROOT}/native/engine/ColosseumTitleIdentityRegistry.cpp"
     "${COLOSSEUM_COLLECTIONS_QML_ROOT}/native/engine/ColosseumTitleIdentityRegistry.h")
 set_target_properties(named_collections_qml_test PROPERTIES
-    AUTOMOC ON CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+    AUTOMOC ON CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 target_include_directories(named_collections_qml_test PRIVATE
     "${COLOSSEUM_COLLECTIONS_QML_ROOT}/native")
 target_link_libraries(named_collections_qml_test PRIVATE

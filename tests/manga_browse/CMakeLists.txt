@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(MangaBrowseTests LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 find_package(Qt6 REQUIRED COMPONENTS Core Qml Quick QuickTest)
 add_executable(manga_browse_quicktest ../manga_browse_quicktest_main.cpp)

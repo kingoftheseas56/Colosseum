@@ -7,7 +7,7 @@ function(server1_register_k08_packet)
     "${SERVER1_K08_ROOT}/include")
   target_link_libraries(server1_k08_file_reader PUBLIC
     server1_k03_scheduler_selections)
-  target_compile_features(server1_k08_file_reader PUBLIC cxx_std_17)
+  target_compile_features(server1_k08_file_reader PUBLIC cxx_std_20)
   target_compile_options(server1_k08_file_reader PRIVATE
     "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>")
 endfunction()

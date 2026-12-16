@@ -33,11 +33,11 @@ Every native library loaded into the first APK must be built for the same `arm64
 Required before FIRST-APK:
 - Qt 6.11.x for `arm64-v8a` and its matching host tools.
 - OpenSSL 3 for Android arm64. Colosseum uses OpenSSL directly and through libtorrent; package the same arm64 build with the APK rather than relying on a device copy.
-- Boost and libtorrent-rasterbar built for Android arm64 with C++17 and mutually consistent feature macros.
+- Boost and libtorrent-rasterbar built for Android arm64 with C++20 and mutually consistent feature macros.
 - The Aqueduct native core once W04 lands it. Android must not package or depend on the Stremio Node runtime.
 - Colosseum shared C++ sources after W01/W02/W04/W05/W06 platform gates remove desktop-only compile dependencies.
 
-Qt documents `QT_ANDROID_EXTRA_LIBS` / `add_android_openssl_libraries()` for packaging OpenSSL. Libtorrent documents CMake/Ninja builds and requires C++17. Do not mix host libraries into the target prefix.
+Qt documents `QT_ANDROID_EXTRA_LIBS` / `add_android_openssl_libraries()` for packaging OpenSSL. Build the app and its native C++ dependencies with C++20. Do not mix host libraries into the target prefix.
 
 References:
 - https://doc.qt.io/qt-6/android-openssl-support.html

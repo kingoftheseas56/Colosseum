@@ -14,7 +14,7 @@ try_compile(_colosseum_abi_compiled
     SOURCES "${CMAKE_CURRENT_LIST_DIR}/../../tests/libtorrent_abi_probe.cpp"
     CMAKE_FLAGS
         "-DCMAKE_BUILD_TYPE:STRING=Release"
-        "-DCMAKE_CXX_STANDARD:STRING=17"
+        "-DCMAKE_CXX_STANDARD:STRING=${CMAKE_CXX_STANDARD}"
         "-DCMAKE_MSVC_RUNTIME_LIBRARY:STRING=MultiThreadedDLL"
         "-DINCLUDE_DIRECTORIES:STRING=${_colosseum_abi_includes}"
     COMPILE_DEFINITIONS -DBOOST_ALL_NO_LIB -DTORRENT_USE_OPENSSL -D_WIN32_WINNT=0x0A00

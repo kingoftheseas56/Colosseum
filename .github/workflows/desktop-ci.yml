@@ -675,7 +675,7 @@ jobs:
           $fzdir = Join-Path $fz "compiler-rt/lib/fuzzer"
           $obj = Join-Path $env:RUNNER_TEMP "fzobj"; New-Item -ItemType Directory -Force $obj | Out-Null
           $srcs = Get-ChildItem "$fzdir/*.cpp" | ForEach-Object { $_.FullName }
-          $a = @('/nologo','/MD','/O2','/EHsc','/std:c++17','-D_DISABLE_STL_ANNOTATION','-c',"-I$fzdir","/Fo$obj\") + $srcs
+          $a = @('/nologo','/MD','/O2','/EHsc','/std:c++20','-D_DISABLE_STL_ANNOTATION','-c',"-I$fzdir","/Fo$obj\") + $srcs
           & $clangcl @a
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $objs = Get-ChildItem "$obj/*.obj" | ForEach-Object { $_.FullName }
@@ -706,7 +706,7 @@ jobs:
           foreach ($t in $targets) {
             $exe = Join-Path $out "$($t.name).exe"
             $objd = Join-Path $out "obj_$($t.name)"; New-Item -ItemType Directory -Force $objd | Out-Null
-            $a = @('/nologo','/std:c++17','/EHsc','/MD','/Zi','/O1','-fsanitize=fuzzer-no-link,address','-D_DISABLE_STL_ANNOTATION','-Inative')
+            $a = @('/nologo','/std:c++20','/EHsc','/MD','/Zi','/O1','-fsanitize=fuzzer-no-link,address','-D_DISABLE_STL_ANNOTATION','-Inative')
             if ($t.qt) { $a += @("-I$qt/include","-I$qt/include/QtCore") }
             $a += "tests/fuzz/$($t.name).cpp"
             $a += $t.srcs

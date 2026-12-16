@@ -6,7 +6,7 @@ set -euo pipefail
 : "${LT_ROOT:?Set LT_ROOT to the desired static-library install prefix}"
 LT_BUILD="${LT_BUILD:-$LT_SOURCE/build-release}"
 cmake -S "$LT_SOURCE" -B "$LT_BUILD" -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17 \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=20 \
   -DCMAKE_CXX_STANDARD_REQUIRED=ON -DCMAKE_CXX_EXTENSIONS=OFF \
   -DBUILD_SHARED_LIBS=OFF -Dbuild_tests=OFF -Dbuild_examples=OFF -Dbuild_tools=OFF \
   -Dencryption=ON -Dstatic_runtime=OFF -DCMAKE_POLICY_DEFAULT_CMP0167=OLD \

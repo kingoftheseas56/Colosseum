@@ -5,7 +5,7 @@ function(server1_register_k09_tests)
     "${SERVER1_K09_ROOT}/tests/test_peer_search.cpp")
   target_link_libraries(server1_k09_peer_search_test PRIVATE
     server1_k09_peer_search)
-  target_compile_features(server1_k09_peer_search_test PRIVATE cxx_std_17)
+  target_compile_features(server1_k09_peer_search_test PRIVATE cxx_std_20)
   target_compile_options(server1_k09_peer_search_test PRIVATE
     "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>")
 

@@ -6,7 +6,7 @@ add_library(colosseum_account_credentials STATIC
     AccountSecretBackend.h)
 target_include_directories(colosseum_account_credentials PUBLIC ../..)
 target_link_libraries(colosseum_account_credentials PUBLIC Qt6::Core)
-target_compile_features(colosseum_account_credentials PUBLIC cxx_std_17)
+target_compile_features(colosseum_account_credentials PUBLIC cxx_std_20)
 set_target_properties(colosseum_account_credentials PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 if(ANDROID)

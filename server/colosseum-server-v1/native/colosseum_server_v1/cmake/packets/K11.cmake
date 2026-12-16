@@ -17,7 +17,7 @@ function(server1_register_k11_packet)
     server1_k06_persistent_store
     server1_k07_circular_store
     server1_k09_peer_search)
-  target_compile_features(server1_k11_engine PUBLIC cxx_std_17)
+  target_compile_features(server1_k11_engine PUBLIC cxx_std_20)
   target_compile_options(server1_k11_engine PRIVATE
     "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>")
 endfunction()

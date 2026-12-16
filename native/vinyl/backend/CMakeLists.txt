@@ -74,7 +74,7 @@ add_library(colosseum_vinyl_backend STATIC
 
     ${BG2_DIR}/DiscoveryEnrichment.cpp
 )
-target_compile_features(colosseum_vinyl_backend PUBLIC cxx_std_17)
+target_compile_features(colosseum_vinyl_backend PUBLIC cxx_std_20)
 
 target_include_directories(colosseum_vinyl_backend PUBLIC
     ${BA0_DIR}

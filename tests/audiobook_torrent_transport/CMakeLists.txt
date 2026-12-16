@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(audiobook_transport LANGUAGES CXX)
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 find_package(Qt6 REQUIRED COMPONENTS Core Network Test)
 add_executable(audiobook_transport_test test.cpp stream_stub.cpp ../../native/engine/AudiobookDownloader.cpp ../../native/engine/AudiobookDownloader.h ../../native/AudioPairingStore.h ../../native/player/streamserver.h)

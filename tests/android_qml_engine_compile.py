@@ -130,7 +130,7 @@ def main():
         executable = work / ("probe.exe" if os.name == "nt" else "probe")
         if os.name == "nt":
             env["PATH"] = str(qt / "bin") + os.pathsep + env["PATH"]
-            compiler = ["cl", "/nologo", "/std:c++17", "/Zc:__cplusplus", "/permissive-", "/EHsc", "/MD", str(work / "probe.cpp"),
+            compiler = ["cl", "/nologo", "/std:c++20", "/Zc:__cplusplus", "/permissive-", "/EHsc", "/MD", str(work / "probe.cpp"),
                         "/Fe:" + str(executable), "/Fo:" + str(work / "probe.obj")]
             for module in ("", "QtCore", "QtGui", "QtQml", "QtQuick"):
                 compiler.append("/I" + str(qt / "include" / module))
@@ -153,7 +153,7 @@ def main():
         else:
             flags = shlex.split(subprocess.check_output(
                 ["pkg-config", "--cflags", "--libs", "Qt6Quick"], env=env, text=True))
-            command = ["g++", "-std=c++17", "-fPIC", str(work / "probe.cpp"),
+            command = ["g++", "-std=c++20", "-fPIC", str(work / "probe.cpp"),
                        "-o", str(executable), *flags, f"-Wl,-rpath,{qt / 'lib'}"]
         print("BUILD:", shlex.join(command), flush=True)
         subprocess.run(command, env=env, check=True)

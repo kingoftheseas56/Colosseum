@@ -46,7 +46,7 @@ add_executable(server1_p08_torrent_transport_contract_test
   "${CMAKE_CURRENT_SOURCE_DIR}/test_torrent_transport_contract.cpp")
 target_link_libraries(server1_p08_torrent_transport_contract_test PRIVATE
   server1_p08_torrent_transport_contract)
-target_compile_features(server1_p08_torrent_transport_contract_test PRIVATE cxx_std_17)
+target_compile_features(server1_p08_torrent_transport_contract_test PRIVATE cxx_std_20)
 target_compile_options(server1_p08_torrent_transport_contract_test PRIVATE
   "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>")
 add_test(NAME P08-T-torrent-transport-contract
@@ -67,7 +67,7 @@ target_link_libraries(server1_spine_contracts_link_test PRIVATE
   server1_k08_file_reader
   server1_k10_native_transport
   server1_k11_engine)
-target_compile_features(server1_spine_contracts_link_test PRIVATE cxx_std_17)
+target_compile_features(server1_spine_contracts_link_test PRIVATE cxx_std_20)
 target_compile_options(server1_spine_contracts_link_test PRIVATE
   "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>")
 add_test(NAME INT-W3-spine-contracts-link COMMAND server1_spine_contracts_link_test)

@@ -4,7 +4,7 @@ function(server1_register_k06_tests)
   add_executable(server1_k06_persistent_store_test
     "${SERVER1_K06_ROOT}/tests/test_persistent_store.cpp")
   target_link_libraries(server1_k06_persistent_store_test PRIVATE server1_k06_persistent_store)
-  target_compile_features(server1_k06_persistent_store_test PRIVATE cxx_std_17)
+  target_compile_features(server1_k06_persistent_store_test PRIVATE cxx_std_20)
   target_compile_options(server1_k06_persistent_store_test PRIVATE
     "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>")
 

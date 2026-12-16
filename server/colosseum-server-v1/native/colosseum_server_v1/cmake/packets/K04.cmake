@@ -8,7 +8,7 @@ function(server1_register_k04_packet)
     "${SERVER1_K04_ROOT}/include")
   target_link_libraries(server1_k04_scheduler_actions PUBLIC
     server1_k03_scheduler_selections)
-  target_compile_features(server1_k04_scheduler_actions PUBLIC cxx_std_17)
+  target_compile_features(server1_k04_scheduler_actions PUBLIC cxx_std_20)
   target_compile_options(server1_k04_scheduler_actions PRIVATE
     "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>")
 endfunction()

@@ -8,7 +8,7 @@ function(server1_register_k09_packet)
     "${SERVER1_K09_ROOT}/src/policy/SwarmCaps.cpp")
   target_include_directories(server1_k09_peer_search PUBLIC
     "${SERVER1_K09_ROOT}/include")
-  target_compile_features(server1_k09_peer_search PUBLIC cxx_std_17)
+  target_compile_features(server1_k09_peer_search PUBLIC cxx_std_20)
   target_compile_options(server1_k09_peer_search PRIVATE
     "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>")
 endfunction()

@@ -4,6 +4,8 @@ cmake_minimum_required(VERSION 3.16)
 # enable_language(RC) once WIN32 is known, instead of unconditionally in the base project()
 # declaration (arc-17 Linux port, first configure pass).
 project(colosseum VERSION 1.7.0 LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(WIN32)
     enable_language(RC)
 endif()
@@ -42,8 +44,6 @@ option(COLOSSEUM_NUVIO_BACKEND_TESTS_ONLY
     "Configure only the focused Nuvio stream backend tests and stop"
     OFF)
 if(COLOSSEUM_NUVIO_BACKEND_TESTS_ONLY)
-    set(CMAKE_CXX_STANDARD 17)
-    set(CMAKE_CXX_STANDARD_REQUIRED ON)
     find_package(Qt6 REQUIRED COMPONENTS Core Test)
     set(CMAKE_AUTOMOC ON)
     include(CTest)
@@ -139,8 +139,6 @@ set(COLOSSEUM_TRAKT_CLIENT_ID "AZQUUtagNQxy1B1TmvY2Qo3FjxqR31iYLwIxi0OORyo" CACH
 set(COLOSSEUM_TRAKT_TOKEN_BROKER_URL "https://colosseum-tj1t.onrender.com" CACHE STRING
     "HTTPS Colosseum-owned Trakt token broker; empty keeps direct Trakt unavailable")
 
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)   # compile app_resources.qrc (embeds the .ico for setWindowIcon)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)

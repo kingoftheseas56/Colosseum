@@ -4,7 +4,7 @@ function(server1_register_k02_tests)
   add_executable(server1_k02_piece_buffer_test
     "${SERVER1_K02_ROOT}/tests/test_piece_buffer.cpp")
   target_link_libraries(server1_k02_piece_buffer_test PRIVATE server1_k02_piece_buffer)
-  target_compile_features(server1_k02_piece_buffer_test PRIVATE cxx_std_17)
+  target_compile_features(server1_k02_piece_buffer_test PRIVATE cxx_std_20)
   target_compile_options(server1_k02_piece_buffer_test PRIVATE
     "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>")
 

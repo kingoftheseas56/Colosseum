@@ -4,7 +4,7 @@ function(server1_register_k13_tests)
   add_executable(server1_k13_settings_cache_test
     "${SERVER1_K13_ROOT}/tests/test_settings_cache.cpp")
   target_link_libraries(server1_k13_settings_cache_test PRIVATE server1_k13_settings_cache)
-  target_compile_features(server1_k13_settings_cache_test PRIVATE cxx_std_17)
+  target_compile_features(server1_k13_settings_cache_test PRIVATE cxx_std_20)
   target_compile_options(server1_k13_settings_cache_test PRIVATE
     "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>")
 

@@ -20,7 +20,7 @@ add_executable(vinyl_seed
     ../../native/engine/VaultLocation.h
     ../../native/engine/VaultStoreIo.h)
 set_target_properties(vinyl_seed PROPERTIES AUTOMOC ON)
-target_compile_features(vinyl_seed PRIVATE cxx_std_17)
+target_compile_features(vinyl_seed PRIVATE cxx_std_20)
 target_include_directories(vinyl_seed PRIVATE ../../native "${VINYL_SEED_MPV_INCLUDE_DIR}")
 target_link_libraries(vinyl_seed PRIVATE Qt6::Core "${VINYL_SEED_MPV_LIBRARY}")
 if(MSVC)

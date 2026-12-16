@@ -5,7 +5,7 @@ function(server1_register_k02_packet)
     "${SERVER1_K02_ROOT}/src/policy/PieceBuffer.cpp")
   target_include_directories(server1_k02_piece_buffer PUBLIC
     "${SERVER1_K02_ROOT}/include")
-  target_compile_features(server1_k02_piece_buffer PUBLIC cxx_std_17)
+  target_compile_features(server1_k02_piece_buffer PUBLIC cxx_std_20)
   target_compile_options(server1_k02_piece_buffer PRIVATE
     "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>")
 endfunction()
