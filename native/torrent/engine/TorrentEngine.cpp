@@ -8,6 +8,10 @@
 #include <QSaveFile>
 #include <QFileInfo>
 #include <QJsonObject>
+#include <QJsonDocument>
+#include <QSet>
+#include <algorithm>
+#include <limits>
 #include <QDebug>
 #include <QTimer>
 #include <QDateTime>
@@ -32,6 +36,9 @@
 #include <atomic>
 #include <chrono>
 #include <fstream>
+
+static constexpr auto checkPolicy = lt::torrent_flags::auto_managed | lt::torrent_flags::paused
+                                  | lt::torrent_flags::upload_mode | lt::torrent_flags::stop_when_ready;
 
 // ── AlertWorker: runs on a dedicated QThread, drains libtorrent alerts ──────
 class TorrentEngine::AlertWorker : public QObject
@@ -184,6 +191,12 @@ private:
                 const auto key = m_engine->pinnedKeyForHandle(rejected->handle);
                 if (!key.isEmpty()) qWarning() << "Rechecking torrent" << key << rejected->error.value();
             }
+            else if (auto* checked = lt::alert_cast<lt::torrent_checked_alert>(a)) {
+                QMutexLocker lock(&m_engine->m_mutex);
+                auto it = m_engine->m_records.find(m_engine->m_handleKeyById.value(checked->handle.id()));
+                if (it != m_engine->m_records.end() && it->handle == checked->handle && it->afterCheck)
+                    m_engine->reconcileCheckLocked(*it, it->handle.status());
+            }
             else if (auto* tea = lt::alert_cast<lt::torrent_error_alert>(a)) {
                 auto hash = m_engine->pinnedKeyForHandle(tea->handle);
                 if (hash.isEmpty()) continue;
@@ -254,6 +267,11 @@ private:
             // Recover if the file-priority notification was dropped.
             TorrentEngine::releaseSelectedPayload(rec);
             auto st = rec.handle.status();
+            if (rec.afterCheck) {
+                // A checked alert may have been dropped or superseded.
+                m_engine->reconcileCheckLocked(rec, st);
+                continue;
+            }
             if (st.flags & lt::torrent_flags::paused) continue;
 
             emit m_engine->torrentProgress(
@@ -305,6 +323,18 @@ static lt::session_params dormantSessionParams()
 TorrentEngine::TorrentEngine(const QString& cacheDir, QObject* parent)
     : QObject(parent), m_session(dormantSessionParams()), m_cacheDir(cacheDir)
 {
+    // This file ranks jobs admitted by media journals. It cannot create jobs.
+    QFile file(cacheDir + "/resume/queue.json");
+    if (file.open(QIODevice::ReadOnly) && file.size() <= 4 * 1024 * 1024) {
+        const auto keys = QJsonDocument::fromJson(file.readAll()).array();
+        QSet<QString> seen;
+        for (const auto& item : keys) {
+            const auto key = item.toString();
+            if ((key.size() != 40 && key.size() != 64) || seen.contains(key)) continue;
+            seen.insert(key);
+            m_queueOrder.append(key);
+        }
+    }
 }
 
 TorrentEngine::~TorrentEngine()
@@ -578,6 +608,7 @@ void TorrentEngine::requestSaveLocked(TorrentRecord& rec, bool periodic)
     try {
         rec.handle.save_resume_data(flags);
         rec.save = Save::Pending;
+        rec.checkpointPolicy = rec.afterCheck;
     } catch (const std::exception& e) {
         rec.save = Save::Failed;
         qWarning() << "Cannot request checkpoint" << rec.infoHash << e.what();
@@ -628,7 +659,21 @@ bool TorrentEngine::handlePersistenceAlert(const lt::alert* alert, bool notify)
     bool staged = false;
     if (saved) {
         try {
-            const auto bytes = lt::write_resume_data_buf(saved->params);
+            // Never persist the temporary local-check policy as user intent.
+            auto policy = saved->params.flags;
+            {
+                QMutexLocker lock(&m_mutex);
+                auto it = m_records.constFind(key);
+                if (it == m_records.cend() || it->handle != handle) return true;
+                const auto desired = it->afterCheck ? it->afterCheck : it->checkpointPolicy;
+                if (desired) policy = (policy & ~checkPolicy) | *desired;
+            }
+            const auto bytes = [&] {
+                if (policy == saved->params.flags) return lt::write_resume_data_buf(saved->params);
+                auto params = saved->params;
+                params.flags = policy;
+                return lt::write_resume_data_buf(params);
+            }();
             blob = QByteArray(bytes.data(), qsizetype(bytes.size()));
             staged = !blob.isEmpty() && file.open(QIODevice::WriteOnly)
                      && file.write(blob) == blob.size();
@@ -905,6 +950,7 @@ QString TorrentEngine::addMagnet(const QString& magnetUri, const QString& savePa
                 m_records.insert(hash, rec);
             }
             m_handleKeyById.insert(existing.id(), hash);
+            restorePositionLocked(hash);
             dlog.info("torrent-engine",
                 QStringLiteral("addMagnet: registered existing session handle under %1 (%2)")
                     .arg(hash.left(40)).arg(ecMsg));
@@ -933,7 +979,7 @@ QString TorrentEngine::addMagnet(const QString& magnetUri, const QString& savePa
     rec.handle   = handle;
     m_records.insert(hash, rec);
     if (handle.is_valid()) m_handleKeyById.insert(handle.id(), hash);   // pin identity for life
-
+    restorePositionLocked(hash);
     return hash;
 }
 
@@ -1008,6 +1054,7 @@ bool TorrentEngine::openSelection(const QString& hash, const QString& magnet,
     rec.metadataReady = status.has_metadata;
     m_records.insert(hash, rec);
     m_handleKeyById.insert(handle.id(), hash);
+    restorePositionLocked(hash);
     return true;
 }
 
@@ -1065,7 +1112,7 @@ QString TorrentEngine::addFromResume(const QString& resumePath,
     rec.handle        = handle;
     m_records.insert(hash, rec);
     if (handle.is_valid()) m_handleKeyById.insert(handle.id(), hash);   // pin identity for life
-
+    restorePositionLocked(hash);
     return hash;
 }
 
@@ -1174,6 +1221,10 @@ static void runPayload(const TorrentRecord& rec, bool forced)
 
 void TorrentEngine::requestPayload(TorrentRecord& rec, bool forced)
 {
+    if (rec.afterCheck) {
+        rec.afterCheck = forced ? lt::torrent_flags_t{} : lt::torrent_flags::auto_managed;
+        return;
+    }
     if (!rec.moves.isEmpty()) {
         rec.pendingStart = forced ? TorrentRecord::PendingStart::Forced
                                   : TorrentRecord::PendingStart::Queued;
@@ -1263,8 +1314,12 @@ void TorrentEngine::pauseTorrent(const QString& infoHash)
     if (it == m_records.end() || !it->handle.is_valid()) return;
     it->userPaused = true;
     it->pendingStart = TorrentRecord::PendingStart::None;
-    it->handle.unset_flags(lt::torrent_flags::auto_managed);
-    it->handle.pause();
+    if (it->afterCheck) {
+        it->afterCheck = lt::torrent_flags::paused;
+    } else {
+        it->handle.unset_flags(lt::torrent_flags::auto_managed);
+        it->handle.pause();
+    }
     requestSaveLocked(*it);
 }
 
@@ -1284,6 +1339,7 @@ void TorrentEngine::removeTorrent(const QString& infoHash, bool deleteFiles)
     }
 
     m_records.erase(it);
+    forgetPositionLocked(infoHash);
 
     // Remove resume data file (written under the SAME canonical key, so this
     // matches even for a v1-registered hybrid whose get_best() drifted to v2).
@@ -1308,6 +1364,7 @@ bool TorrentEngine::requestOwnedRemoval(const QString& token, const QString& has
     m_session.remove_torrent(handle, erase ? lt::session::delete_files : lt::remove_flags_t{});
     m_handleKeyById.remove(pinnedId);
     m_records.erase(record);
+    forgetPositionLocked(hash);
     QFile::remove(m_cacheDir + "/resume/" + hash + ".fastresume");
     return true;
 }
@@ -1344,7 +1401,41 @@ void TorrentEngine::forceRecheck(const QString& infoHash)
     QMutexLocker lock(&m_mutex);
     auto it = m_records.find(infoHash);
     if (it == m_records.end() || !it->handle.is_valid()) return;
+    // A draft must never gain payload permission through a disk check.
+    // Duplicate requests share the current pass, including its latest command.
+    if (it->afterCheck || it->selectingFiles || !it->moves.isEmpty()
+        || !it->handle.torrent_file()) return;
+    const auto flags = it->handle.flags();
+    if (!m_queueOrder.contains(infoHash) && int(it->handle.queue_position()) >= 0
+        && !reorderLocked(infoHash, 0, true)) {
+        return;
+    }
+    it->afterCheck = flags & (checkPolicy & ~lt::torrent_flags::stop_when_ready);
+    it->handle.unset_flags(lt::torrent_flags::auto_managed);
     it->handle.force_recheck();
+    // Enable checking even for an explicitly paused torrent. Stop at the
+    // transition to transfer mode inside libtorrent, before any peer traffic.
+    it->handle.set_flags(lt::torrent_flags::stop_when_ready | lt::torrent_flags::upload_mode,
+                         checkPolicy);
+    restorePositionLocked(infoHash);
+}
+
+void TorrentEngine::reconcileCheckLocked(TorrentRecord& rec, const lt::torrent_status& st)
+{
+    if (!rec.afterCheck) return;
+    if (!st.errc && (st.state == lt::torrent_status::checking_files
+                     || st.state == lt::torrent_status::checking_resume_data)) return;
+    auto desired = *rec.afterCheck;
+    rec.afterCheck.reset();
+    if (st.errc) {
+        desired = lt::torrent_flags::paused;
+        rec.userPaused = true;
+    }
+    // A save requested during the check can be delivered after this alert.
+    if (rec.save == TorrentRecord::Save::Pending) rec.checkpointPolicy = desired;
+    rec.handle.set_flags(desired, checkPolicy);
+    restorePositionLocked(rec.infoHash);
+    requestSaveLocked(rec);
 }
 
 void TorrentEngine::forceReannounce(const QString& infoHash)
@@ -1355,20 +1446,108 @@ void TorrentEngine::forceReannounce(const QString& infoHash)
     it->handle.force_reannounce(0, -1);
 }
 
+QStringList TorrentEngine::liveQueueLocked() const
+{
+    QList<QPair<int, QString>> positions;
+    for (const auto& rec : m_records) {
+        if (!rec.handle.is_valid() || rec.savePath == m_cacheDir + "/resolve_tmp") continue;
+        const int pos = int(rec.handle.queue_position());
+        if (pos >= 0) positions.append({pos, rec.infoHash});
+    }
+    std::sort(positions.begin(), positions.end());
+    QStringList keys;
+    for (const auto& entry : positions) keys.append(entry.second);
+    return keys;
+}
+
+bool TorrentEngine::storeOrderLocked(const QStringList& order)
+{
+    const auto bytes = QJsonDocument(QJsonArray::fromStringList(order)).toJson(QJsonDocument::Compact);
+    QSaveFile out(m_cacheDir + "/resume/queue.json");
+    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
+        qWarning() << "Cannot persist download order" << out.errorString();
+        return false;
+    }
+    m_queueOrder = order;
+    return true;
+}
+
+void TorrentEngine::forgetPositionLocked(const QString& key)
+{
+    if (m_queueOrder.removeAll(key)) storeOrderLocked(m_queueOrder);
+}
+
+void TorrentEngine::restorePositionLocked(const QString& key)
+{
+    const auto rank = m_queueOrder.indexOf(key);
+    if (rank < 0) return;
+    const auto rec = m_records.constFind(key);
+    if (rec == m_records.cend() || !rec->handle.is_valid() || rec->savePath == m_cacheDir + "/resolve_tmp") return;
+    const int current = int(rec->handle.queue_position());
+    if (current < 0) return;
+    // Owners can return in any order. Only the nearest live predecessor
+    // matters. Do not poll every restored handle on every insertion.
+    int target = 0;
+    for (qsizetype i = rank; i-- > 0;) {
+        const auto peer = m_records.constFind(m_queueOrder.at(i));
+        if (peer == m_records.cend() || !peer->handle.is_valid()
+            || peer->savePath == m_cacheDir + "/resolve_tmp") continue;
+        const int pos = int(peer->handle.queue_position());
+        if (pos < 0) continue;
+        target = pos + (pos < current ? 1 : 0);
+        break;
+    }
+    if (current != target) rec->handle.queue_position_set(lt::queue_position_t{target});
+}
+
+bool TorrentEngine::reorderLocked(const QString& key, int position, bool relative)
+{
+    auto live = liveQueueLocked();
+    const int from = int(live.indexOf(key));
+    if (from < 0) return false;
+    const int to = std::clamp(relative ? from + position : position, 0, int(live.size()) - 1);
+    const int target = int(m_records.value(live.at(to)).handle.queue_position());
+    if (target < 0) return false;
+    live.move(from, to);
+    // A temporarily unavailable drive or a later journal may still own
+    // some entries. Only replace slots belonging to the current live set.
+    QStringList order = m_queueOrder;
+    const QSet<QString> present(live.cbegin(), live.cend());
+    qsizetype n = 0;
+    for (auto& entry : order)
+        if (present.contains(entry)) entry = live.at(n++);
+    order.append(live.mid(n));
+    if (!storeOrderLocked(order)) return false;
+    if (from != to) m_records.value(key).handle.queue_position_set(lt::queue_position_t{target});
+    return true;
+}
+
 void TorrentEngine::queuePositionUp(const QString& infoHash)
 {
     QMutexLocker lock(&m_mutex);
-    auto it = m_records.find(infoHash);
-    if (it == m_records.end() || !it->handle.is_valid()) return;
-    it->handle.queue_position_up();
+    reorderLocked(infoHash, -1, true);
 }
 
 void TorrentEngine::queuePositionDown(const QString& infoHash)
 {
     QMutexLocker lock(&m_mutex);
-    auto it = m_records.find(infoHash);
-    if (it == m_records.end() || !it->handle.is_valid()) return;
-    it->handle.queue_position_down();
+    reorderLocked(infoHash, 1, true);
+}
+
+void TorrentEngine::queuePositionTop(const QString& infoHash)
+{
+    setQueuePosition(infoHash, 0);
+}
+
+void TorrentEngine::queuePositionBottom(const QString& infoHash)
+{
+    setQueuePosition(infoHash, std::numeric_limits<int>::max());
+}
+
+bool TorrentEngine::setQueuePosition(const QString& infoHash, int position)
+{
+    QMutexLocker lock(&m_mutex);
+    return reorderLocked(infoHash, position, false);
 }
 
 void TorrentEngine::setQueueLimits(int maxDownloads, int maxUploads, int maxActive)
@@ -1416,7 +1595,7 @@ void TorrentEngine::checkSeedingRules()
 {
     QMutexLocker lock(&m_mutex);
     for (auto& rec : m_records) {
-        if (!rec.handle.is_valid()) continue;
+        if (!rec.handle.is_valid() || rec.afterCheck) continue;
         auto st = rec.handle.status();
         if (st.state != lt::torrent_status::seeding) continue;
         if (st.flags & lt::torrent_flags::paused) continue;
@@ -1456,7 +1635,7 @@ QList<TorrentStatus> TorrentEngine::allStatuses() const
         if (rec.handle.is_valid()) {
             auto st = rec.handle.status();
             bool paused = !!(st.flags & lt::torrent_flags::paused);
-            ts.stateString  = stateToString(st.state, paused);
+            ts.stateString  = rec.afterCheck ? QStringLiteral("checking") : stateToString(st.state, paused);
             ts.progress     = st.progress;
             ts.downloadRate = st.download_rate;
             ts.uploadRate   = st.upload_rate;
@@ -1464,7 +1643,7 @@ QList<TorrentStatus> TorrentEngine::allStatuses() const
             ts.numSeeds     = st.num_seeds;
             ts.totalDone    = st.total_done;
             ts.totalWanted  = st.total_wanted;
-            ts.forceStarted  = !rec.selectingFiles && !(st.flags & lt::torrent_flags::auto_managed)
+            ts.forceStarted  = !rec.afterCheck && !rec.selectingFiles && !(st.flags & lt::torrent_flags::auto_managed)
                                && !(st.flags & lt::torrent_flags::paused);
             ts.queuePosition = static_cast<int>(st.queue_position);
             ts.dlLimit       = rec.handle.download_limit();
@@ -1549,7 +1728,7 @@ QJsonArray TorrentEngine::torrentFileProgress(const QString& infoHash, bool chec
 
     if (checkedOnly) {
         const auto st = it->handle.status();
-        if (it->selectingFiles || st.state == lt::torrent_status::checking_files
+        if (it->afterCheck || it->selectingFiles || st.state == lt::torrent_status::checking_files
             || st.state == lt::torrent_status::checking_resume_data || st.errc)
             return {};
     }
@@ -2261,6 +2440,9 @@ void TorrentEngine::forceRecheck(const QString&) {}
 void TorrentEngine::forceReannounce(const QString&) {}
 void TorrentEngine::queuePositionUp(const QString&) {}
 void TorrentEngine::queuePositionDown(const QString&) {}
+void TorrentEngine::queuePositionTop(const QString&) {}
+void TorrentEngine::queuePositionBottom(const QString&) {}
+bool TorrentEngine::setQueuePosition(const QString&, int) { return false; }
 void TorrentEngine::setQueueLimits(int, int, int) {}
 void TorrentEngine::setSpeedLimits(const QString&, int, int) {}
 void TorrentEngine::setGlobalSpeedLimits(int, int) {}

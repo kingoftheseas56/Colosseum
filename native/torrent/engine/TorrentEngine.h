@@ -11,6 +11,7 @@
 #include <QVector>
 #include <QDateTime>
 #include <map>
+#include <optional>
 #include <QStringList>
 
 #ifdef HAS_LIBTORRENT
@@ -38,6 +39,10 @@ struct TorrentRecord {
     enum class Save { Idle, Pending, Saved, Unchanged, Failed };
     Save save = Save::Idle;
     bool saveAgain = false;
+    // During a local check libtorrent temporarily owns pause/queue flags.
+    // Keep the desired post-check policy separate from that temporary state.
+    std::optional<lt::torrent_flags_t> afterCheck;
+    std::optional<lt::torrent_flags_t> checkpointPolicy;
     QStringList moves; // first destination is in flight
 #endif
 };
@@ -169,6 +174,10 @@ public:
     void    forceReannounce(const QString& infoHash);
     void    queuePositionUp(const QString& infoHash);
     void    queuePositionDown(const QString& infoHash);
+    void    queuePositionTop(const QString& infoHash);
+    void    queuePositionBottom(const QString& infoHash);
+    // Zero-based among unfinished downloads, clamped to the live queue.
+    bool    setQueuePosition(const QString& infoHash, int position);
     void    setQueueLimits(int maxDownloads, int maxUploads, int maxActive);
     void    setSpeedLimits(const QString& infoHash, int dlLimitBps, int ulLimitBps);
     void    setGlobalSpeedLimits(int dlLimitBps, int ulLimitBps);
@@ -447,6 +456,13 @@ private:
     bool handlePersistenceAlert(const lt::alert* alert, bool notify);
     void enqueueMoveLocked(TorrentRecord& rec, const QString& path);
     void ensureDirs();
+    QStringList m_queueOrder;
+    QStringList liveQueueLocked() const;
+    bool reorderLocked(const QString& key, int position, bool relative);
+    bool storeOrderLocked(const QStringList& order);
+    void restorePositionLocked(const QString& key);
+    void forgetPositionLocked(const QString& key);
+    void reconcileCheckLocked(TorrentRecord& rec, const lt::torrent_status& status);
 
     static QString hashToHex(const lt::torrent_handle& h);
     // Canonical, lifetime-STABLE external identity for a handle. hashToHex()

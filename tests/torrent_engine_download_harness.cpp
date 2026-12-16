@@ -24,6 +24,7 @@
 #include <QTemporaryDir>
 #include <libtorrent/create_torrent.hpp>
 #include <libtorrent/magnet_uri.hpp>
+#include <libtorrent/read_resume_data.hpp>
 #include <libtorrent/torrent_info.hpp>
 #include <QVector>
 #include <cstdio>
@@ -94,6 +95,8 @@ public:
         if (!check(mode(false, false, true), "resume before selection only resolves metadata")) return 1;
         if (!check(h.set_metadata(ti.info_section()) && waitFor([&]{ return engine.hasMetadata(hash); }),
                    "local two-file metadata accepted")) return 1;
+        engine.forceRecheck(hash);
+        if (!check(mode(false, false, true), "recheck cannot admit an unselected draft")) return 1;
         engine.setFilePriorities(hash, {0, 0});
         engine.forceStart(hash);
         QThread::msleep(1200);
@@ -242,6 +245,133 @@ public:
             if (!check(report.saved == 1 && !QFileInfo::exists(checkpoint)
                        && QFileInfo::exists(cache.filePath("resume/" + other + ".fastresume")),
                        "late removed save neither resurrects nor satisfies another handle")) return 1;
+        }
+
+        {
+            QTemporaryDir cache;
+            if (!cache.isValid()) return 1;
+            const QString third(40, '2');
+            const auto add = [&](TorrentEngine& q, const QString& key) {
+                return q.addMagnet("magnet:?xt=urn:btih:" + key, cache.path(),
+                                   TorrentStartMode::Paused) == key;
+            };
+            {
+                TorrentEngine q(cache.path());
+                q.ensureDirs();
+                q.m_session.apply_settings(settings);
+                if (!add(q, hash) || !add(q, other) || !add(q, third)) return 1;
+                q.queuePositionTop(third);
+                if (!check(q.liveQueueLocked() == QStringList{third, hash, other},
+                           "top shifts both displaced downloads")) return 1;
+                q.queuePositionBottom(third);
+                q.queuePositionUp(other);
+                q.queuePositionDown(hash);
+                if (!check(q.liveQueueLocked() == QStringList{other, third, hash},
+                           "bottom, up and down preserve relative order")) return 1;
+                if (!check(q.setQueuePosition(hash, 1)
+                           && q.liveQueueLocked() == QStringList{other, hash, third}
+                           && !q.setQueuePosition("unknown", 0), "absolute queue position and unknown key")) return 1;
+            }
+            TorrentEngine q(cache.path());
+            q.m_session.apply_settings(settings);
+            if (!check(q.allStatuses().isEmpty(), "queue file cannot create orphan jobs")) return 1;
+            if (!add(q, third) || !add(q, hash) || !add(q, other)) return 1;
+            if (!check(q.liveQueueLocked() == QStringList{other, hash, third},
+                       "queue survives reverse-order restart")) return 1;
+            q.removeTorrent(hash, false);
+            if (!check(!q.m_queueOrder.contains(hash) && q.liveQueueLocked() == QStringList{other, third},
+                       "cancel removes only its own rank")) return 1;
+        }
+        {
+            QTemporaryDir cache;
+            TorrentEngine q(cache.path());
+            q.ensureDirs();
+            q.m_session.apply_settings(settings);
+            if (q.addFromResume(resumePath, cache.path(), true) != hash) return 1;
+            if (q.addMagnet("magnet:?xt=urn:btih:" + other, cache.path(),
+                            TorrentStartMode::Paused) != other) return 1;
+            h = q.m_records.value(hash).handle;
+            q.queuePositionTop(hash);
+            // No alert worker yet. Issue commands in a deterministic window
+            // before delivery, then exercise the missed-alert status path.
+            const auto settle = [&] {
+                return waitFor([&] {
+                    QMutexLocker lock(&q.m_mutex);
+                    auto& rec = q.m_records[hash];
+                    q.reconcileCheckLocked(rec, h.status());
+                    return !rec.afterCheck;
+                });
+            };
+            q.forceRecheck(hash);
+            q.forceRecheck(hash);
+            if (!check(q.m_records.value(hash).afterCheck.has_value() && settle()
+                       && mode(true, false, false) && q.liveQueueLocked().first() == hash,
+                       "repeated check recovers a missed alert and preserves pause and rank")) return 1;
+            q.forceStart(hash);
+            q.forceRecheck(hash);
+            q.pauseTorrent(hash);
+            const auto flushed = q.saveAllResumeData();
+            QFile mid(cache.filePath("resume/" + hash + ".fastresume"));
+            if (!mid.open(QIODevice::ReadOnly)) return 1;
+            const auto bytes = mid.readAll();
+            mid.close();
+            lt::error_code parseError;
+            const auto saved = lt::read_resume_data({bytes.constData(), int(bytes.size())}, parseError);
+            if (!check(flushed.saved == 2 && !parseError && (saved.flags & lt::torrent_flags::paused)
+                       && !(saved.flags & (lt::torrent_flags::auto_managed | lt::torrent_flags::upload_mode)),
+                       "shutdown during check saves user pause without temporary check flags")) return 1;
+            if (!check(settle() && mode(true, false, false),
+                       "pause during forced recheck wins")) return 1;
+            q.forceRecheck(hash);
+            q.resumeTorrent(hash);
+            if (!check(settle() && mode(false, true, false),
+                       "resume during check returns to managed queue")) return 1;
+            q.forceRecheck(hash);
+            q.forceStart(hash);
+            if (!check(settle() && mode(false, false, false),
+                       "new force command wins over prior queue policy")) return 1;
+            q.forceRecheck(hash);
+            auto errorStatus = h.status();
+            errorStatus.errc = lt::errors::invalid_torrent_handle;
+            q.reconcileCheckLocked(q.m_records[hash], errorStatus);
+            if (!check(mode(true, false, false) && q.m_records.value(hash).userPaused,
+                       "check error leaves a forced job paused")) return 1;
+            q.forceStart(hash);
+            q.forceRecheck(hash);
+            q.startAlertWorker();
+            if (!check(waitFor([&] {
+                QMutexLocker lock(&q.m_mutex);
+                return !q.m_records.value(hash).afterCheck && mode(false, false, false);
+            }), "live alert worker preserves a forced transfer")) return 1;
+            q.forceRecheck(hash);
+            q.removeTorrent(hash, false);
+            q.stop();
+            if (!check(!q.hasTorrent(hash) && !QFileInfo::exists(cache.filePath("resume/" + hash + ".fastresume")),
+                       "removal during recheck cannot resurrect the download")) return 1;
+        }
+
+        {
+            QTemporaryDir cache;
+            TorrentEngine backlog(cache.path());
+            backlog.ensureDirs();
+            backlog.m_session.apply_settings(settings);
+            constexpr int jobs = 132; // exercise a second shutdown batch
+            for (int i = 1; i <= jobs; ++i) {
+                const QString key = QString("%1").arg(i, 40, 16, QLatin1Char('0'));
+                if (backlog.addMagnet("magnet:?xt=urn:btih:" + key, cache.path(),
+                                      TorrentStartMode::Paused) != key) return 1;
+                if (i % 4 == 0) backlog.pauseTorrent(key);
+            }
+            QElapsedTimer clock;
+            clock.start();
+            const auto report = backlog.saveAllResumeData();
+            const auto elapsed = clock.elapsed();
+            std::printf("Backlog: %d saved, %d failed, %d timed out in %lld ms\n",
+                        report.saved, report.failed, report.timedOut, static_cast<long long>(elapsed));
+            if (!check(report.saved + report.failed + report.removed + report.unchanged + report.timedOut == jobs
+                       && !report.failed && report.saved == QDir(cache.filePath("resume"))
+                              .entryList({"*.fastresume"}, QDir::Files).size()
+                       && elapsed < 6000, "shutdown accounts for each job once across batches")) return 1;
         }
 
         QFile corrupt(resumePath);
