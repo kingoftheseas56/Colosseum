@@ -54,6 +54,7 @@ Item {
 
     readonly property bool isHome: variant === "home"
     readonly property string kind: entry.kind !== undefined ? entry.kind : ""
+    readonly property bool isReadAlong: kind === "book" && !!entry.resume?.readAlongKey
     readonly property bool isMangaReading: kind === "manga" || kind === "tankoban"
     readonly property var videoPresentation: {
         var catalog = typeof ImdbCatalog !== "undefined" ? ImdbCatalog : null;
@@ -381,7 +382,8 @@ Item {
             anchors.centerIn: parent
             width: tile.kind === "video" ? 18 : 21; height: width
             visible: tile.resumeOpenState.length === 0
-            source: tile.kind === "video" || tile.kind === "music" ? "../assets/icons/play.svg"
+            source: tile.isReadAlong ? "../assets/icons/read-along.svg"
+                  : tile.kind === "video" || tile.kind === "music" ? "../assets/icons/play.svg"
                   : tile.kind === "book"  ? "../assets/icons/books.svg"
                   : "../assets/icons/manga.svg"
             fillMode: Image.PreserveAspectFit
@@ -414,7 +416,7 @@ Item {
             // A managed tile leaves focus on the rail; TV OK calls the same
             // activateResumeControl() on the selected tile. The mouse area above stays live.
             focusEnabled: !tile.effectiveCollectionManaged
-            accessibleName: tile.openAccessibility(tile.resumeOpenState, qsTr("Resume %1").arg(tile.label))
+            accessibleName: tile.openAccessibility(tile.resumeOpenState, tile.isReadAlong ? qsTr("Resume Read Along for %1").arg(tile.label) : qsTr("Resume %1").arg(tile.label))
             focusRadius: resumeButton.radius
             onTriggered: tile.activateResumeControl()
         }

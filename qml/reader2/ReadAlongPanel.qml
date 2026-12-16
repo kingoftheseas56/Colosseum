@@ -81,7 +81,7 @@ Column {
             LabelText {
                 width: 36
                 height: 38
-                text: panel.prefs.size || ""
+                text: Logic.readAlongSize(panel.prefs.size, panel.host.width)
                 color: panel.ink
                 horizontalAlignment: Text.AlignHCenter
             }

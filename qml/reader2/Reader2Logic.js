@@ -102,9 +102,29 @@ function progressRecord(prev, relocated, bookPath) {
 
 // Chapter text is supplied by the reader's relocation event, never inferred
 // from the CFI or TOC ordinal. The reader store remains the exact-resume owner.
+// Keep both modes in the existing book shelf. The catalogue identity stays
+// inside resume.book while each mode owns its own Continue and dismissal key.
+function continueBookId(ctx) {
+    var m = ctx.bookMeta || {}
+    var id = String(m.editionId || m.id || ctx.bookPath)
+    if (!ctx.readAlongKey) return id
+    return (id.indexOf("vault:") === 0 ? "vault:" : "") + "read-along:" + id
+}
+
 function progressResume(context, relocated) {
     var r = relocated || {}, ctx = context || {}
-    var resume = { path: ctx.bookPath || "", book: ctx.bookMeta || {} }
+    var meta = Object.assign({}, ctx.bookMeta || {})
+    // bookForRoute merges the previous Continue row into the catalogue book.
+    // Do not nest that row recursively on each reopen.
+    delete meta.resume
+    var resume = { path: ctx.bookPath || "", book: meta }
+    if (ctx.readAlongKey) {
+        resume.readAlongKey = ctx.readAlongKey
+        if (!meta.id) meta.id = meta.editionId || ctx.bookPath
+    } else if (ctx.readAlongKey === "") {
+        resume.readOnly = true
+        if (r.cfi) resume.readingCfi = r.cfi
+    }
     if (r.chapterTitle !== undefined && r.chapterTitle !== null)
         resume.chapterTitle = String(r.chapterTitle)
     return resume
@@ -640,7 +660,14 @@ function fontFamilyFor(name) {
 // sizePct 50..300 (→ px 9..54, 100% == 18px), weight snapped to the 100 step, spacings to
 // their rem ranges, enums to their known values. The ruler + readAlong fields are
 // intentionally NOT part of this payload — they drive native overlays, not the paper.
-function appearanceToPaper(settings, readAndListen, cinema) {
+// The saved size is the reader's preference at full width. Recompute from
+// that baseline on rotation so the same book never accumulates size changes.
+function readAlongSize(size, width) {
+    var base = width > 0 ? clamp_(Math.round(18 + (width - 360) / 72), 17, 24) : 24
+    return Math.round((size || 24) * base / 24)
+}
+
+function appearanceToPaper(settings, readAndListen, cinema, viewportWidth) {
     if (readAndListen && cinema) {
         var prefs = readAlongFrom(settings)
         var dark = prefs.paper === "black"
@@ -651,7 +678,7 @@ function appearanceToPaper(settings, readAndListen, cinema) {
         page.isDark = dark
         page.theme = dark ? {bg:"#000000",fg:"#ffffff"} : {bg:"#ffffff",fg:"#000000"}
         page.font = prefs.typeface === "Literata" ? "Literata, Georgia, serif" : "Georgia, Literata, serif"
-        page.sizePx = prefs.size
+        page.sizePx = readAlongSize(prefs.size, viewportWidth)
         return page
     }
     var s = settings || {}

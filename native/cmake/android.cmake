@@ -136,8 +136,6 @@ file(GLOB_RECURSE COLOSSEUM_ANDROID_QML_FILES CONFIGURE_DEPENDS
     LIST_DIRECTORIES false RELATIVE "${COLOSSEUM_QML_SOURCE_ROOT}"
     "${COLOSSEUM_QML_SOURCE_ROOT}/*")
 list(FILTER COLOSSEUM_ANDROID_QML_FILES EXCLUDE REGEX "^reader2/Paper[.]qml$")
-# Read Along's Theatre dock imports the desktop-only player2 seek bar.
-list(FILTER COLOSSEUM_ANDROID_QML_FILES EXCLUDE REGEX "^reader2/ReadAlongHud[.]qml$")
 list(FILTER COLOSSEUM_ANDROID_QML_FILES EXCLUDE REGEX "^player2/")
 list(FILTER COLOSSEUM_ANDROID_QML_FILES EXCLUDE REGEX "^player2host/")
 # Desktop browser/player and local-library worlds are not APK runtime code.

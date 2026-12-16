@@ -1,6 +1,5 @@
 import QtQuick
 import ".." as App
-import "../player2/controls" as Theatre
 
 Item {
     id: hud
@@ -10,7 +9,7 @@ Item {
     readonly property bool interacting: rail.seeking
     readonly property bool narrow: width < 620
     signal settingsRequested()
-    implicitHeight: 104
+    implicitHeight: host.desktopReader ? 104 : 106
     opacity: host.awake ? 1 : 0
     enabled: opacity > 0
     visible: opacity > 0
@@ -32,7 +31,7 @@ Item {
         property bool hero: false
         property string caption: ""
         signal pressed()
-        width: hero ? 48 : 38
+        width: hero ? 48 : hud.host.desktopReader ? 38 : 42
         height: width
         anchors.verticalCenter: parent.verticalCenter
         Rectangle {
@@ -91,11 +90,11 @@ Item {
         anchors.leftMargin: Math.min(60, hud.width * .045)
         anchors.rightMargin: Math.min(60, hud.width * .045)
         Text { id: elapsed; y: 12; color: "white"; font.pixelSize: 13; text: rail.fmtTime(rail.shownPos) }
-        Theatre.SeekBar {
+        App.PlaybackSeekBar {
             id: rail
             objectName: "readAlongSeek"
-            y: 9
-            height: implicitHeight
+            y: hud.host.desktopReader ? 9 : 1
+            height: hud.host.desktopReader ? implicitHeight : 38
             anchors.left: elapsed.right
             anchors.right: remaining.left
             anchors.margins: 14
@@ -142,9 +141,9 @@ Item {
             Row {
                 anchors.right: parent.right
                 height: 52; spacing: hud.narrow ? 0 : 8
-                Button { visible: hud.width >= 430; icon: "speed"; label: qsTr("Speed"); caption: (hud.audio?.speed || 1) + "×"; onPressed: hud.audio.cycleSpeed() }
-                Button { icon: "fit"; label: qsTr("Read Along settings"); onPressed: hud.settingsRequested() }
-                Button { visible: hud.width >= 360; icon: hud.host.shellWindowed ? "fullscreen" : "fullscreenExit"; label: qsTr("Fullscreen"); onPressed: hud.host.fullscreenRequested() }
+                Button { visible: hud.width >= (hud.host.desktopReader ? 430 : 344); icon: "speed"; label: qsTr("Speed"); caption: (hud.audio?.speed || 1) + "×"; onPressed: hud.audio.cycleSpeed() }
+                Button { objectName: "readAlongSettingsButton"; icon: "fit"; label: qsTr("Read Along settings"); onPressed: hud.settingsRequested() }
+                Button { visible: hud.host.desktopReader && hud.width >= 360; icon: hud.host.shellWindowed ? "fullscreen" : "fullscreenExit"; label: qsTr("Fullscreen"); onPressed: hud.host.fullscreenRequested() }
             }
         }
     }

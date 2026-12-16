@@ -485,9 +485,18 @@ FocusScope {
         const file = audiobookDownloads.localFiles(audioRecordingKey)[index]
         return !!file && ReadAlong.hasSavedTiming(bookPath, file)
     }
+    onWidthChanged: if (chrome.cinema && bookReady) resizeNarration.restart()
+    Timer {
+        id: resizeNarration
+        interval: 120
+        onTriggered: {
+            if (chrome.cinema && shell.bookReady && !shell.personalStateSealed)
+                paper.setAppearance(L.appearanceToPaper(shell.appearance, true, true, shell.width))
+        }
+    }
     onReadAlongAvailableChanged: {
         if (bookReady && !personalStateSealed && bookPath)
-            paper.setAppearance(L.appearanceToPaper(appearance, readAlongAvailable, chrome.cinema))
+            paper.setAppearance(L.appearanceToPaper(appearance, readAlongAvailable, chrome.cinema, shell.width))
     }
     function toggleReadAndListen() {
         if (!canReadAndListen) return
@@ -916,7 +925,7 @@ FocusScope {
                                                   "readAlong", L.readAlongFrom(shell.appearance))
         persistAppearanceStore()
         if (chrome.cinema && ["typeface", "paper", "size"].includes(key))
-            paper.setAppearance(L.appearanceToPaper(shell.appearance, true, true))
+            paper.setAppearance(L.appearanceToPaper(shell.appearance, true, true, shell.width))
         if (shell.readAlongAvailable)
             shell.refreshNarrationStyle()
     }
@@ -1111,7 +1120,7 @@ FocusScope {
         shell.appearanceStore = newStore
         shell.appearance = L.effectiveAppearance(newStore, shell.bookId)
         persistAppearanceStore()
-        paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable, chrome.cinema))
+        paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable, chrome.cinema, shell.width))
     }
 
     // A single appearance edit from the panel: route it through the STORE (applyStorePatch
@@ -1264,7 +1273,7 @@ FocusScope {
             var m = ctx.bookMeta || ({})
             var fraction = Number.isFinite(pend.fraction) ? Math.min(1, Math.max(0, pend.fraction)) : 0
             Progress.record({
-                "id": String(m.editionId || m.id || ctx.bookPath),
+                "id": L.continueBookId(ctx),
                 "kind": "book",
                 "caption": m.title || "Book",
                 "title": m.title || "Book",
@@ -1421,7 +1430,7 @@ FocusScope {
                 // THIS book's effective appearance — defaults overlaid by its own patch.
                 shell.appearanceStore = L.appearanceStore(Reader2Bridge.settingsGet())
                 shell.appearance = L.effectiveAppearance(shell.appearanceStore, shell.bookId)
-                paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable, chrome.cinema))           // first paint = the persisted appearance
+                paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable, chrome.cinema, shell.width))           // first paint = the persisted appearance
                 shell.followOn = shell.readAlongAvailable
                 shell.lastSyncedAudioChapter = -1                 // fresh book → no prior audio-chapter sync
                 // Your Colosseum reading activity (Slice D8) — a fresh session + bookkeeping
@@ -1560,6 +1569,8 @@ FocusScope {
                 p.updatedAt = Date.now()
                 shell.pendingSave = p
                 shell.pendingSaveContext = L.progressSaveContext(shell.bookId, shell.bookPath, shell.bookMeta)
+                // Capture the mode before exitNarration clears the live recording.
+                shell.pendingSaveContext.readAlongKey = shell.syncRecording || ""
                 shell.pendingSaveContext.personalStateGeneration = shell.personalStateGeneration
                 shell.pendingSaveContext.bridgeStateGeneration = Number(Reader2Bridge.personalStateGeneration)
                 progressSaveTimer.restart()
@@ -1962,7 +1973,10 @@ FocusScope {
         // Authorize the paper to read ONLY this book (hardening) BEFORE handing it the path —
         // the untrusted paper can then pull this book's bytes and nothing else off disk.
         Reader2Bridge.setAuthorizedBook(path)
-        paper.open(path, L.resumeCfiOf(entry), shell.currentGen)
+        const resume = shell.bookMeta?.resume
+        const readingCfi = !shell.readAlongAvailable && resume?.readOnly && resume.path === path
+                ? resume.readingCfi : ""
+        paper.open(path, readingCfi || L.resumeCfiOf(entry), shell.currentGen)
     }
 
     // Catalog metadata for the open book ({title, author, pairKey?…}), injected by the host
@@ -1996,6 +2010,9 @@ FocusScope {
         shell.followOn = false
         shell.readAlongJump = null
         shell.exitNarration()
+        const resume = shell.bookMeta?.resume
+        if (!readAlongKey && resume?.readAlongKey && audiobookDownloads?.isDownloaded(resume.readAlongKey))
+            readAlongKey = resume.readAlongKey
         if (readAlongKey && typeof ReadAlong !== "undefined" && ReadAlong.available && /[.]epub$/i.test(path))
             shell.syncRecording = readAlongKey
         shell.readAlongArrivalKey = shell.readAlongAvailable ? "" : readAlongKey || ""
@@ -2004,8 +2021,11 @@ FocusScope {
         shell.openErrorText = ""
         bookPath = path
         if (!readAlongKey || !selectAudioRecording(readAlongKey, false)) shell.healAudioPairing()
-        // A plain Continue restores only the recording previously used for this EPUB.
-        if (!readAlongKey && shouldResumeNarration())
+        // A missing recording must not start another narrator. Legacy opens
+        // without an explicit mode keep the remembered pairing behavior.
+        if (resume?.readAlongKey && syncRecording && audioRecordingKey !== syncRecording)
+            stopSync()
+        if (!readAlongKey && !resume?.readOnly && !resume?.readAlongKey && shouldResumeNarration())
             syncRecording = audioRecordingKey
         if (paper.glueUp) shell.openAtResume(path)
     }

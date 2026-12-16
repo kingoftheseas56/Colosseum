@@ -574,19 +574,17 @@ Item {
             width: parent.width
             height: audioHud.barHeight
             active: !chrome.ordinaryEpub && chrome.audioAttached && !!chrome.audioSession
-            sourceComponent: chrome.cinema && chrome.desktopReader ? playerControls : audioControls
+            sourceComponent: chrome.cinema ? playerControls : audioControls
         }
         Component {
             id: playerControls
-            Loader {
-                id: desktopDock
-                readonly property bool interacting: !!item && item.interacting
+            ReadAlongHud {
+                host: chrome
                 onInteractingChanged: chrome.updatePin()
-                Component.onCompleted: if (chrome.desktopReader)
-                    setSource("ReadAlongHud.qml", { host: chrome })
-                Connections {
-                    target: desktopDock.item
-                    function onSettingsRequested() { narration.visible ? narration.close() : narration.open() }
+                onSettingsRequested: {
+                    if (!chrome.desktopReader) chrome.touchStyleOpen = !chrome.touchStyleOpen
+                    else if (narration.visible) narration.close()
+                    else narration.open()
                 }
             }
         }
@@ -607,11 +605,7 @@ Item {
                 onScrubPreviewed: f => chrome.audioScrubPreviewed(f)
                 onScrubCommitted: f => chrome.audioScrubCommitted(f)
                 onChaptersRequested: chrome.openPanelTo("audio", "audioChapter")
-                onSettingsRequested: {
-                    if (chrome.cinema) chrome.touchStyleOpen = !chrome.touchStyleOpen
-                    else if (narration.visible) narration.close()
-                    else narration.open()
-                }
+                onSettingsRequested: narration.visible ? narration.close() : narration.open()
                 onInteractingChanged: chrome.updatePin()
                 HoverHandler {
                     onHoveredChanged: hovered ? chrome.enterBar() : chrome.exitBar()

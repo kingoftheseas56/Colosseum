@@ -199,6 +199,26 @@ TestCase {
         shell.openBook("one.epub")
         verify(!shell.readAlongAvailable)
     }
+    function test_separateContinueModes() {
+        var ctx = Logic.progressSaveContext("legacy", "legacy.epub", {editionId:"edition", title:"Book"})
+        ctx.readAlongKey = ""
+        var ordinary = Logic.progressResume(ctx, {cfi:"saved-page"})
+        compare(Logic.continueBookId(ctx), "edition")
+        compare(ordinary.readingCfi, "saved-page")
+        ctx.readAlongKey = "test-recording"
+        var spoken = Logic.progressResume(ctx, {})
+        compare(Logic.continueBookId(ctx), "read-along:edition")
+        compare(spoken.book.editionId, "edition")
+        shell.bookMeta = {resume:ordinary}
+        shell.openBook("legacy.epub")
+        verify(!shell.readAlongAvailable)
+        shell.bookMeta = {resume:spoken}
+        shell.openBook("legacy.epub")
+        compare(shell.syncRecording, "test-recording")
+        shell.bookMeta = {resume:{readAlongKey:"missing"}}
+        shell.openBook("legacy.epub")
+        verify(!shell.readAlongAvailable)
+    }
     function test_desktopReadAlong() {
         shell.openBook("legacy.epub")
         chrome.wake()

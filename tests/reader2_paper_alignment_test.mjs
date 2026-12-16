@@ -216,6 +216,11 @@ const fullCue = { spineHref: CH, sentence: { start: 0, end: 20 }, word: { start:
     runInNewContext(logic.replace(/^\.pragma library.*$/m, ''), L)
     const ordinary = {wordSpacing: 0.6, columns:'spread', customCss:'p{color:red}', readAlong:{paper:'white', typeface:'Literata',size:28}}
     const page = L.appearanceToPaper(ordinary, true, true)
+    check(L.appearanceToPaper({}, true, true, 360).sizePx === 18 &&
+          L.appearanceToPaper({}, true, true, 576).sizePx === 21 &&
+          L.appearanceToPaper({}, true, true, 1000).sizePx === 24 &&
+          L.appearanceToPaper({}, false, false, 360).marginPx === 72,
+          'responsive Read Along size with ordinary margins untouched')
     check(page.flow === 'scrolled' && L.appearanceToPaper({}).flow === 'paginated',
         'continuous narration keeps ordinary reading independent')
     for (const motion of ['Ink', 'Breathe', 'Ripple', 'Typewriter', 'Underline', 'Focus', 'Magnetic']) {

@@ -421,7 +421,8 @@ const buildCss = (bg, fg) => {
               --wash: ${appearance.isDark ? '#fff2' : '#0002'}; --glow: ${appearance.isDark ? '#fff8' : '#0004'}; }
       body { color: ${fg} !important; word-spacing: .24rem !important; }
       p, li, blockquote, dd { font-size: 1rem !important; text-align: start !important; }
-      p { margin-block: 0 !important; }
+      p { margin-block: 0 !important; margin-inline: 0 !important; }
+      html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
       h1, h2 { font-weight: normal !important; text-align: center !important;
                line-height: 1.25 !important; word-spacing: normal !important; }
     ` : appearance.customCss || ''}
@@ -485,7 +486,9 @@ const applyAppearance = () => {
   const verticalMargin = appearance.cinema ? 0 : appearance.marginPx ?? 48
   r.setAttribute('top-margin', `${verticalMargin}px`)
   r.setAttribute('bottom-margin', `${verticalMargin}px`)
-  const gapPct = Math.max(2, Math.min(18,
+  // Foliate converts g to padding on EACH side using width * g / (1-g).
+  // At 360px the ordinary 18% cap would consume 158px of the reading area.
+  const gapPct = appearance.cinema ? 5 : Math.max(2, Math.min(18,
     Math.round(((appearance.marginPx ?? 48) / (window.innerWidth || 1000)) * 100)))
   r.setAttribute('gap', `${gapPct}%`)
   r.setAttribute('max-column-count',
