@@ -85,6 +85,7 @@ Item {
     // physical position in the scroller. Shared hero/Continue rows are still
     // first, even though the in-flow tab strip is drawn after them.
     property bool orderedKeyboardRoute: false
+    property var keyboardRouteSections: null // optional sections inside a nested board
     readonly property bool tvTabRoute: orderedKeyboardRoute && televisionMode
     readonly property bool keyboardOnTabs: tabBarSource !== null
         && (tabBarSource.activeFocus || tabDock.activeFocus)
@@ -168,7 +169,7 @@ Item {
                 if (_landSection(item, Qt.Key_Down)) return true
             }
         }
-        for (const section of board.children) {
+        for (const section of (keyboardRouteSections || board.children)) {
             if (_enterSection(section, Qt.Key_Down)) return true
         }
         return false
@@ -191,7 +192,7 @@ Item {
         if (key !== Qt.Key_Up && key !== Qt.Key_Down)
             return false
         pageGlide.settleKeyboardGlide()
-        const order = board.children
+        const order = keyboardRouteSections || board.children
         const index = order.findIndex(section => world._inside(focus, section))
         if (index < 0) return false
         // Children (including grids and carousel actions) keep first claim. For

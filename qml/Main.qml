@@ -3534,7 +3534,10 @@ Window {
         vaultLayer.returnContext = null
         vaultLayer.active = true
         taskbar.open = false
-        if (vaultLayer.item) vaultLayer.item.restoreNavigationFocus()
+        if (vaultLayer.item) {
+            if (win.televisionMode) shellLayerFocus.enter(vaultLayer.item)
+            else vaultLayer.item.restoreNavigationFocus()
+        }
     }
     function closeVaultPage(restoreFocus = true) {
         vaultLayer.active = false
@@ -4286,6 +4289,11 @@ Window {
         playerLayer.item.playTorrent(hash, fileIdx, "Watch Party", "", "", "",
                                     [candidate], { "watchPartyJoin": true })
         return true
+    }
+    onPlayerOpenChanged: {
+        if (playerOpen || !win.televisionMode || !shellLayerFocus.openers.has(playerLayer)) return
+        if (vaultLayer.open) shellLayerFocus.restore(playerLayer, () => vaultLayer.item?.focusTvTitleEntry())
+        else shellLayerFocus.discard(playerLayer)
     }
     function closePlayer() {
         if (win.smartPickPlayerPending && theatreSeriesLayer.item && theatreSeriesLayer.item.cancelSmartPick)
@@ -5278,7 +5286,13 @@ Window {
         localLaunchState.openCount = localLaunchState.openCount + 1
         if (r.family === "comic")      win.openVaultComic(r.path, r.vaultId, r.title)
         else if (r.family === "book")  win.openBookSession(r.path, { "id": r.vaultId, "title": r.title })
-        else if (r.family === "video") win.openLocalVideoSession(win.videoTargetFor(r.path, r.vaultId, r.title))
+        else if (r.family === "video") {
+            if (win.televisionMode && vaultLayer.open && !win.playerOpen
+                    && FocusContainment.isWithin(win.activeFocusItem, vaultLayer.item))
+                shellLayerFocus.remember(playerLayer, win.activeFocusItem)
+            win.openLocalVideoSession(win.videoTargetFor(r.path, r.vaultId, r.title))
+            if (win.televisionMode && !win.playerOpen) shellLayerFocus.discard(playerLayer)
+        }
     }
     readonly property bool localMediaAvailable: typeof LocalLaunch !== "undefined" && LocalLaunch !== null
     // A player or reader would hide the destination whose readiness dismisses the splash.

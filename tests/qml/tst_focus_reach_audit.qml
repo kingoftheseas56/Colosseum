@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Window
 import QtTest
 import "../../qml" as App
-import "../../qml/vinyl" as Vinyl
 import "../../qml/ScrollGlideRegistry.js" as Glides
 import "../../qml/SystemFocusContainment.js" as FocusContainment
 
@@ -118,43 +117,6 @@ TestCase {
     Component {
         id: universes
         App.UniversesWorld { installed: suite.installedUniverses }
-    }
-    Component {
-        id: vinyl
-        // VinylShellTabs' boundary: the production browse shell, no native playback runtime.
-        Vinyl.VinylHouseShell {
-            // Record the real tab control's route request, without tearing down
-            // the Home delegates that this default-tab fixture is walking.
-            property string requestedTab: ""
-            function setTab(tab) { requestedTab = tab }
-            worldData: QtObject {
-                property var session: null
-                property var personalLibrary: null
-                property var recommendationService: null
-                property bool canEnterVinyl: true
-                property bool pickerAnswered: true
-                property bool tastePickerOpen: false
-                property bool usesRecommendationService: false
-                property int savedArtistCount: 0
-                property string homeStatus: "ready"
-                property string activeTab: "home"
-                property string pickerQuery: ""
-                property var pickerDraft: []
-                property bool artistSearchHasMore: false
-                property var lens: ({ kind: "albums" })
-                property var albums: [0, 1, 2].map(i => ({ id: "album-" + i,
-                    kind: "albums", title: "Fixture album " + i, artist: "Fixture artist", cover: "" }))
-                property var heroSlides: [{ kind: "topAlbum", item: albums[0], sideItems: [] }]
-                property var v1HomeRows: [{ key: "albums-for-you", title: "Albums for you", items: albums }]
-                function selectTab(tab) { activeTab = tab }
-                function artwork(cover) { return "" }
-                function artistOptions(query) { return [] }
-                function row(key, home) { return { key: key, title: "", items: [] } }
-                function listItems(key) { return [] }
-                function filterOptions(key) { return [] }
-                signal listRequested(string key, bool home)
-            }
-        }
     }
 
     Component {
@@ -325,7 +287,7 @@ TestCase {
             { tag: "Biblio", component: biblio, type: "book", tab: "discover" },
             { tag: "Theatre", component: theatre, type: "movie", tab: "discover" },
             { tag: "Universes", component: universes },
-            { tag: "Vinyl", component: vinyl, tab: "home" }
+            { tag: "Vinyl", component: vinylVault.worldComponent, tab: "home" }
         ]
     }
 
@@ -762,6 +724,37 @@ TestCase {
             auditTitle(data, surface, nav)
         }
         tv.tvReaderLayerFocus = null
+    }
+
+    TvVinylVaultFixtures { id: vinylVault; parent: tv.contentItem }
+
+    function test_auditVinylVault_data() {
+        return [{tag: "Vault", component: vinylVault.vaultComponent, entry: "vaultNav_home"},
+            {tag: "VinylAlbum", component: vinylVault.albumComponent, entry: "vinylAlbumPlay"},
+            {tag: "VinylSong", component: vinylVault.songComponent, entry: "vinylSongPlay"},
+            {tag: "VinylSearch", component: vinylVault.searchComponent},
+            {tag: "VinylBar", component: vinylVault.playerComponent, entry: "vinylBarPlay"},
+            {tag: "VinylArtist", component: vinylVault.artistComponent, entry: "vinylArtistPlay"}]
+    }
+
+    function test_auditVinylVault(data) {
+        const page = createTemporaryObject(data.component, vinylVault)
+        verify(page)
+        tv.requestActivate()
+        settle()
+        const nav = page.children.find(item => item.root === page && typeof item.focusableItems === "function")
+        verify(nav)
+        verify(page.focusTvTitleEntry())
+        settle()
+        if (data.entry) tryCompare(page, "automationFocusedObject", data.entry)
+        if (data.tag === "VinylSearch") {
+            tryCompare(page, "automationFocusedObject", page.searchInputObjectName)
+            page.fillAndSearch("Needle")
+            tryCompare(page, "resultCount", 2)
+            settle()
+        }
+        verify(nav.focusableItems().length > 0)
+        auditTitle(data, page, nav)
     }
 
     function auditTitle(data, world, nav) {

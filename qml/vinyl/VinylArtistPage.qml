@@ -211,9 +211,36 @@ Flickable {
             + (paths[key] || paths.songs) + '</svg>');
     }
 
-    Keys.onDownPressed: contentY = Math.min(Math.max(0, contentHeight - height), contentY + 72)
-    Keys.onUpPressed: contentY = Math.max(0, contentY - 72)
+    readonly property alias automationFocusedObject: titleNav.automationActiveFocusIdentity
+    function focusTvTitleEntry() { return titleNav.focusTitleEntry() }
+    KeyboardSpatialNavigator {
+        id: titleNav
+        parent: root
+        // Do not attach the TV navigator's focus observers to the desktop page.
+        root: parent.Window.window?.televisionMode === true ? parent : null
+        titleReady: titleTvMode && !parent.artistData.loading
+        titlePrimary: !titleTvMode ? null : hero.primaryPlayAction.enabled ? hero.primaryPlayAction
+            : popularSongs.firstPlayAction || songsSection.firstPlayAction
+        titleEntrySection: unrankedSongsSection
+        titleSections: [root.sharedTitleBar || artistTitleBar, hero, artistCollectionHost,
+            popularSongs, stickyTabBar, tabPanelsContainer, songsSection, unrankedSongsSection,
+            albumsSection, singlesSection, videosSection, relatedSection, fullCategory, sidebar]
+    }
+    Keys.onReleased: event => { if (titleNav.titleTvMode) titleNav.handleRelease(event) }
+    Keys.onDownPressed: event => {
+        if (titleNav.titleTvMode) {
+            event.accepted = (hero.primaryPlayAction.activeFocus
+                && (titleNav.focusInSection(popularSongs, event.key, Qt.TabFocusReason)
+                    || titleNav.focusInSection(unrankedSongsSection, event.key, Qt.TabFocusReason)))
+                || titleNav.handleTitleArrow(event)
+        } else contentY = Math.min(Math.max(0, contentHeight - height), contentY + 72)
+    }
+    Keys.onUpPressed: event => {
+        if (titleNav.titleTvMode) event.accepted = titleNav.handleTitleArrow(event)
+        else contentY = Math.max(0, contentY - 72)
+    }
     Keys.onPressed: event => {
+        if (titleNav.handleTitleArrow(event)) { event.accepted = true; return; }
         if (!root.shellOwnsBack && (event.key === Qt.Key_Escape || event.key === Qt.Key_Back)) {
             if (!event.isAutoRepeat) root.requestBack();
             event.accepted = true;
@@ -304,6 +331,7 @@ Flickable {
         }
 
         Item {
+            id: artistCollectionHost
             width: root.width
             height: 58
             CollectionsUi.AddToCollectionsButton {

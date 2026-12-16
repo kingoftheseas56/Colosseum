@@ -254,7 +254,10 @@ FocusScope {
                     Keys.onLeftPressed: { if (root.expanded && index > 0) utilityItems.itemAt(index - 1).forceActiveFocus(Qt.TabFocusReason) }
                     Keys.onRightPressed: { if (root.expanded && index < 2) utilityItems.itemAt(index + 1).forceActiveFocus(Qt.TabFocusReason) }
                     Keys.onUpPressed: { if (!root.expanded && index > 0) utilityItems.itemAt(index - 1).forceActiveFocus(Qt.TabFocusReason); else addFolder.forceActiveFocus(Qt.TabFocusReason) }
-                    Keys.onDownPressed: { if (!root.expanded && index < 2) utilityItems.itemAt(index + 1).forceActiveFocus(Qt.TabFocusReason) }
+                    Keys.onDownPressed: event => {
+                        if (!root.expanded && index < 2) utilityItems.itemAt(index + 1).forceActiveFocus(Qt.TabFocusReason)
+                        else if (root.Window.window?.televisionMode === true) event.accepted = false
+                    }
                     onClicked: {
                         if (modelData.key === "sources") root.sourcesRequested()
                         else if (stopAction) root.stopRequested()

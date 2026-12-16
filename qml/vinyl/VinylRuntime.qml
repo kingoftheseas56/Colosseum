@@ -7,6 +7,7 @@ import "VinylCardPresentation.js" as Presentation
 import "VinylLibraryProjection.js" as LibraryProjection
 import "../ExtensionsCatalog.js" as ExtensionCatalog
 import "../EssentialInstall.js" as EssentialInstall
+import "../SystemFocusContainment.js" as FocusContainment
 
 // One Vinyl session, detail router and player, shared by the house and legacy views.
 Item {
@@ -320,6 +321,18 @@ Item {
         return states && states.discover ? !!states.discover.onlineMode : !!worldData.onlineMode;
     }
     signal homeRequested()
+    signal dockFocusRequested()
+    readonly property bool televisionMode: root.Window.window?.televisionMode === true
+    readonly property bool orderedKeyboardRoute: televisionMode && !!browseShell?.orderedKeyboardRoute
+    readonly property string automationFocusedObject: focusInside(bar) ? bar.automationFocusedObject
+        : (searchOpen ? searchLayer.item : detailView || browseShell)?.automationFocusedObject ?? ""
+    function returnToKeyboardTabs() {
+        return televisionMode && worldVisible && browseShell.returnToKeyboardTabs()
+    }
+    // Main tests for this hook before falling back to its desktop focus chain.
+    readonly property var focusEntry: televisionMode ? function() {
+        return worldVisible && (browseShell?.focusEntry() ?? false)
+    } : null
     signal mediumSelected(string medium)
     signal minimizeClicked()
     signal fullscreenClicked()
@@ -526,6 +539,7 @@ Item {
         searchOriginCatalogue=session.captureCatalogue();
         searchSnapshot=null;
         artistSearchOpen=false;
+        if (televisionMode) searchOpener = FocusContainment.captureOpener(root.Window.window, null)
         searchOpen=true;
     }
     function closeSearch() {
@@ -537,8 +551,15 @@ Item {
         }
         if(!artistSearchOpen && searchOriginCatalogue) session.restoreCatalogue(searchOriginCatalogue);
         searchOpen=false;artistSearchOpen=false;searchSnapshot=null;searchOriginCatalogue=null;
-        Qt.callLater(root.parkFocus);
+        if (!televisionMode) { Qt.callLater(root.parkFocus); return; }
+        const opener = searchOpener
+        searchOpener = null
+        Qt.callLater(function() {
+            if (root.searchOpen || !root.visible || !root.lifecycleActive) return
+            if (!root.televisionMode || !FocusContainment.restoreOpener(opener, true)) root.parkFocus()
+        });
     }
+    property var searchOpener: null
     function submitSearch() {
         if(!artistSearchOpen && !root.canEnterVinyl){root.resetUnavailableSession();return;}
         if(searchLayer.item) searchLayer.item.fillAndSearch(searchLayer.item.query);
@@ -557,10 +578,36 @@ Item {
             openSelectedSong(item.record,item.trackIndex,item.editionId);
         else activateItem(item);
     }
-    // A destination starts at a silent focus origin, as in Main's keyboard ignition.
-    // Tab still enters the shared focus chain; opening a page never selects Back/Play.
+    // On desktop, preserve the silent focus origin and the existing Tab chain.
     function parkFocus() {
+        if (televisionMode && visible && lifecycleActive) {
+            if (searchOpen && !openingAlbum && searchLayer.item?.focusTvTitleEntry()) return
+            if (!searchOpen || openingAlbum) {
+                if (song && detailView === song && !song.browseMode && bar.focusTvTitleEntry()) return
+                if (detailView?.focusTvTitleEntry?.() || focusEntry()) return
+            }
+        }
         if (!searchOpen || openingAlbum) (fullWindowDetail ? detailView : root).forceActiveFocus(Qt.OtherFocusReason);
+    }
+    property var tvPlaybackOpener: null
+    function enterTvPlayback() {
+        if (!televisionMode || !bar.enabled || focusInside(bar)) return false
+        const opener = FocusContainment.captureOpener(root.Window.window, bar)
+        if (!bar.focusTvTitleEntry()) return false
+        tvPlaybackOpener = opener
+        return true
+    }
+    function leaveTvPlayback() {
+        if (!televisionMode || !focusInside(bar)) return false
+        const opener = tvPlaybackOpener
+        tvPlaybackOpener = null
+        return FocusContainment.restoreOpener(opener, true, function() {
+            if (root.hudAtShell && root.shellHudButton?.visible) {
+                root.shellHudButton.forceActiveFocus(Qt.BacktabFocusReason)
+                return root.shellHudButton.activeFocus
+            }
+            return root.detailView?.focusTvTitleEntry?.() || root.focusEntry()
+        })
     }
     function focusLibrary() {Qt.callLater(root.parkFocus);}
     function showHome() {
@@ -1360,6 +1407,8 @@ Item {
     }
     function goBack() {
         if (root.requestOverlayBack()) return true;
+        if (tvPlaybackOpener && root.leaveTvPlayback()) return true;
+        tvPlaybackOpener = null;
         if (pendingSpinRequest && pendingSpinRequest.background) cancelSpinRequest();
         if ((pendingDiscoverItem || pendingSpinRequest) && !searchOpen) {
             root.cancelDiscoverItem();
@@ -1528,6 +1577,15 @@ Item {
         }
         if(root.videoDisplayed)root.revealVideoHud();
         if(root.handlePlayerKey(event)) {event.accepted=true;return;}
+        if (televisionMode && browseShell) {
+            const focusItem = root.Window.window?.activeFocusItem
+            if ((focusItem === root || focusItem === detailView)
+                    && [Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right].includes(event.key)) {
+                root.parkFocus()
+                event.accepted = true
+            }
+            return;
+        }
         if (!world || !(root.activeFocus || world.activeFocus || (root.fullWindowDetail && root.detailView.activeFocus))
                 || [Qt.Key_Up,Qt.Key_Down,Qt.Key_Left,Qt.Key_Right].indexOf(event.key)<0) return;
         if (root.openingAlbum) return;
@@ -1749,6 +1807,7 @@ Item {
         function onAccountClicked(anchorRight, anchorBottom) { root.accountClicked(anchorRight, anchorBottom); }
         function onDlnaClicked(anchorRight, anchorBottom) { root.dlnaClicked(anchorRight, anchorBottom); }
         function onHomeRequested() { root.homeRequested(); }
+        function onDockFocusRequested() { root.dockFocusRequested(); }
         function onMediumSelected(medium) { root.mediumSelected(medium); }
         function onSearchClicked() { root.enterDiscoverSearch(true, false); }
         function onMinimizeClicked() { root.minimizeClicked(); }
@@ -1911,6 +1970,7 @@ Item {
             }
             onBackRequested:root.goBack();onArtistRequested:name=>root.showRecordArtist(name,root.browsingSong ? browseSong.album : session.playingEdition.sourceAlbum || {})
             onPlayRequested:root.playBrowsedSong()
+            onTvPlaybackFocusRequested: root.enterTvPlayback()
             onAlbumRequested:{if(!root.canEnterVinyl){root.resetUnavailableSession();return;}if(view.albumRef.external){if(view.albumRef.browseId.length)root.openAlbum(view.albumRef.browseId);return;}if(root.browsingSong)root.openAlbum(browseSong.album.id);else {root.pushRoute();session.showPlayingAlbum();root.page="album";root.parkFocus();}}
             DetailBar {
                 id: songTitle
@@ -2012,6 +2072,7 @@ Item {
     VinylQueuePanel {id:queuePanel;pageData:session;actionData:root.page==="song" && song ? song.pageData : session;backdrop:root.chromeBackdrop;onSongRequested:root.showSong()}
     VinylPlayerBar {
         id: bar
+        onTvExitRequested: root.leaveTvPlayback()
         parent: root.hudAtShell ? root.shellHudHost : root
         x: root.portraitSongBar ? song.sideInset : root.footerLeft
         y: root.portraitSongStage ? song.y + song.portraitPlayerTop

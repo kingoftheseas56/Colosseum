@@ -169,7 +169,9 @@ FocusScope {
                 item.contentY = item.originY + (state ? state.y : 0)
                 item.returnToBounds()
             }
-            if (takeFocus && !item.activeFocus) item.forceActiveFocus(Qt.OtherFocusReason)
+            if (takeFocus && tvNav.titleTvMode && (!state || !item.activeFocus)) {
+                if (!tvNav.focusInSection(item, Qt.Key_Down, Qt.TabFocusReason)) root.focusTvTitleEntry()
+            } else if (takeFocus && !item.activeFocus) item.forceActiveFocus(Qt.OtherFocusReason)
         })
     }
     function restoreView(entry) {
@@ -208,6 +210,7 @@ FocusScope {
                 if (scanScreen.status === Loader.Ready) scanScreen.item.takeFocus()
             } else if (navigationFocus && navigationFocus.visible && navigationFocus.enabled)
                 navigationFocus.forceActiveFocus(Qt.BacktabFocusReason)
+            else if (tvNav.titleTvMode) root.focusTvTitleEntry()
             else if (content.status === Loader.Ready && !content.item.activeFocus)
                 content.item.forceActiveFocus(Qt.BacktabFocusReason)
             navigationFocus = null
@@ -586,10 +589,31 @@ FocusScope {
             root.openMediaRequested(item.path)
         }
     }
+    readonly property alias automationFocusedObject: tvNav.automationActiveFocusIdentity
+    function focusTvTitleEntry() {
+        if (scanScreenActive) return false
+        return tvNav.focusTitleEntry()
+    }
+    KeyboardSpatialNavigator {
+        id: tvNav
+        root: parent
+        editableVerticalExit: true
+        titleReady: content.status === Loader.Ready
+        titlePrimary: tvNav.namedItem("vaultNav_home", sidebar, true)
+        titleEntrySection: sidebar
+    }
+    Keys.onPressed: event => {
+        if (!tvNav.titleTvMode) return
+        if (event.key === Qt.Key_Back) {
+            if (!event.isAutoRepeat) root.handleBack()
+            event.accepted = true
+        } else event.accepted = tvNav.handleTitleArrow(event)
+    }
+    Keys.onReleased: event => { if (tvNav.titleTvMode) tvNav.handleRelease(event) }
     Keys.onEscapePressed: event => { handleBack(); event.accepted = true }
     Component.onCompleted: {
         if (scanScreenActive) showScanResults(folderScan.root, "", "")
-        else forceActiveFocus()
+        else if (!tvNav.titleTvMode) forceActiveFocus()
         Qt.callLater(root.openRoutine)
         Qt.callLater(root.openMangaReview)
     }
@@ -628,6 +652,7 @@ FocusScope {
     Loader {
         id: folderPicker
         active: !!admission.selection.root
+        visible: !tvNav.titleTvMode || active
         z: 26
         x: content.x
         // As with the Android folder chooser: on a short landscape phone it may cover the Vault header.
@@ -749,6 +774,7 @@ FocusScope {
         id: admission
         anchors.fill: parent
         z: 25
+        enabled: !tvNav.titleTvMode || modalOpen
         library: root.adapter.library || null
         reviewEnabled: root.visible && !root.scanScreenActive
     }
@@ -757,6 +783,7 @@ FocusScope {
         anchors.fill: parent
         z: 30
         active: root.scanScreenActive
+        visible: !tvNav.titleTvMode || active
         sourceComponent: VaultScanPresentation {
             adapter: root.adapter
             scan: root.folderScan
@@ -770,6 +797,7 @@ FocusScope {
         id: androidChooser
         objectName: "vaultAndroidChooserLoader"
         active: root.androidAddStep === "chooser" || root.desktopChoosing
+        visible: !tvNav.titleTvMode || active
         z: 26
         x: content.x
         // On a short landscape phone the chooser may cover the Vault header (it is modal) to give the list room.
@@ -809,6 +837,7 @@ FocusScope {
         id: androidAccess
         objectName: "vaultAndroidAccessLoader"
         active: root.androidAddStep === "access"
+        visible: !tvNav.titleTvMode || active
         z: 27
         anchors.fill: parent
         sourceComponent: VaultAccessCard {

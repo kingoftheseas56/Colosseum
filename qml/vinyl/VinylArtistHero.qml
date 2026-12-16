@@ -193,6 +193,7 @@ Item {
         photoStatusChanged(nextLayer, nextLayer === 0 ? heroImgA.status : heroImgB.status);
     }
 
+    readonly property alias primaryPlayAction: playAction
     function setBackdrop(backdropId) {
         if (!backdropId || backdropId === "auto") {
             artistData.customBackdropUrl = "";

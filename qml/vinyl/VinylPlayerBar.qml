@@ -129,6 +129,22 @@ Item {
         preventStealing: true
         onWheel: wheel => { wheel.accepted = true }
     }
+    readonly property alias automationFocusedObject: tvNav.automationActiveFocusIdentity
+    signal tvExitRequested()
+    function focusTvTitleEntry() { return enabled && tvNav.focusTitleEntry() }
+    KeyboardSpatialNavigator {
+        id: tvNav
+        root: parent
+        titleReady: true
+        titlePrimary: play
+    }
+    Keys.onReleased: event => { if (tvNav.titleTvMode) tvNav.handleRelease(event) }
+    Keys.onPressed: event => {
+        if (!tvNav.titleTvMode) return
+        const from = tvNav.activeItem()
+        event.accepted = tvNav.handleTitleArrow(event)
+        if (event.accepted && event.key === Qt.Key_Up && from === tvNav.activeItem()) root.tvExitRequested()
+    }
     function focusPlayback() {
         if (play.enabled) play.forceActiveFocus(Qt.TabFocusReason);
     }
@@ -590,6 +606,10 @@ Item {
     }
     VolumeSlider {
         objectName: "vinylBarVolumeInline"
+        // Left/Right adjust the slider; Up leaves it for the adjacent tool row.
+        Keys.onUpPressed: event => {
+            event.accepted = tvNav.titleTvMode && tvNav.focusInSection(muteTool, event.key, Qt.BacktabFocusReason)
+        }
         visible: !root.slim
         x: root.volumeLeft + root.toolWidth + root.inlineVolumeGap
         y: root.toolsTop + (root.portraitLayout ? 5 : 3)

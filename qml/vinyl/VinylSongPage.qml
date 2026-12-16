@@ -150,6 +150,23 @@ Item {
         browseId: "", external: false})
     readonly property string recordingLabel: (pageData.playingEdition.sourceAlbum || {}).legacyDownloadedRecording
         ? qsTr("Downloaded music video audio") : ""
+    readonly property alias automationFocusedObject: titleNav.automationActiveFocusIdentity
+    signal tvPlaybackFocusRequested()
+    function focusTvTitleEntry() { return titleNav.focusTitleEntry() }
+    KeyboardSpatialNavigator {
+        id: titleNav
+        root: parent
+        titleReady: true
+        titlePrimary: songActions.playAction
+    }
+    Keys.onReleased: event => { if (titleNav.titleTvMode) titleNav.handleRelease(event) }
+    Keys.onPressed: event => {
+        if (root.videoFullscreen) return
+        const from = titleNav.activeItem()
+        event.accepted = titleNav.handleTitleArrow(event)
+        if (event.accepted && event.key === Qt.Key_Down && from === titleNav.activeItem())
+            root.tvPlaybackFocusRequested()
+    }
     function focusBackControl() { backAction.focusControl(Qt.TabFocusReason); }
     Theme {
         id: theme

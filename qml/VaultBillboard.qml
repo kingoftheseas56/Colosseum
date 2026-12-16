@@ -153,5 +153,8 @@ FocusScope {
         onTriggered: hero.currentIndex = (hero.currentIndex + 1) % hero.rows.length
     }
     HoverHandler { id: hover }
-    Keys.onDownPressed: hero.moveDown()
+    Keys.onDownPressed: event => {
+        if (hero.Window.window?.televisionMode === true) event.accepted = false
+        else hero.moveDown()
+    }
 }

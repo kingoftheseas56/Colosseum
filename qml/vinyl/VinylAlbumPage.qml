@@ -166,8 +166,25 @@ Flickable {
     contentHeight: sections.y + sections.height + Math.max(height * 0.85, contentEndPadding)
     boundsBehavior: Flickable.StopAtBounds
     interactive: !opening
+    readonly property alias automationFocusedObject: titleNav.automationActiveFocusIdentity
+    function focusTvTitleEntry() { return titleNav.focusTitleEntry() }
+    KeyboardSpatialNavigator {
+        id: titleNav
+        parent: root
+        root: parent
+        titleReady: !root.opening
+        titlePrimary: playAlbum
+        titleSections: [root.titleActionsHost?.parent, albumInfoColumn, trackList, sections, sidebar]
+    }
+    Keys.onReleased: event => { if (titleNav.titleTvMode) titleNav.handleRelease(event) }
     Keys.onPressed: event => {
         if (opening) return;
+        if (titleNav.titleTvMode && event.key === Qt.Key_Down && playAlbum.activeFocus
+                && titleNav.focusInSection(trackList, event.key, Qt.TabFocusReason)) {
+            event.accepted = true;
+            return;
+        }
+        if (titleNav.handleTitleArrow(event)) { event.accepted = true; return; }
         var target = contentY;
         if (event.key === Qt.Key_PageDown) target += height * 0.8;
         else if (event.key === Qt.Key_PageUp) target -= height * 0.8;

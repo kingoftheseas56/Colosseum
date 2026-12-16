@@ -13,6 +13,7 @@ Item {
     property Item collectionHost: null
     property Item personalHost: null
     property Item playHost: null
+    readonly property alias playAction: browsePlay
     property bool keepTrackActionSlots: false
     // Hosts that move a group elsewhere (the song page puts Download/Like on its
     // player bar and drops the collections button) switch it off here.
@@ -210,6 +211,7 @@ Item {
             spacing: root.spacing
             Action {
                 parent: root.playHost || personalActions
+                id: browsePlay
                 objectName: "vinylSongPlay"
                 visible: root.showPlay && root.visible
                 enabled: root.playEnabled

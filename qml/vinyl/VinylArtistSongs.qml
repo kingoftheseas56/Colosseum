@@ -32,6 +32,8 @@ Column {
     visible: shownSongs.length > 0 || reservePopularRows
     Theme { id: theme }
 
+    readonly property Item firstPlayAction: rowRepeater.itemAt(0)?.primaryAction ?? null
+
     function focusRowAt(targetIndex) {
         if (targetIndex < 0 || targetIndex >= rowRepeater.count)
             return false;

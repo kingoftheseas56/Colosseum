@@ -73,6 +73,13 @@ Item {
         Image { anchors.left: parent.left; anchors.leftMargin: 13; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; source: "../assets/icons/search.svg"; opacity: 0.7 }
         TextInput {
             id: searchInput; objectName: "vaultBrowseSearchInput"; anchors.fill: parent; anchors.leftMargin: 38; anchors.rightMargin: 36
+            activeFocusOnTab: root.Window.window?.televisionMode === true
+            Keys.onPressed: event => {
+                if (activeFocusOnTab && event.key === Qt.Key_Select) {
+                    if (!event.isAutoRepeat) Qt.inputMethod.show()
+                    event.accepted = true
+                }
+            }
             color: theme.ink; font.family: theme.ui; font.pixelSize: theme.vaultCaption; verticalAlignment: TextInput.AlignVCenter; clip: true
             selectionColor: theme.gold; selectedTextColor: theme.vaultGoldInk; Accessible.name: "Search titles, people, filenames"
             onAccepted: {

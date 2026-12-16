@@ -58,6 +58,10 @@ WorldPage {
         {key:"explore", label:qsTr("Explore"), automationKey:"explore"},
         {key:"library", label:qsTr("Library"), automationKey:"Library"}
     ].filter(tab => exploreEnabled || tab.key !== "explore")
+    orderedKeyboardRoute: televisionMode
+    keyboardRouteSections: [hero, continueShelf, crate, spin].concat(
+        currentTab === "home" && !listKey ? Array.from(homeContent.children)
+        : [discover, explore, library, playlistDetail, list])
     tabBarSource: contentVisible && navigationEnabled ? flowBar : null
     insetDockedPortraitViewport: true
     dockTabPrefix: tabsDocked ? "vinylTab" : "vinylHiddenDockTab"

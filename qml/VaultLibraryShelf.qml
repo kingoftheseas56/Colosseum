@@ -88,10 +88,12 @@ FocusScope {
         onWidthChanged: shelf.viewportChanged()
         keyNavigationEnabled: true
         Keys.onPressed: event => {
+            const tv = shelf.Window.window?.televisionMode === true
+            if (tv && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) return
             if (event.key === Qt.Key_Up) { shelf.moveUp(); event.accepted = true }
             else if (event.key === Qt.Key_Down) { shelf.moveDown(); event.accepted = true }
-            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                if (currentIndex >= 0 && currentIndex < shelf.rows.length) shelf.activated(shelf.rows[currentIndex])
+            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || (tv && event.key === Qt.Key_Select)) {
+                if ((!tv || !event.isAutoRepeat) && currentIndex >= 0 && currentIndex < shelf.rows.length) shelf.activated(shelf.rows[currentIndex])
                 event.accepted = true
             }
         }

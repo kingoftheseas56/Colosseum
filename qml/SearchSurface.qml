@@ -103,7 +103,7 @@ Item {
     Theme { id: theme }
 
     // Vinyl has its own route; the shared surface only opts the other worlds in.
-    readonly property bool tvSearch: searchMode !== "Vinyl" && searchNav.titleTvMode
+    readonly property bool tvSearch: searchNav.titleTvMode
     readonly property string automationFocusedObject: searchNav.automationActiveFocusIdentity
     function focusTvTitleEntry() { return tvSearch && searchNav.focusTitleEntry() }
     KeyboardSpatialNavigator {
