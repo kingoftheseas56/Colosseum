@@ -110,7 +110,7 @@ Runs on every query. Must return enough to show a result row.
 ```
 
 **Placeholders** in `path` and `body`: `{query}`, `{category}`, `{page}`,
-`{limit}`. Always URL-encoded (path) or JSON-encoded (body) by the engine.
+`{limit}`, plus one per declared switch (below). Always URL-encoded (path) or JSON-encoded (body) by the engine.
 No other substitution exists. In a JSON `body`, a value that is exactly one
 placeholder takes its natural type (`"{limit}"` becomes the number 30), so
 APIs that want numbers get numbers.
@@ -138,6 +138,7 @@ resolve), `examples/knaben.json` (JSON API, POST).
 | `flag` | true for yes/true/1 | `Yes` |
 | `magnet` | a magnet link, kept exactly as given | `magnet:?xt=urn:btih:...` |
 | `url` | absolute URL resolved against the mirror, then fenced to its host | `/post-detail/9137a8/...` |
+| `credits` | names in the title's last `( … )` group, split on `,` and `+` | `(Digital) (danke-Empire + nao, Rillant)` → danke-Empire, nao, Rillant |
 
 **Identity fields.** A row needs `title` plus at least one of `magnet`,
 `infoHash`, `torrentUrl`, or `detailsUrl` with a `resolve` stage. A magnet the
@@ -188,14 +189,28 @@ replaces that with one fetch for the one result the user picks.
 "signals": {
   "boost": ["trusted"],
   "bury":  ["remake"],
+  "preferUploaders": ["1r0n", "LuCaZ", "danke-Empire"],
   "rejectExtensions": [".exe", ".scr", ".lnk"],
   "rejectWords": ["password protected", "CAMRip"]
+},
+"switches": {
+  "trustedOnly": { "default": "0", "on": "2" }
 }
 ```
 
-`boost` and `bury` name boolean fields from `fields`; ranking stays the
-engine's job, the file only marks the evidence. `reject*` drop a row before
-the user sees it. Plain words, case-insensitive; no regex.
+- **Preference never filters (Hemanth, 2026-12-16).** `boost`, `bury` and
+  `preferUploaders` only move rows up or down. A row from an unknown uploader
+  is always shown, below the preferred ones. Hiding by uploader happens only
+  when the user turns on a switch.
+- `preferUploaders` matches the `uploader` field (from the site, or from the
+  `credits` parser when the site only puts names in the title, as on Nyaa).
+  Case-insensitive.
+- `switches` are user-facing toggles the site can apply itself. `trustedOnly`
+  on Nyaa fills `{trustedOnly}` in the path (`f=0` by default, `f=2` when on).
+  Default is always the unfiltered value: on 2026-12-16 "One Piece volume"
+  in English manga gave 7 results unfiltered and 0 with trusted-only.
+- `reject*` drop a row before the user sees it: fake programs and plain junk
+  words only, case-insensitive, no regex.
 
 ### `canary`: self-test
 
