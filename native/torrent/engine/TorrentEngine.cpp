@@ -207,6 +207,12 @@ private:
             else if (lt::alert_cast<lt::save_resume_data_failed_alert>(a)) {
                 qWarning() << "Resume data save failed:" << a->message().c_str();
             }
+            else if (auto* changed = lt::alert_cast<lt::file_prio_alert>(a)) {
+                QMutexLocker lock(&m_engine->m_mutex);
+                auto it = m_engine->m_records.find(m_engine->canonicalKeyForHandleLocked(changed->handle));
+                if (it != m_engine->m_records.end() && it->handle == changed->handle)
+                    TorrentEngine::releaseSelectedPayload(*it);
+            }
             else if (auto* sma = lt::alert_cast<lt::storage_moved_alert>(a)) {
                 auto hash = m_engine->canonicalKeyForHandle(sma->handle);
                 QString newPath = QString::fromUtf8(sma->storage_path());
@@ -265,6 +271,8 @@ private:
         QMutexLocker lock(&m_engine->m_mutex);
         for (auto& rec : m_engine->m_records) {
             if (!rec.handle.is_valid()) continue;
+            // Recover if the file-priority notification was dropped.
+            TorrentEngine::releaseSelectedPayload(rec);
             auto st = rec.handle.status();
             if (st.flags & lt::torrent_flags::paused) continue;
 
@@ -710,6 +718,11 @@ void TorrentEngine::start()
         m_session.set_ip_filter(filter);
     }
 
+    startAlertWorker();
+}
+
+void TorrentEngine::startAlertWorker()
+{
     m_alertWorker = new AlertWorker(this);
     m_alertWorker->moveToThread(&m_alertThread);
     connect(&m_alertThread, &QThread::started, m_alertWorker, &AlertWorker::run);
@@ -743,7 +756,7 @@ void TorrentEngine::stop()
 
 // ── Torrent operations ──────────────────────────────────────────────────────
 
-QString TorrentEngine::addMagnet(const QString& magnetUri, const QString& savePath, bool paused)
+QString TorrentEngine::addMagnet(const QString& magnetUri, const QString& savePath, TorrentStartMode mode)
 {
     lt::error_code ec;
     lt::add_torrent_params atp = lt::parse_magnet_uri(magnetUri.toStdString(), ec);
@@ -756,16 +769,15 @@ QString TorrentEngine::addMagnet(const QString& magnetUri, const QString& savePa
     }
 
     atp.save_path = savePath.toStdString();
-    if (paused) {
-        // Don't set paused flag — torrent needs to be active to resolve metadata
-        // (connect to peers, fetch torrent info via DHT/trackers).
-        // Instead, we keep it active but let the caller set file priorities to 0
-        // after metadata arrives to prevent downloading actual content.
+    // Automatic management can undo both pause and upload-only mode.
+    // Only a queued torrent delegates admission to libtorrent.
+    atp.flags &= ~(lt::torrent_flags::auto_managed | lt::torrent_flags::upload_mode);
+    atp.flags |= lt::torrent_flags::paused;
+    if (mode == TorrentStartMode::MetadataOnly) {
         atp.flags &= ~lt::torrent_flags::paused;
-        atp.flags |= lt::torrent_flags::auto_managed;
-
-        // Upload-only mode: allow peer connections for metadata but minimize traffic
         atp.flags |= lt::torrent_flags::upload_mode;
+    } else if (mode == TorrentStartMode::Queued) {
+        atp.flags |= lt::torrent_flags::auto_managed;
     }
 
     // Capture parsed info_hashes before the std::move(atp) consumes them — we
@@ -821,6 +833,8 @@ QString TorrentEngine::addMagnet(const QString& magnetUri, const QString& savePa
                 rec.name     = QString::fromStdString(existing.status().name);
                 rec.savePath = savePath;
                 rec.handle   = existing;
+                rec.selectingFiles = mode == TorrentStartMode::MetadataOnly;
+                rec.userPaused = mode == TorrentStartMode::Paused;
                 m_records.insert(hash, rec);
             }
             m_handleKeyById.insert(existing.id(), hash);
@@ -839,8 +853,14 @@ QString TorrentEngine::addMagnet(const QString& magnetUri, const QString& savePa
     auto hash = hashToHex(handle);
 
     QMutexLocker lock(&m_mutex);
+    // A duplicate can return an existing handle without an error. Keep its
+    // pinned identity, selection and explicit pause.
+    const auto pinned = m_handleKeyById.constFind(handle.id());
+    if (pinned != m_handleKeyById.constEnd()) return pinned.value();
     TorrentRecord rec;
     rec.infoHash = hash;
+    rec.selectingFiles = mode == TorrentStartMode::MetadataOnly;
+    rec.userPaused = mode == TorrentStartMode::Paused;
     rec.name     = QString::fromStdString(handle.status().name);
     rec.savePath = savePath;
     rec.handle   = handle;
@@ -891,11 +911,16 @@ QString TorrentEngine::addFromResume(const QString& resumePath,
     auto hash = hashToHex(handle);
 
     QMutexLocker lock(&m_mutex);
+    // A duplicate can return an existing handle without an error. Keep its
+    // pinned identity, selection and explicit pause.
+    const auto pinned = m_handleKeyById.constFind(handle.id());
+    if (pinned != m_handleKeyById.constEnd()) return pinned.value();
     TorrentRecord rec;
     rec.infoHash      = hash;
     rec.name          = QString::fromStdString(handle.status().name);
     rec.savePath      = savePath;
-    rec.metadataReady = true;
+    rec.userPaused    = paused;
+    rec.metadataReady = handle.status().has_metadata;
     rec.handle        = handle;
     m_records.insert(hash, rec);
     if (handle.is_valid()) m_handleKeyById.insert(handle.id(), hash);   // pin identity for life
@@ -955,6 +980,7 @@ void TorrentEngine::setFilePriorities(const QString& infoHash, const QVector<int
     for (int p : priorities)
         prio.push_back(static_cast<lt::download_priority_t>(p));
 
+    if (it->selectingFiles) it->selection = priorities;
     it->handle.prioritize_files(prio);
 }
 
@@ -995,14 +1021,65 @@ void TorrentEngine::flattenFiles(const QString& infoHash)
     }
 }
 
+static void runPayload(const TorrentRecord& rec, bool forced)
+{
+    rec.handle.unset_flags(lt::torrent_flags::upload_mode);
+    if (forced)
+        rec.handle.unset_flags(lt::torrent_flags::auto_managed);
+    else
+        rec.handle.set_flags(lt::torrent_flags::auto_managed);
+    rec.handle.resume();
+}
+
+void TorrentEngine::requestPayload(TorrentRecord& rec, bool forced)
+{
+    if (!rec.selectingFiles) {
+        runPayload(rec, forced);
+        return;
+    }
+    // Resume a paused metadata fetch without authorizing unselected files.
+    if (rec.selection.isEmpty()) {
+        rec.handle.resume();
+        return;
+    }
+    rec.pendingStart = forced ? TorrentRecord::PendingStart::Forced
+                              : TorrentRecord::PendingStart::Queued;
+    releaseSelectedPayload(rec);
+}
+
+void TorrentEngine::releaseSelectedPayload(TorrentRecord& rec)
+{
+    if (rec.pendingStart == TorrentRecord::PendingStart::None || rec.userPaused
+        || rec.selection.isEmpty() || !rec.handle.is_valid()) return;
+    const auto ti = rec.handle.torrent_file();
+    if (!ti || ti->num_files() != rec.selection.size()) return;
+
+    // An earlier selection's alert can arrive after the user changed files.
+    // Check the current effective priorities, ignoring synthetic padding.
+    const auto actual = rec.handle.get_file_priorities();
+    bool wanted = false;
+    for (int i = 0; i < rec.selection.size(); ++i) {
+        if (ti->files().pad_file_at(lt::file_index_t{i})) continue;
+        const auto priority = size_t(i) < actual.size() ? actual[i] : lt::default_priority;
+        if (int(priority) != rec.selection[i]) return;
+        wanted |= rec.selection[i] > 0;
+    }
+    if (!wanted) return;
+    const bool forced = rec.pendingStart == TorrentRecord::PendingStart::Forced;
+    rec.pendingStart = TorrentRecord::PendingStart::None;
+    rec.selectingFiles = false;
+    rec.selection.clear();
+    runPayload(rec, forced);
+}
+
 void TorrentEngine::startTorrent(const QString& infoHash, const QString& newSavePath)
 {
     QMutexLocker lock(&m_mutex);
     auto it = m_records.find(infoHash);
     if (it == m_records.end() || !it->handle.is_valid()) return;
 
-    // Clear upload_mode that was set during metadata resolution
-    it->handle.unset_flags(lt::torrent_flags::upload_mode);
+    // A late metadata callback must never override an explicit pause.
+    if (it->userPaused) return;
 
     // Move storage to the user's chosen destination
     if (!newSavePath.isEmpty() && newSavePath != it->savePath) {
@@ -1010,7 +1087,7 @@ void TorrentEngine::startTorrent(const QString& infoHash, const QString& newSave
         it->savePath = newSavePath;
     }
 
-    it->handle.resume();
+    requestPayload(*it, false);
 }
 
 void TorrentEngine::moveStorage(const QString& infoHash, const QString& newSavePath)
@@ -1035,9 +1112,8 @@ void TorrentEngine::resumeTorrent(const QString& infoHash)
     QMutexLocker lock(&m_mutex);
     auto it = m_records.find(infoHash);
     if (it == m_records.end() || !it->handle.is_valid()) return;
-    it->handle.unset_flags(lt::torrent_flags::upload_mode);
-    it->handle.set_flags(lt::torrent_flags::auto_managed);
-    it->handle.resume();
+    it->userPaused = false;
+    requestPayload(*it, false);
 }
 
 void TorrentEngine::pauseTorrent(const QString& infoHash)
@@ -1045,6 +1121,9 @@ void TorrentEngine::pauseTorrent(const QString& infoHash)
     QMutexLocker lock(&m_mutex);
     auto it = m_records.find(infoHash);
     if (it == m_records.end() || !it->handle.is_valid()) return;
+    it->userPaused = true;
+    it->pendingStart = TorrentRecord::PendingStart::None;
+    it->handle.unset_flags(lt::torrent_flags::auto_managed);
     it->handle.pause();
     it->handle.save_resume_data(lt::torrent_handle::save_info_dict);
 }
@@ -1115,9 +1194,8 @@ void TorrentEngine::forceStart(const QString& infoHash)
     QMutexLocker lock(&m_mutex);
     auto it = m_records.find(infoHash);
     if (it == m_records.end() || !it->handle.is_valid()) return;
-    it->handle.unset_flags(lt::torrent_flags::upload_mode);
-    it->handle.unset_flags(lt::torrent_flags::auto_managed);
-    it->handle.resume();
+    it->userPaused = false;
+    requestPayload(*it, true);
 }
 
 void TorrentEngine::forceRecheck(const QString& infoHash)
@@ -1209,6 +1287,7 @@ void TorrentEngine::checkSeedingRules()
             float ratio = static_cast<float>(st.total_upload) / static_cast<float>(st.total_done);
             if (ratio >= rule.ratioLimit) {
                 qDebug() << "Seeding rule: pausing" << rec.infoHash << "ratio" << ratio;
+                rec.handle.unset_flags(lt::torrent_flags::auto_managed);
                 rec.handle.pause();
                 continue;
             }
@@ -1216,6 +1295,7 @@ void TorrentEngine::checkSeedingRules()
 
         if (rule.seedTimeSecs > 0 && st.seeding_duration.count() >= rule.seedTimeSecs) {
             qDebug() << "Seeding rule: pausing" << rec.infoHash << "seed time" << st.seeding_duration.count() << "s";
+            rec.handle.unset_flags(lt::torrent_flags::auto_managed);
             rec.handle.pause();
         }
     }
@@ -1243,7 +1323,7 @@ QList<TorrentStatus> TorrentEngine::allStatuses() const
             ts.numSeeds     = st.num_seeds;
             ts.totalDone    = st.total_done;
             ts.totalWanted  = st.total_wanted;
-            ts.forceStarted  = !(st.flags & lt::torrent_flags::auto_managed)
+            ts.forceStarted  = !rec.selectingFiles && !(st.flags & lt::torrent_flags::auto_managed)
                                && !(st.flags & lt::torrent_flags::paused);
             ts.queuePosition = static_cast<int>(st.queue_position);
             ts.dlLimit       = rec.handle.download_limit();
@@ -2006,7 +2086,7 @@ TorrentEngine::TorrentEngine(const QString& cacheDir, QObject* parent)
 TorrentEngine::~TorrentEngine() {}
 void TorrentEngine::start() { qWarning("TorrentEngine: built without libtorrent"); }
 void TorrentEngine::stop() {}
-QString TorrentEngine::addMagnet(const QString&, const QString&, bool) { return {}; }
+QString TorrentEngine::addMagnet(const QString&, const QString&, TorrentStartMode) { return {}; }
 QString TorrentEngine::addFromResume(const QString&, const QString&, bool) { return {}; }
 TorrentEngine::ResumeDiskState TorrentEngine::resumeDataDiskState(const QString&, const QString&) const { return {}; }
 void TorrentEngine::startTorrent(const QString&, const QString&) {}

@@ -134,7 +134,7 @@ void ComicTorrentDownloader::download(const QString& issueIdIn, const QString& i
 
     QDir().mkpath(job->saveDir);
     const QString added = m_engine->addMagnet(ComicTorrentMagnet::build(infoHash, magnetUri),
-                                               job->saveDir, false);
+                                               job->saveDir, /*metadata only=*/true);
     if (added.isEmpty()) {
         failJob(job, QStringLiteral("engine rejected magnet"));
         return;
@@ -195,8 +195,8 @@ void ComicTorrentDownloader::applyPickedFile(Job* job, int pickedIdx, const QStr
     job->candidates.clear();
     m_engine->setFilePriorities(job->infoHash,
         BookTorrentMagnet::pickToPriorities(pickedIdx, fileCount));
-    // A manual choice resumes the torrent we paused; an auto-pick was never paused.
     if (wasChoosing) m_engine->resumeTorrent(job->infoHash);
+    else m_engine->startTorrent(job->infoHash, {});
     qInfo() << "[ComicTorrentDownloader]" << job->issueId << job->infoHash
             << (automatic ? "auto-picked" : "user-picked") << job->fileName
             << job->totalBytes << "bytes";
