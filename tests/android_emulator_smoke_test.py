@@ -76,6 +76,9 @@ elif args == ["shell", "cat", "/sdcard/colosseum-smoke-window.xml"]:
     if scenario in ("onboarding_combined_label", "onboarding_wrong_id"): label += ", Keep everything local on this device."
     if scenario == "onboarding_label_prefix": label += " later"
     resource_id = "QGuiApplication.Main_QMLTYPE_999.accountWelcomeContinueLocal"
+    if scenario in ("onboarding_signin", "onboarding_signin_mismatch"):
+        resource_id = "QGuiApplication.Main_QMLTYPE_559.accountSignInContinueLocal"
+        if scenario == "onboarding_signin": label = "Continue without an account"
     if scenario == "onboarding_wrong_id": resource_id += "Other"
     if scenario == "onboarding_missing_id": resource_id = ""
     widget_class = "android.widget.TextView" if scenario == "onboarding_wrong_class" else "android.widget.Button"
@@ -201,6 +204,12 @@ class AndroidSmokeTest(unittest.TestCase):
         result, _, _ = self.run_smoke("onboarding_combined_label")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_signin_local_choice_then_full_hold(self):
+        result, state, _ = self.run_smoke("onboarding_signin", alive=60)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(state.get("tapped"))
+        self.assertIn("initial world remained alive for 60 s", result.stdout)
+
     def test_real_onboarding_choice_then_full_hold(self):
         result, state, _ = self.run_smoke("onboarding", alive=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -214,7 +223,7 @@ class AndroidSmokeTest(unittest.TestCase):
                          "onboarding_missing_label", "onboarding_hidden", "onboarding_disabled",
                          "onboarding_duplicate", "onboarding_dump_failure", "onboarding_obscured",
                          "onboarding_rotated_bad_bounds", "onboarding_wrong_id", "onboarding_missing_id", "onboarding_wrong_class",
-                         "onboarding_label_prefix"):
+                         "onboarding_label_prefix", "onboarding_signin_mismatch"):
             with self.subTest(scenario=scenario):
                 result, state, _ = self.run_smoke(scenario)
                 self.assertNotEqual(result.returncode, 0, result.stdout)

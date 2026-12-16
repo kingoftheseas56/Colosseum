@@ -179,18 +179,23 @@ try:
         sys.exit(1)
     if rotation in ("1", "3"):
         width, height = height, width
+    local_buttons = {
+        "accountWelcomeContinueLocal": "Continue without account",
+        "accountSignInContinueLocal": "Continue without an account",
+    }
     choices = []
     for node in root.iter("node"):
         a = node.attrib
         # Qt appends the accessible description to the name with ", ". The
         # generated QML type number varies, but objectName is a stable identity.
-        title = "Continue without account"
+        title = local_buttons.get(a.get("resource-id", "").rsplit(".", 1)[-1])
+        if title is None:
+            continue
         labels = (a.get("text", ""), a.get("content-desc", ""))
         title_matches = any(label == title or
                             (label.startswith(title + ", ") and len(label) > len(title) + 2)
                             for label in labels)
-        if (a.get("resource-id", "").rsplit(".", 1)[-1] != "accountWelcomeContinueLocal"
-                or a.get("class") != "android.widget.Button"
+        if (a.get("class") != "android.widget.Button"
                 or a.get("package") != sys.argv[2] or a.get("enabled") != "true"
                 or a.get("visible-to-user", "true") != "true"
                 or a.get("clickable") != "true"
