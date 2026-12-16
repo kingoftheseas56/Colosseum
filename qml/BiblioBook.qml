@@ -2137,13 +2137,15 @@ Item {
                         Item {
                             visible: !detail.audioLocal && detail.tankorentEnabled && (detail.audioTorToken !== ""
                                 || detail.audioTorError !== "" || !detail.audioTorRows.length)
-                            width: parent.width; height: 52
+                            width: parent.width; height: Math.max(52, audioStatus.implicitHeight + 16)
                             Text {
+                                id: audioStatus
+                                objectName: "biblioTankorentStatus"
                                 anchors.left: parent.left; anchors.leftMargin: 18
                                 anchors.right: audioRetry.left; anchors.verticalCenter: parent.verticalCenter
-                                elide: Text.ElideRight
+                                wrapMode: Text.Wrap
                                 text: detail.audioTorToken ? qsTr("Searching Tankorent…")
-                                    : detail.audioTorError ? qsTr("Tankorent unavailable")
+                                    : detail.audioTorError ? detail.audioTorError
                                     : !detail.book?.author ? qsTr("An author is needed to match audiobooks")
                                     : qsTr("No matching Tankorent editions")
                                 color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13

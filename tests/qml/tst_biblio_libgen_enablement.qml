@@ -399,6 +399,23 @@ TestCase {
         function searchBook(token, title, author, key, context) {}
         function cancel(token) {}
     }
+    function test_tankorent_audiobook_status() {
+        extensions.setRows([{id:"colosseum.well.indexers", enabled:true}])
+        const item = page(extensions)
+        item.audioTorrentsRef = audioTorrent
+        const status = findChild(item, "biblioTankorentStatus")
+        verify(!!status)
+        for (const error of ["Some Tankorent audiobook sources could not be reached.",
+                             "Tankorent search is unavailable.",
+                             "No Tankorent audiobook indexers are enabled.", ""]) {
+            item.audioTorKey = ""
+            item.loadAudiobookSources()
+            verify(!!item.audioTorToken)
+            compare(status.text, "Searching Tankorent…")
+            audioTorrent.searchFinished(item.audioTorToken, [], error)
+            compare(status.text, error || "No matching Tankorent editions")
+        }
+    }
     function test_tankorent_during_abb_outage() {
         extensions.setRows([{id:"colosseum.well.indexers",enabled:true}])
         const item = page(extensions)
