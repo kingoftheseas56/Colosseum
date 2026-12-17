@@ -10,9 +10,26 @@ Item {
     property bool allowed: true
     opacity: allowed ? 0.68 : 0
     Behavior on opacity { NumberAnimation { duration: 360 } }
+    // The Home shelf's manga and comics tints are available even on a cold offline launch.
+    Rectangle {
+        anchors.fill: parent
+        opacity: Math.max(0, 1 - first.opacity - second.opacity)
+        visible: opacity > 0.001
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: "#532f49" }
+            GradientStop { position: 0.53; color: "#162236" }
+            GradientStop { position: 1; color: "#6a4a32" }
+        }
+    }
+    function seed(cover) {
+        if (front < 0 && !requested) follow(cover)
+    }
     function follow(cover) {
-        if (!allowed || !cover || requested === String(cover)) return
-        requested = String(cover)
+        if (!allowed || !cover) return
+        const resolved = String(Qt.resolvedUrl(cover))
+        if (requested === resolved) return
+        requested = resolved
         settle.restart()
     }
     Timer {

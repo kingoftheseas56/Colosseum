@@ -455,6 +455,9 @@ Window {
     readonly property string defaultWallpaperSource: typeof Content !== "undefined"
         ? (Content.generation, Wallpapers.imageSource(null, Content)) : ""
     property alias ambientPosters: wallpaperSettings.ambientPosters
+    function seedPoster(cover) {
+        if (cover && ambientPosters && !win.immersiveSurfaceOpen) wall.seed(cover)
+    }
     function followPoster(cover) {
         if (cover && ambientPosters && !win.immersiveSurfaceOpen) wall.follow(cover)
     }
@@ -5928,6 +5931,7 @@ Window {
 
     component ShellWallpaper: Rectangle {
         id: backdrop
+        function seed(cover) { posterWash.seed(cover) }
         function follow(cover) { posterWash.follow(cover) }
         property string wallpaperSource
         color: "transparent"
@@ -5939,6 +5943,7 @@ Window {
         }
         PosterAtmosphere {
             id: posterWash
+            objectName: backdrop === wall ? "shellPosterAtmosphere" : ""
             anchors.fill: parent
             allowed: win.ambientPosters && backdrop.wallpaperSource === win.defaultWallpaperSource
         }
