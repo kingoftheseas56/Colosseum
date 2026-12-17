@@ -1,4 +1,5 @@
 import QtQuick
+import QtCore
 import QtQuick.Window
 import QtTest
 import "../../qml" as App
@@ -30,7 +31,7 @@ TestCase {
     property var originalHash
     property var hashCallbacks: []
     SignalSpy { id: bridgeRoutes; signalName: "audiobookBridgeRequested" }
-    Component { id: pageComponent; App.BiblioBook { width: 960; height: 640 } }
+    Component { id: pageComponent; App.BiblioBook { preferenceLocation: suite.testPrefs; width: 960; height: 640 } }
     QtObject {
         id: extensions
         property int revision: 0
@@ -77,7 +78,8 @@ TestCase {
         }
         function download(id, title, author) { downloads++ }
         function statusOf(id) { return { state: state } }
-        function downloadedBooks() { return [] }
+        property var inventory: []
+        function downloadedBooks() { return inventory }
         function downloadedFiles() { return [] }
         function isDownloaded(id) { return state === "done" }
         function localFile(id) { return state === "done" ? "/fixture/torrent.epub" : "" }
@@ -119,7 +121,13 @@ TestCase {
         signal finished(string key, string path)
         signal failed(string key, string reason)
         signal removed(string key)
-        function isDownloaded(key) { return key !== "" && key === downloadedKey }
+        property var recordings: []
+        function recordingsForWork(key) { return recordings.filter(r => r.pairKey === key) }
+        function setDefaultRecording(pair, key) {
+            recordings = recordings.map(r => Object.assign({}, r, { preferred: r.recordingKey === key }))
+            return true
+        }
+        function isDownloaded(key) { return key !== "" && (key === downloadedKey || recordings.some(r => r.recordingKey === key)) }
         function statusOf(key) { return {state: isDownloaded(key) ? "done" : "none"} }
         property var lastRequest
         function downloadRecording(recording) { lastRequest = recording; downloads++; return true }
@@ -138,6 +146,7 @@ TestCase {
         function togglePlay() { paused = !paused }
     }
     SignalSpy { id: extensionRoutes; signalName: "openExtensionsRequested" }
+    property url testPrefs: StandardPaths.writableLocation(StandardPaths.TempLocation) + "/biblio-choice-" + Date.now() + ".ini"
     function page(owner, host) {
         const item = createTemporaryObject(pageComponent, host || suite, {
             extensionsRef: owner, booksRef: books, bookTorrentsRef: torrents,
@@ -359,6 +368,9 @@ TestCase {
         Releases.bookCatalogue = originalAudio
     }
     function init() {
+        testPrefs = StandardPaths.writableLocation(StandardPaths.TempLocation) + "/biblio-choice-" + Date.now() + ".ini"
+        torrents.inventory = []
+        audiobooks.recordings = []
         promptHost.directInstall = false
         extensions.installUrl = ""
         extensions.setRows([])
@@ -448,33 +460,77 @@ TestCase {
         tryCompare(suite, "audioSearches", 1)
     }
 
-    function test_source_rows_align_with_optional_controls() {
-        const providers = ["libgen", "indexers"].map(name => ({id:"colosseum.well." + name, enabled:true}))
-        extensions.setRows(providers)
+    function test_sources_are_separate_and_back_restores_book() {
+        extensions.setRows(["libgen", "indexers"].map(name => ({id:"colosseum.well." + name, enabled:true})))
         const item = page(extensions, promptHost.contentItem)
         const audio = findChild(item, "biblioAudioResults")
         const ebook = findChild(item, "biblioEbookResults")
         const torrents = findChild(item, "biblioTorrentResults")
-        const y = control => control.mapToItem(item, 0, 0).y
-        function checkRows(first) {
-            wait(60)
-            verify(first.visible && audio.visible)
-            compare(y(first), y(audio))
+        const bookButton = findChild(item, "biblioDownloadBook")
+        const audioButton = findChild(item, "biblioDownloadAudiobook")
+        for (const w of [960, 392]) {
+            item.width = w
+            wait(40)
+            verify(bookButton.visible && audioButton.visible && !ebook.visible && !audio.visible && !torrents.visible)
+            verify(bookButton.width >= 190 && audioButton.height >= 48)
+            if (w === 392) verify(audioButton.y >= bookButton.height)
+            bookButton.clicked()
+            verify(ebook.visible && torrents.visible && !audio.visible && !bookButton.visible)
+            compare(ebook.width, torrents.width)
+            findChild(item, "biblioBookBack").triggered()
+            verify(bookButton.visible)
+            audioButton.clicked()
+            verify(audio.visible && !ebook.visible && !torrents.visible)
+            verify(item.closeSources())
+            verify(!item.closeSources())
         }
-        checkRows(torrents)
-        item.book = Object.assign({}, item.book, {searchEditions: [
-            {id:"one", title:"First edition"}, {id:"two", title:"Second edition"}]})
-        checkRows(torrents)
-        extensions.setRows(providers.slice(1))
-        checkRows(torrents)
-        item.width = 392
-        wait(80)
-        verify(y(audio) > y(ebook))
+    }
+    SignalSpy { id: pairs; signalName: "readAlongRequested" }
+    function test_preferred_copies_survive_reopen_and_pair_independently() {
+        books.state = "done"
+        const key = BiblioApi.pairKey("Offline fixture", "Author")
+        const first = {pairKey:key, recordingKey:key + "#src:a", local:true, narrators:["First"]}
+        audiobooks.recordings = [first]
+        const item = page(extensions, promptHost.contentItem)
+        const heading = findChild(item, "biblioYourCopies")
+        verify(!heading.visible)
+        torrents.state = "done"
+        torrents.inventory = [{id:"b".repeat(40),title:"Offline fixture",author:"Author",path:"/fixture/torrent.epub"}]
+        item.refreshLocal()
+        tryVerify(() => heading.visible)
+        findChild(item, "biblioEdition_1").clicked()
+        compare(item.localPath, "/fixture/torrent.epub")
+        const second = Object.assign({}, first, {recordingKey:key + "#src:b", narrators:["Second"]})
+        audiobooks.recordings = [first, second]
+        item.loadAudiobookSources()
+        tryVerify(() => !!findChild(item, "biblioRecording_1"))
+        findChild(item, "biblioRecording_1").clicked()
+        compare(item.selectedRecording, second.recordingKey)
+        item.listen()
+        compare(audioSession.activePairKey, second.recordingKey)
+        const again = page(extensions, promptHost.contentItem)
+        compare(again.localPath, "/fixture/torrent.epub")
+        compare(again.selectedRecording, second.recordingKey)
+        pairs.target = again
+        pairs.clear()
+        again.readAndListen()
+        compare(pairs.count, 1)
+        compare(pairs.signalArguments[0][0].path, "/fixture/torrent.epub")
+        compare(pairs.signalArguments[0][1], second.recordingKey)
+        again.readBook()
+        compare(reads.signalArguments[0][0], "/fixture/torrent.epub")
+        extensions.setRows([{id:"colosseum.well.indexers", enabled:true}])
+        again.showSources("audio")
+        verify(audioSearches > 0)
+        again.abRows = [{slug:"new", infoHash:"c".repeat(40)}]
+        again.activateAudiobookRow(again.abRows[0])
+        compare(audiobooks.downloads, 1)
     }
 
     function test_ebook_torrent_action_installs_tankorent_then_searches() {
         promptHost.directInstall = true
         const item = page(extensions)
+        item.showSources("book")
         item.parent = promptHost.contentItem
         const action = findChild(item, "biblioSetUpTankorent")
         verify(action && action.visible)
@@ -489,6 +545,7 @@ TestCase {
     function test_audiobook_local_works_with_source_disabled_and_without_ebook() {
         audiobooks.downloadedKey = BiblioApi.pairKey("Offline fixture", "Author")
         const item = page(extensions)
+        item.showSources("audio")
         item.parent = promptHost.contentItem
         const status = findChild(item, "biblioAudiobookStatus")
         const action = findChild(item, "biblioAudiobookStatusAction")
@@ -503,6 +560,7 @@ TestCase {
         action.clicked()
         compare(audioSession.paused, true)
         compare(item.localPath, "")
+        item.closeSources()
         compare(audioSearches, 0)
 
         extensions.setRows([{ id: "colosseum.well.indexers", enabled: true }])
@@ -533,6 +591,7 @@ TestCase {
     function test_audiobook_lookup_failure_retries_then_shows_true_empty() {
         extensions.setRows([{ id: "colosseum.well.indexers", enabled: true }])
         const item = page(extensions)
+        item.showSources("audio")
         item.parent = promptHost.contentItem
         const status = findChild(item, "biblioAudiobookStatus")
         const action = findChild(item, "biblioAudiobookStatusAction")
@@ -571,6 +630,7 @@ TestCase {
     }
     function test_audiobookbay_uses_shared_extensions_prompt() {
         const item = page(extensions)
+        item.showSources("audio")
         item.parent = promptHost.contentItem
         extensionRoutes.target = item
         extensionRoutes.clear()

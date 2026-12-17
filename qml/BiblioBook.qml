@@ -7,6 +7,7 @@
 // sources remain explicit external links. Arc 19 keeps those power-user controls acquire-only.
 
 import QtQuick
+import QtCore
 import QtQuick.Controls
 import QtQuick.Effects
 import QtQuick.Window
@@ -77,12 +78,36 @@ Item {
             if (detail.book?.audiobookWorkId && !detail.book.author) Qt.callLater(detail.completeWork)
         }
     }
+    property string sourceMode: ""
+    property real bookScroll: 0
+    property var localRecordings: []
+    Settings { id: preferredBooks; category: "biblioPreferredBooks" }
+    property alias preferenceLocation: preferredBooks.location
+
+    function showSources(mode) {
+        bookScroll = page.contentY
+        sourceMode = mode
+        page.cancelFlick()
+        page.contentY = 0
+        if (mode === "audio") loadAudiobookSources()
+        biblioBackAction.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function closeSources() {
+        if (!sourceMode) return false
+        const button = sourceMode === "audio" ? downloadAudio : downloadBook
+        sourceMode = ""
+        page.cancelFlick()
+        page.contentY = bookScroll
+        button.forceActiveFocus(Qt.BacktabFocusReason)
+        return true
+    }
+
     function listen() {
         if (audioLocal) toggleLocalAudiobook()
         else if (hasAudiobookBridge) audiobookBridgeRequested(audiobookBridge)
         else {
+            showSources("audio")
             startAudiobookLookup()
-            ensureBookItemVisible(audioSources)
         }
     }
 
@@ -229,7 +254,7 @@ Item {
     property var audiobookBridge: null
     signal audiobookBridgeRequested(var bridge)
     signal readAlongRequested(var ebook, string recordingKey)
-    readonly property string selectedRecording: audiobookBridge?.recordingKey || audioRecordingKey
+    readonly property string selectedRecording: audioRecordingKey || audiobookBridge?.recordingKey || ""
     readonly property bool canReadAndListen: !!localPath && !!selectedRecording && !pendingReadActive
 
     function readAndListen() {
@@ -270,7 +295,7 @@ Item {
     function loadAudioTorrents(key) {
         const context = {workId: book?.audiobookWorkId || audiobookBridge?.workId || "",
                          seriesName: book?.seriesContext?.name || "", volume: book?.volumeNumber || ""}
-        const query = key && !audioLocal && tankorentEnabled && book?.author && audioTorrentsRef?.searchBook
+        const query = key && (!audioLocal || sourceMode === "audio") && tankorentEnabled && book?.author && audioTorrentsRef?.searchBook
             ? JSON.stringify([key, book.title, book.author, context]) : ""
         if (query === audioTorKey) return
         cancelAudioTorrents()
@@ -403,8 +428,8 @@ Item {
         root: detail
         editableVerticalExit: true
         titleReady: !!detail.book.title
-        titlePrimary: primaryReadKeyboard
-        titleSections: [bar, coverCol, textCol, seriesHeader, ebookSources, audioSources]
+        titlePrimary: detail.sourceMode ? biblioBackAction : primaryReadKeyboard
+        titleSections: [bar, coverCol, textCol, seriesHeader, owned, ebookSources, audioSources]
     }
     MouseArea { anchors.fill: parent }                 // swallow clicks to the world beneath
     // SOLID page (doctrine: books = page solid, frame OS) — a calm dark reading ground so the busy
@@ -482,7 +507,12 @@ Item {
         })
     }
 
+    property string previousWork: ""
     onBookChanged: {
+        const work = book.pairKey || BiblioApi.pairKey(book.title, book.author)
+        if (previousWork !== work) sourceMode = ""
+        previousWork = work
+        if (page) page.contentY = 0
         if (synopsis) synopsis.expanded = false
         if (book.audiobookWorkId && !book.author) Qt.callLater(detail.completeWork)
         detail.selectedEditionId = String((detail.book && detail.book.editionId) || "")
@@ -540,7 +570,13 @@ Item {
         if (!detail.audiobookBusy(abCol.abState) && abCol.abState !== "done")
             abCol.abActiveSlug = ""
         const downloads = detail.audiobooksRef
-        if (key && detail.audiobookBridge?.recordingKey && downloads && downloads.isDownloaded(detail.audiobookBridge.recordingKey)) {
+        detail.localRecordings = key && downloads?.recordingsForWork
+            ? downloads.recordingsForWork(key).filter(row => row.local && !row.bundle) : []
+        const preferred = detail.localRecordings.find(row => row.preferred)
+        if (preferred) {
+            detail.audioRecordingKey = preferred.recordingKey
+            detail.audioLocal = true
+        } else if (key && detail.audiobookBridge?.recordingKey && downloads && downloads.isDownloaded(detail.audiobookBridge.recordingKey)) {
             detail.audioRecordingKey = detail.audiobookBridge.recordingKey
             detail.audioLocal = true
         } else if (key && !detail.audiobookBridge?.needsChoice && downloads && downloads.isDownloaded(key)) {
@@ -549,7 +585,7 @@ Item {
         }
         detail.loadAudioTorrents(key)
         // Local recording and bridge notifications can arrive during the same search.
-        const lookup = key && !detail.audioLocal && detail.audiobookBayEnabled
+        const lookup = key && (!detail.audioLocal || sourceMode === "audio") && detail.audiobookBayEnabled
             ? JSON.stringify([key, detail.book.title, detail.book.author]) : ""
         if (lookup === detail.abLookupKey) return
         detail.abLookupKey = lookup
@@ -1122,7 +1158,7 @@ Item {
     }
     function toggleLocalAudiobook() {
         if (!detail.audioLocal || !detail.audioSessionRef) return
-        if (!detail.audiobooksRef.isDownloaded(detail.pairKey)) {
+        if (!detail.audiobooksRef.isDownloaded(detail.audioRecordingKey)) {
             detail.loadAudiobookSources()
             return
         }
@@ -1132,8 +1168,12 @@ Item {
         else
             session.openFor(detail.audioRecordingKey, detail.book, false)
     }
+    function chooseRecording(key) {
+        if (audiobooksRef?.setDefaultRecording && audiobooksRef.setDefaultRecording(pairKey, key))
+            loadAudiobookSources()
+    }
     function activateAudiobookRow(row) {
-        if (!row || detail.audioLocal || !row.infoHash) return
+        if (!row || !row.infoHash) return
         row = detail.audioResults.find(item => item.slug === row.slug && item.infoHash === row.infoHash)
         if (!row) return
         const torrent = row.request?.sourceKind === "tankorent"
@@ -1141,9 +1181,13 @@ Item {
         abCol.syncStatus()
         if (detail.audiobookBusy(abCol.abState)) return
         if (!(torrent ? detail.tankorentEnabled : detail.audiobookBayEnabled) || !detail.audiobooksRef) return
-        abCol.failure = ""; abCol.abActiveSlug = row.slug; abCol.abState = "resolving"
         const bookId = (detail.localPath && typeof Reader2Bridge !== 'undefined') ? Reader2Bridge.bookKey(detail.localPath) : ""
         const recording = detail.pairKey + "#src:" + row.infoHash
+        if (detail.localRecordings.some(copy => copy.recordingKey === recording)) {
+            chooseRecording(recording)
+            return
+        }
+        abCol.failure = ""; abCol.abActiveSlug = row.slug; abCol.abState = "resolving"
         if (!detail.audiobooksRef.downloadRecording(torrent
                 ? Object.assign({}, row.request, {bookId: bookId, bookPath: detail.localPath}) : {
             pairKey: detail.pairKey, recordingKey: recording, infoHash: row.infoHash,
@@ -1161,7 +1205,9 @@ Item {
         detail._invalidateReadIntent()
         detail.selectedEditionId = String(id || "").toLowerCase()
         detail.selectedEditionTransport = transport
-        detail.refreshLocal()
+        detail.refreshLocal(true)
+        if (detail.localReadCopy && detail.pairKey)
+            preferredBooks.setValue(Qt.md5(detail.pairKey), transport + ":" + detail.selectedEditionId)
         detail.readError = detail.localPath ? "" : qsTr("This edition is unavailable on this device.")
     }
     function openDownloadedCopy(copy) {
@@ -1176,7 +1222,7 @@ Item {
             editionId: copy.id, editionTransport: copy.transport
         }))
     }
-    function refreshLocal() {
+    function refreshLocal(selecting) {
         const local = detail.preferredVaultCopy
         detail.localReadCopy = null
         detail.localReadCopies = []
@@ -1188,12 +1234,13 @@ Item {
 
         const copies = []
         const wanted = detail.book.pairKey || BiblioApi.pairKey(detail.book.title, detail.book.author)
-        function add(transport, id, path) {
+        function add(transport, id, path, row) {
             id = String(id || "").toLowerCase()
             if (!id || !BiblioApi.readableDownloadedPath(path, detail.epubOnly)
                     || copies.some(copy => copy.path === String(path) || (copy.id === id && copy.transport === transport))) return
             const name = String(path).replace(/\\/g, "/").split("/").pop()
             copies.push({ transport: transport, id: id, path: String(path), label: name,
+                          art: row?.art || "", bytes: Number(row?.bytes || 0),
                           meta: transport === "books" ? qsTr("Downloaded from LibGen") : qsTr("Downloaded torrent") })
         }
         function addInventory(transport, service) {
@@ -1201,18 +1248,27 @@ Item {
             const rows = service.downloadedBooks() || []
             for (const row of rows) {
                 if (!row.missing && BiblioApi.pairKey(row.title, row.author) === wanted)
-                    add(transport, row.id, row.path)
+                    add(transport, row.id, row.path, row)
             }
         }
         const books = detail.booksRef
         const torrents = detail.bookTorrentsRef
+        addInventory("books", books)
+        addInventory("torrent", torrents)
         for (const edition of detail.editions)
             if (books && edition.md5) add("books", edition.md5, books.localBook(edition.md5))
         for (const torrent of detail.torrents)
             if (torrents && torrent.infoHash) add("torrent", torrent.infoHash, torrents.localFile(torrent.infoHash))
-        addInventory("books", books)
-        addInventory("torrent", torrents)
 
+        const preferred = !selecting && wanted ? preferredBooks.value(Qt.md5(wanted), "") : ""
+        const savedCopy = preferred && copies.find(copy => copy.transport + ":" + copy.id === preferred)
+        if (savedCopy) {
+            detail.selectedEditionId = savedCopy.id
+            detail.selectedEditionTransport = savedCopy.transport
+        } else if (preferred === detail.selectedEditionTransport + ":" + detail.selectedEditionId) {
+            detail.selectedEditionId = ""
+            detail.selectedEditionTransport = ""
+        }
         let last = null
         if (!detail.selectedEditionId && detail.progressRef && detail.progressRef.recent) {
             last = LibraryApi.matchBookProgress(detail.collectionEntry(), detail.progressRef.recent("book", 0, true))
@@ -1326,10 +1382,10 @@ Item {
                 idleColor: theme.inkDim
                 hoverColor: theme.ink
                 anchors.verticalCenter: parent.verticalCenter
-                onTriggered: { detail._invalidateReadIntent(); detail.backRequested() }
+                onTriggered: if (!detail.closeSources()) { detail._invalidateReadIntent(); detail.backRequested() }
             }
             Text {
-                text: "Biblio"; color: theme.ink; font.family: theme.display; font.pixelSize: 20
+                text: detail.sourceMode ? qsTr("Sources") : "Biblio"; color: theme.ink; font.family: theme.display; font.pixelSize: 20
                 anchors.verticalCenter: parent.verticalCenter
             }
         }
@@ -1389,11 +1445,24 @@ Item {
             readonly property bool shortLandscape: detail.width >= 680 && detail.height < 520 && width >= 560
             readonly property bool stacked: width < 800 && !shortLandscape
             readonly property real sourceY: Math.max(coverCol.y + coverCol.height, textCol.y + textCol.height) + 34
-            implicitHeight: Math.max(ebookSources.y + ebookSources.height, audioSources.y + audioSources.height) + 36
+            implicitHeight: detail.sourceMode ? sourceTitle.height + 24 + (ebookSources.visible ? ebookSources.height : audioSources.height)
+                                              : sourceY + owned.height
+            Text {
+                id: sourceTitle
+                visible: !!detail.sourceMode
+                width: ebookSources.width
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: detail.bookTitle
+                textFormat: Text.PlainText
+                color: theme.inkDim
+                font.family: theme.display
+                font.pixelSize: 23
+                elide: Text.ElideRight
+            }
             BiblioSeriesHeader {
                 id: seriesHeader
                 width: parent.width
-                visible: !!detail.seriesContext
+                visible: !detail.sourceMode && !!detail.seriesContext
                 height: visible ? implicitHeight : 0
                 heading: detail.seriesContext?.name || ""
                 author: detail.seriesContext?.volumes[0]?.author || ""
@@ -1405,7 +1474,7 @@ Item {
             // ── cover column ──
             Column {
                 id: coverCol
-                visible: !detail.seriesContext
+                visible: !detail.sourceMode && !detail.seriesContext
                 height: visible ? implicitHeight : 0
                 y: seriesHeader.height + 16
                 x: body.stacked ? (body.width - width) / 2 : 0
@@ -1469,6 +1538,7 @@ Item {
             // ── text column ──
             Column {
                 id: textCol
+                visible: !detail.sourceMode
                 anchors.left: body.stacked || !coverCol.visible ? body.left : coverCol.right
                 anchors.leftMargin: body.stacked || !coverCol.visible ? 0 : body.shortLandscape ? 24 : 48
                 anchors.right: parent.right
@@ -1645,15 +1715,167 @@ Item {
                             reference: CollectionsReferences.book(detail.book)
                         }
                     }
-
+                    Grid {
+                        width: parent.width
+                        columns: width >= 420 ? 2 : 1
+                        spacing: 12
+                        BookAction {
+                            id: downloadBook
+                            objectName: "biblioDownloadBook"
+                            width: (parent.width - (parent.columns - 1) * parent.spacing) / parent.columns
+                            height: 60
+                            symbol: "download"
+                            text: qsTr("Download Book")
+                            onClicked: detail.showSources("book")
+                        }
+                        BookAction {
+                            id: downloadAudio
+                            objectName: "biblioDownloadAudiobook"
+                            width: downloadBook.width
+                            height: downloadBook.height
+                            symbol: "download"
+                            text: qsTr("Download Audiobook")
+                            onClicked: detail.showSources("audio")
+                        }
+                    }
                 }
-
+            }
+            Column {
+                id: owned
+                width: Math.min(parent.width, 820)
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: body.sourceY
+                visible: !detail.sourceMode
+                spacing: 10
+                BiblioLocalCopies {
+                    width: parent.width
+                    copies: detail.vaultCopies
+                    onCopyRequested: copy => detail.readVaultCopy(copy)
+                }
+                Text {
+                    objectName: "biblioYourCopies"
+                    visible: detail.localReadCopies.length > 1 || detail.localRecordings.length > 1
+                    text: qsTr("Your copies")
+                    color: theme.ink
+                    font.family: theme.display
+                    font.pixelSize: 30
+                }
+                Repeater {
+                    model: [detail.localReadCopies, detail.localRecordings]
+                    delegate: Column {
+                        id: group
+                        required property var modelData
+                        required property int index
+                        readonly property bool audio: index === 1
+                        width: owned.width
+                        visible: modelData.length > 1
+                        spacing: 6
+                        Text {
+                            text: group.audio ? qsTr("Audiobooks") : qsTr("Books")
+                            font.family: theme.ui
+                            font.pixelSize: 14
+                            color: theme.inkDim
+                        }
+                        Repeater {
+                            model: group.visible ? group.modelData : []
+                            delegate: ExtensionsActionButton {
+                                id: choice
+                                required property var modelData
+                                required property int index
+                                readonly property var copy: modelData
+                                readonly property bool chosen: group.audio
+                                    ? detail.selectedRecording === copy.recordingKey
+                                    : detail.localReadCopy?.path === copy.path
+                                readonly property string label: group.audio
+                                    ? AudiobookFlowData.names(copy.narrators).join(", ") || qsTr("Recording %1").arg(index + 1)
+                                    : qsTr("%1 edition").arg(copy.path.split(".").pop().toUpperCase())
+                                readonly property string info: {
+                                    if (group.audio) {
+                                        const number = AudiobookFlowData.names(copy.narrators).length
+                                            ? qsTr("Recording %1").arg(index + 1) : ""
+                                        return [copy.format, copy.language, copy.abridgement, number].filter(Boolean).join("  ·  ")
+                                    }
+                                    const entry = detail.progressRef?.get?.("book", copy.id)
+                                    const progress = Number.isFinite(entry?.progress)
+                                        ? qsTr("%1% read").arg(Math.round(entry.progress * 100)) : ""
+                                    const size = copy.bytes ? (copy.bytes / 1048576).toFixed(1) + " MB" : ""
+                                    return [qsTr("Copy %1").arg(index + 1), progress, size, copy.meta].filter(Boolean).join("  ·  ")
+                                }
+                                objectName: (group.audio ? "biblioRecording_" : "biblioEdition_") + index
+                                width: group.width
+                                height: 82
+                                padding: 0
+                                hoverEnabled: true
+                                Accessible.name: label + ", " + info
+                                Accessible.checkable: true
+                                Accessible.checked: chosen
+                                onKeyboardFocusReceived: detail.ensureBookItemVisible(choice)
+                                onClicked: {
+                                    if (group.audio) detail.chooseRecording(copy.recordingKey)
+                                    else detail.selectDownloadedCopy(copy.transport, copy.id)
+                                }
+                                background: Rectangle {
+                                    radius: 14
+                                    color: choice.hovered ? "#20ffffff" : choice.chosen ? "#14edc462" : "#0fffffff"
+                                    border.color: choice.visualFocus ? theme.gold : choice.chosen ? "#66edc462" : "#18ffffff"
+                                }
+                                contentItem: Item {
+                                    Image {
+                                        id: jacket
+                                        x: 14
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: group.audio ? 54 : 40
+                                        height: group.audio ? 54 : 58
+                                        source: choice.copy.art || (group.audio && detail.book.audioCover) || detail.bookCover || ""
+                                        fillMode: Image.PreserveAspectFit
+                                        asynchronous: true
+                                    }
+                                    Column {
+                                        x: jacket.x + jacket.width + 14
+                                        width: parent.width - x - 48
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 4
+                                        Text {
+                                            width: parent.width
+                                            text: choice.label
+                                            textFormat: Text.PlainText
+                                            font.family: theme.display
+                                            font.pixelSize: 19
+                                            color: theme.ink
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            width: parent.width
+                                            text: choice.info
+                                            textFormat: Text.PlainText
+                                            font.family: theme.ui
+                                            font.pixelSize: 13
+                                            color: theme.inkDim
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                    CollectionsUi.CollectionIcon {
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 16
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        visible: choice.chosen
+                                        name: "check"
+                                        strokeColor: theme.gold
+                                        width: 22; height: 22
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             Column {
                 id: ebookSources
                 objectName: "biblioEbookSources"
-                width: body.stacked ? body.width : (body.width - 38)/2
-                y: body.sourceY
+                visible: detail.sourceMode === "book"
+                width: Math.min(body.width, 640)
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: sourceTitle.height + 24
                 Item {
                     width: Math.min(parent.width, 640)
                     height: 46
@@ -1672,7 +1894,7 @@ Item {
                 }
                 Item {
                     width: parent.width
-                    height: body.stacked ? bookChoices.implicitHeight : Math.max(bookChoices.implicitHeight, audioChoices.implicitHeight)
+                    height: bookChoices.implicitHeight
                     Column {
                         id: bookChoices
                         width: parent.width
@@ -1685,12 +1907,15 @@ Item {
                             displayText: qsTr("Edition · %1").arg(currentText)
                             onActivated: index => detail.volumeRequested(Object.assign({}, detail.book, model[index]))
                         }
-                        BiblioLocalCopies {
-                            width: Math.min(parent.width, 640)
-                            copies: detail.vaultCopies
-                            onCopyRequested: copy => detail.readVaultCopy(copy)
-                        }
                     }
+                }
+                Text {
+                    width: parent.width
+                    visible: !!detail.readError
+                    text: detail.readError
+                    textFormat: Text.PlainText
+                    color: "#e6a3a3"
+                    wrapMode: Text.Wrap
                 }
                 Item { width: 1; height: 24; visible: detail.tankorentEnabled }
                 Text {
@@ -1972,8 +2197,9 @@ Item {
                 id: audioSources
                 objectName: "biblioAudioSources"
                 width: ebookSources.width
-                x: body.stacked ? 0 : ebookSources.width + 38
-                y: body.stacked ? ebookSources.y + ebookSources.height + 32 : body.sourceY
+                visible: detail.sourceMode === "audio"
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: sourceTitle.height + 24
                 Item {
                     width: parent.width
                     height: 46
@@ -1984,7 +2210,7 @@ Item {
                 }
                 Item {
                     width: parent.width
-                    height: body.stacked ? audioChoices.implicitHeight : Math.max(bookChoices.implicitHeight, audioChoices.implicitHeight)
+                    height: audioChoices.implicitHeight
                     Column {
                         id: audioChoices
                         width: parent.width
@@ -2017,7 +2243,7 @@ Item {
                 Item { width: 1; height: 12 }
                 SourceExtensionPrompt {
                     width: Math.min(parent.width, 640)
-                    visible: !detail.audioLocal && !detail.tankorentEnabled
+                    visible: !detail.tankorentEnabled
                     namePrefix: "audiobookSource"
                     message: qsTr("Enable Tankorent to find audiobook downloads.")
                     androidHost: detail.androidHost
@@ -2102,7 +2328,9 @@ Item {
                             }
                         }
                         Item {
-                            visible: detail.audioLocal || (detail.audiobookBayEnabled &&
+                            id: lookupStatus
+                            readonly property bool localOnly: detail.audioLocal && !detail.audiobookBayEnabled
+                            visible: localOnly || (detail.audiobookBayEnabled &&
                                 (detail.abLoading || detail.abLookupUnavailable || detail.abRows.length === 0))
                             width: parent.width; height: 52
                             Text {
@@ -2111,7 +2339,7 @@ Item {
                                 anchors.right: legacyAudiobookAction.visible ? legacyAudiobookAction.left : parent.right
                                 anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: detail.audioLocal ? qsTr("Downloaded")
+                                text: lookupStatus.localOnly ? qsTr("Downloaded")
                                     : detail.abLoading ? qsTr("Searching AudioBookBay…")
                                     : detail.abLookupUnavailable ? (detail.abRows.length ? qsTr("Some editions unavailable") : qsTr("AudioBookBay unavailable"))
                                     : qsTr("No matching AudioBookBay editions")
@@ -2119,23 +2347,23 @@ Item {
                                 wrapMode: Text.WordWrap
                             }
                             BookAction {
-                                quiet: true; symbol: detail.audioLocal ? (detail.audioPlayingHere ? "pause" : "headphones") : "reset"
+                                quiet: true; symbol: lookupStatus.localOnly ? (detail.audioPlayingHere ? "pause" : "headphones") : "reset"
                                 id: legacyAudiobookAction
                                 objectName: "biblioAudiobookStatusAction"
                                 anchors.right: parent.right; anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
-                                visible: detail.audioLocal ? !!detail.audioSessionRef
+                                visible: lookupStatus.localOnly ? !!detail.audioSessionRef
                                     : detail.abLookupUnavailable
-                                text: detail.audioLocal ? (detail.audioPlayingHere ? qsTr("Pause") : qsTr("Listen"))
+                                text: lookupStatus.localOnly ? (detail.audioPlayingHere ? qsTr("Pause") : qsTr("Listen"))
                                     : qsTr("Retry")
                                 onClicked: {
-                                    if (detail.audioLocal) detail.toggleLocalAudiobook()
+                                    if (lookupStatus.localOnly) detail.toggleLocalAudiobook()
                                     else detail.startAudiobookLookup()
                                 }
                             }
                         }
                         Item {
-                            visible: !detail.audioLocal && detail.tankorentEnabled && (detail.audioTorToken !== ""
+                            visible: detail.tankorentEnabled && (detail.audioTorToken !== ""
                                 || detail.audioTorError !== "" || !detail.audioTorRows.length)
                             width: parent.width; height: Math.max(52, audioStatus.implicitHeight + 16)
                             Text {
@@ -2167,7 +2395,9 @@ Item {
                                 required property int index
                                 width: parent.width; height: 84
                                 // this row reflects the download state ONLY if it's the active pick
-                                readonly property string rowState: (modelData.slug === abCol.abActiveSlug) ? abCol.abState : "idle"
+                                readonly property string rowState: detail.localRecordings.some(copy =>
+                                    copy.recordingKey === detail.pairKey + "#src:" + modelData.infoHash) ? "done"
+                                    : (modelData.slug === abCol.abActiveSlug) ? abCol.abState : "idle"
                                 Rectangle { anchors.fill: parent; color: audiobookList.activeFocus && audiobookList.currentIndex === index
                                     ? Qt.rgba(0.94,0.77,0.29,0.11)
                                     : (abRowMa.containsMouse ? Qt.rgba(1,1,1,0.06) : "transparent") }

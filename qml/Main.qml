@@ -1810,7 +1810,7 @@ Window {
             else win.closeDownloadsPage()
             return
         case "profile": phoneShell.closeProfilePage(); return
-        case "book": win.closeBook(); return
+        case "book": if (!bookLayer.item?.closeSources()) win.closeBook(); return
         case "audiobook": audiobookFlow.back(); return
         case "theatreSeries":
             // Native Back (PF-03) closes the title's visible transient first (episode

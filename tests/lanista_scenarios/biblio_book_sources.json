@@ -1,0 +1,25 @@
+{
+  "name": "biblio-book-sources",
+  "covers": ["qml/BiblioBook.qml", "qml/Main.qml"],
+  "steps": [
+    {"cmd": "ui-wait-for", "label": "Check bootSplash visible", "payload": {"object": "bootSplash", "prop": "visible", "value": false, "timeout_ms": 60000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
+    {"cmd": "ui-click", "label": "Open accountWelcomeContinueLocal", "payload": {"target": "accountWelcomeContinueLocal"}},
+    {"cmd": "ui-wait-for", "label": "Check homePageFlickable visible", "payload": {"object": "homePageFlickable", "prop": "visible", "value": true, "timeout_ms": 60000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
+    {"cmd": "ui-click", "label": "Open modePill_Biblio", "payload": {"target": "modePill_Biblio"}},
+    {"cmd": "ui-wait-for", "label": "Check biblioFeaturedCarousel visible", "payload": {"object": "biblioFeaturedCarousel", "prop": "visible", "value": true, "timeout_ms": 60000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
+    {"cmd": "ui-click", "label": "Open featuredPrimaryAction_0", "payload": {"target": "featuredPrimaryAction_0"}},
+    {"cmd": "ui-wait-for", "label": "Check biblioBookDetail visible", "payload": {"object": "biblioBookDetail", "prop": "visible", "value": true, "timeout_ms": 60000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
+    {"cmd": "ui-wait-for", "label": "Check biblioDownloadBook visible", "payload": {"object": "biblioDownloadBook", "prop": "visible", "value": true, "timeout_ms": 60000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
+    {"cmd": "ui-click", "label": "Open biblioDownloadBook", "payload": {"target": "biblioDownloadBook"}},
+    {"cmd": "ui-wait-for", "label": "Check biblioBookDetail sourceMode", "payload": {"object": "biblioBookDetail", "prop": "sourceMode", "value": "book", "timeout_ms": 60000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
+    {"cmd": "ui-wait-for", "label": "Check biblioEbookSources visible", "payload": {"object": "biblioEbookSources", "prop": "visible", "value": true, "timeout_ms": 60000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
+    {"cmd": "ui-click", "label": "Open biblioBookBack", "payload": {"target": "biblioBookBack"}},
+    {"cmd": "ui-wait-for", "label": "Check biblioPrimaryRead visible", "payload": {"object": "biblioPrimaryRead", "prop": "visible", "value": true, "timeout_ms": 60000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
+    {"cmd": "ui-wait-for", "label": "Check biblioDownloadAudiobook visible", "payload": {"object": "biblioDownloadAudiobook", "prop": "visible", "value": true, "timeout_ms": 60000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
+    {"cmd": "ui-click", "label": "Open biblioDownloadAudiobook", "payload": {"target": "biblioDownloadAudiobook"}},
+    {"cmd": "ui-wait-for", "label": "Check biblioBookDetail sourceMode", "payload": {"object": "biblioBookDetail", "prop": "sourceMode", "value": "audio", "timeout_ms": 60000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
+    {"cmd": "ui-wait-for", "label": "Check biblioAudioSources visible", "payload": {"object": "biblioAudioSources", "prop": "visible", "value": true, "timeout_ms": 60000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
+    {"cmd": "ui-keypress", "label": "Shell Back returns to the book", "payload": {"key": "Escape"}},
+    {"cmd": "ui-wait-for", "label": "Check biblioPrimaryRead visible", "payload": {"object": "biblioPrimaryRead", "prop": "visible", "value": true, "timeout_ms": 60000}, "expect": [{"path": "matched", "op": "==", "value": true}]}
+  ]
+}
