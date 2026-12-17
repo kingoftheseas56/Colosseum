@@ -16,6 +16,7 @@ Item {
 
     function pointAt(p) {
         if (!enabled) return
+        touchReturn.stop()
         keyboard = false
         havePointer = true
         location = p
@@ -26,22 +27,43 @@ Item {
         enabled: tracker.enabled
         blocking: false
         readonly property point position: point.position
-        onPositionChanged: if (hovered) tracker.pointAt(position)
+        onPositionChanged: {
+            if (hovered && (!tracker.havePointer || position.x !== tracker.location.x || position.y !== tracker.location.y))
+                tracker.pointAt(position)
+        }
         onHoveredChanged: {
             if (hovered) tracker.pointAt(position)
-            else tracker.havePointer = false
+            else {
+                tracker.havePointer = false
+                if (!tracker.keyboard) tracker.watchedImage = null
+            }
         }
     }
     PointHandler {
         parent: tracker.scene
         enabled: tracker.enabled
         acceptedDevices: PointerDevice.TouchScreen
-        onActiveChanged: if (active) tracker.pointAt(point.position)
+        onActiveChanged: {
+            if (active) tracker.pointAt(point.position)
+            else if (!tracker.keyboard) touchReturn.restart()
+        }
+    }
+    Timer {
+        id: touchReturn
+        interval: 1700
+        onTriggered: if (!tracker.keyboard) {
+            tracker.havePointer = false
+            tracker.watchedImage = null
+        }
     }
     Connections {
         target: tracker.shell
         function onActiveFocusItemChanged() {
-            if (!tracker.enabled || !tracker.shell.activeFocusItem) return
+            if (!tracker.enabled) return
+            if (!tracker.shell.activeFocusItem) {
+                if (tracker.keyboard) tracker.watchedImage = null
+                return
+            }
             tracker.keyboard = true
             settle.restart()
         }
@@ -68,8 +90,15 @@ Item {
         for (let node = item; node; node = node.parent) {
             if (node.opacity <= 0) return false
             if (node.clip || node === surface) {
-                const p = item.mapToItem(node, item.width / 2, item.height / 2)
-                if (p.x < 0 || p.x > node.width || p.y < 0 || p.y > node.height) return false
+                // A single keyboard focus item can span an entire scrolling shelf.
+                if (keyboard && item.keyboardArtwork) {
+                    const rect = item.mapToItem(node, 0, 0, item.width, item.height)
+                    if (rect.x >= node.width || rect.y >= node.height ||
+                            rect.x + rect.width <= 0 || rect.y + rect.height <= 0) return false
+                } else {
+                    const p = item.mapToItem(node, item.width / 2, item.height / 2)
+                    if (p.x < 0 || p.x > node.width || p.y < 0 || p.y > node.height) return false
+                }
             }
             if (node === surface) return true
         }
@@ -79,7 +108,7 @@ Item {
     // Explicit artwork wins over logos, masks and decorative layers. For
     // ordinary pictures use the already resolved source, never an icon.
     function at(node, point) {
-        if (!node.visible || node.opacity <= 0) return null
+        if (!node.visible || node.opacity <= 0 || node.ambientDecoration) return null
         const inside = point.x >= 0 && point.y >= 0 && point.x < node.width && point.y < node.height
         if (!inside && (node.clip || (node.width > 0 && node.height > 0))) return null
         if (inside && node.ambientArtwork) return node
@@ -98,7 +127,7 @@ Item {
     }
     readonly property string currentArt: {
         if (!watchedImage) return ""
-        const url = watchedImage.ambientArtwork || (watchedImage instanceof Image
+        const url = (keyboard && watchedImage.keyboardArtwork) || watchedImage.ambientArtwork || (watchedImage instanceof Image
             && watchedImage.status === Image.Ready ? String(watchedImage.source) : "")
         return url ? String(Qt.resolvedUrl(url, watchedImage)) : ""
     }
@@ -115,7 +144,15 @@ Item {
             let p = tracker.location
             if (tracker.keyboard) {
                 const focus = tracker.shell.activeFocusItem
-                if (!tracker.presented(focus) || focus.width >= root.width * 0.95) return
+                if (tracker.presented(focus) && focus.keyboardArtwork) {
+                    tracker.scrollOwner = null
+                    tracker.watchedImage = focus
+                    return
+                }
+                if (!tracker.presented(focus) || focus.width >= root.width * 0.95) {
+                    tracker.watchedImage = null
+                    return
+                }
                 p = focus.mapToItem(tracker.scene, focus.width / 2, focus.height / 2)
             } else if (!tracker.havePointer) return
             const found = tracker.at(root, root.mapFromItem(tracker.scene, p.x, p.y))

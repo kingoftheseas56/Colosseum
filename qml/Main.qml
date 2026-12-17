@@ -461,7 +461,15 @@ Window {
     function seedPoster(cover) {
         if (cover && ambientPosters && !win.immersiveSurfaceOpen) wall.seed(cover)
     }
+    // Universe artwork lights the page's own wallpaper. Leave the shell's
+    // previous poster intact for the return trip.
+    readonly property bool lightingUniverse: artworkTracker.surface === universeLayer
+        && universeLayer.visible && (universeLayer.templatePage.length > 0 || universeLayer.plain)
+    readonly property string universeArtwork: lightingUniverse && artworkTracker.enabled
+        && artworkTracker.currentArt && artworkTracker.presented(artworkTracker.watchedImage)
+        ? artworkTracker.currentArt : ""
     function followPoster(cover) {
+        if (lightingUniverse) return
         if (cover && ambientPosters && !win.immersiveSurfaceOpen) wall.follow(cover)
     }
     property string wallpaperSource: win.defaultWallpaperSource

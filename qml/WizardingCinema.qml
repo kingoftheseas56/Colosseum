@@ -63,6 +63,7 @@ Column {
 
     KeyboardAction {
         id: stage
+        readonly property string keyboardArtwork: root.selectedFilm?.cover || ""
         objectName: "wizardingCinemaStage"
         width: root.width
         height: compact ? Math.min(560, Math.max(280, width * 1.08))
@@ -98,6 +99,7 @@ Column {
 
         Image {
             anchors.fill: parent
+            readonly property bool ambientDecoration: true
             source: stage.compact ? root.compactWall : root.wall
             mipmap: true
         }

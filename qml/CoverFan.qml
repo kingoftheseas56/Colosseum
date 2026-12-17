@@ -24,6 +24,7 @@ Item {
     readonly property bool maskCovers: GraphicsInfo.api !== GraphicsInfo.Software
     readonly property int count: Math.min(5, books.length)
     property int currentIndex: count > 0 ? 0 : -1
+    readonly property string keyboardArtwork: books[currentIndex]?.cover || ""
     signal activated(int index)
 
     width: 560

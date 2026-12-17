@@ -8,13 +8,26 @@ Item {
     property string requested: ""
     property int front: -1
     property bool allowed: true
-    opacity: allowed ? 0.68 : 0
-    Behavior on opacity { NumberAnimation { duration: 360 } }
+    // On Universe pages the existing painting is the resting state.
+    property bool universeLighting: false
+    readonly property string lightingSource: universeLighting && visible && Window.window
+        ? (Window.window.universeArtwork || "") : ""
+    function updateLighting() {
+        if (!universeLighting) return
+        if (lightingSource) follow(lightingSource)
+        else {
+            settle.stop()
+            requested = ""
+        }
+    }
+    onLightingSourceChanged: Qt.callLater(updateLighting)
+    opacity: !allowed ? 0 : !universeLighting ? 0.68 : requested && front >= 0 ? 0.40 : 0
+    Behavior on opacity { NumberAnimation { duration: ambient.universeLighting ? 650 : 360 } }
     // The Home shelf's manga and comics tints are available even on a cold offline launch.
     Rectangle {
         anchors.fill: parent
         opacity: Math.max(0, 1 - first.opacity - second.opacity)
-        visible: opacity > 0.001
+        visible: !ambient.universeLighting && opacity > 0.001
         gradient: Gradient {
             orientation: Gradient.Horizontal
             GradientStop { position: 0; color: "#532f49" }
@@ -70,7 +83,7 @@ Item {
             scale: Math.max(field.width / 64, field.height / 40)
             source: photo
             blurEnabled: true; blur: 1; blurMax: 32
-            saturation: 0.68; brightness: -0.12
+            saturation: 0.68; brightness: ambient.universeLighting ? 0.02 : -0.12
             autoPaddingEnabled: false
             layer.enabled: true
             layer.textureSize: Qt.size(96,72)

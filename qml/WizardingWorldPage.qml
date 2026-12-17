@@ -490,6 +490,7 @@ FocusScope {
         source: "../assets/wallpaper/colosseum-tide.jpg"
         fillMode: Image.PreserveAspectCrop
     }
+    PosterAtmosphere { anchors.fill: parent; universeLighting: true; visible: !root.openShelf }
 
     // The black ground travels with the credits, below page content and house chrome.
     Rectangle {

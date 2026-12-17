@@ -107,6 +107,7 @@ Item {
     }
 
     Rectangle { anchors.fill: parent; color: "#0c0e11" }
+    PosterAtmosphere { anchors.fill: parent; universeLighting: true }
 
     Flickable {
         id: page
@@ -258,6 +259,7 @@ Item {
 
                     ListView {
                         id: sectionRail
+                        readonly property string keyboardArtwork: currentItem?.art || currentItem?.coverUrl || ""
                         width: section.width
                         focusPolicy: count > 0 ? Qt.TabFocus : Qt.NoFocus
                         currentIndex: count > 0 ? 0 : -1

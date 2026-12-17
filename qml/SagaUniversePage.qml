@@ -469,6 +469,7 @@ Item {
             asynchronous: true; cache: true
             fillMode: Image.PreserveAspectCrop
         }
+        PosterAtmosphere { anchors.fill: parent; universeLighting: true }
         // Harbor's directional scrims keep the world visible behind the content.
         Rectangle {
             anchors.fill: parent
@@ -734,6 +735,8 @@ Item {
                         // move between the forms of the same story; Enter opens the work.
                         Item {
                             id: gridFocus
+                            readonly property string keyboardArtwork: activeFocus && current?.item
+                                ? root.itemCover(current.item) : ""
                             objectName: "sagaGridFocus"
                             anchors.fill: parent
                             property int row: 0
@@ -1332,6 +1335,7 @@ Item {
     // ---- one work. A book and a film are the same tile; a spanning show wears its backdrop ----
     component SagaTile: Rectangle {
         id: tile
+        readonly property string ambientArtwork: String(art.source)
         property var item: null
         property string form: "tile"       // tile | center | banner
         property bool ring: false          // the keyboard is here
@@ -1513,6 +1517,8 @@ Item {
             // one keyboard stop per shelf: Left/Right move, Enter opens
             Item {
                 id: shelfFocus
+                readonly property string keyboardArtwork: activeFocus && shelf.items[index]
+                    ? root.itemCover(shelf.items[index]) : ""
                 objectName: "sagaShelfFocus"
                 anchors.fill: parent
                 property int index: 0

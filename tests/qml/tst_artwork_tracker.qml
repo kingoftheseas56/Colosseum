@@ -12,6 +12,8 @@ TestCase {
         id: shell
         width: 940; height: 650; visible: true
         property string shown: ""
+        readonly property string universeArtwork: observer.currentArt
+        UI.PosterAtmosphere { id: light; anchors.fill: parent; universeLighting: true }
         property int clicks: 0
         function followPoster(url) { shown = String(url) }
         function cueArtwork(item, url) { if (observer.presented(item)) followPoster(url) }
@@ -21,6 +23,11 @@ TestCase {
             Item {
                 id: page
                 anchors.fill: parent
+                Item {
+                    id: rowFocus
+                    width: page.width * 4; height: 120; y: 450
+                    property string keyboardArtwork: a
+                }
                 Vinyl.VinylTileArt {
                     id: album
                     artworkSource: a
@@ -68,6 +75,22 @@ TestCase {
         tribute.index = 0
         spine.keyboardSelected = false
         shell.shown = ""
+    }
+    function test_universe_lighting() {
+        mouseMove(film, 40, 40)
+        tryVerify(() => light.requested.endsWith("film-tt0097814.jpg"))
+        tryVerify(() => light.opacity > 0.3)
+        mouseMove(page, 820, 410)
+        tryCompare(light, "requested", "")
+        tryCompare(light, "opacity", 0)
+        shell.requestActivate()
+        tryCompare(shell, "active", true)
+        rowFocus.forceActiveFocus(Qt.TabFocusReason)
+        tryCompare(light, "requested", a)
+        rowFocus.keyboardArtwork = b
+        tryCompare(light, "requested", b)
+        page.forceActiveFocus()
+        tryCompare(light, "opacity", 0)
     }
     function test_pointer_and_focus() {
         mouseMove(album, 65, 60)

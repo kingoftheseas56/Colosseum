@@ -398,6 +398,7 @@ Item {
             asynchronous: true; cache: true
             fillMode: Image.PreserveAspectCrop
         }
+        PosterAtmosphere { anchors.fill: parent; universeLighting: true }
         Rectangle {
             anchors.fill: parent
             gradient: Gradient {
@@ -1133,6 +1134,8 @@ Item {
                     // across the runs (the mock's contract: Left/Right over every work)
                     Item {
                         id: rowFocus
+                        readonly property string keyboardArtwork: activeFocus && medium.flatWorks[currentIndex]
+                            ? root.itemCover(medium.flatWorks[currentIndex]) : ""
                         objectName: "shelvesRowFocus_" + medium.key
                         anchors.fill: parent
                         property int currentIndex: medium.flatWorks.length > 0 ? 0 : -1
@@ -1374,6 +1377,8 @@ Item {
 
                 Item {
                     id: tableFocus
+                    readonly property string keyboardArtwork: activeFocus && table.rows[table.currentIndex]
+                        ? root.itemCover(table.rows[table.currentIndex]) : ""
                     objectName: "shelvesTableFocus_" + table.key
                     anchors.fill: parent
                     focusPolicy: table.total > 0 ? Qt.TabFocus : Qt.NoFocus
@@ -1437,6 +1442,7 @@ Item {
     //      source and its adaptations carry equal weight ----
     component ShelfTile: Rectangle {
         id: tile
+        readonly property string ambientArtwork: String(art.source)
         property bool imageRequestAllowed: false
         readonly property string imageIdentity: root.keyOf(tile.item)
         property bool imageRequested: false

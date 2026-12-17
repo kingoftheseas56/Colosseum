@@ -5,6 +5,7 @@ Item {
 
     required property string title
     required property url artwork
+    readonly property string ambientArtwork: String(artwork)
     property string bookAuthor: "J.K. Rowling"
     property string treatment: "flat"
     property color bindingColor: "#252734"

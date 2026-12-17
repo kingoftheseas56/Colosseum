@@ -54,6 +54,7 @@ FocusScope {
         anchors.fill: parent
         color: "#101017"
     }
+    PosterAtmosphere { anchors.fill: parent; universeLighting: true }
 
     Item {
         id: header
@@ -165,6 +166,7 @@ FocusScope {
 
     CataloguePosterGrid {
         id: wall
+        readonly property string keyboardArtwork: currentItem?.ambientArtwork || ""
         objectName: "universeSeeAllPosterWall"
         anchors.left: parent.left
         anchors.right: parent.right

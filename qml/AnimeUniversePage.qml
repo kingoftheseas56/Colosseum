@@ -241,6 +241,7 @@ FocusScope {
             asynchronous: true
             sourceSize.width: 1400
         }
+        PosterAtmosphere { anchors.fill: parent; universeLighting: true; visible: !root.openShelf }
         Rectangle {
             anchors.fill: parent
             gradient: Gradient {
