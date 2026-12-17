@@ -25,6 +25,7 @@ Item {
     property real contentBottomInset: 0
     objectName: "biblioBookDetail"   // test-only seam: Lanista qml-get reads localPath/readError/pendingReadTransport
     property var book: ({})
+    property var copiesIntent: null
     property var audiobookCatalog: null
     signal volumeRequested(var volume)
     readonly property var seriesContext: book.seriesContext || null
