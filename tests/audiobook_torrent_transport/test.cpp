@@ -253,6 +253,18 @@ private slots:
   QTest::addColumn<QString>("path");
   QTest::newRow("traversal")<<"../outside.mp3";QTest::newRow("absolute")<<"C:/outside.mp3";
   QTest::newRow("unc")<<"//server/outside.mp3";QTest::newRow("empty-segment")<<"Book//one.mp3";
+  QTest::newRow("padding-traversal")<<".pad/../outside.mp3";
+ }
+ void paddingFilesAreSkipped() {
+  // BitTorrent v2/hybrid padding: ".pad/<bytes>", never on disk, names may repeat.
+  QTemporaryDir root(evidence+"/padding-XXXXXX");FakeEngine engine;
+  engine.manifests[A]={QJsonObject{{"index",0},{"name","Book/one.mp3"},{"size",2}},
+                       QJsonObject{{"index",1},{"name",".pad/1043394"},{"size",1043394}},
+                       QJsonObject{{"index",2},{"name","Book/two.mp3"},{"size",3}},
+                       QJsonObject{{"index",3},{"name",".pad/1043394"},{"size",1043394}}};
+  AudiobookTorrentTransport transport(&engine,{500,500,5});QSignalSpy failed(&transport,&AudiobookTorrentTransport::failed);
+  transport.start(1,A,root.path());QTRY_COMPARE_WITH_TIMEOUT(engine.priorities.size(),1,500);
+  QCOMPARE(failed.size(),0);QCOMPARE(engine.priorities[0],QVector<int>({4,0,4,0}));
  }
  void invalidManifest() {
   QFETCH(QString,path);QTemporaryDir root(evidence+"/invalid-XXXXXX");FakeEngine engine;

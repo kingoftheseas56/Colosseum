@@ -205,6 +205,13 @@ void AudiobookTorrentTransport::admit(quint64 g,const QJsonArray& files) {
     for(int i=0;i<files.size();++i) {
         const auto row=files[i].toObject();QString path=row.value("name").toString();path.replace('\\','/');
         const qint64 size=row.value("size").toVariant().toLongLong();const auto parts=path.split('/');
+        // Padding files (".pad/<bytes>", BitTorrent v2/hybrid alignment) are never
+        // written to disk and may legitimately share a name; never select them.
+        static const QRegularExpression padding(QStringLiteral(R"(^\.pad/\d{1,19}$)"));
+        if(padding.match(path).hasMatch() && row.value("index").isDouble() && row.value("index").toDouble()==i
+           && row.value("size").isDouble() && size>=0) {
+            allPaths.append(path);continue;
+        }
         if(!row.value("index").isDouble() || row.value("index").toDouble()!=i || !row.value("size").isDouble()
            || row.value("size").toDouble()!=double(size) || path.isEmpty() || path.size()>2048 || QDir::isAbsolutePath(path)
            || path.contains(':') || path.contains(QChar::Null) || parts.contains("..") || parts.contains(".") || parts.contains("")
