@@ -156,7 +156,7 @@ void BookTorrentDownloader::applyMetadata(Job* job, const QJsonArray& files)
 
 void BookTorrentDownloader::startPayload(Job *job)
 {
-    if (!DownloadQueue::instance().enter(job->admission, this,
+    if (!DownloadQueue::instance().enterTorrent(job->admission, this,
             QStringLiteral("book-torrent:") + job->infoHash, [this, job] { startPayload(job); })) return;
     m_engine->startTorrent(job->infoHash, {});
 }

@@ -115,6 +115,7 @@
 #include "engine/ColosseumTitleIdentityRegistry.h"
 #include "engine/RatingsReviewsProviderReadProjection.h"
 #include "engine/LocalDownloads.h"
+#include "engine/DownloadBandwidth.h"
 #include "engine/DownloadLocation.h"
 #include "engine/DownloadMediaPaths.h"
 #include "engine/DownloadMoveController.h"
@@ -1630,6 +1631,9 @@ int main(int argc, char *argv[]) {
     audiobooks->setTorrentTransport(new AudiobookTorrentTransport(audiobookEngine, audiobooks));
 #endif
     torrentEngine->setGlobalSeedingRules(0.f, 1);
+    DownloadBandwidth::instance().bindTorrentEngine(torrentEngine, [torrentEngine](int bytesPerSecond) {
+        torrentEngine->setGlobalSpeedLimits(bytesPerSecond, -1);
+    });
 
     // Book torrents shelf (Biblio): federated indexer search + engine-fed single-file pull.
     // searchNam = pinned + UA-stamped + UNCACHED CachingNam (live seeder counts, no stale

@@ -24,6 +24,7 @@ public:
         QString key;
         Wake wake;
         bool running = false;
+        bool torrent = false;
         bool held = false;
         ~Entry() { DownloadQueue::instance().remove(this); }
     };
@@ -51,6 +52,18 @@ public:
         ticket->wake = {};
         schedule();
         return true;
+    }
+
+    bool enterTorrent(Ticket &ticket, QObject *owner, const QString &key, Wake wake) {
+        if (!enter(ticket, owner, key, std::move(wake))) return false;
+        ticket->torrent = true;
+        return true;
+    }
+    int torrentJobs() const {
+        int count = 0;
+        for (auto *entry : m_entries)
+            if (entry->owner && entry->running && entry->torrent) ++count;
+        return count;
     }
 
     int limit() const { return m_limit; }

@@ -896,35 +896,58 @@ Item {
                     Accessible.name: qsTr("Current download folder") + " " + text
                 }
 
-                Rectangle {
-                    width: Math.min(parent.width, locationLabel.implicitWidth + 28)
-                    height: 36
-                    radius: 18
-                    enabled: root.locationApi && !root.locationApi.working
-                    opacity: enabled ? 1 : 0.5
-                    color: locationInput.interactionActive ? "#ffd968" : theme.gold
-                    Text {
-                        id: locationLabel
-                        anchors.centerIn: parent
-                        text: root.locationApi && root.locationApi.pending
-                            ? qsTr("Resume download move") : qsTr("Change download location")
-                        color: "#111217"
-                        font.family: theme.ui
-                        font.pixelSize: 13
-                        font.weight: Font.DemiBold
-                    }
-                    KeyboardAction {
-                        id: locationInput
-                        objectName: "changeDownloadLocationAction"
-                        anchors.fill: parent
-                        accessibleName: locationLabel.text
-                        focusRadius: 18
-                        onTriggered: {
-                            if (root.locationApi.pending)
-                                root.locationApi.retryMove();
-                            else
-                                downloadFolderPicker.open();
+                Flow {
+                    width: parent.width
+                    spacing: 10
+                    Rectangle {
+                        width: Math.min(parent.width, locationLabel.implicitWidth + 28)
+                        height: 36
+                        radius: 18
+                        enabled: root.locationApi && !root.locationApi.working
+                        opacity: enabled ? 1 : 0.5
+                        color: locationInput.interactionActive ? "#ffd968" : theme.gold
+                        Text {
+                            id: locationLabel
+                            anchors.centerIn: parent
+                            text: root.locationApi && root.locationApi.pending
+                                ? qsTr("Resume download move") : qsTr("Change download location")
+                            color: "#111217"
+                            font.family: theme.ui
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
                         }
+                        KeyboardAction {
+                            id: locationInput
+                            objectName: "changeDownloadLocationAction"
+                            anchors.fill: parent
+                            accessibleName: locationLabel.text
+                            focusRadius: 18
+                            onTriggered: {
+                                if (root.locationApi.pending)
+                                    root.locationApi.retryMove();
+                                else
+                                    downloadFolderPicker.open();
+                            }
+                        }
+                    }
+
+                    VaultLibraryComboBox {
+                        id: speedLimit
+                        objectName: "downloadSpeedLimit"
+                        visible: !!root.downloadsApi && root.downloadsApi.downloadLimitKiB !== undefined
+                        width: Math.min(parent.width, 226)
+                        height: Math.max(36, root.actionTargetSize)
+                        readonly property var rates: [0, 256, 512, 1024, 2048, 5120, 10240, 20480, 51200, 102400]
+                        readonly property int limit: visible ? root.downloadsApi.downloadLimitKiB : 0
+                        function formatRate(kib) {
+                            if (!kib) return qsTr("Unlimited")
+                            return kib < 1024 ? qsTr("%1 KiB/s").arg(kib) : qsTr("%1 MiB/s").arg(kib / 1024)
+                        }
+                        model: rates.map(kib => formatRate(kib))
+                        currentIndex: rates.indexOf(limit)
+                        displayText: qsTr("Download speed · %1").arg(formatRate(limit))
+                        Accessible.name: displayText
+                        onActivated: index => root.downloadsApi.downloadLimitKiB = rates[index]
                     }
                 }
 

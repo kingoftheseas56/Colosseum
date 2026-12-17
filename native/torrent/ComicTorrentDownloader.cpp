@@ -204,7 +204,7 @@ void ComicTorrentDownloader::applyPickedFile(Job* job, int pickedIdx, const QStr
 
 void ComicTorrentDownloader::startPayload(Job *job, bool resume)
 {
-    if (!DownloadQueue::instance().enter(job->admission, this,
+    if (!DownloadQueue::instance().enterTorrent(job->admission, this,
             QStringLiteral("comic-torrent:") + job->issueId,
             [this, job, resume] { startPayload(job, resume); })) return;
     if (resume) m_engine->resumeTorrent(job->infoHash);
@@ -691,7 +691,7 @@ void ComicTorrentDownloader::reapplyPackPriorities(PackJob* job)
             m_engine->pauseTorrent(job->infoHash);
         job->admission.reset();
     } else if ((!job->admission || !job->admission->running) &&
-               DownloadQueue::instance().enter(job->admission, this,
+               DownloadQueue::instance().enterTorrent(job->admission, this,
                    QStringLiteral("comic-pack:") + job->infoHash,
                    [this, job] { reapplyPackPriorities(job); })) {
         if (job->started) {

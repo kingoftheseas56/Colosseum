@@ -1,4 +1,5 @@
 #include "MangaDownloader.h"
+#include "DownloadBandwidth.h"
 #include "CbzArchive.h"
 #include "ComicCoverId.h"
 #include "DownloadFileOps.h"
@@ -1698,7 +1699,8 @@ void MangaDownloader::fetchImage(Job* job, int pageIndex, int attempt,
     }
     req.setUrl(wireUrl);
 
-    QNetworkReply* reply = m_nam->get(req);
+    QNetworkReply* reply = job->live ? m_nam->get(req)
+        : DownloadReply::get(m_nam, req, "chapter:" + job->chapterId);
     job->replies.append(reply);
     const auto lifetime = job->lifetime;
     connect(reply, &QNetworkReply::finished, this,

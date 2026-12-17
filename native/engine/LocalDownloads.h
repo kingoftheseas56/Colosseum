@@ -27,6 +27,7 @@ class QTimer;
 
 class LocalDownloads : public QObject {
     Q_OBJECT
+    Q_PROPERTY(int downloadLimitKiB READ downloadLimitKiB WRITE setDownloadLimitKiB NOTIFY downloadLimitChanged)
     Q_PROPERTY(int revision READ revision NOTIFY changed)
     Q_PROPERTY(QVariantMap totals READ totals NOTIFY changed)
     Q_PROPERTY(QObject *location READ location NOTIFY changed)
@@ -55,6 +56,8 @@ public:
     // worlds: "tankoban" | "biblio" | "theatre"
     Q_INVOKABLE QVariantList series(const QString &world) const;
     Q_INVOKABLE QVariantList items(const QString &world, const QString &seriesKey) const;
+    int downloadLimitKiB() const;
+    void setDownloadLimitKiB(int value);
     Q_INVOKABLE QVariantList transferQueue() const;
     Q_INVOKABLE int transferLimit() const;
     Q_INVOKABLE void setTransferLimit(int limit);
@@ -79,6 +82,7 @@ public:
     Q_INVOKABLE void dismissFailure(const QString &world, const QString &id);
 
 signals:
+    void downloadLimitChanged();
     void changed();
 
 private slots:

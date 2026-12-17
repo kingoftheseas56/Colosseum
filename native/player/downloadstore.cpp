@@ -574,7 +574,7 @@ void DownloadStore::startHttp(Job &job) {
     job.total = directResume && job.httpSize > 0 ? job.httpSize : 0;
     job.ratio = job.total > 0 ? double(job.received) / job.total : 0.0;
     job.parallel = false;
-    job.reply = m_network.get(req);
+    job.reply = DownloadReply::get(&m_network, req, QStringLiteral("media:") + job.id);
     if (!job.torrentRoute) job.reply->setReadBufferSize(512 * 1024);
     watchHttp(job);
     touch();

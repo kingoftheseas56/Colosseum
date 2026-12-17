@@ -31,6 +31,8 @@ TestCase {
         QtObject {
             property var calls: []
             property var jobList: []
+            property int downloadLimitKiB: 0
+            property var location: null
             property var totals: ({ "items": 3, "bytes": 0, "tankoban": 0, "biblio": 0, "theatre": 3 })
             function activeJobs() { return jobList }
             function series(world) { return [] }
@@ -76,6 +78,20 @@ TestCase {
         page.refresh()
         wait(150)
         return { page: page, api: api }
+    }
+
+    function test_downloadSpeedLimit() {
+        const pair = buildPage(true)
+        pair.api.location = Qt.createQmlObject('import QtQuick; QtObject { signal changed(); property string currentPath: "Downloads"; property bool pending: false; property bool working: false; property string status: "" }', pair.api)
+        const combo = findChild(pair.page, "downloadSpeedLimit")
+        verify(combo && combo.visible)
+        verify(combo.height >= 48)
+        compare(combo.currentIndex, 0)
+        combo.activated(combo.rates.indexOf(5120))
+        compare(pair.api.downloadLimitKiB, 5120)
+        verify(combo.displayText.includes("5 MiB/s"))
+        combo.activated(0)
+        compare(pair.api.downloadLimitKiB, 0)
     }
 
     function collectActions(root, out) {

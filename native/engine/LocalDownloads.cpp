@@ -1,5 +1,6 @@
 #include "LocalDownloads.h"
 #include "DownloadQueue.h"
+#include "DownloadBandwidth.h"
 #include <QSettings>
 
 #include "LocalDownloadsProjection.h"
@@ -97,9 +98,21 @@ void LocalDownloads::suspendQueue(bool suspended) { DownloadQueue::instance().se
 bool LocalDownloads::prioritizeTransfer(const QString &key) { return !key.isEmpty() && DownloadQueue::instance().prioritize(key); }
 bool LocalDownloads::holdTransfer(const QString &key, bool held) { return !key.isEmpty() && DownloadQueue::instance().hold(key, held); }
 
+int LocalDownloads::downloadLimitKiB() const { return DownloadBandwidth::instance().limitKiB(); }
+void LocalDownloads::setDownloadLimitKiB(int value) {
+    if (value == downloadLimitKiB()) return;
+    DownloadBandwidth::instance().setLimitKiB(value);
+    QSettings().setValue("downloads/limitKiB", downloadLimitKiB());
+    emit downloadLimitChanged();
+}
+
 void LocalDownloads::initialize() {
+    DownloadBandwidth::instance().setLimitKiB(QSettings().value("downloads/limitKiB", 0).toInt());
     auto &queue = DownloadQueue::instance();
-    queue.observe(this, [this] { armRevision(); });
+    queue.observe(this, [this] {
+        DownloadBandwidth::instance().setTorrentJobs(DownloadQueue::instance().torrentJobs());
+        armRevision();
+    });
     queue.setLimit(QSettings().value("downloads/transferLimit", 3).toInt());
     // Every backend mutation bumps the revision; progress signals are chatty
     // (per page / per chunk), so bumps coalesce through a 400 ms timer.

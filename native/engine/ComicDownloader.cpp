@@ -1400,7 +1400,7 @@ void ComicDownloader::issueAttempt(InFlight& f)
     req.setRawHeader("Accept", "*/*");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::NoLessSafeRedirectPolicy);
-    auto *reply = m_nam->get(req);
+    auto *reply = DownloadReply::get(m_nam, req, "comic:" + f.id);
     reply->setReadBufferSize(512 * 1024);
     watchReply(f, reply);
 }

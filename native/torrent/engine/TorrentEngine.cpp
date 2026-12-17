@@ -1572,7 +1572,7 @@ void TorrentEngine::setGlobalSpeedLimits(int dlLimitBps, int ulLimitBps)
 {
     lt::settings_pack sp;
     sp.set_int(lt::settings_pack::download_rate_limit, dlLimitBps);
-    sp.set_int(lt::settings_pack::upload_rate_limit, ulLimitBps);
+    if (ulLimitBps >= 0) sp.set_int(lt::settings_pack::upload_rate_limit, ulLimitBps);
     m_session.apply_settings(sp);
 }
 

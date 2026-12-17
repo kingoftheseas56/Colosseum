@@ -1,4 +1,5 @@
 #pragma once
+#include "DownloadBandwidth.h"
 
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -29,6 +30,7 @@ public:
             || original->rawHeader("Accept-Ranges").trimmed().toLower() != "bytes")
             return nullptr;
         auto *next = new ParallelReply(owner, network, original->request(), strongTag, received, total);
+        next->m_group = original->property("downloadGroup").toString();
         original->disconnect(owner);
         original->abort();
         original->deleteLater();
@@ -73,7 +75,7 @@ private:
             req.setRawHeader("Range", "bytes=" + QByteArray::number(next) + "-"
                              + QByteArray::number(next + length - 1));
             req.setRawHeader("If-Range", rawHeader("ETag"));
-            auto *part = network->get(req);
+            auto *part = DownloadReply::get(network, req, m_group);
             part->setReadBufferSize(length + 1);
             segments.append(Segment{next, length, part});
             connect(part, &QNetworkReply::readyRead, this, [this, part, length] {
@@ -154,6 +156,7 @@ private:
         if (committed == total) finish(NoError);
         else fill();
     }
+    QString m_group;
     QPointer<QNetworkAccessManager> network;
     QList<Segment> segments;
     QByteArray pending;

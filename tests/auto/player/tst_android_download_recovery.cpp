@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QUuid>
 #include "player/downloadstore.h"
+#include "engine/DownloadBandwidth.h"
 
 using Policy = DownloadStore::RecoveryPolicy;
 class AndroidDownloadRecovery : public QObject {
@@ -51,10 +52,65 @@ private slots:
         QFile::remove(output()); QFile::remove(output()+".part");
     }
     void cleanup() {
+        auto &budget = DownloadBandwidth::instance();
+        budget.setLimitKiB(0);
+        budget.setTorrentJobs(0);
         DownloadQueue::instance().setLimit(3);
         DownloadQueue::instance().setSuspended(false);
         const auto path=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
         QVERIFY(path.contains(appName)); QVERIFY(QDir(path).removeRecursively());
+    }
+    void bandwidthShares() {
+        auto &budget = DownloadBandwidth::instance();
+        QObject engine;
+        int torrentRate = -1;
+        budget.bindTorrentEngine(&engine, [&](int rate) { torrentRate = rate; });
+        budget.setLimitKiB(3072);
+        budget.setTorrentJobs(1);
+        budget.join("book");
+        for (int i = 0; i < 3; ++i) budget.join("video");
+        const double book = budget.rate("book"), video = 3 * budget.rate("video");
+        const auto mixed = torrentRate;
+        for (int i = 0; i < 3; ++i) budget.leave("video");
+        const auto twoJobs = torrentRate;
+        budget.leave("book");
+        QCOMPARE(book, 1048576.);
+        QCOMPARE(video, book);
+        QCOMPARE(mixed, 1048576);
+        QCOMPARE(twoJobs, 1572864);
+        QCOMPARE(torrentRate, 3145728);
+        budget.setLimitKiB(0);
+        QCOMPARE(torrentRate, 0);
+    }
+    void liveBandwidthLimit() {
+        auto &budget = DownloadBandwidth::instance();
+        budget.setLimitKiB(256);
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QByteArray data(1024 * 1024, 'x');
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                socket->readAll();
+                socket->write("HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\n");
+                socket->write(data);
+                socket->disconnectFromHost();
+            });
+        });
+        QNetworkAccessManager manager;
+        QNetworkRequest request(QUrl(QString("http://127.0.0.1:%1/data").arg(server.serverPort())));
+        QElapsedTimer elapsed;
+        elapsed.start();
+        auto *a = DownloadReply::get(&manager, request, "a");
+        auto *b = DownloadReply::get(&manager, request, "b");
+        QTRY_VERIFY_WITH_TIMEOUT(a->bytesAvailable() > 32768 && b->bytesAvailable() > 32768, 3000);
+        QVERIFY(a->bytesAvailable() + b->bytesAvailable() <= 262144 * (elapsed.elapsed() + 30) / 1000);
+        b->abort();
+        QVERIFY(b->isFinished());
+        QCOMPARE(budget.rate("a"), 262144.);
+        budget.setLimitKiB(0);
+        QTRY_VERIFY_WITH_TIMEOUT(a->isFinished(), 2500);
+        QVERIFY(a->readAll() == data);
     }
     void sharedQueue() {
         auto &q = DownloadQueue::instance();

@@ -170,7 +170,7 @@ void VinylAlbumTorrents::admitAlbum(const QString &id)
     it->state = QStringLiteral("queued");
     // The album ledger is profile-scoped. Never expose its hash in the
     // cross-profile admission list. The album controls check ownership.
-    if (!DownloadQueue::instance().enter(it->admission, this, QString(),
+    if (!DownloadQueue::instance().enterTorrent(it->admission, this, QString(),
             [this, id] { admitAlbum(id); notifyChanged(); })) return;
     it->state = QStringLiteral("downloading");
     m_engine->resumeTorrent(id);

@@ -358,7 +358,7 @@ void MangaVolumeTorrentDownloader::resolveJob(Job* job)
     const QVector<int> priorities =
         MangaVolumeFilePicker::unionPriorities(picked, job->files.size());
     m_engine->setFilePriorities(job->infoHash, priorities);
-    if (!job->started && DownloadQueue::instance().enter(job->admission, this,
+    if (!job->started && DownloadQueue::instance().enterTorrent(job->admission, this,
             QStringLiteral("volume-torrent:") + job->infoHash, [this, job] { resolveJob(job); })) {
         job->started = true;
         m_engine->startTorrent(job->infoHash, job->saveDir);

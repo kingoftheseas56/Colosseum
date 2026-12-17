@@ -1,4 +1,5 @@
 #include "AudiobookDownloader.h"
+#include "DownloadBandwidth.h"
 #include "DownloadFileOps.h"
 #include "DownloadMediaPaths.h"
 #include "AudiobookTorrentTransport.h"
@@ -846,7 +847,7 @@ void AudiobookDownloader::startNextFile(Job* job)
     QNetworkRequest req{QUrl(url)};
     req.setRawHeader("Accept", "*/*");
     req.setTransferTimeout(kFileTransferTimeoutMs);
-    QNetworkReply* reply = m_nam->get(req);
+    QNetworkReply* reply = DownloadReply::get(m_nam, req, "audio:" + job->recordingKey);
     job->reply = reply;
     connect(reply, &QNetworkReply::readyRead, this, &AudiobookDownloader::onFileReadyRead);
     connect(reply, &QNetworkReply::finished,  this, &AudiobookDownloader::onFileFinished);
@@ -1061,6 +1062,7 @@ void AudiobookDownloader::promoteQueue()
     m_active = m_queue.takeFirst();
     const quint64 generation = m_active->generation;
     m_active->nativeTorrent = bool(m_torrent);
+    m_active->admission->torrent = m_active->nativeTorrent;
     QPointer<AudiobookDownloader> guard(this);
     const QString key = m_active->signalKey;
     emit resolving(key);
