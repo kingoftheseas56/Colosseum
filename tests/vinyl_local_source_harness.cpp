@@ -1,4 +1,5 @@
 #include "vinyl/VinylLocalSource.h"
+#include "vinyl/VinylMusicMetadata.h"
 #include "engine/VaultIdentity.h"
 #include <QCoreApplication>
 #include <QTemporaryDir>
@@ -109,6 +110,23 @@ int main(int argc, char **argv) {
         QFile output(temp.path()+"/"+name); check(output.open(QIODevice::WriteOnly),"write catalogue fixture"); output.write(bytes); output.close();
     };
     write("one.wav","RIFF one"); write("two.wav","RIFF second"); write("bonus.wav","RIFF bonus"); write("cover.png",QByteArray::fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jG9kAAAAASUVORK5CYII="));
+    {
+        const auto root = temp.path()+"/Album-a";
+        check(QDir().mkpath(root+"/Disc 1/Record (Covers)"),"album artwork directories");
+        write("Album-a/Disc 1/song.wav","RIFF song");
+        const QStringList tracks{root+"/Disc 1/song.wav"};
+        const auto cover = [&] { return QUrl(VinylMusicMetadata::downloadedCover(root,tracks)).toLocalFile(); };
+        check(cover().isEmpty(),"ignore unrelated parent cover");
+        write("Album-a/Disc 1/Record (Covers)/Back.jpg","back");
+        write("Album-a/Disc 1/Record (Covers)/Front.jpg","front");
+        check(cover()==root+"/Disc 1/Record (Covers)/Front.jpg","named front cover");
+        write("Album-a/Disc 1/folder.jpg","folder");
+        check(cover()==root+"/Disc 1/folder.jpg","disc folder artwork");
+        write("Album-a/Disc 1/Cover.jpg","cover");
+        check(cover()==root+"/Disc 1/Cover.jpg","album cover priority");
+        check(VinylMusicMetadata::downloadedCover(root,{temp.path()+"/one.wav"}).isEmpty(),
+              "ignore outside track and its cover");
+    }
     const QString manifest=temp.path()+"/collection.vinyl.json";
     QByteArray supplied=R"({"version":1,"artist":{"key":"performer","name":"Local Ensemble","biography":"Supplied biography","backdrops":["cover.png"]},"releases":[{"key":"main","title":"Two Discs","kind":"album","year":"2026","genre":"Instrumental","cover":"cover.png","credits":[{"role":"Producer","name":"A Person"}],"editions":[{"key":"standard","title":"Original","tracks":[{"file":"two.wav","title":"Second disc","disc":10,"number":1},{"file":"one.wav","title":"First disc","disc":2,"number":1,"seconds":12,"lyrics":[{"text":"Supplied line","at":0}],"notes":{"0":"Supplied note"}}]},{"key":"extended","title":"Extended","tracks":[{"file":"bonus.wav","title":"Bonus","disc":1,"number":1}]}]},{"key":"single","title":"Separate single","kind":"single","editions":[{"key":"standard","tracks":[{"file":"one.wav","title":"First disc"}]}]}]})";
     auto occurrenceDocument=QJsonDocument::fromJson(supplied).object();

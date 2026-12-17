@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QStandardPaths>
 #include <QUrl>
 #ifdef Q_OS_ANDROID
@@ -61,14 +62,20 @@ QString flacCover(const QString &path) {
     }
     return {};
 }
-QString sidecarCover(const QString &path, bool multiDisc) {
+QString sidecarCover(const QString &path, bool multiDisc, const QString &root = {}) {
     QStringList directories{QFileInfo(path).absolutePath()};
     if(multiDisc)directories.append(QFileInfo(directories.first()).absolutePath());
     for(const auto &directory:directories){
+        if (!root.isEmpty() && directory != root && !directory.startsWith(root + '/')) continue;
         QStringList candidates{directory,directory+"/Cover",directory+"/Covers",directory+"/Artwork"};
+        const auto named = QDir(directory).entryInfoList({"* (Covers)"}, QDir::Dirs | QDir::NoSymLinks);
+        for (const auto &folder : named) candidates.append(folder.absoluteFilePath());
         for(const auto &candidate:candidates){
+            const QFileInfo dir(candidate);
+            if (!root.isEmpty() && (dir.isSymLink() || dir.canonicalFilePath() != candidate)) continue;
             const auto files=QDir(candidate).entryInfoList({"*.jpg","*.jpeg","*.png","*.webp"},QDir::Files|QDir::Readable,QDir::Name);
             for(const auto &file:files){
+                if (!root.isEmpty() && (file.isSymLink() || !file.canonicalFilePath().startsWith(root + '/'))) continue;
                 const auto name=file.completeBaseName().toLower();
                 if(name=="folder"||name=="cover"||name=="front"||name=="a front"||name=="albumart")
                     return QUrl::fromLocalFile(file.canonicalFilePath()).toString();
@@ -77,6 +84,29 @@ QString sidecarCover(const QString &path, bool multiDisc) {
     }
     return {};
 }
+}
+
+// Called on a worker. Use the download's own track directories, never a title match.
+QString VinylMusicMetadata::downloadedCover(const QString &folder, const QStringList &tracks)
+{
+    const auto root = QFileInfo(folder).canonicalFilePath();
+    if (root.isEmpty() || root != QDir::cleanPath(folder)) return {};
+    QSet<QString> checked;
+    QString firstFlac;
+    for (const auto &path : tracks) {
+        const QFileInfo track(path);
+        if (track.isSymLink() || !track.isFile()) continue;
+        const auto file = track.canonicalFilePath();
+        if (!file.startsWith(root + '/')) continue;
+        if (firstFlac.isEmpty() && track.suffix().compare("flac", Qt::CaseInsensitive) == 0)
+            firstFlac = file;
+        const auto directory = QFileInfo(file).absolutePath();
+        if (checked.contains(directory)) continue;
+        checked.insert(directory);
+        const auto cover = sidecarCover(file, true, root);
+        if (!cover.isEmpty()) return cover;
+    }
+    return firstFlac.isEmpty() ? QString() : flacCover(firstFlac);
 }
 
 QVariantMap VinylMusicMetadata::read(const QString &path, const std::atomic_bool *cancel) {

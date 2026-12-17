@@ -1,5 +1,8 @@
 #include "VinylAlbumTorrents.h"
 #include "VinylLocalSource.h"
+#include "VinylMusicMetadata.h"
+#include <QFutureWatcher>
+#include <QtConcurrentRun>
 #include "CollectionStore.h"
 #include "engine/DownloadFileOps.h"
 #include "player/downloadstore.h"
@@ -360,15 +363,39 @@ QVariantList VinylAlbumTorrents::activeDownloads() const
     return out;
 }
 
-QVariantList VinylAlbumTorrents::downloadedAlbums() const
+void VinylAlbumTorrents::requestCover(DoneAlbum &album)
+{
+    if (album.coverRequested || !ownedFolder(album.folder)) return;
+    album.coverRequested = true;
+    auto *watcher = new QFutureWatcher<QString>(this);
+    connect(watcher, &QFutureWatcher<QString>::finished, this,
+            [this, watcher, id = album.id, folder = album.folder, scope = album.profileScope, added = album.addedAt] {
+        watcher->deleteLater();
+        const auto cover = watcher->result();
+        if (cover.isEmpty()) return;
+        for (auto &row : m_done) {
+            if (row.id != id || row.folder != folder || row.profileScope != scope || row.addedAt != added) continue;
+            row.cover = cover;
+            if (isCurrentOwner(scope)) {
+                emit downloadedChanged();
+                emit changed();
+            }
+            return;
+        }
+    });
+    watcher->setFuture(QtConcurrent::run(VinylMusicMetadata::downloadedCover, album.folder, album.paths));
+}
+
+QVariantList VinylAlbumTorrents::downloadedAlbums()
 {
     QVariantList out;
-    for (const auto &album : m_done) {
+    for (auto &album : m_done) {
         if (!isCurrentOwner(album.profileScope)) continue;
         const auto availability = DownloadFileOps::audioAvailability(album.folder, album.paths);
+        if (availability.ready()) requestCover(album);
         out.append(QVariantMap{{"world", QStringLiteral("vinyl")}, {"id", album.id}, {"title", album.title},
             {"profileScope", album.profileScope}, {"artist", album.artist}, {"bytes", album.bytes}, {"addedAt", album.addedAt},
-            {"albumEditionId", album.albumEditionId},
+            {"albumEditionId", album.albumEditionId}, {"cover", album.cover},
             {"trackCount", album.paths.size()}, {"missing", !availability.ready()}, {"path", album.folder},
             {"availability", availability.state}, {"availableCount", availability.availableCount},
             {"paths", album.paths}, {"imported", album.imported},

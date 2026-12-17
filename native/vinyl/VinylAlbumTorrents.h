@@ -40,7 +40,7 @@ public:
     void reapSeeds();
     void setLedgerPath(const QString &path);
     Q_INVOKABLE QVariantList activeDownloads() const;
-    Q_INVOKABLE QVariantList downloadedAlbums() const;
+    Q_INVOKABLE QVariantList downloadedAlbums();
     Q_INVOKABLE void pauseDownload(const QString &id, const QString &expectedProfileScope);
     Q_INVOKABLE void resumeDownload(const QString &id, const QString &expectedProfileScope);
     Q_INVOKABLE void cancelDownload(const QString &id, const QString &expectedProfileScope);
@@ -90,10 +90,13 @@ private:
         QString id; QString folder; QString profileScope; QString title; QString artist;
         QString albumEditionId;
         QStringList paths; qint64 bytes = 0; qint64 addedAt = 0;
+        QString cover;
+        bool coverRequested = false;
         bool imported = true;   // false from finish until Vinyl has filed it in the Library
     };
     // Every state change goes through here: changed() for the Downloads page and
     // activeCountChanged() only when the live count actually moved.
+    void requestCover(DoneAlbum &album);
     void notifyChanged();
     void loadLedger();
     bool saveLedger() const;
