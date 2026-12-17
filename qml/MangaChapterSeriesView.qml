@@ -61,6 +61,13 @@ Item {
     property bool vaultFilesAvailable: false
     signal vaultFilesRequested()
     property bool allowTankobanMode: true
+    // See downloaded (series-page filter owned by MangaSeries): the header toggle, plus
+    // the empty-mode notice when this mode holds none of the series' downloads.
+    property bool downloadedAvailable: false
+    property bool seeDownloaded: false
+    property string downloadedEmptyText: ""
+    property string downloadedSwitchText: ""
+    signal seeDownloadedToggled()
     readonly property bool extensionGateVisible: !root.sourceEnabled
 
     property int currentPageIndex: 0
@@ -179,6 +186,9 @@ Item {
         chapterLanguages: root.chapterLanguages
         selectedChapterLanguage: root.selectedChapterLanguage
         hasSeriesLanguageOverride: root.hasSeriesLanguageOverride
+        downloadedAvailable: root.downloadedAvailable
+        seeDownloaded: root.seeDownloaded
+        onSeeDownloadedToggled: root.seeDownloadedToggled()
         onChapterDefaultLanguageRequested: root.chapterDefaultLanguageRequested()
         onLanguageSettingsRequested: root.languageSettingsRequested()
         onBackRequested: root.backRequested()
@@ -544,12 +554,39 @@ Item {
                             width: root.phoneNarrow ? parent.width : implicitWidth
                             horizontalAlignment: root.phoneNarrow ? Text.AlignHCenter : Text.AlignLeft
                             wrapMode: root.phoneNarrow ? Text.WordWrap : Text.NoWrap
-                            text: root.loading ? "Loading chapters..." : (root.errorText.length ? root.errorText : "No chapters available")
+                            text: root.downloadedEmptyText.length ? root.downloadedEmptyText
+                                : root.loading ? "Loading chapters..." : (root.errorText.length ? root.errorText : "No chapters available")
                             color: root.errorText.length ? "#e6a3a3" : theme.inkDim
                             font.family: theme.ui; font.pixelSize: 14
                         }
                         Rectangle {
-                            visible: root.extensionGateVisible
+                            objectName: "mangaDownloadedSwitchMode"
+                            visible: root.downloadedSwitchText.length > 0
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: downloadedSwitchLabel.implicitWidth + 32; height: 34; radius: 17
+                            color: downloadedSwitchMouse.containsMouse ? theme.glassHi : theme.glassTint
+                            border.width: 1; border.color: downloadedSwitchMouse.containsMouse ? theme.gold : theme.edge
+                            Text {
+                                id: downloadedSwitchLabel
+                                anchors.centerIn: parent
+                                text: root.downloadedSwitchText
+                                color: downloadedSwitchMouse.containsMouse ? theme.gold : theme.ink
+                                font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
+                            }
+                            MouseArea {
+                                id: downloadedSwitchMouse
+                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: root.tankobanRequested()
+                            }
+                            KeyboardAction {
+                                anchors.fill: parent; pointerEnabled: false
+                                focusEnabled: root.tvKeyboard && parent.visible
+                                accessibleName: root.downloadedSwitchText
+                                onTriggered: root.tankobanRequested()
+                            }
+                        }
+                        Rectangle {
+                            visible: root.extensionGateVisible && !root.downloadedEmptyText.length
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: extensionsLabel.implicitWidth + 32; height: 34; radius: 17
                             color: extensionsMouse.containsMouse ? theme.glassHi : theme.glassTint

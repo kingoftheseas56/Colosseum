@@ -77,6 +77,13 @@ Item {
     // Arc 19: page-owned foreground intent mirrored into the volume action bar.
     property string pendingReadVolumeId: ""
     property bool synopsisExpanded: false
+    // See downloaded (series-page filter owned by MangaSeries).
+    property bool downloadedAvailable: false
+    property bool seeDownloaded: false
+    property var downloadedVolumeRows: []
+    property string downloadedEmptyText: ""
+    property string downloadedSwitchText: ""
+    signal seeDownloadedToggled()
     readonly property real contentHeight: pageScroll.contentHeight
 
     signal backRequested()
@@ -128,6 +135,9 @@ Item {
             onFullscreenRequested: root.fullscreenRequested()
             onCloseRequested: root.closeRequested()
             onChapterRequested: root.chapterModeRequested()
+            downloadedAvailable: root.downloadedAvailable
+            seeDownloaded: root.seeDownloaded
+            onSeeDownloadedToggled: root.seeDownloadedToggled()
         }
 
         Item {
@@ -148,9 +158,50 @@ Item {
                 seriesId: root.seriesId; seriesTitle: root.seriesTitle
                 service: root.service; progress: root.progress; downloader: root.downloader
                 pendingReadVolumeId: root.pendingReadVolumeId
+                downloadedOnly: root.seeDownloaded
+                downloadedVolumeRows: root.downloadedVolumeRows
                 onReadVolumeRequested: (volumeId) => root.readVolumeRequested(volumeId)
                 onSourcesRequested: (ctx) => root.sourcesRequested(ctx)
                 onBatchRequested: (numbers, label) => root.batchRequested(numbers, label)
+            }
+            Column {
+                objectName: "mangaDownloadedVolumesEmpty"
+                visible: root.downloadedEmptyText.length > 0
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 32, 420)
+                spacing: 12; z: 31
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: root.downloadedEmptyText
+                    color: theme.inkDim; font.family: theme.ui; font.pixelSize: 14
+                }
+                Rectangle {
+                    visible: root.downloadedSwitchText.length > 0
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: volumesSwitchLabel.implicitWidth + 32; height: 34; radius: 17
+                    color: volumesSwitchMouse.containsMouse ? theme.glassHi : theme.glassTint
+                    border.width: 1; border.color: volumesSwitchMouse.containsMouse ? theme.gold : theme.edge
+                    Text {
+                        id: volumesSwitchLabel
+                        anchors.centerIn: parent
+                        text: root.downloadedSwitchText
+                        color: volumesSwitchMouse.containsMouse ? theme.gold : theme.ink
+                        font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
+                    }
+                    MouseArea {
+                        id: volumesSwitchMouse
+                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: root.chapterModeRequested()
+                    }
+                    KeyboardAction {
+                        anchors.fill: parent; pointerEnabled: false
+                        focusEnabled: (root.Window.window?.televisionMode === true) && parent.visible
+                        accessibleName: root.downloadedSwitchText
+                        onTriggered: root.chapterModeRequested()
+                    }
+                }
             }
             Rectangle {
                 visible: root.errorText.length > 0; z: 30

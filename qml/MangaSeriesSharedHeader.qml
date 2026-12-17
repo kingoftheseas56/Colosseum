@@ -37,6 +37,9 @@ Item {
     property var chapterLanguages: []
     property string selectedChapterLanguage: "en"
     property bool hasSeriesLanguageOverride: false
+    // See downloaded: shown only when this series has downloads; the page owns the filter.
+    property bool downloadedAvailable: false
+    property bool seeDownloaded: false
     readonly property real modeSwitchX: modeSwitch.x
     readonly property real modeSwitchY: modeSwitch.y
     readonly property real modeSwitchWidth: modeSwitch.width
@@ -56,6 +59,7 @@ Item {
     signal chapterLanguageRequested(string code)
     signal chapterDefaultLanguageRequested()
     signal languageSettingsRequested()
+    signal seeDownloadedToggled()
 
     function languageIndex(code) {
         var wanted = String(code || "en")
@@ -278,7 +282,9 @@ Item {
             visible: root.phoneNarrow
             anchors.left: parent.left; anchors.leftMargin: root.contentMargin
             anchors.right: parent.right; anchors.rightMargin: root.contentMargin
-            anchors.top: languageSettingsShortcut.visible ? languageSettingsShortcut.bottom : languageSelector.bottom; anchors.topMargin: 14
+            anchors.top: seeDownloadedButton.visible ? seeDownloadedButton.bottom
+                : languageSettingsShortcut.visible ? languageSettingsShortcut.bottom : languageSelector.bottom
+            anchors.topMargin: 14
             spacing: 9
             Text { visible: root.author.length > 0; text: root.author; color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13 }
             Text { visible: root.status.length > 0; text: root.status; color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13 }
@@ -400,6 +406,35 @@ Item {
                 border.color: languageSettingsShortcut.visualFocus ? theme.gold : Qt.rgba(1,1,1,.2)
             }
             onClicked: root.languageSettingsRequested()
+        }
+
+        Button {
+            id: seeDownloadedButton
+            objectName: "mangaSeeDownloaded"
+            visible: root.downloadedAvailable
+            enabled: visible
+            checkable: true
+            checked: root.seeDownloaded
+            anchors.top: languageSettingsShortcut.visible ? languageSettingsShortcut.bottom : languageSelector.bottom
+            anchors.topMargin: 8
+            anchors.right: languageSelector.right
+            width: languageSelector.width; height: 32
+            hoverEnabled: true
+            text: root.seeDownloaded ? qsTr("Showing downloaded") : qsTr("See downloaded")
+            font.family: theme.ui; font.pixelSize: 11
+            font.weight: root.seeDownloaded ? Font.DemiBold : Font.Normal
+            palette.buttonText: root.seeDownloaded ? "#191407" : theme.gold
+            Accessible.name: qsTr("See downloaded")
+            background: Rectangle {
+                radius: 7
+                color: root.seeDownloaded ? theme.gold
+                     : seeDownloadedButton.down ? Qt.rgba(1,1,1,.12)
+                     : seeDownloadedButton.hovered ? Qt.rgba(1,1,1,.08) : Qt.rgba(1,1,1,.045)
+                border.width: 1
+                border.color: seeDownloadedButton.visualFocus ? "#ffffff"
+                    : root.seeDownloaded ? theme.gold : Qt.rgba(1,1,1,.2)
+            }
+            onClicked: root.seeDownloadedToggled()
         }
 
         Rectangle {

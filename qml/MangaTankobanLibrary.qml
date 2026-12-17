@@ -40,7 +40,15 @@ Item {
 
     readonly property bool showVolumes: root.volumeRows.length > 0
     property var _resume: null
-    property var volumeRows: []
+    property var volumeRows: []           // what the shelf shows (the See downloaded filter applies)
+    property var catalogueRows: []        // the series' whole volume catalogue
+    // See downloaded: show only volumes downloaded in Tankoban volume mode. downloadedVolumeRows
+    // are LocalDownloads rows ({id,label,art}); a downloaded volume the catalogue does not list
+    // yet (offline, no refresh) still shows, built from its download record.
+    property bool downloadedOnly: false
+    property var downloadedVolumeRows: []
+    onDownloadedOnlyChanged: root.volumeRows = root._shownRows()
+    onDownloadedVolumeRowsChanged: if (root.downloadedOnly) root.volumeRows = root._shownRows()
     property var progressByVolume: ({})
 
     // Kept for the service and batch contracts. The flow owns the full canonical model;
@@ -96,7 +104,30 @@ Item {
 
     function refresh() {
         var s = root.serviceObject
-        root.volumeRows = s && s.volumesForSeries ? s.volumesForSeries(root.seriesId) : []
+        root.catalogueRows = s && s.volumesForSeries ? s.volumesForSeries(root.seriesId) : []
+        root.volumeRows = root._shownRows()
+    }
+
+    function _shownRows() {
+        var all = root.catalogueRows || []
+        if (!root.downloadedOnly) return all
+        var wanted = ({}), out = [], seen = ({})
+        var dl = root.downloadedVolumeRows || []
+        for (var i = 0; i < dl.length; i++) wanted[String(dl[i].id)] = dl[i]
+        for (var j = 0; j < all.length; j++) {
+            var id = String(all[j].id)
+            if (wanted[id] !== undefined) { out.push(all[j]); seen[id] = true }
+        }
+        for (var k = 0; k < dl.length; k++) {
+            var d = dl[k], did = String(d.id)
+            if (seen[did]) continue
+            var m = /(\d+(?:\.\d+)?)/.exec(String(d.label || ""))
+            out.push({ id: did, seriesId: root.seriesId, number: m ? Number(m[1]) : 0,
+                       title: String(d.label || ""), cover: String(d.art || ""),
+                       chapterCount: 0, state: "ready" })
+        }
+        out.sort(function(a, b) { return Number(a.number) - Number(b.number) })
+        return out
     }
 
     function refreshResume() {

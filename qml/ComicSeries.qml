@@ -115,6 +115,41 @@ Item {
     // next/previous crossing keeps meaning regardless of how the shelf is sorted. ---
     property string filter: ""
     property string sortMode: "new"        // new | old | az
+
+    // ── See downloaded ──────────────────────────────────────────────────────
+    // LocalDownloads groups this series' downloaded issues under "comic:<seriesId>". The
+    // rows are local records, so the filter works offline; an issue the shelf has not
+    // listed (no refresh yet) still shows from its download record. LocalDownloads.revision
+    // moves on every finish, removal or missing file.
+    property var localDownloadsRef: (typeof LocalDownloads !== "undefined") ? LocalDownloads : null
+    property bool seeDownloaded: false
+    readonly property var downloadedIssueRows: {
+        var ld = page.localDownloadsRef
+        if (!ld || !page.seriesId.length || typeof ld.items !== "function") return []
+        var revision = ld.revision // re-read on every download change
+        return (ld.items("tankoban", "comic:" + page.seriesId) || [])
+            .filter(function(r) { return r.itemKind === "issue" && !r.missing })
+    }
+    readonly property bool hasDownloaded: page.downloadedIssueRows.length > 0
+    onHasDownloadedChanged: if (!page.hasDownloaded) page.seeDownloaded = false
+    function _downloadedReleases() {
+        var dl = page.downloadedIssueRows, wanted = ({}), seen = ({}), out = []
+        for (var i = 0; i < dl.length; i++) wanted[String(dl[i].id)] = true
+        for (var j = 0; j < page.releases.length; j++) {
+            var id = String(page.releases[j].id)
+            if (wanted[id] && !seen[id]) { out.push(page.releases[j]); seen[id] = true }
+        }
+        for (var k = 0; k < dl.length; k++) {
+            var d = dl[k], did = String(d.id)
+            if (seen[did]) continue
+            var row = { id: did, url: "", name: String(d.label || d.title || ""), cover: String(d.art || ""),
+                        year: 0, sizeMB: Math.round(Number(d.bytes || 0) / 1048576), synopsis: "",
+                        collection: false }
+            if (page.packSeriesId.length) row.packRole = "main"
+            out.push(row)
+        }
+        return out
+    }
     // natural compare: digit runs compare as numbers, so "#2" sorts before "#10"
     function natCmp(a, b) {
         var ax = String(a).toLowerCase().match(/(\d+)|(\D+)/g) || []
@@ -131,7 +166,7 @@ Item {
         return 0
     }
     readonly property var shown: {
-        var list = releases
+        var list = page.seeDownloaded ? page._downloadedReleases() : releases
         var f = filter.trim().toLowerCase()
         if (f.length) list = list.filter(function(r) { return r.name.toLowerCase().indexOf(f) >= 0 })
         if (sortMode === "old") {
@@ -195,6 +230,7 @@ Item {
 
     onTagSlugChanged: resolve()
     onSeriesIdChanged: {
+        page.seeDownloaded = false
         page.dismissIssueRemoval()
         page._invalidateReadIntent()
     }
@@ -751,7 +787,7 @@ Item {
             }
             Item {
                 width: parent.width; height: 64
-                visible: page.releases.length > 0
+                visible: page.releases.length > 0 || page.hasDownloaded
 
                 // search-within-the-shelf (left): underlined inline field, no chrome
                 Item {
@@ -811,6 +847,37 @@ Item {
                     anchors.right: parent.right; anchors.rightMargin: theme.margin
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 22
+                    // See downloaded: filters the table to this series' downloaded issues;
+                    // shown only when there are some.
+                    Item {
+                        id: seeDownloadedOpt
+                        objectName: "comicSeeDownloaded"
+                        visible: page.hasDownloaded
+                        width: seeDownloadedText.implicitWidth; height: 26
+                        Text { id: seeDownloadedText; text: qsTr("See downloaded")
+                            color: page.seeDownloaded ? theme.gold : (seeDownloadedMa.containsMouse ? theme.ink : theme.inkDim)
+                            font.family: theme.ui; font.pixelSize: 13
+                            font.weight: page.seeDownloaded ? Font.DemiBold : Font.Normal }
+                        Rectangle { visible: page.seeDownloaded; anchors.bottom: parent.bottom
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 18; height: 2; radius: 2; color: theme.gold }
+                        MouseArea { id: seeDownloadedMa; anchors.fill: parent; anchors.margins: -4
+                            hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: page.seeDownloaded = !page.seeDownloaded }
+                        KeyboardAction {
+                            anchors.fill: parent
+                            anchors.margins: -4
+                            pointerEnabled: false
+                            focusEnabled: seeDownloadedOpt.visible
+                            accessibleName: page.seeDownloaded ? "Show every release" : "See downloaded issues"
+                            onTriggered: page.seeDownloaded = !page.seeDownloaded
+                        }
+                    }
+                    Rectangle {
+                        visible: page.hasDownloaded
+                        width: 1; height: 16; color: theme.edge
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
                     Repeater {
                         model: [{ k: "new", l: "Newest" }, { k: "old", l: "Oldest" }, { k: "az", l: "A–Z" }]
                         delegate: Item {
@@ -1110,16 +1177,16 @@ Item {
 
             // filter came up empty (the shelf itself isn't)
             Text {
-                visible: !page.loading && page.releases.length > 0 && page.shown.length === 0
+                visible: !page.loading && (page.releases.length > 0 || page.seeDownloaded) && page.shown.length === 0
                 x: theme.margin
-                text: "No releases match “" + page.filter.trim() + "”."
+                text: (page.seeDownloaded ? "No downloaded releases match “" : "No releases match “") + page.filter.trim() + "”."
                 color: theme.inkDim; font.family: theme.ui; font.pixelSize: 14
                 topPadding: 10
             }
 
             // post-reveal error (inset)
             Text {
-                visible: !page.loading && page.errorMsg.length > 0
+                visible: !page.loading && page.errorMsg.length > 0 && !page.seeDownloaded
                 x: theme.margin
                 text: page.errorMsg
                 color: "#e6a3a3"; font.family: theme.ui; font.pixelSize: 13

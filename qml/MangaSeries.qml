@@ -89,6 +89,51 @@ Item {
     property var downloadsRef: (typeof Downloads !== "undefined") ? Downloads : null
     property var progressRef: (typeof Progress !== "undefined") ? Progress : null
     property int _downloadAvailabilityRevision: 0
+
+    // ── See downloaded ──────────────────────────────────────────────────────
+    // LocalDownloads groups this series' downloads under "manga:<seriesId>": whole volumes
+    // (Tankoban volume mode) and individually downloaded chapters, kept apart — a downloaded
+    // volume never counts as its chapters. The rows are local records, so the filter works
+    // offline; LocalDownloads.revision moves on every finish, removal or missing file.
+    property var localDownloadsRef: (typeof LocalDownloads !== "undefined") ? LocalDownloads : null
+    property bool seeDownloaded: false
+    readonly property var _seriesDownloads: {
+        var ld = page.localDownloadsRef
+        if (!ld || !page.seriesId.length || typeof ld.items !== "function") return []
+        var revision = ld.revision // re-read on every download change
+        return (ld.items("tankoban", "manga:" + page.seriesId) || []).filter(function(r) { return !r.missing })
+    }
+    readonly property var downloadedVolumeRows: page._seriesDownloads.filter(function(r) { return r.itemKind === "volume" })
+    readonly property var downloadedChapterRows: page._seriesDownloads.filter(function(r) { return r.itemKind === "chapter" })
+    readonly property bool hasDownloaded: page.downloadedVolumeRows.length + page.downloadedChapterRows.length > 0
+    onHasDownloadedChanged: if (!page.hasDownloaded) page.seeDownloaded = false
+    // Chapter Mode under the filter: the catalogue's own rows for downloaded chapters, plus a
+    // row from the download record for any the catalogue has not listed (offline, no refresh).
+    readonly property var shownChapterRows: {
+        var all = page.chapterRows || []
+        if (!page.seeDownloaded) return all
+        var wanted = ({}), seen = ({}), out = []
+        var dl = page.downloadedChapterRows
+        for (var i = 0; i < dl.length; i++) wanted[String(dl[i].id)] = dl[i]
+        for (var j = 0; j < all.length; j++) {
+            var id = String(all[j].id || "")
+            if (wanted[id] !== undefined && !seen[id]) { out.push(all[j]); seen[id] = true }
+        }
+        for (var k = 0; k < dl.length; k++) {
+            var d = dl[k], did = String(d.id)
+            if (!seen[did]) out.push({ id: did, label: String(d.label || ""), name: String(d.label || "") })
+        }
+        return out
+    }
+    function _countText(n, one, many) { return n + " " + (n === 1 ? one : many) }
+    readonly property string downloadedVolumesEmptyText: page.seeDownloaded && !page.downloadedVolumeRows.length
+        ? qsTr("No whole volumes downloaded for this series.") : ""
+    readonly property string downloadedVolumesSwitchText: page.downloadedVolumesEmptyText.length && page.downloadedChapterRows.length
+        ? qsTr("See %1 in Chapter Mode").arg(page._countText(page.downloadedChapterRows.length, "downloaded chapter", "downloaded chapters")) : ""
+    readonly property string downloadedChaptersEmptyText: page.seeDownloaded && !page.downloadedChapterRows.length
+        ? qsTr("No chapters downloaded individually for this series.") : ""
+    readonly property string downloadedChaptersSwitchText: page.downloadedChaptersEmptyText.length && page.downloadedVolumeRows.length && !page.isManhwa
+        ? qsTr("See %1 in Tankoban Mode").arg(page._countText(page.downloadedVolumeRows.length, "downloaded volume", "downloaded volumes")) : ""
     signal resumeSavedRequested(var entry)
     signal languageSettingsRequested()
 
@@ -298,6 +343,7 @@ Item {
     // for the new series, or it would keep the old series' volumes. Reset the prepare
     // latch + the reader's volume model whenever the id changes.
     onSeriesIdChanged: {
+        page.seeDownloaded = false
         page.chapterReadLive = false
         page._invalidateReadIntent()
         page._invalidateChapterRequest()
@@ -897,7 +943,7 @@ Item {
     function _requestBatch(numbers, label) {
         var want = {}
         for (var i = 0; i < numbers.length; i++) want[String(numbers[i])] = true
-        var ids = [], nums = [], rows = readingRoom.library.volumeRows || []
+        var ids = [], nums = [], rows = readingRoom.library.catalogueRows || []
         for (var r = 0; r < rows.length; r++)
             if (want[String(rows[r].number)] && String(rows[r].state) !== "ready") {
                 ids.push(String(rows[r].id))
@@ -1063,8 +1109,8 @@ Item {
         var out = []
         if (page.author.length) out.push({ "k": "Author", "v": page.author })
         if (page.status.length) out.push({ "k": "Status", "v": page.status })
-        if (page.tankobanMode && readingRoom.library.volumeRows.length) {
-            var rows = readingRoom.library.volumeRows, owned = readingRoom.library.ownedCount
+        if (page.tankobanMode && readingRoom.library.catalogueRows.length) {
+            var rows = readingRoom.library.catalogueRows, owned = readingRoom.library.ownedCount
             out.push({ "k": "Volumes", "v": String(rows.length) })
             out.push({ "k": "On this device", "v": owned
                        ? (owned + (owned === 1 ? " volume" : " volumes")) : "None yet" })
@@ -1079,7 +1125,7 @@ Item {
     // falls back to the chapter list, which is what an unqualified series shows.
     readonly property string readCtaLabel: {
         if (!readingRoom.library.continueVolumeId.length) return "Read"
-        var rows = readingRoom.library.volumeRows || []
+        var rows = readingRoom.library.catalogueRows || []
         for (var i = 0; i < rows.length; i++)
             if (String(rows[i].id) === readingRoom.library.continueVolumeId)
                 return "Continue Vol. " + rows[i].number
@@ -1090,7 +1136,7 @@ Item {
         if (page.isManhwa) { page.requestChapterMode(); return }
         // resume beats everything — it is the only target the user already chose
         if (readingRoom.library.continueVolumeId.length) { page._readVolume(readingRoom.library.continueVolumeId); return }
-        var rows = readingRoom.library.volumeRows || []
+        var rows = readingRoom.library.catalogueRows || []
         for (var i = 0; i < rows.length; i++)                    // first book on disk
             if (String(rows[i].state) === "ready") { page._readVolume(String(rows[i].id)); return }
         if (rows.length) { page._readVolume(String(rows[0].id)); return }
@@ -1384,6 +1430,12 @@ Item {
         onSourcesRequested: (ctx) => page._openSources(ctx)
         onBatchRequested: (numbers, label) => page._requestBatch(numbers, label)
         onChapterModeRequested: page.requestChapterMode()
+        downloadedAvailable: page.hasDownloaded
+        seeDownloaded: page.seeDownloaded
+        downloadedVolumeRows: page.downloadedVolumeRows
+        downloadedEmptyText: page.downloadedVolumesEmptyText
+        downloadedSwitchText: page.downloadedVolumesSwitchText
+        onSeeDownloadedToggled: page.seeDownloaded = !page.seeDownloaded
     }
 
     MangaChapterSeriesView {
@@ -1406,7 +1458,12 @@ Item {
         synopsis: page.synopsis
         genres: page.genres
         score: page.score
-        chapters: page.chapterRows
+        chapters: page.shownChapterRows
+        downloadedAvailable: page.hasDownloaded
+        seeDownloaded: page.seeDownloaded
+        downloadedEmptyText: page.downloadedChaptersEmptyText
+        downloadedSwitchText: page.downloadedChaptersSwitchText
+        onSeeDownloadedToggled: page.seeDownloaded = !page.seeDownloaded
         vaultFilesAvailable: page.fromVault
         onVaultFilesRequested: page.vaultFilesRequested()
         downloader: page.downloadsRef
@@ -1422,8 +1479,8 @@ Item {
         continueChapterId: page.savedChapterId
         continueChapterLabel: page.savedChapterCtaLabel
         continueChapterReady: page.savedChapterReady
-        loading: page.fromVault ? vaultSources.loading : page.chaptersLoading
-        errorText: page.fromVault ? vaultSources.error : page.chaptersError
+        loading: page.seeDownloaded ? false : page.fromVault ? vaultSources.loading : page.chaptersLoading
+        errorText: page.seeDownloaded ? "" : page.fromVault ? vaultSources.error : page.chaptersError
         sourceEnabled: page.fromVault ? vaultSources.onlineEnabled : page.tankoyomiEnabled && !page.chapterCatalogueOnly
         tankoyomiEntry: page.tankoyomiEntry
         onBackRequested: { page._clearPendingChapterRead(); page.backRequested() }
