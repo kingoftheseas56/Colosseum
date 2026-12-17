@@ -2787,6 +2787,7 @@ add_executable(manga_nyaa_worker_harness
     engine/MangaTankobanLogic.cpp
     engine/MangaSynopsisEnricher.cpp
     engine/MangaVolumeIndex.cpp
+    engine/ComicCoverId.cpp
     engine/MangaVolumeArchiveIngestor.cpp
     engine/MangaVolumePacker.cpp
     engine/MangaScraper.h
@@ -2869,6 +2870,7 @@ add_executable(manga_volume_index_harness
     ../tests/manga_volume_index_harness.cpp
     engine/CbzArchive.cpp
     engine/MangaVolumeIndex.cpp
+    engine/ComicCoverId.cpp
     engine/MangaVolumeArchiveIngestor.cpp
     engine/MangaTankobanLogic.cpp
     third_party/miniz/miniz.c
@@ -2916,6 +2918,7 @@ add_executable(manga_volume_packer_harness
     engine/MangaVolumePacker.cpp
     engine/MangaScraper.h
     engine/MangaVolumeIndex.cpp
+    engine/ComicCoverId.cpp
     engine/MangaVolumeArchiveIngestor.cpp
     engine/MangaTankobanLogic.cpp
     third_party/miniz/miniz.c
@@ -2953,6 +2956,7 @@ add_executable(manga_tankoban_service_harness
     engine/MangaTankobanLogic.cpp
     engine/MangaSynopsisEnricher.cpp
     engine/MangaVolumeIndex.cpp
+    engine/ComicCoverId.cpp
     engine/MangaVolumeArchiveIngestor.cpp
     engine/MangaVolumePacker.cpp
     engine/MangaScraper.h

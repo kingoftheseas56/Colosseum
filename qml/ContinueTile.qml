@@ -25,12 +25,12 @@ import "CatalogueVisualMetrics.js" as Metrics
 
 Item {
     id: tile
-    readonly property string ambientArtwork: cover
+    readonly property string ambientArtwork: displayedCover
     objectName: "continueTile_" + tile.variant + "_" + tile.kind + "_" + String(tile.entry.id || "")
 
     property bool downloadTile: false
     function followArtwork() {
-        if (visible && cover && Window.window?.followPoster) Window.window.followPoster(cover)
+        if (visible && displayedCover && Window.window?.followPoster) Window.window.followPoster(displayedCover)
     }
     HoverHandler { onHoveredChanged: if (hovered) tile.followArtwork() }
     onEffectiveKeyboardFocusedChanged: if (effectiveKeyboardFocused) followArtwork()
@@ -78,7 +78,28 @@ Item {
     readonly property bool watched: entry.watched === true
     readonly property color c1: entry.c1 !== undefined ? entry.c1 : (videoPresentation.c1 || "#444")
     readonly property color c2: entry.c2 !== undefined ? entry.c2 : (videoPresentation.c2 || "#111")
-    property string cover: (entry.cover !== undefined && ("" + entry.cover).length) ? entry.cover : (videoPresentation.cover || "")
+    property string cover: entry.cover || entry.resume?.book?.cover || videoPresentation.cover || ""
+    property string recoveredCover: ""
+    readonly property string displayedCover: recoveredCover || cover
+    function recoverCover(failed) {
+        if (kind !== "book" && kind !== "manga") return
+        const row = downloadTile ? entry : ContinueCovers.downloaded(
+            typeof LocalDownloads !== "undefined" ? LocalDownloads : null, entry)
+        const fallback = row.localArt || ""
+        if (!failed && row.cover) recoveredCover = row.cover
+        else if (fallback && failed !== fallback) recoveredCover = fallback
+        else if (!failed && kind === "manga") {
+            const current = entry
+            ContinueCovers.fetch(label, function(u) {
+                if (tile && tile.entry === current && !tile.cover) tile.recoveredCover = u
+            })
+        }
+    }
+    function refreshCover() {
+        recoveredCover = ""
+        if (!cover) recoverCover("")
+    }
+    onEntryChanged: Qt.callLater(refreshCover)
 
     // "world" tiles share the catalogue gallery poster geometry (148x222) so Continue reads as one
     // family with the shelves below it; "home" keeps its 340x148 landscape glass card.
@@ -89,9 +110,7 @@ Item {
 
     Theme { id: theme }
 
-    // cover fallback: manga only — a coverless comic keeps its gradient
-    Component.onCompleted: if (!cover && kind === "manga")
-        ContinueCovers.fetch(label, function(u) { tile.cover = u })
+    Component.onCompleted: Qt.callLater(refreshCover)
 
     function activatePrimary() {
         if (detailOpenAllowed) tile.detailRequested()
@@ -150,16 +169,21 @@ Item {
             id: art
             property bool retried: false
             anchors.fill: parent
-            source: tile.cover
+            source: tile.displayedCover
             asynchronous: true
             cache: true
             fillMode: Image.PreserveAspectCrop
             sourceSize.width: parent.decodeW; sourceSize.height: parent.decodeH
             opacity: status === Image.Ready ? (tile.watched ? 0.72 : 1) : 0
             Behavior on opacity { NumberAnimation { duration: 220 } }
-            onStatusChanged: if (status === Image.Error && !retried && tile.cover.length) {
-                retried = true
-                var s = tile.cover; source = ""; source = s   // one clean retry, then the gradient stays
+            onStatusChanged: if (status === Image.Error && tile.displayedCover) {
+                const failed = tile.displayedCover
+                tile.recoverCover(failed)
+                if (tile.displayedCover === failed && !retried) {
+                    retried = true
+                    source = ""
+                    source = Qt.binding(function() { return tile.displayedCover })
+                }
             }
         }
     }

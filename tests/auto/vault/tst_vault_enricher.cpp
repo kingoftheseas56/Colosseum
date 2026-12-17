@@ -339,6 +339,9 @@ void tst_vault_enricher::read_book_facts_and_provider()
     QSize size;
     const QImage image = provider.requestImage(
         Colosseum::buildComicCoverId(epub, facts.coverEntry), &size, QSize(32, 32));
+    const QImage downloaded = provider.requestImage(
+        Colosseum::buildComicCoverId(epub, QStringLiteral("@opf")), nullptr, QSize(32, 32));
+    QCOMPARE(downloaded, image);
     QVERIFY(!image.isNull());
     QCOMPARE(size, image.size());
     QVERIFY(image.width() <= 32);

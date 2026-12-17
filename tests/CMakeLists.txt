@@ -633,6 +633,7 @@ add_executable(tst_local_downloads_failure
     auto/downloads/tst_local_downloads_failure.cpp
     auto/downloads/local_downloads_test_stubs.cpp
     "${COLOSSEUM_NATIVE_DIR}/engine/LocalDownloads.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/ComicCoverId.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/LocalDownloads.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/LocalDownloadsProjection.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/LocalDownloadsProjection.h"

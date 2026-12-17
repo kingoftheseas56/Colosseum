@@ -35,6 +35,18 @@ TestCase {
     function init() { resumed = 0; detailed = 0; removed = 0 }
     function cleanup() { if (tile) tile.destroy(); tile = null }
 
+    function test_local_art_survives_failed_cover_and_rebinding() {
+        spawn("book", "")
+        const local = tile.cover
+        tile.downloadTile = true
+        tile.entry = {id:"edition", kind:"book", cover:"file:///missing-cover-fixture.jpg", localArt:local}
+        tryCompare(tile, "displayedCover", local)
+        tile.entry = {id:"another", kind:"book", cover:""}
+        tryCompare(tile, "displayedCover", "")
+        tile.entry = {id:"another", kind:"book", resume:{book:{cover:local}}}
+        tryCompare(tile, "displayedCover", local)
+    }
+
     function test_shared_pointer_contract_data() {
         var rows = []
         for (var kind of ["manga", "tankoban", "video", "book", "comic", "music"])

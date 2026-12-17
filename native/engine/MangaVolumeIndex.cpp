@@ -1,5 +1,6 @@
 #include "engine/MangaVolumeIndex.h"
 #include "engine/CbzArchive.h"
+#include "engine/ComicCoverId.h"
 #include "DownloadMediaPaths.h"
 
 #include <QCryptographicHash>
@@ -503,6 +504,8 @@ QVariantList MangaVolumeIndex::downloadedVolumes() const
         const Entry& e = it.value();
         if (!e.archive.isEmpty()) {
             const bool missing = !entryIntact(e);
+            const QString localArt = missing || e.files.isEmpty() ? QString()
+                : QStringLiteral("image://comiccover/") + Colosseum::buildComicCoverId(e.archive, e.files.first());
             out.append(QVariantMap{
                 {QStringLiteral("id"), it.key()},
                 {QStringLiteral("seriesId"), e.seriesId},
@@ -513,7 +516,8 @@ QVariantList MangaVolumeIndex::downloadedVolumes() const
                 {QStringLiteral("addedAt"), e.addedAt},
                 {QStringLiteral("missing"), missing},
                 {QStringLiteral("dismissPath"), e.archive},
-                {QStringLiteral("art"), e.coverUrl}
+                {QStringLiteral("localArt"), localArt},
+                {QStringLiteral("art"), e.coverUrl.isEmpty() ? localArt : e.coverUrl}
             });
             continue;
         }
@@ -531,7 +535,7 @@ QVariantList MangaVolumeIndex::downloadedVolumes() const
             {QStringLiteral("addedAt"), e.addedAt},
             {QStringLiteral("missing"), missing},
             {QStringLiteral("dismissPath"), e.dir},
-            // Older loose volumes still have their original first-page fallback.
+            {QStringLiteral("localArt"), missing ? QString() : QUrl::fromLocalFile(first).toString()},
             {QStringLiteral("art"), !e.coverUrl.isEmpty() ? e.coverUrl : missing
                 ? QString() : QUrl::fromLocalFile(first).toString()}
         });

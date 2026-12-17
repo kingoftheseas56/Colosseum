@@ -4115,6 +4115,7 @@ Window {
         } else if (item.world === "biblio") {
             win.openBookSession(item.path, { id: item.id || item.path, title: item.title || "",
                 author: item.author || "", editionId: item.editionId || item.id || "",
+                cover: /^https?:\/\//i.test(item.art || "") ? item.art : "",
                 editionTransport: item.editionTransport || (String(item.id || "").length === 40 ? "torrent" : "books") })
         } else if (item.kind === "comic") {
             // A demuxed pack child carries packRole (Slice 1 field, forwarded by

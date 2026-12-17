@@ -8,6 +8,7 @@
 #include "MangaDownloader.h"
 #include "BookDownloader.h"
 #include "BookFormat.h"
+#include "ComicCoverId.h"
 #include <QFileInfo>
 #include "ComicDownloader.h"
 #include "MangaTankobanService.h"
@@ -514,10 +515,37 @@ QVariantList LocalDownloads::biblioItems() const {
         }
         const QString path = e.value(QStringLiteral("path")).toString();
         const QString ext = path.section(QLatin1Char('.'), -1).toUpper();
+        if (ext == QStringLiteral("EPUB") && !e.value(QStringLiteral("missing")).toBool()) {
+            const QString local = QStringLiteral("image://vaultbookcover/")
+                + Colosseum::buildComicCoverId(path, QStringLiteral("@opf"));
+            e.insert(QStringLiteral("localArt"), local);
+            if (e.value(QStringLiteral("art")).toString().isEmpty()) e.insert(QStringLiteral("art"), local);
+        }
         e.insert(QStringLiteral("subtitle"), ext.size() <= 5 ? ext : QString());
         out.append(e);
     }
     return out;
+}
+
+// Presentation only. Keep device paths out of synced progress and match by
+// exact edition or chapter/volume identity, never by title or author.
+QVariantMap LocalDownloads::readingArtwork(const QString &kind) const {
+    QVariantMap result;
+    if (kind != QStringLiteral("book") && kind != QStringLiteral("manga")) return result;
+    const auto rows = kind == QStringLiteral("book") ? biblioItems() : tankobanItems();
+    for (const auto &value : rows) {
+        const auto row = value.toMap();
+        if (row.value(QStringLiteral("kind")) != kind || row.value(QStringLiteral("missing")).toBool()) continue;
+        const QString id = row.value(QStringLiteral("id")).toString();
+        const QString art = row.value(QStringLiteral("art")).toString();
+        if (id.isEmpty() || art.isEmpty()) continue;
+        const QVariantMap images{{QStringLiteral("cover"), art},
+                                 {QStringLiteral("localArt"), row.value(QStringLiteral("localArt"))}};
+        result.insert(id, images);
+        const QString series = row.value(QStringLiteral("seriesId")).toString();
+        if (!series.isEmpty() && !result.contains(series)) result.insert(series, images);
+    }
+    return result;
 }
 
 QVariantList LocalDownloads::theatreItems() const {

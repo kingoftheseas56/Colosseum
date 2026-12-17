@@ -55,6 +55,7 @@ public:
 
     // worlds: "tankoban" | "biblio" | "theatre"
     Q_INVOKABLE QVariantList series(const QString &world) const;
+    Q_INVOKABLE QVariantMap readingArtwork(const QString &kind) const;
     Q_INVOKABLE QVariantList items(const QString &world, const QString &seriesKey) const;
     int downloadLimitKiB() const;
     void setDownloadLimitKiB(int value);

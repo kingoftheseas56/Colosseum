@@ -51,3 +51,22 @@ function kitsuFetch(title, done) {
     xhr.setRequestHeader("Accept", "application/vnd.api+json");
     xhr.send();
 }
+
+// Share a projection only during one batch of delegate creation. Never keep
+// decoded device paths in history or across profile changes.
+var batch = new Map()
+function clearBatch() { batch.clear() }
+function downloaded(store, entry) {
+    if (!store || !store.readingArtwork || !entry.id ||
+            (entry.kind !== "book" && entry.kind !== "manga") ||
+            /^(vault:|vault-file:)/.test(entry.id)) return {}
+    if (!batch.has(entry.kind)) {
+        batch.set(entry.kind, store.readingArtwork(entry.kind))
+        Qt.callLater(clearBatch)
+    }
+    const images = batch.get(entry.kind)
+    const r = entry.resume || {}
+    const id = entry.kind === "book" ? (r.book?.editionId || String(entry.id).replace(/^read-along:/, ""))
+                                    : (r.volumeId || r.chapterId)
+    return (id && images[id]) || images[entry.id] || {}
+}

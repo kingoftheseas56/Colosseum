@@ -1,6 +1,7 @@
 #include "engine/VaultBookCoverProvider.h"
 
 #include "engine/ComicCoverId.h"
+#include "engine/VaultEnricher.h"
 #include "third_party/miniz/miniz.h"
 
 #include <QBuffer>
@@ -51,6 +52,13 @@ QImage VaultBookCoverProvider::requestImage(const QString& id, QSize* size,
     QString entryName;
     if (!parseComicCoverId(id, &archivePath, &entryName) || !safeEntryName(entryName))
         return QImage();
+
+    // Downloads may have no catalogue artwork. Resolve the OPF only when Qt
+    // actually requests the thumbnail, never while projecting the inventory.
+    if (entryName == QStringLiteral("@opf") && archivePath.endsWith(QStringLiteral(".epub"), Qt::CaseInsensitive)) {
+        entryName = VaultEnricher::readBookFacts(archivePath).coverEntry;
+        if (!safeEntryName(entryName)) return QImage();
+    }
 
     mz_zip_archive zip{};
     const QByteArray path = QDir::toNativeSeparators(archivePath).toUtf8();

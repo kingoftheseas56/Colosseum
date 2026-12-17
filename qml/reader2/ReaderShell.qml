@@ -1272,13 +1272,15 @@ FocusScope {
         if (typeof Progress !== "undefined" && ctx.bookPath !== "") {
             var m = ctx.bookMeta || ({})
             var fraction = Number.isFinite(pend.fraction) ? Math.min(1, Math.max(0, pend.fraction)) : 0
+            const progressId = L.continueBookId(ctx)
+            const previousCover = !m.cover && Progress.get ? Progress.get("book", progressId)?.cover : ""
             Progress.record({
-                "id": L.continueBookId(ctx),
+                "id": progressId,
                 "kind": "book",
                 "caption": m.title || "Book",
                 "title": m.title || "Book",
                 "sub": (fraction > 0 ? Math.round(fraction * 100) + "%" : "Reading"),
-                "cover": m.cover || "",
+                "cover": m.cover || previousCover || "",
                 "c1": m.c1 !== undefined ? m.c1 : "#2a2440",
                 "c2": m.c2 !== undefined ? m.c2 : "#15111f",
                 "progress": fraction,

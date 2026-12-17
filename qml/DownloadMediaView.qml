@@ -260,7 +260,11 @@ Item {
         property bool featured: false
         property bool removal: false
         readonly property var first: group?.rows[0]
-        readonly property string image: group?.cover || surface.library.find(g=>g.key===group?.key)?.cover || ""
+        readonly property var saved: surface.library.find(g=>g.key===group?.key)
+        readonly property string primary: group?.cover || saved?.cover || ""
+        property string failedImage: ""
+        readonly property string image: primary && failedImage === primary
+            ? (group?.localArt || saved?.localArt || primary) : primary
         width: parent.width
         height: Math.max(surface.phone ? 210 : 250, copy.implicitHeight + 58)
         radius: 18
@@ -288,6 +292,7 @@ Item {
             x: 32; anchors.verticalCenter: parent.verticalCenter
             width: 136; height: 200
             fillMode: Image.PreserveAspectFit
+            onStatusChanged: if (status === Image.Error) banner.failedImage = banner.primary
             source: banner.image
             sourceSize.width: 280; asynchronous: true
         }
@@ -369,7 +374,11 @@ Item {
         readonly property bool queued: !settled && (row ? row.state === "queued" : !!group?.queued)
         readonly property bool deleting: settled && surface.mode === "remove"
         readonly property bool checked: deleting && surface.selected.includes(Media.identity(row))
-        readonly property string image: (row && Media.artwork(row)) || group?.cover || surface.library.find(g=>g.key===group?.key)?.cover || ""
+        readonly property var saved: surface.library.find(g=>g.key===group?.key)
+        readonly property string primary: (row && Media.artwork(row)) || group?.cover || saved?.cover || ""
+        property string failedImage: ""
+        readonly property string image: primary && failedImage === primary
+            ? (row?.localArt || group?.localArt || saved?.localArt || primary) : primary
         readonly property string title: !row ? group?.title || "" : (row.itemKind === "episode"
             ? "S"+row.season+" E"+row.episode+" · " : "")+(row.label || row.title || group?.title || "")
         readonly property bool pause: !settled && rows.some(r=>r.canPause)
@@ -389,6 +398,7 @@ Item {
             id: scene
             visible: false
             width: strip.width * 0.6; height: strip.height
+            onStatusChanged: if (status === Image.Error) strip.failedImage = strip.primary
             source: strip.image; asynchronous: true
             sourceSize.width: 650
             fillMode: Image.PreserveAspectCrop
@@ -421,6 +431,7 @@ Item {
             id: thumb
             x: 4; y: 4; height: parent.height - 8
             width: surface.phone ? 52 : 68
+            onStatusChanged: if (status === Image.Error) strip.failedImage = strip.primary
             source: strip.image; asynchronous: true; sourceSize.width: 160
             fillMode: Image.PreserveAspectCrop
         }
@@ -532,10 +543,10 @@ Item {
                 if (!section) continue
                 const grid = section.gridItem
                 for (const tile of grid.children) {
-                    if (!tile.hasOwnProperty("cover") || !tile.cover) continue
+                    if (!tile.hasOwnProperty("displayedCover") || !tile.displayedCover) continue
                     const p = tile.mapToItem(scroll,tile.width/2,tile.height/2)
                     const distance = Math.abs(p.y-scroll.height*0.43)+Math.abs(p.x-scroll.width/2)*0.12
-                    if (distance<closest) { closest=distance;source=tile.cover }
+                    if (distance<closest) { closest=distance;source=tile.displayedCover }
                 }
             }
             surface.follow(source)

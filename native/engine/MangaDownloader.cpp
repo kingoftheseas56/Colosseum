@@ -773,7 +773,7 @@ QVariantList MangaDownloader::downloadedChapters() const
             {QStringLiteral("missing"), missing},
             {QStringLiteral("localState"), readinessState(state)},
             {QStringLiteral("dismissPath"), e.archive.isEmpty() ? e.dir : e.archive},
-            // Legacy chapters keep their local first-page cover.
+            {QStringLiteral("localArt"), missing || e.files.isEmpty() ? QString() : pageUrl(e, e.files.first())},
             {QStringLiteral("art"), !e.coverUrl.isEmpty() ? e.coverUrl : missing
                 ? QString() : pageUrl(e, e.files.first())}
         });

@@ -54,7 +54,11 @@ function inventory(owner, reader, progress, catalog) {
         if (g.rows.some(r => r.id === item.id && r.world === item.world)) return
         g.rows.push(item)
         g.added = Math.max(g.added, Number(item.addedAt || 0))
-        g.cover = g.cover || artwork(item) || (shelf && shelf.art) || ""
+        // Biblio shelves can contain unrelated books by one author.
+        const image = artwork(item) || (item.world !== "biblio" && shelf && shelf.art) || ""
+        if (!g.cover || (g.cover === g.localArt && image && image !== item.localArt))
+            g.cover = image || item.localArt || ""
+        g.localArt = g.localArt || item.localArt || ""
         g.title = g.title || (item.world === "biblio" ? item.title : item.seriesTitle) || item.title || (shelf && shelf.title) || "Download"
     }
     for (const world of ["theatre","tankoban","biblio"]) {
