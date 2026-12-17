@@ -21,6 +21,9 @@ Item {
     property string compatibilityWarning: ""
     property string locationText: ""
     property bool bookSource: false
+    property string formatLabel: ""
+    property bool stackedMetadata: false
+    property bool singleAction: false
     property var metaDetails: []
     property bool activationEnabled: true
     property string primaryObjectName: "sourcePlay" + suffix
@@ -75,7 +78,7 @@ Item {
     }
     readonly property string quality: /^(?:2160p|4k|uhd)$/i.test(source.quality) ? "4K"
         : /^(?:1080p|720p)$/i.test(source.quality) ? String(source.quality).toLowerCase() : "SD"
-    readonly property string tileText: bookSource ? bookFormat() : quality
+    readonly property string tileText: bookSource ? (formatLabel || bookFormat()) : quality
     readonly property real seeders: torrent && source.seeders !== null && source.seeders !== ""
         && Number.isFinite(Number(source.seeders)) && Number(source.seeders) >= 0 ? Number(source.seeders) : -1
     readonly property string sizeText: {
@@ -111,10 +114,10 @@ Item {
     // widths reclaim spare column space without shrinking the action targets.
     readonly property bool narrow: width < 540
     readonly property int padding: narrow ? 10 : 20
-    readonly property int qualityWidth: !headings && !tileText ? 0 : narrow ? 60 : 72
-    readonly property int sizeWidth: narrow ? 48 : 92
-    readonly property int seedWidth: narrow ? 60 : 96
-    readonly property int actionWidth: narrow ? 116 : 150
+    readonly property int qualityWidth: !headings && !tileText && !singleAction ? 0 : narrow ? 60 : 72
+    readonly property int sizeWidth: stackedMetadata ? 0 : narrow ? 48 : 92
+    readonly property int seedWidth: stackedMetadata ? 0 : narrow ? 60 : 96
+    readonly property int actionWidth: singleAction ? 54 : narrow ? 116 : 150
 
     implicitHeight: headings ? 30 : Math.max(40, content.implicitHeight) + 22
     height: implicitHeight
@@ -314,6 +317,7 @@ Item {
         }
 
         Item {
+            visible: !row.stackedMetadata
             width: row.sizeWidth; height: row.height
             Heading { objectName: "sourceSizeHeading"; text: qsTr("SIZE"); horizontalAlignment: Text.AlignRight }
             NumberLabel {
@@ -324,6 +328,7 @@ Item {
             }
         }
         Item {
+            visible: !row.stackedMetadata
             width: row.seedWidth; height: row.height
             Heading { objectName: "sourceSeedersHeading"; text: qsTr("SEEDERS"); horizontalAlignment: Text.AlignRight }
             Row {

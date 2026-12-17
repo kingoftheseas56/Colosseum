@@ -1,0 +1,58 @@
+import QtQuick
+
+Flow {
+    id: pills
+    property int currentIndex: 0
+    property bool phoneLayout: false
+    required property var options
+    required property string selected
+    required property var countFor
+    required property var labelFor
+    signal picked(string value)
+    Theme { id: theme }
+    spacing: pills.phoneLayout ? 8 : 10
+    focusPolicy: visible ? Qt.TabFocus : Qt.NoFocus
+    Keys.onPressed: (event) => qualityKeys.handle(event)
+    KeyboardCollectionController {
+        id: qualityKeys; view: pills; orientation: "horizontal"; count: pills.options.length
+        onActivated: (index) => pills.picked(pills.options[index])
+    }
+    Repeater {
+        model: pills.options
+        delegate: Rectangle {
+            id: pill
+            required property string modelData
+            required property int index
+            objectName: "sourceQuality_" + pill.modelData
+            property bool on: pills.selected === pill.modelData
+            property int n: pills.countFor(pill.modelData)
+            visible: n > 0 || pill.modelData === "all"
+            width: pillRow.implicitWidth + (pills.phoneLayout ? 24 : 36)
+            height: pills.phoneLayout ? 40 : 38; radius: height / 2
+            color: pill.on ? theme.gold : (pMa.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.05))
+            border.width: pills.activeFocus && pills.currentIndex === index ? 2 : (pill.on ? 0 : 1)
+            border.color: pills.activeFocus && pills.currentIndex === index ? theme.gold : theme.edge
+            Row {
+                id: pillRow; anchors.centerIn: parent; spacing: 8
+                Text {
+                    text: pills.labelFor(pill.modelData)
+                    color: pill.on ? "#1a1306" : theme.inkDim
+                    font.family: theme.ui; font.pixelSize: 15; font.weight: pill.on ? Font.Bold : Font.Normal
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Text {
+                    text: pill.n
+                    color: pill.on ? Qt.rgba(0.10, 0.075, 0.02, 0.7) : theme.inkDimmer
+                    font.family: theme.ui; font.pixelSize: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+            MouseArea { id: pMa; anchors.fill: parent; hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor; onClicked: {
+                    pills.currentIndex = pill.index
+                    pills.forceActiveFocus(Qt.MouseFocusReason)
+                    pills.picked(pill.modelData)
+                } }
+        }
+    }
+}

@@ -124,7 +124,7 @@ Item {
         Qt.callLater(function() {
             if (!sheet.open || sheet.smartPicking) return
             if (list.visible) list.forceActiveFocus(Qt.OtherFocusReason)
-            else sourcesBack.focusControl(Qt.OtherFocusReason)
+            else bannerStrip.back.focusControl(Qt.OtherFocusReason)
         })
     }
     readonly property int smartPlayVisibleIndex: sheet.visibleRows.indexOf(sheet.smartPlayRow)
@@ -495,7 +495,7 @@ Item {
             smartCapTimer.stop();
             sheet.askedNames = [query.provider];
             sheet.fallbackQuery = query.fallback || "";
-            Qt.callLater(function(){ if (sheet.open) sourcesBack.forceActiveFocus(Qt.PopupFocusReason) });
+            Qt.callLater(function(){ if (sheet.open) bannerStrip.back.forceActiveFocus(Qt.PopupFocusReason) });
             sheet.startQuery(query.text);
             return;
         }
@@ -523,7 +523,7 @@ Item {
         if (sheet.smartPlayCancelled) sheet.smartPickInPlayer = false;
         if (sheet.smartPickInPlayer)
             sheet.smartPickStarted(sheet.title, sheet.backdropUrl, sheet.subType, sheet.subId, sheet.playbackContext);
-        Qt.callLater(function(){ if (sheet.open && !sheet.smartPickInPlayer) sourcesBack.forceActiveFocus(Qt.PopupFocusReason) });
+        Qt.callLater(function(){ if (sheet.open && !sheet.smartPickInPlayer) bannerStrip.back.forceActiveFocus(Qt.PopupFocusReason) });
         var myGen = sheet.gen;
         timeout.restart();
         smartGraceTimer.stop();
@@ -915,81 +915,28 @@ Item {
     MouseArea { anchors.fill: parent }                                    // absorb clicks from below
 
     // ---- banner hero: the title's key-art across the top, washing down ----
-    Item {
+    SourceBanner {
         id: bannerStrip
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
         objectName: "sourcesSheetBanner"
         height: sheet.bannerHeight
-        readonly property bool compact: sheet.phoneLayout || height < 200
-        Image {
-            anchors.fill: parent
-            source: sheet.backdropUrl
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true; cache: true
-            visible: sheet.backdropUrl.length > 0
-            opacity: status === Image.Ready ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-        }
-        Rectangle {
-            anchors.fill: parent
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.25) }
-                GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0, 0.5) }
-                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.92) }
-            }
-        }
+        phoneLayout: sheet.phoneLayout
+        compactHeight: sheet.compactHeight
+        headerOuterMargin: sheet.headerOuterMargin
+        backdropUrl: sheet.backdropUrl
+        title: sheet.title
+        showTitle: !sheet.smartPicking
+        caption: (sheet.mode === "season" ? "DOWNLOAD SEASON — FULL-SEASON TORRENTS" +
+                       (sheet.metaLine.length ? "  ·  " + sheet.metaLine : "")
+                     : sheet.mode === "download" ? "DOWNLOAD — PICK A SOURCE" +
+                       (sheet.metaLine.length ? "  ·  " + sheet.metaLine : "")
+                     : sheet.metaLine).toUpperCase()
+        onClosed: sheet.hide()
     }
     Rectangle {                                                          // scrim over the rest
         anchors.left: parent.left; anchors.right: parent.right
         anchors.top: bannerStrip.bottom; anchors.bottom: parent.bottom
         color: Qt.rgba(0, 0, 0, 0.9)
-    }
-
-    // ---- back ----
-    BackAction {
-        id: sourcesBack
-        objectName: "sourcesSheetBack"
-        x: sheet.phoneLayout ? 16 : sheet.headerOuterMargin
-        y: sheet.compactHeight ? 12 : (bannerStrip.compact ? 20 : 30); z: 20
-        onTriggered: sheet.hide()
-    }
-
-    // ---- title block, pinned to the bottom of the banner ----
-    Column {
-        id: titleBlock
-        visible: !sheet.smartPicking
-        objectName: "sourcesSheetTitleBlock"
-        anchors.left: parent.left; anchors.right: parent.right
-        // Short Android banners share the first line with Back instead of overlapping it.
-        anchors.leftMargin: sheet.phoneLayout ? 16 : sourcesBack.x + sourcesBack.width + 16
-        anchors.rightMargin: sheet.phoneLayout ? 16 : sheet.headerOuterMargin
-        anchors.top: parent.top
-        anchors.topMargin: sheet.phoneLayout ? bannerStrip.height - height - 14
-            : sheet.compactHeight ? Math.max(sourcesBack.y, bannerStrip.height - height - 12) : 84
-        spacing: sheet.phoneLayout ? 8 : sheet.compactHeight ? 4 : 6
-        Text {
-            visible: sheet.mode !== "play" || sheet.metaLine.length > 0
-            width: parent.width
-            text: (sheet.mode === "season" ? "DOWNLOAD SEASON — FULL-SEASON TORRENTS" +
-                       (sheet.metaLine.length ? "  ·  " + sheet.metaLine : "")
-                     : sheet.mode === "download" ? "DOWNLOAD — PICK A SOURCE" +
-                       (sheet.metaLine.length ? "  ·  " + sheet.metaLine : "")
-                     : sheet.metaLine).toUpperCase()
-            color: theme.gold; font.family: theme.ui
-            font.pixelSize: sheet.phoneLayout ? 11 : 12
-            font.letterSpacing: sheet.phoneLayout ? 1.5 : 4
-            wrapMode: sheet.phoneLayout ? Text.WordWrap : Text.NoWrap
-            elide: sheet.phoneLayout ? Text.ElideNone : Text.ElideRight
-        }
-        Text {
-            width: parent.width
-            text: sheet.title.length ? sheet.title : "Sources"
-            color: theme.ink; font.family: theme.display
-            font.pixelSize: sheet.phoneLayout ? 30 : 34; font.weight: Font.DemiBold
-            wrapMode: sheet.phoneLayout ? Text.WordWrap : Text.NoWrap
-            maximumLineCount: sheet.phoneLayout ? 3 : 1; elide: Text.ElideRight
-            style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.35)
-        }
     }
 
     // ===================== filters: the quality TOP BAR + quick-filter pills =====================
@@ -1072,59 +1019,19 @@ Item {
     }
 
     // quality quick-filter pills (active = gold fill)
-    Flow {
+    SourceFilters {
         id: pills
-        property int currentIndex: 0
         anchors.left: parent.left
         anchors.leftMargin: sheet.phoneLayout ? 16 : sheet.outerPageMargin
         anchors.top: topBar.bottom; anchors.topMargin: sheet.phoneLayout ? 10 : (sheet.compactHeight ? 8 : 12)
         width: Math.max(0, sheet.width - (sheet.phoneLayout ? 32 : 2 * sheet.outerPageMargin))
-        spacing: sheet.phoneLayout ? 8 : 10
         visible: topBar.visible
-        focusPolicy: visible ? Qt.TabFocus : Qt.NoFocus
-        Keys.onPressed: (event) => qualityKeys.handle(event)
-        KeyboardCollectionController {
-            id: qualityKeys; view: pills; orientation: "horizontal"; count: sheet.qualityOptions.length
-            onActivated: (index) => sheet.qualityFilter = sheet.qualityOptions[index]
-        }
-        Repeater {
-            model: sheet.qualityOptions
-            delegate: Rectangle {
-                id: pill
-                required property string modelData
-                required property int index
-                objectName: "sourceQuality_" + pill.modelData
-                property bool on: sheet.qualityFilter === pill.modelData
-                property int n: sheet.countFor(pill.modelData)
-                visible: n > 0 || pill.modelData === "all"
-                width: pillRow.implicitWidth + (sheet.phoneLayout ? 24 : 36)
-                height: sheet.phoneLayout ? 40 : 38; radius: height / 2
-                color: pill.on ? theme.gold : (pMa.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.05))
-                border.width: pills.activeFocus && pills.currentIndex === index ? 2 : (pill.on ? 0 : 1)
-                border.color: pills.activeFocus && pills.currentIndex === index ? theme.gold : theme.edge
-                Row {
-                    id: pillRow; anchors.centerIn: parent; spacing: 8
-                    Text {
-                        text: sheet.chipText(pill.modelData)
-                        color: pill.on ? "#1a1306" : theme.inkDim
-                        font.family: theme.ui; font.pixelSize: 15; font.weight: pill.on ? Font.Bold : Font.Normal
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Text {
-                        text: pill.n
-                        color: pill.on ? Qt.rgba(0.10, 0.075, 0.02, 0.7) : theme.inkDimmer
-                        font.family: theme.ui; font.pixelSize: 12
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                }
-                MouseArea { id: pMa; anchors.fill: parent; hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor; onClicked: {
-                        pills.currentIndex = pill.index
-                        pills.forceActiveFocus(Qt.MouseFocusReason)
-                        sheet.qualityFilter = pill.modelData
-                    } }
-            }
-        }
+        phoneLayout: sheet.phoneLayout
+        options: sheet.qualityOptions
+        selected: sheet.qualityFilter
+        countFor: value => sheet.countFor(value)
+        labelFor: value => sheet.chipText(value)
+        onPicked: value => sheet.qualityFilter = value
     }
 
     // ===================== the glass source table =====================

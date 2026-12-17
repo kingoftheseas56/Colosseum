@@ -80,6 +80,65 @@ Item {
         }
     }
     property string sourceMode: ""
+    property string sourceFilter: "all"
+    readonly property var providerOptions: sourceMode === "audio"
+        ? ["all", "Tankorent", "AudioBookBay"] : ["all", "Tankorent", "LibGen"]
+    readonly property int sourceCount: sourceMode === "audio" ? audioResults.length : torrents.length + editions.length
+    readonly property var filteredAudio: sourceFilter === "all" ? audioResults
+        : audioResults.filter(row => includesProvider(row.request ? "Tankorent" : "AudioBookBay"))
+    function includesProvider(provider) { return sourceFilter === "all" || sourceFilter === provider }
+    function providerCount(provider) {
+        if (provider === "all") return sourceCount
+        if (sourceMode === "audio")
+            return audioResults.filter(row => (row.request ? "Tankorent" : "AudioBookBay") === provider).length
+        return provider === "Tankorent" ? torrents.length : editions.length
+    }
+    readonly property int selectedSourceCount: providerCount(sourceFilter)
+    onSelectedSourceCountChanged: if (!selectedSourceCount) sourceFilter = "all"
+    onSourceModeChanged: {
+        sourceFilter = "all"
+        filters.currentIndex = 0
+    }
+
+    component BiblioSource: SourceRow {
+        required property var entry
+        required property var list
+        required property string providerName
+        required property string status
+        required property real progress
+        property bool selectedCopy: false
+        property var extra: []
+        signal chosen()
+        width: parent.width
+        bookSource: true
+        singleAction: true
+        stackedMetadata: width < 620
+        copyAvailable: false
+        keyboardSelected: list.activeFocus && list.currentIndex === rowIndex
+        activationEnabled: !detail.audiobookBusy(status)
+        primaryObjectName: "biblioSourceDownload_" + providerName + "_" + rowIndex
+        primaryIcon: status === "done" ? "check" : status === "failed" ? "reset" : "arrowDown"
+        primaryLabel: note || qsTr("Download")
+        note: status === "done" ? (selectedCopy ? qsTr("Selected") : qsTr("Downloaded"))
+            : status === "downloading" ? Math.round(progress * 100) + "%"
+            : status === "failed" ? qsTr("Retry") : status === "queued" ? qsTr("Queued")
+            : detail.audiobookBusy(status) ? qsTr("Preparing…") : ""
+        source: ({
+            release: entry.title || detail.bookTitle,
+            addonName: providerName, site: entry.site || "",
+            language: entry.language || "", seeders: entry.seeders,
+            size: entry.request?.selectFromPack ? "" : entry.size
+        })
+        metaDetails: [entry.author || detail.book?.author, entry.language].concat(extra,
+            stackedMetadata && sizeText !== "-" ? sizeText : "",
+            stackedMetadata && seeders >= 0 ? qsTr("%1 seeders").arg(seeders) : ""
+        ).filter(Boolean).map(String)
+        onActivated: {
+            list.currentIndex = rowIndex
+            list.forceActiveFocus(Qt.MouseFocusReason)
+            chosen()
+        }
+    }
     property real bookScroll: 0
     property var localRecordings: []
     Settings { id: preferredBooks; category: "biblioPreferredBooks" }
@@ -91,7 +150,7 @@ Item {
         page.cancelFlick()
         page.contentY = 0
         if (mode === "audio") loadAudiobookSources()
-        biblioBackAction.forceActiveFocus(Qt.TabFocusReason)
+        sourceBanner.back.forceActiveFocus(Qt.TabFocusReason)
     }
     function closeSources() {
         if (!sourceMode) return false
@@ -429,8 +488,9 @@ Item {
         root: detail
         editableVerticalExit: true
         titleReady: !!detail.book.title
-        titlePrimary: detail.sourceMode ? biblioBackAction : primaryReadKeyboard
-        titleSections: [bar, coverCol, textCol, seriesHeader, owned, ebookSources, audioSources]
+        titlePrimary: detail.sourceMode ? sourceBanner.back : primaryReadKeyboard
+        titleSections: detail.sourceMode ? [sourceBanner, filters, ebookSources, audioSources]
+                                         : [bar, coverCol, textCol, seriesHeader, owned]
     }
     MouseArea { anchors.fill: parent }                 // swallow clicks to the world beneath
     // SOLID page (doctrine: books = page solid, frame OS) — a calm dark reading ground so the busy
@@ -1358,14 +1418,27 @@ Item {
         anchors.fill: parent
         color: "#101116"
         gradient: Gradient {
-            GradientStop { position: 0; color: detail.seriesContext ? "#263d55" : "#45242d" }
+            GradientStop { position: 0; color: detail.sourceMode ? "#101116" : detail.seriesContext ? "#263d55" : "#45242d" }
             GradientStop { position: 0.78; color: "#101116" }
         }
     }
-    // ── top bar ────────────────────────────────────────────────────────────
+    SourceBanner {
+        id: sourceBanner
+        visible: !!detail.sourceMode
+        width: parent.width
+        phoneLayout: body.width < 620
+        compactHeight: !phoneLayout && detail.height < 520
+        height: !visible ? 0 : compactHeight ? 92 : phoneLayout ? 190 : 176
+        headerOuterMargin: detail.outerLeftInset
+        title: visible ? detail.bookTitle : ""
+        caption: detail.sourceMode === "audio" ? qsTr("Download audiobook") : qsTr("Download book")
+        backdropUrl: visible ? detail.bookCover : ""
+        onClosed: detail.closeSources()
+    }
     Glass {
         id: bar
         objectName: "biblioBookHeader"
+        visible: !detail.sourceMode
         backdrop: detail.backdrop
         x: detail.outerLeftInset; y: 22
         width: detail.width - detail.outerLeftInset - detail.outerRightInset
@@ -1430,7 +1503,8 @@ Item {
     Flickable {
         id: page
         anchors.left: parent.left; anchors.right: parent.right
-        y: 108; height: detail.height - 108
+        y: detail.sourceMode ? sourceBanner.height + 12 : 108
+        height: Math.max(0, detail.height - y)
         contentWidth: width
         contentHeight: body.implicitHeight + 70 + Math.max(detail.contentBottomInset, titleNav.tvDockBottomInset)
         clip: true
@@ -1446,19 +1520,23 @@ Item {
             readonly property bool shortLandscape: detail.width >= 680 && detail.height < 520 && width >= 560
             readonly property bool stacked: width < 800 && !shortLandscape
             readonly property real sourceY: Math.max(coverCol.y + coverCol.height, textCol.y + textCol.height) + 34
-            implicitHeight: detail.sourceMode ? sourceTitle.height + 24 + (ebookSources.visible ? ebookSources.height : audioSources.height)
-                                              : sourceY + owned.height
-            Text {
-                id: sourceTitle
-                visible: !!detail.sourceMode
-                width: ebookSources.width
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: detail.bookTitle
-                textFormat: Text.PlainText
-                color: theme.inkDim
-                font.family: theme.display
-                font.pixelSize: 23
-                elide: Text.ElideRight
+            implicitHeight: detail.sourceMode ? (filters.visible ? filters.height + 16 : 0)
+                            + (ebookSources.visible ? ebookSources.height : audioSources.height)
+                            : sourceY + owned.height
+            SourceFilters {
+                id: filters
+                width: parent.width
+                visible: !!detail.sourceMode && detail.sourceCount > 0
+                options: detail.providerOptions
+                selected: detail.sourceFilter
+                phoneLayout: body.width < 620
+                countFor: value => detail.providerCount(value)
+                labelFor: value => value === "all" ? qsTr("All") : value
+                onPicked: value => {
+                    detail.sourceFilter = value
+                    audiobookList.currentIndex = detail.filteredAudio.length ? 0 : -1
+                    page.contentY = 0
+                }
             }
             BiblioSeriesHeader {
                 id: seriesHeader
@@ -1874,16 +1952,13 @@ Item {
                 id: ebookSources
                 objectName: "biblioEbookSources"
                 visible: detail.sourceMode === "book"
-                width: Math.min(body.width, 640)
+                width: body.width
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: sourceTitle.height + 24
+                y: filters.visible ? filters.height + 16 : 0
                 Item {
-                    width: Math.min(parent.width, 640)
+                    width: parent.width
+                    visible: !!detail.bookTorrentsRef && !detail.tankorentEnabled
                     height: 46
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Ebook"); font.family: theme.display; color: theme.ink; font.pixelSize: 30
-                    }
                     BookAction {
                         objectName: "biblioSetUpTankorent"
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -1918,274 +1993,184 @@ Item {
                     color: "#e6a3a3"
                     wrapMode: Text.Wrap
                 }
-                Item { width: 1; height: 24; visible: detail.tankorentEnabled }
-                Text {
-                    visible: detail.tankorentEnabled
-                    text: qsTr("TANKORENT") + (detail.torLoading ? "  ·  SEARCHING…"
-                          : (detail.torrents.length > 0 ? "  ·  " + detail.torrents.length : "  ·  NONE"))
-                    color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
-                    font.weight: Font.DemiBold; font.letterSpacing: 1.6
-                }
-                Item { width: 1; height: 12; visible: detail.tankorentEnabled }
+                Item { width: 1; height: 12; visible: bookChoices.implicitHeight > 0 || !!detail.readError }
                 Glass {
-                    id: torrentList
-                    objectName: "biblioTorrentResults"
-                    visible: detail.tankorentEnabled
+                    width: parent.width
                     backdrop: detail.backdrop
-                    width: Math.min(parent.width, 640); radius: 14
-                    height: torCol.implicitHeight
-                    property int currentIndex: detail.torrents.length > 0 ? 0 : -1
-                    focusPolicy: detail.torrents.length > 0 ? Qt.TabFocus : Qt.NoFocus
-                    Keys.onPressed: (event) => torrentKeys.handle(event)
-                    KeyboardCollectionController {
-                        id: torrentKeys; view: torrentList; orientation: "vertical"
-                        count: detail.torExpanded ? detail.torrents.length : Math.min(detail.torCap, detail.torrents.length)
-                        positionIndexFn: function(index) { var it=torrentRepeater.itemAt(index); if(it) detail.ensureBookItemVisible(it) }
-                        onActivated: (index) => detail.activateTorrentRow(detail.torrents[index])
-                    }
+                    radius: 18
+                    height: ebookTable.implicitHeight
                     Column {
-                        id: torCol
+                        id: ebookTable
                         width: parent.width
-                        Item {                                   // loading / empty state
-                            visible: detail.torLoading || detail.torrents.length === 0
-                            width: parent.width; height: 52
-                            Text {
-                                anchors.left: parent.left; anchors.leftMargin: 18
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: detail.torLoading ? qsTr("Searching Tankorent…")
-                                    : detail.unsupportedTorrents ? detail.unsupportedBookMessage() : qsTr("No Tankorent sources found")
-                                color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
-                            }
+                        SourceRow {
+                            headings: true
+                            bookSource: true
+                            singleAction: true
+                            visible: width >= 620 && detail.sourceCount > 0
+                            width: parent.width
                         }
-                        Repeater {
-                            id: torrentRepeater
-                            // collapsed to the top torCap matches; "See more" reveals the rest
-                            model: detail.torExpanded ? detail.torrents : detail.torrents.slice(0, detail.torCap)
-                            delegate: Item {
-                                id: torRow
-                                required property var modelData
-                                required property int index
-                                width: parent.width; height: 64
-                                readonly property var initialStatus: detail._status(
-                                    detail.bookTorrentsRef, String(modelData.infoHash || "").toLowerCase())
-                                property string dlState: String(initialStatus.state || "none") === "none"
-                                                         ? "idle" : String(initialStatus.state || "idle")
-                                property real dlPct: Number(initialStatus.total || 0) > 0
-                                                     ? Number(initialStatus.received || 0) / Number(initialStatus.total) : 0
-                                Connections {
-                                    target: detail.bookTorrentsRef
-                                    ignoreUnknownSignals: true
-                                    function onResolving(h) { if (h === torRow.modelData.infoHash) torRow.dlState = "resolving" }
-                                    function onProgress(h, rcv, tot) { if (h === torRow.modelData.infoHash) { torRow.dlState = "downloading"; torRow.dlPct = tot > 0 ? rcv / tot : 0 } }
-                                    function onFinished(h, path) { if (h === torRow.modelData.infoHash) { torRow.dlState = "done"; torRow.dlPct = 1 } }
-                                    function onFailed(h, why) { if (h === torRow.modelData.infoHash) torRow.dlState = "failed" }
-                                    function onRemoved(h) { if (h === torRow.modelData.infoHash) { torRow.dlState = "idle"; torRow.dlPct = 0 } }
-                                }
-                                // Top row = the recommended pick (best title-match × seeders) — subtly lit; the rest stay one tap away.
-                                Rectangle { anchors.fill: parent; color: torrentList.activeFocus && torrentList.currentIndex === index
-                                    ? Qt.rgba(0.94,0.77,0.29,0.11)
-                                    : (torMa.containsMouse ? Qt.rgba(1,1,1,0.06)
-                                    : (index === 0 ? Qt.rgba(0.94,0.77,0.29,0.06) : "transparent")) }
-                                Rectangle { visible: index > 0; anchors.top: parent.top; width: parent.width; height: 1; color: Qt.rgba(1,1,1,0.06) }
-                                // No format pill on torrents: a torrent is an opaque bundle,
-                                // so any format tag is a title-guess (often wrong) — and after
-                                // the readable-book filter every row here is an ebook anyway.
-                                // (Hemanth 2026-07-13.) The EDITIONS shelf keeps its tag — that
-                                // one comes from LibGen's real per-file metadata.
-                                Column {                         // title + metadata
-                                    anchors.left: parent.left; anchors.leftMargin: 18
-                                    anchors.right: torInd.left; anchors.rightMargin: 12
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 3
-                                    Text {                       // the torrent title (elided to one line)
-                                        width: parent.width
-                                        text: torRow.modelData.title
-                                        elide: Text.ElideRight; maximumLineCount: 1
-                                        color: theme.ink; font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
-                                    }
-                                    Text {                       // seeders · size · pack
-                                        text: qsTr("%1 seeders").arg(torRow.modelData.seeders) + "   ·  " + torRow.modelData.size
-                                              + (torRow.modelData.pack ? "   ·  PACK" : "")
-                                        color: theme.inkDim; font.family: theme.ui; font.pixelSize: 12
-                                    }
-                                }
-                                Text {                           // download-state indicator
-                                    id: torInd
-                                    anchors.right: parent.right; anchors.rightMargin: 18
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: torRow.dlState === "done"
-                                        ? (detail.selectedEditionTransport === "torrent" && detail.selectedEditionId === torRow.modelData.infoHash
-                                           ? qsTr("Selected") : qsTr("Ready"))
-                                        : torRow.dlState === "downloading" ? (Math.round(torRow.dlPct * 100) + "%")
-                                        : torRow.dlState === "resolving" ? "…"
-                                        : torRow.dlState === "failed" ? "retry" : ""
-                                    color: torRow.dlState === "done" ? theme.gold : (torMa.containsMouse ? theme.gold : theme.inkDimmer)
-                                    font.family: theme.ui
-                                    font.pixelSize: (torRow.dlState === "downloading" || torRow.dlState === "failed") ? 12 : 16
-                                    width: text ? implicitWidth : 22
-                                    height: Math.max(22, implicitHeight)
-                                    verticalAlignment: Text.AlignVCenter
-                                    CollectionsUi.CollectionIcon {
-                                        anchors.centerIn: parent; visible: !parent.text
-                                        name: "download"
-                                        strokeColor: parent.color
-                                    }
-                                }
-                                MouseArea { id: torMa; anchors.fill: parent; hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        torrentList.currentIndex = torRow.index
-                                        torrentList.forceActiveFocus(Qt.MouseFocusReason)
-                                        detail.activateTorrentRow(torRow.modelData)
-                                    }
-                                }
+                        Item {
+                            id: torrentList
+                            objectName: "biblioTorrentResults"
+                            visible: detail.tankorentEnabled && detail.includesProvider("Tankorent")
+                                     && (detail.torrents.length > 0 || !detail.editions.length || detail.unsupportedTorrents)
+                            width: parent.width
+                            height: torCol.implicitHeight
+                            property int currentIndex: detail.torrents.length > 0 ? 0 : -1
+                            focusPolicy: detail.torrents.length > 0 ? Qt.TabFocus : Qt.NoFocus
+                            Keys.onPressed: (event) => torrentKeys.handle(event)
+                            KeyboardCollectionController {
+                                id: torrentKeys; view: torrentList; orientation: "vertical"
+                                count: detail.torExpanded ? detail.torrents.length : Math.min(detail.torCap, detail.torrents.length)
+                                positionIndexFn: function(index) { var it=torrentRepeater.itemAt(index); if(it) detail.ensureBookItemVisible(it) }
+                                onActivated: (index) => detail.activateTorrentRow(detail.torrents[index])
                             }
-                        }
-                        Item {                                   // See more / See less — only when capped
-                            visible: detail.torrents.length > detail.torCap
-                            width: parent.width; height: 46
-                            Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Qt.rgba(1,1,1,0.06) }
-                            Text {
-                                anchors.centerIn: parent
-                                text: detail.torExpanded ? "See less"
-                                      : ("See " + (detail.torrents.length - detail.torCap) + " more")
-                                color: seeMoreMa.containsMouse ? theme.gold : theme.inkDim
-                                font.family: theme.ui; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 0.6
-                            }
-                            MouseArea { id: seeMoreMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: detail.torExpanded = !detail.torExpanded }
-                            KeyboardAction {
-                                anchors.fill: parent; pointerEnabled: false; accessibleName: detail.torExpanded ? "See less torrents" : "See more torrents"
-                                onTriggered: detail.torExpanded = !detail.torExpanded
-                            }
-                        }
-                    }
-                }
-
-                Item { width: 1; height: detail.tankorentEnabled ? 40 : 24 }
-                // ── Editions — live from LibGen (recreates TB2's scraper); click opens the download ──
-                Text {
-                    text: qsTr("LIBGEN") + (detail.edLoading ? "  ·  SEARCHING…"
-                          : (detail.editions.length > 0 ? "  ·  " + detail.editions.length : "  ·  NONE"))
-                    color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
-                    font.weight: Font.DemiBold; font.letterSpacing: 1.6
-                }
-                Item { width: 1; height: 12 }
-                Glass {
-                    id: editionList
-                    objectName: "biblioEbookResults"
-                    backdrop: detail.backdrop
-                    width: Math.min(parent.width, 640); radius: 14
-                    height: edCol.implicitHeight
-                    property int currentIndex: detail.editions.length > 0 ? 0 : -1
-                    focusPolicy: detail.editions.length > 0 ? Qt.TabFocus : Qt.NoFocus
-                    Keys.onPressed: (event) => editionKeys.handle(event)
-                    KeyboardCollectionController {
-                        id: editionKeys; view: editionList; orientation: "vertical"; count: detail.editions.length
-                        positionIndexFn: function(index) { var it=editionRepeater.itemAt(index); if(it) detail.ensureBookItemVisible(it) }
-                        onActivated: (index) => detail.activateEditionRow(detail.editions[index])
-                    }
-                    Column {
-                        id: edCol
-                        width: parent.width
-
-                        Item {                              // loading / empty state
-                            visible: detail.libgenEnabled && (detail.edLoading || detail.editions.length === 0)
-                            width: parent.width; height: 52
-                            Text {
-                                anchors.left: parent.left; anchors.leftMargin: 18
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: detail.edLoading ? qsTr("Searching LibGen…")
-                                    : detail.unsupportedEditions ? detail.unsupportedBookMessage() : qsTr("No editions found")
-                                color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
-                            }
-                        }
-                        BookAction {
-                            quiet: true; symbol: "search"
-                            objectName: "biblioSetUpLibGen"
-                            visible: !!detail.booksRef && !detail.libgenEnabled
-                            text: qsTr("Find editions")
-                            onClicked: detail.requestSource("colosseum.well.libgen")
-                        }
-
-                        Repeater {
-                            id: editionRepeater
-                            model: detail.editions
-                            delegate: Item {
-                                id: edRow
-                                objectName: "biblioEdition_" + String(modelData.md5 || index)
-                                required property var modelData
-                                required property int index
-                                width: parent.width; height: 52
-                                // Explicit edition rows are acquisition controls; Read lives at the hero.
-                                readonly property var initialStatus: detail._status(detail.booksRef, String(modelData.md5 || ""))
-                                property string dlState: String(initialStatus.state || "none") === "none"
-                                                         ? "idle" : String(initialStatus.state || "idle")
-                                property real dlPct: Number(initialStatus.total || 0) > 0
-                                                     ? Number(initialStatus.received || 0) / Number(initialStatus.total) : 0
-                                Connections {
-                                    target: detail.booksRef
-                                    ignoreUnknownSignals: true
-                                    function onResolving(md5) { if (md5 === edRow.modelData.md5) edRow.dlState = detail.bookResolvingState(md5) }
-                                    function onProgress(md5, rcv, tot) { if (md5 === edRow.modelData.md5) { edRow.dlState = "downloading"; edRow.dlPct = tot > 0 ? rcv / tot : 0 } }
-                                    function onFinished(md5, path) { if (md5 === edRow.modelData.md5) { edRow.dlState = "done"; edRow.dlPct = 1 } }
-                                    function onFailed(md5, why) { if (md5 === edRow.modelData.md5) edRow.dlState = "failed" }
-                                    function onRemoved(md5) { if (md5 === edRow.modelData.md5) { edRow.dlState = "idle"; edRow.dlPct = 0 } }
-                                }
-                                Rectangle { anchors.fill: parent; color: editionList.activeFocus && editionList.currentIndex === index
-                                    ? Qt.rgba(0.94,0.77,0.29,0.11)
-                                    : (edMa.containsMouse ? Qt.rgba(1,1,1,0.06)
-                                    : (modelData.best ? Qt.rgba(0.94,0.77,0.29,0.06) : "transparent")) }
-                                Rectangle { visible: index > 0; anchors.top: parent.top; width: parent.width; height: 1; color: Qt.rgba(1,1,1,0.06) }
-                                Row {
-                                    anchors.left: parent.left; anchors.leftMargin: 18
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 16
-                                    Rectangle {
-                                        width: Math.max(54, fmtT.implicitWidth + 16); height: 24; radius: 7; color: "transparent"
-                                        border.width: 1
-                                        border.color: modelData.best ? Qt.rgba(0.94,0.77,0.29,0.5) : theme.edge
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        Text { id: fmtT; anchors.centerIn: parent; text: detail.fmtLabel(modelData)
-                                            color: modelData.best ? theme.gold : theme.inkDim
-                                            font.family: theme.ui; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 0.8 }
-                                    }
+                            Column {
+                                id: torCol
+                                width: parent.width
+                                Item {                                   // loading / empty state
+                                    visible: detail.torLoading || detail.torrents.length === 0
+                                    width: parent.width; height: 52
                                     Text {
+                                        anchors.left: parent.left; anchors.leftMargin: 18
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: detail.edMeta(modelData)
-                                        textFormat: Text.RichText
-                                        color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13
+                                        text: detail.torLoading ? qsTr("Searching Tankorent…")
+                                            : detail.unsupportedTorrents ? detail.unsupportedBookMessage() : qsTr("No Tankorent sources found")
+                                        color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
                                     }
                                 }
-                                Text {
-                                    anchors.right: parent.right; anchors.rightMargin: 18
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: edRow.dlState === "done"
-                                        ? (detail.selectedEditionTransport === "books" && detail.selectedEditionId === edRow.modelData.md5
-                                           ? qsTr("Selected") : qsTr("Ready"))
-                                        : edRow.dlState === "downloading" ? (Math.round(edRow.dlPct * 100) + "%")
-                                        : edRow.dlState === "queued" ? "queued"
-                                        : edRow.dlState === "resolving" ? "…"
-                                        : edRow.dlState === "failed" ? "retry"
-                                        : ""
-                                    color: edRow.dlState === "done" ? theme.gold : (edMa.containsMouse ? theme.gold : theme.inkDimmer)
-                                    font.family: theme.ui
-                                    font.pixelSize: edRow.dlState === "idle" ? 16 : 12
-                                    width: text ? implicitWidth : 22
-                                    height: Math.max(22, implicitHeight)
-                                    verticalAlignment: Text.AlignVCenter
-                                    CollectionsUi.CollectionIcon {
-                                        anchors.centerIn: parent; visible: !parent.text
-                                        name: edRow.modelData.md5 ? "download" : "external"
-                                        strokeColor: parent.color
+                                Repeater {
+                                    id: torrentRepeater
+                                    // collapsed to the top torCap matches; "See more" reveals the rest
+                                    model: detail.torExpanded ? detail.torrents : detail.torrents.slice(0, detail.torCap)
+                                    delegate: Item {
+                                        id: torRow
+                                        required property var modelData
+                                        required property int index
+                                        width: parent.width; height: torrentResult.implicitHeight
+                                        readonly property var initialStatus: detail._status(
+                                            detail.bookTorrentsRef, String(modelData.infoHash || "").toLowerCase())
+                                        property string dlState: String(initialStatus.state || "none") === "none"
+                                                                 ? "idle" : String(initialStatus.state || "idle")
+                                        property real dlPct: Number(initialStatus.total || 0) > 0
+                                                             ? Number(initialStatus.received || 0) / Number(initialStatus.total) : 0
+                                        Connections {
+                                            target: detail.bookTorrentsRef
+                                            ignoreUnknownSignals: true
+                                            function onResolving(h) { if (h === torRow.modelData.infoHash) torRow.dlState = "resolving" }
+                                            function onProgress(h, rcv, tot) { if (h === torRow.modelData.infoHash) { torRow.dlState = "downloading"; torRow.dlPct = tot > 0 ? rcv / tot : 0 } }
+                                            function onFinished(h, path) { if (h === torRow.modelData.infoHash) { torRow.dlState = "done"; torRow.dlPct = 1 } }
+                                            function onFailed(h, why) { if (h === torRow.modelData.infoHash) torRow.dlState = "failed" }
+                                            function onRemoved(h) { if (h === torRow.modelData.infoHash) { torRow.dlState = "idle"; torRow.dlPct = 0 } }
+                                        }
+                                        BiblioSource {
+                                            id: torrentResult
+                                            entry: torRow.modelData
+                                            rowIndex: torRow.index
+                                            list: torrentList
+                                            providerName: "Tankorent"
+                                            status: torRow.dlState
+                                            progress: torRow.dlPct
+                                            selectedCopy: detail.selectedEditionTransport === "torrent" && detail.selectedEditionId === entry.infoHash
+                                            extra: [entry.pack ? qsTr("Collection") : "", rowIndex === 0 ? qsTr("Best match") : ""]
+                                            onChosen: detail.activateTorrentRow(entry)
+                                        }
                                     }
                                 }
-                                MouseArea { id: edMa; anchors.fill: parent; hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        editionList.currentIndex = edRow.index
-                                        editionList.forceActiveFocus(Qt.MouseFocusReason)
-                                        detail.activateEditionRow(edRow.modelData)
+                                Item {                                   // See more / See less — only when capped
+                                    visible: detail.torrents.length > detail.torCap
+                                    width: parent.width; height: 46
+                                    Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Qt.rgba(1,1,1,0.06) }
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: detail.torExpanded ? "See less"
+                                              : ("See " + (detail.torrents.length - detail.torCap) + " more")
+                                        color: seeMoreMa.containsMouse ? theme.gold : theme.inkDim
+                                        font.family: theme.ui; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 0.6
+                                    }
+                                    MouseArea { id: seeMoreMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onClicked: detail.torExpanded = !detail.torExpanded }
+                                    KeyboardAction {
+                                        anchors.fill: parent; pointerEnabled: false; accessibleName: detail.torExpanded ? "See less torrents" : "See more torrents"
+                                        onTriggered: detail.torExpanded = !detail.torExpanded
+                                    }
+                                }
+                            }
+                        }
+                        Item {
+                            id: editionList
+                            objectName: "biblioEbookResults"
+                            visible: detail.includesProvider("LibGen") && (detail.editions.length > 0 || !detail.torrents.length
+                                     || detail.unsupportedEditions || !detail.libgenEnabled)
+                            width: parent.width
+                            height: edCol.implicitHeight
+                            property int currentIndex: detail.editions.length > 0 ? 0 : -1
+                            focusPolicy: detail.editions.length > 0 ? Qt.TabFocus : Qt.NoFocus
+                            Keys.onPressed: (event) => editionKeys.handle(event)
+                            KeyboardCollectionController {
+                                id: editionKeys; view: editionList; orientation: "vertical"; count: detail.editions.length
+                                positionIndexFn: function(index) { var it=editionRepeater.itemAt(index); if(it) detail.ensureBookItemVisible(it) }
+                                onActivated: (index) => detail.activateEditionRow(detail.editions[index])
+                            }
+                            Column {
+                                id: edCol
+                                width: parent.width
+                                Item {                              // loading / empty state
+                                    visible: detail.libgenEnabled && (detail.edLoading || detail.editions.length === 0)
+                                    width: parent.width; height: 52
+                                    Text {
+                                        anchors.left: parent.left; anchors.leftMargin: 18
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: detail.edLoading ? qsTr("Searching LibGen…")
+                                            : detail.unsupportedEditions ? detail.unsupportedBookMessage() : qsTr("No editions found")
+                                        color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
+                                    }
+                                }
+                                BookAction {
+                                    quiet: true; symbol: "search"
+                                    objectName: "biblioSetUpLibGen"
+                                    visible: !!detail.booksRef && !detail.libgenEnabled
+                                    text: qsTr("Find editions")
+                                    onClicked: detail.requestSource("colosseum.well.libgen")
+                                }
+
+                                Repeater {
+                                    id: editionRepeater
+                                    model: detail.editions
+                                    delegate: Item {
+                                        id: edRow
+                                        objectName: "biblioEdition_" + String(modelData.md5 || index)
+                                        required property var modelData
+                                        required property int index
+                                        width: parent.width; height: editionResult.implicitHeight
+                                        // Explicit edition rows are acquisition controls; Read lives at the hero.
+                                        readonly property var initialStatus: detail._status(detail.booksRef, String(modelData.md5 || ""))
+                                        property string dlState: String(initialStatus.state || "none") === "none"
+                                                                 ? "idle" : String(initialStatus.state || "idle")
+                                        property real dlPct: Number(initialStatus.total || 0) > 0
+                                                             ? Number(initialStatus.received || 0) / Number(initialStatus.total) : 0
+                                        Connections {
+                                            target: detail.booksRef
+                                            ignoreUnknownSignals: true
+                                            function onResolving(md5) { if (md5 === edRow.modelData.md5) edRow.dlState = detail.bookResolvingState(md5) }
+                                            function onProgress(md5, rcv, tot) { if (md5 === edRow.modelData.md5) { edRow.dlState = "downloading"; edRow.dlPct = tot > 0 ? rcv / tot : 0 } }
+                                            function onFinished(md5, path) { if (md5 === edRow.modelData.md5) { edRow.dlState = "done"; edRow.dlPct = 1 } }
+                                            function onFailed(md5, why) { if (md5 === edRow.modelData.md5) edRow.dlState = "failed" }
+                                            function onRemoved(md5) { if (md5 === edRow.modelData.md5) { edRow.dlState = "idle"; edRow.dlPct = 0 } }
+                                        }
+                                        BiblioSource {
+                                            id: editionResult
+                                            entry: edRow.modelData
+                                            rowIndex: edRow.index
+                                            list: editionList
+                                            providerName: entry.source || "LibGen"
+                                            formatLabel: detail.fmtLabel(entry)
+                                            status: edRow.dlState
+                                            progress: edRow.dlPct
+                                            selectedCopy: detail.selectedEditionTransport === "books" && detail.selectedEditionId === entry.md5
+                                            extra: [entry.year, entry.best ? qsTr("Best match") : ""]
+                                            onChosen: detail.activateEditionRow(entry)
+                                        }
                                     }
                                 }
                             }
@@ -2200,15 +2185,7 @@ Item {
                 width: ebookSources.width
                 visible: detail.sourceMode === "audio"
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: sourceTitle.height + 24
-                Item {
-                    width: parent.width
-                    height: 46
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Audiobook"); font.family: theme.display; color: theme.ink; font.pixelSize: 30
-                    }
-                }
+                y: filters.visible ? filters.height + 16 : 0
                 Item {
                     width: parent.width
                     height: audioChoices.implicitHeight
@@ -2235,16 +2212,10 @@ Item {
                         }
                     }
                 }
-                Item { width: 1; height: 24 }
-                Text {
-                    text: qsTr("AUDIOBOOKS") + (detail.audioResults.length ? "  ·  " + detail.audioResults.length : "")
-                    color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
-                    font.weight: Font.DemiBold; font.letterSpacing: 1.6
-                }
-                Item { width: 1; height: 12 }
+                Item { width: 1; height: 12; visible: audioChoices.implicitHeight > 0 }
                 SourceExtensionPrompt {
-                    width: Math.min(parent.width, 640)
-                    visible: !detail.tankorentEnabled
+                    width: parent.width
+                    visible: !detail.tankorentEnabled && !detail.audiobookBayEnabled
                     namePrefix: "audiobookSource"
                     message: qsTr("Enable Tankorent to find audiobook downloads.")
                     androidHost: detail.androidHost
@@ -2258,21 +2229,28 @@ Item {
                 Glass {
                     id: audiobookList
                     objectName: "biblioAudioResults"
-                    visible: detail.audioLocal || detail.tankorentEnabled
+                    visible: detail.audioLocal || detail.tankorentEnabled || detail.audiobookBayEnabled
                     backdrop: detail.backdrop
-                    width: Math.min(parent.width, 640); radius: 14
+                    width: parent.width; radius: 18
                     height: abCol.implicitHeight
-                    property int currentIndex: detail.audioResults.length > 0 ? 0 : -1
-                    focusPolicy: detail.audioResults.length > 0 ? Qt.TabFocus : Qt.NoFocus
+                    property int currentIndex: detail.filteredAudio.length > 0 ? 0 : -1
+                    focusPolicy: detail.filteredAudio.length > 0 ? Qt.TabFocus : Qt.NoFocus
                     Keys.onPressed: (event) => audiobookKeys.handle(event)
                     KeyboardCollectionController {
-                        id: audiobookKeys; view: audiobookList; orientation: "vertical"; count: detail.audioResults.length
+                        id: audiobookKeys; view: audiobookList; orientation: "vertical"; count: detail.filteredAudio.length
                         positionIndexFn: function(index) { var it=audiobookRepeater.itemAt(index); if(it) detail.ensureBookItemVisible(it) }
-                        onActivated: (index) => detail.activateAudiobookRow(detail.audioResults[index])
+                        onActivated: (index) => detail.activateAudiobookRow(detail.filteredAudio[index])
                     }
                     Column {
                         id: abCol
                         width: parent.width
+                        SourceRow {
+                            headings: true
+                            bookSource: true
+                            singleAction: true
+                            visible: width >= 620 && detail.filteredAudio.length > 0
+                            width: parent.width
+                        }
                         // The download is per-TITLE (one paired audiobook / pairKey), but the panel
                         // lists several release candidates. Track WHICH row the user picked so only
                         // that row shows progress/✓ — the others stay "↓" (they're alternatives).
@@ -2331,8 +2309,8 @@ Item {
                         Item {
                             id: lookupStatus
                             readonly property bool localOnly: detail.audioLocal && !detail.audiobookBayEnabled
-                            visible: localOnly || (detail.audiobookBayEnabled &&
-                                (detail.abLoading || detail.abLookupUnavailable || detail.abRows.length === 0))
+                            visible: detail.includesProvider("AudioBookBay") && (localOnly || (detail.audiobookBayEnabled &&
+                                (detail.abLookupUnavailable || (!detail.audioResults.length && !detail.audioTorToken))))
                             width: parent.width; height: 52
                             Text {
                                 objectName: "biblioAudiobookStatus"
@@ -2364,8 +2342,8 @@ Item {
                             }
                         }
                         Item {
-                            visible: detail.tankorentEnabled && (detail.audioTorToken !== ""
-                                || detail.audioTorError !== "" || !detail.audioTorRows.length)
+                            visible: detail.tankorentEnabled && detail.includesProvider("Tankorent")
+                                     && (!!detail.audioTorError || (!detail.audioResults.length && !detail.abLoading))
                             width: parent.width; height: Math.max(52, audioStatus.implicitHeight + 16)
                             Text {
                                 id: audioStatus
@@ -2389,80 +2367,29 @@ Item {
                         }
                         Repeater {
                             id: audiobookRepeater
-                            model: detail.audioResults
+                            model: detail.filteredAudio
                             delegate: Item {
                                 id: abRow
                                 required property var modelData
                                 required property int index
-                                width: parent.width; height: 84
+                                width: parent.width; height: audioResult.implicitHeight
                                 // this row reflects the download state ONLY if it's the active pick
                                 readonly property string rowState: detail.localRecordings.some(copy =>
                                     copy.recordingKey === detail.pairKey + "#src:" + modelData.infoHash) ? "done"
                                     : (modelData.slug === abCol.abActiveSlug) ? abCol.abState : "idle"
-                                Rectangle { anchors.fill: parent; color: audiobookList.activeFocus && audiobookList.currentIndex === index
-                                    ? Qt.rgba(0.94,0.77,0.29,0.11)
-                                    : (abRowMa.containsMouse ? Qt.rgba(1,1,1,0.06) : "transparent") }
-                                Rectangle { visible: index > 0; anchors.top: parent.top; width: parent.width; height: 1; color: Qt.rgba(1,1,1,0.06) }
-                                Row {
-                                    anchors.left: parent.left; anchors.leftMargin: 18; anchors.verticalCenter: parent.verticalCenter; spacing: 16
-                                    Rectangle {
-                                        width: 58; height: 24; radius: 7; color: "transparent"; border.width: 1; border.color: theme.edge
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        Text { anchors.centerIn: parent
-                                            text: (abRow.modelData.format || "AUDIO").toUpperCase().substring(0,6)
-                                            color: theme.inkDim; font.family: theme.ui; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 0.6 }
-                                    }
-                                    Column {
-                                        width: Math.max(1, abRow.width - 160)
-                                        spacing: 4
-                                        Text {
-                                            width: parent.width; elide: Text.ElideRight
-                                            text: abRow.modelData.request ? abRow.modelData.title : abRow.modelData.title + " · " + abRow.modelData.author
-                                            textFormat: Text.PlainText
-                                            color: theme.ink; font.family: theme.ui; font.pixelSize: 14; font.weight: Font.DemiBold
-                                        }
-                                        Text {
-                                            width: parent.width; elide: Text.ElideRight
-                                            visible: (abRow.modelData.narrators || []).length > 0
-                                            text: qsTr("Narrated by %1").arg((abRow.modelData.narrators || []).join(", "))
-                                            textFormat: Text.PlainText
-                                            color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13
-                                        }
-                                        Text {
-                                            width: parent.width; elide: Text.ElideRight
-                                            text: abRow.rowState === "failed" && abCol.failure ? abCol.failure
-                                                : [abRow.modelData.request?.selectFromPack ? qsTr("Collection · check for this book") : "",
-                                                   abRow.modelData.request ? qsTr("Tankorent · %1 seeders").arg(abRow.modelData.seeders) : "AudioBookBay",
-                                                   abRow.modelData.language, abRow.modelData.abridgement,
-                                                   abRow.modelData.request?.selectFromPack ? "" : abRow.modelData.size].filter(Boolean).join(" · ")
-                                            textFormat: Text.PlainText
-                                            color: theme.inkDim; font.family: theme.ui; font.pixelSize: 12
-                                        }
-                                    }
-                                }
-                                Text {
-                                    anchors.right: parent.right; anchors.rightMargin: 18; anchors.verticalCenter: parent.verticalCenter
-                                    text: abRow.rowState === "done" ? ""
-                                        : abRow.rowState === "downloading" ? (Math.round(abCol.abPct*100) + "%")
-                                        : detail.audiobookBusy(abRow.rowState) ? "…"
-                                        : abRow.rowState === "failed" ? "retry" : ""
-                                    color: abRow.rowState === "done" ? theme.gold : (abRowMa.containsMouse ? theme.gold : theme.inkDimmer)
-                                    font.family: theme.ui; font.pixelSize: (abRow.rowState === "downloading" || abRow.rowState === "failed") ? 12 : 16
-                                    width: text ? implicitWidth : 22
-                                    height: Math.max(22, implicitHeight)
-                                    verticalAlignment: Text.AlignVCenter
-                                    CollectionsUi.CollectionIcon {
-                                        anchors.centerIn: parent; visible: !parent.text
-                                        name: abRow.rowState === "done" ? "check" : "download"
-                                        strokeColor: parent.color
-                                    }
-                                }
-                                MouseArea { id: abRowMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        audiobookList.currentIndex = abRow.index
-                                        audiobookList.forceActiveFocus(Qt.MouseFocusReason)
-                                        detail.activateAudiobookRow(abRow.modelData)
-                                    }
+                                BiblioSource {
+                                    id: audioResult
+                                    entry: abRow.modelData
+                                    list: audiobookList
+                                    rowIndex: abRow.index
+                                    providerName: entry.request ? "Tankorent" : "AudioBookBay"
+                                    formatLabel: String(entry.format || "Audio").toUpperCase().slice(0, 6)
+                                    status: abRow.rowState
+                                    progress: abCol.abPct
+                                    compatibilityWarning: status === "failed" ? abCol.failure : ""
+                                    extra: [entry.narrators?.length ? qsTr("Narrated by %1").arg(entry.narrators.join(", ")) : "",
+                                            entry.abridgement, entry.request?.selectFromPack ? qsTr("Collection · check for this book") : ""]
+                                    onChosen: detail.activateAudiobookRow(entry)
                                 }
                             }
                         }
