@@ -4,7 +4,7 @@ Double-click **Phone Portrait.cmd** (390×844) or **Phone Landscape.cmd** (844×
 
 For a OnePlus 11R, run `"Phone Portrait.cmd" 413x924` or `"Phone Landscape.cmd" 924x413` from Command Prompt in this folder. The optional argument is `WxH`; the launcher passes it as `--phone-size=WxH` alongside `--phone-preview=portrait` or `--phone-preview=landscape`. Use the launcher rather than passing the raw switch to your normal profile.
 
-**Save to reload.** The launchers use the existing `D:\Colosseum-master-build\native\build-msvc\colosseum.exe` and pass `qml\Main.qml` from the checkout containing the launcher. Edit `.qml` or `.js` files in that checkout's `qml\` tree. Dev mode recreates the window about 150 ms after a save, using the same phone switches and fixed size. It does not preserve navigation. This source launch needs neither a build nor a manifest refresh; the executable must already support `COLOSSEUM_DEV` live reload.
+**Save to reload.** The launchers run `native\build-msvc\colosseum-developer.exe` (the app `dev.bat` builds) and pass `qml\Main.qml`, both from the checkout containing the launcher. Edit `.qml` or `.js` files in that checkout's `qml\` tree. Dev mode recreates the window about 150 ms after a save, using the same phone switches and fixed size. It does not preserve navigation. This source launch needs neither a build nor a manifest refresh; the executable must already support `COLOSSEUM_DEV` live reload.
 
 **Start on a page.** From Command Prompt in this folder, run `"Phone Portrait.cmd" -StartPage vault` or `"Phone Portrait.cmd" 413x924 -StartPage theatre`. The launcher passes `--start-page=<route>` to the app, which opens the same page on launch and after every reload. Routes are case-insensitive:
 

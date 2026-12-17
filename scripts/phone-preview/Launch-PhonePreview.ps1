@@ -12,8 +12,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
-$build = 'D:\Colosseum-master-build\native\build-msvc'
-$app = Join-Path $build 'colosseum.exe'
+# The app dev.bat builds and runs in this same checkout (Developer edition, live QML reload).
+$build = Join-Path $root 'native\build-msvc'
+$app = Join-Path $build 'colosseum-developer.exe'
 $qml = Join-Path $root 'qml\Main.qml'
 
 try {
@@ -120,6 +121,11 @@ namespace Colosseum {
         'C:\tools\mpvqt-feasibility\mpvqt-msvc-install\bin', 'C:\tools\mpvqt-feasibility\libmpv-prefix\bin',
         'C:\tools\ffmpeg-master-latest-win64-gpl-shared\bin')
     $env:PATH = ($binDirs -join ';') + ';' + $env:PATH
+    # The build folder can hold a partial Qt copy (test deploys); name Qt's own plugins and QML
+    # modules so the window plugin is always found, as the other desktop launchers do.
+    $env:QT_PLUGIN_PATH = 'C:\Qt\6.11.1\msvc2022_64\plugins'
+    $env:QML2_IMPORT_PATH = 'C:\Qt\6.11.1\msvc2022_64\qml'
+    $env:QML_IMPORT_PATH = $env:QML2_IMPORT_PATH
     # The source override must be argv[1]; StartupLayout skips the manifest for this path.
     $appArgs = @('"{0}"' -f $qml; "--phone-preview=$Orientation"; "--phone-size=${width}x${height}")
     if ($StartPage) { $appArgs += "--start-page=$StartPage" }
