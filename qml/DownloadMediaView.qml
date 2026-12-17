@@ -74,8 +74,9 @@ Item {
         }
         selected = []
         key = group?.key || ""
-        mode = to
+        // Create only the destination viewport, even when leaving a long scrolled list.
         scroll.contentY = 0
+        mode = to
         owner.mutationMessage = ""
         focusArt.restart()
     }
