@@ -28,6 +28,12 @@ Item {
             }
         }
     }
+    Loader {
+        id: detail
+        anchors.fill: parent
+        active: false
+        sourceComponent: Rectangle { color: "black" }
+    }
     SignalSpy { id: universeOpened; target: section; signalName: "universeRequested" }
     SignalSpy { id: tributeOpened; target: section; signalName: "tributeRequested" }
 
@@ -102,17 +108,52 @@ Item {
             keyClick(Qt.Key_Right)
             compare(section.currentTab, "tributes")
             verify(!ledger.visible)
-            const gallery = findChild(section, "universesTributeCarousel")
-            compare(gallery.slides.length, 2)
+            const gallery = findChild(section, "tributeExhibition")
+            const firstRoom = findChild(gallery, "tributeRoom_0")
+            const secondRoom = findChild(gallery, "tributeRoom_1")
             verify(gallery.visible)
-            gallery.primaryClicked(1)
-            compare(tributeOpened.signalArguments[0][0].name, "Cosmere")
-            compare(tributeOpened.signalArguments[0][1], gallery)
-            gallery.secondaryClicked(0)
+            tryVerify(() => secondRoom.y >= firstRoom.y + firstRoom.height)
+            compare(secondRoom.flipped, data.width > 720)
+            verify(!findChild(gallery, "tributeBrowse_1").visible)
+            keyClick(Qt.Key_Down)
+            verify(firstRoom.activeFocus)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Return)
             compare(universeOpened.signalArguments[0][0].page, "animeUniverse")
-            compare(gallery.slides[1].secondaryLabel, "")
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Down)
+            verify(secondRoom.activeFocus)
+            keyClick(Qt.Key_Return)
+            compare(tributeOpened.signalArguments[0][0].name, "Cosmere")
+            compare(tributeOpened.signalArguments[0][1], secondRoom)
+            tabs.forceActiveFocus()
             keyClick(Qt.Key_Left)
             compare(section.currentTab, "universes")
+        }
+
+        function test_roomRoundTrip() {
+            section.tributeLayer = detail
+            section.currentTab = "tributes"
+            const room = findChild(section, "tributeRoom_1")
+            const art = room.artwork
+            tryVerify(() => art.ready && room.y > 0)
+            page.contentY = room.mapToItem(board, 0, 0).y - 12
+            const before = page.contentY
+            mouseClick(art)
+            compare(tributeOpened.count, 1)
+            compare(tributeOpened.signalArguments[0][1], room)
+            detail.active = true
+            const flight = findChild(host, "tributeFlight")
+            verify(section.tributeOpening)
+            tryCompare(flight, "progress", 1)
+            compare(flight.width, host.width)
+            tryCompare(flight, "visible", false)
+            detail.active = false
+            section.restoreFocus(room)
+            tryCompare(flight, "progress", 0)
+            verify(room.activeFocus)
+            compare(page.contentY, before)
+            section.tributeLayer = null
         }
 
         function test_portraitSpines_data() {

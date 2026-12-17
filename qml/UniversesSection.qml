@@ -42,6 +42,8 @@ Column {
         return false
     }
 
+    property Loader tributeLayer
+    readonly property bool tributeOpening: exhibition.opening
     property Item openingSpine: null
     property bool openingFailed: false
 
@@ -247,6 +249,8 @@ Column {
             } else if (universes.hallVisible) {
                 hallSearch.forceActiveFocus(Qt.TabFocusReason)
                 universes.revealRequested(hallSearch)
+            } else if (exhibition.visible) {
+                exhibition.focusRoom(record?.item?.roomIndex ?? 0)
             } else if (tributeCarousel.visible) {
                 tributeCarousel.focusSlides(Qt.TabFocusReason)
                 universes.revealRequested(tributeCarousel)
@@ -256,12 +260,36 @@ Column {
         }
     }
 
-    // ---- TRIBUTES — the art pages; the second button goes to the same universe's page ----
+    TributeExhibition {
+        id: exhibition
+        objectName: "tributeExhibition"
+        presented: universes.tabsVisible && universes.galleryVisible && universes.tributes.length > 0
+        visible: presented
+        x: universes.narrowPortrait ? universes.portraitLedgerX + 14 : 0
+        width: universes.narrowPortrait ? universes.pageFlickable.width - 28 : universes.width
+        entries: universes.tributes
+        layerLoader: universes.tributeLayer
+        onEnter: (entry, room) => {
+            universes.pageFlickable.cancelFlick()
+            universes.tributeRequested(entry, room)
+        }
+        onBrowse: (entry, room) => universes.browseTribute(entry, room)
+        onReveal: room => universes.revealRequested(room)
+        onLeaveTop: if (!universes.returnToKeyboardTabs()) universes.focusSectionTabs()
+        onLeaveBottom: if (universes.televisionMode) universes.keyboardDockRequested()
+    }
+
+    function browseTribute(entry, origin) {
+        const standard = roster.find(u => u.extensionId === entry.extensionId)
+        universeRequested(standard || entry, origin, null)
+    }
+
+    // The standalone UniversesWorld preview still has both sections on one page.
     FeaturedCarousel {
         id: tributeCarousel
         objectName: "universesTributeCarousel"
         automationId: "universesTributeCarouselView"
-        visible: universes.galleryVisible && universes.tributes.length > 0
+        visible: !universes.tabsVisible && universes.tributes.length > 0
         androidHost: universes.androidHost
         kicker: qsTr("Tribute")
         primaryLabel: qsTr("Enter tribute")
@@ -282,7 +310,7 @@ Column {
                 event.accepted = true
             }
         }
-        slides: universes.tributes.map(function(t) {
+        slides: universes.tabsVisible ? [] : universes.tributes.map(function(t) {
             // one button when the Tribute is the universe's only page (Cosmere)
             const slide = { id: t.extensionId, title: t.name, blurb: t.blurb, ghost: "",
                             c1: "#14161d", c2: "#0c0e11", art: t.banner }
@@ -291,15 +319,7 @@ Column {
         })
         onPrimaryClicked: (i) => universes.tributeRequested(universes.tributes[i], tributeCarousel)
         // the same universe's standard page (a Tribute with none shows no second button)
-        onSecondaryClicked: (i) => {
-            const tribute = universes.tributes[i]
-            for (let r = 0; r < universes.roster.length; ++r)
-                if (universes.roster[r].extensionId === tribute.extensionId) {
-                    universes.universeRequested(universes.roster[r], tributeCarousel, null)
-                    return
-                }
-            universes.universeRequested(tribute, tributeCarousel, null)
-        }
+        onSecondaryClicked: i => universes.browseTribute(universes.tributes[i], tributeCarousel)
     }
 
     Text {

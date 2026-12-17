@@ -6396,6 +6396,7 @@ Window {
 
             UniversesSection {
                 id: homeUniverses
+                tributeLayer: win.reducedMotion ? null : universeLayer
                 objectName: "homeUniverses"
                 keyboardWorldRoute: win.televisionMode || !win.androidHost
                 televisionMode: win.televisionMode
@@ -8017,6 +8018,7 @@ Window {
         id: universeLayer
         parent: dockScene
         objectName: "universeLayer"
+        opacity: homeUniverses.tributeOpening ? 0 : 1
         anchors.fill: parent
         z: 52
         active: false
