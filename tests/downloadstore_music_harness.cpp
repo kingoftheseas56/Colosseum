@@ -222,6 +222,11 @@ bool completionRestart(const QString &name, ByteServer &server) {
         const QString id = store.enqueueMusic(original, 0, scopeA);
         if (!require(!id.isEmpty() && requested.id == id && requested.track == "ytm:track:" + videoA
             && requested.medium == "music", "music resolution must bind original track id and medium")) return false;
+        const auto pending = store.musicJobs(scopeA).value(0).toMap();
+        if (!require(pending.value("albumId") == original.value("id")
+                     && pending.value("albumTitle") == original.value("title")
+                     && pending.value("trackIndex").toInt() == 0 && pending.contains("trackIndex"),
+                     "pending song must retain album identity, title and position")) return false;
         if (!require(store.downloadedMusic(scopeA).isEmpty(), "unresolved job must not appear completed")) return false;
         store.feedMusicSource(id, server.resource(videoA));
         if (!require(until([&] { return store.downloadedMusic(scopeA).size() == 1; }), "music transfer did not complete")) return false;

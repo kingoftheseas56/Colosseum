@@ -929,6 +929,12 @@ QVariantList DownloadStore::musicJobs(const QString &profileScope) const {
         if (job.request.value("kind") == "music" && job.request.value("profileScope").toString() == profileScope)
         {
             auto row = jobSnapshot(job);
+            // Project only the album identity and order, not the full tracklist on every tick.
+            const auto music = job.request.value("music").toMap();
+            const auto album = music.value("album").toMap();
+            row.insert("albumId", album.value("id"));
+            row.insert("albumTitle", album.value("title"));
+            row.insert("trackIndex", music.value("trackIndex"));
             row.insert(QStringLiteral("jobToken"), job.jobToken);
             row.insert(QStringLiteral("profileScope"), profileScope);
             out.append(row);

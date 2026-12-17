@@ -9,11 +9,14 @@ KeyboardAction {
     property var copyPlayer: null
     // ...and whether that copy has this song, so a song the catalogue cannot stream stays playable.
     property var copyHas: null
-    readonly property var track: (pageData && pageData.tracks ? pageData.tracks[trackIndex] : null) || ({
+    property var downloadEntry: null
+    property string downloadStatus: ""
+    signal downloadActivated()
+    readonly property var track: downloadEntry || (pageData && pageData.tracks ? pageData.tracks[trackIndex] : null) || ({
             title: "",
             seconds: 0
         })
-    readonly property string artistLine: pageData ? pageData.trackArtists(trackIndex) : ""
+    readonly property string artistLine: downloadEntry ? downloadStatus : pageData ? pageData.trackArtists(trackIndex) : ""
     readonly property bool playing: !!pageData && pageData.isPlayingTrack(trackIndex)
     readonly property real trackDuration: playing && pageData.duration > 0 ? pageData.duration : (Number(track.seconds) || 0)
     objectName: "vinylTrackRow_" + trackIndex
@@ -23,7 +26,10 @@ KeyboardAction {
     height: artistLine ? 62 : 57
     // Match the chapter/episode lists: the row wash carries keyboard focus.
     showFocusFrame: false
-    onTriggered: if (!(copyPlayer && copyPlayer(trackIndex))) pageData.playTrack(trackIndex)
+    onTriggered: {
+        if (downloadEntry) downloadActivated()
+        else if (pageData && !(copyPlayer && copyPlayer(trackIndex))) pageData.playTrack(trackIndex)
+    }
     Theme {
         id: theme
     }
@@ -69,7 +75,8 @@ KeyboardAction {
         anchors.rightMargin: 14
         anchors.verticalCenter: parent.verticalCenter
         objectName: "vinylTrackDuration_" + root.trackIndex
-        text: root.trackDuration > 0 ? root.pageData.formatTime(root.trackDuration) : "—"
+        visible: !root.downloadEntry
+        text: root.pageData && root.trackDuration > 0 ? root.pageData.formatTime(root.trackDuration) : "—"
         color: theme.inkDimmer
         font.family: theme.ui
         font.pixelSize: 12

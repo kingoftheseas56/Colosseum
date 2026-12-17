@@ -52,6 +52,9 @@ Item {
         property var live: []
         property var saved: []
         property var cancelled: []
+        function musicJobs(scope) { return live }
+        function downloadedMusic(scope) { return saved }
+        function retryJob(id) { api.retried = api.retried.concat([id]) }
         function activeDownloads() { return live }
         function downloadedAudiobooks() { return saved }
         function downloadedAlbums() { return saved }
@@ -243,6 +246,42 @@ Item {
             verify(button && button.visible)
             mouseClick(button,button.width/2,button.height/2)
             compare(api.retried,["tt1234:1:2","tt1234:1:3"])
+        }
+        function test_album_owns_failed_queued_and_saved_tracks() {
+            page.jobs = []
+            page.musicProfileScope = "owner"
+            page.vinylMusicApi = audio
+            audio.live = [7,1,5].map(n=>({kind:"music",id:"song"+n,title:"Song "+n,
+                albumId:"edition",albumTitle:"Album",trackIndex:n,state:n===1?"queued":"failed"}))
+            page.vnRefresh()
+            compare(surface.transfers.length,1)
+            compare(surface.waiting.length,0)
+            const album = surface.running[0]
+            compare(album.title,"Album")
+            compare(album.sub,"3 tracks · 2 failed · 1 queued")
+            compare(album.rows.map(r=>r.trackIndex),[1,5,7])
+            surface.navigate("transfer",album)
+            wait(60)
+            compare(findChild(surface,"vinylTrackRow_1").artistLine,"Queued")
+            const retry = findChild(surface,"songAction_song5")
+            verify(retry && retry.visible)
+            retry.triggered()
+            compare(api.retried,["song5"])
+            audio.live = audio.live.map(r=>Object.assign({},r,{state:"queued"}))
+            page.vnRefresh()
+            compare(surface.waiting.length,1)
+            compare(surface.running.length,0)
+            audio.saved = [3,0].map(n=>({id:"done"+n,kind:"music",title:"Track "+n,
+                music:{album:{id:"edition",title:"Album"},trackIndex:n}}))
+            page.vnRefresh()
+            surface.reload()
+            compare(surface.completed.title,"Album")
+            compare(surface.completed.rows.map(r=>r.trackIndex),[0,3])
+            compare(surface.completed.sub,"2 tracks")
+            compare(surface.albumRows.map(item=>item.row.trackIndex),[0,1,3,5,7])
+            compare(surface.albumRows.map(item=>item.settled),[true,false,true,false,false])
+            compare(Media.titleKey({world:"vinyl",albumEditionId:"edition",id:"torrent"}),album.key)
+            verify(Media.titleKey({world:"vinyl",albumId:"different",albumTitle:"Album"})!==album.key)
         }
         function test_audio_matches_work_and_keeps_cover() {
             page.audiobooksApi = audio

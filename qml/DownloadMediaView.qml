@@ -28,6 +28,14 @@ Item {
     readonly property var waiting: transfers.filter(g => g.queued)
     readonly property var current: (mode === "remove" ? library : transfers).find(g => g.key === key)
     readonly property var completed: detail ? Media.savedGroup(library,current) : null
+    // Interleave individual saved and pending songs in the edition's original order.
+    readonly property var albumRows: {
+        if (!detail || current?.world !== "vinyl") return []
+        const saved = (completed?.rows || []).map(row=>({row,settled:true}))
+        const pending = mode === "transfer" ? current.rows.map(row=>({row,settled:false})) : []
+        const rows = saved.concat(pending)
+        return rows.some(item=>item.row.kind === "music") ? rows.sort((a,b)=>Media.compare(a.row,b.row)) : []
+    }
     readonly property bool detail: mode === "transfer" || mode === "remove"
     readonly property bool wall: mode === "wall"
     readonly property var shown: library.filter(g => !filter || g.world === filter)
@@ -105,11 +113,13 @@ Item {
         } else owner.openRequested(r)
     }
     function details(g) {
-        if (g.world === "vinyl") launch(g.rows[0])
+        if (g.world === "vinyl" && g.rows[0].kind === "music")
+            owner.openVinylTrackRequested(Object.assign({},g.rows[0],{showAlbum:true}))
+        else if (g.world === "vinyl") launch(g.rows[0])
         else owner.detailRequested(g,g.rows[0])
     }
     function resume(g) {
-        if (g.rows.length === 1) { launch(g.rows[0]); return }
+        if (g.world === "vinyl" || g.rows.length === 1) { launch(g.rows[0]); return }
         if (g.world === "biblio") {
             const saved = g.rows.filter(r => r.preferred)
             if (saved.length === 1) launch(saved[0])
@@ -285,6 +295,7 @@ Item {
         property bool featured: false
         property bool removal: false
         readonly property var first: group?.rows[0]
+        readonly property bool album: group?.world === "vinyl" && group.rows.some(r=>r.kind==="music")
         readonly property var saved: Media.savedGroup(surface.library,group)
         readonly property string primary: group?.cover || saved?.cover || ""
         property string failedImage: ""
@@ -334,7 +345,7 @@ Item {
             LabelText {
                 color: theme.gold; font.letterSpacing: 1.8; font.pixelSize: 11
                 text: banner.removal ? qsTr("REMOVE DOWNLOADS") : banner.group?.queued ? qsTr("QUEUED")
-                    : String(banner.first?.state || "Downloads").toUpperCase()
+                    : banner.album ? qsTr("ALBUM") : String(banner.first?.state || "Downloads").toUpperCase()
             }
             LabelText {
                 width: parent.width; font.family: theme.display; font.pixelSize: surface.phone ? 29 : 44
@@ -549,20 +560,75 @@ Item {
         }
     }
 
+    // A recording keeps its own transfer controls even when the whole album is queued.
+    component SongRow: Item {
+        id: song
+        required property var row
+        required property bool settled
+        readonly property bool removing: settled && surface.mode === "remove"
+        readonly property bool checked: removing && !!row && surface.selected.includes(Media.identity(row))
+        VinylTrackRow {
+            anchors.left: parent.left
+            anchors.right: controls.left
+            anchors.verticalCenter: parent.verticalCenter
+            pageData: null
+            trackIndex: song.row?.trackIndex ?? 0
+            downloadEntry: song.row
+            downloadStatus: song.settled ? qsTr("Downloaded")
+                : song.row ? Media.status(song.row,surface.owner) : ""
+            onDownloadActivated: {
+                if (song.removing) surface.changeSelection(song.row)
+                else if (song.settled) surface.launch(song.row)
+            }
+        }
+        Meter {
+            visible: !song.settled && fraction > 0
+            fraction: song.row ? Media.fraction(song.row) : 0
+            anchors.bottom: parent.bottom
+            width: controls.x
+        }
+        Row {
+            id: controls
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
+            Action {
+                visible: song.removing
+                label: song.checked ? "✓" : "○"
+                on: song.checked
+                onTrigger: surface.changeSelection(song.row)
+            }
+            Action {
+                visible: !song.settled && !!(song.row?.canRetry || song.row?.canPause || song.row?.canResume)
+                actionName: "songAction_" + (song.row?.id || "")
+                label: song.row?.canRetry ? qsTr("Retry") : song.row?.canResume ? qsTr("Resume") : qsTr("Pause")
+                onTrigger: surface.control([song.row],song.row.canRetry ? "retry" : song.row.canResume ? "resume" : "pause")
+            }
+            Action {
+                visible: !song.settled && !!(song.row?.canDismiss || song.row?.canCancel)
+                label: song.row?.canDismiss ? qsTr("Dismiss") : "×"
+                onTrigger: song.row.canDismiss ? surface.control([song.row],"dismiss") : surface.cancel([song.row],song.row.title)
+            }
+        }
+    }
+
     // Keep a focused delegate alive through progress ticks and scrolling.
     component DetailRow: Loader {
         id: slot
         required property int index
-        property bool settled: false
+        property bool savedList: false
+        readonly property var albumItem: surface.albumRows[index]
+        readonly property bool settled: albumItem?.settled ?? savedList
+        readonly property var group: settled ? surface.completed : surface.current
+        readonly property var entry: albumItem?.row || group?.rows[index] || null
+        readonly property bool song: entry?.world === "vinyl" && entry?.kind === "music"
         width: content.width
-        height: surface.phone ? 88 : 102
+        height: song ? 64 : surface.phone ? 88 : 102
         readonly property real viewportY: (y || index * (height + content.spacing)) - scroll.contentY
         active: activeFocus || (viewportY > -3 * height && viewportY < scroll.height + 2 * height)
-        sourceComponent: Strip {
-            group: slot.settled ? surface.completed : surface.current
-            row: group?.rows[slot.index] || null
-            settled: slot.settled
-        }
+        sourceComponent: song ? trackComponent : stripComponent
+        Component { id: trackComponent; SongRow { row: slot.entry; settled: slot.settled } }
+        Component { id: stripComponent; Strip { group: slot.group; row: slot.entry; settled: slot.settled } }
     }
 
     component Posters: Grid {
@@ -747,11 +813,11 @@ Item {
                 sourceComponent: Banner { group: surface.current; removal: surface.mode === "remove" }
             }
             Repeater {
-                model: surface.completed?.rows.length || 0
-                delegate: DetailRow { settled: true }
+                model: surface.albumRows.length || surface.completed?.rows.length || 0
+                delegate: DetailRow { savedList: true }
             }
             Repeater {
-                model: surface.mode==="transfer" && surface.current
+                model: surface.mode==="transfer" && surface.current && !surface.albumRows.length
                     && (surface.current.rows.length > 1 || surface.current.rows[0].state === "failed"
                         || surface.current.rows[0].itemKind === "episode") ? surface.current.rows.length : 0
                 delegate: DetailRow {}

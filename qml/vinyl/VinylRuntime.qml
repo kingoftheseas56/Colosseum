@@ -253,6 +253,9 @@ Item {
         copyOpen = null;
         const album = copyAlbum(row, null);
         if (!album) { showLibrary(); return false; }
+        return openStoredAlbum(album);
+    }
+    function openStoredAlbum(album) {
         session.cancelBrowse();
         pendingAlbumRoute = null;
         pushRoute();
@@ -305,6 +308,7 @@ Item {
             showLibrary();
             return false;
         }
+        if (item.showAlbum && session.validAlbum(album)) return openStoredAlbum(album);
         if (music.videoId === selectedRecording) {
             showBrowseSong(album, index);
         } else {

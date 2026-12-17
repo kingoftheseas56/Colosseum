@@ -15,7 +15,7 @@ function titleKey(row) {
             (/^[a-f0-9]{40}$/.test(edition) ? "torrent" : /^[a-f0-9]{32}$/.test(edition) ? "books" : "")
         return transport && edition ? "book:edition:" + transport + ":" + edition : "biblio:" + id
     }
-    if (row.world === "vinyl") return "vinyl:" + (row.albumId || id)
+    if (row.world === "vinyl") return "vinyl:" + (row.albumId || row.albumEditionId || row.music?.album?.id || id)
     if (row.world === "theatre" && (row.kind === "episode" || row.itemKind === "episode")) {
         const base = id.replace(/:\d+:\d+$/, "")
         if (base !== id) return "show:" + base
@@ -31,6 +31,16 @@ function titleKey(row) {
     return row.world + ":" + (row.groupKey || id)
 }
 
+function vinylRow(row) {
+    const album = row.music?.album
+    return Object.assign({},row,{world:"vinyl", albumTitle:row.albumTitle || album?.title || "",
+        trackIndex:row.trackIndex ?? row.music?.trackIndex, itemKind:row.kind === "music" ? "track" : "album"})
+}
+function vinylStatus(rows) {
+    const failed = rows.filter(r=>r.state === "failed").length
+    const queued = rows.filter(r=>r.state === "queued").length
+    return [summary(rows), failed ? failed + " failed" : "", queued ? queued + " queued" : ""].filter(Boolean).join(" · ")
+}
 function count(n, unit) { return n + " " + unit + (n === 1 ? "" : "s") }
 function summary(rows) {
     const counts = new Map()
@@ -42,13 +52,21 @@ function summary(rows) {
         const seasons = new Set(rows.map(r => r.season))
         return (seasons.size > 1 ? count(seasons.size, "season") + " · " : "") + count(counts.get("episode"), "episode")
     }
-    if (rows[0].world === "vinyl") return count(rows[0].trackCount || rows.length, "track")
+    if (rows[0].world === "vinyl") {
+        const albums = rows.filter(r=>r.kind !== "music")
+        const songs = rows.length - albums.length
+        if (!albums.length) return count(songs, "track")
+        if (albums.length === 1 && !songs && albums[0].trackCount) return count(albums[0].trackCount,"track")
+        return count(albums.length,"album") + (songs ? " · " + count(songs,"track") : "")
+    }
     if (counts.has("film")) return "Film"
     return ["volume", "chapter", "issue", "edition", "audiobook"].filter(k => counts.has(k))
             .map(k => count(counts.get(k), k)).join(" · ")
 }
 
 function compare(a,b) {
+    if (a.world === "vinyl" && b.world === "vinyl")
+        return (a.trackIndex ?? -1) - (b.trackIndex ?? -1) || String(a.title).localeCompare(String(b.title))
     return (a.season || 0) - (b.season || 0) || (a.episode || 0) - (b.episode || 0)
         || Number(a.volumeNumber || a.number || 0) - Number(b.volumeNumber || b.number || 0)
         || String(a.label || a.title || "").localeCompare(String(b.label || b.title || ""))
@@ -78,7 +96,7 @@ function inventory(owner, reader, progress, catalog) {
         if (!g.cover || (g.cover === g.localArt && image && image !== item.localArt))
             g.cover = image || item.localArt || ""
         g.localArt = g.localArt || item.localArt || ""
-        g.title = g.title || (item.world === "biblio" ? item.title : item.seriesTitle) || item.title || (shelf && shelf.title) || "Download"
+        g.title = item.albumTitle || g.title || (item.world === "biblio" ? item.title : item.seriesTitle) || item.title || (shelf && shelf.title) || "Download"
     }
     for (const world of ["theatre","tankoban","biblio"]) {
         for (const shelf of (owner.downloadsApi ? owner.laneSeries[world] || [] : [])) {
@@ -102,8 +120,10 @@ function inventory(owner, reader, progress, catalog) {
         for (const e of work.editions) add("book:"+work.key, Object.assign({},e,{itemKind:"edition"}))
         for (const a of work.recordings) add("book:"+work.key, Object.assign({},a,{world:"biblio",itemKind:"audiobook"}))
     }
-    for (const v of owner.vnDone)
-        add(titleKey(Object.assign({},v,{world:"vinyl"})), Object.assign({},v,{world:"vinyl"}))
+    for (const v of owner.vnDone) {
+        const item = vinylRow(v)
+        add(titleKey(item), item)
+    }
     const list = Array.from(groups.values())
     for (const g of list) {
         g.rows.sort(compare)
@@ -130,16 +150,19 @@ function transfers(owner) {
         rows.push(Object.assign({},a,{world:"audio", id:key, title:a.title || owner.abTitleOf(key),
                     canCancel:a.state !== "failed" && a.state !== "done",canDismiss:a.state === "failed"}))
     }
-    for (const v of owner.vnActive)
-        rows.push(Object.assign({},v,{world:"vinyl",canCancel:v.canCancel !== false && v.state !== "failed" && v.state !== "done",canDismiss:v.state === "failed"}))
+    for (const v of owner.vnActive) {
+        if (v.state === "done") continue
+        rows.push(Object.assign(vinylRow(v),{canCancel:v.canCancel !== false && v.state !== "failed" && v.state !== "done",canDismiss:v.state === "failed"}))
+    }
     const map = new Map()
     const tickets = owner.downloadsApi?.transferQueue ? owner.downloadsApi.transferQueue() : []
     const order = new Map(tickets.map((r,i) => [r.key,i]))
     for (const r of rows) {
         const key = titleKey(r)
-        if (!map.has(key)) map.set(key,{key:key,rows:[],title:r.seriesTitle || r.title || "Download",
+        if (!map.has(key)) map.set(key,{key:key,rows:[],title:r.albumTitle || r.seriesTitle || r.title || "Download",
             world:r.world,cover:"",position:2147483647,ordinal:map.size})
         const g = map.get(key)
+        if (r.albumTitle) g.title = r.albumTitle
         g.cover = g.cover || artwork(r)
         g.localArt = g.localArt || r.localArt || ""
         g.rows.push(r)
@@ -152,7 +175,8 @@ function transfers(owner) {
         g.ratio = total && g.rows.every(r=>r.total>0)
             ? g.rows.reduce((a,r)=>a+fraction(r)*r.total,0)/total
             : g.rows.reduce((a,r) => a + fraction(r),0)/g.rows.length
-        g.sub = g.rows.length > 1 ? summary(g.rows) || count(g.rows.length,"item") : status(g.rows[0],owner)
+        g.sub = g.world === "vinyl" && g.rows.some(r=>r.kind === "music") ? vinylStatus(g.rows)
+            : g.rows.length > 1 ? summary(g.rows) || count(g.rows.length,"item") : status(g.rows[0],owner)
     }
     return Array.from(map.values()).sort((a,b) => Number(a.queued)-Number(b.queued) || a.position-b.position || a.ordinal-b.ordinal)
 }
