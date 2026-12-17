@@ -1,4 +1,5 @@
 #include "MangaDownloader.h"
+#include "DownloadOrder.h"
 #include "DownloadBandwidth.h"
 #include "CbzArchive.h"
 #include "ComicCoverId.h"
@@ -621,6 +622,8 @@ void MangaDownloader::downloadChapter(const QString& chapterId, const QString& s
         if (previous != m_index.constEnd() && previous->archive.isEmpty() && previous->dir == job->dir)
             job->dir += QStringLiteral("-repair");
     }
+    TransferJournal::instance().remember("chapter:" + chapterId,
+        {{"series", seriesId}, {"title", seriesTitle}, {"label", chapterLabel}});
     m_queue.enqueue(job);
     emit progress(chapterId, 0, 0);    // surfaces "queued" immediately
     pumpQueue();
@@ -1309,6 +1312,8 @@ void MangaDownloader::pumpQueue()
 {
     if (m_liveJob || !m_stoppingLiveJobs.isEmpty() || !DownloadMediaPaths::ready()) return;
     while (m_active.size() < MAX_CONCURRENT_CHAPTERS && !m_queue.isEmpty()) {
+        selectDownloadHead(m_queue, [](auto &j) { return j; },
+                           [](auto *j) { return "chapter:" + j->chapterId; });
         Job* job = m_queue.head();
         if (!DownloadQueue::instance().enter(job->admission, this,
                 QStringLiteral("chapter:") + job->chapterId, [this] { pumpQueue(); })) return;

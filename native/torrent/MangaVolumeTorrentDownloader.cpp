@@ -1,4 +1,5 @@
 #include "MangaVolumeTorrentDownloader.h"
+#include <QJsonObject>
 
 #include "MangaVolumeFilePicker.h"
 
@@ -360,6 +361,18 @@ void MangaVolumeTorrentDownloader::resolveJob(Job* job)
     m_engine->setFilePriorities(job->infoHash, priorities);
     if (!job->started && DownloadQueue::instance().enterTorrent(job->admission, this,
             QStringLiteral("volume-torrent:") + job->infoHash, [this, job] { resolveJob(job); })) {
+        job->admission->hash = job->infoHash;
+        qint64 remaining = 0;
+        for (int i = 0; i < priorities.size(); ++i) {
+            if (!priorities[i]) continue;
+            const auto file = job->files.at(i).toObject();
+            const auto bytes = file.value("size").toInteger();
+            if (bytes > 0) remaining += qint64(bytes * (1. - qBound(0., file.value("progress").toDouble(), 1.)));
+        }
+        if (!DownloadQueue::instance().reserve(job->admission, job->saveDir, remaining)) {
+            onError(job->infoHash, tr("There is not enough space for the selected volumes."));
+            return;
+        }
         job->started = true;
         m_engine->startTorrent(job->infoHash, job->saveDir);
     }
@@ -393,7 +406,9 @@ void MangaVolumeTorrentDownloader::onProgress(const QString& infoHash, float,
     const auto hash = job->infoHash;
     for (auto& intent : job->intents) {
         if (intent.terminal || intent.pickedIndex < 0) continue;
-        intent.received = bytes.at(intent.pickedIndex).toInteger();
+        const auto received = bytes.at(intent.pickedIndex).toInteger();
+        if (job->admission && received > intent.received) job->admission->written(received - intent.received);
+        intent.received = received;
         if (intent.lastProgressEmit == 0 || now - intent.lastProgressEmit >= kProgressThrottleMs) {
             intent.lastProgressEmit = now;
             emit progress(intent.volumeId, double(intent.received), double(intent.fileSize));
@@ -562,6 +577,7 @@ void MangaVolumeTorrentDownloader::tearDown(Job* job, bool deleteFiles)
     const QString hash = job->infoHash;
     for (const Intent& intent : job->intents)
         m_hashByVolume.remove(intent.volumeId);
+    TransferJournal::instance().settle("volume-torrent:" + hash, deleteFiles ? "closed" : "completed");
     m_jobs.remove(hash);
 
     for (const auto& row : m_ledger.active())

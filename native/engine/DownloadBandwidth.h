@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DownloadQueue.h"
 #include <QElapsedTimer>
 #include <QHash>
 #include <QNetworkAccessManager>
@@ -41,7 +42,14 @@ public:
         update();
     }
     double rate(const QString &group) const {
-        return share() / qMax(1, m_http.value(group));
+        double rate = share();
+        const auto ceiling = m_caps.value(group);
+        if (ceiling && (!rate || rate > ceiling)) rate = ceiling;
+        return rate / qMax(1, m_http.value(group));
+    }
+    void setGroupLimit(const QString &key, int bytes) {
+        if (bytes > 0) m_caps.insert(key, bytes);
+        else m_caps.remove(key);
     }
 private:
     double share() const { return double(m_limit) / qMax<qsizetype>(1, m_http.size() + m_torrents); }
@@ -54,7 +62,7 @@ private:
             m_sink(rate);
         }
     }
-    QHash<QString, int> m_http;
+    QHash<QString, int> m_http, m_caps;
     int m_limit = 0;
     int m_torrents = 0;
     int m_lastRate = -1;
@@ -70,8 +78,13 @@ public:
     static QNetworkReply *get(QNetworkAccessManager *network, QNetworkRequest request,
                               const QString &group) {
         request.setAttribute(QNetworkRequest::AutoDeleteReplyOnFinishAttribute, false);
+        // A full read buffer while intentionally paused is not a dead server.
+        const int timeout = request.transferTimeout();
+        if (timeout > 0) request.setTransferTimeout(0);
         auto *wire = network->get(request);
-        return new DownloadReply(network, wire, group);
+        auto *reply = new DownloadReply(network, wire, group);
+        if (timeout > 0) reply->watch(timeout);
+        return reply;
     }
     ~DownloadReply() override { release(); }
     void abort() override {
@@ -110,6 +123,18 @@ private:
         if (wire->isFinished() || wire->bytesAvailable())
             QTimer::singleShot(0, this, [this] { drain(); });
     }
+    void watch(int timeout) {
+        auto *timer = new QTimer(this);
+        timer->setInterval(timeout);
+        connect(m_wire, &QNetworkReply::readyRead, timer, [timer] { timer->start(); });
+        connect(m_wire, &QNetworkReply::metaDataChanged, timer, [timer] { timer->start(); });
+        connect(timer, &QTimer::timeout, this, [this] {
+            if (!m_wire || m_wire->bytesAvailable() || DownloadQueue::instance().stopped(m_group)) return;
+            setError(TimeoutError, tr("The download timed out."));
+            finish();
+        });
+        timer->start();
+    }
     void metadata() {
         setUrl(m_wire->url());
         for (const auto attr : {QNetworkRequest::HttpStatusCodeAttribute,
@@ -143,6 +168,11 @@ private:
     }
     void drain() {
         if (!m_wire || m_scheduled || isFinished()) return;
+        if (DownloadQueue::instance().stopped(m_group)) {
+            m_scheduled = true;
+            QTimer::singleShot(200, this, [this] { m_scheduled = false; drain(); });
+            return;
+        }
         if (!m_received) metadata();
         const double rate = resizeBuffer();
         const auto elapsed = m_clock.nsecsElapsed();

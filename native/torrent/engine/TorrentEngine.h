@@ -179,6 +179,7 @@ public:
     // Zero-based among unfinished downloads, clamped to the live queue.
     bool    setQueuePosition(const QString& infoHash, int position);
     void    setQueueLimits(int maxDownloads, int maxUploads, int maxActive);
+    bool    setConnectionLimit(const QString& infoHash, int connections);
     void    setSpeedLimits(const QString& infoHash, int dlLimitBps, int ulLimitBps);
     void    setGlobalSpeedLimits(int dlLimitBps, int ulLimitBps);
     void    setSeedingRules(const QString& infoHash, float ratioLimit, int seedTimeLimitSecs);

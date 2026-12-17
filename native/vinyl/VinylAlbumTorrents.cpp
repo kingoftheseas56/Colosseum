@@ -76,6 +76,7 @@ void VinylAlbumTorrents::setProfileScope(const QString &scope, CollectionStore *
 {
     m_collection = collection;
     if (m_profileScope == scope) return;
+    for (const auto &id : m_seedRequests.values()) releaseSeed(id);
     for (const auto &handle : m_searches.keys()) cancelSearch(handle);
     m_magnetHashes.clear();
     m_lastError.clear();
@@ -176,6 +177,55 @@ void VinylAlbumTorrents::admitAlbum(const QString &id)
     m_engine->resumeTorrent(id);
 }
 
+bool VinylAlbumTorrents::setSeedLimit(const QString &id, const QString &scope, double ratio, int seconds)
+{
+    if (!isCurrentOwner(scope) || !(ratio >= 0 && ratio <= 100) || seconds < 0 || seconds > 604800)
+        return false;
+    const auto job = m_jobs.constFind(id);
+    if (job == m_jobs.cend() || job->profileScope != scope || job->state != "downloading") {
+        if (!m_seedRequests.contains(id) || job != m_jobs.cend()) return false;
+    }
+    if (!seconds && !ratio) releaseSeed(id);
+    else {
+        m_seedRequests.insert(id);
+        m_engine->setSeedingRules(id, float(ratio), seconds);
+    }
+    return true;
+}
+
+void VinylAlbumTorrents::releaseSeed(const QString &id)
+{
+    if (!m_seedRequests.remove(id)) return;
+    m_engine->setSeedingRules(id, 0, 0);
+    if (!m_jobs.contains(id)) m_engine->removeTorrent(id, false);
+}
+
+void VinylAlbumTorrents::reapSeeds()
+{
+    if (m_seedRequests.isEmpty()) return;
+    const auto statuses = m_engine->allStatuses();
+    bool removed = false;
+    for (const auto &id : m_seedRequests.values()) {
+        if (m_jobs.contains(id)) continue;
+        if (std::none_of(statuses.begin(), statuses.end(), [&](const auto &s) {
+                return s.infoHash == id && s.stateString != "paused";
+            })) {
+            releaseSeed(id);
+            removed = true;
+        }
+    }
+    if (removed) notifyChanged();
+}
+
+QVariantList VinylAlbumTorrents::seedingAlbums() const
+{
+    QVariantList rows;
+    for (const auto &album : m_done)
+        if (m_seedRequests.contains(album.id) && isCurrentOwner(album.profileScope))
+            rows.append(QVariantMap{{"id", album.id}, {"title", album.title}, {"state", "seeding"}});
+    return rows;
+}
+
 void VinylAlbumTorrents::finishAlbum(const QString &hash)
 {
     auto it = m_jobs.find(hash);
@@ -201,7 +251,8 @@ void VinylAlbumTorrents::finishAlbum(const QString &hash)
         const auto path = info.canonicalFilePath();
         if (path.startsWith(prefix)) { paths.append(path); bytes += info.size(); }
     }
-    m_engine->removeTorrent(hash, false);
+    if (paths.isEmpty()) releaseSeed(hash);
+    if (!m_seedRequests.contains(hash)) m_engine->removeTorrent(hash, false);
     if (paths.isEmpty()) {
         it->admission.reset();
         it->state = QStringLiteral("failed");
@@ -229,6 +280,7 @@ void VinylAlbumTorrents::failAlbum(const QString &hash)
 {
     auto it = m_jobs.find(hash);
     if (it == m_jobs.end() || it->profileScope.isEmpty() || it->state == QStringLiteral("failed")) return;
+    releaseSeed(hash);
     m_engine->removeTorrent(hash, false);
     it->admission.reset();
     it->state = QStringLiteral("failed");
@@ -255,6 +307,22 @@ void VinylAlbumTorrents::onProgress(const QString &hash, float progress, int dlS
         }
     }
     const qint64 received = it->total > 0 ? qint64(double(it->total) * double(progress)) : 0;
+    if (it->admission && it->total > 0) {
+        const auto remaining = qMax<qint64>(0, it->total - received);
+        if (it->admission->volume.isEmpty()) {
+            if (!DownloadQueue::instance().reserve(it->admission, it->folder, remaining)) {
+                // Release the global slot and keep the partial album for a later resume.
+                m_engine->pauseTorrent(hash);
+                it->admission.reset();
+                it->state = QStringLiteral("paused");
+                it->error = tr("There is not enough space for this album.");
+                it->speed = 0;
+                saveLedger();
+                notifyChanged();
+                return;
+            }
+        } else it->admission->reserved = remaining;
+    }
     // The engine ticks at 1 Hz per torrent; only repaint the Downloads page for a real change.
     if (received == it->received && dlSpeed == it->speed && it->total == knownTotal) return;
     it->received = received;
@@ -372,6 +440,7 @@ void VinylAlbumTorrents::resumeDownload(const QString &id, const QString &expect
     if (!isCurrentOwner(expectedProfileScope)) return;
     auto it = m_jobs.find(id);
     if (it == m_jobs.end() || !isCurrentOwner(it->profileScope) || it->state != QStringLiteral("paused")) return;
+    it->error.clear();
     admitAlbum(id);
     saveLedger();
     notifyChanged();
@@ -383,6 +452,7 @@ void VinylAlbumTorrents::cancelDownload(const QString &id, const QString &expect
     auto it = m_jobs.find(id);
     if (it == m_jobs.end() || !isCurrentOwner(it->profileScope)) return;
     const auto folder = it->folder;
+    releaseSeed(id);
     if (it->state != QStringLiteral("failed")) m_engine->removeTorrent(id, ownedFolder(folder));
     m_jobs.erase(it);
     saveLedger();
@@ -450,6 +520,7 @@ QVariantMap VinylAlbumTorrents::deleteAlbum(const QString &id, const QString &ex
             return DownloadFileOps::toMap({false, tr("This album is incomplete. Refresh files before deleting it.")});
         if (!ownedFolder(folder))
             return {{"success", false}, {"message", tr("This album folder is outside the Vinyl download area.")}};
+        releaseSeed(id);
         if (QDir(folder).exists() && !QDir(folder).removeRecursively())
             return {{"success", false}, {"message", tr("The album files could not be deleted.")}};
         if (!forgetLocalAlbumsUnder(folder))

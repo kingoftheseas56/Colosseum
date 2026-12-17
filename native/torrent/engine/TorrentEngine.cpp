@@ -1559,6 +1559,16 @@ void TorrentEngine::setQueueLimits(int maxDownloads, int maxUploads, int maxActi
     m_session.apply_settings(sp);
 }
 
+bool TorrentEngine::setConnectionLimit(const QString& infoHash, int connections)
+{
+    QMutexLocker lock(&m_mutex);
+    auto it = m_records.find(infoHash);
+    if (it == m_records.end() || !it->handle.is_valid() || connections < 0 || connections > 2000)
+        return false;
+    it->handle.set_max_connections(connections ? connections : -1);
+    return true;
+}
+
 void TorrentEngine::setSpeedLimits(const QString& infoHash, int dlLimitBps, int ulLimitBps)
 {
     QMutexLocker lock(&m_mutex);
@@ -1571,7 +1581,7 @@ void TorrentEngine::setSpeedLimits(const QString& infoHash, int dlLimitBps, int 
 void TorrentEngine::setGlobalSpeedLimits(int dlLimitBps, int ulLimitBps)
 {
     lt::settings_pack sp;
-    sp.set_int(lt::settings_pack::download_rate_limit, dlLimitBps);
+    if (dlLimitBps >= 0) sp.set_int(lt::settings_pack::download_rate_limit, dlLimitBps);
     if (ulLimitBps >= 0) sp.set_int(lt::settings_pack::upload_rate_limit, ulLimitBps);
     m_session.apply_settings(sp);
 }
@@ -2444,6 +2454,7 @@ void TorrentEngine::queuePositionTop(const QString&) {}
 void TorrentEngine::queuePositionBottom(const QString&) {}
 bool TorrentEngine::setQueuePosition(const QString&, int) { return false; }
 void TorrentEngine::setQueueLimits(int, int, int) {}
+bool TorrentEngine::setConnectionLimit(const QString&, int) { return false; }
 void TorrentEngine::setSpeedLimits(const QString&, int, int) {}
 void TorrentEngine::setGlobalSpeedLimits(int, int) {}
 void TorrentEngine::setSeedingRules(const QString&, float, int) {}

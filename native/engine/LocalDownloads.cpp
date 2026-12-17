@@ -688,6 +688,7 @@ QVariantList LocalDownloads::activeJobs() const {
                 {QStringLiteral("id"), j.value(QStringLiteral("id"))},
                 {QStringLiteral("kind"), QStringLiteral("book")},
                 {QStringLiteral("itemKind"), QStringLiteral("edition")},
+                {"received", done}, {"total", total},
                 {QStringLiteral("title"), j.value(QStringLiteral("title"))},
                 {QStringLiteral("state"), j.value(QStringLiteral("state"))},
                 {QStringLiteral("error"), j.value(QStringLiteral("error"))},
@@ -759,7 +760,7 @@ QVariantList LocalDownloads::activeJobs() const {
         else if (item == "chapter") key = "chapter:" + id;
         else if (item == "volume") key = "volume-torrent:" + row.value("groupKey").toString();
         else if (item == "issue") key = waiting.contains("comic:" + id) ? "comic:" + id : "comic-torrent:" + id;
-        else if (item == "book") key = waiting.contains("book:" + id) ? "book:" + id : "book-torrent:" + id;
+        else if (item == "edition") key = waiting.contains("book:" + id) ? "book:" + id : "book-torrent:" + id;
         // A volume pack has a single shared ticket. Do not present a
         // pack-wide pause as an individual volume action.
         const bool canHold = !theatre && item != "volume" && waiting.contains(key);

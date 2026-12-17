@@ -1,5 +1,6 @@
 #include "ParallelHttpReply.h"
 #include "BookDownloader.h"
+#include "DownloadOrder.h"
 #include "BookFormat.h"
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include "../third_party/miniz/miniz.h"
@@ -473,6 +474,8 @@ void BookDownloader::downloadBook(const QString& md5In, const QString& suggested
     if (m_coverLookup) job.coverUrl = m_coverLookup(title, author);
     job.suggestedName = name;
     job.expectedBytes = static_cast<qint64>(expectedBytes);
+    TransferJournal::instance().remember("book:" + md5,
+        {{"name", name}, {"title", title}, {"author", author}, {"bytes", expectedBytes}});
     m_queue.append(std::move(job));
     // Queued notifications use the existing signal; consumers read canonical state.
     if (m_active || !m_resolving.isEmpty() || m_queue.size() > 1) {
@@ -767,7 +770,7 @@ bool BookDownloader::drainReply(InFlight& f, bool finished)
             startNextUrlOrFail(f);
             return false;
         }
-        if (!DownloadQueue::fits(f.file->fileName(), f.transfer.total - f.receivedBytes)) {
+        if (!DownloadQueue::instance().reserve(f.admission, f.file->fileName(), f.transfer.total - f.receivedBytes)) {
             failAndCleanup(f, tr("There is not enough space for this book."));
             return false;
         }
@@ -817,6 +820,7 @@ bool BookDownloader::drainReply(InFlight& f, bool finished)
         }
         m_digest.addData(QByteArrayView(chunk.data(), count));
         f.receivedBytes += count;
+        if (f.admission) f.admission->written(count);
     }
     return true;
 }
@@ -973,6 +977,8 @@ void BookDownloader::startQueuedDownload()
 {
     if (m_active || !m_resolving.isEmpty() || m_queue.isEmpty() || !DownloadMediaPaths::ready())
         return;
+    selectDownloadHead(m_queue, [](auto &j) { return &j; },
+                       [](auto *j) { return "book:" + j->md5; });
     auto &job = m_queue.first();
     if (DownloadMediaPaths::enabled() && job.finalPath.isEmpty()) {
         const QString suffix = QFileInfo(job.suggestedName).suffix();

@@ -1,4 +1,5 @@
 #include "AudiobookDownloader.h"
+#include "DownloadOrder.h"
 #include "DownloadBandwidth.h"
 #include "DownloadFileOps.h"
 #include "DownloadMediaPaths.h"
@@ -146,6 +147,7 @@ void AudiobookDownloader::setTorrentTransport(AudiobookTorrentTransport* transpo
     connect(transport, &AudiobookTorrentTransport::progress, this,
             [this](quint64 generation, qint64 received, qint64 total) {
         if (!m_active || !m_active->nativeTorrent || m_active->generation != generation) return;
+        if (m_active->admission) m_active->admission->reserved = qMax<qint64>(0, total - received);
         m_active->doneBytes = received;
         m_active->totalBytes = total;
         const QString key = m_active->signalKey;
@@ -670,6 +672,12 @@ bool AudiobookDownloader::beginDownload(const QVariantMap& request, bool legacyC
     if (rawNames.canConvert<QStringList>()) job->narrators = rawNames.toStringList();
     if (!DownloadMediaPaths::enabled())
         job->downloadDir = dirFor(recordingKey);
+    QVariantMap replay{{"legacy", legacyCaller}, {"signal", signalKey}};
+    for (const auto *field : {"recordingKey", "pairKey", "infoHash", "title", "author", "workId",
+                              "audiosiloRecordingId", "format", "language", "abridgement", "sourceKind",
+                              "bundle", "selectFromPack", "narrators", "bookId", "bookPath"})
+        if (request.contains(field)) replay.insert(field, request.value(field));
+    TransferJournal::instance().remember("audiobook:" + recordingKey, replay);
     m_queue.append(job);
     QPointer<AudiobookDownloader> guard(this);
     if (!replacedFailure.isEmpty()) {
@@ -847,7 +855,7 @@ void AudiobookDownloader::startNextFile(Job* job)
     QNetworkRequest req{QUrl(url)};
     req.setRawHeader("Accept", "*/*");
     req.setTransferTimeout(kFileTransferTimeoutMs);
-    QNetworkReply* reply = DownloadReply::get(m_nam, req, "audio:" + job->recordingKey);
+    QNetworkReply* reply = DownloadReply::get(m_nam, req, "audiobook:" + job->recordingKey);
     job->reply = reply;
     connect(reply, &QNetworkReply::readyRead, this, &AudiobookDownloader::onFileReadyRead);
     connect(reply, &QNetworkReply::finished,  this, &AudiobookDownloader::onFileFinished);
@@ -1050,6 +1058,8 @@ void AudiobookDownloader::rememberFailure(const QString& recordingKey, const QSt
 void AudiobookDownloader::promoteQueue()
 {
     if (m_active || m_queue.isEmpty() || !DownloadMediaPaths::ready()) return;
+    selectDownloadHead(m_queue, [](auto &j) { return j; },
+                       [](auto *j) { return "audiobook:" + j->recordingKey; });
     Job *next = m_queue.first();
     if (next->downloadDir.isEmpty()) {
         next->downloadDir = DownloadMediaPaths::allocate(DownloadMediaPaths::audiobookPath(next->title, next->author),
@@ -1063,6 +1073,7 @@ void AudiobookDownloader::promoteQueue()
     const quint64 generation = m_active->generation;
     m_active->nativeTorrent = bool(m_torrent);
     m_active->admission->torrent = m_active->nativeTorrent;
+    if (m_active->nativeTorrent) m_active->admission->hash = m_active->infoHash;
     QPointer<AudiobookDownloader> guard(this);
     const QString key = m_active->signalKey;
     emit resolving(key);

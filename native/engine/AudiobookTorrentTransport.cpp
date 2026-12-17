@@ -1,4 +1,5 @@
 #include "AudiobookTorrentTransport.h"
+#include "DownloadQueue.h"
 #include "../torrent/BookTorrentMagnet.h"
 #include <QDir>
 #include <QFileInfo>
@@ -235,6 +236,11 @@ void AudiobookTorrentTransport::admit(quint64 g,const QJsonArray& files) {
     m_attempt->selected=selected;m_attempt->total=total;QPointer<AudiobookTorrentTransport> self(this);QPointer<IAudiobookTorrentEngine> engine=m_engine;const QString hash=m_attempt->hash;
     const bool owner=owns(*m_attempt);if(!self || !current(g) || m_attempt->ending)return;
     if(!owner){end(g,"Audiobook torrent storage ownership changed.");return;}
+    auto &queue = DownloadQueue::instance();
+    if (!queue.reserveEntry(queue.torrentEntry(hash), root, total)) {
+        end(g, tr("There is not enough space for this audiobook."));
+        return;
+    }
     engine->setPriorities(hash,priorities);if(!self || !current(g) || m_attempt->ending)return;
     const bool stillOwner=owns(*m_attempt);if(!self || !current(g) || m_attempt->ending)return;
     if(!stillOwner){end(g,"Audiobook torrent storage ownership changed.");return;}
@@ -261,7 +267,12 @@ void AudiobookTorrentTransport::poll(quint64 g) {
         }
         admit(g,files);if(!self || !current(g) || m_attempt->ending || !m_attempt->admitted)return;
     }
-    const QString hash=m_attempt->hash;const auto counts=engine->verifiedBytes(hash);
+    const QString hash=m_attempt->hash;
+    if (auto *entry = DownloadQueue::instance().torrentEntry(hash); entry && entry->stopped) {
+        m_attempt->activity.restart();
+        return;
+    }
+    const auto counts=engine->verifiedBytes(hash);
     if(!self || !current(g) || m_attempt->ending)return;
     qint64 received=0;bool complete=true;
     for(const auto& f:m_attempt->selected){const qint64 n=f.index<counts.size()?counts[f.index].toVariant().toLongLong():0;received+=qBound<qint64>(0,n,f.bytes);complete=complete&&n>=f.bytes;}

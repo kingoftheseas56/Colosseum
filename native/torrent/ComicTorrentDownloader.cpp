@@ -207,6 +207,14 @@ void ComicTorrentDownloader::startPayload(Job *job, bool resume)
     if (!DownloadQueue::instance().enterTorrent(job->admission, this,
             QStringLiteral("comic-torrent:") + job->issueId,
             [this, job, resume] { startPayload(job, resume); })) return;
+    job->admission->hash = job->infoHash;
+    if (!DownloadQueue::instance().reserve(job->admission, job->saveDir, job->totalBytes)) {
+        const auto hash = job->infoHash;
+        QTimer::singleShot(0, this, [this, hash, weak = std::weak_ptr(job->admission)] {
+            if (!weak.expired()) onEngineFailed(hash, tr("There is not enough space for this comic."));
+        });
+        return;
+    }
     if (resume) m_engine->resumeTorrent(job->infoHash);
     else m_engine->startTorrent(job->infoHash, {});
 }
@@ -259,6 +267,7 @@ void ComicTorrentDownloader::finalizeJob(Job* job)
     const QString issueId = job->issueId;
     m_hashByIssue.remove(issueId);
     m_byHash.remove(job->infoHash);
+    TransferJournal::instance().settle("comic-torrent:" + issueId, "completed");
     delete job;
     emit finished(issueId, path);
 }
@@ -269,6 +278,7 @@ void ComicTorrentDownloader::failJob(Job* job, const QString& reason)
     qWarning() << "[ComicTorrentDownloader] FAILED" << issueId << reason;
     m_hashByIssue.remove(issueId);
     m_byHash.remove(job->infoHash);
+    TransferJournal::instance().settle("comic-torrent:" + issueId, reason == "cancelled by user" ? "cancelled" : "failed");
     delete job;
     emit failed(issueId, reason);
 }
@@ -312,6 +322,18 @@ QVariantList ComicTorrentDownloader::activeJobs() const
             {QStringLiteral("done"), static_cast<double>(job->received)},
             {QStringLiteral("total"), static_cast<double>(job->totalBytes)}
         });
+    }
+    for (const auto *pack : m_packJobs) {
+        for (const auto &intent : pack->intents) {
+            if (intent.terminal) continue;
+            rows.append(QVariantMap{{"id", intent.editionId}, {"groupKey", pack->infoHash},
+                {"groupUnit", "comic-pack"}, {"seriesId", intent.target.seriesId},
+                {"seriesTitle", intent.target.seriesTitle}, {"label", intent.target.editionTitle},
+                {"done", intent.received}, {"total", intent.fileSize},
+                {"state", intent.awaitingChoice ? "choosing" : intent.assembling ? "assembling"
+                    : pack->admission && !pack->admission->running ? "queued"
+                    : pack->started ? "downloading" : "resolving"}});
+        }
     }
     return rows;
 }
@@ -694,6 +716,20 @@ void ComicTorrentDownloader::reapplyPackPriorities(PackJob* job)
                DownloadQueue::instance().enterTorrent(job->admission, this,
                    QStringLiteral("comic-pack:") + job->infoHash,
                    [this, job] { reapplyPackPriorities(job); })) {
+        job->admission->hash = job->infoHash;
+        qint64 remaining = 0;
+        for (int i = 0; i < priorities.size(); ++i) {
+            if (!priorities[i]) continue;
+            const auto file = job->files.at(i).toObject();
+            const auto bytes = file.value("size").toInteger();
+            if (bytes > 0) remaining += qint64(bytes * (1. - qBound(0., file.value("progress").toDouble(), 1.)));
+        }
+        if (!DownloadQueue::instance().reserve(job->admission, job->saveDir, remaining)) {
+            QTimer::singleShot(0, this, [this, hash = job->infoHash, weak = std::weak_ptr(job->admission)] {
+                if (!weak.expired()) onEngineFailed(hash, tr("There is not enough space for this edition."));
+            });
+            return;
+        }
         if (job->started) {
             m_engine->resumeTorrent(job->infoHash);
         } else {
@@ -1039,6 +1075,7 @@ void ComicTorrentDownloader::tearDownPackJob(PackJob* job, bool deleteFiles)
     const QString hash = job->infoHash;
     for (const EditionIntent& intent : job->intents)
         m_hashByEdition.remove(intent.editionId);
+    TransferJournal::instance().settle("comic-pack:" + hash, job->anySuccess ? "completed" : "closed");
     m_packJobs.remove(hash);
 
     if (m_engine) m_engine->removeTorrent(hash, deleteFiles);
@@ -1067,6 +1104,7 @@ void ComicTorrentDownloader::onEngineProgress(const QString& infoHash, float fra
     if (Job* job = jobForHash(infoHash)) {
         if (alive(job) && job->picked && job->totalBytes > 0) {
             job->received = static_cast<qint64>(fraction * static_cast<float>(job->totalBytes));
+            if (job->admission) job->admission->reserved = qMax<qint64>(0, job->totalBytes - job->received);
             const qint64 now = QDateTime::currentMSecsSinceEpoch();
             if (job->lastProgressEmit == 0 || now - job->lastProgressEmit >= kProgressThrottleMs) {
                 job->lastProgressEmit = now;

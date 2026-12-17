@@ -303,6 +303,8 @@ void DownloadStore::cancelJob(const QString &id) {
         pump();
         return;
     }
+    if (m_jobs.at(i).request.value("kind") != "music")
+        TransferJournal::instance().settle("video:" + id, "cancelled");
     m_jobs.removeAt(i);
     pruneGroupIfSettled(gk);
     saveQueue();
@@ -438,6 +440,8 @@ void DownloadStore::failJob(const QString &id, const QString &reason, bool keepP
     cleanupJob(j);
     if (!keepPartial)
         QFile::remove(j.partPath);
+    if (j.request.value("kind") != "music")
+        TransferJournal::instance().settle("video:" + id, "failed");
     j.state = QStringLiteral("failed");
     j.error = reason.isEmpty() ? QStringLiteral("Download failed") : reason;
     j.speed = 0.0;
@@ -670,7 +674,7 @@ QString DownloadStore::writeHttpBody(Job &job) {
             job.httpSize = job.expectedResponseBytes;
             if (!saveQueue()) return tr("Could not save the download version.");
         }
-        if (!DownloadQueue::fits(job.partPath, job.expectedResponseBytes))
+        if (!DownloadQueue::instance().reserve(job.admission, job.partPath, job.expectedResponseBytes))
             return tr("There is not enough space for this download.");
         job.responseValidated = true;
     }
@@ -681,6 +685,7 @@ QString DownloadStore::writeHttpBody(Job &job) {
     if (!bytes.isEmpty() && job.file->write(bytes) != bytes.size())
         return tr("Could not write the download: %1").arg(job.file->errorString());
     job.responseBytes += bytes.size();
+    if (job.admission) job.admission->written(bytes.size());
     return {};
 }
 
@@ -827,6 +832,8 @@ void DownloadStore::finishHttp(Job &job) {
     }
     m_lastDonePath = job.outputPath;
     recordFinished(job, bytes);
+    if (job.request.value("kind") != "music")
+        TransferJournal::instance().settle("video:" + job.id, "completed");
     job.state = QStringLiteral("done");
     job.ratio = 1.0;
     job.speed = 0.0;
@@ -896,6 +903,8 @@ QVariantMap DownloadStore::jobSnapshot(const Job &j) const {
             // disk-first arriving play (2026-07-31): the growing .part on disk, so the
             // player can read downloaded bytes instead of re-streaming them.
             {QStringLiteral("partPath"), j.partPath},
+            {"parallel", j.parallel}, {"retryCount", j.retries}, {"torrentRoute", j.torrentRoute},
+            {"resumable", !j.httpTag.isEmpty() && j.httpSize > 0},
             {QStringLiteral("state"), j.state},
             {QStringLiteral("error"), j.error},
             {QStringLiteral("ratio"), j.ratio},

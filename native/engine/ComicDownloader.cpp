@@ -1,5 +1,6 @@
 #include "ParallelHttpReply.h"
 #include "ComicDownloader.h"
+#include "DownloadOrder.h"
 #include "DownloadFileOps.h"
 #include "DownloadMediaPaths.h"
 
@@ -1063,6 +1064,13 @@ void ComicDownloader::downloadIssue(const QString& issueIdIn, const QString& pos
     for (auto it = m_resolving.constBegin(); it != m_resolving.constEnd(); ++it)
         if (it.value().id == id) return;
 
+    const QUrl sourcePage(postUrl);
+    if (sourcePage.scheme() == "https" && sourcePage.userInfo().isEmpty()
+        && !sourcePage.hasQuery() && !sourcePage.hasFragment()
+        && (sourcePage.host() == "getcomics.org" || sourcePage.host() == "getcomics.info"))
+        TransferJournal::instance().remember("comic:" + id, {{"page", postUrl},
+            {"series", seriesId}, {"title", seriesTitle}, {"label", issueLabel}, {"bytes", expectedBytes}});
+
     // Crash-recovery adoption (Task 4): a canonical archive from an
     // interrupted prior attempt (a safe-move/repack that finished on disk but
     // never reached saveIndex() -- the app was killed, or quit while a
@@ -1448,7 +1456,7 @@ bool ComicDownloader::drainReply(InFlight& f)
         startNextUrlOrFail(f);
         return false;
     }
-    if (!f.sanityChecked && !DownloadQueue::fits(f.file->fileName(), f.transfer.total - f.receivedBytes)) {
+    if (!f.sanityChecked && !DownloadQueue::instance().reserve(f.admission, f.file->fileName(), f.transfer.total - f.receivedBytes)) {
         failAndCleanup(f, tr("There is not enough space for this comic."));
         return false;
     }
@@ -1468,6 +1476,7 @@ bool ComicDownloader::drainReply(InFlight& f)
         return false;
     }
     f.receivedBytes += chunk.size();
+    if (f.admission) f.admission->written(chunk.size());
     return true;
 }
 
@@ -1972,6 +1981,8 @@ void ComicDownloader::startNextQueued()
     // stays queued and starts when that job completes.
     if (m_active) return;
     if (!m_queue.isEmpty()) {
+        selectDownloadHead(m_queue, [](auto &j) { return &j; },
+                           [](auto *j) { return "comic:" + j->id; });
         auto &next = m_queue.first();
         if (!next.localArchive && !next.assembledIngest &&
             !DownloadQueue::instance().enter(next.admission, this, QStringLiteral("comic:") + next.id,

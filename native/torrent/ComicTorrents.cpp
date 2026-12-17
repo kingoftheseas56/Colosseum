@@ -435,6 +435,10 @@ QVariantList ComicTorrents::activeJobs() const
     const QVariantList downloads = m_downloader->activeJobs();
     for (const QVariant& value : downloads) {
         QVariantMap row = value.toMap();
+        if (row.value("groupUnit") == "comic-pack") {
+            rows.append(row);
+            continue;
+        }
         const Request request = m_downloadsByIssue.value(row.value(QStringLiteral("id")).toString());
         row[QStringLiteral("seriesId")] = request.seriesId;
         row[QStringLiteral("seriesTitle")] = request.seriesTitle;

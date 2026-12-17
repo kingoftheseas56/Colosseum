@@ -112,6 +112,87 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(a->isFinished(), 2500);
         QVERIFY(a->readAll() == data);
     }
+    void pausedReplySurvivesDeadline() {
+        auto &queue = DownloadQueue::instance();
+        DownloadQueue::Ticket ticket;
+        QVERIFY(queue.enter(ticket, this, "comic:paused", [] {}));
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QNetworkAccessManager manager;
+        QNetworkRequest request(QUrl(QString("http://127.0.0.1:%1/test").arg(server.serverPort())));
+        request.setTransferTimeout(200);
+        auto *reply = DownloadReply::get(&manager, request, "comic:paused");
+        QVERIFY(queue.pauseActive("comic:paused", true, {}));
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *socket = server.nextPendingConnection();
+        QTest::qWait(450);
+        QVERIFY(!reply->isFinished());
+        socket->write("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndata");
+        socket->disconnectFromHost();
+        QTest::qWait(250);
+        QVERIFY(!reply->isFinished());
+        QCOMPARE(reply->bytesAvailable(), 0);
+        QVERIFY(queue.pauseActive("comic:paused", false, {}));
+        QTRY_VERIFY(reply->isFinished());
+        QCOMPARE(reply->error(), QNetworkReply::NoError);
+        QCOMPARE(reply->readAll(), QByteArray("data"));
+    }
+    void journalRestore() {
+        QTemporaryDir folder;
+        TransferJournal first;
+        const auto path = folder.filePath("queue.json");
+        first.open(path);
+        first.remember("chapter:a", {{"title", "A"}});
+        first.remember("book:b", {{"title", "B"}});
+        first.track("comic:c");
+        first.prioritize("book:b");
+        first.hold("chapter:a", true);
+        first.suspend(true);
+        first.settle("comic:c", "cancelled");
+        TransferJournal restored;
+        restored.open(path);
+        QCOMPARE(restored.order(), QStringList({"book:b", "chapter:a"}));
+        QVERIFY(restored.held("chapter:a"));
+        QVERIFY(restored.suspended());
+        QCOMPARE(restored.request("book:b").value("title").toString(), "B");
+        restored.settle("book:b", "failed");
+        restored.settle("chapter:a", "completed");
+        first.open(path);
+        QVERIFY(first.order().isEmpty());
+        QVERIFY(first.request("book:b").value("failed").toBool());
+        QVERIFY(!first.held("chapter:a"));
+        QCOMPARE(first.keys(), QStringList({"book:b"}));
+    }
+    void pauseAndReservations() {
+        auto &q = DownloadQueue::instance();
+        q.setLimit(1);
+        DownloadQueue::Ticket first, next;
+        QVERIFY(q.enter(first, this, "chapter:a", [] {}));
+        QVERIFY(q.pauseActive("chapter:a", true, {}));
+        QVERIFY(q.stopped("chapter:a"));
+        QVERIFY(q.enter(next, this, "comic:b", [] {}));
+        const auto free = QStorageInfo(payload.path()).bytesAvailable();
+        QVERIFY(free > 0);
+        QVERIFY(q.reserve(first, payload.path(), free * 3 / 4));
+        QVERIFY(!q.reserve(next, payload.path(), free / 2));
+        first->written(free / 2);
+        QVERIFY(q.reserve(next, payload.path(), free / 2));
+        bool woke = false;
+        QVERIFY(q.pauseActive("chapter:a", false, [&] { woke = true; }));
+        QCoreApplication::processEvents();
+        QVERIFY(!woke);
+        next.reset();
+        QTRY_VERIFY(woke);
+        QVERIFY(!q.stopped("chapter:a"));
+        auto &budget = DownloadBandwidth::instance();
+        budget.setGroupLimit("chapter:a", 1024);
+        budget.join("chapter:a");
+        budget.join("chapter:a");
+        QCOMPARE(budget.rate("chapter:a"), 512.);
+        budget.leave("chapter:a");
+        budget.leave("chapter:a");
+        budget.setGroupLimit("chapter:a", 0);
+    }
     void sharedQueue() {
         auto &q = DownloadQueue::instance();
         q.setLimit(1);

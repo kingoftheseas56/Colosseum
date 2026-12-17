@@ -99,6 +99,7 @@ void BookTorrentDownloader::download(const QString& infoHashIn, const QString& t
 
     auto* job = new Job{};
     job->infoHash = infoHash; job->title = title; job->author = author; job->coverUrl = coverUrl;
+    TransferJournal::instance().remember("book-torrent:" + infoHash, {{"title", title}, {"author", author}});
     m_active.insert(infoHash, job);
     emit resolving(infoHash);
 
@@ -158,6 +159,12 @@ void BookTorrentDownloader::startPayload(Job *job)
 {
     if (!DownloadQueue::instance().enterTorrent(job->admission, this,
             QStringLiteral("book-torrent:") + job->infoHash, [this, job] { startPayload(job); })) return;
+    job->admission->hash = job->infoHash;
+    if (!DownloadQueue::instance().reserve(job->admission, dirFor(job->infoHash), job->totalBytes)) {
+        m_engine->removeTorrent(job->infoHash, false);
+        failJob(job, tr("There is not enough space for this book."));
+        return;
+    }
     m_engine->startTorrent(job->infoHash, {});
 }
 
@@ -166,6 +173,7 @@ void BookTorrentDownloader::onEngineProgress(const QString& infoHash, float prog
 {
     Job* job = jobForHash(infoHash);
     if (!alive(job) || !job->picked || job->totalBytes <= 0) return;
+    if (job->admission) job->admission->reserved = qMax<qint64>(0, job->totalBytes * (1.0 - progress));
     job->received = static_cast<qint64>(progress * static_cast<float>(job->totalBytes));
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     if (job->lastProgressEmit == 0 || nowMs - job->lastProgressEmit >= kProgressThrottleMs) {

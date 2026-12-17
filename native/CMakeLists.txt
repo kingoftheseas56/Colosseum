@@ -728,6 +728,9 @@ qt_add_executable(colosseum
     engine/StaticCatalogueResolver.h
     engine/CatalogVaultClient.cpp  # data-vault adoption, Slice 1/2 (2026-08-22)
     engine/CatalogVaultClient.h
+    engine/DownloadPanel.cpp
+    engine/DownloadPanel.h
+    engine/TransferJournal.h
     engine/LocalDownloads.cpp
     engine/DownloadLocation.cpp
     engine/DownloadMoveController.cpp

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "TransferJournal.h"
 #include <QCoreApplication>
 #include <QPointer>
 #include <QStorageInfo>
@@ -23,9 +24,13 @@ public:
         QPointer<QObject> owner;
         QString key;
         Wake wake;
+        QString volume, hash;
+        qint64 reserved = 0;
+        bool stopped = false;
         bool running = false;
         bool torrent = false;
         bool held = false;
+        void written(qint64 bytes) { reserved = qMax<qint64>(0, reserved - bytes); }
         ~Entry() { DownloadQueue::instance().remove(this); }
     };
 
@@ -42,10 +47,14 @@ public:
             ticket = std::make_shared<Entry>();
             ticket->key = key;
             ticket->owner = owner;
+            auto &journal = TransferJournal::instance();
+            journal.track(key);
+            ticket->held = journal.held(key);
             m_entries.append(ticket.get());
             schedule();
         }
         if (ticket->running) return true;
+        if (ticket->stopped) return false;
         ticket->wake = std::move(wake);
         if (next() != ticket.get()) return false;
         ticket->running = true;
@@ -71,7 +80,7 @@ public:
         m_limit = qBound(1, value, 16);
         schedule();
     }
-    void setSuspended(bool value) { m_suspended = value; schedule(); }
+    void setSuspended(bool value) { m_suspended = value; TransferJournal::instance().suspend(value); schedule(); }
     bool suspended() const { return m_suspended; }
     void observe(QObject *owner, Wake changed) {
         m_observer = owner;
@@ -80,6 +89,7 @@ public:
     bool prioritize(const QString &key) {
         for (auto *entry : std::as_const(m_entries)) {
             if (entry->key == key && !entry->running) {
+                TransferJournal::instance().prioritize(key);
                 m_entries.move(m_entries.indexOf(entry), 0);
                 schedule();
                 return true;
@@ -89,7 +99,8 @@ public:
     }
     bool hold(const QString &key, bool value) {
         for (auto *entry : std::as_const(m_entries)) {
-            if (entry->key == key && !entry->running) {
+            if (entry->key == key && !entry->running && !entry->stopped) {
+                TransferJournal::instance().hold(key, value);
                 entry->held = value;
                 schedule();
                 return true;
@@ -97,12 +108,61 @@ public:
         }
         return false;
     }
+    // An admitted pause retains the owning job and releases its global slot.
+    // Resumption competes for admission before the network is unblocked.
+    bool pauseActive(const QString &key, bool pause, Wake resume) {
+        for (auto *entry : std::as_const(m_entries)) {
+            if (entry->key != key || (!entry->running && !entry->stopped)) continue;
+            entry->held = pause;
+            entry->running = false;
+            entry->stopped = true;
+            entry->wake = [entry, resume] {
+                entry->running = true;
+                entry->stopped = false;
+                if (resume) resume();
+            };
+            TransferJournal::instance().hold(key, pause);
+            schedule();
+            return true;
+        }
+        return false;
+    }
+    bool stopped(const QString &key) const {
+        for (auto *entry : m_entries)
+            if (entry->stopped && entry->key == key) return true;
+        return false;
+    }
+    Entry *torrentEntry(const QString &hash) const {
+        for (auto *entry : m_entries)
+            if (!hash.isEmpty() && entry->torrent && entry->hash == hash) return entry;
+        return nullptr;
+    }
+    bool reserve(const Ticket &ticket, const QString &path, qint64 remaining) {
+        return reserveEntry(ticket.get(), path, remaining);
+    }
+    bool reserveEntry(Entry *ticket, const QString &path, qint64 remaining) {
+        if (!ticket) return fits(path, remaining);
+        const QStorageInfo disk(path);
+        auto free = disk.bytesAvailable();
+        if (!disk.isValid() || !disk.isReady() || free < 0) return true;
+        for (auto *other : std::as_const(m_entries)) {
+            if (other == ticket || other->volume != disk.rootPath()) continue;
+            if (other->reserved > free) return false;
+            free -= other->reserved;
+        }
+        if (remaining > free) return false;
+        ticket->reserved = qMax<qint64>(0, remaining);
+        ticket->volume = disk.rootPath();
+        return true;
+    }
     QVariantList snapshot() const {
         QVariantList rows;
         for (const auto *entry : m_entries)
             if (entry->owner)
                 rows.append(QVariantMap{{"key", entry->key}, {"active", entry->running},
-                                        {"held", entry->held}});
+                                        {"held", entry->held}, {"stopped", entry->stopped},
+                                        {"torrent", entry->torrent}, {"hash", entry->hash},
+                                        {"reservedBytes", entry->reserved}});
         return rows;
     }
 
@@ -119,10 +179,16 @@ private:
         if (m_suspended) return nullptr;
         int active = 0;
         Entry *candidate = nullptr;
+        const auto order = TransferJournal::instance().order();
+        qsizetype best = order.size() + 1;
         for (auto *entry : m_entries) {
             if (!entry->owner) continue;
             if (entry->running) ++active;
-            else if (!candidate && !entry->held && entry->wake) candidate = entry;
+            else if (!entry->held && entry->wake) {
+                auto rank = order.indexOf(entry->key);
+                if (rank < 0) rank = order.size();
+                if (rank < best) { best = rank; candidate = entry; }
+            }
         }
         return active < m_limit ? candidate : nullptr;
     }

@@ -1,4 +1,5 @@
 #pragma once
+#include <QSet>
 #include "../engine/DownloadQueue.h"
 
 #include <QHash>
@@ -32,6 +33,10 @@ public:
 
     // Downloads-page read model (world "vinyl"). Finished albums survive a
     // restart through a small JSON ledger; active ones are resumed from it.
+    // Session-only consent. Only verified albums retain their original layout.
+    bool setSeedLimit(const QString &id, const QString &scope, double ratio, int seconds);
+    QVariantList seedingAlbums() const;
+    void reapSeeds();
     void setLedgerPath(const QString &path);
     Q_INVOKABLE QVariantList activeDownloads() const;
     Q_INVOKABLE QVariantList downloadedAlbums() const;
@@ -99,6 +104,8 @@ private:
     QHash<QString, SearchState> m_searches;
     QHash<QString, QString> m_magnetHashes;
     QHash<QString, AlbumJob> m_jobs;
+    QSet<QString> m_seedRequests;
+    void releaseSeed(const QString &id);
     QList<DoneAlbum> m_done;
     QString m_ledgerPath;
     QString m_profileScope;

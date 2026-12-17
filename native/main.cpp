@@ -115,6 +115,7 @@
 #include "engine/ColosseumTitleIdentityRegistry.h"
 #include "engine/RatingsReviewsProviderReadProjection.h"
 #include "engine/LocalDownloads.h"
+#include "engine/DownloadPanel.h"
 #include "engine/DownloadBandwidth.h"
 #include "engine/DownloadLocation.h"
 #include "engine/DownloadMediaPaths.h"
@@ -1163,6 +1164,9 @@ int main(int argc, char *argv[]) {
     // a live stream: a chapter is downloaded to loose local files once, then the
     // reader reads those offline. Own plain NAM (no cache) — it persists to disk itself.
     auto *dlNam = new QNetworkAccessManager(&backendServices);
+    QDir().mkpath(instanceAppData);
+    TransferJournal::instance().open(instanceAppData + QStringLiteral("/download-transfers.json"));
+    DownloadQueue::instance().setSuspended(TransferJournal::instance().suspended());
     auto *downloads = new MangaDownloader(dlNam, &backendServices, {}, {}, manga->tankoyomiService());
     downloads->setIpv4Pins(initialPins);   // cached pins are available before async refresh
     pinStore->setPinChangedCallback([manga, downloads, pinStore](const QString&, const QString&) {
@@ -2830,13 +2834,17 @@ int main(int argc, char *argv[]) {
     vinylCatalogueSource->setDownloadedMusicResolver([download, accountRuntime](const QString &videoId) {
         return download->musicResource(accountRuntime->profileStores()->activeProfile().profileId(), videoId);
     });
-    const auto bindVinylScope = [&engine, accountRuntime, download, vinylAlbumTorrents] {
+    auto *downloadPanel = new DownloadPanel(localDownloads, downloads, books, bookTorrents, comics,
+                                            audiobooks, download, vinylAlbumTorrents, torrentEngine, &backendServices);
+    engine.rootContext()->setContextProperty(QStringLiteral("DownloadPanel"), downloadPanel);
+    const auto bindVinylScope = [&engine, accountRuntime, download, vinylAlbumTorrents, downloadPanel] {
         auto *stores = accountRuntime->profileStores();
         const auto scope = stores->activeProfile().profileId();
         engine.rootContext()->setContextProperty(QStringLiteral("VinylProfileScope"),
             scope);
         download->setMusicProfileScope(scope);
         vinylAlbumTorrents->setProfileScope(stores->activeProfileId(), stores->collectionStore());
+        downloadPanel->setScope(stores->activeProfileId());
     };
     struct MusicDownloadResolution { QString jobId; int requestId=-1; };
     const auto musicDownload = std::make_shared<MusicDownloadResolution>();
@@ -2867,7 +2875,8 @@ int main(int argc, char *argv[]) {
             vinylCatalogueSource->cancel("download");musicDownload->jobId.clear();musicDownload->requestId=-1;
         });
     QObject::connect(accountRuntime->profileStores(), &ProfileStoreRuntime::storesAboutToChange,
-                     download, [download, vinylAlbumTorrents] {
+                     download, [download, vinylAlbumTorrents, downloadPanel] {
+        downloadPanel->setScope({});
         download->setMusicProfileScope({});
         vinylAlbumTorrents->setProfileScope({});
     });

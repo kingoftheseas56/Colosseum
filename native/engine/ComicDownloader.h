@@ -191,6 +191,7 @@ public:
     // downloadedIssues() exactly so Slice 5 paints without a second model.
     Q_INVOKABLE QVariantMap packVolumes(const QString& seriesId) const;
 
+    void reconsiderQueue() { startNextQueued(); }
     Q_INVOKABLE void cancelDownload(const QString& issueId);
     Q_INVOKABLE QVariantMap deleteIssue(const QString& issueId);
     QVariantMap dismissMissingIssue(const QString &issueId, const QString &expectedPath, qint64 expectedAddedAt);

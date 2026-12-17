@@ -317,7 +317,9 @@ private slots:
         };
         books.downloadBook(A,"a.epub");
         QTRY_COMPARE_WITH_TIMEOUT(done.size(),1,1000);
-        QCOMPARE(nam.timeouts,QList<qint64>({30000,30000}));
+        // Payload deadlines are enforced by DownloadReply so a deliberate
+        // pause cannot be mistaken for an idle network connection.
+        QCOMPARE(nam.timeouts,QList<qint64>({30000,0}));
         QCOMPARE(books.statusOf(A).value("state").toString(),"done");
         QFile file(books.localBook(A)); QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(),bookA);
         QCOMPARE(failed.size(),0);
