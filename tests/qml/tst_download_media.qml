@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import "../../qml/ContinueVideoPresentation.js" as Video
 import "../../qml" as App
 import "../../qml/DownloadMedia.js" as Media
 
@@ -10,6 +11,7 @@ Item {
         id: api
         property var totals: ({})
         property var removed: []
+        property string refusal: ""
         property var promoted: []
         property var rows: []
         property int queueRevision: 0
@@ -21,9 +23,13 @@ Item {
             transferKey:"video:"+n,state:"queued",canCancel:true
         })) }
         function prioritizeTransfer(k) { promoted = [k].concat(promoted); return true }
-        function series(w) { return w === "tankoban" ? [{key:"manga:mal:1",title:"Example"}] : [] }
-        function items(w,k) { return rows }
+        function series(w) {
+            if (w === "theatre" && rows.some(r=>r.world==="theatre")) return [{key:"tv"}]
+            return w === "tankoban" ? [{key:"manga:mal:1",title:"Example"}] : []
+        }
+        function items(w,k) { return rows.filter(r => r.world === w) }
         function remove(w,id) {
+            if (refusal) return {success:false, message:refusal}
             removed = removed.concat([id])
             rows = rows.filter(r=>r.id!==id)
             return {success:true}
@@ -56,6 +62,7 @@ Item {
         property var page
         property var surface
         function init() {
+            api.refusal = ""
             api.removed = []
             api.promoted = []
             api.rows = ["volume","chapter","chapter"].map((kind,i)=>({
@@ -68,6 +75,27 @@ Item {
             surface = findChild(page,"mediaSurface")
             verify(surface)
             surface.reload()
+        }
+        SignalSpy { id: opened; signalName: "openRequested" }
+        function test_offline_episode_context() {
+            api.rows = [3,1,2].map(n => ({
+                world:"theatre", kind:"episode", itemKind:"episode", seriesTitle:"Example",
+                id:"tmdb:123:1:"+n, season:1, episode:n, missing:n===2
+            }))
+            api.rows.push({world:"theatre", kind:"movie", itemKind:"film", id:"tmdb:movie:321"})
+            page.refresh()
+            surface.reload()
+            const show = surface.library.find(g => g.type === "series")
+            compare(Video.exactDetailId(show), "tmdb:123")
+            compare(Video.exactDetailId(surface.library.find(g=>g.type==="movie")), "tmdb:movie:321")
+            opened.target = page
+            opened.clear()
+            surface.launch(show.rows[1])
+            compare(opened.count, 1)
+            const context = opened.signalArguments[0][0].playbackContext
+            compare(context.episodeIndex, 1)
+            compare(context.episodeQueue.map(r=>r.id), ["tmdb:123:1:1","tmdb:123:1:3"])
+            verify(!show.rows[1].playbackContext)
         }
         function test_click_downloaded_and_return() {
             const wall = findChild(page, "downloadsWall")
@@ -95,6 +123,16 @@ Item {
             page.runConfirmedAction()
             compare(api.removed.length,2)
             compare(api.rows[0].id,"item2")
+        }
+        function test_refused_removal_explains_why() {
+            api.refusal = "This album folder is outside the Vinyl download area."
+            const group = surface.library[0]
+            surface.navigate("remove",group)
+            surface.changeSelection(group.rows[0])
+            surface.removeCopies(false)
+            page.runConfirmedAction()
+            compare(page.mutationMessage,api.refusal)
+            compare(surface.current.rows.length,2)
         }
         function test_changed_copy_is_not_removed() {
             surface.navigate("remove",surface.library[0])

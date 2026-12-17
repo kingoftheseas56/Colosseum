@@ -86,6 +86,8 @@ function inventory(owner, reader, progress, catalog) {
         g.id = r.seriesId || r.id
         g.type = r.itemKind === "episode" ? "series" : "movie"
         if (g.kind === "video") {
+            g.id = r.id
+            g.libraryId = r.libraryId || r.seriesId || (g.type === "series" ? g.key.slice(5) : r.id)
             const presentation = Video.forEntry(g,catalog)
             g.cover = g.cover || presentation.cover || ""
         }

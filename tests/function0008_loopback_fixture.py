@@ -134,6 +134,8 @@ class _FixtureHandler(http.server.BaseHTTPRequestHandler):
         self.fixture.record("/video.mp4", role, 206 if partial else 200, True, self.headers)
         self.send_response(206 if partial else 200)
         self.send_header("Content-Type", "video/mp4")
+        if self.fixture.etag:
+            self.send_header("ETag", self.fixture.etag)
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(end - start + 1))
         if partial:
@@ -165,7 +167,8 @@ class _FixtureHandler(http.server.BaseHTTPRequestHandler):
 
 
 class Function0008Fixture:
-    def __init__(self, *, hold_download: bool = False) -> None:
+    def __init__(self, *, hold_download: bool = False, etag: str = "") -> None:
+        self.etag = etag
         self.media = build_fixture_mp4()
         self.hold_download = hold_download
         self.negative_control = False
@@ -224,7 +227,7 @@ class Function0008Fixture:
     @staticmethod
     def selected_headers(headers: Any) -> dict[str, str]:
         names = [
-            "User-Agent", "Range", "Referer", "Origin",
+            "User-Agent", "Range", "If-Range", "Referer", "Origin",
             "X-Function-0008", NEGATIVE_HEADER,
         ]
         return {name: str(headers.get(name, "")) for name in names}

@@ -4110,11 +4110,12 @@ Window {
                       ? Number(prog.resume.position) : 0
             win.openLocalVideoSession({ "path": item.path, "id": item.id || "",
                                         "title": item.title || "", "art": item.art || "",
+                                        "playbackContext": item.playbackContext || ({}),
                                         "kind": item.kind || "", "position": pos })
         } else if (item.world === "biblio") {
             win.openBookSession(item.path, { id: item.id || item.path, title: item.title || "",
-                author: item.author || "", editionId: item.id || "",
-                editionTransport: String(item.id || "").length === 40 ? "torrent" : "books" })
+                author: item.author || "", editionId: item.editionId || item.id || "",
+                editionTransport: item.editionTransport || (String(item.id || "").length === 40 ? "torrent" : "books") })
         } else if (item.kind === "comic") {
             // A demuxed pack child carries packRole (Slice 1 field, forwarded by
             // tankobanItems from downloadedIssueRow). Route it to the downloads-backed

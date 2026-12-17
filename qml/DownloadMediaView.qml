@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
+import "EpisodeBrowser.js" as Episodes
 import "DownloadMedia.js" as Media
 import "CatalogueVisualMetrics.js" as Metrics
 
@@ -90,6 +91,10 @@ Item {
         else if (r.world === "vinyl") {
             if (r.kind === "music") owner.openVinylTrackRequested(r)
             else owner.openVinylAlbumRequested(r)
+        } else if (r.world === "theatre" && r.itemKind === "episode") {
+            const group = library.find(g => g.key === Media.titleKey(r))
+            const context = group && Episodes.queueContextFromMeta(group.rows, r.id, group.title, group.cover, "")
+            owner.openRequested(context ? Object.assign({}, r, { playbackContext: context }) : r)
         } else owner.openRequested(r)
     }
     function details(g) {
@@ -132,22 +137,30 @@ Item {
             owner.refresh()
             const fresh = surface.snapshot().find(g => g.key === group.key)
             let failed = 0
+            let reason = ""
             for (const target of targets) {
                 const r = fresh?.rows.find(row => Media.identity(row) === Media.identity(target))
-                if (!r || scope !== owner.musicProfileScope) { failed++; continue }
+                if (!r || scope !== owner.musicProfileScope) {
+                    failed++
+                    reason = qsTr("Downloads changed. Review your selection and try again.")
+                    continue
+                }
                 let result
                 if (r.recordingKey || r.itemKind === "audiobook") result = owner.audiobooksApi.deleteAudiobook(r.id,r.dir,r.addedAt)
                 else if (r.world === "vinyl") result = r.kind === "music"
                     ? owner.vinylMusicApi.removeMusic(r.id,scope)
                     : owner.vinylApi.deleteAlbum(r.id,r.profileScope,r.path,r.addedAt)
                 else result = owner.downloadsApi.remove(r.world,r.id)
-                if (!result || result.success !== true) failed++
+                if (!result || result.success !== true) {
+                    failed++
+                    reason = result?.message || qsTr("This copy couldn’t be removed. Check storage.")
+                }
             }
             owner.refresh()
             surface.reload()
             surface.selected = []
             if (!surface.current) surface.back()
-            owner.mutationMessage = failed ? qsTr("%1 copies couldn’t be removed. Check storage.").arg(failed) : ""
+            owner.mutationMessage = failed > 1 ? qsTr("%1 copies couldn’t be removed.").arg(failed) : reason
         })
     }
     function promote(rows) {

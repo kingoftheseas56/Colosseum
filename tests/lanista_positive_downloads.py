@@ -103,6 +103,7 @@ def verify(app, fixture, output):
     wait_for(output.is_file, "the completed local fixture")
     assert output.read_bytes() == fixture.media and not partial.exists()
     media = [row for row in fixture.records() if row["path"] == "/video.mp4"]
+    assert media[-1]["headers"]["If-Range"] == fixture.etag, media
     assert [(row["status"], row["headers"]["Range"]) for row in media] == [
         (200, ""), (206, f"bytes={FAST_PREFIX_BYTES}-"),
     ], media
@@ -119,7 +120,7 @@ def main():
     profile = Path(os.environ["APPDATA"]).resolve() / "Brotherhood" / ("Colosseum-dltest-playback-" + launch.hex)
     if profile.drive.lower() != "c:" or profile.exists():
         raise RuntimeError("Expected a fresh tagged C: AppData directory")
-    with Function0008Fixture(hold_download=True) as fixture, ExitStack() as stack:
+    with Function0008Fixture(hold_download=True, etag='"fixture-video-v1"') as fixture, ExitStack() as stack:
         output = seed(profile, fixture)
         with patch.object(uuid, "uuid4", return_value=launch):
             app = stack.enter_context(LanistaPlayback(media_root=profile))
