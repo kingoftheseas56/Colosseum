@@ -454,6 +454,10 @@ Window {
     property bool reducedMotion: false     // single shell motion preference seam for Update surfaces
     readonly property string defaultWallpaperSource: typeof Content !== "undefined"
         ? (Content.generation, Wallpapers.imageSource(null, Content)) : ""
+    property alias ambientPosters: wallpaperSettings.ambientPosters
+    function followPoster(cover) {
+        if (cover && ambientPosters && !win.immersiveSurfaceOpen) wall.follow(cover)
+    }
     property string wallpaperSource: win.defaultWallpaperSource
     onDefaultWallpaperSourceChanged: Qt.callLater(win.refreshWallpaper)
     property alias androidHost: phoneShell.androidHost
@@ -804,6 +808,7 @@ Window {
         id: wallpaperSettings
         location: win.profileSettings ? win.phonePreviewSettingsRoot + "wallpapers.ini" : Qt.resolvedUrl("../wallpapers.ini")
         category: "wallpapers"
+        property bool ambientPosters: true
         property string homePick: ""
         property string tankobanPick: ""
         property string biblioPick: ""
@@ -1807,7 +1812,7 @@ Window {
         case "vault": win.vaultBack(); return
         case "downloads":
             if (audiobookFlow.replacingDownload) audiobookFlow.back()
-            else win.closeDownloadsPage()
+            else if (!downloadsLayer.item?.requestEscape()) win.closeDownloadsPage()
             return
         case "profile": phoneShell.closeProfilePage(); return
         case "book": if (!bookLayer.item?.closeSources()) win.closeBook(); return
@@ -5923,6 +5928,7 @@ Window {
 
     component ShellWallpaper: Rectangle {
         id: backdrop
+        function follow(cover) { posterWash.follow(cover) }
         property string wallpaperSource
         color: "transparent"
         Image {
@@ -5930,6 +5936,11 @@ Window {
             source: backdrop.wallpaperSource
             fillMode: Image.PreserveAspectCrop
             cache: true
+        }
+        PosterAtmosphere {
+            id: posterWash
+            anchors.fill: parent
+            allowed: win.ambientPosters && backdrop.wallpaperSource === win.defaultWallpaperSource
         }
         // Global vignette so chrome + text read against the wallpaper, bright or dark.
         // The middle stop carries the world tab strips and catalogue headings; at 0.10 they
@@ -7766,6 +7777,18 @@ Window {
             item.fullscreenRequested.connect(win.toggleFullscreenShell)
             item.closeRequested.connect(function() { win.requestApplicationQuit() })
             item.searchClicked.connect(win.openSearch)
+            item.detailRequested.connect(function(entry, row) {
+                if (entry.world === "biblio") {
+                    const book = {title:entry.title, author:row.author || "", cover:entry.cover}
+                    if (typeof win.openBookCopies === "function") return win.openBookCopies(book,row)
+                    win.closeDownloadsPage(false)
+                    return win.openBook(book)
+                }
+                win.closeDownloadsPage(false)
+                if (row.packRole) {
+                    win.openPackSeries({seriesId:row.seriesId, seriesTitle:row.seriesTitle})
+                } else win.detailContinue(entry)
+            })
             item.openRequested.connect(win.routeDownloadItem)
             item.redownloadRequested.connect(function(downloadItem) {
                 var result = LocalDownloads.redownload(downloadItem);

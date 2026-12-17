@@ -98,9 +98,13 @@ Item {
     property var videos: (animeOrder && animeOrder.episodes && animeOrder.episodes.length)
                          ? animeOrder.episodes : sourceVideos
     property string effectiveEpisodeOrder: AnimeEpisodePresentation.effectiveMode(animeOrder, episodeOrderMode)
-    property var seasons: []
+    property var catalogueSeasons: []
+    property var seasons: downloadedFilter.filtering ? downloadedFilter.localSeasons : catalogueSeasons
     property int activeSeason: 0
-    property var episodes: AnimeEpisodePresentation.visibleEpisodes(animeOrder, effectiveEpisodeOrder, activeSeason)
+    property var episodes: {
+        const all = AnimeEpisodePresentation.visibleEpisodes(animeOrder, effectiveEpisodeOrder, activeSeason)
+        return downloadedFilter.filtering ? all.filter(e => downloadedFilter.available.has(episodeStreamId(e))) : all
+    }
     readonly property int compactEpisodeRowHeight: page.phoneNarrow ? 280 : 96
     readonly property int nextUpEpisodeRowHeight: page.phoneNarrow ? 280 : 96
     readonly property int episodeWindowOverscanRows: 3
@@ -688,6 +692,7 @@ Item {
         var queue = AnimeEpisodePresentation.playbackTargets(
                         page.animeOrder, page.effectiveEpisodeOrder, page.activeSeason,
                         page.title, page.sourceBackdrop(), page.currentId());
+        if (downloadedFilter.filtering) queue = queue.filter(e => downloadedFilter.available.has(e.id))
         var targetId = episodeStreamId(v);
         var idx = -1;
         for (var i = 0; i < queue.length; i++)
@@ -957,7 +962,7 @@ Item {
         titleSections: [titleBar, hero, ledgerBarFloat, episodeVirtualSpace, castRow, relatedRow]
     }
 
-    onItemDataChanged: resolve()
+    onItemDataChanged: { downloadedFilter.selected = false; resolve() }
     onEpisodesChanged: {
         page.episodeKeyboardIndex = page.episodes.length ? Math.max(0, Math.min(page.episodes.length - 1, page.episodeKeyboardIndex)) : 0
     }
@@ -1003,7 +1008,7 @@ Item {
         sourceVideos = [];
         animeOrder = page.defaultAnimeOrder();
         episodeOrderMode = "";
-        seasons = [];
+        catalogueSeasons = [];
         activeSeason = 0;
         resolvedId = "";
         tmdbId = 0;
@@ -1084,7 +1089,7 @@ Item {
 
     function onMetaLoaded(request) {
         if (mediaType === "series") {
-            seasons = computeSeasons(videos);
+            catalogueSeasons = computeSeasons(videos);
             var requestedSeason = Number((itemData && itemData.requestedSeason) || -1)
             var requestedEpisode = Number((itemData && itemData.requestedEpisode) || 0)
             activeSeason = (requestedSeason >= 0 && seasonExists(requestedSeason))
@@ -1107,7 +1112,7 @@ Item {
                     if (!request.cancelled) page.scrollToEpisodeIndex(nextIdx)
                 })
         } else {
-            seasons = [];
+            catalogueSeasons = [];
             activeSeason = 0;
         }
     }
@@ -1230,39 +1235,11 @@ Item {
                 width: parent.width
                 height: page.phoneNarrow ? page.phoneArtHeight + heroCopy.implicitHeight + 46
                                          : Math.max(heroCopy.implicitHeight + titleBar.height + 72, Math.min(640, page.height * 0.6))
-                Image {
-                    id: heroArt
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    height: page.phoneNarrow ? page.phoneArtHeight : parent.height
-                    source: page.banner.length ? page.banner : page.cover
-                    sourceSize.width: 1920
-                    fillMode: Image.PreserveAspectCrop
-                    verticalAlignment: Image.AlignTop
-                    asynchronous: true
-                    cache: true
-                    opacity: status === Image.Ready ? 0.9 : 0.0
-                    Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-                }
-                Rectangle {     // left-to-right: keeps the copy legible over any art
+                TheatreTitleArt {
                     anchors.fill: parent
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: Qt.rgba(0.024, 0.027, 0.043, 0.92) }
-                        GradientStop { position: 0.55; color: Qt.rgba(0.024, 0.027, 0.043, 0.45) }
-                        GradientStop { position: 1.0; color: Qt.rgba(0.024, 0.027, 0.043, 0.15) }
-                    }
+                    artHeight: page.phoneNarrow ? page.phoneArtHeight : height
+                    artSource: page.banner.length ? page.banner : page.cover
                 }
-                Rectangle {     // bottom fade into the page ground
-                    anchors.fill: parent
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: Qt.rgba(0.024, 0.027, 0.043, 0.0) }
-                        GradientStop { position: 0.62; color: Qt.rgba(0.024, 0.027, 0.043, 0.25) }
-                        GradientStop { position: 1.0; color: "#06070b" }
-                    }
-                }
-
                 Column {
                     id: heroCopy
                     anchors.left: parent.left
@@ -2217,6 +2194,7 @@ Item {
             width: Math.min(ledgerBarFloat.controlsWidth, singleRowWidth)
             spacing: 10
 
+            TheatreDownloadedFilter { id: downloadedFilter; host: page }
             SmartPickToggle {
                 objectName: "theatreLedgerSmartPick"
                 visible: !page.narrowPortrait
@@ -2226,7 +2204,7 @@ Item {
             // Download the active season (hidden in Absolute order: "episodes" is the whole run).
             Rectangle {
                 id: seasonDownloadAction
-                visible: typeof Download !== "undefined" && page.episodes.length > 0
+                visible: !downloadedFilter.filtering && typeof Download !== "undefined" && page.episodes.length > 0
                          && page.effectiveEpisodeOrder !== "absolute" && (ledgerBarFloat.width > 1180 || page.phoneNarrow)
                 height: 36
                 width: dlSeasonRow.implicitWidth + 28

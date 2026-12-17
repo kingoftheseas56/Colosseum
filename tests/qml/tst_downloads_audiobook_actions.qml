@@ -10,6 +10,7 @@ Item {
     Component {
         id: downloadsPage
         App.DownloadsPage {
+            managing: true // Storage and recovery controls
             anchors.fill: parent
             downloadsApi: null
             audiobooksApi: null
@@ -32,6 +33,7 @@ Item {
             }
 
             App.DownloadsPage {
+                managing: true // Storage and recovery controls
                 id: portraitDownloads
                 anchors.fill: parent
                 downloadsApi: null

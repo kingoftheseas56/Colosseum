@@ -91,6 +91,7 @@ Item {
     Component {
         id: pageComponent
         DownloadsPage {
+            managing: true // Storage and recovery controls
             anchors.fill: parent
             downloadsApi: fakeDownloads
             audiobooksApi: fakeAudiobooks

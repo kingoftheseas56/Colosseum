@@ -87,9 +87,13 @@ Item {
     property var videos: (animeOrder && animeOrder.episodes && animeOrder.episodes.length)
                          ? animeOrder.episodes : sourceVideos
     property string effectiveEpisodeOrder: AnimeEpisodePresentation.effectiveMode(animeOrder, episodeOrderMode)
-    property var seasons: []
+    property var catalogueSeasons: []
+    property var seasons: downloadedFilter.filtering ? downloadedFilter.localSeasons : catalogueSeasons
     property int activeSeason: 0
-    property var episodes: AnimeEpisodePresentation.visibleEpisodes(animeOrder, effectiveEpisodeOrder, activeSeason)
+    property var episodes: {
+        const all = AnimeEpisodePresentation.visibleEpisodes(animeOrder, effectiveEpisodeOrder, activeSeason)
+        return downloadedFilter.filtering ? all.filter(e => downloadedFilter.available.has(episodeStreamId(e))) : all
+    }
     readonly property int compactEpisodeRowHeight: page.phoneNarrow ? 280 : 104
     readonly property int nextUpEpisodeRowHeight: page.phoneNarrow ? 280 : 148
     readonly property int episodeWindowOverscanRows: 8
@@ -656,6 +660,7 @@ Item {
         var queue = AnimeEpisodePresentation.playbackTargets(
                         page.animeOrder, page.effectiveEpisodeOrder, page.activeSeason,
                         page.title, page.sourceBackdrop(), page.currentId());
+        if (downloadedFilter.filtering) queue = queue.filter(e => downloadedFilter.available.has(e.id))
         var targetId = episodeStreamId(v);
         var idx = -1;
         for (var i = 0; i < queue.length; i++)
@@ -939,7 +944,7 @@ Item {
         titleSections: [backBtn, detailHero, seasonChromeFloat, episodeVirtualSpace, castRow, relatedRow]
     }
 
-    onItemDataChanged: resolve()
+    onItemDataChanged: { downloadedFilter.selected = false; resolve() }
     onEpisodesChanged: {
         page.episodeKeyboardIndex = page.episodes.length ? Math.max(0, Math.min(page.episodes.length - 1, page.episodeKeyboardIndex)) : 0
     }
@@ -985,7 +990,7 @@ Item {
         sourceVideos = [];
         animeOrder = page.defaultAnimeOrder();
         episodeOrderMode = "";
-        seasons = [];
+        catalogueSeasons = [];
         activeSeason = 0;
         resolvedId = "";
         tmdbId = 0;
@@ -1068,7 +1073,7 @@ Item {
 
     function onMetaLoaded(request) {
         if (mediaType === "series") {
-            seasons = computeSeasons(videos);
+            catalogueSeasons = computeSeasons(videos);
             var requestedSeason = Number((itemData && itemData.requestedSeason) || -1)
             var requestedEpisode = Number((itemData && itemData.requestedEpisode) || 0)
             activeSeason = (requestedSeason >= 0 && seasonExists(requestedSeason))
@@ -1091,7 +1096,7 @@ Item {
                     if (!request.cancelled) page.scrollToEpisodeIndex(nextIdx)
                 })
         } else {
-            seasons = [];
+            catalogueSeasons = [];
             activeSeason = 0;
         }
     }
@@ -2392,6 +2397,7 @@ Item {
                                                       : (parent.height - implicitHeight) / 2
                         width: Math.min(episodeLedgerHeader.width, singleRowWidth)
                         spacing: 10
+                        TheatreDownloadedFilter { id: downloadedFilter; host: page }
                         SmartPickToggle {
                             objectName: "theatreLedgerSmartPick"
                             visible: !page.narrowPortrait
@@ -2406,7 +2412,7 @@ Item {
                             id: seasonDownloadAction
                             border.color: theme.edge
                             // the ACTION wears the glass tablet...
-                            visible: typeof Download !== "undefined" && page.episodes.length > 0
+                            visible: !downloadedFilter.filtering && typeof Download !== "undefined" && page.episodes.length > 0
                                      && page.effectiveEpisodeOrder !== "absolute"
                             width: 176
                             height: 40

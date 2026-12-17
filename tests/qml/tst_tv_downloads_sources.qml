@@ -26,7 +26,7 @@ TestCase {
     }
     Component {
         id: downloads
-        App.DownloadsPage { anchors.fill: parent; downloadsApi: localDownloads; audiobooksApi: null }
+        App.DownloadsPage { managing: true; anchors.fill: parent; downloadsApi: localDownloads; audiobooksApi: null }
     }
     Component { id: dock; Rectangle { y: parent.height - 80; width: parent.width; height: 64; z: 100 } }
     Component {

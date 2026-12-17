@@ -1,10 +1,4 @@
-// DownloadsPage — everything the house holds locally, in one full page.
-// Ratified design: agents/colosseum-downloads-mock.html (2026-07-04, "go with it").
-// Structure IS the information: "Now arriving" (live jobs, cross-world) answers a
-// different question than the vault shelves (settled files, world → series → item),
-// so they are separate surfaces in that order. Data = LocalDownloads (read-model);
-// every action routes back to the owning backend. No sample data — empty lanes
-// say so honestly and route to their world.
+// Downloads shares its inventory, mutation guards and recovery controls across views.
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
@@ -36,6 +30,13 @@ Item {
     readonly property bool desktopWindowControls: !onAndroid && Window.window?.androidHost !== true
     readonly property bool phoneNarrow: onAndroid && width < 840
     signal backRequested()
+    signal detailRequested(var entry, var row)
+    property bool managing: false
+    function requestEscape() {
+        if (confirmationOpen) { closeConfirmation(); return true }
+        if (managing) { managing = false; return true }
+        return mediaView.back()
+    }
     signal minimizeRequested()
     signal fullscreenRequested()
     signal closeRequested()
@@ -553,6 +554,7 @@ Item {
     }
 
     function revealBookLedgerRow(row) {
+        managing = true
         if (page.height <= 0)
             return;
         const targetY = row.mapToItem(page.contentItem, 0, row.height).y + 8 - page.height;
@@ -792,8 +794,8 @@ Item {
     MouseArea { anchors.fill: parent }
     Rectangle { anchors.fill: parent; color: "#000000" }
 
-    // ---- live shell wallpaper (the 899a648 pattern) ----
     Item {
+        id: downloadWallpaper
         anchors.fill: parent
         ShaderEffectSource {
             anchors.fill: parent
@@ -805,11 +807,20 @@ Item {
         Image { anchors.fill: parent; visible: root.backdrop === null
                 source: Wallpapers.defaultBackgroundSource(typeof Content !== "undefined" ? Content : null)
                 fillMode: Image.PreserveAspectCrop; cache: true }
-        Rectangle { anchors.fill: parent; color: Qt.rgba(0.03,0.04,0.07,0.86) }
+        Rectangle { anchors.fill: parent; color: Qt.rgba(0.03,0.04,0.07,root.managing ? 0.86 : 0.25) }
     }
 
+    DownloadMediaView {
+        id: mediaView
+        anchors.fill: parent
+        owner: root
+        wallpaper: downloadWallpaper
+        visible: !root.managing
+        enabled: !root.confirmationOpen && !root.deletingAllDownloads
+    }
     Flickable {
         id: page
+        visible: root.managing
         enabled: !root.deletingAllDownloads
         objectName: "downloadsPageScroll"   // test-only seam: Lanista ui-scroll target for the ledger Read action
         anchors.fill: parent
@@ -830,7 +841,7 @@ Item {
             id: col
             x: root.narrowPortrait ? 18 : theme.margin
             width: root.width - x * 2
-            topPadding: root.phoneNarrow ? 58 : 14
+            topPadding: 58
             spacing: 0
 
             // ---- header ----
@@ -2672,8 +2683,24 @@ Item {
                 anchors.fill: parent
                 accessibleName: "Back"
                 focusRadius: 17
-                onTriggered: root.backRequested()
+                onTriggered: if (!root.requestEscape()) root.backRequested()
             }
+        }
+        Text {
+            anchors.left: parent.left; anchors.leftMargin: 78; anchors.verticalCenter: parent.verticalCenter
+            text: root.managing ? qsTr("Back") : qsTr("Storage")
+            font.family: theme.ui; font.pixelSize: 14; color: theme.ink
+            KeyboardAction {
+                anchors.fill: parent; anchors.margins: -10
+                accessibleName: parent.text
+                onTriggered: root.managing = !root.managing
+            }
+        }
+        Text {
+            visible: root.width > 600
+            anchors.centerIn: parent
+            text: root.managing ? qsTr("Storage & recovery") : mediaView.wall ? qsTr("Downloaded") : qsTr("Downloads")
+            font.family: theme.display; font.pixelSize: 28; color: theme.ink
         }
         Row {
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; anchors.rightMargin: 26

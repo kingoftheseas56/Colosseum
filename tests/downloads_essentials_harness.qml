@@ -54,13 +54,14 @@ Window {
 
     QtObject {
         id: fakeAudiobooks
+        property string liveState: "downloading"
         signal failed(string key, string reason)
         function downloadedAudiobooks() {
             return [{ id: "audio", title: "Audio", bytes: 500, bookPath: "C:/book.epub" }]
         }
         function activeDownloads() {
             return [{ id: "audio-live", title: "Live", author: "Author",
-                      state: "downloading", received: 25, total: 100, error: "" }]
+                      state: liveState, received: 25, total: 100, error: "" }]
         }
     }
 
@@ -80,6 +81,7 @@ Window {
                 Qt.exit(12)
             if (item.attentionCount !== 2)
                 Qt.exit(13)
+            fakeAudiobooks.liveState = "failed"
             fakeAudiobooks.failed("audio-live", "fixture audiobook transfer failed")
             if (item.liveJobCount !== 3 || item.attentionCount !== 3
                     || item.abActive["audio-live"].state !== "failed") {

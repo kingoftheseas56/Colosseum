@@ -17,6 +17,12 @@ import "CatalogueVisualMetrics.js" as Metrics
 Item {
     id: card
 
+    function followArtwork() {
+        if (visible && art.ready && Window.window?.followPoster) Window.window.followPoster(art.activeSource)
+    }
+    onEffectiveHoveredChanged: if (effectiveHovered) followArtwork()
+    onKeyboardFocusedChanged: if (keyboardFocused) followArtwork()
+    onArtworkReadyChanged: if (artworkReady && (effectiveHovered || keyboardFocused)) followArtwork()
     property var item: null
     property bool keyboardFocused: false
     property bool skeleton: false

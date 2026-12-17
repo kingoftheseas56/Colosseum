@@ -27,6 +27,12 @@ Item {
     id: tile
     objectName: "continueTile_" + tile.variant + "_" + tile.kind + "_" + String(tile.entry.id || "")
 
+    property bool downloadTile: false
+    function followArtwork() {
+        if (visible && cover && Window.window?.followPoster) Window.window.followPoster(cover)
+    }
+    HoverHandler { onHoveredChanged: if (hovered) tile.followArtwork() }
+    onEffectiveKeyboardFocusedChanged: if (effectiveKeyboardFocused) followArtwork()
     property string variant: "world"      // "home" | "world"
     property var entry: ({})              // Progress record: id/kind/title|caption/sub/cover/c1/c2/progress/watched
     property bool primaryMangaResumeEnabled: true // false for Collection bookmarks
@@ -272,6 +278,7 @@ Item {
             elide: Text.ElideRight; maximumLineCount: 1
         }
         Rectangle {   // progress — full bottom edge
+            visible: !tile.downloadTile
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
             height: 4; color: Qt.rgba(1, 1, 1, 0.2)
             Rectangle { width: parent.width * tile.prog; height: parent.height; color: theme.gold }
@@ -429,9 +436,11 @@ Item {
         anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 8
         color: rmMa.containsMouse ? Qt.rgba(0, 0, 0, 0.85) : Qt.rgba(0, 0, 0, 0.62)
         border.width: 1; border.color: theme.edge
-        opacity: rootMa.containsMouse || rmMa.containsMouse || removeKeyboardAction.activeFocus ? 1 : 0
+        opacity: tile.downloadTile || rootMa.containsMouse || rmMa.containsMouse || removeKeyboardAction.activeFocus ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 150 } }
-        Text { anchors.centerIn: parent; text: "✕"
+        Image { anchors.centerIn: parent; visible: tile.downloadTile
+                width: 15; height: 15; source: tile.downloadTile ? "../assets/icons/download-trash.svg" : "" }
+        Text { anchors.centerIn: parent; visible: !tile.downloadTile; text: "✕"
                color: rmMa.containsMouse ? theme.ink : theme.inkDim; font.pixelSize: 11 }
         MouseArea { id: rmMa; anchors.fill: parent; hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor; onClicked: tile.removeRequested() }
@@ -442,7 +451,7 @@ Item {
             anchors.fill: parent
             pointerEnabled: false
             focusEnabled: !tile.effectiveCollectionManaged
-            accessibleName: "Remove " + tile.label + " from Continue"
+            accessibleName: tile.downloadTile ? qsTr("Manage downloads for %1").arg(tile.label) : "Remove " + tile.label + " from Continue"
             focusRadius: removeBtn.radius
             onTriggered: tile.removeRequested()
         }
@@ -475,7 +484,7 @@ Item {
                     delegate: Rectangle {
                         required property string modelData
                         required property int index
-                        width: parent.width; height: 31; radius: 6
+                        width: parent ? parent.width : 0; height: 31; radius: 6
                         color: contextFocus.activeFocus && tile.keyboardContextIndex === index ? Qt.rgba(1,1,1,0.12) : "transparent"
                         Text { anchors.centerIn: parent; text: modelData; color: theme.ink; font.family: theme.ui; font.pixelSize: 12 }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: tile.activateKeyboardContext(index) }
