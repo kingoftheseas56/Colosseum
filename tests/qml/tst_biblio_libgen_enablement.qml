@@ -3,7 +3,7 @@ import QtQuick.Window
 import QtTest
 import "../../qml" as App
 import "../../qml/BiblioApi.js" as BiblioApi
-import "../../qml/AbbApi.js" as Abb
+import "../../qml/AudiobookReleases.js" as Releases
 
 TestCase {
     id: suite
@@ -343,23 +343,20 @@ TestCase {
     }
     function initTestCase() {
         originalSearch = BiblioApi.searchLibgen
-        originalAudio = Abb.bookCatalogue
-        originalHash = Abb.fetchInfoHash
-        Abb.fetchInfoHash = function(slug, done) { suite.hashCallbacks = suite.hashCallbacks.concat([done]) }
+        originalAudio = Releases.bookCatalogue
         BiblioApi.searchLibgen = function(title, author, done) {
             suite.lastLibgenQuery = [title, author]
             suite.searches++
             suite.callbacks = suite.callbacks.concat([done])
         }
-        Abb.bookCatalogue = function(title, author, matcher, done) {
+        Releases.bookCatalogue = function(title, author, matcher, done) {
             suite.audioSearches++
             suite.audioCallbacks = suite.audioCallbacks.concat([function(result, error) { done(result?.rows || [], !!error, true) }])
         }
     }
     function cleanupTestCase() {
         BiblioApi.searchLibgen = originalSearch
-        Abb.bookCatalogue = originalAudio
-        Abb.fetchInfoHash = originalHash
+        Releases.bookCatalogue = originalAudio
     }
     function init() {
         promptHost.directInstall = false

@@ -373,7 +373,7 @@ function lookupEbookEdition(edition, done) {
 // AUDIOBOOKS — same Apple brain, media=audiobook. A book and its audiobook are
 // DIFFERENT iTunes entities (different trackId/collectionId), so pairing is by
 // pairKey: normalized title+author, identical for both. Discovery only; the
-// delivery layer is AudioBookBay (AbbApi.js), exactly like ebook = Apple + LibGen.
+// delivery layer is AudioBookBay (its Tankorent site file, via AudiobookReleases.js), exactly like ebook = Apple + LibGen.
 // ───────────────────────────────────────────────────────────────────────────
 
 // the pairing identity — stable across a title's ebook and audiobook entities.

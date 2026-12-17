@@ -11,6 +11,11 @@
 #include "torrent/TankorentSiteSync.h"
 #include "torrent/TankorentSiteResolver.h"
 #include "torrent/TankorentHtml.h"
+#include "torrent/TankorentSiteBridge.h"
+
+#include <QDir>
+#include <QFile>
+#include <QJSEngine>
 #include "torrent/TankorentWorkerIndexer.h"
 
 #include <QCoreApplication>
@@ -357,6 +362,50 @@ int live(const QString &sitesDir)
             check(facts.value(QStringLiteral("infoHash")).size() == 40,
                   qPrintable(QStringLiteral("%1 detail page gives the hash live").arg(run.first)));
         }
+    }
+
+    // Biblio's audiobook editions end to end: qml/AudiobookReleases.js through
+    // the TankorentSites bridge, against the live site.
+    {
+        QJSEngine js;
+        TankorentSiteBridge bridge(&nam, sitesDir);
+        QJSEngine::setObjectOwnership(&bridge, QJSEngine::CppOwnership);
+        js.globalObject().setProperty(QStringLiteral("TankorentSites"), js.newQObject(&bridge));
+        QFile file(QDir(sitesDir).absoluteFilePath(QStringLiteral("../../../qml/AudiobookReleases.js")));
+        check(file.open(QIODevice::ReadOnly), "AudiobookReleases.js found");
+        QString code = QString::fromUtf8(file.readAll()).replace(QStringLiteral(".pragma library"), QString());
+        js.globalObject().setProperty(QStringLiteral("console"), js.newObject());
+        js.evaluate(QStringLiteral("console.warn = function() {}; console.log = function() {};"));
+        const QJSValue loaded = js.evaluate(code);
+        check(!loaded.isError(), qPrintable(QStringLiteral("AudiobookReleases.js loads: %1").arg(loaded.toString())));
+        js.evaluate(QStringLiteral(
+            "var out = null;"
+            "var a = adapter(TankorentSites);"
+            "a.search('sherlock holmes', 1, function(page, err) {"
+            "  if (err || !page.rows.length) { out = { err: err || 'no rows' }; return; }"
+            "  var row = page.rows[0];"
+            "  a.detail(row.slug, function(facts, e) { out = { row: row, facts: facts, err: e || '' }; });"
+            "});"));
+        QEventLoop wait;
+        QTimer poll;
+        QObject::connect(&poll, &QTimer::timeout, &wait, [&] {
+            if (!js.globalObject().property(QStringLiteral("out")).isNull()) wait.quit();
+        });
+        poll.start(100);
+        QTimer::singleShot(90000, &wait, &QEventLoop::quit);
+        wait.exec();
+        const QJSValue out = js.globalObject().property(QStringLiteral("out"));
+        const QJSValue facts = out.property(QStringLiteral("facts"));
+        std::cerr << "  biblio adapter: " << qPrintable(out.property(QStringLiteral("row")).property(QStringLiteral("title")).toString())
+                  << " | " << qPrintable(facts.property(QStringLiteral("infoHash")).toString())
+                  << " | narrators " << facts.property(QStringLiteral("narrator")).property(QStringLiteral("length")).toInt()
+                  << " | " << qPrintable(facts.property(QStringLiteral("abridgement")).toString())
+                  << " | " << qPrintable(facts.property(QStringLiteral("size")).toString())
+                  << (out.property(QStringLiteral("err")).toString().isEmpty() ? "" : " error: ")
+                  << qPrintable(out.property(QStringLiteral("err")).toString()) << '\n';
+        check(facts.property(QStringLiteral("infoHash")).toString().size() == 40
+                  && !out.property(QStringLiteral("row")).property(QStringLiteral("slug")).toString().isEmpty(),
+              "Biblio's audiobook adapter searches and opens a book page live");
     }
     return failures;
 }

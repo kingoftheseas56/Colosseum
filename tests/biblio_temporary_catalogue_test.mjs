@@ -4,7 +4,7 @@ import vm from 'node:vm';
 
 const load = path => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
 const api = vm.createContext({});
-vm.runInContext(load('../qml/AbbApi.js').replace(/^\.pragma library$/m, ''), api);
+vm.runInContext(load('../qml/AudiobookReleases.js').replace(/^\.pragma library$/m, ''), api);
 const author = 'Colleen Hoover';
 const row = (title, slug) => ({ title, author, slug });
 const facts = { title: 'Verity - Colleen Hoover', author, narrator: ['Vanessa Johansson', 'Amy Landon'],
@@ -63,7 +63,7 @@ function invoke(name, detail, ...args) {
 }
 let request, opened;
 const detail = {
-    abRows: [edition], pairKey: 'work', audiobookBayEnabled: true, book: {title: 'Verity', author},
+    abRows: [edition], audioResults: [edition], pairKey: 'work', audiobookBayEnabled: true, book: {title: 'Verity', author},
     audiobookBridge: {workId: 'silo'}, audiobookBusy: () => false, localPath: 'book.epub',
     audiobooksRef: {downloadRecording(r) {request = r; return true;}, isDownloaded: () => true},
     refreshLocal() {}, _invalidateReadIntent() {}, loadAudiobookSources() {},

@@ -5,7 +5,7 @@ import "AudiobookShelfApi.js" as ShelfApi
 import "AudiobookFlowData.js" as FlowData
 import "AudiobookBridgeData.js" as Bridge
 import "AudiobookSmartDownload.js" as SmartDownload
-import "AbbApi.js" as Abb
+import "AudiobookReleases.js" as Releases
 import "ExtensionsCatalog.js" as ExtensionCatalog
 import "EssentialInstall.js" as EssentialInstall
 
@@ -21,7 +21,7 @@ FocusScope {
     property var extensions: (typeof Extensions !== "undefined") ? Extensions : null
     property var downloads: (typeof Audiobooks !== "undefined") ? Audiobooks : null
     property var matcher: (typeof AudiobookRecordingMatcher !== "undefined") ? AudiobookRecordingMatcher : null
-    property var abb: ({ search: Abb.search, detail: Abb.fetchDetail, searchTerm: Abb.searchTerm, relevantRows: Abb.relevantRows })
+    property var abb: Releases.adapter(typeof TankorentSites !== "undefined" ? TankorentSites : null)
     property var session: null
     property var ebookLibrary: []
     property string returnSessionId: ""

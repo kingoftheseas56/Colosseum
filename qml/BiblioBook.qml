@@ -12,7 +12,7 @@ import QtQuick.Effects
 import QtQuick.Window
 import "BiblioApi.js" as BiblioApi
 import "BiblioLibraryApi.js" as LibraryApi
-import "AbbApi.js" as Abb
+import "AudiobookReleases.js" as Releases
 import "ExtensionsCatalog.js" as ExtensionCatalog
 import "EssentialInstall.js" as EssentialInstall
 import "AudiobookFlowData.js" as AudiobookFlowData
@@ -562,13 +562,13 @@ Item {
         if (!lookup) return
         detail.abLoading = true
         const matcher = typeof AudiobookRecordingMatcher !== "undefined" ? AudiobookRecordingMatcher : null
-        detail.abRequest = Abb.bookCatalogue(detail.book.title, detail.book.author, matcher, function(rows, failed, complete) {
+        detail.abRequest = Releases.bookCatalogue(detail.book.title, detail.book.author, matcher, function(rows, failed, complete) {
             if (!detail || !detail.audiobookBayEnabled || generation !== detail.audiobookGeneration
                     || key !== detail.pairKey) return
             detail.abRows = rows
             detail.abLoading = !complete
             detail.abLookupUnavailable = failed
-        }) || null
+        }, typeof TankorentSites !== "undefined" ? TankorentSites : null) || null
     }
 
     function loadLibgenEditions() {

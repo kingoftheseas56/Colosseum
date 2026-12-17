@@ -197,6 +197,7 @@
 #include "torrent/TankorentSearchService.h"
 #include "torrent/TankorentSite.h"
 #include "torrent/TankorentSiteSync.h"
+#include "torrent/TankorentSiteBridge.h"
 #include "vinyl/VinylTorrentProvider.h"
 #include "vinyl/VinylAlbumTorrents.h"
 #include "torrent/BookTorrentDownloader.h"
@@ -2095,6 +2096,9 @@ int main(int argc, char *argv[]) {
     };
     QTimer::singleShot(0, extensions, syncTankorentSites);
     QObject::connect(extensions, &ExtensionsStore::changed, tankorentSites, syncTankorentSites);
+    // Screens run installed site files through this (Biblio's AudioBookBay editions).
+    engine.rootContext()->setContextProperty(QStringLiteral("TankorentSites"),
+        new TankorentSiteBridge(dlNam, TankorentSiteCatalog::defaultDirectory(), &backendServices));
     const auto sourceEnabled = [extensions](const QString &id) {
         for (const auto &item : extensions->installed()) {
             const auto row = item.toMap();

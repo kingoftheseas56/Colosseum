@@ -805,6 +805,8 @@ qt_add_executable(colosseum
     torrent/TankorentHtml.h
     torrent/TankorentSiteResolver.cpp
     torrent/TankorentSiteResolver.h
+    torrent/TankorentSiteBridge.cpp
+    torrent/TankorentSiteBridge.h
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
@@ -2819,6 +2821,8 @@ add_executable(tankorent_site_engine_harness
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
+    torrent/TankorentSiteBridge.cpp
+    torrent/TankorentSiteBridge.h
     torrent/TankorentSiteSync.cpp
     torrent/TankorentSiteSync.h
     torrent/TankorentWorkerIndexer.cpp
@@ -2826,7 +2830,7 @@ add_executable(tankorent_site_engine_harness
     torrent/TorrentIndexer.cpp
     torrent/TorrentIndexer.h
 )
-target_link_libraries(tankorent_site_engine_harness PRIVATE colosseum_lexbor)
+target_link_libraries(tankorent_site_engine_harness PRIVATE colosseum_lexbor Qt6::Qml)
 target_include_directories(tankorent_site_engine_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tankorent_site_engine_harness PRIVATE Qt6::Core Qt6::Network)
 

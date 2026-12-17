@@ -7,7 +7,7 @@ Dexter, Slow Horses, ...), or it has no PRIMARY entry and every chip is books
 Jurassic Park, Avatar) is skipped.
 
 Books are read from qml/Universes.js (the curation source) through Node, in the same
-way scripts/export_universe_content.cjs reads it. Search and parsing follow qml/AbbApi.js:
+way scripts/export_universe_content.cjs reads it. Search and parsing follow the AudioBookBay site file (server/tankorent-worker/sites/audiobookbay.json):
 lowercase query (capitals redirect to the homepage), the exact `<div class="post">`
 block (which skips honeypot decoys), and the shared-word relevance gate.
 
@@ -30,7 +30,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ABB = "https://audiobookbay.lu"  # mirrors move on takedowns; keep in step with qml/AbbApi.js
+ABB = "https://audiobookbay.lu"  # mirrors move on takedowns; keep in step with server/tankorent-worker/sites/audiobookbay.json
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 
