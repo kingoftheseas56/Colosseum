@@ -1071,6 +1071,7 @@ QVariantList BookDownloader::downloadedBooks() const
             {QStringLiteral("title"), e.title},
             {QStringLiteral("author"), e.author},
             {QStringLiteral("art"), e.coverUrl},
+            {QStringLiteral("editionTransport"), QStringLiteral("books")},
             {QStringLiteral("path"), e.path},
             {QStringLiteral("bytes"), e.bytes},
             {QStringLiteral("addedAt"), e.addedAt},
@@ -1105,6 +1106,8 @@ QVariantList BookDownloader::activeBookJobs() const
         out.append(QVariantMap{
             {QStringLiteral("id"), m_active->md5},
             {QStringLiteral("title"), m_active->title},
+            {QStringLiteral("art"), m_active->coverUrl},
+            {QStringLiteral("editionTransport"), QStringLiteral("books")},
             {QStringLiteral("state"), QStringLiteral("downloading")},
             {QStringLiteral("done"), double(m_active->receivedBytes)},
             {QStringLiteral("total"), double(m_active->expectedBytes)}
@@ -1113,6 +1116,8 @@ QVariantList BookDownloader::activeBookJobs() const
         out.append(QVariantMap{
             {QStringLiteral("id"), it.value().md5},
             {QStringLiteral("title"), it.value().title},
+            {QStringLiteral("art"), it.value().coverUrl},
+            {QStringLiteral("editionTransport"), QStringLiteral("books")},
             {QStringLiteral("state"), QStringLiteral("resolving")},
             {QStringLiteral("done"), 0.0}, {QStringLiteral("total"), 0.0}
         });
@@ -1120,6 +1125,8 @@ QVariantList BookDownloader::activeBookJobs() const
         out.append(QVariantMap{
             {QStringLiteral("id"), q.md5},
             {QStringLiteral("title"), q.title},
+            {QStringLiteral("art"), q.coverUrl},
+            {QStringLiteral("editionTransport"), QStringLiteral("books")},
             {QStringLiteral("state"), QStringLiteral("queued")},
             {QStringLiteral("done"), 0.0}, {QStringLiteral("total"), double(q.expectedBytes)}
         });

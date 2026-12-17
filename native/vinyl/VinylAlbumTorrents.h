@@ -1,6 +1,7 @@
 #pragma once
 #include <QSet>
 #include "../engine/DownloadQueue.h"
+#include <QUuid>
 
 #include <QHash>
 #include <QObject>
@@ -76,6 +77,8 @@ private:
     struct SearchState { bool answered = false; bool failed = false; };
     struct AlbumJob {
         DownloadQueue::Ticket admission;
+        // A confirmation opened for a previous transfer must not cancel its replacement.
+        QString jobToken = QUuid::createUuid().toString(QUuid::WithoutBraces);
         QString folder; QString profileScope;
         QString title; QString artist; QString magnet;
         QString albumEditionId;

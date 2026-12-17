@@ -7,6 +7,15 @@ function artwork(row) {
 }
 function titleKey(row) {
     const id = String(row.id || "")
+    if (row.world === "audio")
+        return row.workId ? "book:audioWork:" + row.workId : "book:recording:" + (row.recordingKey || id)
+    if (row.world === "biblio") {
+        const edition = String(row.editionId || id).toLowerCase()
+        const transport = row.editionTransport || row.transport ||
+            (/^[a-f0-9]{40}$/.test(edition) ? "torrent" : /^[a-f0-9]{32}$/.test(edition) ? "books" : "")
+        return transport && edition ? "book:edition:" + transport + ":" + edition : "biblio:" + id
+    }
+    if (row.world === "vinyl") return "vinyl:" + (row.albumId || id)
     if (row.world === "theatre" && (row.kind === "episode" || row.itemKind === "episode")) {
         const base = id.replace(/:\d+:\d+$/, "")
         if (base !== id) return "show:" + base
@@ -45,6 +54,16 @@ function compare(a,b) {
         || String(a.label || a.title || "").localeCompare(String(b.label || b.title || ""))
 }
 
+// A confirmed ebook/audio pair may live under the recording work key.
+// Keep transfer controls with the original owner even when artwork is shared.
+function savedGroup(library, group) {
+    if (!group) return null
+    const direct = library.find(g => g.key === group.key)
+    if (direct || group.world !== "biblio" || !group.key.startsWith("book:edition:")) return direct
+    return library.find(g => g.world === "biblio" && g.rows.some(r =>
+        r.itemKind === "edition" && titleKey(r) === group.key))
+}
+
 function inventory(owner, reader, progress, catalog) {
     const groups = new Map(), books = []
     function add(key, item, shelf) {
@@ -70,17 +89,21 @@ function inventory(owner, reader, progress, catalog) {
             }
         }
     }
-    // Older installed Biblio modules have no confirmed joins. Keep copies separate.
+    // Without a confirmed link, keep ebooks separate from recordings.
     const works = typeof Biblio.confirmedWorks === "function"
         ? Biblio.confirmedWorks(books,owner.abDone,reader,progress)
-        : books.map(e=>({key:"edition:"+e.id, editions:[e], recordings:[]}))
-            .concat(owner.abDone.map(r=>({key:"recording:"+r.id, editions:[], recordings:[r]})))
-    for (const work of works) {
+        : null
+    if (!works) {
+        for (const e of books) add(titleKey(e), Object.assign({},e,{itemKind:"edition"}))
+        for (const a of owner.abDone) add(titleKey(Object.assign({},a,{world:"audio"})),
+            Object.assign({},a,{world:"biblio",itemKind:"audiobook"}))
+    }
+    for (const work of works || []) {
         for (const e of work.editions) add("book:"+work.key, Object.assign({},e,{itemKind:"edition"}))
         for (const a of work.recordings) add("book:"+work.key, Object.assign({},a,{world:"biblio",itemKind:"audiobook"}))
     }
     for (const v of owner.vnDone)
-        add("vinyl:"+(v.albumId || v.id), Object.assign({},v,{world:"vinyl"}))
+        add(titleKey(Object.assign({},v,{world:"vinyl"})), Object.assign({},v,{world:"vinyl"}))
     const list = Array.from(groups.values())
     for (const g of list) {
         g.rows.sort(compare)
@@ -105,10 +128,10 @@ function transfers(owner) {
     for (const key of Object.keys(owner.abActive)) {
         const a = owner.abActive[key]
         rows.push(Object.assign({},a,{world:"audio", id:key, title:a.title || owner.abTitleOf(key),
-                    canCancel:a.state !== "failed",canDismiss:a.state === "failed"}))
+                    canCancel:a.state !== "failed" && a.state !== "done",canDismiss:a.state === "failed"}))
     }
     for (const v of owner.vnActive)
-        rows.push(Object.assign({},v,{world:"vinyl",canCancel:v.state !== "failed",canDismiss:v.state === "failed"}))
+        rows.push(Object.assign({},v,{world:"vinyl",canCancel:v.canCancel !== false && v.state !== "failed" && v.state !== "done",canDismiss:v.state === "failed"}))
     const map = new Map()
     const tickets = owner.downloadsApi?.transferQueue ? owner.downloadsApi.transferQueue() : []
     const order = new Map(tickets.map((r,i) => [r.key,i]))
@@ -118,6 +141,7 @@ function transfers(owner) {
             world:r.world,cover:"",position:2147483647,ordinal:map.size})
         const g = map.get(key)
         g.cover = g.cover || artwork(r)
+        g.localArt = g.localArt || r.localArt || ""
         g.rows.push(r)
         if (order.has(r.transferKey)) g.position = Math.min(g.position,order.get(r.transferKey))
     }

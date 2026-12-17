@@ -469,6 +469,7 @@ QVariantList BookTorrentDownloader::downloadedBooks() const
             {QStringLiteral("id"), it.key()}, {QStringLiteral("title"), it->title},
             {QStringLiteral("author"), it->author}, {QStringLiteral("path"), it->path},
             {QStringLiteral("art"), it->coverUrl},
+            {QStringLiteral("editionTransport"), QStringLiteral("torrent")},
             {QStringLiteral("bytes"), it->bytes}, {QStringLiteral("addedAt"), it->addedAt},
             {QStringLiteral("missing"), localFile(it.key()).isEmpty()}});
     }
@@ -482,6 +483,8 @@ QVariantList BookTorrentDownloader::activeBookJobs() const
         QVariantMap row = statusOf(job->infoHash);
         row.insert(QStringLiteral("id"), job->infoHash);
         row.insert(QStringLiteral("title"), job->title);
+        row.insert(QStringLiteral("art"), job->coverUrl);
+        row.insert(QStringLiteral("editionTransport"), QStringLiteral("torrent"));
         row.insert(QStringLiteral("done"), row.value(QStringLiteral("received")));
         rows.append(row);
     }

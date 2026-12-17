@@ -409,6 +409,7 @@ QVariantList AudiobookDownloader::activeDownloads() const
         QVariantMap row{
             {QStringLiteral("id"),j->recordingKey},
             {QStringLiteral("recordingKey"),j->recordingKey},
+            {QStringLiteral("jobToken"),QString::number(j->generation)},
             {QStringLiteral("pairKey"),j->pairKey},
             {QStringLiteral("title"),j->title},
             {QStringLiteral("author"),j->author},
@@ -1012,6 +1013,7 @@ void AudiobookDownloader::failJob(Job* job, const QString& reason, const QString
     const QString workId = job->workId;
     const qint64 received = job->doneBytes + job->fileReceived, total = job->totalBytes;
     QVariantMap stall;
+    if (!job->coverUrl.isEmpty()) stall.insert(QStringLiteral("coverUrl"), job->coverUrl);
     if (!stallPhase.isEmpty()) {
         stall.insert(QStringLiteral("stallPhase"), stallPhase);
         stall.insert(QStringLiteral("attempt"), QString::number(job->generation));

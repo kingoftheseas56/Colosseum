@@ -1,5 +1,6 @@
 #pragma once
 #include "../engine/DownloadQueue.h"
+#include <QUuid>
 
 #include "engine/DownloadLocation.h"
 
@@ -102,6 +103,8 @@ private:
 
     struct Job {
         DownloadQueue::Ticket admission;
+        // A confirmation opened for a previous transfer must not cancel its replacement.
+        QString jobToken = QUuid::createUuid().toString(QUuid::WithoutBraces);
         QVariantMap request;   // full identity payload (id/kind/title/…/art)
         QString id;
         QString url;           // "" until resolved

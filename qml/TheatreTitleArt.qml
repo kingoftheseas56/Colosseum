@@ -3,6 +3,7 @@ import QtQuick
 
 Item {
     required property string artSource
+    signal loadFailed(string failedSource)
     property real artHeight: height
     property int alignment: Image.AlignTop
     Image {
@@ -12,6 +13,7 @@ Item {
         anchors.top: parent.top
         height: parent.artHeight
         source: parent.artSource
+        onStatusChanged: if (status === Image.Error) parent.loadFailed(parent.artSource)
         sourceSize.width: 1920
         fillMode: Image.PreserveAspectCrop
         verticalAlignment: parent.alignment

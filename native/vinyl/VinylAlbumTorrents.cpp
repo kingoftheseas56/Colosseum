@@ -349,6 +349,7 @@ QVariantList VinylAlbumTorrents::activeDownloads() const
         out.append(QVariantMap{
             {"world", QStringLiteral("vinyl")}, {"id", it.key()}, {"title", job.title},
             {"profileScope", job.profileScope}, {"artist", job.artist}, {"state", job.state}, {"error", job.error},
+            {"jobToken", job.jobToken}, {"albumEditionId", job.albumEditionId},
             {"received", job.received}, {"total", job.total}, {"ratio", ratio},
             {"speed", job.speed},
             {"etaSec", job.speed > 0 && job.total > job.received ? (job.total - job.received) / job.speed : 0},

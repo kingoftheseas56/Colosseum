@@ -10,6 +10,8 @@ Item {
     QtObject {
         id: api
         property var totals: ({})
+        property var retried: []
+        function retry(w,id) { retried = retried.concat([id]) }
         property var removed: []
         property string refusal: ""
         property var promoted: []
@@ -45,6 +47,16 @@ Item {
         function episodeStreamId(r) { return r.id }
         function scrollToEpisodesTop() {}
     }
+    QtObject {
+        id: audio
+        property var live: []
+        property var saved: []
+        property var cancelled: []
+        function activeDownloads() { return live }
+        function downloadedAudiobooks() { return saved }
+        function downloadedAlbums() { return saved }
+        function cancelDownload(id,scope) { cancelled = cancelled.concat([id]) }
+    }
     App.TheatreDownloadedFilter { id: filter; host: series; store: api }
     Component {
         id: view
@@ -62,6 +74,10 @@ Item {
         property var page
         property var surface
         function init() {
+            audio.live = []
+            audio.saved = []
+            audio.cancelled = []
+            api.retried = []
             api.refusal = ""
             api.removed = []
             api.promoted = []
@@ -122,7 +138,7 @@ Item {
             mouseClick(wall, wall.width / 2, wall.height / 2)
             tryCompare(surface, "mode", "wall")
             mouseClick(list, list.width / 2, list.height / 2)
-            tryCompare(surface, "mode", "list")
+            tryCompare(surface, "mode", "home")
         }
         function test_mixed_and_removal() {
             compare(surface.library.length,1)
@@ -159,6 +175,137 @@ Item {
             page.runConfirmedAction()
             compare(api.removed.length,0)
             verify(page.mutationMessage.length>0)
+        }
+        function test_transfer_progress_keeps_focus() {
+            page.jobs = api.activeJobs().map(r=>Object.assign({},r,{state:"downloading",received:1,total:100}))
+            surface.navigate("transfer",surface.running[0])
+            const item = findChild(surface,"transferItem_tt1234:1:1")
+            verify(item)
+            item.forceActiveFocus()
+            verify(item.activeFocus)
+            page.jobs = page.jobs.map(r=>Object.assign({},r,{received:2}))
+            wait(30)
+            compare(findChild(surface,"transferItem_tt1234:1:1"),item)
+            verify(item.activeFocus)
+            compare(item.parent.row.received,2)
+            page.jobs = page.jobs.slice(0,1)
+            wait(10)
+            verify(findChild(surface,"transferItem_tt1234:1:3"))
+            page.jobs = []
+            wait(10)
+            verify(!surface.current)
+        }
+        function test_scroll_loads_distant_downloads() {
+            const scroll = surface.children.find(c => c instanceof Flickable)
+            verify(scroll)
+            page.jobs = Array.from({length:24}, (_,i) => Object.assign({},api.activeJobs()[0],
+                {id:"tt1234:1:"+(i+1),episode:i+1}))
+            surface.navigate("transfer",surface.waiting[0])
+            wait(50)
+            const first = findChild(surface,"transferItem_tt1234:1:1")
+            verify(first)
+            first.forceActiveFocus()
+            verify(!findChild(surface,"transferItem_tt1234:1:24"))
+            scroll.contentY = scroll.contentHeight - scroll.height
+            tryVerify(() => !!findChild(surface,"transferItem_tt1234:1:24"))
+            verify(first.activeFocus)
+            api.rows = Array.from({length:100}, (_,i) => Object.assign({},api.rows[0],
+                {id:"i"+i,seriesId:"mal:"+String(100+i)}))
+            page.refresh()
+            surface.navigate("wall")
+            compare(surface.shown.length,100)
+            wait(50)
+            const last = "continueTile_world_manga_mal:199"
+            verify(!findChild(surface,last))
+            scroll.contentY = scroll.contentHeight - scroll.height
+            tryVerify(() => !!findChild(surface,last))
+            scroll.contentY = 0
+            tryVerify(() => !!findChild(surface,"continueTile_world_manga_mal:100"))
+        }
+        function test_auto_wall_back() {
+            wait(10)
+            page.jobs = []
+            surface.initialize()
+            compare(surface.mode,"wall")
+            surface.navigate("remove",surface.library[0])
+            verify(page.requestEscape())
+            compare(surface.mode,"wall")
+            verify(!page.requestEscape())
+            surface.navigate("list")
+            verify(page.requestEscape())
+            compare(surface.mode,"wall")
+        }
+        function test_retry_all_failed_siblings() {
+            page.jobs = api.activeJobs().map(r=>Object.assign({},r,
+                r.episode===1 ? {state:"downloading"} : {state:"failed",canRetry:true}))
+            surface.navigate("list")
+            const button = findChild(surface,"retry_show:tt1234")
+            verify(button && button.visible)
+            mouseClick(button,button.width/2,button.height/2)
+            compare(api.retried,["tt1234:1:2","tt1234:1:3"])
+        }
+        function test_audio_matches_work_and_keeps_cover() {
+            page.audiobooksApi = audio
+            audio.live = [{id:"a1",workId:"work",title:"Shared",coverUrl:Qt.resolvedUrl("../../assets/icons/manga.svg").toString(),state:"queued"}]
+            audio.saved = [{id:"a2",recordingKey:"a2",workId:"work",title:"Shared",local:true}]
+            page.abRefresh()
+            surface.reload()
+            const g = surface.transfers.find(x=>x.world==="audio")
+            compare(g.cover,Qt.resolvedUrl("../../assets/icons/manga.svg").toString())
+            surface.navigate("transfer",g)
+            compare(surface.completed?.rows[0].id,"a2")
+            audio.live = [Object.assign({},audio.live[0],{workId:"other"})]
+            page.abRefresh()
+            surface.navigate("transfer",surface.transfers.find(x=>x.world==="audio"))
+            verify(!surface.completed)
+        }
+        function test_featured_art_fallback() {
+            const local = Qt.resolvedUrl("../../assets/icons/manga.svg").toString()
+            page.jobs = [Object.assign({},api.activeJobs()[0],{state:"downloading",
+                art:"file:///missing-download-art.jpg",localArt:local})]
+            surface.navigate("home")
+            const hero = findChild(surface,"downloadTitleArt")
+            verify(hero)
+            tryCompare(hero,"artSource",local)
+            compare(String(findChild(surface,"downloadTitlePoster").source),"")
+        }
+        function test_exact_edition_only() {
+            const r = {world:"biblio",id:"ABCD",editionTransport:"books",title:"Shared"}
+            const saved = {key:"book:audioWork:w",world:"biblio",rows:[Object.assign({},r,{itemKind:"edition"})]}
+            compare(Media.savedGroup([saved],{key:Media.titleKey(r),world:"biblio"}),saved)
+            verify(!Media.savedGroup([saved],{key:"book:edition:torrent:abcd",world:"biblio"}))
+            compare(Media.titleKey(r),"book:edition:books:abcd")
+            verify(Media.titleKey(Object.assign({},r,{editionTransport:"torrent"}))!==Media.titleKey(r))
+            verify(Media.titleKey({world:"biblio",id:"def",title:"Shared"})!==Media.titleKey(r))
+            compare(Media.titleKey({world:"vinyl",id:"v",albumId:"album",groupKey:"other"}),"vinyl:album")
+        }
+        function test_cancel_rechecks_group_data() {
+            return [{tag:"album",world:"vinyl"},{tag:"audiobook",world:"audio"}]
+        }
+        function test_cancel_rechecks_group(data) {
+            const isAudio=data.world==="audio"
+            page.musicProfileScope="owner"
+            if (isAudio) page.audiobooksApi=audio
+            else page.vinylApi=audio
+            audio.live=["a","b","c","d"].map(id=>({id:id,jobToken:id,albumId:"album",workId:"work",
+                profileScope:"owner",title:"Same",state:id==="d"?"failed":"queued"}))
+            page.abRefresh()
+            page.refreshVinylJobs()
+            const g=surface.transfers.find(x=>x.world===data.world)
+            compare(g.rows.length,4)
+            surface.cancel(g.rows,g.title)
+            compare(audio.cancelled,[])
+            audio.live=audio.live.map(r=>r.id==="b"?Object.assign({},r,{jobToken:"replacement"}):r)
+            audio.live.push({id:"new",workId:"work",albumId:"album",state:"queued"})
+            page.runConfirmedAction()
+            compare(audio.cancelled.slice().sort(),["a","c"])
+            verify(page.mutationMessage.length>0)
+            if (!isAudio) {
+                surface.cancel(g.rows,g.title)
+                page.musicProfileScope="other"
+                page.runConfirmedAction()
+                compare(audio.cancelled.slice().sort(),["a","c"])
+            }
         }
         function test_queue_and_back() {
             compare(surface.waiting.length,1)

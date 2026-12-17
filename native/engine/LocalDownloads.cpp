@@ -716,6 +716,8 @@ QVariantList LocalDownloads::activeJobs() const {
                 {QStringLiteral("id"), j.value(QStringLiteral("id"))},
                 {QStringLiteral("kind"), QStringLiteral("book")},
                 {QStringLiteral("itemKind"), QStringLiteral("edition")},
+                {QStringLiteral("editionTransport"), j.value(QStringLiteral("editionTransport"))},
+                {QStringLiteral("art"), j.value(QStringLiteral("art"))},
                 {"received", done}, {"total", total},
                 {QStringLiteral("title"), j.value(QStringLiteral("title"))},
                 {QStringLiteral("state"), j.value(QStringLiteral("state"))},

@@ -21,12 +21,13 @@ Item {
     property var selected: []
     property real savedY: 0
     property string returnMode: "home"
+    property string landingMode: "home"
     property var library: []
     readonly property var transfers: Media.transfers(owner)
     readonly property var running: transfers.filter(g => !g.queued)
     readonly property var waiting: transfers.filter(g => g.queued)
     readonly property var current: (mode === "remove" ? library : transfers).find(g => g.key === key)
-    readonly property var completed: library.find(g => g.key === key)
+    readonly property var completed: detail ? Media.savedGroup(library,current) : null
     readonly property bool detail: mode === "transfer" || mode === "remove"
     readonly property bool wall: mode === "wall"
     readonly property var shown: library.filter(g => !filter || g.world === filter)
@@ -58,7 +59,11 @@ Item {
     }
     function initialize() {
         reload()
-        if (mode === "home" && !transfers.length && library.length) { mode = "wall"; focusArt.restart() }
+        if (mode === "home" && !transfers.length && library.length) {
+            landingMode = "wall"
+            mode = "wall"
+            focusArt.restart()
+        }
     }
     Component.onCompleted: Qt.callLater(initialize)
     function navigate(to, group) {
@@ -78,7 +83,8 @@ Item {
         if (detail) {
             navigate(returnMode)
             Qt.callLater(function() { scroll.contentY = Math.min(savedY,Math.max(0,scroll.contentHeight-scroll.height)) })
-        } else if (mode !== "home") navigate("home")
+        } else if (mode === "list" && transfers.length) navigate("home")
+        else if (mode !== landingMode) navigate(landingMode)
         else return false
         return true
     }
@@ -172,13 +178,31 @@ Item {
         owner.mutationMessage = failed ? qsTr("Queue changed. Check the remaining downloads.") : ""
     }
     function cancel(rows,title) {
-        const r = rows[0]
-        if (!r) return
-        if (r.world !== "vinyl" && r.world !== "audio") { owner.requestCancellation(r.world,rows,title); return }
+        const targets = rows.filter(r => r.canCancel === true)
+        if (!targets.length) return
+        const world = targets[0].world
+        if (world !== "vinyl" && world !== "audio") {
+            owner.requestCancellation(world,targets,title)
+            return
+        }
         const scope = owner.musicProfileScope
-        owner.confirmAction(qsTr("Cancel download?"),title,qsTr("Cancel download"),function() {
-            if (r.world === "audio") owner.audiobooksApi.cancelDownload(r.id)
-            else if (owner.musicProfileScope === scope) owner.controlVinylJob(r,"cancel")
+        const identity = r => JSON.stringify([r.id, r.kind, r.profileScope, r.jobToken, Media.titleKey(r)])
+        const expected = new Set(targets.map(identity))
+        owner.confirmAction(expected.size === 1 ? qsTr("Cancel download?") : qsTr("Cancel %1 downloads?").arg(expected.size),
+                            title,qsTr("Cancel download"),function() {
+            if (world === "audio") owner.abRefresh()
+            else owner.refreshVinylJobs()
+            const fresh = surface.transfers.filter(g=>g.world===world)
+            for (const group of fresh) {
+                for (const r of group.rows) {
+                    if (!r.canCancel || scope !== owner.musicProfileScope ||
+                            (world === "vinyl" && r.profileScope && r.profileScope !== scope) ||
+                            !expected.delete(identity(r))) continue
+                    if (world === "audio") owner.audiobooksApi.cancelDownload(r.id)
+                    else owner.controlVinylJob(r,"cancel")
+                }
+            }
+            if (expected.size) owner.mutationMessage = qsTr("The download list changed. Review the remaining downloads.")
         })
     }
     function control(rows,action) {
@@ -260,9 +284,10 @@ Item {
         property bool featured: false
         property bool removal: false
         readonly property var first: group?.rows[0]
-        readonly property var saved: surface.library.find(g=>g.key===group?.key)
+        readonly property var saved: Media.savedGroup(surface.library,group)
         readonly property string primary: group?.cover || saved?.cover || ""
         property string failedImage: ""
+        onPrimaryChanged: failedImage = ""
         readonly property string image: primary && failedImage === primary
             ? (group?.localArt || saved?.localArt || primary) : primary
         width: parent.width
@@ -271,8 +296,10 @@ Item {
         color: "#151d2a"
         clip: true
         TheatreTitleArt {
+            objectName: "downloadTitleArt"
             anchors.fill: parent
             artSource: banner.image
+            onLoadFailed: source => { if (source === banner.primary) banner.failedImage = source }
             alignment: Image.AlignVCenter
             layer.enabled: true
             layer.effect: MultiEffect {
@@ -288,12 +315,13 @@ Item {
         }
         Image {
             id: art
+            objectName: "downloadTitlePoster"
             visible: !banner.featured && !surface.phone && status === Image.Ready
             x: 32; anchors.verticalCenter: parent.verticalCenter
             width: 136; height: 200
             fillMode: Image.PreserveAspectFit
             onStatusChanged: if (status === Image.Error) banner.failedImage = banner.primary
-            source: banner.image
+            source: !banner.featured && !surface.phone ? banner.image : ""
             sourceSize.width: 280; asynchronous: true
         }
         Column {
@@ -373,14 +401,17 @@ Item {
         readonly property var first: rows[0] || ({})
         readonly property bool queued: !settled && (row ? row.state === "queued" : !!group?.queued)
         readonly property bool deleting: settled && surface.mode === "remove"
-        readonly property bool checked: deleting && surface.selected.includes(Media.identity(row))
-        readonly property var saved: surface.library.find(g=>g.key===group?.key)
+        readonly property bool checked: deleting && !!row && surface.selected.includes(Media.identity(row))
+        readonly property var saved: Media.savedGroup(surface.library,group)
         readonly property string primary: (row && Media.artwork(row)) || group?.cover || saved?.cover || ""
         property string failedImage: ""
+        onPrimaryChanged: failedImage = ""
         readonly property string image: primary && failedImage === primary
             ? (row?.localArt || group?.localArt || saved?.localArt || primary) : primary
         readonly property string title: !row ? group?.title || "" : (row.itemKind === "episode"
             ? "S"+row.season+" E"+row.episode+" · " : "")+(row.label || row.title || group?.title || "")
+        readonly property var retryable: settled ? [] : rows.filter(r => r.state === "failed"
+            && (r.world === "audio" ? !!r.attempt : !!r.canRetry))
         readonly property bool pause: !settled && rows.some(r=>r.canPause)
         readonly property bool resume: !settled && rows.some(r=>r.canResume)
         readonly property real fraction: settled ? 0 : row ? Media.fraction(row) : group?.ratio || 0
@@ -447,8 +478,8 @@ Item {
             }
             LabelText {
                 width: parent.width; color: theme.inkDim
-                text: strip.settled ? (strip.row.itemKind === "audiobook" ? qsTr("Audiobook") : strip.row.itemKind || "")
-                    + (strip.row.bytes ? " · " + surface.owner.fmtBytes(strip.row.bytes) : "")
+                text: strip.settled ? (strip.row?.itemKind === "audiobook" ? qsTr("Audiobook") : strip.row?.itemKind || "")
+                    + (strip.row?.bytes ? " · " + surface.owner.fmtBytes(strip.row.bytes) : "")
                     : strip.row ? Media.status(strip.row,surface.owner) : strip.group?.sub || ""
                 font.pixelSize: surface.phone ? 12 : 14
             }
@@ -460,6 +491,7 @@ Item {
         }
         KeyboardAction {
             id: entry
+            objectName: strip.row ? "transferItem_" + strip.row.id : ""
             anchors.left: parent.left; anchors.right: buttons.left; height: parent.height
             accessibleName: strip.title
             onInteractionActiveChanged: if (interactionActive) surface.follow(strip.image)
@@ -498,9 +530,15 @@ Item {
                 onTrigger: surface.control(strip.rows.filter(r=>strip.pause ? r.canPause : r.canResume),strip.pause?"pause":"resume")
             }
             Action {
-                visible: !strip.settled && (!!strip.first.canRetry || (strip.first.world === "audio" && strip.first.state === "failed" && !!strip.first.attempt))
+                actionName: "retry_" + (strip.row?.id || strip.group?.key || "")
+                visible: strip.retryable.length > 0
                 label: strip.first.world === "audio" ? qsTr("Replace") : qsTr("Retry")
-                onTrigger: surface.control([strip.first],"retry")
+                onTrigger: {
+                    // Each replacement opens a picker for a specific recording.
+                    if (strip.first.world === "audio" && strip.retryable.length > 1)
+                        surface.navigate("transfer",strip.group)
+                    else surface.control(strip.retryable,"retry")
+                }
             }
             Action {
                 visible: !strip.settled && !!strip.row && (strip.first.canDismiss || (strip.first.canCancel && strip.group?.rows.length > 1))
@@ -510,25 +548,50 @@ Item {
         }
     }
 
+    // Keep a focused delegate alive through progress ticks and scrolling.
+    component DetailRow: Loader {
+        id: slot
+        required property int index
+        property bool settled: false
+        width: content.width
+        height: surface.phone ? 88 : 102
+        readonly property real viewportY: (y || index * (height + content.spacing)) - scroll.contentY
+        active: activeFocus || (viewportY > -3 * height && viewportY < scroll.height + 2 * height)
+        sourceComponent: Strip {
+            group: slot.settled ? surface.completed : surface.current
+            row: group?.rows[slot.index] || null
+            settled: slot.settled
+        }
+    }
+
     component Posters: Grid {
         id: grid
         required property var entries
         required property int columnsWanted
+        property bool buffered: false
         width: parent.width
         spacing: surface.gap
         columns: columnsWanted
         Repeater {
             model: grid.entries
-            delegate: ContinueTile {
-                id: poster
+            delegate: Loader {
+                id: cell
+                required property int index
                 required property var modelData
-                downloadTile: true
-                entry: modelData
                 width: (grid.width - grid.spacing*(grid.columns-1))/grid.columns
                 height: Math.round(width * (surface.filter === "vinyl" && surface.wall ? 1 : Metrics.gallery.posterRatio))
-                onResumeRequested: surface.resume(modelData)
-                onDetailRequested: surface.details(modelData)
-                onRemoveRequested: surface.navigate("remove",modelData)
+                // Keep layout slots, plus one warm row either side of the viewport.
+                readonly property real viewportY: grid.parent.y + grid.y
+                    + Math.floor(index / grid.columns) * (height + grid.spacing) - scroll.contentY
+                active: !grid.buffered || activeFocus || (viewportY > -2 * (height + grid.spacing)
+                    && viewportY < scroll.height + height + grid.spacing)
+                sourceComponent: ContinueTile {
+                    downloadTile: true
+                    entry: cell.modelData
+                    onResumeRequested: surface.resume(cell.modelData)
+                    onDetailRequested: surface.details(cell.modelData)
+                    onRemoveRequested: surface.navigate("remove",cell.modelData)
+                }
             }
         }
     }
@@ -542,8 +605,9 @@ Item {
                 const section = groups.itemAt(i)
                 if (!section) continue
                 const grid = section.gridItem
-                for (const tile of grid.children) {
-                    if (!tile.hasOwnProperty("displayedCover") || !tile.displayedCover) continue
+                for (const cell of grid.children) {
+                    if (!(cell instanceof Loader) || !cell.item?.displayedCover) continue
+                    const tile = cell.item
                     const p = tile.mapToItem(scroll,tile.width/2,tile.height/2)
                     const distance = Math.abs(p.y-scroll.height*0.43)+Math.abs(p.x-scroll.width/2)*0.12
                     if (distance<closest) { closest=distance;source=tile.displayedCover }
@@ -560,7 +624,7 @@ Item {
             actionName: "downloadsTransfers"
             label: qsTr("Downloading") + (surface.transfers.length ? "  "+surface.transfers.length : "")
             on: !surface.wall && surface.mode !== "remove"
-            onTrigger: surface.navigate("list")
+            onTrigger: surface.navigate(surface.transfers.length ? "home" : "list")
         }
         Action {
             actionName: "downloadsWall"
@@ -672,7 +736,7 @@ Item {
                     property alias gridItem: posters
                     width: content.width; spacing: 12
                     Heading { label: parent.modelData.title }
-                    Posters { id: posters; entries: parent.modelData.items; columnsWanted: surface.cols }
+                    Posters { id: posters; buffered: true; entries: parent.modelData.items; columnsWanted: surface.cols }
                 }
             }
             Loader {
@@ -682,20 +746,14 @@ Item {
                 sourceComponent: Banner { group: surface.current; removal: surface.mode === "remove" }
             }
             Repeater {
-                model: surface.detail && surface.current && surface.completed ? surface.completed.rows : []
-                delegate: Strip {
-                    required property var modelData
-                    group: surface.completed; row: modelData; settled: true
-                }
+                model: surface.completed?.rows.length || 0
+                delegate: DetailRow { settled: true }
             }
             Repeater {
                 model: surface.mode==="transfer" && surface.current
                     && (surface.current.rows.length > 1 || surface.current.rows[0].state === "failed"
-                        || surface.current.rows[0].itemKind === "episode") ? surface.current.rows : []
-                delegate: Strip {
-                    required property var modelData
-                    group: surface.current; row: modelData
-                }
+                        || surface.current.rows[0].itemKind === "episode") ? surface.current.rows.length : 0
+                delegate: DetailRow {}
             }
             Heading {
                 visible: surface.detail ? !surface.current : surface.wall ? !surface.shown.length

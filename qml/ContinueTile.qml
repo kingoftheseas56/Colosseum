@@ -99,7 +99,8 @@ Item {
         recoveredCover = ""
         if (!cover) recoverCover("")
     }
-    onEntryChanged: Qt.callLater(refreshCover)
+    Timer { id: coverRefresh; interval: 0; onTriggered: tile.refreshCover() }
+    onEntryChanged: coverRefresh.restart()
 
     // "world" tiles share the catalogue gallery poster geometry (148x222) so Continue reads as one
     // family with the shelves below it; "home" keeps its 340x148 landscape glass card.
@@ -110,7 +111,7 @@ Item {
 
     Theme { id: theme }
 
-    Component.onCompleted: Qt.callLater(refreshCover)
+    Component.onCompleted: coverRefresh.restart()
 
     function activatePrimary() {
         if (detailOpenAllowed) tile.detailRequested()

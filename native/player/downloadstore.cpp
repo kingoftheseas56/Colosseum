@@ -927,7 +927,12 @@ QVariantList DownloadStore::musicJobs(const QString &profileScope) const {
     if (profileScope.isEmpty() || profileScope != m_musicProfileScope) return out;
     for (const Job &job : m_jobs)
         if (job.request.value("kind") == "music" && job.request.value("profileScope").toString() == profileScope)
-            out.append(jobSnapshot(job));
+        {
+            auto row = jobSnapshot(job);
+            row.insert(QStringLiteral("jobToken"), job.jobToken);
+            row.insert(QStringLiteral("profileScope"), profileScope);
+            out.append(row);
+        }
     return out;
 }
 
