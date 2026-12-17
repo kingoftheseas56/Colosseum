@@ -93,7 +93,7 @@ Item {
     // packSeriesId wins when set: a pack shelf is downloads-backed, not tag- or catalogue-fed.
     readonly property string seriesId: packSeriesId.length > 0 ? packSeriesId
                                      : bakedReleases !== null ? "gcd:" + gcdId
-                                     : "gc:" + tagSlug
+                                     : "gc:" + (tagSlug || ("title-" + encodeURIComponent(seriesTitle)))
 
     // Foreground consumption intent is ephemeral. Download state remains entirely
     // owned by ComicDownloader and survives navigation/cancellation independently.
@@ -230,20 +230,34 @@ Item {
 
     onTagSlugChanged: resolve()
     onSeriesIdChanged: {
+        if (torrentSources.open) torrentSources.hide()
         page.seeDownloaded = false
         page.dismissIssueRemoval()
         page._invalidateReadIntent()
     }
-    Component.onCompleted: if (tagSlug.length || seriesTitle.length) resolve()
+    property bool componentReady: false
+    Component.onCompleted: {
+        componentReady = true
+        if (bakedReleases !== null) applyBakedReleases()
+        else if (tagSlug.length || seriesTitle.length) resolve()
+    }
     Component.onDestruction: page._invalidateReadIntent()
 
-    onBakedReleasesChanged: {
+    readonly property string catalogueLabel: releases.some(r => !!r.catalogueUrl)
+        ? qsTr("Grand Comics Database") : releases.some(r => r.url) ? "GetComics" : qsTr("Comics")
+
+    onBakedReleasesChanged: if (componentReady) applyBakedReleases()
+    function applyBakedReleases() {
         if (bakedReleases === null) return               // switching back to live: resolve() owns it
-        releases = bakedReleases
+        const gen = ++resolveGeneration
+        releases = Api.catalogueRows(bakedReleases, seriesTitle)
+        if (!releases.length && gcdId > 0 && seriesTitle.length)
+            releases = [{ id: "gcd:series:" + gcdId, name: seriesTitle, collection: false,
+                          catalogueUrl: "https://www.comics.org/series/" + gcdId + "/" }]
         totalReleases = releases.length
         loading = false; errorMsg = ""
         if (!poster.length && seriesTitle.length)
-            Api.posterFor(seriesTitle + " comic", function(art) { if (art && bakedReleases !== null) page.poster = art })
+            Api.posterFor(seriesTitle + " comic", function(art) { if (art && bakedReleases !== null && gen === page.resolveGeneration) page.poster = art })
         enrichBaked()
     }
     // one WP call (chunked) fills covers+sizes onto the baked rows; rows paint instantly
@@ -270,42 +284,54 @@ Item {
         })
     }
 
+    function offerTitleSearch() {
+        loading = false
+        revealGuard.stop()
+        if (!seriesTitle) return
+        releases = [{ id: "series:" + seriesId, name: seriesTitle, cover: poster, collection: false }]
+        totalReleases = 1
+    }
+
+    property int resolveGeneration: 0
     function resolve() {
+        const gen = ++resolveGeneration
         if (bakedReleases !== null) return   // catalogue-fed: nothing to resolve
         loading = true; errorMsg = ""; releases = []
         revealGuard.restart()
         if (!poster.length && seriesTitle.length)
-            Api.posterFor(seriesTitle + " comic", function(art) { if (art) page.poster = art })
-        if (tagId > 0) { loadReleases(); return }
+            Api.posterFor(seriesTitle + " comic", function(art) { if (art && gen === page.resolveGeneration) page.poster = art })
+        if (tagId > 0) { loadReleases(gen); return }
         if (!tagSlug.length) {
             // title-only open (a Top-10 tile, a genre-page tile): SLUG-FIRST (2026-07-12).
             // WP's tag search is token-OR + count-ordered — popular titles get flooded out
             // of their own results ("Absolute Batman" ranks under "Batman", 1417 releases),
             // so blind tags[0] opened the WRONG franchise shelf or nothing. The exact slug
-            // derived from the title has no ambiguity; the ranked search stays as fallback,
-            // preferring an exact normalized-title hit over tags[0] when it must guess.
+            // derived from the title has no ambiguity. If no tag matches,
+            // keep the selected title available for a user-directed search.
             if (!seriesTitle.length) { errorMsg = "No series tag."; loading = false; return }
             var wantNorm = String(seriesTitle).toLowerCase()
                 .replace(/\(\d{4}\)/g, "").replace(/\[[^\]]*\]/g, "")
                 .replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim()
             Api.tagBySlug(wantNorm.replace(/\s+/g, "-"), function(exact) {
+                if (gen !== page.resolveGeneration) return
                 if (exact) {
                     page.tagId = exact.tagId
                     page.tagSlug = exact.tag    // change signal re-enters resolve() on the tagId path
                     return
                 }
                 Api.searchSeries(page.seriesTitle, function(tags) {
+                    if (gen !== page.resolveGeneration) return
                     if (!tags || !tags.length) {
-                        page.errorMsg = "“" + page.seriesTitle + "” wasn’t found on GetComics."
-                        page.loading = false
+                        page.offerTitleSearch()
                         return
                     }
-                    var pick = tags[0]
+                    var pick = null
                     for (var i = 0; i < tags.length; i++) {
                         var tn = String(tags[i].title).toLowerCase()
                             .replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim()
                         if (tn === wantNorm) { pick = tags[i]; break }
                     }
+                    if (!pick) { page.offerTitleSearch(); return }
                     page.tagId = pick.tagId
                     page.tagSlug = pick.tag
                 })
@@ -313,19 +339,21 @@ Item {
             return
         }
         Api.tagBySlug(tagSlug, function(t) {
-            if (!t) { page.errorMsg = "“" + page.seriesTitle + "” wasn’t found on GetComics."; page.loading = false; return }
+            if (gen !== page.resolveGeneration) return
+            if (!t) { page.offerTitleSearch(); return }
             page.tagId = t.tagId
             if (!page.seriesTitle.length) page.seriesTitle = t.title
-            loadReleases()
+            loadReleases(gen)
         })
     }
-    function loadReleases() {
+    function loadReleases(gen) {
         Api.releases(tagId, function(rs, total) {   // fires twice on multi-page series: page 1, then all
+            if (gen !== page.resolveGeneration) return
             page.releases = rs || []
             page.totalReleases = total || page.releases.length
             page.loading = false
             revealGuard.stop()
-            if (!page.releases.length) page.errorMsg = "No releases under this series tag."
+            if (!page.releases.length) page.offerTitleSearch()
         })
     }
     Timer { id: revealGuard; interval: 12000; repeat: false; onTriggered: page.loading = false }
@@ -445,7 +473,7 @@ Item {
         }
         if (!page._inFlightState(state) && !page.tankorentEnabled)
             return page.requestTankorent(function() { page.readRelease(snap, stateHint) })
-        if (!page._inFlightState(state) && page.extensionsRef?.tankorentGetComicsSelected === false)
+        if (!page._inFlightState(state) && (!snap.url || page.extensionsRef?.tankorentGetComicsSelected === false))
             return page.downloadRelease(snap, stateHint)
         var generation = page._beginReadIntent(snap)
         if (!generation) return false
@@ -720,7 +748,7 @@ Item {
                                 + (page.totalReleases > page.releases.length ? " of " + page.totalReleases : "")
                                 + (page.collections.length > 0 ? " · " + page.collections.length
                                    + (page.collections.length === 1 ? " collected edition" : " collected editions") : "")
-                                + " · GetComics"
+                                + " · " + page.catalogueLabel
                             wrapMode: Text.Wrap
                             color: theme.inkDim; font.family: theme.ui; font.pixelSize: 14
                         }
@@ -747,7 +775,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter }
                             Text { text: "·"; color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 14
                                 anchors.verticalCenter: parent.verticalCenter }
-                            Text { text: "GetComics"; color: theme.inkDim; font.family: theme.ui; font.pixelSize: 14
+                            Text { text: page.catalogueLabel; color: theme.inkDim; font.family: theme.ui; font.pixelSize: 14
                                 anchors.verticalCenter: parent.verticalCenter }
                         }
 
@@ -779,7 +807,7 @@ Item {
             SourceExtensionPrompt {
                 x: theme.margin
                 width: Math.max(0, parent.width - 2 * theme.margin)
-                visible: !page.tankorentEnabled && page.releases.some(release => !release.catalogueUrl)
+                visible: !page.tankorentEnabled && page.releases.length > 0
                 namePrefix: "comicSource"
                 message: qsTr("Tankorent is needed to download this release.")
                 actionLabel: qsTr("Set up Tankorent")
@@ -962,8 +990,8 @@ Item {
                                         objectName: "comicReleaseRow_" + String(row.modelData.id || "")
                                         width: tableInner.width; height: 96
 
-                                        readonly property bool nativeCatalogueOnly: row.modelData.nativeCatalogueOnly === true
-                                        readonly property bool catalogueOnly: !!row.modelData.catalogueUrl
+                                        readonly property bool needsSource: !row.modelData.url && !row.inFlight && row.dlState !== "done"
+                                        readonly property var references: row.modelData.references || (row.modelData.catalogueUrl ? [row.modelData.catalogueUrl] : [])
                                         property string relId: String(row.modelData.id || "")
                                         property string dlState: "none"   // none|resolving|queued|downloading|extracting|done|error
                                         property real dlDone: 0
@@ -971,7 +999,6 @@ Item {
                                         readonly property bool inFlight: dlState === "downloading" || dlState === "queued"
                                                                        || dlState === "resolving" || dlState === "extracting"
                                         function statusLine() {
-                                            if (catalogueOnly) return qsTr("Grand Comics Database")
                                             if (dlState === "done") {
                                                 var reading = page.readStatusLine(row.modelData, dlState)
                                                 return reading.length ? reading : "● Downloaded"
@@ -983,18 +1010,15 @@ Item {
                                                 return dlTotal > 0 ? ("Downloading " + Math.round(dlDone / dlTotal * 100) + "%")
                                                                    : "Downloading…"
                                             if (dlState === "dead") return "Not available from this source"
-                                            if (dlState === "error") return "⚠ Failed — Read to retry"
+                                            if (dlState === "error") return qsTr("Download failed · Retry")
+                                            if (references.length > 1) return qsTr("%1 catalogue records").arg(references.length)
+                                            if (references.length) return qsTr("Grand Comics Database")
                                             var bits = []
                                             if (row.modelData.year) bits.push(row.modelData.year)
                                             if (row.modelData.sizeMB) bits.push(page.fmtMB(row.modelData.sizeMB))
                                             return bits.join(" · ")
                                         }
                                         function primary() {
-                                            if (row.nativeCatalogueOnly) return
-                                            if (row.catalogueOnly) {
-                                                Qt.openUrlExternally(row.modelData.catalogueUrl)
-                                                return
-                                            }
                                             page.readRelease(row.modelData, row.dlState)
                                             Qt.callLater(row.refreshDl)
                                         }
@@ -1012,7 +1036,7 @@ Item {
                                         }
                                         function refreshDl() {
                                             var service = page.comicsRef
-                                            if (row.catalogueOnly || !service || !service.statusOf) return
+                                            if (!service || !service.statusOf) return
                                             var st = service.statusOf(row.relId) || ({})
                                             row.dlState = String(st.state || "none")
                                             row.dlDone = Number(st.done || 0); row.dlTotal = Number(st.total || 0)
@@ -1047,8 +1071,8 @@ Item {
                                             objectName: "comicReleaseAction_" + row.relId
                                             anchors.fill: parent
                                             pointerEnabled: false
-                                            focusEnabled: !row.nativeCatalogueOnly && row.dlState !== "dead"
-                                            accessibleName: row.catalogueOnly ? qsTr("Open catalogue record for %1").arg(row.modelData.name)
+                                            focusEnabled: row.dlState !== "dead"
+                                            accessibleName: row.needsSource ? qsTr("Download %1").arg(row.modelData.name)
                                                 : "Read " + String(row.modelData.name || "release")
                                             onTriggered: row.primary()
                                         }
@@ -1067,7 +1091,7 @@ Item {
                                                     font.family: theme.display; font.pixelSize: 22 }
                                             }
                                             Image { id: thumbImg; anchors.fill: parent; anchors.margins: 1
-                                                source: row.modelData.cover || ""; visible: status === Image.Ready
+                                                source: row.modelData.cover || (row.modelData.catalogueUrl ? page.poster : ""); visible: status === Image.Ready
                                                 fillMode: Image.PreserveAspectCrop; asynchronous: true; cache: true
                                                 sourceSize.width: 170
                                                 // wp.com 429-throttles a 28-cover burst — staggered re-request lands them
@@ -1075,14 +1099,14 @@ Item {
                                                 onStatusChanged: if (status === Image.Error && retries < 2) coverRetry.restart()
                                                 Timer { id: coverRetry; interval: 1200 + Math.random() * 2400
                                                     onTriggered: { thumbImg.retries += 1
-                                                        var s = row.modelData.cover || ""
+                                                        var s = row.modelData.cover || (row.modelData.catalogueUrl ? page.poster : "")
                                                         thumbImg.source = ""; thumbImg.source = s } }
                                             }
                                         }
 
                                         Column {
                                             anchors.left: thumb.right; anchors.leftMargin: 16
-                                            anchors.right: readAction.left; anchors.rightMargin: 14
+                                            anchors.right: referenceButton.visible ? referenceButton.left : readAction.left; anchors.rightMargin: 14
                                             anchors.verticalCenter: parent.verticalCenter; spacing: 4
                                             Text { width: parent.width; text: row.modelData.name
                                                 color: rowMa.containsMouse ? theme.gold : theme.ink
@@ -1093,13 +1117,42 @@ Item {
                                                 font.family: theme.ui; font.pixelSize: 13; elide: Text.ElideRight }
                                         }
 
-                                        // Stable consume verb: the row and this control always mean Read.
+                                        Loader {
+                                            id: referenceButton
+                                            z: 1
+                                            active: row.references.length > 0
+                                            visible: active
+                                            anchors.right: readAction.left; anchors.rightMargin: 8
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            sourceComponent: ToolButton {
+                                                id: referenceAction
+                                                text: "GCD ↗"
+                                                palette.buttonText: theme.inkDim
+                                                background: Rectangle {
+                                                    radius: 9
+                                                    color: referenceAction.hovered || referenceAction.activeFocus ? theme.glassHi : "transparent"
+                                                }
+                                                Accessible.name: qsTr("View catalogue references")
+                                                onClicked: referenceMenu.popup()
+                                                Menu {
+                                                    id: referenceMenu
+                                                    Repeater {
+                                                        model: row.references
+                                                        MenuItem {
+                                                            required property string modelData
+                                                            text: modelData.replace(/^https:\/\/www\.comics\.org\//, "").replace(/\/$/, "")
+                                                            onTriggered: Qt.openUrlExternally(modelData)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                         // Transport state may change the helper text, never the user's intent.
                                         Item {
                                             id: readAction
-                                            visible: !row.nativeCatalogueOnly
+                                            z: 1
                                             objectName: "comicReadAction_" + row.relId
-                                            anchors.right: trailing.left; anchors.rightMargin: 10
+                                            anchors.right: trailing.visible ? trailing.left : parent.right; anchors.rightMargin: trailing.visible ? 10 : 22
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: Math.max(86, readText.implicitWidth + 28); height: 36
                                             Rectangle {
@@ -1111,7 +1164,7 @@ Item {
                                             }
                                             Text {
                                                 id: readText; anchors.centerIn: parent
-                                                text: row.catalogueOnly ? qsTr("Catalogue") : page.readActionLabel(row.modelData, row.dlState)
+                                                text: row.needsSource ? qsTr("Download") : page.readActionLabel(row.modelData, row.dlState)
                                                 color: page.pendingReadReleaseId === row.relId ? theme.gold : "#171205"
                                                 font.family: theme.ui; font.pixelSize: 11; font.weight: Font.DemiBold
                                             }
@@ -1127,7 +1180,7 @@ Item {
                                         Item {
                                             id: trailing
                                             z: 1
-                                            visible: !row.catalogueOnly
+                                            visible: !row.needsSource
                                             objectName: "comicDownloadAction_" + row.relId
                                             anchors.right: parent.right; anchors.rightMargin: 22
                                             anchors.verticalCenter: parent.verticalCenter
@@ -1165,7 +1218,7 @@ Item {
                                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1
                                             color: Qt.rgba(1,1,1,0.05) }
                                         MouseArea { id: rowMa; anchors.fill: parent; hoverEnabled: true
-                                            cursorShape: row.nativeCatalogueOnly ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                            cursorShape: Qt.PointingHandCursor
                                             onClicked: row.primary() }
                                     }
                                 }

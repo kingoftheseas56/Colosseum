@@ -13,6 +13,7 @@
 pragma ComponentBehavior: Bound   // delegates bind outer ids (theme/sheet/row) at creation — clears qmllint unqualified-access
 import QtQuick
 import QtQuick.Controls
+import "ComicsApi.js" as Api
 
 Item {
     id: sheet
@@ -59,11 +60,52 @@ Item {
     //   combined    — only a combined multi-edition archive covers this edition
     property string selectionState: "results"
     property var extensionsRef: typeof Extensions !== "undefined" ? Extensions : null
-    readonly property bool directAvailable: open && !!context.postUrl
-        && extensionsRef?.tankorentGetComicsSelected !== false
-    readonly property var visibleRows: directAvailable
-        ? [{ direct: true, sourceName: "GetComics", title: context.editionTitle || context.seriesTitle,
-             confidence: "direct", sizeBytes: context.bytes || 0 }].concat(rows) : rows
+    property var siteBridge: typeof TankorentSites !== "undefined" ? TankorentSites : null
+    property int directRequest: 0
+    property int directGeneration: 0
+    property var directRows: []
+    property string directError: ""
+    readonly property bool directEnabled: extensionsRef?.tankorentGetComicsSelected !== false
+    readonly property bool directAvailable: open && directEnabled && directRows.length > 0
+    readonly property var visibleRows: directAvailable ? directRows.concat(rows) : rows
+    readonly property bool searching: loading || directRequest > 0
+
+    function stopDirectSearch() {
+        ++directGeneration
+        if (directRequest && siteBridge) siteBridge.cancel(directRequest)
+        directRequest = 0
+        directRows = []
+        directError = ""
+    }
+
+    function searchDirect(query) {
+        stopDirectSearch()
+        if (!open || !directEnabled) return
+        if (context.postUrl) {
+            directRows = [{ direct: true, sourceName: "GetComics", title: context.editionTitle || context.seriesTitle,
+                            confidence: "direct", sizeBytes: context.bytes || 0, postUrl: context.postUrl }]
+            return
+        }
+        if (!siteBridge || !query) return
+        const generation = directGeneration
+        directRequest = siteBridge.search("getcomics", query, "tankoban", function(posts, error) {
+            if (generation !== sheet.directGeneration || !sheet.open) return
+            sheet.directRequest = 0
+            if (error) sheet.directError = qsTr("GetComics did not answer.")
+            const results = []
+            const seen = new Set()
+            for (const post of posts || []) {
+                const url = String(post.detailsUrl || "")
+                if (!/^https:\/\/getcomics\.(org|info)\/.+/i.test(url) || seen.has(url) || !post.title) continue
+                seen.add(url)
+                results.push({ direct: true, sourceName: "GetComics", title: Api.decodeEntities(post.title),
+                               confidence: "direct", postUrl: url, sizeBytes: post.sizeBytes || 0 })
+            }
+            sheet.directRows = results
+        })
+    }
+    onDirectEnabledChanged: if (open) searchDirect(queryText.trim() || Api.releaseQuery(context.seriesTitle, context.editionTitle))
+    Component.onDestruction: stopDirectSearch()
     signal directStarted()
     readonly property string identityLine: buildIdentityLine()
 
@@ -99,6 +141,7 @@ Item {
         loading = true; complete = false
         confirmingWeak = false; selectionState = "results"; acquiring = false; pendingRow = null
         open = true
+        searchDirect(Api.releaseQuery(context.seriesTitle, context.editionTitle))
         forceActiveFocus()
         if (comicsApi)
             comicsApi.searchTorrentSources(context.issueId, context.seriesTitle,
@@ -107,6 +150,7 @@ Item {
     }
 
     function hide() {
+        stopDirectSearch()
         if (comicsApi && context.issueId) {
             comicsApi.cancelTorrentSourceSearch(context.issueId)
             // Backing out of a live acquisition (resolving/choosing/downloading/
@@ -126,6 +170,7 @@ Item {
         if (!queryText || !queryText.trim().length) return
         rows = []; errors = []; loading = true; complete = false
         confirmingWeak = false; pendingRow = null
+        searchDirect(queryText.trim())
         if (comicsApi) comicsApi.searchTorrentSourcesQuery(context.issueId, queryText)
     }
 
@@ -142,10 +187,12 @@ Item {
     function selectRow(row) {
         if (row && row.direct) {
             if (!directAvailable || !comicsApi || acquiring) return
+            const source = directRows.find(r => r.postUrl === row.postUrl)
+            if (!source) return
             const picked = context
             hide()
-            comicsApi.downloadIssue(picked.issueId, picked.postUrl, picked.seriesId,
-                picked.seriesTitle, picked.editionTitle, picked.bytes || 0)
+            comicsApi.downloadIssue(picked.issueId, source.postUrl, picked.seriesId,
+                picked.seriesTitle, picked.editionTitle, source.sizeBytes || 0)
             directStarted()
             return
         }
@@ -452,7 +499,7 @@ Item {
                     width: sheet.narrowPortrait ? Math.min(implicitWidth, parent.width * 0.4) : undefined
                     wrapMode: sheet.narrowPortrait ? Text.WordWrap : Text.NoWrap
                     text: sheet.visibleRows.length + (sheet.visibleRows.length === 1 ? " result" : " results")
-                          + (sheet.loading ? "   ·   still searching…" : "")
+                          + (sheet.searching ? "   ·   still searching…" : "")
                     color: theme.ink; font.family: theme.display; font.pixelSize: 16; font.weight: Font.DemiBold
                 }
                 Text {
@@ -484,10 +531,11 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 visible: sheet.visibleRows.length === 0
-                text: sheet.loading ? "Searching comic sources…"
+                text: sheet.searching ? "Searching comic sources…"
+                      : sheet.directError ? sheet.directError + " " + qsTr("Try another search.")
                       : (sheet.errors.length > 0
                          ? "Some sources did not answer. Showing the results that arrived."
-                         : "No torrents matched this query. Try another title or ISBN.")
+                         : "No sources matched this query. Try another title or ISBN.")
                 color: sheet.errors.length > 0 ? "#e6a3a3" : theme.inkDim
                 font.family: theme.ui; font.pixelSize: 16
             }

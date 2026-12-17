@@ -40,6 +40,34 @@ TestCase {
     }
     function cleanupTestCase() { ComicsApi.posterFor = originalPoster }
     function init() { extensions.setRows([]); route.clear(); comics.downloads = 0 }
+    function test_gcd_download_opens_picker_data() {
+        return [{tag: "external-record", nativeOnly: false}, {tag: "native-record", nativeOnly: true}]
+    }
+    function test_gcd_download_opens_picker(data) {
+        extensions.setRows([{id: "colosseum.well.indexers", enabled: true}])
+        const title = "The Lightning Thief (The Graphic Novel)"
+        const item = createTemporaryObject(liveComponent, host.contentItem, {
+            width: host.width, height: host.height, extensionsRef: extensions,
+            seriesTitle: title, packSeriesId: "gcd:1253869", comicsRef: comics, progressRef: null,
+            bakedReleases: ["1253869", "1856849"].map(id => ({
+                id: "gcd:" + id, name: title, nativeCatalogueOnly: data.nativeOnly,
+                catalogueUrl: "https://www.comics.org/issue/" + id + "/"
+            }))
+        })
+        verify(item)
+        compare(item.releases.length, 1)
+        const button = findChild(item, "comicReadAction_gcd:1253869")
+        tryVerify(() => button && button.visible)
+        waitForRendering(item)
+        verify(item.tankorentEnabled)
+        mouseClick(button)
+        const picker = findChild(item, "comicSourcesPicker")
+        tryCompare(picker, "open", true, 500)
+        compare(picker.context.issueId, "gcd:1253869")
+        compare(picker.context.postUrl, "")
+        compare(comics.downloads, 0)
+        picker.hide()
+    }
     function test_catalogue_remains_when_download_extension_is_missing_data() {
         return [{tag: "live-shelf", live: true}, {tag: "catalogue-ledger", live: false}]
     }

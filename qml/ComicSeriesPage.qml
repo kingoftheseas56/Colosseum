@@ -72,10 +72,11 @@ Item {
     property string errorMsg: ""
 
     // issue rows: LOCG issues ascending (#1 first, house rule), each carrying its matched
-    // GC post (or matched:false → honest dim, no verb).
+    // GC post when known. Unmatched issues retain the catalogue id for Sources.
     readonly property var gcIssueRows: locgIssuesRaw.slice().reverse().map(function(iss) {
         var post = (gcMatch && gcMatch.byIssue) ? gcMatch.byIssue[iss.id] : null
-        return { issueId: post ? post.id : "", label: iss.title, date: iss.date || "",
+        return { issueId: post ? post.id : iss.id, label: iss.title, date: iss.date || "",
+                 cover: iss.cover || post?.cover || page.cover || "",
                  postUrl: post ? post.url : "", sizeMB: post ? (post.sizeMB || 0) : 0,
                  matched: !!post }
     })
@@ -85,12 +86,10 @@ Item {
     // reader must NOT: it reads locgIssuesRaw in LOCG's native date-desc order. Chapter
     // objects carry url + sizeMB + cover so the in-reader "Download chapter" button works
     // (the western reader contract — ComicSeries.qml feeds the same {id,name,url,cover,sizeMB}).
-    readonly property var chaptersModel: locgIssuesRaw.map(function(iss) {
-                  var post = (gcMatch && gcMatch.byIssue) ? gcMatch.byIssue[iss.id] : null
-                  return post ? { id: post.id, name: iss.title, url: post.url, cover: post.cover || "",
-                                  sizeMB: post.sizeMB || 0,
-                                  number: parseInt(String(iss.title || "").replace(/[^0-9]/g, ""), 10) || 0 } : null
-              }).filter(function(c) { return c !== null })
+    readonly property var chaptersModel: gcIssueRows.slice().reverse().map(iss => ({
+                  id: iss.issueId, name: iss.label, url: iss.postUrl, cover: iss.cover, sizeMB: iss.sizeMB,
+                  number: parseInt(String(iss.label || "").replace(/[^0-9]/g, ""), 10) || 0
+              }))
               .concat(((gcMatch && gcMatch.collections) || []).map(function(p) {
                   return { id: p.id, name: p.name, url: p.url, cover: p.cover || "",
                            sizeMB: p.sizeMB || 0, number: 0 } }))
@@ -106,7 +105,7 @@ Item {
     //     list (never dark); GetComics attaches ONTO them via Resolve.matchIssues. ---
     property string locgId: ""              // "locg:<id>" — the ONLY entry
     property var locgMeta: ({})             // {publisher, rating, startYear…} from LOCG
-    property bool notAvailable: false       // catalogued, but GetComics carries nothing for it
+    property bool notAvailable: false       // No matching GetComics tag. Individual issues remain searchable.
 
     // GC mode: LOCG issue rows + GetComics content verbs. gcMode flips true once a series
     // resolves to a GetComics tag (false while resolving or when nothing carries it).
@@ -130,7 +129,10 @@ Item {
     // rows) on the series now on screen. Bumped on EVERY attach, incl. the DB path, so a pending
     // live callback for a prior series can't paint over a DB-backed series' ledger.
     property int attachGen: 0
-    onLocgIdChanged: attach()
+    onLocgIdChanged: {
+        if (torrentSources.open) torrentSources.hide()
+        attach()
+    }
     function attach() {
         var gen = ++page.attachGen
         if (!locgId.length) return
@@ -157,7 +159,12 @@ Item {
         Resolve.resolve({ id: locgId, title: seriesTitle, startYear: (locgMeta.startYear || 0) },
             function(res) {
                 if (gen !== page.attachGen) return           // stale: we've navigated on
-                if (!res.attached) { page.loading = false; page.notAvailable = true; return }
+                if (!res.attached) {
+                    page.gcTag = page.locgId.replace(/^locg:/, "")
+                    page.notAvailable = true
+                    page.loadGc(gen)
+                    return
+                }
                 var parts = String(res.sourceId).split("|")
                 page.gcTag = parts[0]
                 page.gcTagId = parts.length > 1 ? parts[1] : ""
@@ -169,10 +176,12 @@ Item {
         Locg.series(locgId, function(det, meta) {
             if (gen !== page.attachGen) return               // stale: a newer series is on screen
             page.locgIssuesRaw = (det && det.issues) ? det.issues : []
-            if (!page.locgIssuesRaw.length) {
+            if (!page.locgIssuesRaw.length && page.seriesTitle) {
+                // A series can still be searched when neither catalogue has an issue list.
+                page.locgIssuesRaw = [{ id: "series:" + page.locgId, title: page.seriesTitle, cover: page.cover }]
+            }
+            if (!page.locgIssuesRaw.length || !page.gcTagId) {
                 page.loading = false
-                page.errorMsg = (meta && meta.ok) ? "No issues catalogued for this series."
-                                                  : "Catalogue unavailable right now."
                 return
             }
             GcApi.releases(Number(page.gcTagId), function(posts) {
@@ -507,7 +516,7 @@ Item {
                             readonly property bool inFlight: dlState === "downloading" || dlState === "queued"
                                                           || dlState === "resolving"   || dlState === "extracting"
                             readonly property bool gcUnmatched: !row.modelData.matched
-                            readonly property string thumbUrl: dlState === "done" ? row.firstLocalUrl() : ""
+                            readonly property string thumbUrl: dlState === "done" ? row.firstLocalUrl() : row.modelData.cover
                             readonly property var dlStore: (typeof Comics !== "undefined" ? Comics : null)
 
                             function firstLocalUrl() {
@@ -516,7 +525,6 @@ Item {
                                 return (lp && lp.length) ? lp[0].url : ""
                             }
                             function statusLine() {
-                                if (row.gcUnmatched) return "Not on GetComics yet"
                                 if (dlState === "done") return "● Downloaded"
                                 if (dlState === "resolving") return "Resolving…"
                                 if (dlState === "queued") return "Queued…"
@@ -592,8 +600,7 @@ Item {
                                 anchors.right: rdate.left; anchors.rightMargin: 14
                                 anchors.verticalCenter: parent.verticalCenter; spacing: 4
                                 Text { width: parent.width; text: row.modelData.label || ""
-                                    color: rowMa.containsMouse && !row.gcUnmatched ? theme.gold : theme.ink
-                                    opacity: row.gcUnmatched ? 0.45 : 1.0
+                                    color: rowMa.containsMouse ? theme.gold : theme.ink
                                     font.family: theme.ui; font.pixelSize: 16; elide: Text.ElideRight }
                                 Text { width: parent.width; text: row.statusLine(); visible: text.length > 0
                                     color: row.dlState === "done" ? theme.gold
@@ -791,17 +798,6 @@ Item {
         visible: page.loading
         text: "Loading…"
         color: theme.inkDim; font.family: theme.ui; font.pixelSize: 16
-    }
-
-    // honest empty state: catalogued, but no reading source carries it yet. This is a LIVE-path-
-    // only state — a DB-backed series always has a ledger, so the banner must never show over one
-    // (guards any path that leaves notAvailable set while dbSeries is present).
-    Column {
-        visible: page.notAvailable && !page.dbSeries
-        anchors.centerIn: parent
-        spacing: 8
-        Text { text: "Not available from sources yet"; color: "#e8e8e8"; font.pixelSize: 18; anchors.horizontalCenter: parent.horizontalCenter }
-        Text { text: "This series is catalogued, but no reading source carries it."; color: "#9a9a9a"; font.pixelSize: 13; anchors.horizontalCenter: parent.horizontalCenter }
     }
 
     // ---- reader overlay: Comics store + comic progress; chapters = newest-first ----

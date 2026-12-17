@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Window
 import QtTest
 import "../../qml" as App
+import "../../qml/ComicsApi.js" as ComicApi
 
 TestCase {
     id: testCase
@@ -36,6 +37,7 @@ TestCase {
         property string picked: ""
         function downloadIssue(id, url, series, title, edition, bytes) { picked = id + "|" + url }
         function searchTorrentSources() {}
+        function searchTorrentSourcesQuery() {}
         function cancelTorrentSourceSearch() {}
         function downloadTorrentEdition() {}
     }
@@ -53,7 +55,7 @@ TestCase {
 
     function init() {
         host.narrowPortrait = false
-        api.state = "downloading"; api.cancels = 0; api.cancelledId = ""
+        api.picked = ""; api.state = "downloading"; api.cancels = 0; api.cancelledId = ""
     }
 
     function makeLedger(width) {
@@ -146,6 +148,55 @@ TestCase {
         verify(Array.from(button.children).some(child => child.visible && String(child.source).endsWith("download.svg")))
         mouseClick(button)
         compare(selected, ["missing", ""])
+    }
+
+    function test_catalogue_records_preserve_issues_and_downloads() {
+        const title = "The Lightning Thief (The Graphic Novel)"
+        const rows = ["1253869", "1856849", "1552424", "1799807", "2447424"].map(id =>
+            ({ id: "gcd:" + id, name: title, catalogueUrl: "https://www.comics.org/issue/" + id + "/" }))
+        rows.push({id: "gcd:other", name: title + " #2", catalogueUrl: "https://www.comics.org/issue/2/"},
+                  {id: "post", name: title, url: "https://getcomics.org/post/"})
+        const grouped = ComicApi.catalogueRows(rows, title)
+        compare(grouped.map(r => r.id), ["gcd:1253869", "gcd:other", "post"])
+        compare(grouped[0].references.length, 5)
+        compare(ComicApi.releaseQuery("Series", "#2"), "Series #2")
+    }
+
+    function test_catalogue_search_order_and_stale_results() {
+        const calls = [], cancelled = []
+        const bridge = {
+            search: function(site, query, world, callback) {
+                calls.push({site, query, world, callback})
+                return calls.length
+            },
+            cancel: function(id) { cancelled.push(id) }
+        }
+        const sheet = createTemporaryObject(pickerComponent, host.contentItem, {comicsApi: api, siteBridge: bridge})
+        const title = "The Lightning Thief (The Graphic Novel)"
+        const edition = {issueId: "gcd:1253869", seriesId: "gcd:1253869", seriesTitle: title, editionTitle: title}
+        sheet.show(edition)
+        compare(calls[0].site, "getcomics")
+        compare(calls[0].world, "tankoban")
+        compare(calls[0].query, "The Lightning Thief")
+        sheet.queryText = "Percy Jackson"
+        sheet.submitManualQuery()
+        compare(cancelled, [1])
+        compare(calls[1].query, "Percy Jackson")
+        const post = {title: "Percy Jackson &#8211; The Lightning Thief", detailsUrl: "https://getcomics.org/other-comics/thief/"}
+        calls[0].callback([post], "")
+        compare(sheet.visibleRows.length, 0)
+        sheet.applySources(edition.issueId, [{title: "torrent"}], true)
+        calls[1].callback([post, post, {title: "wrong", detailsUrl: "https://www.comics.org/issue/1/"}], "")
+        compare(sheet.visibleRows.map(r => r.title), ["Percy Jackson \u2013 The Lightning Thief", "torrent"])
+        sheet.selectRow(sheet.visibleRows[0])
+        compare(api.picked, edition.issueId + "|" + post.detailsUrl)
+        sheet.show(edition)
+        sheet.hide()
+        calls[2].callback([post], "")
+        compare(sheet.directRows.length, 0)
+        sheet.extensionsRef = {tankorentGetComicsSelected: false}
+        sheet.show(edition)
+        compare(calls.length, 3)
     }
 
     function test_direct_first_and_search_only() {

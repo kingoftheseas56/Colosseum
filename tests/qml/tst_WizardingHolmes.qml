@@ -134,7 +134,7 @@ Item {
             world.activate(comicShelf.items[0])
             compare(comic.signalArguments[0][0].gcdId, 36141)
         }
-        function test_nativeOnlyComicDoesNotOfferBrowserAction() {
+        function test_catalogueComicOffersDownload() {
             const work = world.comics.rows.find(s => s.key === "comic-series").items[0]
             const issue = work.issueIds[0]
             const detail = createTemporaryObject(comicDetail, harness, {
@@ -147,9 +147,10 @@ Item {
             verify(!!detail)
             const action = () => findChild(detail, "comicReadAction_gcd:" + issue.id)
             tryVerify(() => !!action())
-            compare(action().visible, false)
+            compare(action().visible, true)
             const row = findChild(detail, "comicReleaseRow_gcd:" + issue.id)
             verify(!!row && row.visible)
+            verify(row.needsSource)
         }
         function test_localArtDecodes() {
             const entries = world.books.concat(world.films,world.albums,world.recordings,

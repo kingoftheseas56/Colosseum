@@ -359,3 +359,28 @@ function posterFor(term, done) {
         done(art);
     });
 }
+
+// Only group indistinguishable catalogue records within this one work. Never
+// collapse releases with their own files, issue numbers or edition labels.
+function catalogueRows(rows, title) {
+    var out = [], grouped = Object.create(null)
+    for (var r of rows) {
+        if (!r.catalogueUrl || r.url) { out.push(r); continue }
+        var key = r.name === title ? JSON.stringify([r.name, r.year, r.collection]) : r.id
+        if (!grouped[key]) {
+            grouped[key] = Object.assign({}, r, { references: [] })
+            out.push(grouped[key])
+        }
+        if (grouped[key].references.indexOf(r.catalogueUrl) < 0)
+            grouped[key].references.push(r.catalogueUrl)
+    }
+    return out
+}
+
+// Keep issue numbers and volume qualifiers. WP searches every supplied word.
+function releaseQuery(series, edition) {
+    var title = String(edition || series || "").replace(/\s*\((?:the )?graphic novel\)\s*$/i, "").trim()
+    if (series && /^(?:#?\d|vol(?:ume)?\.?\s*\d|issue\s*#?\d)/i.test(title) && title !== series)
+        return series + " " + title
+    return title
+}
