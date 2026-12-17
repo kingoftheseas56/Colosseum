@@ -1180,6 +1180,9 @@ qt_add_resources(colosseum "tankoyomi_resources"
 target_include_directories(colosseum PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} engine player torrent)
 # Optional desktop model pack. Only the C API header is needed at build time.
 if(WIN32 AND EXISTS "${CMAKE_CURRENT_BINARY_DIR}/readalong/onnxruntime_c_api.h")
+    if(COLOSSEUM_DEVELOPER_EDITION)
+        target_sources(colosseum PRIVATE alignment/PlutoPaper.cpp)
+    endif()
     target_sources(colosseum PRIVATE alignment/LiveNarration.cpp alignment/LiveNarration.h
         alignment/EpubTextIndexer.cpp alignment/EpubTextIndexer.h)
     set_property(SOURCE main.cpp APPEND PROPERTY COMPILE_DEFINITIONS COLOSSEUM_CAVAALIGN)

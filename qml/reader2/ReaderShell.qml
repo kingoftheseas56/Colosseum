@@ -914,7 +914,16 @@ FocusScope {
         style.paused = !!audioSession?.paused
         paper.setReadAlongStyle(style)
     }
+    // The experimental motion choice is session-only. Opening ordinary reading
+    // or running without the switch must leave the saved Foliate style intact.
+    property string plutoMotion: "Magnetic"
+    readonly property var plutoAppearance: pluto.active
+        ? L.mergeReadAlong(appearance, { motion: plutoMotion }) : appearance
     function applyReadAlongPatch(key, value) {
+        if (pluto.active && key === "motion" && L.motionEffects.includes(value)) {
+            plutoMotion = value
+            return
+        }
         if (shell.bookPath === "" || shell.personalStateSealed) return
         var patch = {}
         patch[key] = value
@@ -976,10 +985,15 @@ FocusScope {
             shell.syncSeekHeld = false
             paper.focusPaper()
         }
-        function onClearRequested() { paper.clearReadAlong() }
+        function onClearRequested() {
+            paper.clearReadAlong()
+            if (pluto.item) pluto.item.resting = true
+        }
         function onPaintRequested(cue) {
             const speed = shell.audioSession?.speed || 1
-            paper.paintReadAlong(Object.assign({}, cue, { durationMs: cue.durationMs / speed || 0 }))
+            const timed = Object.assign({}, cue, { durationMs: cue.durationMs / speed || 0 })
+            if (pluto.item) pluto.item.paint(timed)
+            paper.paintReadAlong(timed)
         }
         function onNavigationRequested(location) {
             if (shell.pendingReadAlongJump || shell.syncSpine !== location.spineHref) {
@@ -1611,6 +1625,22 @@ FocusScope {
         }
     }
 
+    Loader {
+        id: pluto
+        anchors.fill: parent
+        active: chrome.cinema && !shell.personalStateSealed && typeof PlutoReadAlong !== "undefined"
+        sourceComponent: PlutoSurface {
+            prefs: L.readAlongFrom(shell.plutoAppearance)
+            pixels: L.readAlongSize(prefs.size, shell.width)
+            paused: !!shell.audioSession?.paused || ReadAlong.buffering
+            detached: shell.readAlongFollowDetached
+            onSeek: location => shell.seekWord(location)
+            onWake: chrome.wake()
+            onToggle: if (!chrome.anyPanelOpen && !ReadAlong.buffering) shell.audioPlayToggle()
+            onDetach: ReadAlong.detachFollow()
+        }
+    }
+
     // The reading-ruler overlay (Task 11) sits BETWEEN the paper and the chrome: over the
     // page (dims it), under the interactive chrome. PURE PAINT — no MouseArea — so it can
     // never block text selection; its props come straight from shell.appearance's ruler
@@ -1632,7 +1662,7 @@ FocusScope {
     ReaderChrome {
         id: chrome
         onTvBackRequested: shell.requestEscape()
-        paperBackdrop: paper
+        paperBackdrop: pluto.item?.visible ? pluto.item : paper
         anchors.fill: parent
         title: shell.bookTitle
         author: shell.bookAuthor
@@ -1698,7 +1728,7 @@ FocusScope {
         readAlongFollowDetached: shell.readAlongFollowDetached
 
         // appearance panel data (Task 10)
-        appearance: shell.appearance
+        appearance: shell.plutoAppearance
 
         // search sheet data (Task 11)
         searchResults: shell.searchResults

@@ -110,6 +110,7 @@ struct Model {
 
 // Use speech only to locate text. All displayed ranges are EPUB offsets.
 struct Corpus {
+    QList<alignment::SpineDocument> prose;
     QStringList hrefs;
     QVector<Word> words;
     QByteArray letters;
@@ -145,6 +146,10 @@ struct Corpus {
             }
         }
         if (letters.size()<55) throw QStringLiteral("No readable English prose found.");
+#ifdef COLOSSEUM_DEVELOPER_EDITION
+        if (qEnvironmentVariableIsSet("COLOSSEUM_PLUTOBOOK_READALONG"))
+            prose = std::move(epub.documents);
+#endif
         for (int i=0;i+7<=letters.size();++i) {
             auto &hits = anchors[gram(letters.constData()+i)];
             if (hits.size()<33) hits.append(i);
@@ -649,6 +654,12 @@ void LiveNarration::schedule(const std::shared_ptr<State>& s,int next) {
         pump();
     });
     watch->setFuture(QtConcurrent::run(&m_pool,[worker=s->worker,next,ticket]{return worker->window(next,ticket);}));
+}
+alignment::SpineDocument LiveNarration::currentProse() const {
+    const auto s = m_state;
+    if (!s || s->painted < 0) return {};
+    const auto &corpus = s->worker->data->corpus;
+    return corpus.prose.value(corpus.words.at(s->painted).doc);
 }
 void LiveNarration::paint() {
     auto s=m_state;

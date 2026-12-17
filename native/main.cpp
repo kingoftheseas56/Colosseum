@@ -70,6 +70,9 @@
 #include "AudioPairingStore.h"
 #ifdef COLOSSEUM_CAVAALIGN
 #include "alignment/LiveNarration.h"
+#ifdef COLOSSEUM_DEVELOPER_EDITION
+void installPlutoPaper(QQmlEngine &, LiveNarration *);
+#endif
 #endif
 #include "account/AccountRuntime.h"
 #include "account/ActivityPlaybackTracker.h"
@@ -1551,7 +1554,11 @@ int main(int argc, char *argv[]) {
     auto *audiobooks = new AudiobookDownloader(dlNam, stream, &backendServices);
     engine.rootContext()->setContextProperty(QStringLiteral("Audiobooks"), audiobooks);
 #ifdef COLOSSEUM_CAVAALIGN
-    engine.rootContext()->setContextProperty(QStringLiteral("ReadAlong"), new LiveNarration(&backendServices));
+    auto *narration = new LiveNarration(&backendServices);
+    engine.rootContext()->setContextProperty(QStringLiteral("ReadAlong"), narration);
+#ifdef COLOSSEUM_DEVELOPER_EDITION
+    installPlutoPaper(engine, narration);
+#endif
 #endif
     auto *audiobookMatcher = new AudiobookRecordingMatcher(&backendServices);
     engine.rootContext()->setContextProperty(QStringLiteral("AudiobookRecordingMatcher"), audiobookMatcher);
