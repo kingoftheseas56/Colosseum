@@ -25,6 +25,7 @@ import "CatalogueVisualMetrics.js" as Metrics
 
 Item {
     id: tile
+    readonly property string ambientArtwork: cover
     objectName: "continueTile_" + tile.variant + "_" + tile.kind + "_" + String(tile.entry.id || "")
 
     property bool downloadTile: false

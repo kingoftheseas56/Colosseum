@@ -165,7 +165,26 @@ Column {
     // A stationary cursor must not warm rows as the page scrolls under it.
     property int hovered: -1              // which banner the pointer is on (-1 = none)
     property bool walking: false
-    Timer { id: walkSettle; interval: 260; onTriggered: universes.walking = false }
+    Timer {
+        id: walkSettle
+        interval: 260
+        onTriggered: {
+            universes.walking = false
+            if (tributeCarousel.visible) {
+                tributeCarousel.presentArtwork()
+                return
+            }
+            if (!ledgerSurface.visible || pile.activeFocus) return
+            const middle = universes.viewportContentY + universes.viewportHeight / 2
+            for (let i = 0; i < ledgerRepeater.count; ++i) {
+                const row = ledgerRepeater.itemAt(i)
+                if (row && row.artTop <= middle && row.artTop + row.height + pile.spacing > middle) {
+                    row.presentArtwork()
+                    break
+                }
+            }
+        }
+    }
     Connections {
         target: universes.pageFlickable
         function onContentYChanged() {

@@ -245,6 +245,7 @@ Item {
         id: carousel
         anchors.fill: parent
         slides: hero.carouselSlides
+        ambientArtwork: hero.artwork(hero.currentSlide.item)
         slideDelegate: vinylSlide
         automationId: "vinylHeroCarousel"
         dotAutomationPrefix: "vinylHeroDot"

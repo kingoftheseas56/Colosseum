@@ -29,6 +29,18 @@ Item {
     readonly property var widgetNames: [qsTr("Tankoban"), qsTr("Theatre"), qsTr("Biblio"), qsTr("Vinyl")]
     readonly property int widgetCount: widgets.length
     property int currentIndex: 0
+    readonly property string slideArtwork: {
+        if (!sceneReady || !inViewport || !scene.item) return ""
+        const widget = scene.item
+        if (currentIndex === 0) return mangaBooks[2]?.cover || mangaBooks[0]?.cover || comicsBooks[0]?.cover || ""
+        if (currentIndex === 1) return widget.stills?.[0]?.art || ""
+        if (currentIndex === 2) return widget.chart?.[0]?.cover || widget.audioChart?.[0]?.cover || ""
+        return widget.coverUrl ? String(widget.coverUrl(3)) : ""
+    }
+    onSlideArtworkChanged: if (slideArtwork) Qt.callLater(presentArtwork)
+    function presentArtwork() {
+        if (slideArtwork && Window.window?.cueArtwork) Window.window.cueArtwork(carousel, slideArtwork)
+    }
     readonly property bool portrait: carousel.Window.window?.narrowPortrait === true
     // Hold the outgoing height only until the next portrait slide has loaded.
     property real lastPortraitWidgetHeight: 0

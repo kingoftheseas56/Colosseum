@@ -63,6 +63,7 @@ Item {
         model: f.count
         delegate: Item {
             id: card
+            readonly property string ambientArtwork: artwork.status === Image.Ready ? String(artwork.source) : ""
             required property int index
             function offerArtwork(interactive) {
                 const shell = card.Window.window

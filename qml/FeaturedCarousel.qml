@@ -47,6 +47,13 @@ Item {
     }
 
     property alias index: view.currentIndex
+    property string ambientArtwork: String(slides[index]?.art || "")
+    function presentArtwork() {
+        if (visible && ambientArtwork && Window.window?.cueArtwork)
+            Window.window.cueArtwork(car, ambientArtwork)
+    }
+    onAmbientArtworkChanged: if (visible) Qt.callLater(presentArtwork)
+    onVisibleChanged: if (visible) Qt.callLater(presentArtwork)
     readonly property bool focusWithinCarousel: {
         for (let node = car.Window.window?.activeFocusItem; node; node = node.parent) {
             if (node === car)
@@ -55,7 +62,10 @@ Item {
         return false
     }
     property bool keyboardActionNavigation: false
-    onFocusWithinCarouselChanged: if (!focusWithinCarousel) keyboardActionNavigation = false
+    onFocusWithinCarouselChanged: {
+        if (focusWithinCarousel) presentArtwork()
+        else keyboardActionNavigation = false
+    }
 
     function syncSlideSlots() {
         if (!preserveSlideDelegates || !slideSlots) return

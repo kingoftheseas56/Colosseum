@@ -6,6 +6,7 @@ import ".."
 // Mask only the artwork so the background stays visible outside its silhouette.
 Item {
     id: art
+    readonly property string ambientArtwork: first.status === Image.Ready ? String(first.source) : ""
     property url artworkSource: ""
     property var artworkSources: []
     property string title: ""

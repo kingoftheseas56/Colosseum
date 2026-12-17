@@ -5,6 +5,7 @@ import QtQuick.Effects
 
 Item {
     id: card
+    readonly property string ambientArtwork: artImage.status === Image.Ready ? String(artImage.source) : ""
     required property var row              // {key,nodeType,displayTitle,physicalFact,path,
                                              //  counts:{items},coverRef,state,away}
     property bool compact: false

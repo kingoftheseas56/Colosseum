@@ -189,6 +189,7 @@ Glass {
 
     component ChartPick: ColumnLayout {
         id: pick
+        readonly property string ambientArtwork: coverImage.status === Image.Ready ? String(coverImage.source) : ""
         property var entry: null
         property bool loading: false
         property bool audio: false

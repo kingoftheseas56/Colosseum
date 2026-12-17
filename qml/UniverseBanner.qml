@@ -6,6 +6,21 @@ Item {
     id: bar
 
     property var entry: ({})
+    // Prefer the printed board over the small title, imprint and badge layers.
+    readonly property string ambientArtwork: {
+        if (spineArtReady) {
+            const board = Object.keys(artworkUrls).find(path =>
+                /\/(field|board|case|saga-board|paper|cloth-spine|binding|leather)\.(webp|png)$/.test(path))
+            if (board) return artworkUrls[board]
+        }
+        return ledgerArt.status === Image.Ready ? String(ledgerArt.source) : ""
+    }
+    function presentArtwork() {
+        if (ambientArtwork && Window.window?.cueArtwork) Window.window.cueArtwork(bar, ambientArtwork)
+    }
+    onHighlightedChanged: if (highlighted) presentArtwork()
+    onKeyboardSelectedChanged: if (keyboardSelected) presentArtwork()
+    onAmbientArtworkChanged: if (highlighted || keyboardSelected) presentArtwork()
     property bool highlighted: false
     property bool keyboardSelected: false
     property color baseColor: "#14161d"

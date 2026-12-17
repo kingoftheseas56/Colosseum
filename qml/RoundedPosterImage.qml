@@ -9,6 +9,7 @@ import QtQuick
 
 Item {
     id: root
+    readonly property string ambientArtwork: ready ? String(activeSource) : ""
 
     // ── inputs ──
     property var sources: []                 // ordered candidate URLs from PosterSourcePolicy

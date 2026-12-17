@@ -19,6 +19,7 @@ import "PosterSourcePolicy.js" as PosterPolicy
 
 Item {
     id: tile
+    readonly property string ambientArtwork: art.status === Image.Ready ? String(art.source) : ""
 
     property string caption
     property color c1: "#444"

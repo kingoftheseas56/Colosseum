@@ -156,6 +156,33 @@ Item {
             return findChild(carousel, "homeWidgetPage_" + index)
         }
 
+        function test_ambient_artwork_follows_widget_and_chart_changes() {
+            const cover = String(Qt.resolvedUrl("../../assets/wallpaper/colosseum-folds-thumb.jpg"))
+            const still = String(Qt.resolvedUrl("../../assets/wallpaper/colosseum-silk-thumb.jpg"))
+            carousel.vinylEnabled = true
+            carousel.mangaBooks = [{cover:cover, c1:"#532f49", c2:"#1d121b"}]
+            carousel.active = true
+            carousel.inViewport = true
+            widget(0, "homeWidgetTankoban")
+            tryCompare(carousel, "slideArtwork", cover)
+            carousel.selectPage(1, false)
+            const theatre = widget(1, "homeWidgetTheatre")
+            theatre.stills = [{art:still, title:"Film", lane:"Movies", c1:"#33445d", c2:"#0c1118"}]
+            tryCompare(carousel, "slideArtwork", still)
+            carousel.selectPage(2, false)
+            const desk = widget(2, "biblioHomeReadingDesk")
+            desk.audioChart = [{cover:still, title:"Audio"}]
+            tryCompare(carousel, "slideArtwork", still)
+            desk.chart = [{cover:cover, title:"Book"}]
+            tryCompare(carousel, "slideArtwork", cover)
+            carousel.selectPage(3, false)
+            const vinyl = widget(3, "vinylHomeWidget")
+            tryVerify(() => carousel.slideArtwork.length > 0)
+            compare(carousel.slideArtwork, String(vinyl.coverUrl(3)))
+            carousel.inViewport = false
+            compare(carousel.slideArtwork, "")
+        }
+
         function test_auto_advance_cycles_without_taking_pager_focus() {
             carousel.vinylEnabled = true
             carousel.active = true

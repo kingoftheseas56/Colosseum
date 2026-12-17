@@ -16,6 +16,7 @@ import "CatalogueVisualMetrics.js" as Metrics
 
 Item {
     id: card
+    readonly property string ambientArtwork: art.ready ? String(art.activeSource) : ""
 
     function followArtwork() {
         if (visible && art.ready && Window.window?.followPoster) Window.window.followPoster(art.activeSource)

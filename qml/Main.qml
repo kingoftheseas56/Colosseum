@@ -455,6 +455,9 @@ Window {
     readonly property string defaultWallpaperSource: typeof Content !== "undefined"
         ? (Content.generation, Wallpapers.imageSource(null, Content)) : ""
     property alias ambientPosters: wallpaperSettings.ambientPosters
+    function cueArtwork(item, cover) {
+        if (cover && artworkTracker.presented(item)) followPoster(Qt.resolvedUrl(cover, item))
+    }
     function seedPoster(cover) {
         if (cover && ambientPosters && !win.immersiveSurfaceOpen) wall.seed(cover)
     }
@@ -5913,6 +5916,28 @@ Window {
         anchors.fill: dockScene
     }
 
+    ArtworkTracker {
+        id: artworkTracker
+        parent: dockScene
+        scene: dockScene
+        shell: win
+        enabled: win.ambientPosters && win.wallpaperSource === win.defaultWallpaperSource
+                 && wall.visible && !accountHost.visible && !boot.visible
+        surface: {
+            if (collectionsPanel.showing) return collectionsPanel
+            if (win.fullWindowPageOpen || win.startupPageLoader) {
+                let top = null
+                for (const child of dockScene.children) {
+                    if (child instanceof Loader && child.visible && child.active && child.enabled
+                            && child.height >= dockScene.height * 0.8 && (!top || child.z >= top.z))
+                        top = child
+                }
+                return top || win.startupPageLoader
+            }
+            return win.startupWorldLoader || page
+        }
+    }
+
     ShellWallpaper {
         id: wall
         parent: dockScene
@@ -6080,11 +6105,13 @@ Window {
         // Above the shared wallpaper (z -1, created after this item) and below the pages.
         z: -0.5
         anchors.fill: parent
-        color: theme.vinylBackground
+        readonly property bool useAtmosphere: win.ambientPosters && win.wallpaperSource === win.defaultWallpaperSource
+        color: useAtmosphere ? "transparent" : theme.vinylBackground
         visible: worldStack.current === "Vinyl" && wall.visible
             && (!win.vinylWorld || !win.vinylWorld.fullWindowDetail || win.vinylWorld.searchOpen)
         Image {
             id: vinylWallImage
+            visible: !vinylWall.useAtmosphere
             objectName: "vinylBrowseWallImage"
             anchors.fill: parent
             source: win.wallpaperSource || win.defaultWallpaperSource
@@ -6597,7 +6624,7 @@ Window {
                         initialProperties.showExplicitContent = contentPreferences.showExplicit
                     else {
                         initialProperties.backdrop = wall
-                        initialProperties.blackBrowseBackdrop = vinylWall
+                        initialProperties.blackBrowseBackdrop = Qt.binding(function() { return vinylWall.useAtmosphere ? wall : vinylWall })
                         initialProperties.wallpaperImage = vinylWallImage
                         initialProperties.hostedHomeLoading = worldLoader.continuousVinylLoading
                         initialProperties.homeLanding = true
