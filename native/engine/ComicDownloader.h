@@ -379,7 +379,6 @@ private:
     void migrateLegacyComicsInPlace();
 
     void onResolveFinished(QNetworkReply* reply);
-    QStringList parsePostHtml(const QByteArray& html) const;
     void startDownload(InFlight&& f);
     void startAttempt(InFlight& f);
     void issueAttempt(InFlight& f);

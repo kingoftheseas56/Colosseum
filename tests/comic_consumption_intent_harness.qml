@@ -41,6 +41,8 @@ Window {
                 ? states[String(id)] : { "state": "none", "done": 0, "total": 0 }
         }
         function localPages(id) { return pageMap[String(id)] || [] }
+        function searchTorrentSources() {}
+        function cancelTorrentSourceSearch() {}
         function downloadIssue(id, url, seriesId, seriesTitle, label, expectedBytes) {
             downloadCalls += 1
             lastExpectedBytes = Number(expectedBytes || 0)
@@ -81,7 +83,7 @@ Window {
     QtObject {
         id: extensions
         property int revision: 1
-        function installed() { return [{id: "colosseum.well.getcomics.issues", enabled: true}] }
+        function installed() { return [{id: "colosseum.well.indexers", enabled: true}] }
     }
     FakeProgress { id: progress }
 
@@ -181,7 +183,10 @@ Window {
             // Explicit Download is acquire-only and must never auto-open.
             comics.setState("r3", "none", false)
             before = comics.downloadCalls
-            ck(page.downloadRelease(r3, "none"), "explicit Download must start acquisition")
+            ck(page.downloadRelease(r3, "none"), "explicit Download opens Sources")
+            ck(comics.downloadCalls === before, "do not download until a source is chosen")
+            const picker = Array.from(page.children).find(child => child.objectName === "comicSourcesPicker")
+            picker.selectRow(picker.visibleRows[0])
             ck(comics.downloadCalls === before + 1, "explicit Download must start exactly one job")
             ck(!page.pendingReadActive, "explicit Download must not create a consume intent")
             comics.finish("r3")

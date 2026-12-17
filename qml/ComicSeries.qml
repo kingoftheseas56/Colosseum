@@ -47,8 +47,8 @@ Item {
     // consume-vs-acquire contract run deterministically in an offscreen harness.
     property var comicsRef: (typeof Comics !== "undefined") ? Comics : null
     property var extensionsRef: (typeof Extensions !== "undefined") ? Extensions : null
-    readonly property bool getComicsEnabled:
-        ExtensionCatalog.sourceEnabled(page.extensionsRef, "colosseum.well.getcomics.issues")
+    readonly property bool tankorentEnabled:
+        ExtensionCatalog.sourceEnabled(page.extensionsRef, "colosseum.well.indexers")
     signal openExtensionsRequested()
     property var progressRef: (typeof Progress !== "undefined") ? Progress : null
     signal backRequested()
@@ -65,7 +65,7 @@ Item {
     signal readerBackRequested()
 
     Keys.onPressed: (event) => {
-        if (!page.openChapterId.length && titleNav.handleTitleArrow(event)) event.accepted = true
+        if (!page.openChapterId.length && !torrentSources.open && titleNav.handleTitleArrow(event)) event.accepted = true
         else comicSeriesKeys.handle(event)
     }
     Keys.onReleased: (event) => {
@@ -377,9 +377,9 @@ Item {
         return page._openRelease(release)
     }
 
-    function requestGetComics(resume) {
+    function requestTankorent(resume) {
         const id = page.seriesId
-        if (EssentialInstall.request(page, page.Window.window, "colosseum.well.getcomics.issues", function() {
+        if (EssentialInstall.request(page, page.Window.window, "colosseum.well.indexers", function() {
                 if (page.seriesId === id && resume) resume()
             })) return true
         page.openExtensionsRequested()
@@ -390,7 +390,7 @@ Item {
         var snap = page._releaseSnapshot(release)
         var service = page.comicsRef
         if (!snap || !snap.id.length || !service || !service.downloadIssue) return false
-        if (!page.getComicsEnabled) return false
+        if (!page.tankorentEnabled) return false
         service.downloadIssue(snap.id, snap.url, page.seriesId, page.seriesTitle, snap.name,
                               snap.sizeMB * 1024 * 1024)
         if (typeof Collection !== "undefined")
@@ -400,14 +400,17 @@ Item {
 
     function readRelease(release, stateHint) {
         var snap = page._releaseSnapshot(release)
-        if (!snap || !snap.id.length || String(stateHint || "") === "dead") return false
+        if (!snap || !snap.id.length) return false
+        if (stateHint === "dead") return false
         var state = page._stateOf(snap.id)
         if (state === "done") {
             page._invalidateReadIntent()
             return page._openRelease(snap)
         }
-        if (!page._inFlightState(state) && !page.getComicsEnabled)
-            return page.requestGetComics(function() { page.readRelease(snap, stateHint) })
+        if (!page._inFlightState(state) && !page.tankorentEnabled)
+            return page.requestTankorent(function() { page.readRelease(snap, stateHint) })
+        if (!page._inFlightState(state) && page.extensionsRef?.tankorentGetComicsSelected === false)
+            return page.downloadRelease(snap, stateHint)
         var generation = page._beginReadIntent(snap)
         if (!generation) return false
         if (page._inFlightState(state)) return true
@@ -418,12 +421,15 @@ Item {
 
     function downloadRelease(release, stateHint) {
         var snap = page._releaseSnapshot(release)
-        if (!snap || !snap.id.length || String(stateHint || "") === "dead") return false
+        if (!snap || !snap.id.length) return false
         var state = page._stateOf(snap.id)
         if (state === "done" || page._inFlightState(state)) return false
-        if (!page.getComicsEnabled)
-            return page.requestGetComics(function() { page.downloadRelease(snap, stateHint) })
-        return page._startDownload(snap)
+        if (!page.tankorentEnabled)
+            return page.requestTankorent(function() { page.downloadRelease(snap, stateHint) })
+        page._invalidateReadIntent()
+        torrentSources.show({ issueId: snap.id, seriesId: page.seriesId, seriesTitle: page.seriesTitle,
+            editionTitle: snap.name, postUrl: snap.url, bytes: snap.sizeMB * 1024 * 1024 })
+        return true
     }
 
     function _resumeFor(releaseId) {
@@ -737,11 +743,11 @@ Item {
             SourceExtensionPrompt {
                 x: theme.margin
                 width: Math.max(0, parent.width - 2 * theme.margin)
-                visible: !page.getComicsEnabled && page.releases.some(release => !release.catalogueUrl)
+                visible: !page.tankorentEnabled && page.releases.some(release => !release.catalogueUrl)
                 namePrefix: "comicSource"
-                message: qsTr("GetComics is needed to download this release.")
-                actionLabel: qsTr("Set up GetComics")
-                onOpenExtensionsRequested: page.requestGetComics()
+                message: qsTr("Tankorent is needed to download this release.")
+                actionLabel: qsTr("Set up Tankorent")
+                onOpenExtensionsRequested: page.requestTankorent()
             }
             Item {
                 width: parent.width; height: 64
@@ -922,7 +928,6 @@ Item {
                                                 Qt.openUrlExternally(row.modelData.catalogueUrl)
                                                 return
                                             }
-                                            if (row.dlState === "dead") return
                                             page.readRelease(row.modelData, row.dlState)
                                             Qt.callLater(row.refreshDl)
                                         }
@@ -948,6 +953,8 @@ Item {
                                         Component.onCompleted: refreshDl()
                                         Connections {
                                             target: page.comicsRef
+                                            ignoreUnknownSignals: true
+                                            function onResolving(cid) { if (cid === row.relId) row.dlState = "resolving" }
                                             function onProgress(cid, done, total) {
                                                 if (cid !== row.relId) return
                                                 row.dlState = "downloading"; row.dlDone = done; row.dlTotal = total
@@ -1062,8 +1069,7 @@ Item {
                                                 color: trMa.containsMouse ? theme.glassHi : "transparent" }
                                             Text {
                                                 anchors.centerIn: parent
-                                                text: row.dlState === "dead" ? ""
-                                                    : row.dlState === "done" ? "✓"
+                                                text: row.dlState === "done" ? "✓"
                                                     : row.inFlight ? "✕"
                                                     : row.dlState === "error" ? "↻" : "↓"
                                                 color: row.dlState === "done" ? theme.gold
@@ -1073,7 +1079,7 @@ Item {
                                             }
                                             MouseArea {
                                                 id: trMa; anchors.fill: parent; hoverEnabled: true; z: 5
-                                                enabled: row.dlState !== "dead"   // no usable source — no verb
+                                                enabled: true
                                                 cursorShape: Qt.PointingHandCursor
                                                 onClicked: row.activateTrailing()
                                             }
@@ -1082,7 +1088,7 @@ Item {
                                                 objectName: "comicDownloadKeyboard_" + row.relId
                                                 anchors.fill: parent
                                                 pointerEnabled: false
-                                                focusEnabled: row.dlState !== "dead"
+                                                focusEnabled: true
                                                 accessibleName: row.dlState === "done" ? qsTr("Remove issue download")
                                                     : row.inFlight ? qsTr("Cancel release download") : qsTr("Download release")
                                                 onTriggered: row.activateTrailing()
@@ -1092,7 +1098,7 @@ Item {
                                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1
                                             color: Qt.rgba(1,1,1,0.05) }
                                         MouseArea { id: rowMa; anchors.fill: parent; hoverEnabled: true
-                                            cursorShape: row.nativeCatalogueOnly || row.dlState === "dead" ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                            cursorShape: row.nativeCatalogueOnly ? Qt.ArrowCursor : Qt.PointingHandCursor
                                             onClicked: row.primary() }
                                     }
                                 }
@@ -1233,5 +1239,14 @@ Item {
         onMinimizeRequested: page.readerMinimizeRequested()
         onFullscreenRequested: page.readerFullscreenRequested()
         onCloseRequested: page.readerCloseRequested()
+    }
+
+    ComicTorrentSourcesPage {
+        id: torrentSources
+        extensionsRef: page.extensionsRef
+        z: 70
+        comicsApi: page.comicsRef
+        backdrop: page.backdrop
+        onDirectStarted: if (typeof Collection !== "undefined") Collection.add("tankoban", page.collectionEntry())
     }
 }

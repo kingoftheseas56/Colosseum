@@ -2,6 +2,7 @@
 
 #include "TankorentHtml.h"
 
+#include <QMap>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -12,6 +13,7 @@
 #include <QSet>
 
 #include <climits>
+#include <utility>
 #include <QStandardPaths>
 #include <QTimeZone>
 #include <QUrlQuery>
@@ -342,6 +344,7 @@ bool TankorentSite::fromJson(const QByteArray &json, TankorentSite &out, QString
     const QJsonObject resolve = o.value(QStringLiteral("resolve")).toObject();
     if (!resolve.isEmpty()) {
         s.resolve.present = true;
+        s.resolve.prefer = stringList(resolve.value(QStringLiteral("prefer")));
         s.resolve.path = resolve.value(QStringLiteral("request")).toObject()
                              .value(QStringLiteral("path")).toString();
         s.resolve.response = resolve.value(QStringLiteral("response")).toString(QStringLiteral("html"));
@@ -379,7 +382,9 @@ bool TankorentSite::fromJson(const QByteArray &json, TankorentSite &out, QString
 
 bool TankorentSite::engineSupports() const
 {
-    // Direct-download sites come in a later engine slice.
+    if (links == QLatin1String("direct"))
+        return resolve.present && resolve.response == QLatin1String("html")
+            && resolve.fields.contains(QStringLiteral("downloadUrl"));
     return links == QLatin1String("torrent")
         && (response == QLatin1String("json") || response == QLatin1String("rss")
             || response == QLatin1String("html"));
@@ -533,9 +538,51 @@ QList<TorrentResult> rows(const TankorentSite &site, const QByteArray &payload,
     return out;
 }
 
+QStringList directLinks(const TankorentSite &site, const QByteArray &payload, const QUrl &baseUrl)
+{
+    if (site.links != QLatin1String("direct") || !site.engineSupports()
+        || !site.hostAllowed(baseUrl) || payload.size() > 4 * 1024 * 1024)
+        return {};
+    const auto field = site.resolve.fields.value(QStringLiteral("downloadUrl"));
+    TankorentHtml html(payload);
+    QMap<int, QStringList> ranked;
+    QSet<QString> seen;
+    for (auto node : html.select(field.from)) {
+        const auto href = html.attribute(node, field.attr);
+        if (href.isEmpty()) continue;
+        const QUrl url = baseUrl.resolved(QUrl(href, QUrl::StrictMode));
+        if (!url.isValid() || !site.mirrors.contains(QStringLiteral("https://") + url.host())
+            || !site.hostAllowed(url) || !url.userInfo().isEmpty() || url.port(-1) != -1)
+            continue;
+        const QString encoded = url.toString(QUrl::FullyEncoded);
+        if (seen.contains(encoded))
+            continue;
+        seen.insert(encoded);
+        const QString label = html.attribute(node, QStringLiteral("title")) + ' ' + html.text(node);
+        int rank = 0;
+        while (rank < site.resolve.prefer.size()
+               && !label.contains(site.resolve.prefer.at(rank), Qt::CaseInsensitive))
+            ++rank;
+        ranked[rank].append(encoded);
+        if (seen.size() >= 32) break;
+    }
+    QStringList links;
+    for (const auto &group : std::as_const(ranked))
+        links.append(group);
+    return links;
+}
+
 QHash<QString, QString> resolveDetail(const TankorentSite &site, const QByteArray &payload,
                                       const QUrl &baseUrl, QString *error)
 {
+    if (site.links == QLatin1String("direct")) {
+        const auto urls = directLinks(site, payload, baseUrl);
+        if (urls.isEmpty()) {
+            if (error) *error = QStringLiteral("no direct download links");
+            return {};
+        }
+        return {{QStringLiteral("downloadUrl"), urls.first()}};
+    }
     QHash<QString, QString> raw;
     if (site.resolve.response == QLatin1String("json")) {
         const QJsonDocument doc = QJsonDocument::fromJson(payload);

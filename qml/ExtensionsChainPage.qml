@@ -100,7 +100,7 @@ Item {
     function mediumUnlocked(key) {
         switch (key) {
         case "comics":
-            return root.isInstalled("colosseum.well.getcomics.issues")
+            return root.isInstalled("colosseum.well.indexers")
         case "manga":
             return root.isInstalled("colosseum.well.tankoyomi")
                     || root.isInstalled("colosseum.well.indexers")
@@ -843,11 +843,6 @@ Item {
 
             ChainWire {
                 startX: stage.width * 0.185; startY: 564
-                endX: stage.width * 0.0875; endY: 732
-                active: root.isInstalled("colosseum.well.getcomics.issues")
-            }
-            ChainWire {
-                startX: stage.width * 0.185; startY: 564
                 endX: stage.width * 0.2495; endY: 732
                 active: root.isInstalled("colosseum.well.tankoyomi")
             }
@@ -878,9 +873,9 @@ Item {
             }
 
             ChainWire {
-                startX: stage.width * 0.0875; startY: 864
+                startX: stage.width * 0.42; startY: 864
                 endX: stage.width * 0.0775; endY: 1044
-                active: root.isInstalled("colosseum.well.getcomics.issues")
+                active: root.isInstalled("colosseum.well.indexers")
             }
             ChainWire {
                 startX: stage.width * 0.2495; startY: 864
@@ -973,14 +968,6 @@ Item {
 
             ListModel {
                 id: addonModel
-                ListElement {
-                    modelExtensionId: "colosseum.well.getcomics.issues"
-                    modelTitle: "GetComics"
-                    modelSubtitle: "Comic source"
-                    modelIcon: "../assets/addon-logos/getcomics.png"
-                    xPct: 0.02
-                    isShared: false
-                }
                 ListElement {
                     modelExtensionId: "colosseum.well.tankoyomi"
                     modelTitle: "Tankoyomi"

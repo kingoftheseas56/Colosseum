@@ -264,7 +264,7 @@ private slots:
         QVERIFY(file.open(QIODevice::ReadOnly));
         const auto saved = QJsonDocument::fromJson(file.readAll()).object();
         QCOMPARE(saved.value("extensions").toArray(), QJsonArray::fromVariantList(expected));
-        QCOMPARE(saved.value("defaultsVersion").toInt(), 23);
+        QCOMPARE(saved.value("defaultsVersion").toInt(), 24);
         file.close();
         ExtensionsStore restarted(nullptr);
         QCOMPARE(QJsonArray::fromVariantList(restarted.installed()), QJsonArray::fromVariantList(expected));
@@ -285,40 +285,37 @@ private slots:
         QVERIFY(!reopened.isInstalled(QStringLiteral("colosseum.well.indexers")));
     }
 
-    void native_download_sources_require_explicit_install_data()
+    void migrate_getcomics_data()
     {
-        QTest::addColumn<QString>("id");
-        QTest::addColumn<QString>("url");
-        QTest::newRow("getcomics") << QStringLiteral("colosseum.well.getcomics.issues")
-            << QStringLiteral("colosseum://well/getcomics.issues");
-
+        QTest::addColumn<bool>("enabled");
+        QTest::newRow("enabled") << true;
+        QTest::newRow("disabled") << false;
     }
 
-    void native_download_sources_require_explicit_install()
+    void migrate_getcomics()
     {
-        QFETCH(QString, id);
-        QFETCH(QString, url);
-        {
-            ExtensionsStore store(nullptr);
-            QVERIFY(!store.isInstalled(id));
-            QSignalSpy previews(&store, &ExtensionsStore::previewReady);
-            store.preview(url);
-            QCOMPARE(previews.count(), 1);
-            QVERIFY(!store.isInstalled(id));
-            QSignalSpy installed(&store, &ExtensionsStore::installFinished);
-            store.install(url);
-            QCOMPARE(installed.count(), 1);
-            QVERIFY(findById(store.installed(), id).value(QStringLiteral("enabled")).toBool());
-            store.setEnabled(id, false);
-        }
-        {
-            ExtensionsStore reopened(nullptr);
-            QVERIFY(reopened.isInstalled(id));
-            QVERIFY(!findById(reopened.installed(), id).value(QStringLiteral("enabled")).toBool());
-            reopened.remove(id);
-        }
-        ExtensionsStore removed(nullptr);
-        QVERIFY(!removed.isInstalled(id));
+        QFETCH(bool, enabled);
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/extensions";
+        QVERIFY(QDir().mkpath(dir));
+        QFile file(dir + "/installed.json");
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const QString legacy = "colosseum.well.getcomics.issues";
+        const QJsonObject gc{{"id", legacy}, {"transportUrl", "colosseum://well/getcomics.issues"},
+            {"enabled", enabled}, {"manifest", QJsonObject{{"id", legacy}}}};
+        const QJsonObject addon{{"id", "colosseum.well.indexers"}, {"enabled", true},
+            {"transportUrl", "https://example.test/manifest.json"},
+            {"manifest", QJsonObject{{"id", "colosseum.well.indexers"}}}};
+        QVERIFY(file.write(QJsonDocument(QJsonObject{{"defaultsVersion", 23},
+            {"tankorentAbbSelected", true}, {"extensions", QJsonArray{gc, addon}}}).toJson()) > 0);
+        file.close();
+        ExtensionsStore store(nullptr);
+        QVERIFY(!store.isInstalled(legacy));
+        QVERIFY(store.tankorentAbbEnabled());
+        QCOMPARE(store.tankorentGetComicsEnabled(), enabled);
+        QVERIFY(store.setTankorentGetComicsSelected(!enabled));
+        ExtensionsStore restarted(nullptr);
+        QCOMPARE(restarted.tankorentGetComicsEnabled(), !enabled);
+        QVERIFY(restarted.tankorentAbbEnabled());
     }
 
     void bundled_wells_can_be_reinstalled_data()
@@ -654,7 +651,7 @@ private slots:
         QFile verify(path);
         QVERIFY(verify.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(verify.readAll()).object()
-                     .value(QStringLiteral("defaultsVersion")).toInt(), 23);
+                     .value(QStringLiteral("defaultsVersion")).toInt(), 24);
     }
 
     void generation_14_worker_migration_preserves_tankoyomi_user_state()
@@ -714,7 +711,7 @@ private slots:
         QFile verify(path);
         QVERIFY(verify.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(verify.readAll()).object()
-                     .value(QStringLiteral("defaultsVersion")).toInt(), 23);
+                     .value(QStringLiteral("defaultsVersion")).toInt(), 24);
     }
 
     void generation_14_custom_tankoyomi_url_is_not_overwritten()

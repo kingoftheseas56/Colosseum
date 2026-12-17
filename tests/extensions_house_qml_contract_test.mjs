@@ -57,8 +57,8 @@ assert.ok(qml.includes('../assets/icons/download.svg'),
     'download controls must use the real download glyph');
 
 for (const name of [
-    'Tributes', 'Grand Database', 'Nyaa', 'Tankoyomi',
-    'GetComics', 'Tankorent', 'LibGen', 'AudioBookBay'
+    'Tributes', 'Grand Database', 'Tankoyomi',
+    'Tankorent', 'LibGen'
 ])
     assert.ok(qml.includes(name), 'missing House tile ' + name);
 

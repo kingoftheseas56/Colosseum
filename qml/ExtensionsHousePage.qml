@@ -427,9 +427,6 @@ Item {
                 tileName: "Tankoyomi"; extensionId: "colosseum.well.tankoyomi"; icon: "../assets/addon-logos/tankoyomi.png"; tileKind: "tankoyomi"; downloadable: true
             }
             ListElement {
-                tileName: "GetComics"; extensionId: "colosseum.well.getcomics.issues"; icon: "../assets/addon-logos/getcomics.png"; tileKind: "getcomics"; downloadable: true
-            }
-            ListElement {
                 tileName: "Tankorent"; extensionId: "colosseum.well.indexers"; icon: "../assets/addon-logos/tankorent.png"; tileKind: "tankorent"; downloadable: true
             }
             ListElement {
@@ -489,8 +486,7 @@ Item {
 
                         Loader {
                             anchors.centerIn: parent
-                            width: tileItem.tileKind === "getcomics" ? parent.width * 0.62
-                                  : tileItem.tileKind === "tankoyomi" ? parent.width * 0.60
+                            width: tileItem.tileKind === "tankoyomi" ? parent.width * 0.60
                                   : tileItem.tileKind === "database" ? parent.width * 0.60
                                   : tileItem.tileKind === "universes" ? parent.width * 0.60
                                   : (tileItem.tileKind === "libgen") ? parent.width * 0.55

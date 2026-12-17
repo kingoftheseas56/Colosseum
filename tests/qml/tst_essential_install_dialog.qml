@@ -124,7 +124,6 @@ TestCase {
             {tag: "Torrentio", id: "com.stremio.torrentio.addon", art: "torrentio.png"},
             {tag: "OpenSubtitles", id: "org.stremio.opensubtitlesv3", art: "opensubtitles.png"},
             {tag: "Tankoyomi", id: "colosseum.well.tankoyomi", art: "tankoyomi.png"},
-            {tag: "GetComics", id: "colosseum.well.getcomics.issues", art: "getcomics.png"},
             {tag: "Tankorent", id: "colosseum.well.indexers", art: "tankorent.png"},
             {tag: "LibGen", id: "colosseum.well.libgen", art: "libgen.ico"},
             {tag: "yt-dlp", id: "colosseum.vinyl.ytdlp", art: "yt-dlp.svg"}
@@ -148,7 +147,7 @@ TestCase {
         compare(title.font.weight, Font.Medium)
         verify(Math.abs(title.font.letterSpacing - 0.8) < 0.01)
         const description = findChild(prompt.contentItem, "essentialInstallDescription")
-        compare(description.font.family, row.tag === "Tankorent" ? cinzel.name : theme.ui)
+        compare(description.font.family, theme.ui)
         for (const name of ["essentialInstallAccept", "essentialInstallCancel"]) {
             const button = findChild(prompt.contentItem, name)
             verify(button)
@@ -199,11 +198,11 @@ TestCase {
         confirm()
         prompt.close()
         tryCompare(prompt, "opened", false)
-        request("colosseum.well.getcomics.issues")
+        request("colosseum.well.indexers")
         fakeRegistry.complete("colosseum.well.libgen")
         compare(resumes, 0)
         compare(prompt.busy, false)
-        compare(prompt.request.addon.id, "colosseum.well.getcomics.issues")
+        compare(prompt.request.addon.id, "colosseum.well.indexers")
         prompt.close()
         tryCompare(prompt, "opened", false)
     }
@@ -274,10 +273,10 @@ TestCase {
         verify(page)
         page.readRelease({id: "issue-1", name: "Issue 1", url: "https://example.test/issue-1"})
         tryCompare(prompt, "opened", true)
-        compare(prompt.request.addon.name, "GetComics")
+        compare(prompt.request.addon.name, "Tankorent")
         compare(comics.requested, "")
         confirm()
-        fakeRegistry.complete("colosseum.well.getcomics.issues")
+        fakeRegistry.complete("colosseum.well.indexers")
         tryCompare(comics, "requested", "issue-1")
         compare(page.pendingReadReleaseId, "issue-1")
     }

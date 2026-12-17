@@ -151,8 +151,6 @@ function essentialsPreview(all) {
                 "Manga chapter sources", true),
         bundled("org.stremio.opensubtitlesv3", "opensubtitles", "OpenSubtitles v3",
                 "opensubtitles.png", "https://opensubtitles-v3.strem.io/manifest.json", "Subtitles"),
-        bundled("colosseum.well.getcomics.issues", "getcomics", "GetComics", "getcomics.png",
-                "colosseum://well/getcomics.issues", "Comic issue sources"),
         bundled("colosseum.well.indexers", "tankorent", "Tankorent", "tankorent.png",
                 "https://colosseum-tankorent.colosseum-watchparty-relay.workers.dev/manifest.json",
                 "Manga, comics, books and audiobooks including AudioBookBay", true),

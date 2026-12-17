@@ -2070,10 +2070,14 @@ endif()
 
 add_executable(comic_dls_parse_harness
     ../tests/comic_dls_parse_harness.cpp
+    torrent/TankorentHtml.cpp
+    torrent/TankorentSite.cpp
     engine/ComicDlsParse.cpp
 )
 target_include_directories(comic_dls_parse_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(comic_dls_parse_harness PRIVATE Qt6::Core)
+target_link_libraries(comic_dls_parse_harness PRIVATE Qt6::Core colosseum_lexbor)
+target_compile_definitions(comic_dls_parse_harness PRIVATE
+    TEST_SITES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../server/tankorent-worker/sites")
 
 add_executable(book_torrent_ranker_harness
     ../tests/book_torrent_ranker_harness.cpp
@@ -2305,6 +2309,8 @@ add_executable(comic_downloader_archive_ingest_harness
     app_resources.qrc
 )
 target_link_libraries(comic_downloader_archive_ingest_harness PRIVATE colosseum_lexbor)
+target_compile_definitions(comic_downloader_archive_ingest_harness PRIVATE
+    TEST_SITES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../server/tankorent-worker/sites")
 target_include_directories(comic_downloader_archive_ingest_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(comic_downloader_archive_ingest_harness PRIVATE Qt6::Core Qt6::Network Qt6::Concurrent Qt6::Gui colosseum_libtorrent)
 
@@ -2427,6 +2433,8 @@ add_executable(comic_downloader_ingest_harness
     app_resources.qrc
 )
 target_link_libraries(comic_downloader_ingest_harness PRIVATE colosseum_lexbor)
+target_compile_definitions(comic_downloader_ingest_harness PRIVATE
+    TEST_SITES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../server/tankorent-worker/sites")
 target_include_directories(comic_downloader_ingest_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(comic_downloader_ingest_harness PRIVATE Qt6::Core Qt6::Network Qt6::Concurrent Qt6::Gui colosseum_libtorrent)
 

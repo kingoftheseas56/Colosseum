@@ -40,8 +40,10 @@ class ExtensionsStore : public QObject
     Q_PROPERTY(int revision READ revision NOTIFY changed)
     Q_PROPERTY(bool tankorentNyaaSelected READ tankorentNyaaSelected NOTIFY changed)
     Q_PROPERTY(bool tankorentAbbSelected READ tankorentAbbSelected NOTIFY changed)
+    Q_PROPERTY(bool tankorentGetComicsSelected READ tankorentGetComicsSelected NOTIFY changed)
     Q_PROPERTY(bool tankorentMangaEnabled READ tankorentMangaEnabled NOTIFY changed)
     Q_PROPERTY(bool tankorentAbbEnabled READ tankorentAbbEnabled NOTIFY changed)
+    Q_PROPERTY(bool tankorentGetComicsEnabled READ tankorentGetComicsEnabled NOTIFY changed)
     // Mirrors the global ContentPreferences.showExplicit, bound from Main.qml. When false
     // (the default) an adult-flagged manifest is refused on preview/install, as it always
     // was; when true the user may install whatever they point at. Same preference the
@@ -56,10 +58,13 @@ public:
     int revision() const { return m_revision; }
     bool tankorentNyaaSelected() const { return m_tankorentNyaaSelected; }
     bool tankorentAbbSelected() const { return m_tankorentAbbSelected; }
+    bool tankorentGetComicsSelected() const { return m_tankorentGetComicsSelected; }
     bool tankorentMangaEnabled() const;
     bool tankorentAbbEnabled() const;
+    bool tankorentGetComicsEnabled() const;
     Q_INVOKABLE bool setTankorentNyaaSelected(bool selected);
     Q_INVOKABLE bool setTankorentAbbSelected(bool selected);
+    Q_INVOKABLE bool setTankorentGetComicsSelected(bool selected);
 
     static constexpr auto VinylResolverId = "colosseum.vinyl.ytdlp";
     static constexpr auto TurntableId = "colosseum.catalogue.turntable";
@@ -184,6 +189,7 @@ private:
     bool setTankorentSelection(bool& setting, bool selected);
     bool m_tankorentNyaaSelected = true;
     bool m_tankorentAbbSelected = true;
+    bool m_tankorentGetComicsSelected = true;
     // Which generation of house defaults this profile has already been given.
     // Absent from an older installed.json → treated as 1 (the original four).
     // Bumping kHouseDefaultsVersion adds the new rows once, and never again — so a

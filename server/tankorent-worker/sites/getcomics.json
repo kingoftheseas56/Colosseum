@@ -1,0 +1,77 @@
+{
+  "format": 1,
+  "id": "getcomics",
+  "name": "GetComics",
+  "version": "2026.12.17",
+  "worlds": [
+    "tankoban"
+  ],
+  "access": "public",
+  "links": "direct",
+  "mirrors": {
+    "strategy": "ordered",
+    "urls": [
+      "https://getcomics.org",
+      "https://getcomics.info"
+    ]
+  },
+  "politeness": {
+    "minIntervalMs": 1500,
+    "maxConcurrent": 1
+  },
+  "search": {
+    "request": {
+      "method": "GET",
+      "path": "/wp-json/wp/v2/posts?search={query}&per_page=20&_fields=title,link,date"
+    },
+    "response": "json",
+    "rows": "",
+    "fields": {
+      "title": {
+        "from": "title.rendered"
+      },
+      "detailsUrl": {
+        "from": "link",
+        "parse": "url"
+      },
+      "published": {
+        "from": "date",
+        "parse": "date"
+      }
+    }
+  },
+  "resolve": {
+    "request": {
+      "method": "GET",
+      "path": "{detailsUrl}"
+    },
+    "response": "html",
+    "fields": {
+      "downloadUrl": {
+        "from": "a[href*=\"/dls/\"]",
+        "attr": "href",
+        "all": true,
+        "parse": "url"
+      }
+    },
+    "prefer": [
+      "DOWNLOAD NOW",
+      "MAIN SERVER",
+      "PIXELDRAIN"
+    ]
+  },
+  "categories": {
+    "search": {
+      "comics": ""
+    }
+  },
+  "canary": {
+    "query": "Spider-Man",
+    "world": "comics",
+    "minResults": 1,
+    "requireFields": [
+      "title",
+      "detailsUrl"
+    ]
+  }
+}

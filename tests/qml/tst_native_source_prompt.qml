@@ -27,6 +27,8 @@ TestCase {
         signal removed(string id)
         function statusOf(id) { return {state: "none", done: 0, total: 0} }
         function localPages(id) { return [] }
+        function searchTorrentSources() {}
+        function cancelTorrentSourceSearch() {}
         function downloadIssue(id, url, seriesId, title, label, bytes) { downloads++ }
     }
     Component { id: liveComponent; App.ComicSeries {} }
@@ -67,11 +69,15 @@ TestCase {
             item.downloadRelease(item.releases[0])
             compare(comics.downloads, 0)
         }
-        extensions.setRows([{id: "colosseum.well.getcomics.issues", enabled: true}])
-        compare(item.getComicsEnabled, true)
+        extensions.setRows([{id: "colosseum.well.indexers", enabled: true}])
+        compare(item.tankorentEnabled, true)
         verify(!action.visible)
         if (data.live) {
             item.downloadRelease(item.releases[0])
+            compare(comics.downloads, 0)
+            const picker = findChild(item, "comicSourcesPicker")
+            verify(picker.open)
+            picker.selectRow(picker.visibleRows[0])
             compare(comics.downloads, 1)
         }
         extensions.setRows([])

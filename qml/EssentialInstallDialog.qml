@@ -52,8 +52,7 @@ Popup {
         case "com.stremio.torrentio.addon": return qsTr("Recommended for movie, show and anime streams.")
         case "org.stremio.opensubtitlesv3": return qsTr("Find online subtitles for this video.")
         case "colosseum.well.tankoyomi": return qsTr("Find manga chapters to read online.")
-        case "colosseum.well.getcomics.issues": return qsTr("Download this comic issue or edition.")
-        case "colosseum.well.indexers": return qsTr("Find torrents for this title.")
+        case "colosseum.well.indexers": return qsTr("Find download sources for this title.")
         case "colosseum.well.libgen": return qsTr("Find downloadable editions of this book.")
         case "colosseum.vinyl.ytdlp": return qsTr("Play YouTube audio and video in Vinyl.")
         default: return ""

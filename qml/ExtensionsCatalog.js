@@ -11,7 +11,6 @@
 function houseInstallUrl(id) {
     if (id === "colosseum.well.indexers")
         return "https://colosseum-tankorent.colosseum-watchparty-relay.workers.dev/manifest.json";
-    if (id === "colosseum.well.getcomics.issues") return "colosseum://well/getcomics.issues";
     return "";
 }
 
@@ -320,9 +319,8 @@ function isWell(entry) {
 // ─────────────────────────────────────────────────────────────────────────────
 var JOB = {
     "colosseum.well.tankoyomi":          "chapter pages",
-    "colosseum.well.getcomics.issues":  "issue downloads",
     "colosseum.well.libgen":            "book files",
-    "colosseum.well.indexers":          "manga, comic, book and audiobook torrents",
+    "colosseum.well.indexers":          "manga, comics, books and audiobooks",
 };
 
 function jobFor(id) { return JOB[id] || ""; }

@@ -483,6 +483,8 @@ class RedirectingNam : public QNetworkAccessManager
 {
 public:
     quint16 downloadPort = 0;
+    quint16 postPort = 0;
+    quint16 redirectPort = 0;
 
 protected:
     QNetworkReply* createRequest(Operation op, const QNetworkRequest& request,
@@ -494,7 +496,10 @@ protected:
             && url.host().compare(QStringLiteral("getcomics.org"), Qt::CaseInsensitive) == 0) {
             url.setScheme(QStringLiteral("http"));
             url.setHost(QStringLiteral("127.0.0.1"));
-            url.setPort(downloadPort);
+            url.setPort(url.path() == "/post" ? postPort : redirectPort ? redirectPort : downloadPort);
+            req.setUrl(url);
+        } else if (url == QUrl("https://pixeldrain.com/api/file/testId")) {
+            url = QUrl(QStringLiteral("http://127.0.0.1:%1/file").arg(downloadPort));
             req.setUrl(url);
         }
         return QNetworkAccessManager::createRequest(op, req, outgoingData);
@@ -579,6 +584,10 @@ bool runFastPathScenario(RedirectingNam* nam, QTemporaryDir& fixtures)
         archiveBytes = f.readAll();
     }
 
+    SingleResponseServer redirect;
+    if (!redirect.start("HTTP/1.1 302 Found\r\nLocation: https://pixeldrain.com/u/testId\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
+        return false;
+    nam->redirectPort = redirect.port;
     SingleResponseServer postServer, downloadServer;
     if (!postServer.start(buildHttpResponse("text/html",
             "<a href=\"https://getcomics.org/dls/task4fast:sig\">DOWNLOAD NOW</a>"))
@@ -587,7 +596,8 @@ bool runFastPathScenario(RedirectingNam* nam, QTemporaryDir& fixtures)
         return false;
     }
     nam->downloadPort = downloadServer.port;
-    const QString postUrl = QStringLiteral("http://127.0.0.1:%1/post").arg(postServer.port);
+    nam->postPort = postServer.port;
+    const QString postUrl = QStringLiteral("https://getcomics.org/post");
 
     ComicDownloader comics(nam);
     comics.deleteIssue(id);
@@ -707,7 +717,8 @@ bool runFallbackPathScenario(RedirectingNam* nam, QTemporaryDir& fixtures)
         return false;
     }
     nam->downloadPort = downloadServer.port;
-    const QString postUrl = QStringLiteral("http://127.0.0.1:%1/post").arg(postServer.port);
+    nam->postPort = postServer.port;
+    const QString postUrl = QStringLiteral("https://getcomics.org/post");
 
     ComicDownloader comics(nam);
     comics.deleteIssue(id);
@@ -807,7 +818,8 @@ bool runOrdinaryFailurePreservesSourceScenario(RedirectingNam* nam, QTemporaryDi
         return false;
     }
     nam->downloadPort = downloadServer.port;
-    const QString postUrl = QStringLiteral("http://127.0.0.1:%1/post").arg(postServer.port);
+    nam->postPort = postServer.port;
+    const QString postUrl = QStringLiteral("https://getcomics.org/post");
 
     ComicDownloader comics(nam);
 
@@ -955,10 +967,40 @@ bool runCrashRecoveryAdoptionScenario(RedirectingNam* nam, QTemporaryDir& fixtur
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
+    qputenv("COLOSSEUM_TANKORENT_SITES_DIR", TEST_SITES_DIR);
     QCoreApplication::setOrganizationName(QStringLiteral("Brotherhood"));
     QCoreApplication::setApplicationName(QStringLiteral("ComicDownloaderArchiveIngestHarness"));
 
     QNetworkAccessManager nam;
+    // Opt-in provider checks in this harness's private profile. Stop after a
+    // validated transfer starts, or inspect a completed archive read-only.
+    const auto args = app.arguments();
+    if (args.size() == 3 && args.at(1) == "--probe-archive") {
+        const auto file = args.at(2);
+        const auto probe = MangaTankoban::CbzArchive::probe(file);
+        if (!probe.nativelyReadable || probe.entries.isEmpty()) return 1;
+        for (const int i : {0, int(probe.entries.size() / 2), int(probe.entries.size() - 1)}) {
+            const auto bytes = MangaTankoban::CbzArchive::readEntry(file, probe.entries.at(i).name);
+            if (QImage::fromData(bytes).isNull()) return 1;
+        }
+        std::printf("OK: %lld pages, first/middle/last decoded\n", static_cast<long long>(probe.entries.size()));
+        return 0;
+    }
+    if (args.size() == 3 && args.at(1) == "--probe-post") {
+        const QString id = "direct-probe";
+        QString failure;
+        double received = 0, total = 0;
+        ComicDownloader comics(&nam);
+        QObject::connect(&comics, &ComicDownloader::progress, &comics,
+            [&](const QString &, double done, double size) { received = done; total = size; });
+        QObject::connect(&comics, &ComicDownloader::failed, &comics,
+            [&](const QString &, const QString &reason) { failure = reason; });
+        comics.downloadIssue(id, args.at(2), "gc:probe", "Probe", "Release", 0);
+        const bool ended = waitFor([&] { return received >= 262144 || !failure.isEmpty(); }, 120000);
+        comics.cancelDownload(id);
+        std::printf("Received %.0f of %.0f bytes. %s\n", received, total, qPrintable(failure));
+        return ended && failure.isEmpty() && received >= 262144 ? 0 : 1;
+    }
     QTemporaryDir fixtures;
     if (!fixtures.isValid()) {
         std::printf("FAIL: could not create fixtures temp dir\n");
@@ -978,6 +1020,7 @@ int main(int argc, char** argv)
     // downloadIssue() entry point against a local loopback mock.
     RedirectingNam nam4;
     if (!runFastPathScenario(&nam4, fixtures)) ++failures;
+    nam4.redirectPort = 0;
     if (!runFallbackPathScenario(&nam4, fixtures)) ++failures;
 #ifdef Q_OS_WIN
     if (!runOrdinaryFailurePreservesSourceScenario(&nam4, fixtures)) ++failures;

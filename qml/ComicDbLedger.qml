@@ -23,8 +23,8 @@ Item {
     // Canonical comic downloader facade (injectable for host fixtures).
     property var comicsApi: typeof Comics !== "undefined" ? Comics : null
     property var extensionsRef: typeof Extensions !== "undefined" ? Extensions : null
-    readonly property bool getComicsEnabled:
-        ExtensionCatalog.sourceEnabled(ledger.extensionsRef, "colosseum.well.getcomics.issues")
+    readonly property bool tankorentEnabled:
+        ExtensionCatalog.sourceEnabled(ledger.extensionsRef, "colosseum.well.indexers")
     signal openExtensionsRequested()
 
     property var    theme                       // injected from ComicSeriesPage
@@ -36,16 +36,16 @@ Item {
     property var libraryEntry: null   // Collection snapshot passed by the host page (+ Library / download-collect)
 
     signal readRequested(string chId, string label)
-    // A user opened the alternate-sources picker for an idle, undownloaded edition.
-    signal alternateSourcesRequested(var edition, string chId)
+    // A user opened the sources picker for an idle, undownloaded edition.
+    signal sourcesRequested(var edition, string chId, string postUrl)
 
     implicitHeight: col.implicitHeight
     height: col.implicitHeight        // a Column child sizes by height, not implicitHeight
 
     // ---- group editions by format, in a sensible collection-type order ----
     readonly property var formatGroups: computeGroups(dbSeries && dbSeries.editions ? dbSeries.editions : [])
-    function requestGetComics(owner, resume) {
-        if (!EssentialInstall.request(owner, ledger.Window.window, "colosseum.well.getcomics.issues", resume))
+    function requestTankorent(owner, resume) {
+        if (!EssentialInstall.request(owner, ledger.Window.window, "colosseum.well.indexers", resume))
             ledger.openExtensionsRequested()
     }
 
@@ -202,11 +202,11 @@ Item {
         Rectangle { width: parent.width; height: 1; color: theme.edge }
         SourceExtensionPrompt {
             width: ledger.width
-            visible: !ledger.getComicsEnabled
+            visible: !ledger.tankorentEnabled
             namePrefix: "comicLedgerSource"
-            message: qsTr("GetComics is needed to download these editions.")
-            actionLabel: qsTr("Set up GetComics")
-            onOpenExtensionsRequested: ledger.requestGetComics(ledger)
+            message: qsTr("Tankorent is needed to download these editions.")
+            actionLabel: qsTr("Set up Tankorent")
+            onOpenExtensionsRequested: ledger.requestTankorent(ledger)
         }
 
         // ================= FORMAT GROUPS =================
@@ -240,7 +240,7 @@ Item {
                         height: ledger.narrowPortrait ? (sourceRail.visible ? sourceRail.y + sourceRail.height
                             : rowBottom) + 12 : 192 + sourceRail.implicitHeight
                         readonly property real rowBottom: Math.max(edCover.visible ? edCover.y + edCover.height : 0,
-                            actionTop + (ed.inFlight || ed.canAcquire || ed.canAlternate ? 48 : 0))
+                            actionTop + (ed.inFlight || ed.canAcquire ? 48 : 0))
                         readonly property real actionTop: edCaption.y + edCaption.height + 8
                         readonly property real captionX: edCover.visible ? edCover.x + edCover.width + 12 : 4
 
@@ -254,16 +254,13 @@ Item {
                         readonly property var primarySource: officialSources.length ? officialSources[0] : null
                         property string postUrl: primarySource ? (primarySource.postUrl || "") : (ed.modelData.getcomics_post || "")
                         property bool   hasSource: officialSources.length > 0 || (!!ed.modelData.available && postUrl.length > 0)
-                        readonly property bool canAcquire: chId.length > 0 && (hasSource || dlState === "done")
+                        readonly property bool canAcquire: chId.length > 0
                         property string dlState: "none"     // none|resolving|queued|downloading|extracting|done|error|dead
                         property real   dlDone: 0
                         property real   dlTotal: 0
                         readonly property bool inFlight: dlState === "downloading" || dlState === "queued"
                                                       || dlState === "resolving"   || dlState === "extracting"
                                                       || dlState === "choosing"
-                        // Every idle, undownloaded edition offers a smaller "Find alternate
-                        // sources" action — whether or not a verified GetComics post exists.
-                        readonly property bool canAlternate: chId.length > 0 && !inFlight && dlState !== "done"
                         // WT-08: one cancel request per in-flight download; cleared by the
                         // downloader's own finished/failed/removed outcome for this edition.
                         property bool cancelPending: false
@@ -282,22 +279,15 @@ Item {
                         }
                         function primary() {
                             if (!ledger.comicsApi || !chId.length || !canAcquire) return
-                            if (dlState === "dead") return
                             if (dlState === "done") { ledger.readRequested(chId, String(ed.modelData.display_title || ed.modelData.title || "")); return }
                             if (inFlight) return
-                            if (!ledger.getComicsEnabled) {
-                                ledger.requestGetComics(ed, function() { ed.primary() })
-                                return
-                            }
-                            ed.dlState = "queued"
-                            var editionTitle = String(ed.modelData.display_title || ed.modelData.title || "")
-                            ledger.comicsApi.downloadIssue(chId, postUrl, ledger.gcTag, ledger.seriesTitle,
-                                                 editionTitle, 0)
-                            if (ledger.libraryEntry) Collection.add("tankoban", ledger.libraryEntry)
+                            ledger.sourcesRequested(ed.modelData, ed.chId, ed.hasSource ? ed.postUrl : "")
                         }
                         Component.onCompleted: refreshDl()
                         Connections {
                             target: ledger.comicsApi
+                            ignoreUnknownSignals: true
+                            function onResolving(cid) { if (cid === ed.chId) ed.dlState = "resolving" }
                             function onProgress(cid, done, total) {
                                 if (cid !== ed.chId) return
                                 ed.dlState = "downloading"; ed.dlDone = done; ed.dlTotal = total
@@ -356,7 +346,7 @@ Item {
                             id: edCaption
                             anchors.left: ledger.narrowPortrait ? parent.left : edCover.right
                             anchors.leftMargin: ledger.narrowPortrait ? ed.captionX : 20
-                            anchors.right: ledger.narrowPortrait ? parent.right : ed.canAlternate ? altBtn.left : edState.left
+                            anchors.right: ledger.narrowPortrait ? parent.right : edState.left
                             anchors.rightMargin: ledger.narrowPortrait ? 8 : 16
                             anchors.verticalCenter: ledger.narrowPortrait ? undefined : edCover.verticalCenter
                             y: ledger.narrowPortrait ? 12 : 0
@@ -443,15 +433,15 @@ Item {
                             }
                         }
 
-                        // download-state symbol: read (done) · % (in flight) · GetComics download.
-                        // Unavailable editions stay visible as bibliography with no action glyph.
+                        // download-state symbol: read (done) · % (in flight) · choose source.
+                        // Editions without a verified post still have Tankorent search.
                         Item {
                             id: edState
                             objectName: "comicDbEditionState_" + ed.chId
                             anchors.right: ledger.narrowPortrait ? undefined : parent.right
                             anchors.rightMargin: 8
                             anchors.verticalCenter: ledger.narrowPortrait ? undefined : edCover.verticalCenter
-                            x: ledger.narrowPortrait ? ed.captionX + (ed.canAlternate ? 56 : 0) : 0
+                            x: ledger.narrowPortrait ? ed.captionX : 0
                             y: ledger.narrowPortrait ? ed.actionTop : 0
                             // In flight: progress at the left, Cancel (below) at the right.
                             width: ed.inFlight ? 156 : ledger.narrowPortrait ? 48 : 40
@@ -470,9 +460,9 @@ Item {
                                 width: 48; horizontalAlignment: Text.AlignHCenter; visible: ed.inFlight
                                 text: ed.dlTotal > 0 ? Math.round(ed.dlDone / ed.dlTotal * 100) + "%" : "…"
                                 color: theme.gold; font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold }
-                            Image {                          // verified GetComics download
+                            Image {                          // choose a download source
                                 anchors.centerIn: parent
-                                visible: ed.hasSource && !ed.inFlight && ed.dlState !== "done"
+                                visible: ed.canAcquire && !ed.inFlight && ed.dlState !== "done"
                                 source: "../assets/icons/download.svg"; width: ledger.narrowPortrait ? 20 : 23; height: width
                                 opacity: 0.92 }
                         }
@@ -519,45 +509,7 @@ Item {
                             }
                         }
 
-                        // ── Find alternate sources: a smaller circular action with its OWN
-                        //    MouseArea, declared AFTER edMa so it stacks above it — clicking
-                        //    here opens the torrent picker and NEVER the GetComics download. ──
-                        Rectangle {
-                            id: altBtn
-                            objectName: ed.objectName + "Search"
-                            visible: ed.canAlternate
-                            anchors.right: ledger.narrowPortrait ? undefined : edState.left
-                            anchors.rightMargin: 12
-                            anchors.verticalCenter: ledger.narrowPortrait ? undefined : edCover.verticalCenter
-                            x: ledger.narrowPortrait ? ed.captionX : 0
-                            y: ledger.narrowPortrait ? ed.actionTop : 0
-                            width: ledger.narrowPortrait ? 48 : 38
-                            height: width; radius: ledger.narrowPortrait ? 12 : 19
-                            color: altMa.containsMouse ? Qt.rgba(1,1,1,0.10) : Qt.rgba(1,1,1,0.05)
-                            border.width: 1
-                            border.color: altMa.containsMouse ? Qt.rgba(0.94,0.77,0.29,0.45) : theme.edge
-                            Behavior on border.color { ColorAnimation { duration: 140 } }
-                            Image {
-                                anchors.centerIn: parent
-                                source: "../assets/icons/search.svg"; width: ledger.narrowPortrait ? 20 : 17; height: width
-                                opacity: altMa.containsMouse ? 1.0 : 0.82
-                            }
-                            MouseArea {
-                                id: altMa; anchors.fill: parent; enabled: ed.canAlternate
-                                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: ledger.alternateSourcesRequested(ed.modelData, ed.chId)
-                            }
-                            KeyboardAction {
-                                id: alternateSourcesKeyboard
-                                anchors.fill: parent
-                                pointerEnabled: false
-                                focusEnabled: ed.canAlternate
-                                accessibleName: "Find alternate sources"
-                                onTriggered: ledger.alternateSourcesRequested(ed.modelData, ed.chId)
-                            }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: "Find alternate sources"
-                        }
+
                     }
                 }
             }

@@ -41,11 +41,7 @@ constexpr auto kLegacyNyaaUrl = "colosseum://well/nyaa";
 QVariantMap optionalNativeSourceManifest(const QString &url)
 {
     QString id, name, type;
-    if (url == QLatin1String("colosseum://well/getcomics.issues")) {
-        id = QStringLiteral("colosseum.well.getcomics.issues");
-        name = QStringLiteral("GetComics");
-        type = QStringLiteral("comic");
-    } else if (url == QLatin1String("colosseum://well/libgen")) {
+    if (url == QLatin1String("colosseum://well/libgen")) {
         id = QStringLiteral("colosseum.well.libgen");
         name = QStringLiteral("LibGen");
         type = QStringLiteral("book");
@@ -79,6 +75,8 @@ QVariantMap tankorentManifest(QVariantMap manifest)
         types.append(QStringLiteral("manga"));
     if (!types.contains(QStringLiteral("audiobook")))
         types.append(QStringLiteral("audiobook"));
+    if (!types.contains(QStringLiteral("comic")))
+        types.append(QStringLiteral("comic"));
     manifest.insert(QStringLiteral("types"), types);
     return manifest;
 }
@@ -117,7 +115,7 @@ QString transportIdentity(const QString &transportUrl)
 //    removed from the app, so the row is pulled from every installed profile.
 // Bump this whenever a house row is added, retired, OR its manifest copy changes —
 // the migration re-runs once and now refreshes existing rows as well as adding new ones.
-constexpr int kHouseDefaultsVersion = 23;
+constexpr int kHouseDefaultsVersion = 24;
 }
 
 ExtensionsStore::ExtensionsStore(QNetworkAccessManager* nam, QObject* parent)
@@ -176,6 +174,7 @@ void ExtensionsStore::loadIndex()
     m_defaultsVersion = root.value(QStringLiteral("defaultsVersion")).toInt(1);
     m_tankorentNyaaSelected = root.value(QStringLiteral("tankorentNyaaSelected")).toBool(true);
     m_tankorentAbbSelected = root.value(QStringLiteral("tankorentAbbSelected")).toBool(true);
+    m_tankorentGetComicsSelected = root.value(QStringLiteral("tankorentGetComicsSelected")).toBool(true);
     const QJsonArray arr = root.value(QStringLiteral("extensions")).toArray();
     m_items.clear();
     for (const QJsonValue& v : arr) {
@@ -210,6 +209,7 @@ bool ExtensionsStore::saveGlobalIndex(const QList<QVariantMap>& items,
     root.insert(QStringLiteral("defaultsVersion"), kHouseDefaultsVersion);
     root.insert(QStringLiteral("tankorentNyaaSelected"), m_tankorentNyaaSelected);
     root.insert(QStringLiteral("tankorentAbbSelected"), m_tankorentAbbSelected);
+    root.insert(QStringLiteral("tankorentGetComicsSelected"), m_tankorentGetComicsSelected);
     root.insert(QStringLiteral("extensions"), arr);
 
     if (legacyTheatreMigrated) {
@@ -739,9 +739,6 @@ bool ExtensionsStore::appendHouseDefaults(bool onlyMissing)
                   "Language-aware chapter sources for Tankoban Chapter Mode.",
                   { QStringLiteral("stream") }, { QStringLiteral("manga") }, {}, true),
         /*installByDefault=*/false);
-    if (indexOfId(QStringLiteral("colosseum.well.getcomics.issues")) >= 0)
-        add("colosseum.well.getcomics.issues", "colosseum://well/getcomics.issues", false,
-            optionalNativeSourceManifest(QStringLiteral("colosseum://well/getcomics.issues")));
     add("colosseum.well.libgen", "colosseum://well/libgen", false,
         manifest("colosseum.well.libgen", "LibGen", "",
                  { QStringLiteral("stream") }, { QStringLiteral("book") }, {}, false),
@@ -871,11 +868,20 @@ void ExtensionsStore::migrateDefaults()
         if (m_items.removeIf(isLegacyNyaa) > 0)
             changed = true;
     }
-    const int abb = indexOfId(QStringLiteral("colosseum.well.audiobookbay"));
-    if (abb >= 0 || indexOfId(QLatin1String(kTankorentId)) >= 0)
-        m_tankorentAbbSelected = abb >= 0 && m_items[abb].value(QStringLiteral("enabled")).toBool();
-    if (abb >= 0) {
-        m_items.removeAt(abb);
+    if (m_defaultsVersion < 23) {
+        const int abb = indexOfId(QStringLiteral("colosseum.well.audiobookbay"));
+        if (abb >= 0 || indexOfId(QLatin1String(kTankorentId)) >= 0)
+            m_tankorentAbbSelected = abb >= 0 && m_items[abb].value(QStringLiteral("enabled")).toBool();
+        if (abb >= 0) {
+            m_items.removeAt(abb);
+            changed = true;
+        }
+    }
+    const int gc = indexOfId(QStringLiteral("colosseum.well.getcomics.issues"));
+    if (gc >= 0 || indexOfId(QLatin1String(kTankorentId)) >= 0)
+        m_tankorentGetComicsSelected = gc >= 0 && m_items[gc].value(QStringLiteral("enabled")).toBool();
+    if (gc >= 0) {
+        m_items.removeAt(gc);
         changed = true;
     }
 
@@ -890,7 +896,7 @@ void ExtensionsStore::migrateDefaults()
         }
     }
 
-    // Generations 22 and 23 fold native sources into Tankorent. Reapplying earlier
+    // Generations 22–24 fold native sources into Tankorent. Reapplying earlier
     // defaults to a current roster would restore sources the user removed.
     if (m_defaultsVersion >= 21) {
         m_defaultsVersion = kHouseDefaultsVersion;
@@ -954,6 +960,11 @@ bool ExtensionsStore::tankorentAbbEnabled() const
     return m_tankorentAbbSelected && tankorentEnabled();
 }
 
+bool ExtensionsStore::tankorentGetComicsEnabled() const
+{
+    return m_tankorentGetComicsSelected && tankorentEnabled();
+}
+
 bool ExtensionsStore::tankorentEnabled() const
 {
     for (const QVariantMap& row : m_items) {
@@ -972,6 +983,11 @@ bool ExtensionsStore::setTankorentNyaaSelected(bool selected)
 bool ExtensionsStore::setTankorentAbbSelected(bool selected)
 {
     return setTankorentSelection(m_tankorentAbbSelected, selected);
+}
+
+bool ExtensionsStore::setTankorentGetComicsSelected(bool selected)
+{
+    return setTankorentSelection(m_tankorentGetComicsSelected, selected);
 }
 
 bool ExtensionsStore::setTankorentSelection(bool& setting, bool selected)

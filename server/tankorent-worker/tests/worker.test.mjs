@@ -330,7 +330,7 @@ test('site files are served for the app to run on-device', async () => {
   const response = await worker.fetch(new Request('https://worker.test/v1/sites'));
   assert.equal(response.status, 200);
   const payload = await response.json();
-  assert.deepEqual(payload.sites.map(site => site.id).sort(), ['audiobookbay', 'blackholebay', 'exttorrents', 'nyaa', 'piratebay', 'torrentscsv']);
+  assert.deepEqual(payload.sites.map(site => site.id).sort(), ['audiobookbay', 'blackholebay', 'exttorrents', 'getcomics', 'nyaa', 'piratebay', 'torrentscsv']);
   assert.ok(payload.sites.every(site => site.format === 1 && site.mirrors.urls.every(u => u.startsWith('https://'))));
   assert.match(payload.revision, /piratebay@/);
   const post = await worker.fetch(new Request('https://worker.test/v1/sites', { method: 'POST' }));

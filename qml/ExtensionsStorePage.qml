@@ -1370,7 +1370,7 @@ Item {
             Switch {
                 id: tankorentAbbSwitch
                 KeyNavigation.up: root.tvMode ? tankorentNyaaSwitch : null
-                KeyNavigation.down: root.tvMode ? tankorentConfiguration.standardButton(Dialog.Close) : null
+                KeyNavigation.down: root.tvMode ? tankorentGetComicsSwitch : null
                 objectName: "tankorentAbbSwitch"
                 text: qsTr("AudioBookBay audiobooks")
                 checked: root.registry?.tankorentAbbSelected === true
@@ -1378,6 +1378,20 @@ Item {
                     if (!root.registry?.setTankorentAbbSelected(checked)) {
                         checked = Qt.binding(function() { return root.registry?.tankorentAbbSelected === true })
                         root.showInstallError(qsTr("Couldn't save the AudioBookBay setting. Try again."))
+                    }
+                }
+            }
+            Switch {
+                id: tankorentGetComicsSwitch
+                KeyNavigation.up: root.tvMode ? tankorentAbbSwitch : null
+                KeyNavigation.down: root.tvMode ? tankorentConfiguration.standardButton(Dialog.Close) : null
+                objectName: "tankorentGetComicsSwitch"
+                text: qsTr("GetComics direct downloads")
+                checked: root.registry?.tankorentGetComicsSelected === true
+                onToggled: {
+                    if (!root.registry?.setTankorentGetComicsSelected(checked)) {
+                        checked = Qt.binding(function() { return root.registry?.tankorentGetComicsSelected === true })
+                        root.showInstallError(qsTr("Couldn't save the GetComics setting. Try again."))
                     }
                 }
             }

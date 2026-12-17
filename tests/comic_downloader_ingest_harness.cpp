@@ -776,6 +776,7 @@ static bool interruptedComic(const QString& path, bool parallel = false)
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
+    qputenv("COLOSSEUM_TANKORENT_SITES_DIR", TEST_SITES_DIR);
     QCoreApplication::setOrganizationName(QStringLiteral("Brotherhood"));
     QCoreApplication::setApplicationName(QStringLiteral("ComicDownloaderIngestHarness"));
 
@@ -804,14 +805,14 @@ int main(int argc, char** argv)
                 if (id == QStringLiteral("source-consent"))
                     denied = reason.contains(QStringLiteral("Enable GetComics"));
             });
-        comics.downloadIssue(QStringLiteral("source-consent"), QStringLiteral("http://127.0.0.1:1/post"),
+        comics.downloadIssue(QStringLiteral("source-consent"), QStringLiteral("https://getcomics.org/post"),
                              QStringLiteral("gc:consent"), QStringLiteral("Consent"), QStringLiteral("Issue"));
         if (!denied) {
             std::printf("FAIL: disabled GetComics source allowed new acquisition\n");
             return 1;
         }
         enabled = true;
-        comics.downloadIssue(QStringLiteral("source-consent"), QStringLiteral("http://127.0.0.1:1/post"),
+        comics.downloadIssue(QStringLiteral("source-consent"), QStringLiteral("https://getcomics.org/post"),
                              QStringLiteral("gc:consent"), QStringLiteral("Consent"), QStringLiteral("Issue"));
         if (comics.statusOf(QStringLiteral("source-consent")).value(QStringLiteral("state")).toString()
                 != QStringLiteral("resolving")) {

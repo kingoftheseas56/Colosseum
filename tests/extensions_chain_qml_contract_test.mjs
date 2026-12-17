@@ -21,11 +21,9 @@ for (const medium of ['comics', 'manga', 'books', 'audiobook', 'tv', 'movies'])
     has(new RegExp('key:\\s*"' + medium + '"'), 'missing medium endpoint ' + medium);
 
 for (const id of [
-    'colosseum.well.getcomics.issues',
     'colosseum.well.tankoyomi',
     'colosseum.well.indexers',
     'colosseum.well.libgen',
-    'colosseum.well.audiobookbay',
     'com.stremio.torrentio.addon'
 ])
     assert.ok(qml.includes(id), 'missing extension id ' + id);

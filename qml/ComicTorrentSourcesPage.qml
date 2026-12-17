@@ -16,6 +16,7 @@ import QtQuick.Controls
 
 Item {
     id: sheet
+    objectName: "comicSourcesPicker"
     anchors.fill: parent
     focus: true
     activeFocusOnTab: true
@@ -57,11 +58,23 @@ Item {
     //   incomplete  — the pack is missing required issues; no auto-download
     //   combined    — only a combined multi-edition archive covers this edition
     property string selectionState: "results"
-    readonly property var visibleRows: rows
+    property var extensionsRef: typeof Extensions !== "undefined" ? Extensions : null
+    readonly property bool directAvailable: open && !!context.postUrl
+        && extensionsRef?.tankorentGetComicsSelected !== false
+    readonly property var visibleRows: directAvailable
+        ? [{ direct: true, sourceName: "GetComics", title: context.editionTitle || context.seriesTitle,
+             confidence: "direct", sizeBytes: context.bytes || 0 }].concat(rows) : rows
+    signal directStarted()
     readonly property string identityLine: buildIdentityLine()
 
     signal closed()
-    Keys.onPressed: torrentSourcesKeys.handle(event)
+    Keys.onPressed: event => {
+        if (sheet.open && (event.key === Qt.Key_Escape || event.key === Qt.Key_Back)) {
+            event.accepted = true
+            if (sheet.confirmingWeak) sheet.cancelWeakSelection()
+            else sheet.hide()
+        } else torrentSourcesKeys.handle(event)
+    }
     Keys.onReleased: torrentSourcesKeys.handleRelease(event)
 
     visible: sheet.open || sheet.opacity > 0.01
@@ -73,7 +86,7 @@ Item {
     // ── state contract ───────────────────────────────────────────────────────
     function buildIdentityLine() {
         var parts = []
-        if (context.editionTitle) parts.push(String(context.editionTitle))
+        if (context.seriesTitle && context.seriesTitle !== context.editionTitle) parts.push(String(context.seriesTitle))
         if (context.isbn) parts.push("ISBN " + String(context.isbn))
         if (context.collects) parts.push(String(context.collects))
         return parts.join("      ·      ")
@@ -86,9 +99,10 @@ Item {
         loading = true; complete = false
         confirmingWeak = false; selectionState = "results"; acquiring = false; pendingRow = null
         open = true
+        forceActiveFocus()
         if (comicsApi)
             comicsApi.searchTorrentSources(context.issueId, context.seriesTitle,
-                context.editionTitle, context.isbn, context.collects,
+                context.editionTitle, context.isbn || "", context.collects || "",
                 String(context.format || ""))
     }
 
@@ -126,6 +140,15 @@ Item {
     }
 
     function selectRow(row) {
+        if (row && row.direct) {
+            if (!directAvailable || !comicsApi || acquiring) return
+            const picked = context
+            hide()
+            comicsApi.downloadIssue(picked.issueId, picked.postUrl, picked.seriesId,
+                picked.seriesTitle, picked.editionTitle, picked.bytes || 0)
+            directStarted()
+            return
+        }
         pendingRow = row
         if (row && row.confidence === "weak") { confirmingWeak = true; return }
         confirmWeakSelection()
@@ -148,7 +171,7 @@ Item {
         acquiring = true
         selectionState = "inspecting"
         comicsApi.downloadTorrentEdition(context.issueId, context.seriesId, context.seriesTitle,
-            context.editionTitle, context.isbn, context.collects,
+            context.editionTitle, context.isbn || "", context.collects || "",
             String(context.format || ""), row.infoHash, row.magnetUri)
     }
 
@@ -224,11 +247,12 @@ Item {
     }
 
     function confidenceColor(c) {
-        if (c === "strong") return theme.gold
+        if (c === "direct" || c === "strong") return theme.gold
         if (c === "possible") return "#8ea3c0"   // muted blue-grey
         return "#c98a8a"                          // muted red — weak, still visible
     }
     function confidenceLabel(c) {
+        if (c === "direct") return "DIRECT DOWNLOAD"
         if (c === "strong") return "STRONG MATCH"
         if (c === "possible") return "POSSIBLE MATCH"
         return "WEAK MATCH"
@@ -313,16 +337,17 @@ Item {
         spacing: sheet.compactHeight ? 4 : 12
         Text {
             width: parent.width
-            text: "ALTERNATE SOURCES · COLLECTED EDITION"
+            text: "SOURCES · COMICS"
             color: theme.gold; font.family: theme.ui; font.pixelSize: 12
             font.letterSpacing: 4; elide: Text.ElideRight
         }
         Text {
             width: parent.width
             text: sheet.context.editionTitle ? String(sheet.context.editionTitle)
-                  : (sheet.context.seriesTitle ? String(sheet.context.seriesTitle) : "Alternate sources")
+                  : (sheet.context.seriesTitle ? String(sheet.context.seriesTitle) : "Sources")
             color: theme.ink; font.family: theme.display
             font.pixelSize: sheet.compactHeight ? 34 : 56; font.weight: Font.DemiBold
+            minimumPixelSize: 28; fontSizeMode: Text.HorizontalFit
             maximumLineCount: 1; elide: Text.ElideRight
             style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.35)
         }
@@ -437,7 +462,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     horizontalAlignment: Text.AlignRight
                     wrapMode: sheet.narrowPortrait ? Text.WordWrap : Text.NoWrap
-                    text: "Pirate Bay · ExtraTorrents · Torrents-CSV"
+                    text: sheet.directAvailable ? "GetComics · Tankorent" : "Tankorent"
                     color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12; font.letterSpacing: 1
                 }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.edge }

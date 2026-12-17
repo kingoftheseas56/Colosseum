@@ -33,6 +33,8 @@ TestCase {
         signal removed(string issueId)
         function statusOf(id) { return {state: state, done: 10, total: 100} }
         function cancelDownload(id) { cancels++; cancelledId = id }
+        property string picked: ""
+        function downloadIssue(id, url, series, title, edition, bytes) { picked = id + "|" + url }
         function searchTorrentSources() {}
         function cancelTorrentSourceSearch() {}
         function downloadTorrentEdition() {}
@@ -99,7 +101,7 @@ TestCase {
         api.removed("local-edition")
         compare(edition.dlState, "none")
         verify(!cancel.visible)
-        verify(edition.canAlternate)
+        verify(edition.canAcquire && !edition.inFlight)
     }
 
     function test_portrait_edition_lays_out_title_year_then_actions_without_art() {
@@ -118,7 +120,6 @@ TestCase {
         verify(row)
         const title = byName(row, row.objectName + "Title")
         const meta = byName(row, row.objectName + "Metadata")
-        const search = byName(row, row.objectName + "Search")
         const download = byName(row, "comicDbEditionState_invincible")
         verify(!byName(row, row.objectName + "Cover").visible)
         verify(title.width > 300, "No cover means nearly the full row is available to the title")
@@ -126,15 +127,50 @@ TestCase {
         verify(!title.truncated, "The full edition title fits at the app's font metrics")
         compare(meta.text, "2011")
         verify(meta.y >= title.y + title.height, "The year sits below the title")
-        verify(search.y >= meta.mapToItem(row, 0, meta.height).y, "The actions sit below the year")
-        compare(search.y, download.y)
-        compare(search.height, download.height)
-        verify(search.x + search.width < download.x)
+        verify(download.y >= meta.mapToItem(row, 0, meta.height).y, "Download sits below the year")
         verify(download.x + download.width <= row.width)
         let requested = null
-        ledger.alternateSourcesRequested.connect((edition, id) => { requested = id })
-        mouseClick(search)
-        compare(requested, "invincible")
+        ledger.sourcesRequested.connect((edition, id, post) => { requested = id + "|" + post })
+        mouseClick(download)
+        compare(requested, "invincible|fixture")
+    }
+
+    function test_edition_without_post_keeps_download() {
+        api.state = "none"
+        const ledger = makeLedger(1185)
+        ledger.comicsApi = api
+        ledger.dbSeries = {title: "Series", editions: [{locg_comic_id: "missing", title: "No post", sources: []}]}
+        let selected = null
+        ledger.sourcesRequested.connect((edition, id, post) => { selected = [id, post] })
+        const button = byName(ledger, "comicDbEditionState_missing")
+        verify(Array.from(button.children).some(child => child.visible && String(child.source).endsWith("download.svg")))
+        mouseClick(button)
+        compare(selected, ["missing", ""])
+    }
+
+    function test_direct_first_and_search_only() {
+        const sheet = createTemporaryObject(pickerComponent, host.contentItem, {comicsApi: api})
+        const edition = {issueId: "issue", seriesId: "series", seriesTitle: "Title",
+                         editionTitle: "Volume 1", postUrl: "https://getcomics.org/test/"}
+        sheet.show(edition)
+        compare(sheet.visibleRows.length, 1)
+        sheet.applySources("issue", [{title: "alternative", confidence: "strong"}], true)
+        compare(sheet.visibleRows[0].sourceName, "GetComics")
+        compare(sheet.visibleRows[1].title, "alternative")
+        sheet.applyFailure("issue", "offline")
+        compare(sheet.visibleRows.length, 1)
+        compare(api.picked, "")
+        sheet.selectRow(sheet.visibleRows[0])
+        compare(api.picked, "issue|" + edition.postUrl)
+        verify(!sheet.open)
+        sheet.show({issueId: "other", seriesTitle: "Title", editionTitle: "Volume 2"})
+        sheet.applySources("other", [{title: "torrent"}], true)
+        compare(sheet.visibleRows.length, 1)
+        compare(sheet.visibleRows[0].title, "torrent")
+        sheet.extensionsRef = {tankorentGetComicsSelected: false}
+        sheet.show(edition)
+        compare(sheet.visibleRows.length, 0)
+        sheet.hide()
     }
 
     function test_completed_edition_keeps_read_action() {

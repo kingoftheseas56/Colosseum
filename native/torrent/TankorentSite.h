@@ -30,6 +30,7 @@ struct TankorentSiteField {
 // The second stage: one detail page, fetched for the one result picked.
 struct TankorentSiteResolve {
     bool present = false;
+    QStringList prefer; // direct mirror labels, best first
     QString path;       // template; {detailsUrl} is the row's details link
     QString response;   // "html" | "json"
     QHash<QString, TankorentSiteField> fields;
@@ -87,6 +88,9 @@ QJsonValue fillBody(const QJsonValue &body, const QHash<QString, QString> &value
 // engine-wide rules (no empty or all-zero hash, adult hidden by default).
 QList<TorrentResult> rows(const TankorentSite &site, const QByteArray &payload,
                           const QUrl &baseUrl, QString *error = nullptr);
+
+// Direct links stay separate so commas and percent escapes in signed URLs survive.
+QStringList directLinks(const TankorentSite &site, const QByteArray &payload, const QUrl &baseUrl);
 
 // The resolve stage's values from one detail page, each through its parser
 // (size and count as plain numbers, date as ISO, url fenced). infoHash is

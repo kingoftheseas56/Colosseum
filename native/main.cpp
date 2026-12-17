@@ -2108,8 +2108,8 @@ int main(int argc, char *argv[]) {
         }
         return false;
     };
-    comics->setSourceEnabledCheck([sourceEnabled] {
-        return sourceEnabled(QStringLiteral("colosseum.well.getcomics.issues"));
+    comics->setSourceEnabledCheck([extensions] {
+        return extensions->tankorentGetComicsEnabled();
     });
     audiobooks->setSourceEnabledCheck([extensions] {
         return extensions->tankorentAbbEnabled();

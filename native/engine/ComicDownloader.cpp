@@ -8,6 +8,7 @@
 #include "engine/ComicCoverId.h"
 #include "engine/ComicPackLabels.h"   // parsePackLabel() — demux volume label parser (Slice 1)
 #include "torrent/ComicTorrents.h"
+#include "torrent/TankorentSiteResolver.h"
 #include "torrent/ComicTorrentMagnet.h"
 
 #include <algorithm>
@@ -1124,16 +1125,30 @@ void ComicDownloader::downloadIssue(const QString& issueIdIn, const QString& pos
     // Local adoption and existing jobs above remain available with the source
     // disabled. Every new GetComics transfer, including reader retries, gates here.
     if (m_sourceEnabledCheck && !m_sourceEnabledCheck()) {
-        emit failed(id, QStringLiteral("Enable GetComics in Extensions to download this comic."));
+        emit failed(id, QStringLiteral("Enable GetComics in Tankorent to download this comic."));
         return;
     }
 
     // Resolve the FULL signed DOWNLOAD NOW href from the release post.
-    QNetworkRequest req{QUrl(postUrl)};
+    if (sourcePage.scheme() != "https" || !sourcePage.userInfo().isEmpty()
+        || sourcePage.port(-1) != -1
+        || (sourcePage.host() != "getcomics.org" && sourcePage.host() != "getcomics.info")) {
+        emit failed(id, QStringLiteral("Invalid GetComics release page."));
+        return;
+    }
+    const auto site = TankorentSiteCatalog::load(TankorentSiteCatalog::defaultDirectory())
+                          .value(QStringLiteral("getcomics"));
+    const auto details = TankorentSiteResolver::requestUrl(site, postUrl);
+    if (!site.engineSupports() || site.links != "direct" || details.host() != sourcePage.host()
+        || details.port(-1) != -1) {
+        emit failed(id, tr("GetComics site file is unavailable. Refresh Tankorent and try again."));
+        return;
+    }
+    QNetworkRequest req{details};
     req.setTransferTimeout(30000);
     req.setRawHeader("User-Agent", kUserAgent);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
+                     QNetworkRequest::SameOriginRedirectPolicy);
     QNetworkReply* reply = m_nam->get(req);
     InFlight f;
     f.id            = id;
@@ -1143,7 +1158,11 @@ void ComicDownloader::downloadIssue(const QString& issueIdIn, const QString& pos
     f.label         = issueLabel.isEmpty() ? id : issueLabel;
     f.expectedBytes = static_cast<qint64>(expectedBytes);
     m_resolving.insert(reply, f);
+    connect(reply, &QIODevice::readyRead, reply, [reply] {
+        if (reply->bytesAvailable() > 4 * 1024 * 1024) reply->abort();
+    });
     connect(reply, &QNetworkReply::finished, this, [this, reply]() { onResolveFinished(reply); });
+    emit resolving(id);
 }
 
 void ComicDownloader::onResolveFinished(QNetworkReply* reply)
@@ -1161,21 +1180,18 @@ void ComicDownloader::onResolveFinished(QNetworkReply* reply)
         emit failed(f.id, QStringLiteral("release post fetch failed: %1").arg(errStr));
         return;
     }
-    f.urls = parsePostHtml(body);
+    if (m_sourceEnabledCheck && !m_sourceEnabledCheck()) {
+        emit failed(f.id, tr("GetComics was disabled."));
+        return;
+    }
+    f.urls = parseDlsLinks(body, QUrl(f.postUrl));
     if (f.urls.isEmpty()) {
-        // mirror-only post (only pixeldrain, which is dropped ISP-side): no usable source.
         // "no-source" prefix = TERMINAL — the UI must not offer an unwinnable retry.
         emit failed(f.id, QStringLiteral("no-source | no direct download link on this release"));
         return;
     }
     qInfo() << "[ComicDownloader] resolved" << f.urls.size() << "link(s) for" << f.id << f.label;
     startDownload(std::move(f));
-}
-
-QStringList ComicDownloader::parsePostHtml(const QByteArray& html) const
-{
-    // extracted to a free function (ComicDlsParse) so the contract is testable
-    return parseDlsLinks(html);
 }
 
 void ComicDownloader::cancelDownload(const QString& issueIdIn)
@@ -1419,17 +1435,16 @@ void ComicDownloader::watchReply(InFlight& f, QNetworkReply *reply)
     connect(reply, &QNetworkReply::readyRead,        this, &ComicDownloader::onReadyRead);
     connect(reply, &QNetworkReply::finished,         this, &ComicDownloader::onFinished);
     connect(reply, &QNetworkReply::downloadProgress, this, &ComicDownloader::onProgressFromReply);
-    // Mirror rotation discipline: if the signed link redirects to a host we
-    // KNOW is blocked from this ISP (pixeldrain, probed dead 2026-07-10),
-    // abort and advance to the next candidate immediately — never sit out
-    // the socket timeout on a dead host.
+    // A public file landing page is HTML. Queue its file endpoint once.
     connect(reply, &QNetworkReply::redirected, this, [this, reply](const QUrl& to) {
         if (!m_active || m_active->reply.data() != reply) return;
-        if (to.host().contains(QStringLiteral("pixeldrain"), Qt::CaseInsensitive)) {
-            qInfo() << "[ComicDownloader] redirect to blocked host" << to.host() << "— skipping mirror";
-            m_active->redirectBlocked = true;
-            reply->abort();
-        }
+        const auto archive = directArchiveUrl(to);
+        if (archive.isEmpty()) return;
+        auto &job = *m_active;
+        if (!job.urls.contains(archive.toString()))
+            job.urls.insert(job.urlIdx + 1, archive.toString());
+        job.redirectBlocked = true;
+        reply->abort();
     });
 }
 
@@ -1438,6 +1453,8 @@ void ComicDownloader::onReadyRead()
     if (!m_active || sender() != m_active->reply.data()) return;
     auto &f = *m_active;
     if (!drainReply(f) || f.attempt != 0) return;
+    // Public Pixeldrain transfers have a concurrent download limit.
+    if (f.reply->url().host() == QStringLiteral("pixeldrain.com")) return;
     if (auto *ranges = HttpDownloadRange::ParallelReply::takeOver(this, m_nam, f.reply.data(),
             f.transfer.tag, f.receivedBytes, f.transfer.total)) {
         f.transfer.offset = 0; // The combined reply reports absolute progress.

@@ -1,46 +1,31 @@
 #include "ComicDlsParse.h"
+#include "torrent/TankorentSite.h"
 
-#include <QRegularExpression>
-#include <QSet>
-#include <QString>
-
-#include <algorithm>
-
-QStringList parseDlsLinks(const QByteArray& html)
+QStringList parseDlsLinks(const QByteArray &html, const QUrl &page)
 {
-    const QString text = QString::fromUtf8(html);
-    // Every /dls/ anchor with its inner text, scored: the signed DOWNLOAD NOW
-    // (aio-red) button leads, named mirrors follow. Requiring ":" in the payload
-    // keeps the bare ad-gate /dls/<token>/ out (the TB2 scar).
-    static const QRegularExpression kAnchorRe(
-        QStringLiteral(R"RX(<a\b([^>]*)href="(https://getcomics\.org/dls/[^"]*:[^"]+)"([^>]*)>(.*?)</a>)RX"),
-        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    const auto site = TankorentSiteCatalog::load(TankorentSiteCatalog::defaultDirectory())
+                          .value(QStringLiteral("getcomics"));
+    auto links = TankorentSiteParse::directLinks(site, html, page);
+    // Only signed links on the publisher's own hosts. Bare tokens are ad gates.
+    links.removeIf([](const QString &link) {
+        const QUrl url(link);
+        const QString path = url.path();
+        const int colon = path.indexOf(':');
+        return (url.host() != "getcomics.org" && url.host() != "getcomics.info")
+            || !path.startsWith("/dls/") || colon <= 5 || colon == path.size() - 1;
+    });
+    return links;
+}
 
-    QList<QPair<int, QString>> scored;
-    QSet<QString> seen;
-    auto it = kAnchorRe.globalMatch(text);
-    while (it.hasNext()) {
-        const auto m = it.next();
-        QString url = m.captured(2);
-        url.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
-        if (seen.contains(url)) continue;
-        seen.insert(url);
-        const QString attrs = m.captured(1) + m.captured(3);
-        const QString inner = m.captured(4);
-        // pixeldrain is BLOCKED from this ISP — drop, never fall back to it
-        if (attrs.contains(QStringLiteral("pixeldrain"), Qt::CaseInsensitive)
-            || inner.contains(QStringLiteral("pixeldrain"), Qt::CaseInsensitive))
-            continue;
-        int score = 0;
-        if (attrs.contains(QStringLiteral("DOWNLOAD NOW"), Qt::CaseInsensitive)
-            || inner.contains(QStringLiteral("DOWNLOAD NOW"), Qt::CaseInsensitive)) score += 4;
-        if (attrs.contains(QStringLiteral("MAIN SERVER"), Qt::CaseInsensitive))  score += 3;
-        if (attrs.contains(QStringLiteral("aio-red"), Qt::CaseInsensitive))      score += 2;
-        scored.append({ score, url });
-    }
-    std::stable_sort(scored.begin(), scored.end(),
-                     [](const auto& a, const auto& b) { return a.first > b.first; });
-    QStringList urls;
-    for (const auto& p : scored) urls.append(p.second);
-    return urls;
+QUrl directArchiveUrl(const QUrl &redirect)
+{
+    if (redirect.scheme() != "https" || redirect.host() != "pixeldrain.com"
+        || !redirect.userInfo().isEmpty() || redirect.port(-1) != -1
+        || !redirect.path().startsWith("/u/"))
+        return {};
+    const QString id = redirect.path().mid(3);
+    if (id.isEmpty() || id.size() > 64) return {};
+    for (QChar ch : id)
+        if (ch.unicode() > 127 || !ch.isLetterOrNumber()) return {};
+    return QUrl("https://pixeldrain.com/api/file/" + id);
 }

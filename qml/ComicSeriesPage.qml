@@ -38,8 +38,8 @@ Item {
     signal backRequested()
     signal openExtensionsRequested()
     property var extensionsRef: typeof Extensions !== "undefined" ? Extensions : null
-    readonly property bool getComicsEnabled:
-        ExtensionCatalog.sourceEnabled(page.extensionsRef, "colosseum.well.getcomics.issues")
+    readonly property bool tankorentEnabled:
+        ExtensionCatalog.sourceEnabled(page.extensionsRef, "colosseum.well.indexers")
     signal minimizeRequested()
     signal fullscreenRequested()
     signal closeRequested()
@@ -184,18 +184,19 @@ Item {
         })
     }
 
-    function requestGetComics(owner, resume) {
-        if (!EssentialInstall.request(owner, page.Window.window, "colosseum.well.getcomics.issues", resume))
+    function requestTankorent(owner, resume) {
+        if (!EssentialInstall.request(owner, page.Window.window, "colosseum.well.indexers", resume))
             page.openExtensionsRequested()
     }
 
     function showTorrentSources(context) {
         const series = page.locgId
-        if (!ExtensionCatalog.sourceEnabled(typeof Extensions !== "undefined" ? Extensions : null,
-                                                "colosseum.well.indexers")
-                && EssentialInstall.request(page, page.Window.window, "colosseum.well.indexers", function() {
-                    if (page.locgId === series) torrentSources.show(context)
-                })) return
+        if (!page.tankorentEnabled) {
+            page.requestTankorent(page, function() {
+                if (page.locgId === series && page.tankorentEnabled) torrentSources.show(context)
+            })
+            return
+        }
         torrentSources.show(context)
     }
 
@@ -332,7 +333,8 @@ Item {
                 gcTag: "gc:" + page.gcTag
                 libraryEntry: page.collectionEntry()
                 onReadRequested: (chId, label) => { page.openChapterId = chId; page.openChapterLabel = label }
-                onAlternateSourcesRequested: (edition, chId) => page.showTorrentSources({
+                onSourcesRequested: (edition, chId, postUrl) => page.showTorrentSources({
+                    postUrl: postUrl,
                     issueId: chId,
                     seriesId: ledger.gcTag,          // already "gc:<tag>" — do not double-prefix
                     seriesTitle: page.seriesTitle,
@@ -349,11 +351,11 @@ Item {
             // ===== hero (live-flow fallback when the series isn't in the DB) =====
             SourceExtensionPrompt {
                 width: parent.width
-                visible: !page.dbSeries && !page.getComicsEnabled
+                visible: !page.dbSeries && !page.tankorentEnabled
                 namePrefix: "comicCatalogueSource"
-                message: qsTr("GetComics is needed to download these editions.")
-                actionLabel: qsTr("Set up GetComics")
-                onOpenExtensionsRequested: page.requestGetComics(page)
+                message: qsTr("Tankorent is needed to download these editions.")
+                actionLabel: qsTr("Set up Tankorent")
+                onOpenExtensionsRequested: page.requestTankorent(page)
             }
             Row {
                 visible: !page.dbSeries
@@ -531,20 +533,12 @@ Item {
                             }
                             function startDownload() {
                                 if (!row.dlStore || !row.chId.length) return
-                                if (!page.getComicsEnabled) {
-                                    page.requestGetComics(row, function() { row.primary() })
-                                    return
-                                }
-                                row.dlState = "queued"
-                                // one archive post = the volume unit; C++ does resolve→stream→extract
-                                Comics.downloadIssue(row.chId, row.modelData.postUrl, "gc:" + page.gcTag,
-                                                     page.seriesTitle, String(row.modelData.label || ""),
-                                                     (row.modelData.sizeMB || 0) * 1024 * 1024)
-                                Collection.add("tankoban", page.collectionEntry())
+                                page.showTorrentSources({ issueId: row.chId, seriesId: "gc:" + page.gcTag,
+                                    seriesTitle: page.seriesTitle, editionTitle: String(row.modelData.label || ""),
+                                    postUrl: row.gcUnmatched ? "" : row.modelData.postUrl,
+                                    bytes: (row.modelData.sizeMB || 0) * 1024 * 1024 })
                             }
                             function primary() {
-                                if (row.gcUnmatched) return           // honest dim — no fake verb
-                                if (row.dlState === "dead") return    // no usable source — retry can't win
                                 if (row.dlState === "done") row.openReader()
                                 else if (!row.inFlight) row.startDownload()
                             }
@@ -556,6 +550,8 @@ Item {
                             Component.onCompleted: refreshDl()
                             Connections {
                                 target: row.dlStore
+                                ignoreUnknownSignals: true
+                                function onResolving(cid) { if (cid === row.chId) row.dlState = "resolving" }
                                 function onProgress(cid, done, total) {
                                     if (cid !== row.chId) return
                                     row.dlState = "downloading"; row.dlDone = done; row.dlTotal = total
@@ -621,8 +617,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 34; height: 34
                                 Text { anchors.centerIn: parent
-                                    text: (row.gcUnmatched || row.dlState === "dead") ? ""
-                                        : (row.dlState === "done" ? "▸" : (row.inFlight ? "…" : "↓"))
+                                    text: (row.dlState === "done" ? "▸" : (row.inFlight ? "…" : "↓"))
                                     color: theme.inkDim; font.pixelSize: 18 }
                             }
 
@@ -636,7 +631,7 @@ Item {
 
                             MouseArea {
                                 id: rowMa; anchors.fill: parent; hoverEnabled: true
-                                cursorShape: (row.gcUnmatched || row.dlState === "dead") ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                cursorShape: Qt.PointingHandCursor
                                 onClicked: row.primary()
                             }
                             KeyboardAction {
@@ -644,7 +639,7 @@ Item {
                                 objectName: "comicIssueAction_" + row.modelData.issueId
                                 anchors.fill: parent
                                 pointerEnabled: false
-                                focusEnabled: !row.gcUnmatched && row.dlState !== "dead"
+                                focusEnabled: row.chId.length > 0
                                 accessibleName: "Open " + String(row.modelData.label || "issue")
                                 onTriggered: row.primary()
                             }
@@ -706,20 +701,13 @@ Item {
                             }
                             function primary() {
                                 if (typeof Comics === "undefined" || !crow.chId.length) return
-                                if (dlState === "dead") return        // no usable source — retry can't win
                                 if (dlState === "done") {
                                     page.openChapterId = crow.chId
                                     page.openChapterLabel = String(crow.modelData.name || "")
                                 } else if (!crow.inFlight) {
-                                    if (!page.getComicsEnabled) {
-                                        page.requestGetComics(crow, function() { crow.primary() })
-                                        return
-                                    }
-                                    crow.dlState = "queued"
-                                    Comics.downloadIssue(crow.chId, crow.modelData.url, "gc:" + page.gcTag,
-                                                         page.seriesTitle, String(crow.modelData.name || ""),
-                                                         (crow.modelData.sizeMB || 0) * 1024 * 1024)
-                                    Collection.add("tankoban", page.collectionEntry())
+                                    page.showTorrentSources({ issueId: crow.chId, seriesId: "gc:" + page.gcTag,
+                                        seriesTitle: page.seriesTitle, editionTitle: String(crow.modelData.name || ""),
+                                        postUrl: crow.modelData.url, bytes: (crow.modelData.sizeMB || 0) * 1024 * 1024 })
                                 }
                             }
                             function refreshDl() {
@@ -730,6 +718,8 @@ Item {
                             Component.onCompleted: refreshDl()
                             Connections {
                                 target: typeof Comics !== "undefined" ? Comics : null
+                                ignoreUnknownSignals: true
+                                function onResolving(cid) { if (cid === crow.chId) crow.dlState = "resolving" }
                                 function onProgress(cid, done, total) {
                                     if (cid !== crow.chId) return
                                     crow.dlState = "downloading"; crow.dlDone = done; crow.dlTotal = total
@@ -760,8 +750,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 34; height: 34
                                 Text { anchors.centerIn: parent
-                                    text: crow.dlState === "dead" ? ""
-                                        : (crow.dlState === "done" ? "▸" : (crow.inFlight ? "…" : "↓"))
+                                    text: (crow.dlState === "done" ? "▸" : (crow.inFlight ? "…" : "↓"))
                                     color: theme.inkDim; font.pixelSize: 18 }
                             }
                             Rectangle {
@@ -772,14 +761,14 @@ Item {
                             }
                             MouseArea {
                                 id: crowMa; anchors.fill: parent; hoverEnabled: true
-                                cursorShape: crow.dlState === "dead" ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                cursorShape: Qt.PointingHandCursor
                                 onClicked: crow.primary()
                             }
                             KeyboardAction {
                                 id: collectionKeyboard
                                 anchors.fill: parent
                                 pointerEnabled: false
-                                focusEnabled: crow.dlState !== "dead"
+                                focusEnabled: crow.chId.length > 0
                                 accessibleName: "Open " + String(crow.modelData.name || "collected edition")
                                 onTriggered: crow.primary()
                             }
@@ -848,6 +837,8 @@ Item {
     //      rides the global Comics object under the same edition chId. ----
     ComicTorrentSourcesPage {
         id: torrentSources
+        extensionsRef: page.extensionsRef
+        onDirectStarted: Collection.add("tankoban", page.collectionEntry())
         anchors.fill: parent
         z: 70
         backdrop: page.backdrop
