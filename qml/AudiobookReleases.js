@@ -140,6 +140,8 @@ function adapter(service) {
 }
 
 // A book page owns this temporary catalogue. A listing is never a library ID.
+// The page lists every upload that names the book; the user picks the edition
+// (Hemanth 2026-12-17: strict work matching hid real editions).
 function workMatches(matcher, title, author, releaseTitle, releaseAuthor) {
     if (!title || !author || !releaseTitle || !releaseAuthor) return false;
     if (matcher && typeof matcher.matchesWork === "function")
@@ -157,7 +159,6 @@ function editionFor(matcher, title, author, row, facts) {
         if (suffix && name.toLowerCase().endsWith(" - " + suffix.toLowerCase()))
             name = name.slice(0, -suffix.length - 3).trim();
     }
-    if (!workMatches(matcher, title, author, name, credit)) return null;
     return Object.assign({}, row, {
         title: name, author: credit, language: facts.language || row.language,
         format: facts.format || row.format, abridgement: facts.abridgement || "",
@@ -195,9 +196,9 @@ function bookCatalogue(title, author, matcher, done, service) {
             done([], true, true);
             return;
         }
-        for (const row of page.rows || []) {
-            if (!row.slug || seen[row.slug] || row.bundle) continue;
-            if (!workMatches(matcher, title, author, row.title, row.author || author)) continue;
+        // Box sets stay out: a pick here is filed as this one book.
+        for (const row of relevantRows(page.rows || [], title, "")) {
+            if (!row.slug || seen[row.slug] || isBundleTitle(row.title + " " + row.author)) continue;
             seen[row.slug] = true;
             pending.push(row);
         }
