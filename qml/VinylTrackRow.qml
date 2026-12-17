@@ -5,6 +5,8 @@ KeyboardAction {
     id: root
     required property var pageData
     required property int trackIndex
+    // Album page with a chosen downloaded copy: returns true when the copy played this song.
+    property var copyPlayer: null
     readonly property var track: (pageData && pageData.tracks ? pageData.tracks[trackIndex] : null) || ({
             title: "",
             seconds: 0
@@ -19,7 +21,7 @@ KeyboardAction {
     height: artistLine ? 62 : 57
     // Match the chapter/episode lists: the row wash carries keyboard focus.
     showFocusFrame: false
-    onTriggered: pageData.playTrack(trackIndex)
+    onTriggered: if (!(copyPlayer && copyPlayer(trackIndex))) pageData.playTrack(trackIndex)
     Theme {
         id: theme
     }

@@ -69,6 +69,39 @@ Flickable {
         && !!pageData.shownEdition.artist && !!pageData.shownEdition.name
     signal tankorentRequested(Item invoker)
     property var downloadedAlbums: []
+    // Your copies: Tankorent downloads of this catalogue album. The catalogue tracklist always
+    // stays; choosing a copy only changes what Play and the track rows play.
+    property var copies: []
+    property string chosenCopyId: ""
+    property var copyPlayer: null
+    signal copyChosen(string copyId)
+    function copyFormat(copy) {
+        const kinds = [];
+        Array.from(copy.paths || []).forEach(path => {
+            const kind = String(path).split(".").pop().toUpperCase();
+            if (kind && kind.length <= 4 && kinds.indexOf(kind) < 0) kinds.push(kind);
+        });
+        return kinds.join(" / ");
+    }
+    function copyName(copy) {
+        // The release folder inside the download says which edition this is.
+        const folder = String(copy.path || "").replace(/\\/g, "/");
+        const first = String((copy.paths || [])[0] || "").replace(/\\/g, "/");
+        const inner = first.startsWith(folder + "/") ? first.slice(folder.length + 1).split("/") : [];
+        return inner.length > 1 ? inner[0] : String(copy.title || qsTr("Downloaded album"));
+    }
+    function copyFacts(copy, index) {
+        const count = Number(copy.trackCount) || 0;
+        const size = Number(copy.bytes) > 0 ? (Number(copy.bytes) / 1048576).toFixed(0) + " MB" : "";
+        return [qsTr("Copy %1").arg(index + 1), count + (count === 1 ? " track" : " tracks"), size, copyName(copy)]
+            .filter(Boolean).join("  ·  ");
+    }
+    readonly property var albumDownloadRecord: pageData && pageData.shownEdition ? pageData.shownEdition.sourceAlbum : null
+    readonly property bool albumDownloadAvailable: !!albumDownloadRecord && !!pageData
+        && typeof pageData.albumDownloadIndexes === "function"
+        && pageData.albumDownloadIndexes(albumDownloadRecord).length > 0
+    readonly property string albumDownloadState: albumDownloadAvailable
+        ? pageData.albumDownloadState(albumDownloadRecord) : ""
     property var vaultFileIdForTrack: null
     signal vaultCopyRequested(string fileId)
     function downloadedPathKey(path) {
@@ -93,8 +126,8 @@ Flickable {
     readonly property real personalTrackActionsWidth: personalTrackActionsVisible ? 80 : 0
     readonly property bool canQueueAlbum: queueActionsEnabled
         && typeof pageData.enqueueAlbum === "function"
-    readonly property string tankorentLabel: albumDownloaded ? qsTr("Downloaded")
-        : qsTr("Find lossless releases on Tankorent")
+    // Another edition can always be added: Your copies shows what is already here.
+    readonly property string tankorentLabel: qsTr("Find lossless releases on Tankorent")
     component AlbumButton: KeyboardAction {
         property bool primary: false
         height: 42
@@ -280,26 +313,15 @@ Flickable {
                 visible: root.tankorentAvailable
                 accessibleName: root.tankorentLabel
                 pointerFocusTarget: root
-                focusEnabled: visible && !root.albumDownloaded
                 width: Math.min(parent.width, 28 + sourceLabel.implicitWidth)
                 height: Math.max(36, sourceLabel.implicitHeight + 8)
-                cursorShape: root.albumDownloaded ? Qt.ArrowCursor : Qt.PointingHandCursor
-                onTriggered: if (!root.albumDownloaded) root.tankorentRequested(tankorentAction)
+                onTriggered: root.tankorentRequested(tankorentAction)
                 Image {
                     objectName: "vinylAlbumTankorentIcon"
                     anchors.verticalCenter: parent.verticalCenter
                     width: 20; height: 20
                     fillMode: Image.PreserveAspectFit
-                    visible: !root.albumDownloaded
                     source: "../../assets/addon-logos/tankorent.png"
-                }
-                VinylControlIcon {
-                    objectName: "vinylAlbumDownloadedIcon"
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 20; height: 20
-                    visible: root.albumDownloaded
-                    symbol: "check"
-                    color: theme.gold
                 }
                 Text {
                     id: sourceLabel
@@ -310,7 +332,7 @@ Flickable {
                     text: root.tankorentLabel
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
-                    color: tankorentAction.interactionActive && !root.albumDownloaded ? theme.gold : theme.ink
+                    color: tankorentAction.interactionActive ? theme.gold : theme.ink
                     font.family: theme.display
                     font.pixelSize: 17
                 }
@@ -332,6 +354,8 @@ Flickable {
                     width: albumActionsRow.condensedPlay ? 42 : playContent.implicitWidth + 24
                     enabled: root.trackCount > 0
                     onTriggered: {
+                        if (root.chosenCopyId && root.copyPlayer && root.copyPlayer(-1))
+                            return;
                         if (typeof root.pageData.playShownAlbum === "function")
                             root.pageData.playShownAlbum();
                         else
@@ -432,6 +456,114 @@ Flickable {
                         enabled: root.albumPlaylistAvailable && root.pageData.personalEnabled
                             && !root.partialPlaylist && root.albumRowsForPlaylist().length > 0
                         onTriggered: root.pageData.addRowsToPlaylist(root.albumRowsForPlaylist(), true)
+                    }
+                }
+            }
+            // Download switch (yt-dlp): the catalogue tracklist itself, kept for offline play.
+            KeyboardAction {
+                id: albumDownloadSwitch
+                objectName: "vinylAlbumDownloadSwitch"
+                visible: root.albumDownloadAvailable
+                readonly property bool on: root.albumDownloadState === "downloaded" || root.albumDownloadState === "downloading"
+                width: parent.width
+                height: visible ? 40 : 0
+                pointerFocusTarget: root
+                accessibleName: qsTr("Download album")
+                accessibleDescription: root.albumDownloadState === "downloading" ? qsTr("Downloading")
+                    : on ? qsTr("On") : qsTr("Off")
+                onTriggered: root.pageData.setAlbumDownloaded(root.albumDownloadRecord, !on)
+                Text {
+                    anchors.left: parent.left
+                    anchors.right: switchTrack.left
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.albumDownloadState === "downloading" ? qsTr("Downloading album")
+                        : root.albumDownloadState === "downloaded" ? qsTr("Downloaded") : qsTr("Download album")
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: albumDownloadSwitch.interactionActive ? theme.gold : theme.ink
+                    font.family: theme.display
+                    font.pixelSize: 17
+                }
+                Rectangle {
+                    id: switchTrack
+                    objectName: "vinylAlbumDownloadSwitchTrack"
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 42; height: 24; radius: 12
+                    color: albumDownloadSwitch.on ? theme.gold : theme.glassTint
+                    border.color: albumDownloadSwitch.on ? theme.gold : theme.edge
+                    Rectangle {
+                        width: 18; height: 18; radius: 9
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: albumDownloadSwitch.on ? parent.width - width - 3 : 3
+                        color: albumDownloadSwitch.on ? theme.biblioWashBottom : theme.inkDim
+                        Behavior on x { NumberAnimation { duration: 120 } }
+                    }
+                }
+            }
+            Column {
+                id: copiesSection
+                objectName: "vinylAlbumCopies"
+                // As in Biblio: one copy simply plays; a choice appears once there are two.
+                visible: root.copies.length > 1
+                width: parent.width
+                spacing: 6
+                Text {
+                    objectName: "vinylYourCopies"
+                    text: qsTr("Your copies")
+                    color: theme.ink
+                    font.family: theme.display
+                    font.pixelSize: 22
+                    topPadding: 6
+                }
+                Repeater {
+                    model: copiesSection.visible ? root.copies : []
+                    delegate: KeyboardAction {
+                        id: copyChoice
+                        required property var modelData
+                        required property int index
+                        readonly property var copy: modelData
+                        readonly property bool chosen: root.chosenCopyId === copy.id
+                        objectName: "vinylAlbumCopy_" + index
+                        width: copiesSection.width
+                        height: 58
+                        pointerFocusTarget: root
+                        accessibleName: copyTitle.text + ", " + copyInfo.text
+                        accessibleDescription: chosen ? qsTr("Chosen") : ""
+                        onTriggered: root.copyChosen(copy.id)
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 12
+                            color: copyChoice.interactionActive ? theme.glassHi : copyChoice.chosen ? "#14edc462" : theme.glassTint
+                            border.color: copyChoice.visualFocus ? theme.gold : copyChoice.chosen ? "#66edc462" : theme.edge
+                        }
+                        Column {
+                            x: 14
+                            width: parent.width - x - 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 3
+                            Text {
+                                id: copyTitle
+                                width: parent.width
+                                text: qsTr("%1 edition").arg(root.copyFormat(copyChoice.copy) || qsTr("Local"))
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: theme.ink
+                                font.family: theme.display
+                                font.pixelSize: 16
+                            }
+                            Text {
+                                id: copyInfo
+                                width: parent.width
+                                text: root.copyFacts(copyChoice.copy, copyChoice.index)
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: theme.inkDim
+                                font.family: theme.ui
+                                font.pixelSize: 12
+                            }
+                        }
                     }
                 }
             }
@@ -563,6 +695,7 @@ Flickable {
                         id: trackVisual
                         trackIndex: parent.index
                         pageData: root.pageData
+                        copyPlayer: root.chosenCopyId ? root.copyPlayer : null
                         width: parent.compactTrackActions ? parent.width : Math.max(0, parent.width - parent.trackActionWidth)
                         height: parent.baseTrackHeight
                     }

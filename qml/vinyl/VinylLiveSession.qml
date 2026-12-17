@@ -1049,6 +1049,52 @@ Item {
     readonly property bool downloadedPlayingSong: isSongDownloaded(playingDownloadAlbum,playingDownloadIndex)
     readonly property string playingSongDownloadState: songDownloadState(playingDownloadAlbum,playingDownloadIndex)
     function downloadPlayingSong(){return downloadSong(playingDownloadAlbum,playingDownloadIndex);}
+    // Album download switch (yt-dlp). The catalogue tracklist is the copy: each available
+    // song goes through the same per-song download as the song page, so the album keeps its
+    // original order and every song plays offline from the catalogue page.
+    function albumDownloadIndexes(album) {
+        album=albumData(album);
+        var type=String(album && album.type || "").toLowerCase();
+        if(!album || type==="playlist" || type==="song") return [];
+        return (album.tracks || []).map((t,i)=>i).filter(i=>canDownloadSong(album,i));
+    }
+    function albumDownloadState(album) {
+        var revision=downloadRevision;
+        var indexes=albumDownloadIndexes(album);
+        if(!indexes.length) return "";
+        var done=0, busy=0;
+        indexes.forEach(i=>{
+            if(isSongDownloaded(album,i)) done++;
+            else {var state=songDownloadState(album,i);if(state && state!=="failed") busy++;}
+        });
+        return done===indexes.length ? "downloaded" : done+busy===indexes.length ? "downloading"
+            : done+busy>0 ? "partial" : "";
+    }
+    function setAlbumDownloaded(album,enabled) {
+        album=albumData(album);
+        var indexes=albumDownloadIndexes(album);
+        if(!indexes.length) return false;
+        if(enabled) {
+            var started=0;
+            indexes.forEach(i=>{
+                var state=songDownloadState(album,i);
+                if(isSongDownloaded(album,i) || (state && state!=="failed")) return;
+                if(downloadSong(album,i)) started++;
+            });
+            return started>0 || albumDownloadState(album)!=="";
+        }
+        var scope=profileScope;
+        var videos=new Set(indexes.map(i=>LibraryProjection.downloadRecordingId(album.tracks[i])));
+        var titles=new Set(indexes.map(i=>String(album.tracks[i].title || "")));
+        // Unfinished jobs carry the song title and album art; finished ones their recording.
+        (downloadStore.musicJobs(scope) || []).forEach(job=>{
+            if(job.art===album.cover && titles.has(String(job.title || ""))) downloadStore.cancelJob(job.id);
+        });
+        (downloadStore.downloadedMusic(scope) || []).forEach(row=>{
+            if(row.music && videos.has(row.music.videoId)) downloadStore.removeMusic(row.id,scope);
+        });
+        return true;
+    }
     function cancelQueueRequest() {queueRequest=-1;pendingCataloguePlay=null;pendingEnqueues=[];if(source) source.cancel("queue");}
     function playCatalogueAlbum(id,shuffleOrder,index,trackId) {
         if(shuttingDown || !profileActive || !source) return;

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
+import QtCore
 import Colosseum.Vinyl 1.0
 import ".."
 import "VinylCardPresentation.js" as Presentation
@@ -82,16 +83,205 @@ Item {
     readonly property bool albumSourcesAllowed: root.lifecycleActive && root.canEnterVinyl
         && root.page === "album" && !root.openingAlbum && !root.searchOpen
     onAlbumSourcesAllowedChanged: if (!albumSourcesAllowed && albumSourcesOpen) albumSources.item.hide()
-    // "Open in Vinyl" from Downloads: the library album whose tracks are these downloaded files.
-    function openDownloadedAlbum(download) {
-        if (!canEnterVinyl) return false;
-        const key = path => String(path || "").replace(/\\/g, "/").toLowerCase();
-        const files = (download && download.paths || []).map(key);
-        const albums = worldData.localAlbums || [];
-        const target = albums.find(album => (album.tracks || []).some(track => files.indexOf(key(track.localPath)) >= 0));
-        if (!target) { showLibrary(); return false; }
-        openAlbum(target.id);
+    // ── Your copies ───────────────────────────────────────────────────────────
+    // A Tankorent album download is a COPY of a catalogue album, never its replacement.
+    // The catalogue page keeps the original tracklist; each ready, imported download whose
+    // albumEditionId (or remembered link) names that edition is listed under Your copies.
+    // Copy identity = the download row's id (its info hash), so two editions of one album
+    // are two rows sharing albumEditionId. Links and the chosen copy persist per device.
+    Settings {
+        id: albumCopySettings
+        category: "vinylAlbumCopies"
+        property string links: "{}"
+        property string chosen: "{}"
+    }
+    property var copyLinks: ({})
+    property var chosenCopies: ({})
+    function readCopySettings() {
+        try { copyLinks = JSON.parse(albumCopySettings.links || "{}") || {}; } catch (e) { copyLinks = {}; }
+        try { chosenCopies = JSON.parse(albumCopySettings.chosen || "{}") || {}; } catch (e) { chosenCopies = {}; }
+    }
+    function linkCopy(copyId, editionId, browseId) {
+        if (!copyId || !editionId) return;
+        const next = Object.assign({}, copyLinks);
+        next[copyId] = {editionId: String(editionId), browseId: String(browseId || "")};
+        copyLinks = next;
+        albumCopySettings.links = JSON.stringify(next);
+    }
+    function chooseCopy(editionId, copyId) {
+        if (!editionId || !copyId) return;
+        const next = Object.assign({}, chosenCopies);
+        next[editionId] = copyId;
+        chosenCopies = next;
+        albumCopySettings.chosen = JSON.stringify(next);
+    }
+    function copyPathKey(path) { return String(path || "").replace(/\\/g, "/").toLowerCase(); }
+    function copyEditionId(row) {
+        return String(row && (row.albumEditionId || (copyLinks[row.id] || {}).editionId) || "");
+    }
+    function copiesForEdition(edition) {
+        if (!edition || !edition.id || edition.origin === "local") return [];
+        return downloadedAlbums.filter(row => row.availability === "ready" && row.imported !== false
+            && copyEditionId(row) === edition.id && copyTracks(row).length > 0)
+            .sort((a, b) => Number(b.addedAt || 0) - Number(a.addedAt || 0));
+    }
+    // The download's own files, as Vinyl imported them, in disc / folder / track order.
+    function copyTracks(row) {
+        const wanted = new Set(Array.from(row && row.paths || []).map(copyPathKey));
+        if (!wanted.size) return [];
+        const found = [];
+        (worldData.localAlbums || []).forEach(album => (album.tracks || []).forEach(track => {
+            if (wanted.has(copyPathKey(track.localPath)))
+                found.push(Object.assign({}, track, {cover: track.cover || album.cover || ""}));
+        }));
+        const folder = path => copyPathKey(path).replace(/\/[^/]*$/, "");
+        return found.sort((a, b) => (Number(a.disc) || 1) - (Number(b.disc) || 1)
+            || folder(a.localPath).localeCompare(folder(b.localPath), undefined, {numeric: true})
+            || (Number(a.number) || 0) - (Number(b.number) || 0)
+            || copyPathKey(a.localPath).localeCompare(copyPathKey(b.localPath), undefined, {numeric: true}));
+    }
+    // A playable album record for one copy. The catalogue edition (when known) names it.
+    function copyAlbum(row, edition) {
+        const tracks = copyTracks(row);
+        if (!tracks.length) return null;
+        const named = edition && edition.origin !== "local" ? edition : null;
+        const artists = named && named.artists && named.artists.length ? named.artists.slice()
+            : [String(row.artist || "")].filter(Boolean);
+        const id = "vinyl:local-copy:" + row.id;
+        return {id: id, browseId: id, origin: "local", type: "Album", copyOf: copyEditionId(row),
+            title: named ? named.name : String(row.title || "Album"), artists: artists, artistIds: [],
+            cover: (named && named.cover) || tracks[0].cover || "", year: named ? named.year : "",
+            tracks: tracks.map(track => Object.assign({}, track, {disc: Number(track.disc) || 1}))};
+    }
+    readonly property var shownCopies: {
+        const revision = [downloadedAlbums, worldData.localAlbums, copyLinks];
+        return copiesForEdition(session.shownEdition);
+    }
+    readonly property string shownCopyId: {
+        const copies = shownCopies;
+        if (!copies.length) return "";
+        const choice = chosenCopies[session.shownEditionId];
+        return copies.some(copy => copy.id === choice) ? choice : copies[0].id;
+    }
+    // Album page Play / track rows: true when the chosen copy handled it. A catalogue song
+    // missing from the copy streams instead (returns false).
+    function playShownCopy(index) {
+        const row = shownCopies.find(copy => copy.id === shownCopyId);
+        const album = row && copyAlbum(row, session.shownEdition);
+        if (!album) return false;
+        let at;
+        if (index !== undefined && index >= 0) {
+            let flat = index;
+            for (let d = 0; d < session.shownDisc; d++) flat += session.shownEdition.discs[d].length;
+            const wanted = (session.shownEdition.sourceAlbum.tracks || [])[flat];
+            const key = session.albumTitleKey(wanted && wanted.title);
+            at = key ? album.tracks.findIndex(track => session.albumTitleKey(track.title) === key) : -1;
+            if (at < 0) return false;
+        }
+        session.playAlbum(album, at);
         return true;
+    }
+    // Downloads poster centre: play this copy in track order. Works offline.
+    function playDownloadedAlbum(download) {
+        if (!canEnterVinyl || !download) return false;
+        const row = downloadedAlbums.find(item => item.id === download.id) || download;
+        const album = copyAlbum(row, session.shownEditionId === copyEditionId(row) ? session.shownEdition : null);
+        if (!album) return false;
+        session.playAlbum(album);
+        return true;
+    }
+    // Downloads poster elsewhere (and Library cards of a downloaded copy): the catalogue album
+    // with this copy chosen. Offline, or with no catalogue match, the copy opens on its own.
+    property var copyOpen: null
+    function openDownloadedAlbum(download) {
+        if (!canEnterVinyl || !download) return false;
+        const row = downloadedAlbums.find(item => item.id === download.id) || download;
+        const editionId = copyEditionId(row);
+        const link = copyLinks[row.id] || {};
+        if (editionId) chooseCopy(editionId, row.id);
+        if (link.browseId) return openCopyCatalogue(row, link.browseId);
+        const query = [row.artist, row.title].filter(Boolean).join(" ").trim();
+        // One lookup on the album search lane (the provider admits no other for catalogue pages),
+        // never while a search of the listener's own is loading there.
+        if (!query || !session.source || session.catalogueRequests.albums) return openCopyLocally(row);
+        cancelCopyOpen();
+        const request = session.source.request("search-albums", "cataloguePage", query, {kind: "albums", cursor: {}});
+        if (request < 0) return openCopyLocally(row);
+        copyOpen = {row: row, request: request};
+        copyOpenTimeout.restart();
+        return true;
+    }
+    function cancelCopyOpen() {
+        copyOpenTimeout.stop();
+        if (copyOpen && copyOpen.request >= 0 && session.source) session.source.cancel("search-albums");
+        copyOpen = null;
+    }
+    function acceptCopyCatalogue(data, failure) {
+        const pending = copyOpen;
+        cancelCopyOpen();
+        if (!pending || !canEnterVinyl) return;
+        const row = pending.row;
+        const editionId = copyEditionId(row);
+        const fold = text => String(text || "").toLowerCase().replace(/\s+/g, " ").trim();
+        const plain = !failure && data ? session.plainData(data) : null;
+        const records = plain && Array.isArray(plain.items) ? plain.items : [];
+        // An edition id is exact. An older download without one only links to the single
+        // release whose full title and artist both equal its own; anything else stays local.
+        const matches = records.filter(record => record && record.browseId && (editionId ? record.id === editionId
+            : fold(record.title) === fold(row.title) && fold((record.artists || []).join(", ")) === fold(row.artist)));
+        console.info("[vinyl-copies] catalogue lookup:", failure ? "failed" : records.length + " albums, " + matches.length + " match");
+        if (matches.length !== 1) { openCopyLocally(row); return; }
+        linkCopy(row.id, matches[0].id, matches[0].browseId);
+        chooseCopy(matches[0].id, row.id);
+        openCopyCatalogue(row, matches[0].browseId);
+    }
+    function openCopyCatalogue(row, browseId) {
+        copyOpen = {row: row, request: -1, browseId: browseId};
+        openAlbum(browseId);   // a refused or failed open lands in failAlbumOpen: the copy alone
+        return true;
+    }
+    function openCopyLocally(row) {
+        copyOpen = null;
+        const album = copyAlbum(row, null);
+        if (!album) { showLibrary(); return false; }
+        session.cancelBrowse();
+        pendingAlbumRoute = null;
+        pushRoute();
+        session.shownEdition = session.normalize(album);
+        session.shownDisc = 0;
+        searchSnapshot = null;
+        searchOriginCatalogue = null;
+        searchOpen = false;
+        artistSearchOpen = false;
+        page = "album";
+        Qt.callLater(parkFocus);
+        return true;
+    }
+    // The copy a Library card's local album belongs to, when that copy knows its catalogue album.
+    function downloadedCopyForLocalAlbum(id) {
+        const album = (worldData.localAlbums || []).find(item => item.id === id);
+        if (!album) return null;
+        const paths = new Set((album.tracks || []).map(track => copyPathKey(track.localPath)));
+        return downloadedAlbums.find(row => row.availability === "ready" && copyEditionId(row)
+            && Array.from(row.paths || []).some(path => paths.has(copyPathKey(path)))) || null;
+    }
+    Timer {
+        id: copyOpenTimeout
+        // The search queues behind Vinyl's own start-up shelves on a cold provider.
+        interval: 25000
+        onTriggered: {
+            const pending = root.copyOpen;
+            console.info("[vinyl-copies] catalogue lookup timed out; opening the copy alone");
+            if (pending && pending.request >= 0) { root.cancelCopyOpen(); root.openCopyLocally(pending.row); }
+        }
+    }
+    Connections {
+        target: session.source
+        function onCompleted(lane, requestId, data, failure) {
+            if (lane === "search-albums" && root.copyOpen && requestId === root.copyOpen.request)
+                root.acceptCopyCatalogue(data, failure);
+        }
+        ignoreUnknownSignals: true
     }
     function openDownloadedTrack(item) {
         if (!canEnterVinyl || !item || item.kind !== "music" || !session.downloadStore) return false;
@@ -657,14 +847,22 @@ Item {
 
     function failAlbumOpen() {
         const origin = pendingAlbumRoute;
-        if (!origin) return;
+        const copy = copyOpen && copyOpen.browseId ? copyOpen.row : null;
+        copyOpen = null;
+        if (!origin) { if (copy) openCopyLocally(copy); return; }
         pendingAlbumRoute = null;
         session.markCatalogueOpenFailed(origin.openKey, true);
+        if (copy) { openCopyLocally(copy); return; }
         if (!origin.homeAction) root.restoreAlbumOrigin(origin);
     }
 
     function openAlbum(id,action,item) {
         if (!root.canEnterVinyl) { root.resetUnavailableSession(); return; }
+        if (!action && String(id || "").startsWith("vinyl:local-")) {
+            // A Tankorent copy opens as its catalogue album with this copy chosen.
+            const copy = root.downloadedCopyForLocalAlbum(String(id));
+            if (copy) { root.openDownloadedAlbum(copy); return; }
+        }
         const key = String((item ? (item.catalogueItem || item).id : "") || id || "");
         if (pendingAlbumRoute && pendingAlbumRoute.openKey === key && pendingAlbumRoute.homeAction === (action || ""))
             return;
@@ -1611,6 +1809,7 @@ Item {
         onAlbumOpened: {
             if(!root.canEnterVinyl){session.cancelBrowse();root.pendingAlbumRoute=null;root.resetUnavailableSession();return;}
             var pending=root.pendingAlbumRoute;
+            root.copyOpen=null;
             if (pending) session.markCatalogueOpenFailed(pending.openKey, false);
             if(pending && pending.homeAction) {
                 root.pendingAlbumRoute=null;
@@ -1896,6 +2095,10 @@ Item {
             enabled: !root.albumSourcesOpen
             tankorentEnabled: !!root.albumTorrentService
             downloadedAlbums: root.downloadedAlbums
+            copies: root.shownCopies
+            chosenCopyId: root.shownCopyId
+            copyPlayer: root.playShownCopy
+            onCopyChosen: copyId => root.chooseCopy(session.shownEditionId, copyId)
             vaultFileIdForTrack: root.vaultFileIdForTrack
             onVaultCopyRequested: fileId => {
                 if (!root.vaultMusicRoute) return
@@ -2051,6 +2254,12 @@ Item {
                 const started = root.albumSourcesAllowed && root.albumSourcesEditionId === session.shownEditionId
                     && querySource.downloadAlbum(named, session.profileScope);
                 if (!started) downloadError = "refused";
+                else {
+                    // Remember where this copy belongs so Downloads can reopen the catalogue page directly.
+                    const hash = String(row.infoHash || "").toLowerCase();
+                    if (/^[0-9a-f]{40}$/.test(hash)) root.linkCopy(hash, root.albumSourcesEditionId, release.browseId);
+                    root.chooseCopy(root.albumSourcesEditionId, hash);
+                }
                 // Success says nothing: the sheet closes (SourcesSheet.activateSource) and the dock pops
                 // with the gold Downloads chip, like every other download (win.totalActiveDownloads).
             }
@@ -2144,5 +2353,5 @@ Item {
             else root.showSong();
         }
     }
-    Component.onCompleted:{root.loadRouteDetail();root.componentReady=true;root.refreshDownloadedAlbums();Qt.callLater(root.queuePendingAlbumImports);session.refreshLibrary();if(root.canEnterVinyl)root.focusLibrary();else root.resetUnavailableSession();}
+    Component.onCompleted:{root.readCopySettings();root.loadRouteDetail();root.componentReady=true;root.refreshDownloadedAlbums();Qt.callLater(root.queuePendingAlbumImports);session.refreshLibrary();if(root.canEnterVinyl)root.focusLibrary();else root.resetUnavailableSession();}
 }

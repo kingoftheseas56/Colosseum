@@ -177,7 +177,7 @@ TestCase {
         verify(tankorent.activate());
         compare(invoker, tankorent);
     }
-    function test_downloadedAlbumShowsInertDownloadedStateInPlaceOfTankorent() {
+    function test_downloadedAlbumKeepsTankorentForAnotherEdition() {
         const page = createTemporaryObject(albumWithActions, host.contentItem);
         verify(page);
         const slot = findChild(page, "vinylAlbumTankorent");
@@ -190,29 +190,59 @@ TestCase {
         const completed = {artist: edition.artist, title: edition.name, albumEditionId: edition.id, availability: "ready"};
         const legacy = {artist: edition.artist, title: edition.name, availability: "ready"};
         page.downloadedAlbums = [legacy];
-        verify(!page.albumDownloaded, "an ambiguous old row leaves acquisition available");
+        verify(!page.albumDownloaded, "an ambiguous old row does not identify this edition");
         page.downloadedAlbums = [completed];
-        verify(page.albumDownloaded, "the exact edition is marked downloaded");
-        compare(slot.accessibleName, "Downloaded");
-        verify(findChild(slot, "vinylAlbumDownloadedIcon").visible);
-        verify(!findChild(slot, "vinylAlbumTankorentIcon").visible, "the Tankorent logo yields to the state");
-        compare(findChild(slot, "vinylAlbumTankorentLabel").text, "Downloaded");
+        verify(page.albumDownloaded, "the exact edition is recognised as downloaded");
+        // Your copies shows what is here; Tankorent stays open for another edition.
+        compare(slot.accessibleName, "Find lossless releases on Tankorent");
+        verify(findChild(slot, "vinylAlbumTankorentIcon").visible);
         let requests = 0;
         page.tankorentRequested.connect(() => requests++);
-        slot.activate();
-        compare(requests, 0, "Downloaded is inert: it must not reopen the sources sheet");
-        page.pageData.snapshotEdition = Object.assign({}, edition, {id: "another-edition"});
-        page.pageData.shownEditionId = "another-edition";
-        verify(!page.albumDownloaded, "a release with the same artist and title can still be acquired");
-        compare(slot.accessibleName, "Find lossless releases on Tankorent");
         verify(slot.activate());
-        compare(requests, 1);
-        page.pageData.snapshotEdition = edition;
-        page.pageData.shownEditionId = edition.id;
+        compare(requests, 1, "a downloaded album can still look for another release");
         page.downloadedAlbums = [Object.assign({}, completed, {availability: "partial"})];
-        verify(!page.albumDownloaded, "a partial copy clears the Downloaded state");
+        verify(!page.albumDownloaded, "a partial copy clears the downloaded state");
         page.downloadedAlbums = [];
-        verify(!page.albumDownloaded, "a deleted row clears the Downloaded state");
+        verify(!page.albumDownloaded, "a deleted row clears the downloaded state");
+    }
+    function test_yourCopiesKeepTheTracklistAndChooseWhatPlays() {
+        const page = createTemporaryObject(albumWithActions, host.contentItem);
+        verify(page);
+        const section = findChild(page, "vinylAlbumCopies");
+        verify(section && !section.visible, "no copies, no section");
+        const tracks = page.trackCount;
+        const flac = {id: "a".repeat(40), title: "Album", path: "/music/Album-AAAA", bytes: 314572800, trackCount: 2,
+                      paths: ["/music/Album-AAAA/Album (2007) [FLAC]/01.flac", "/music/Album-AAAA/Album (2007) [FLAC]/02.flac"]};
+        const mp3 = {id: "b".repeat(40), title: "Album", path: "/music/Album-BBBB", bytes: 104857600, trackCount: 1,
+                     paths: ["/music/Album-BBBB/02.mp3"]};
+        page.copies = [mp3];
+        verify(!section.visible, "one copy simply plays, as in Biblio");
+        page.copies = [flac, mp3];
+        tryCompare(section, "visible", true);
+        compare(page.trackCount, tracks, "copies never replace the catalogue tracklist");
+        verify(!findChild(page, "vinylAlbumCopyCatalogue"), "the choice is between copies only");
+        const first = findChild(page, "vinylAlbumCopy_0");
+        const second = findChild(page, "vinylAlbumCopy_1");
+        verify(first && second);
+        verify(first.accessibleName.indexOf("FLAC edition") === 0, first.accessibleName);
+        verify(first.accessibleName.indexOf("Copy 1") > 0 && first.accessibleName.indexOf("300 MB") > 0);
+        verify(first.accessibleName.indexOf("Album (2007) [FLAC]") > 0, "the release folder names the copy");
+        verify(second.accessibleName.indexOf("MP3 edition") === 0);
+        page.chosenCopyId = mp3.id;
+        verify(second.chosen && !first.chosen);
+        let chosen = "";
+        page.copyChosen.connect(id => chosen = id);
+        verify(first.activate());
+        compare(chosen, flac.id);
+        let played = [];
+        page.copyPlayer = index => { played.push(index); return true; };
+        verify(findChild(page, "vinylAlbumPlay").activate());
+        compare(played, [-1], "Play uses the chosen copy");
+        verify(findChild(page, "vinylTrackRow_0").activate());
+        compare(played, [-1, 0], "a track row plays that song from the chosen copy");
+        page.chosenCopyId = "";
+        verify(findChild(page, "vinylTrackRow_0").activate());
+        compare(played, [-1, 0], "with no copy chosen the catalogue streams");
     }
     function test_localAlbumRequiresOneCompleteDownloadCopy() {
         const page = createTemporaryObject(albumWithActions, host.contentItem);

@@ -36,7 +36,28 @@ function commands() {
             arguments:{action:"required string: pause, resume, seek, previous, next or play-occurrence",
                 occurrenceId:"required string: active occurrence ID, or target ID for play-occurrence",
                 seconds:"required finite number for seek: position in seconds"},
-            returns:"Request acceptance and current Vinyl playback and queue summary."}
+            returns:"Request acceptance and current Vinyl playback and queue summary."},
+        {name:"vinyl.copies", description:"Read the shown album's Your copies and its download switch.",
+            arguments:{},
+            returns:"Edition, track count, catalogue and downloaded copies with the chosen one, and the download switch state."},
+        {name:"vinyl.choose-copy", description:"Choose what the shown album plays: a downloaded copy or the catalogue.",
+            arguments:{copyId:"required string: a copy ID from vinyl.copies"},
+            returns:"The chosen copy ID."},
+        {name:"vinyl.play-shown", description:"Press Play, or a track row, on the shown album page.",
+            arguments:{index:"optional integer: zero-based track index on the shown disc"},
+            returns:"Request acceptance and current Vinyl playback and queue summary."},
+        {name:"vinyl.downloads", description:"List finished Tankorent album downloads (copies) for this profile.",
+            arguments:{},
+            returns:"Copy IDs, album edition IDs, titles, track counts and availability."},
+        {name:"vinyl.open-download", description:"Open a downloaded copy the way a Downloads poster does (outside its centre).",
+            arguments:{downloadId:"required string: copy ID from vinyl.downloads"},
+            returns:"Request acceptance. Poll vinyl.album and vinyl.copies."},
+        {name:"vinyl.play-download", description:"Play a downloaded copy the way a Downloads poster centre does.",
+            arguments:{downloadId:"required string: copy ID from vinyl.downloads"},
+            returns:"Request acceptance and current Vinyl playback and queue summary."},
+        {name:"vinyl.delete-download", strict:true, description:"Delete one downloaded copy and its files.",
+            arguments:{downloadId:"required string: copy ID from vinyl.downloads", confirm:"required boolean: true"},
+            returns:"Whether the copy was deleted."}
     ];
 }
 
@@ -94,8 +115,56 @@ function playback(session) {
         position:session.position,
         duration:session.duration,
         shuffle:session.shuffleEnabled,
-        repeat:session.repeatMode
+        repeat:session.repeatMode,
+        albumId:isId(session.playingEdition.id) ? session.playingEdition.id : "",
+        origin:label(session.playingEdition.origin || ""),
+        title:row ? label(row.title) : ""
     };
+}
+
+function copyRow(row, chosenId) {
+    return {id:isId(row.id) ? row.id : "", editionId:isId(row.albumEditionId) ? row.albumEditionId : "",
+        title:label(row.title), artist:label(row.artist), trackCount:Number(row.trackCount) || 0,
+        availability:label(row.availability || ""), imported:row.imported !== false, chosen:row.id === chosenId};
+}
+
+function copies(world, session, command, args) {
+    if (command === "vinyl.downloads")
+        return {profileScope:isId(session.profileScope) ? session.profileScope : "",
+            items:world.downloadedAlbums.map(function(row) { return copyRow(row, ""); })};
+    if (command === "vinyl.copies") {
+        if (world.page !== "album") return {status:"unavailable"};
+        var record = session.shownEdition.sourceAlbum;
+        return {status:"ready", editionId:isId(session.shownEditionId) ? session.shownEditionId : "",
+            origin:label(session.shownEdition.origin || ""), trackCount:session.totalTracks(session.shownEdition),
+            copies:world.shownCopies.map(function(row) { return copyRow(row, world.shownCopyId); }),
+            downloadSwitch:record ? session.albumDownloadState(record) || "off" : "unavailable"};
+    }
+    if (command === "vinyl.choose-copy") {
+        var wanted = args.copyId;
+        if (!world.shownCopies.some(function(row) { return row.id === wanted; }))
+            return stale("That copy is not on the shown album.");
+        world.chooseCopy(session.shownEditionId, wanted);
+        return {accepted:true, chosen:world.shownCopyId};
+    }
+    if (command === "vinyl.play-shown") {
+        if (world.page !== "album") return stale("No album page is shown.");
+        var index = args.index === undefined ? -1 : args.index;
+        if (index !== -1 && !validIndex(index)) return invalid("Pass a zero-based track index.");
+        if (!(world.shownCopyId && world.playShownCopy(index))) {
+            if (index < 0) session.playShownAlbum(); else session.playTrack(index);
+        }
+        return acceptedPlayback(session);
+    }
+    var download = world.downloadedAlbums.find(function(row) { return row.id === args.downloadId; });
+    if (!isId(args.downloadId) || !download) return stale("That download is not in this profile.");
+    if (command === "vinyl.open-download")
+        return world.openDownloadedAlbum(download) ? {accepted:true} : failure("REQUEST_REJECTED", "Vinyl could not open that copy.");
+    if (command === "vinyl.play-download")
+        return world.playDownloadedAlbum(download) ? acceptedPlayback(session) : failure("REQUEST_REJECTED", "Vinyl could not play that copy.");
+    if (args.confirm !== true) return invalid("Pass confirm: true to delete this copy.");
+    var result = world.albumTorrentService.deleteAlbum(download.id, download.profileScope, download.path, download.addedAt);
+    return result && result.success ? {deleted:true} : failure("REQUEST_REJECTED", label(result && result.message || "Delete failed."));
 }
 
 function acceptedPlayback(session) {
@@ -323,6 +392,14 @@ function run(win, command, args) {
         });
         response.playback = playback(session);
         return response;
+    case "vinyl.copies":
+    case "vinyl.choose-copy":
+    case "vinyl.play-shown":
+    case "vinyl.downloads":
+    case "vinyl.open-download":
+    case "vinyl.play-download":
+    case "vinyl.delete-download":
+        return copies(world, session, command, args);
     case "vinyl.transport":
         if (session.ephemeralTrailer) return failure("BUSY", "A Universe trailer is using the Vinyl player.");
         return transport(session, args);
