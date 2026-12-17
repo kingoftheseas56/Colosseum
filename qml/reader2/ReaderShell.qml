@@ -603,7 +603,8 @@ FocusScope {
         id: syncBuffer
         anchors.fill: parent
         z: 2000
-        visible: shell.readAlongAvailable && (shell.syncFile === "" || ReadAlong.buffering)
+        visible: shell.readAlongAvailable && (shell.syncFile === "" || ReadAlong.buffering
+                 || (pluto.item?.waitingForPage ?? false))
         title: shell.bookTitle || shell.bookMeta?.title || ""
         author: shell.bookAuthor || shell.bookMeta?.author || ""
         cover: shell.bookMeta?.cover || shell.audioCover
@@ -851,7 +852,14 @@ FocusScope {
 
     // The Audio-tab rail previews without seeking. Release owns the single seek;
     // preserve alignment/navigation hooks without reapplying the controller's echo.
-    property bool audioRailCommitInProgress: false
+    property bool audioCommitInProgress: false
+    // LiveNarration.commitTime emits audioSeekRequested synchronously. If we
+    // already moved the player, acknowledge the time without replaying the seek.
+    function commitPlayerTime(file, ms) {
+        audioCommitInProgress = true
+        try { ReadAlong.commitTime(bookId, file, ms) }
+        finally { audioCommitInProgress = false }
+    }
     function dispatchScrub(phase, f) {
         if (!shell.audioSessionLive) return
         var session = shell.audioSession
@@ -871,9 +879,7 @@ FocusScope {
         shell.readAlongPreviewActive = false
         if (shell.readAlongAvailable) {
             shell.pendingReadAlongJump = true
-            shell.audioRailCommitInProgress = true
-            try { ReadAlong.commitTime(shell.bookId, session.currentIndex, timeMs) }
-            finally { shell.audioRailCommitInProgress = false }
+            shell.commitPlayerTime(session.currentIndex, timeMs)
             if (shell.canStartSync && !ReadAlong.buffering && !session.paused)
                 seekProgress.arm(timeMs / 1000)
         }
@@ -898,12 +904,13 @@ FocusScope {
         lastPlayhead = null
         followOn = true
         pendingReadAlongJump = true
-        ReadAlong.commitTime(bookId, file, timeMs)
+        // A word click (commitLocation) only resolves a time. A skip is
+        // already inside commitTime and will advance the controller on return.
+        if (play) commitPlayerTime(file, timeMs)
         if (readAlongFollowDetached) ReadAlong.returnToNarration()
-        if (play && !ReadAlong.buffering) {
-            audioSession.play()
-            if (canStartSync) seekProgress.arm(timeMs / 1000)
-        }
+        if (play && !ReadAlong.buffering) audioSession.play()
+        if (canStartSync && !ReadAlong.buffering && (play || !audioSession.paused))
+            seekProgress.arm(timeMs / 1000)
     }
 
     // A single read-along mode/enlargement edit from the panel: merge into appearance.readAlong,
@@ -993,7 +1000,9 @@ FocusScope {
             const speed = shell.audioSession?.speed || 1
             const timed = Object.assign({}, cue, { durationMs: cue.durationMs / speed || 0 })
             if (pluto.item) pluto.item.paint(timed)
-            paper.paintReadAlong(timed)
+            // Foliate still owns CFI relocation. Only animate the visible renderer.
+            if (!pluto.item?.visible && !pluto.item?.waitingForPage)
+                paper.paintReadAlong(timed)
         }
         function onNavigationRequested(location) {
             if (shell.pendingReadAlongJump || shell.syncSpine !== location.spineHref) {
@@ -1004,7 +1013,7 @@ FocusScope {
             else paper.ensureReadAlongVisible(location)          // comfort-zone follow
         }
         function onAudioSeekRequested(chapter, timeMs, play) {
-            if (!shell.audioRailCommitInProgress) shell.performControllerSeek(chapter, timeMs, play)
+            if (!shell.audioCommitInProgress) shell.performControllerSeek(chapter, timeMs, play)
         }
         function onFollowStateChanged() { shell.readAlongFollowState = ReadAlong.followState }
         function onPreviewChanged() { shell.readAlongPreviewLabel = L.previewLabelFrom(ReadAlong.preview).line }
@@ -1413,6 +1422,7 @@ FocusScope {
     ReaderPaper {
         id: paper
         anchors.fill: parent
+        opacity: pluto.item?.visible ? 0 : 1
         readerDebug: shell.readerDebug
         // Android: scene-based sheets need the foreign WebView hidden. Appearance uses
         // its own native overlay so the live page stays visible while settings change.
@@ -1632,8 +1642,10 @@ FocusScope {
         sourceComponent: PlutoSurface {
             prefs: L.readAlongFrom(shell.plutoAppearance)
             pixels: L.readAlongSize(prefs.size, shell.width)
-            paused: !!shell.audioSession?.paused || ReadAlong.buffering
+            matching: !shell.syncFile || ReadAlong.buffering
+            paused: !!shell.audioSession?.paused || matching
             detached: shell.readAlongFollowDetached
+            onVisibleChanged: if (visible) paper.clearReadAlong()
             onSeek: location => shell.seekWord(location)
             onWake: chrome.wake()
             onToggle: if (!chrome.anyPanelOpen && !ReadAlong.buffering) shell.audioPlayToggle()
@@ -1717,7 +1729,7 @@ FocusScope {
         // read-along Text Sync data (Task 6) — all inert while dormant (readAlongAvailable false)
         readAlongAvailable: shell.readAlongAvailable
         bookId: shell.bookId                       // resolves the Sync-status card to this book (Task 7)
-        narrationPage: L.readAlongFrom(shell.appearance)
+        narrationPage: L.readAlongFrom(shell.plutoAppearance)
         readAlongMode: shell.readAlongMode
         readAlongWordScale: shell.readAlongWordScale
         readAlongEffect: L.readAlongFrom(shell.appearance).effect

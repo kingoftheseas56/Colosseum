@@ -37,7 +37,9 @@ TestCase {
         function commitLocation(book, location) {
             if (location.canonicalStart === 15) audioSeekRequested(1, 12340, true)
         }
-        function commitTime(book, file, time) {}
+        // The real controller echoes a time commit synchronously. This must
+        // never make the shell issue a second commit for the same seek.
+        function commitTime(book, file, time) { audioSeekRequested(file, time, false) }
 
     }
     QtObject {
@@ -218,6 +220,21 @@ TestCase {
         shell.bookMeta = {resume:{readAlongKey:"missing"}}
         shell.openBook("legacy.epub")
         verify(!shell.readAlongAvailable)
+    }
+    function test_narrationSeekCommitsOnce() {
+        shell.openBook("legacy.epub")
+        shell.followOn = true
+        stub.calls = []
+        shell.audioSkip(-25)
+        compare(stub.names().join(","), "mark,word")
+        compare(stub.calls[1][1], 903)
+        stub.calls = []
+        shell.seekWord({canonicalStart: 15})
+        compare(stub.names().join(","), "mark,word")
+        compare(stub.calls[1][1], 12.34)
+        stub.calls = []
+        shell.dispatchScrub("commit", .5)
+        compare(stub.names().join(","), "mark,seek")
     }
     function test_desktopReadAlong() {
         shell.openBook("legacy.epub")
