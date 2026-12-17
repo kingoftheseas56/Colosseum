@@ -36,6 +36,10 @@ public:
     struct Request { QString method; QUrl url; QByteArray body; };
     Request buildRequest(int mirror) const;
 
+    // Milliseconds to wait before the next request to this site may go out;
+    // reserves that slot. Shared by searches and detail-page fetches.
+    static int reserveRequestSlot(const TankorentSite &site);
+
 private:
     void tryMirror(int mirror);
     void onFinished(QNetworkReply *reply, int mirror);

@@ -29,6 +29,15 @@ TankorentSiteIndexer::TankorentSiteIndexer(QNetworkAccessManager *nam, Tankorent
     loadPersistedHealth();
 }
 
+int TankorentSiteIndexer::reserveRequestSlot(const TankorentSite &site)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 last = lastRequestMs().value(site.id, 0);
+    const qint64 wait = qMax<qint64>(0, last + site.minIntervalMs - now);
+    lastRequestMs().insert(site.id, now + wait);
+    return static_cast<int>(wait);
+}
+
 TankorentSiteIndexer::~TankorentSiteIndexer()
 {
     cancel();
@@ -63,7 +72,8 @@ void TankorentSiteIndexer::search(const QString &query, int limit, const QString
     }
     m_limit = qBound(1, limit, 300);
     m_values = m_site.switchDefaults;
-    m_values.insert(QStringLiteral("query"), query.trimmed());
+    m_values.insert(QStringLiteral("query"),
+                    m_site.lowercaseQuery ? query.trimmed().toLower() : query.trimmed());
     // A site whose search needs a category gets its own "any" value.
     m_values.insert(QStringLiteral("category"),
                     categoryId.isEmpty() ? m_site.searchCategories.value(QStringLiteral("any")) : categoryId);
@@ -73,11 +83,7 @@ void TankorentSiteIndexer::search(const QString &query, int limit, const QString
     m_worstHealth = IndexerHealth::Unreachable;
 
     // Politeness: wait out the site's minimum gap before the first request.
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    const qint64 last = lastRequestMs().value(m_site.id, 0);
-    const qint64 wait = qMax<qint64>(0, last + m_site.minIntervalMs - now);
-    lastRequestMs().insert(m_site.id, now + wait);
-    QTimer::singleShot(static_cast<int>(wait), this, [this] {
+    QTimer::singleShot(reserveRequestSlot(m_site), this, [this] {
         if (!m_cancelled)
             tryMirror(0);
     });

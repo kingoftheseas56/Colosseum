@@ -1,0 +1,107 @@
+{
+  "format": 1,
+  "id": "audiobookbay",
+  "name": "AudioBookBay",
+  "version": "2026.12.17",
+  "notes": "Search uses the site's WordPress search feed (/?s=...&feed=rss2); queries go out lowercase because capitals redirect. The info hash and the edition facts (author, narrators, format, abridgement, language, size) are only on each book's page, read by the resolve stage for the one book picked.",
+  "worlds": [
+    "biblio"
+  ],
+  "access": "public",
+  "links": "torrent",
+  "mirrors": {
+    "strategy": "ordered",
+    "urls": [
+      "https://audiobookbay.lu"
+    ]
+  },
+  "politeness": {
+    "minIntervalMs": 1500,
+    "maxConcurrent": 1
+  },
+  "search": {
+    "request": {
+      "method": "GET",
+      "path": "/?s={query}&feed=rss2",
+      "lowercaseQuery": true
+    },
+    "response": "rss",
+    "rows": "item",
+    "fields": {
+      "title": {
+        "from": "title"
+      },
+      "detailsUrl": {
+        "from": "link",
+        "parse": "url"
+      },
+      "published": {
+        "from": "pubDate",
+        "parse": "date"
+      }
+    }
+  },
+  "resolve": {
+    "request": {
+      "method": "GET",
+      "path": "{detailsUrl}"
+    },
+    "response": "html",
+    "fields": {
+      "title": {
+        "from": "h1[itemprop='name']"
+      },
+      "infoHash": {
+        "from": "td",
+        "label": "Info Hash"
+      },
+      "size": {
+        "from": "td",
+        "label": "Combined File Size",
+        "parse": "size"
+      },
+      "author": {
+        "from": "span.author",
+        "all": true
+      },
+      "narrator": {
+        "from": "span.narrator",
+        "all": true
+      },
+      "format": {
+        "from": "span.format"
+      },
+      "bitrate": {
+        "from": "span.bitrate"
+      },
+      "edition": {
+        "from": "span.is_abridged"
+      },
+      "language": {
+        "from": "[itemprop='inLanguage']"
+      }
+    }
+  },
+  "categories": {
+    "search": {
+      "audiobooks": "",
+      "biblio": ""
+    }
+  },
+  "signals": {
+    "rejectExtensions": [
+      ".exe",
+      ".scr",
+      ".lnk"
+    ]
+  },
+  "canary": {
+    "query": "sherlock holmes",
+    "world": "audiobooks",
+    "minResults": 3,
+    "requireFields": [
+      "title",
+      "detailsUrl"
+    ]
+  }
+}

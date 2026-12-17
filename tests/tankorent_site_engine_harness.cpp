@@ -9,6 +9,8 @@
 #include "torrent/TankorentSite.h"
 #include "torrent/TankorentSiteIndexer.h"
 #include "torrent/TankorentSiteSync.h"
+#include "torrent/TankorentSiteResolver.h"
+#include "torrent/TankorentHtml.h"
 #include "torrent/TankorentWorkerIndexer.h"
 
 #include <QCoreApplication>
@@ -195,8 +197,51 @@ void deterministic()
     check(!TankorentSite::fromJson(QByteArray(kPirateBay).replace("https://apibay.org", "http://apibay.org"), bad, &error),
           "plain-http mirrors are refused");
     check(TankorentSite::fromJson(QByteArray(kPirateBay).replace("\"json\"", "\"html\""), bad, &error)
-              && !bad.engineSupports(),
-          "html sites load but the engine leaves them to the Worker for now");
+              && bad.engineSupports(),
+          "html sites load and run on the engine");
+
+    {
+        // Web pages: rows by selector, label fields, "all" fields, and the resolve stage.
+        TankorentSite page;
+        QString pageError;
+        const bool pageOk = TankorentSite::fromJson(R"({"format":1,"id":"pages","name":"Pages","version":"1",
+          "access":"public","links":"torrent","mirrors":{"urls":["https://pages.example"]},
+          "search":{"request":{"path":"/?s={query}","lowercaseQuery":true},"response":"html","rows":"div.post",
+            "fields":{"title":{"from":"h2 a"},"detailsUrl":{"from":"h2 a","attr":"href","parse":"url"}}},
+          "resolve":{"request":{"path":"{detailsUrl}"},"response":"html",
+            "fields":{"title":{"from":"h1"},"infoHash":{"from":"td","label":"Info Hash"},
+              "size":{"from":"td","label":"Combined File Size","parse":"size"},
+              "narrator":{"from":"span.narrator","all":true}}}})", page, &pageError);
+        check(pageOk && page.resolve.present && page.lowercaseQuery, "site with a resolve stage loads");
+        const QList<TorrentResult> listed = TankorentSiteParse::rows(page, R"(<html><body>
+          <div class="post"><h2><a href="/abss/one/">Book One - Author</a></h2></div>
+          <div class="decoy"><h2><a href="/abss/decoy/">Decoy</a></h2></div>
+          <div class="post"><h2><a href="https://elsewhere.example/abss/two/">Off-site</a></h2></div>
+          <div class="post"><h2><a href="/abss/one/">Book One again</a></h2></div></body></html>)",
+          QUrl(QStringLiteral("https://pages.example/?s=x")));
+        check(listed.size() == 1 && listed.first().detailsUrl == QLatin1String("https://pages.example/abss/one/")
+                  && listed.first().infoHash.isEmpty(),
+              "html rows: only matching blocks, off-site links fenced, hashless rows kept for resolve, deduped by link");
+        const QHash<QString, QString> facts = TankorentSiteParse::resolveDetail(page, R"(<html><body>
+          <h1>Book One</h1><span class="narrator">A Reader</span><span class="narrator">B Reader</span>
+          <table><tr><td>Combined File Size:</td><td><span>876.59</span> MBs</td></tr>
+          <tr><td> Info Hash: </td><td>2F1C3573D617CD7DBB3BB23E330AD3BB04A639F6</td></tr></table></body></html>)",
+          QUrl(QStringLiteral("https://pages.example/abss/one/")));
+        check(facts.value(QStringLiteral("infoHash")) == QLatin1String("2f1c3573d617cd7dbb3bb23e330ad3bb04a639f6")
+                  && facts.value(QStringLiteral("magnet")).startsWith(QLatin1String("magnet:?xt=urn:btih:2f1c"))
+                  && facts.value(QStringLiteral("size")) == QLatin1String("876590000")
+                  && facts.value(QStringLiteral("narrator")) == QLatin1String("A Reader, B Reader"),
+              "resolve reads the labelled hash, the size in MBs, every narrator, and builds the magnet");
+        QString noHash;
+        check(TankorentSiteParse::resolveDetail(page, "<html><h1>No hash</h1></html>",
+                                                QUrl(QStringLiteral("https://pages.example/x/")), &noHash).isEmpty()
+                  && noHash.contains(QLatin1String("page_changed")),
+              "a detail page without a hash is reported as a changed page");
+        check(TankorentSiteResolver::requestUrl(page, QStringLiteral("https://pages.example/abss/one/")).isValid()
+                  && !TankorentSiteResolver::requestUrl(page, QStringLiteral("https://evil.example/abss/one/")).isValid(),
+              "the resolve address stays inside the site's hosts");
+        check(TankorentSiteParse::size(QStringLiteral("876.59 MBs")) == 876590000, "size reads plural units");
+    }
 
     // Routing: with Pirate Bay's file installed, search uses the engine for it
     // and keeps the Worker for the others.
@@ -268,7 +313,8 @@ int live(const QString &sitesDir)
         {QStringLiteral("torrentscsv"), QStringLiteral("sherlock")},
         {QStringLiteral("exttorrents"), QStringLiteral("sherlock")},
         {QStringLiteral("nyaa"), QStringLiteral("one piece")},
-        {QStringLiteral("blackholebay"), QStringLiteral("sherlock holmes")}};
+        {QStringLiteral("blackholebay"), QStringLiteral("sherlock holmes")},
+        {QStringLiteral("audiobookbay"), QStringLiteral("Sherlock Holmes")}};
     for (const auto &run : runs) {
         if (!sites.contains(run.first)) {
             check(false, qPrintable(QStringLiteral("%1 site file present").arg(run.first)));
@@ -283,7 +329,8 @@ int live(const QString &sitesDir)
         QObject::connect(&indexer, &TorrentIndexer::searchError, &loop,
                          [&](const QString &e) { err = e; loop.quit(); });
         QTimer::singleShot(45000, &loop, &QEventLoop::quit);
-        const QString media = run.first == QLatin1String("blackholebay") ? QStringLiteral("audiobooks") : QStringLiteral("books");
+        const bool audio = run.first == QLatin1String("blackholebay") || run.first == QLatin1String("audiobookbay");
+        const QString media = audio ? QStringLiteral("audiobooks") : QStringLiteral("books");
         indexer.search(run.second, 30, sites.value(run.first).categoryFor(media));
         loop.exec();
         std::cerr << "  " << qPrintable(run.first) << ": " << got.size() << " results"
@@ -291,6 +338,25 @@ int live(const QString &sitesDir)
         for (int i = 0; i < qMin(2, got.size()); ++i)
             std::cerr << "    " << qPrintable(got.at(i).title.left(70)) << "  S" << got.at(i).seeders << '\n';
         check(err.isEmpty() && got.size() >= 3, qPrintable(QStringLiteral("%1 answers live through the engine").arg(run.first)));
+        if (sites.value(run.first).resolve.present && !got.isEmpty()) {
+            TankorentSiteResolver resolver(&nam);
+            QEventLoop wait;
+            QHash<QString, QString> facts;
+            QString why;
+            QObject::connect(&resolver, &TankorentSiteResolver::resolved, &wait,
+                             [&](const QString &, const QHash<QString, QString> &v) { facts = v; wait.quit(); });
+            QObject::connect(&resolver, &TankorentSiteResolver::failed, &wait,
+                             [&](const QString &, const QString &r) { why = r; wait.quit(); });
+            QTimer::singleShot(45000, &wait, &QEventLoop::quit);
+            resolver.resolve(sites.value(run.first), got.first().detailsUrl);
+            wait.exec();
+            std::cerr << "    resolve: " << qPrintable(facts.value(QStringLiteral("infoHash")))
+                      << " narrator=" << qPrintable(facts.value(QStringLiteral("narrator")))
+                      << " edition=" << qPrintable(facts.value(QStringLiteral("edition")))
+                      << (why.isEmpty() ? "" : " error: ") << qPrintable(why) << '\n';
+            check(facts.value(QStringLiteral("infoHash")).size() == 40,
+                  qPrintable(QStringLiteral("%1 detail page gives the hash live").arg(run.first)));
+        }
     }
     return failures;
 }

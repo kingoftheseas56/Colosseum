@@ -13,6 +13,10 @@ add_library(vinyl_torrent_support STATIC
     ../../native/torrent/TankorentSearchService.cpp
     ../../native/torrent/TankorentSite.cpp
     ../../native/torrent/TankorentSite.h
+    ../../native/torrent/TankorentHtml.cpp
+    ../../native/torrent/TankorentHtml.h
+    ../../native/torrent/TankorentSiteResolver.cpp
+    ../../native/torrent/TankorentSiteResolver.h
     ../../native/torrent/TankorentSiteIndexer.cpp
     ../../native/torrent/TankorentSiteIndexer.h
     ../../native/torrent/TankorentSiteSync.cpp
@@ -21,7 +25,8 @@ add_library(vinyl_torrent_support STATIC
     ../../native/torrent/TankorentWorkerIndexer.h
     ../../native/torrent/TorrentIndexer.cpp)
 target_include_directories(vinyl_torrent_support PUBLIC ../../native)
-target_link_libraries(vinyl_torrent_support PUBLIC Qt6::Core Qt6::Network)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../native/cmake/ColosseumLexbor.cmake")
+target_link_libraries(vinyl_torrent_support PUBLIC Qt6::Core Qt6::Network colosseum_lexbor)
 add_executable(vinyl_live_harness main.cpp
     ../../native/vinyl/VinylProvider.h
     ../../native/ProgressStore.h ../../native/CollectionStore.h

@@ -23,6 +23,16 @@ struct TankorentSiteField {
     QString from;   // JSON dot path, RSS element name (prefix:name ok), or CSS selector
     QString attr;   // optional attribute to read instead of text
     QString parse;  // "" | size | count | date | flag | magnet | url | credits
+    QString label;  // html: the value sits in the element after the one with this text
+    bool all = false; // html: every match, joined with ", "
+};
+
+// The second stage: one detail page, fetched for the one result picked.
+struct TankorentSiteResolve {
+    bool present = false;
+    QString path;       // template; {detailsUrl} is the row's details link
+    QString response;   // "html" | "json"
+    QHash<QString, TankorentSiteField> fields;
 };
 
 struct TankorentSite {
@@ -34,6 +44,7 @@ struct TankorentSite {
     QString rows;             // rows path / element / selector
     QString method;           // GET | POST
     QString path;             // request path template
+    bool lowercaseQuery = false; // the site redirects or misreads capitals
     QJsonValue body;          // optional POST body template
     QHash<QString, QString> headers;
     QStringList mirrors;
@@ -47,6 +58,7 @@ struct TankorentSite {
     QStringList rejectWords;
     QHash<QString, QString> switchDefaults;            // placeholder -> default value
     QStringList hosts;                                 // host fence
+    TankorentSiteResolve resolve;
 
     // Parse and validate one site file. Returns false and fills *error when
     // the file is not a usable format-1 site.
@@ -75,6 +87,13 @@ QJsonValue fillBody(const QJsonValue &body, const QHash<QString, QString> &value
 // engine-wide rules (no empty or all-zero hash, adult hidden by default).
 QList<TorrentResult> rows(const TankorentSite &site, const QByteArray &payload,
                           const QUrl &baseUrl, QString *error = nullptr);
+
+// The resolve stage's values from one detail page, each through its parser
+// (size and count as plain numbers, date as ISO, url fenced). infoHash is
+// canonical and magnet is filled from it when the page gives only a hash.
+// Empty with *error set when the page has neither.
+QHash<QString, QString> resolveDetail(const TankorentSite &site, const QByteArray &payload,
+                                      const QUrl &baseUrl, QString *error = nullptr);
 
 // For sites that accept a category but ignore it (categories.keepOnly): drop
 // rows outside the asked category. Other sites, or no category asked: unchanged.

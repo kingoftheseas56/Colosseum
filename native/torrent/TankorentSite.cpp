@@ -1,5 +1,7 @@
 #include "TankorentSite.h"
 
+#include "TankorentHtml.h"
+
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -120,19 +122,27 @@ TorrentResult buildResult(const TankorentSite &site, const RawRow &raw,
     QString hash = canonicalizeInfoHash(valueOf(QStringLiteral("infoHash")));
     if (hash.isEmpty() && !result.magnetUri.isEmpty())
         hash = hashFromMagnet(result.magnetUri);
-    if (hash.isEmpty() || allZero(hash))
-        return result;                       // no usable hash: drop (Pirate Bay's fake row)
-    result.infoHash = hash;
-    if (result.magnetUri.isEmpty())
-        result.magnetUri = buildMagnet(hash, result.title);
-    if (result.magnetUri.isEmpty())
-        return result;
+    if (allZero(hash))
+        return result;                       // Pirate Bay's fake row
+    const QString details = valueOf(QStringLiteral("detailsUrl"));
+    if (hash.isEmpty()) {
+        // A site whose hash lives on the detail page keeps the row; the resolve
+        // stage fetches it for the one result picked.
+        if (!site.resolve.present || details.isEmpty())
+            return result;
+    } else {
+        result.infoHash = hash;
+        if (result.magnetUri.isEmpty())
+            result.magnetUri = buildMagnet(hash, result.title);
+        if (result.magnetUri.isEmpty())
+            return result;
+    }
 
     result.sizeBytes = TankorentSiteParse::size(valueOf(QStringLiteral("size")));
     result.seeders = static_cast<int>(qBound<qint64>(0, TankorentSiteParse::count(valueOf(QStringLiteral("seeders"))), qint64(INT_MAX)));
     result.leechers = static_cast<int>(qBound<qint64>(0, TankorentSiteParse::count(valueOf(QStringLiteral("leechers"))), qint64(INT_MAX)));
     result.publishDate = TankorentSiteParse::date(valueOf(QStringLiteral("published")));
-    result.detailsUrl = valueOf(QStringLiteral("detailsUrl"));
+    result.detailsUrl = details;
     result.sourceKey = site.id;
     result.sourceName = site.name;
 
@@ -225,6 +235,48 @@ QList<RawRow> rssRows(const TankorentSite &site, const QByteArray &payload, QStr
         *error = QStringLiteral("page_changed: response is not RSS");
     return out;
 }
+
+QList<RawRow> htmlRows(const QHash<QString, TankorentSiteField> &fields, const QString &rowsSelector,
+                       const QByteArray &payload, QString *error)
+{
+    TankorentHtml html(payload);
+    QList<RawRow> out;
+    if (!html.ok()) {
+        if (error) *error = QStringLiteral("page_changed: response is not HTML");
+        return out;
+    }
+    const QList<TankorentHtml::Node> rows = rowsSelector.isEmpty()
+        ? QList<TankorentHtml::Node>{nullptr} : html.select(rowsSelector);
+    for (TankorentHtml::Node row : rows) {
+        RawRow raw;
+        for (auto it = fields.cbegin(); it != fields.cend(); ++it)
+            raw.insert(it.key(), html.value(row, it.value()));
+        out.append(raw);
+    }
+    if (out.isEmpty() && error)
+        *error = QStringLiteral("page_changed: rows not found");
+    return out;
+}
+
+bool readFields(const QJsonObject &fields, QHash<QString, TankorentSiteField> &out, QString *error)
+{
+    static const QStringList parsers{QString(), QStringLiteral("size"), QStringLiteral("count"),
+                                     QStringLiteral("date"), QStringLiteral("flag"),
+                                     QStringLiteral("magnet"), QStringLiteral("url"),
+                                     QStringLiteral("credits")};
+    for (auto it = fields.begin(); it != fields.end(); ++it) {
+        const QJsonObject f = it.value().toObject();
+        TankorentSiteField field{f.value(QStringLiteral("from")).toString(),
+                                 f.value(QStringLiteral("attr")).toString(),
+                                 f.value(QStringLiteral("parse")).toString(),
+                                 f.value(QStringLiteral("label")).toString(),
+                                 f.value(QStringLiteral("all")).toBool(false)};
+        if (!parsers.contains(field.parse))
+            return fail(error, QStringLiteral("unknown parser %1").arg(field.parse));
+        out.insert(it.key(), field);
+    }
+    return true;
+}
 } // namespace
 
 bool TankorentSite::fromJson(const QByteArray &json, TankorentSite &out, QString *error)
@@ -280,23 +332,26 @@ bool TankorentSite::fromJson(const QByteArray &json, TankorentSite &out, QString
         && s.response != QLatin1String("html"))
         return fail(error, QStringLiteral("search.response must be json, rss or html"));
     s.rows = search.value(QStringLiteral("rows")).toString();
+    s.lowercaseQuery = request.value(QStringLiteral("lowercaseQuery")).toBool(false);
 
-    static const QStringList parsers{QString(), QStringLiteral("size"), QStringLiteral("count"),
-                                     QStringLiteral("date"), QStringLiteral("flag"),
-                                     QStringLiteral("magnet"), QStringLiteral("url"),
-                                     QStringLiteral("credits")};
-    const QJsonObject fields = search.value(QStringLiteral("fields")).toObject();
-    for (auto it = fields.begin(); it != fields.end(); ++it) {
-        const QJsonObject f = it.value().toObject();
-        TankorentSiteField field{f.value(QStringLiteral("from")).toString(),
-                                 f.value(QStringLiteral("attr")).toString(),
-                                 f.value(QStringLiteral("parse")).toString()};
-        if (!parsers.contains(field.parse))
-            return fail(error, QStringLiteral("unknown parser %1").arg(field.parse));
-        s.fields.insert(it.key(), field);
-    }
+    if (!readFields(search.value(QStringLiteral("fields")).toObject(), s.fields, error))
+        return false;
     if (!s.fields.contains(QStringLiteral("title")))
         return fail(error, QStringLiteral("search.fields.title is required"));
+
+    const QJsonObject resolve = o.value(QStringLiteral("resolve")).toObject();
+    if (!resolve.isEmpty()) {
+        s.resolve.present = true;
+        s.resolve.path = resolve.value(QStringLiteral("request")).toObject()
+                             .value(QStringLiteral("path")).toString();
+        s.resolve.response = resolve.value(QStringLiteral("response")).toString(QStringLiteral("html"));
+        if (s.resolve.path.isEmpty())
+            return fail(error, QStringLiteral("resolve.request.path is empty"));
+        if (s.resolve.response != QLatin1String("html") && s.resolve.response != QLatin1String("json"))
+            return fail(error, QStringLiteral("resolve.response must be html or json"));
+        if (!readFields(resolve.value(QStringLiteral("fields")).toObject(), s.resolve.fields, error))
+            return false;
+    }
 
     const QJsonObject categories = o.value(QStringLiteral("categories")).toObject();
     const QJsonObject catSearch = categories.value(QStringLiteral("search")).toObject();
@@ -324,9 +379,10 @@ bool TankorentSite::fromJson(const QByteArray &json, TankorentSite &out, QString
 
 bool TankorentSite::engineSupports() const
 {
-    // HTML pages and direct-download sites come in later engine slices.
+    // Direct-download sites come in a later engine slice.
     return links == QLatin1String("torrent")
-        && (response == QLatin1String("json") || response == QLatin1String("rss"));
+        && (response == QLatin1String("json") || response == QLatin1String("rss")
+            || response == QLatin1String("html"));
 }
 
 bool TankorentSite::hostAllowed(const QUrl &url) const
@@ -344,7 +400,7 @@ namespace TankorentSiteParse {
 
 qint64 size(const QString &text)
 {
-    static const QRegularExpression re(QStringLiteral("([\\d.,]+)\\s*([KMGT]?i?B)\\b"),
+    static const QRegularExpression re(QStringLiteral("([\\d.,]+)\\s*([KMGT]?i?B)s?\\b"),
                                        QRegularExpression::CaseInsensitiveOption);
     const auto m = re.match(text);
     if (!m.hasMatch())
@@ -457,21 +513,81 @@ QList<TorrentResult> rows(const TankorentSite &site, const QByteArray &payload,
         raw = jsonRows(site, payload, error);
     else if (site.response == QLatin1String("rss"))
         raw = rssRows(site, payload, error);
-    else if (error)
-        *error = QStringLiteral("html sites are not supported by this engine yet");
+    else
+        raw = htmlRows(site.fields, site.rows, payload, error);
 
     QList<TorrentResult> out;
     QSet<QString> seen;
     for (const RawRow &r : raw) {
         bool keep = false;
         const TorrentResult result = buildResult(site, r, baseUrl, &keep);
-        if (!keep || seen.contains(result.infoHash))
+        // Rows still waiting on the resolve stage have no hash yet: their link is the key.
+        const QString key = result.infoHash.isEmpty() ? result.detailsUrl : result.infoHash;
+        if (!keep || seen.contains(key))
             continue;
-        seen.insert(result.infoHash);
+        seen.insert(key);
         out.append(result);
         if (out.size() >= kMaxRows)
             break;
     }
+    return out;
+}
+
+QHash<QString, QString> resolveDetail(const TankorentSite &site, const QByteArray &payload,
+                                      const QUrl &baseUrl, QString *error)
+{
+    QHash<QString, QString> raw;
+    if (site.resolve.response == QLatin1String("json")) {
+        const QJsonDocument doc = QJsonDocument::fromJson(payload);
+        const QJsonValue root = doc.isArray() ? QJsonValue(doc.array()) : QJsonValue(doc.object());
+        for (auto it = site.resolve.fields.cbegin(); it != site.resolve.fields.cend(); ++it)
+            raw.insert(it.key(), jsonText(dotPath(root, it->from)));
+    } else {
+        const QList<RawRow> page = htmlRows(site.resolve.fields, QString(), payload, error);
+        if (!page.isEmpty())
+            raw = page.first();
+    }
+
+    QHash<QString, QString> out;
+    for (auto it = site.resolve.fields.cbegin(); it != site.resolve.fields.cend(); ++it) {
+        const QString text = raw.value(it.key()).trimmed();
+        if (text.isEmpty())
+            continue;
+        const QString &parse = it->parse;
+        QString value;
+        if (parse == QLatin1String("size")) {
+            const qint64 n = size(text);
+            value = n > 0 ? QString::number(n) : QString();
+        } else if (parse == QLatin1String("count")) {
+            value = QString::number(qMax<qint64>(0, count(text)));
+        } else if (parse == QLatin1String("date")) {
+            const QDateTime d = date(text);
+            value = d.isValid() ? d.toString(Qt::ISODate) : QString();
+        } else if (parse == QLatin1String("flag")) {
+            value = flag(text) ? QStringLiteral("1") : QStringLiteral("0");
+        } else if (parse == QLatin1String("url")) {
+            const QUrl url = baseUrl.resolved(QUrl(text));
+            value = site.hostAllowed(url) ? url.toString() : QString();
+        } else if (parse == QLatin1String("magnet")) {
+            value = text.startsWith(QLatin1String("magnet:?"), Qt::CaseInsensitive) ? text : QString();
+        } else {
+            value = text.simplified().left(kMaxTitleLength * 4);
+        }
+        if (!value.isEmpty())
+            out.insert(it.key(), value);
+    }
+
+    QString hash = canonicalizeInfoHash(out.value(QStringLiteral("infoHash")));
+    if (hash.isEmpty())
+        hash = hashFromMagnet(out.value(QStringLiteral("magnet")));
+    if (hash.isEmpty() || allZero(hash)) {
+        if (error)
+            *error = QStringLiteral("page_changed: detail page has no info hash");
+        return {};
+    }
+    out.insert(QStringLiteral("infoHash"), hash);
+    if (out.value(QStringLiteral("magnet")).isEmpty())
+        out.insert(QStringLiteral("magnet"), buildMagnet(hash, out.value(QStringLiteral("title"))));
     return out;
 }
 

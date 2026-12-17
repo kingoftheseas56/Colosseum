@@ -30,7 +30,9 @@ PARSERS = {"size", "count", "date", "flag", "magnet", "url", "credits"}
 RESPONSES = {"rss", "json", "html"}
 FIELDS = {"title", "magnet", "infoHash", "torrentUrl", "downloadUrl", "detailsUrl",
           "size", "seeders", "leechers", "published", "category", "uploader",
-          "trusted", "remake", "fileName", "format"}
+          "trusted", "remake", "fileName", "format",
+          # edition facts (audiobooks), read by the resolve stage
+          "author", "narrator", "bitrate", "edition", "language"}
 
 
 class SiteError(Exception):
@@ -76,7 +78,7 @@ UNITS = {"b": 1, "kb": 1e3, "mb": 1e6, "gb": 1e9, "tb": 1e12,
 def p_size(text):
     if isinstance(text, (int, float)):
         return int(text)
-    m = re.search(r"([\d.,]+)\s*([KMGT]?i?B)\b", str(text), re.I)
+    m = re.search(r"([\d.,]+)\s*([KMGT]?i?B)s?\b", str(text), re.I)
     if not m:
         m2 = re.search(r"\d+", str(text))
         return int(m2.group(0)) if m2 else None
@@ -239,13 +241,32 @@ def raw_value(kind, row, spec):
         if el is None:
             return None
         return el.get(spec["attr"]) if spec.get("attr") else (el.text or "")
-    el = row.select_one(src) if src else row
-    if el is None:
+    def read(el):
+        if el is None:
+            return None
+        if spec.get("attr"):
+            v = el.get(spec["attr"])
+            return " ".join(v) if isinstance(v, list) else v
+        return " ".join(el.get_text(" ", strip=True).split())
+    if spec.get("label"):
+        def norm(t):
+            t = " ".join((t or "").split())
+            while t.endswith(":"):
+                t = t[:-1]
+            return t.strip().casefold()
+        want = norm(spec["label"])
+        for el in (row.select(src) if src else [row]):
+            if norm(el.get_text(" ", strip=True)) == want:
+                return read(el.find_next_sibling())
         return None
-    if spec.get("attr"):
-        v = el.get(spec["attr"])
-        return " ".join(v) if isinstance(v, list) else v
-    return el.get_text(" ", strip=True)
+    if spec.get("all"):
+        parts = []
+        for el in (row.select(src) if src else [row]):
+            v = read(el)
+            if v and v not in parts:
+                parts.append(v)
+        return ", ".join(parts) if parts else None
+    return read(row.select_one(src) if src else row)
 
 
 def apply_parse(spec, value, base_url, fetcher):
@@ -322,6 +343,8 @@ def search(site, query, world, limit=30):
     st = site["search"]
     cats = site.get("categories", {}).get("search", {})
     cat = (cats.get(world, "") if world else "") or cats.get("any", "")
+    if st["request"].get("lowercaseQuery"):
+        query = query.lower()
     values = {"query": query, "category": cat, "page": 1, "limit": limit}
     for sw, spec in site.get("switches", {}).items():
         values[sw] = spec.get("default", "")
@@ -391,8 +414,12 @@ def check(path, query=None, world=None, do_resolve=False, show=5):
         if target:
             try:
                 rr = resolve(site, fetcher, target)
-                got = rr.get("magnet") or rr.get("downloadUrl") or rr.get("torrentUrl")
+                got = (rr.get("magnet") or rr.get("downloadUrl") or rr.get("torrentUrl")
+                       or (("hash " + rr["infoHash"]) if rr.get("infoHash") else None))
                 print(f"    resolve -> {str(got)[:100]}")
+                facts = {k: rr.get(k) for k in ("author", "narrator", "format", "edition", "language", "size") if rr.get(k)}
+                if facts:
+                    print(f"    facts   -> {facts}")
                 ok = ok and bool(got)
             except SiteError as e:
                 print(f"    resolve FAILED: {e}")

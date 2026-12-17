@@ -56,6 +56,7 @@ if(COLOSSEUM_NUVIO_BACKEND_TESTS_ONLY)
 endif()
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/NuvioBackend.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/ColosseumLexbor.cmake")
 
 # Legacy local-only qualification switch. Shipping uses one standard,
 # accounts-capable edition with optional local use; this must remain OFF.
@@ -800,6 +801,10 @@ qt_add_executable(colosseum
     torrent/TorrentIndexer.h
     torrent/TankorentSearchService.cpp
     torrent/TankorentSite.cpp
+    torrent/TankorentHtml.cpp
+    torrent/TankorentHtml.h
+    torrent/TankorentSiteResolver.cpp
+    torrent/TankorentSiteResolver.h
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
@@ -947,6 +952,7 @@ add_library(tankoyomi_addon_store STATIC
 target_include_directories(tankoyomi_addon_store PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tankoyomi_addon_store PRIVATE Qt6::Core Qt6::Network colosseum_update_crypto)
 target_link_libraries(colosseum PRIVATE tankoyomi_addon_store colosseum_stream_picker)
+target_link_libraries(colosseum PRIVATE colosseum_lexbor)
 # Biblio PDFs in the comic reader: PDF pages render through the platform backend.
 target_sources(colosseum PRIVATE comicreader/ComicReaderPdf.h)
 if(ANDROID)
@@ -2085,6 +2091,10 @@ add_executable(audiobook_torrents_harness
     torrent/BookTorrentRanker.h
     torrent/TankorentSearchService.cpp
     torrent/TankorentSite.cpp
+    torrent/TankorentHtml.cpp
+    torrent/TankorentHtml.h
+    torrent/TankorentSiteResolver.cpp
+    torrent/TankorentSiteResolver.h
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
@@ -2096,6 +2106,7 @@ add_executable(audiobook_torrents_harness
     torrent/TorrentIndexer.cpp
     torrent/TorrentIndexer.h
 )
+target_link_libraries(audiobook_torrents_harness PRIVATE colosseum_lexbor)
 target_include_directories(audiobook_torrents_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(audiobook_torrents_harness PRIVATE Qt6::Core Qt6::Network)
 
@@ -2271,6 +2282,10 @@ add_executable(comic_downloader_archive_ingest_harness
     torrent/ComicTorrentQueryPlanner.h
     torrent/TankorentSearchService.cpp
     torrent/TankorentSite.cpp
+    torrent/TankorentHtml.cpp
+    torrent/TankorentHtml.h
+    torrent/TankorentSiteResolver.cpp
+    torrent/TankorentSiteResolver.h
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
@@ -2287,6 +2302,7 @@ add_executable(comic_downloader_archive_ingest_harness
     torrent/engine/DebugLogBuffer.h
     app_resources.qrc
 )
+target_link_libraries(comic_downloader_archive_ingest_harness PRIVATE colosseum_lexbor)
 target_include_directories(comic_downloader_archive_ingest_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(comic_downloader_archive_ingest_harness PRIVATE Qt6::Core Qt6::Network Qt6::Concurrent Qt6::Gui colosseum_libtorrent)
 
@@ -2329,6 +2345,10 @@ add_executable(comic_downloader_legacy_migration_harness
     torrent/ComicTorrentQueryPlanner.h
     torrent/TankorentSearchService.cpp
     torrent/TankorentSite.cpp
+    torrent/TankorentHtml.cpp
+    torrent/TankorentHtml.h
+    torrent/TankorentSiteResolver.cpp
+    torrent/TankorentSiteResolver.h
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
@@ -2345,6 +2365,7 @@ add_executable(comic_downloader_legacy_migration_harness
     torrent/engine/DebugLogBuffer.h
     app_resources.qrc
 )
+target_link_libraries(comic_downloader_legacy_migration_harness PRIVATE colosseum_lexbor)
 target_include_directories(comic_downloader_legacy_migration_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(comic_downloader_legacy_migration_harness PRIVATE Qt6::Core Qt6::Network Qt6::Concurrent Qt6::Gui colosseum_libtorrent)
 
@@ -2383,6 +2404,10 @@ add_executable(comic_downloader_ingest_harness
     torrent/ComicTorrentQueryPlanner.h
     torrent/TankorentSearchService.cpp
     torrent/TankorentSite.cpp
+    torrent/TankorentHtml.cpp
+    torrent/TankorentHtml.h
+    torrent/TankorentSiteResolver.cpp
+    torrent/TankorentSiteResolver.h
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
@@ -2399,6 +2424,7 @@ add_executable(comic_downloader_ingest_harness
     torrent/engine/DebugLogBuffer.h
     app_resources.qrc
 )
+target_link_libraries(comic_downloader_ingest_harness PRIVATE colosseum_lexbor)
 target_include_directories(comic_downloader_ingest_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(comic_downloader_ingest_harness PRIVATE Qt6::Core Qt6::Network Qt6::Concurrent Qt6::Gui colosseum_libtorrent)
 
@@ -2444,6 +2470,10 @@ add_executable(comic_downloader_pack_demux_harness
     torrent/ComicTorrentQueryPlanner.h
     torrent/TankorentSearchService.cpp
     torrent/TankorentSite.cpp
+    torrent/TankorentHtml.cpp
+    torrent/TankorentHtml.h
+    torrent/TankorentSiteResolver.cpp
+    torrent/TankorentSiteResolver.h
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
@@ -2462,6 +2492,7 @@ add_executable(comic_downloader_pack_demux_harness
 )
 target_include_directories(comic_downloader_pack_demux_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(comic_downloader_pack_demux_harness PRIVATE Qt6::Core Qt6::Network Qt6::Concurrent Qt6::Gui colosseum_libtorrent)
+target_link_libraries(comic_downloader_pack_demux_harness PRIVATE colosseum_lexbor)
 
 add_executable(comic_torrents_search_harness
     ../tests/comic_torrents_search_harness.cpp
@@ -2498,6 +2529,10 @@ add_executable(comic_torrents_search_harness
     torrent/ComicTorrentQueryPlanner.h
     torrent/TankorentSearchService.cpp
     torrent/TankorentSite.cpp
+    torrent/TankorentHtml.cpp
+    torrent/TankorentHtml.h
+    torrent/TankorentSiteResolver.cpp
+    torrent/TankorentSiteResolver.h
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
@@ -2514,6 +2549,7 @@ add_executable(comic_torrents_search_harness
     torrent/engine/DebugLogBuffer.h
     app_resources.qrc
 )
+target_link_libraries(comic_torrents_search_harness PRIVATE colosseum_lexbor)
 target_include_directories(comic_torrents_search_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(comic_torrents_search_harness PRIVATE Qt6::Core Qt6::Network Qt6::Concurrent colosseum_libtorrent)
 
@@ -2562,6 +2598,10 @@ add_executable(comic_torrent_pack_transport_harness
     torrent/ComicTorrentQueryPlanner.h
     torrent/TankorentSearchService.cpp
     torrent/TankorentSite.cpp
+    torrent/TankorentHtml.cpp
+    torrent/TankorentHtml.h
+    torrent/TankorentSiteResolver.cpp
+    torrent/TankorentSiteResolver.h
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
@@ -2578,6 +2618,7 @@ add_executable(comic_torrent_pack_transport_harness
     torrent/engine/DebugLogBuffer.h
     app_resources.qrc
 )
+target_link_libraries(comic_torrent_pack_transport_harness PRIVATE colosseum_lexbor)
 target_include_directories(comic_torrent_pack_transport_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(comic_torrent_pack_transport_harness PRIVATE Qt6::Core Qt6::Network Qt6::Concurrent colosseum_libtorrent)
 
@@ -2709,11 +2750,16 @@ add_executable(manga_tankoban_logic_harness
     engine/MangaSynopsisEnricher.cpp
     torrent/MangaNyaaSource.cpp
     torrent/TankorentSite.cpp
+    torrent/TankorentHtml.cpp
+    torrent/TankorentHtml.h
+    torrent/TankorentSiteResolver.cpp
+    torrent/TankorentSiteResolver.h
     torrent/MangaVolumeIdentity.cpp
     torrent/MangaVolumeIdentity.h
     torrent/MangaTorrentDiscovery.cpp
     torrent/MangaTorrentDiscovery.h
 )
+target_link_libraries(manga_tankoban_logic_harness PRIVATE colosseum_lexbor)
 target_include_directories(manga_tankoban_logic_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(manga_tankoban_logic_harness PRIVATE
     COLOSSEUM_TANKORENT_TEST_SITES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../server/tankorent-worker/sites")
@@ -2736,6 +2782,10 @@ add_executable(manga_nyaa_worker_harness
     engine/MangaScraper.h
     torrent/MangaNyaaSource.cpp
     torrent/TankorentSite.cpp
+    torrent/TankorentHtml.cpp
+    torrent/TankorentHtml.h
+    torrent/TankorentSiteResolver.cpp
+    torrent/TankorentSiteResolver.h
     torrent/MangaTorrentDiscovery.cpp
     torrent/MangaVolumeIdentity.cpp
     torrent/MangaVolumeTorrentDownloader.cpp
@@ -2745,6 +2795,7 @@ add_executable(manga_nyaa_worker_harness
     torrent/MangaTorrentIndexer.cpp
     third_party/miniz/miniz.c
 )
+target_link_libraries(manga_nyaa_worker_harness PRIVATE colosseum_lexbor)
 target_include_directories(manga_nyaa_worker_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(manga_nyaa_worker_harness PRIVATE
     COLOSSEUM_TANKORENT_TEST_SITES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../server/tankorent-worker/sites")
@@ -2761,6 +2812,10 @@ add_executable(tankorent_site_engine_harness
     torrent/TankorentSearchService.cpp
     torrent/TankorentSearchService.h
     torrent/TankorentSite.cpp
+    torrent/TankorentHtml.cpp
+    torrent/TankorentHtml.h
+    torrent/TankorentSiteResolver.cpp
+    torrent/TankorentSiteResolver.h
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
@@ -2771,6 +2826,7 @@ add_executable(tankorent_site_engine_harness
     torrent/TorrentIndexer.cpp
     torrent/TorrentIndexer.h
 )
+target_link_libraries(tankorent_site_engine_harness PRIVATE colosseum_lexbor)
 target_include_directories(tankorent_site_engine_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tankorent_site_engine_harness PRIVATE Qt6::Core Qt6::Network)
 
@@ -2778,6 +2834,10 @@ add_executable(tankorent_worker_transport_harness
     ../tests/tankorent_worker_transport_harness.cpp
     torrent/TankorentSearchService.cpp
     torrent/TankorentSite.cpp
+    torrent/TankorentHtml.cpp
+    torrent/TankorentHtml.h
+    torrent/TankorentSiteResolver.cpp
+    torrent/TankorentSiteResolver.h
     torrent/TankorentSite.h
     torrent/TankorentSiteIndexer.cpp
     torrent/TankorentSiteIndexer.h
@@ -2789,6 +2849,7 @@ add_executable(tankorent_worker_transport_harness
     torrent/TorrentIndexer.cpp
     torrent/TorrentIndexer.h
 )
+target_link_libraries(tankorent_worker_transport_harness PRIVATE colosseum_lexbor)
 target_include_directories(tankorent_worker_transport_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tankorent_worker_transport_harness PRIVATE Qt6::Core Qt6::Network)
 
@@ -2885,6 +2946,10 @@ add_executable(manga_tankoban_service_harness
     engine/MangaScraper.h
     torrent/MangaNyaaSource.cpp
     torrent/TankorentSite.cpp
+    torrent/TankorentHtml.cpp
+    torrent/TankorentHtml.h
+    torrent/TankorentSiteResolver.cpp
+    torrent/TankorentSiteResolver.h
     torrent/MangaTorrentDiscovery.cpp
     torrent/MangaTorrentDiscovery.h
     torrent/MangaVolumeTorrentDownloader.cpp
@@ -2899,6 +2964,7 @@ add_executable(manga_tankoban_service_harness
     torrent/IMangaTorrentMetainfoResolver.h
     third_party/miniz/miniz.c
 )
+target_link_libraries(manga_tankoban_service_harness PRIVATE colosseum_lexbor)
 target_include_directories(manga_tankoban_service_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(manga_tankoban_service_harness PRIVATE
     COLOSSEUM_TANKORENT_TEST_SITES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../server/tankorent-worker/sites")
@@ -2943,10 +3009,15 @@ add_executable(manga_torrent_indexer_harness
     torrent/MangaTorrentMetainfoResolver.cpp
     torrent/MangaNyaaSource.cpp
     torrent/TankorentSite.cpp
+    torrent/TankorentHtml.cpp
+    torrent/TankorentHtml.h
+    torrent/TankorentSiteResolver.cpp
+    torrent/TankorentSiteResolver.h
     torrent/MangaTorrentDiscovery.cpp
     torrent/MangaVolumeIdentity.cpp
     engine/MangaTankobanLogic.cpp
 )
+target_link_libraries(manga_torrent_indexer_harness PRIVATE colosseum_lexbor)
 target_include_directories(manga_torrent_indexer_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(manga_torrent_indexer_harness PRIVATE
     COLOSSEUM_TANKORENT_TEST_SITES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../server/tankorent-worker/sites")

@@ -5745,10 +5745,11 @@ add_executable(vinyl_torrent_provider_contracts vinyl-live/torrent_provider_cont
     "${COLOSSEUM_NATIVE_DIR}/player/streamserver.cpp" "${COLOSSEUM_NATIVE_DIR}/player/streamserver.h"
     "${COLOSSEUM_NATIVE_DIR}/torrent/MusicTorrentMatcher.cpp" "${COLOSSEUM_NATIVE_DIR}/torrent/MusicTorrentQueryPlanner.cpp"
     "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentSearchService.cpp" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentSearchService.h"
-    "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentWorkerIndexer.cpp" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentWorkerIndexer.h" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentSite.cpp" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentSite.h" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentSiteIndexer.cpp" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentSiteIndexer.h" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentSiteSync.cpp" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentSiteSync.h"
+    "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentWorkerIndexer.cpp" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentWorkerIndexer.h" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentSite.cpp" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentSite.h" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentHtml.cpp" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentHtml.h" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentSiteResolver.cpp" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentSiteResolver.h" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentSiteIndexer.cpp" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentSiteIndexer.h" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentSiteSync.cpp" "${COLOSSEUM_NATIVE_DIR}/torrent/TankorentSiteSync.h"
     "${COLOSSEUM_NATIVE_DIR}/torrent/TorrentIndexer.cpp" "${COLOSSEUM_NATIVE_DIR}/torrent/TorrentIndexer.h")
 target_include_directories(vinyl_torrent_provider_contracts PRIVATE "${COLOSSEUM_NATIVE_DIR}")
-target_link_libraries(vinyl_torrent_provider_contracts PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+include("${COLOSSEUM_NATIVE_DIR}/cmake/ColosseumLexbor.cmake")
+target_link_libraries(vinyl_torrent_provider_contracts PRIVATE Qt6::Core Qt6::Network Qt6::Test colosseum_lexbor)
 add_test(NAME colosseum.vinyl_torrent_provider_contracts COMMAND vinyl_torrent_provider_contracts)
 set_tests_properties(colosseum.vinyl_torrent_provider_contracts PROPERTIES LABELS "unit;vinyl;torrent" TIMEOUT 60)
 

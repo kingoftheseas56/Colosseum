@@ -259,3 +259,21 @@ code of any kind. Each comes back only when a site Hemanth wants needs it.
 `comics`, `music`, `videos`) as well as worlds, and may give `any`: the value
 sent when a search has no category (ExtraTorrents returns nothing for an empty
 category, so its `any` is `ALL`).
+
+
+## Web pages and the resolve stage (added 2026-12-17)
+
+The engine now reads `html` responses (lexbor, fetched by the build, pinned by
+hash: `native/cmake/ColosseumLexbor.cmake`) and runs the `resolve` stage for
+the one result picked (`TankorentSiteResolver`). HTML fields take:
+
+- `from`: CSS selector inside the row (empty: the row itself), `attr` to read an attribute;
+- `label`: the value is the element after the one whose text is this label
+  (`<td>Info Hash:</td><td>…</td>`; case and a trailing colon do not matter);
+- `all`: every match, joined with `", "` (several narrators).
+
+`search.request.lowercaseQuery` sends the query in lowercase (AudioBookBay
+redirects capitals). A row with no hash is kept when the site has a `resolve`
+stage and the row has a `detailsUrl`; such rows are deduped by that link.
+Resolve fields may also carry edition facts: `author`, `narrator`, `bitrate`,
+`edition`, `language`.
