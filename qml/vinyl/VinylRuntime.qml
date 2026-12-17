@@ -165,17 +165,26 @@ Item {
     }
     // Album page Play / track rows: true when the chosen copy handled it. A catalogue song
     // missing from the copy streams instead (returns false).
-    function playShownCopy(index) {
+    function shownCopyAlbum() {
         const row = shownCopies.find(copy => copy.id === shownCopyId);
-        const album = row && copyAlbum(row, session.shownEdition);
+        return row ? copyAlbum(row, session.shownEdition) : null;
+    }
+    // Where a catalogue row of the shown disc sits in the chosen copy, or -1.
+    function shownCopyIndex(album, index) {
+        let flat = index;
+        for (let d = 0; d < session.shownDisc; d++) flat += session.shownEdition.discs[d].length;
+        const wanted = ((session.shownEdition.sourceAlbum || {}).tracks || [])[flat];
+        const key = session.albumTitleKey(wanted && wanted.title);
+        return album && key ? album.tracks.findIndex(track => session.albumTitleKey(track.title) === key) : -1;
+    }
+    // A song the catalogue cannot stream still plays when the chosen copy has it.
+    function shownCopyHas(index) { return shownCopyIndex(shownCopyAlbum(), index) >= 0; }
+    function playShownCopy(index) {
+        const album = shownCopyAlbum();
         if (!album) return false;
         let at;
         if (index !== undefined && index >= 0) {
-            let flat = index;
-            for (let d = 0; d < session.shownDisc; d++) flat += session.shownEdition.discs[d].length;
-            const wanted = (session.shownEdition.sourceAlbum.tracks || [])[flat];
-            const key = session.albumTitleKey(wanted && wanted.title);
-            at = key ? album.tracks.findIndex(track => session.albumTitleKey(track.title) === key) : -1;
+            at = shownCopyIndex(album, index);
             if (at < 0) return false;
         }
         session.playAlbum(album, at);
@@ -2098,6 +2107,7 @@ Item {
             copies: root.shownCopies
             chosenCopyId: root.shownCopyId
             copyPlayer: root.playShownCopy
+            copyHas: root.shownCopyHas
             onCopyChosen: copyId => root.chooseCopy(session.shownEditionId, copyId)
             vaultFileIdForTrack: root.vaultFileIdForTrack
             onVaultCopyRequested: fileId => {

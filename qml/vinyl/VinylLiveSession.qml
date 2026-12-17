@@ -1070,6 +1070,12 @@ Item {
         return done===indexes.length ? "downloaded" : done+busy===indexes.length ? "downloading"
             : done+busy>0 ? "partial" : "";
     }
+    // Songs of this album on the device, out of those YouTube can supply.
+    function albumDownloadCount(album) {
+        var revision=downloadRevision;
+        var indexes=albumDownloadIndexes(album);
+        return {done:indexes.filter(i=>isSongDownloaded(album,i)).length, total:indexes.length};
+    }
     function setAlbumDownloaded(album,enabled) {
         album=albumData(album);
         var indexes=albumDownloadIndexes(album);

@@ -74,6 +74,7 @@ Flickable {
     property var copies: []
     property string chosenCopyId: ""
     property var copyPlayer: null
+    property var copyHas: null
     signal copyChosen(string copyId)
     function copyFormat(copy) {
         const kinds = [];
@@ -102,6 +103,8 @@ Flickable {
         && pageData.albumDownloadIndexes(albumDownloadRecord).length > 0
     readonly property string albumDownloadState: albumDownloadAvailable
         ? pageData.albumDownloadState(albumDownloadRecord) : ""
+    readonly property var albumDownloadCount: albumDownloadAvailable && typeof pageData.albumDownloadCount === "function"
+        ? pageData.albumDownloadCount(albumDownloadRecord) : ({done: 0, total: 0})
     property var vaultFileIdForTrack: null
     signal vaultCopyRequested(string fileId)
     function downloadedPathKey(path) {
@@ -464,7 +467,8 @@ Flickable {
                 id: albumDownloadSwitch
                 objectName: "vinylAlbumDownloadSwitch"
                 visible: root.albumDownloadAvailable
-                readonly property bool on: root.albumDownloadState === "downloaded" || root.albumDownloadState === "downloading"
+                // On while any of the album is downloaded or on its way; off removes it.
+                readonly property bool on: root.albumDownloadState !== ""
                 width: parent.width
                 height: visible ? 40 : 0
                 pointerFocusTarget: root
@@ -478,7 +482,10 @@ Flickable {
                     anchors.rightMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.albumDownloadState === "downloading" ? qsTr("Downloading album")
-                        : root.albumDownloadState === "downloaded" ? qsTr("Downloaded") : qsTr("Download album")
+                        : root.albumDownloadState === "downloaded" ? qsTr("Downloaded")
+                        : root.albumDownloadState === "partial"
+                            ? qsTr("Downloaded %1 of %2 songs").arg(root.albumDownloadCount.done).arg(root.albumDownloadCount.total)
+                        : qsTr("Download album")
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: albumDownloadSwitch.interactionActive ? theme.gold : theme.ink
@@ -696,6 +703,7 @@ Flickable {
                         trackIndex: parent.index
                         pageData: root.pageData
                         copyPlayer: root.chosenCopyId ? root.copyPlayer : null
+                        copyHas: root.chosenCopyId ? root.copyHas : null
                         width: parent.compactTrackActions ? parent.width : Math.max(0, parent.width - parent.trackActionWidth)
                         height: parent.baseTrackHeight
                     }

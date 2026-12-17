@@ -7,6 +7,8 @@ KeyboardAction {
     required property int trackIndex
     // Album page with a chosen downloaded copy: returns true when the copy played this song.
     property var copyPlayer: null
+    // ...and whether that copy has this song, so a song the catalogue cannot stream stays playable.
+    property var copyHas: null
     readonly property var track: (pageData && pageData.tracks ? pageData.tracks[trackIndex] : null) || ({
             title: "",
             seconds: 0
@@ -16,7 +18,7 @@ KeyboardAction {
     readonly property real trackDuration: playing && pageData.duration > 0 ? pageData.duration : (Number(track.seconds) || 0)
     objectName: "vinylTrackRow_" + trackIndex
     accessibleName: track.title
-    enabled: track.available !== false
+    enabled: track.available !== false || (!!copyHas && copyHas(trackIndex))
     opacity: enabled ? 1 : 0.4
     height: artistLine ? 62 : 57
     // Match the chapter/episode lists: the row wash carries keyboard focus.

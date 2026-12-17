@@ -244,6 +244,25 @@ TestCase {
         verify(findChild(page, "vinylTrackRow_0").activate());
         compare(played, [-1, 0], "with no copy chosen the catalogue streams");
     }
+    function test_songTheCatalogueCannotStreamPlaysFromTheChosenCopy() {
+        const page = createTemporaryObject(albumWithActions, host.contentItem);
+        verify(page);
+        page.pageData.snapshotEdition = Object.assign({}, page.pageData.shownEdition, {
+            discs: [[{ id: "a", title: "BLOOD.", seconds: 118, available: false }, { id: "b", title: "DNA.", seconds: 185 }]]
+        });
+        const row = findChild(page, "vinylTrackRow_0");
+        verify(row);
+        tryCompare(row, "enabled", false);
+        let played = [];
+        page.copyPlayer = index => { played.push(index); return true; };
+        page.copyHas = index => index === 0;
+        page.chosenCopyId = "c".repeat(40);
+        tryCompare(row, "enabled", true);
+        verify(row.activate());
+        compare(played, [0], "the copy plays the song YouTube cannot");
+        page.chosenCopyId = "";
+        tryCompare(row, "enabled", false);
+    }
     function test_localAlbumRequiresOneCompleteDownloadCopy() {
         const page = createTemporaryObject(albumWithActions, host.contentItem);
         verify(page);
