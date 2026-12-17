@@ -142,6 +142,7 @@ private:
     void startDownload(InFlight job, const QStringList& urls);
     void startAttempt(InFlight& f);
     void issueAttempt(InFlight& f);
+    void watchReply(InFlight& f, QNetworkReply *reply);
     void startQueuedDownload();
     void onReadyRead();
     bool drainReply(InFlight& f, bool finished);

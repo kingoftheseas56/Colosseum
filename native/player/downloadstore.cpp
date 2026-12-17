@@ -1,4 +1,5 @@
 #include "downloadstore.h"
+#include "engine/ParallelHttpReply.h"
 #include "engine/DownloadFileOps.h"
 #include "engine/HttpDownloadRange.h"
 #include "engine/DownloadMediaPaths.h"
@@ -572,8 +573,26 @@ void DownloadStore::startHttp(Job &job) {
     job.received = job.baseOffset;
     job.total = directResume && job.httpSize > 0 ? job.httpSize : 0;
     job.ratio = job.total > 0 ? double(job.received) / job.total : 0.0;
+    job.parallel = false;
     job.reply = m_network.get(req);
+    if (!job.torrentRoute) job.reply->setReadBufferSize(512 * 1024);
+    watchHttp(job);
+    touch();
+}
+
+void DownloadStore::watchHttp(Job &job) {
     const QString id = job.id;
+    if (job.parallel) {
+        connect(job.reply, &QNetworkReply::downloadProgress, this,
+                [this, id, reply = job.reply](qint64 received, qint64 total) {
+            const int i = jobIndex(id);
+            if (i < 0 || m_jobs.at(i).reply != reply) return;
+            Job &j = m_jobs[i];
+            const auto previous = j.lastSampleMs;
+            sampleProgress(j, received - j.baseOffset, total - j.baseOffset, QDateTime::currentMSecsSinceEpoch());
+            if (previous != j.lastSampleMs) emit changed();
+        });
+    }
     connect(job.reply, &QNetworkReply::readyRead, this, [this, id, reply = job.reply]() {
         const int i = jobIndex(id);
         if (i < 0 || m_jobs.at(i).reply != reply)
@@ -586,6 +605,15 @@ void DownloadStore::startHttp(Job &job) {
             failHttp(j, error);
             return;
         }
+        if (j.parallel) return;
+        if (!j.torrentRoute && !j.singleStream && reply->url() == QUrl(j.url)) {
+            if (auto *ranges = HttpDownloadRange::ParallelReply::takeOver(this, &m_network, reply,
+                    j.httpTag, j.baseOffset + j.responseBytes, j.httpSize)) {
+                j.parallel = true;
+                j.reply = ranges;
+                watchHttp(j);
+            }
+        }
         const auto previousSample = j.lastSampleMs;
         sampleProgress(j, j.responseBytes, j.expectedResponseBytes, QDateTime::currentMSecsSinceEpoch());
         if (j.lastSampleMs != previousSample) emit changed();
@@ -595,7 +623,6 @@ void DownloadStore::startHttp(Job &job) {
         if (i >= 0 && m_jobs.at(i).reply == reply)
             finishHttp(m_jobs[i]);
     });
-    touch();
 }
 
 QString DownloadStore::writeHttpBody(Job &job) {
@@ -715,6 +742,27 @@ void DownloadStore::finishHttp(Job &job) {
         return;
     const auto err = job.reply->error();
     const int status = job.reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (job.parallel && err != QNetworkReply::NoError) {
+        job.singleStream = true;
+        job.received = job.baseOffset + job.responseBytes;
+        job.lastSampleMs = 0;
+        job.speed = 0;
+        if (status == 429 || status >= 500 || status == 408 || job.reply->hasRawHeader("Retry-After")) {
+            if (!scheduleRetry(job, status))
+                failJob(job.id, tr("The server is busy. Retry later."), true);
+            return;
+        }
+        // Keep only the contiguous verified prefix. Never combine versions.
+        if (status == 200 || status == 416 || (job.reply->hasRawHeader("ETag")
+            && job.reply->rawHeader("ETag") != job.httpTag)) job.httpTag.clear();
+        job.reply->deleteLater();
+        job.reply = nullptr;
+        job.file->close();
+        delete job.file;
+        job.file = nullptr;
+        startHttp(job);
+        return;
+    }
     // Qt's errorString can include signed URLs. Only persist the status or error code.
     const QString errText = status >= 400 ? tr("Download failed (HTTP %1).").arg(status)
                                          : tr("Download failed (network error %1).").arg(int(err));

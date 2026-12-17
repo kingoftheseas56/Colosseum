@@ -1,3 +1,4 @@
+#include "ParallelHttpReply.h"
 #include "BookDownloader.h"
 #include "BookFormat.h"
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
@@ -725,7 +726,13 @@ void BookDownloader::issueAttempt(InFlight& f)
     req.setRawHeader("Accept", "*/*");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::NoLessSafeRedirectPolicy);
-    QNetworkReply* reply = m_nam->get(req);
+    auto *reply = m_nam->get(req);
+    reply->setReadBufferSize(512 * 1024);
+    watchReply(f, reply);
+}
+
+void BookDownloader::watchReply(InFlight& f, QNetworkReply *reply)
+{
     f.reply = reply;
     connect(reply, &QNetworkReply::readyRead,        this, &BookDownloader::onReadyRead);
     connect(reply, &QNetworkReply::finished,         this, &BookDownloader::onFinished);
@@ -739,7 +746,12 @@ void BookDownloader::onReadyRead()
     QNetworkReply* reply = f.reply.data();
     if (!reply) return;
 
-    drainReply(f, false);
+    if (!drainReply(f, false) || f.attempt != 0) return;
+    if (auto *ranges = HttpDownloadRange::ParallelReply::takeOver(this, m_nam, f.reply.data(),
+            f.transfer.tag, f.receivedBytes, f.transfer.total)) {
+        f.transfer.offset = 0; // The combined reply reports absolute progress.
+        watchReply(f, ranges);
+    }
 }
 
 bool BookDownloader::drainReply(InFlight& f, bool finished)
@@ -841,6 +853,10 @@ void BookDownloader::onFinished()
     if (err != QNetworkReply::NoError) {
         qWarning() << "[BookDownloader] download:" << reason;
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status == 429 || reply->hasRawHeader("Retry-After")) {
+            failAndCleanup(f, tr("The book server is busy. Please retry later."));
+            return;
+        }
         if ((status == 200 || status == 206) && reply->bytesAvailable() && !drainReply(f, true)) return;
         retryOrFailover(f, reason);
         return;

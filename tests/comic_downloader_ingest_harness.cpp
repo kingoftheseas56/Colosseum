@@ -24,6 +24,8 @@
 #include <QTcpSocket>
 #include <QNetworkProxy>
 #include <QProcess>
+#include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QUrl>
@@ -58,7 +60,7 @@ QString fixtureArchiveTool()
 // beginExtract()/finalizeExtract() lane (Task 6 is what converges its own
 // entry point onto the two-path ingest), so this fixture change is a direct,
 // unavoidable consequence of Task 4 landing, not scope creep.
-bool makeCbz(const QString& root, const QString& name, QString* archivePath)
+bool makeCbz(const QString& root, const QString& name, QString* archivePath, bool large = false)
 {
     const QString pages = root + QLatin1Char('/') + name + QStringLiteral("-pages");
     if (!QDir().mkpath(pages)) return false;
@@ -68,6 +70,16 @@ bool makeCbz(const QString& root, const QString& name, QString* archivePath)
         if (!page.save(pages + QStringLiteral("/page%1.jpg").arg(i), "JPEG")) return false;
     }
 
+    if (large) {
+        QRandomGenerator generator(123);
+        QFile blob(pages + "/extra.bin");
+        if (!blob.open(QIODevice::WriteOnly)) return false;
+        quint32 block[4096];
+        for (int i = 0; i < 13 * 64; ++i) {
+            generator.fillRange(block);
+            if (blob.write(reinterpret_cast<const char *>(block), sizeof(block)) != sizeof(block)) return false;
+        }
+    }
     const QString zip = root + QLatin1Char('/') + name + QStringLiteral(".zip");
     const int exitCode = QProcess::execute(fixtureArchiveTool(),
         {QStringLiteral("-cf"), zip, QStringLiteral("--format"), QStringLiteral("zip"),
@@ -691,7 +703,7 @@ public:
     }
 };
 
-static bool interruptedComic(const QString& path)
+static bool interruptedComic(const QString& path, bool parallel = false)
 {
     QFile fixture(path);
     if (!fixture.open(QIODevice::ReadOnly)) return false;
@@ -712,6 +724,24 @@ static bool interruptedComic(const QString& path)
                 const QByteArray post = "<a href=\"https://getcomics.org/dls/one:sig\">DOWNLOAD NOW</a>"
                                         "<a href=\"https://getcomics.org/dls/two:sig\">mirror</a>";
                 socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(post.size()) + "\r\n\r\n" + post);
+            } else if (parallel) {
+                const auto size = QByteArray::number(bytes.size());
+                if (++attempts == 1) {
+                    socket->write("HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nETag: \"comic\"\r\nContent-Length: "
+                                  + size + "\r\n\r\n" + bytes.left(8192));
+                    return;
+                }
+                const auto match = QRegularExpression("range: bytes=([0-9]+)-([0-9]+)")
+                    .match(QString::fromLatin1(request.toLower()));
+                if (!match.hasMatch() || !request.toLower().contains("if-range: \"comic\"")) {
+                    socket->disconnectFromHost();
+                    return;
+                }
+                validRange = true;
+                const int start = match.captured(1).toInt(), end = match.captured(2).toInt();
+                socket->write("HTTP/1.1 206 Partial Content\r\nETag: \"comic\"\r\nContent-Range: bytes "
+                    + QByteArray::number(start) + "-" + QByteArray::number(end) + "/" + size
+                    + "\r\nContent-Length: " + QByteArray::number(end-start+1) + "\r\n\r\n" + bytes.mid(start,end-start+1));
             } else if (request.startsWith("GET /dls/one")) {
                 ++busy;
                 socket->write("HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n\r\n");
@@ -735,8 +765,8 @@ static bool interruptedComic(const QString& path)
     QObject::connect(&comics, &ComicDownloader::finished, &comics, [&](const QString&) { done = true; });
     QObject::connect(&comics, &ComicDownloader::failed, &comics, [&](const QString&, const QString&) { failed = true; });
     comics.downloadIssue(id, "https://getcomics.org/post", id, id, id);
-    const bool ok = waitFor([&] { return done || failed; }) && done && !failed && busy == 3
-        && attempts == 2 && validRange && comics.localPages(id).size() == 2;
+    const bool ok = waitFor([&] { return done || failed; }) && done && !failed && busy == (parallel ? 0 : 3)
+        && attempts == (parallel ? 5 : 2) && validRange && comics.localPages(id).size() == 2;
     if (done) comics.deleteIssue(id);
     std::printf("%s: comic mirror budget, verified resume and two readable pages (%d + %d requests)\n",
                 ok ? "PASS" : "FAIL", busy, attempts);
@@ -757,7 +787,11 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    if (app.arguments().contains("--http")) return interruptedComic(firstArchive) ? 0 : 1;
+    if (app.arguments().contains("--http")) {
+        QString large;
+        return interruptedComic(firstArchive) && makeCbz(temp.path(), "large", &large, true)
+            && interruptedComic(large, true) ? 0 : 1;
+    }
     QNetworkAccessManager nam;
 
     {

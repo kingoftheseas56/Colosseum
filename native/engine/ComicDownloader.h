@@ -382,6 +382,7 @@ private:
     void startDownload(InFlight&& f);
     void startAttempt(InFlight& f);
     void issueAttempt(InFlight& f);
+    void watchReply(InFlight& f, QNetworkReply *reply);
     bool drainReply(InFlight& f);
     void onReadyRead();
     void onProgressFromReply(qint64 received, qint64 total);

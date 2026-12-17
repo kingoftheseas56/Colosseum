@@ -13,7 +13,8 @@
 #include <functional>
 
 static const QByteArray packageXml = R"(<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:test:book</dc:identifier><dc:title>Test</dc:title><dc:language>en</dc:language></metadata><manifest><item id="chapter" href="chapters/Chapter%201.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="chapter"/></spine></package>)";
-static QByteArray epub(char edition, const QByteArray& package = packageXml, bool withChapter = true)
+static QByteArray epub(char edition, const QByteArray& package = packageXml, bool withChapter = true,
+                       int padding = 0)
 {
     mz_zip_archive zip{};
     if (!mz_zip_writer_init_heap(&zip, 0, 0))
@@ -25,6 +26,7 @@ static QByteArray epub(char edition, const QByteArray& package = packageXml, boo
     add("mimetype", "application/epub+zip");
     add("META-INF/container.xml", R"(<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>)");
     add("OEBPS/book.opf", package);
+    if (padding) add("OEBPS/illustration.bin", QByteArray(padding, edition));
     if (withChapter)
         add("OEBPS/chapters/Chapter 1.xhtml", QByteArray("<html xmlns='http://www.w3.org/1999/xhtml'><head><title>Test</title></head><body>") + edition + "</body></html>");
     void *data = nullptr;
@@ -106,6 +108,41 @@ private:
 private slots:
     void init() { clearOwnData(); }
     void cleanup() { clearOwnData(); }
+    void parallelBook() {
+        Fixture server;
+        LocalNam nam(server.serverPort());
+        nam.setTransferTimeout(8000);
+        BookDownloader books(&nam);
+        QSignalSpy done(&books, &BookDownloader::finished);
+        const auto bytes = epub('x', packageXml, true, 13 * 1024 * 1024);
+        const auto md5 = digest(bytes);
+        const auto n = QByteArray::number(bytes.size());
+        int attempts = 0;
+        server.handle = [&](QTcpSocket *socket, const QUrl &url) {
+            if (url.path() == "/ads.php") { Fixture::send(socket, Fixture::links(md5)); return; }
+            if (++attempts == 1) {
+                socket->write("HTTP/1.1 200 OK\r\nETag: \"edition\"\r\nAccept-Ranges: bytes\r\nContent-Length: "
+                              + n + "\r\n\r\n" + bytes.left(8192));
+                return;
+            }
+            const auto request = socket->property("request").toByteArray().toLower();
+            QVERIFY(request.contains("if-range: \"edition\""));
+            auto match = QRegularExpression("range: bytes=([0-9]+)-([0-9]+)").match(QString::fromLatin1(request));
+            QVERIFY(match.hasMatch());
+            const auto start = match.captured(1).toInt();
+            const auto end = match.captured(2).toInt();
+            socket->write("HTTP/1.1 206 Partial Content\r\nETag: \"edition\"\r\nContent-Range: bytes "
+                + QByteArray::number(start) + "-" + QByteArray::number(end) + "/" + n
+                + "\r\nContent-Length: " + QByteArray::number(end-start+1) + "\r\n\r\n" + bytes.mid(start,end-start+1));
+            socket->disconnectFromHost();
+        };
+        books.downloadBook(md5, "parallel.epub");
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 12000);
+        QCOMPARE(attempts, 5);
+        QFile file(books.localBook(md5));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(file.readAll() == bytes);
+    }
     void interruptedBook_data() {
         QTest::addColumn<bool>("honorRange");
         QTest::newRow("continue-digest") << true;

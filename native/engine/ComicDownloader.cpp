@@ -1,3 +1,4 @@
+#include "ParallelHttpReply.h"
 #include "ComicDownloader.h"
 #include "DownloadFileOps.h"
 #include "DownloadMediaPaths.h"
@@ -1399,7 +1400,13 @@ void ComicDownloader::issueAttempt(InFlight& f)
     req.setRawHeader("Accept", "*/*");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::NoLessSafeRedirectPolicy);
-    QNetworkReply* reply = m_nam->get(req);
+    auto *reply = m_nam->get(req);
+    reply->setReadBufferSize(512 * 1024);
+    watchReply(f, reply);
+}
+
+void ComicDownloader::watchReply(InFlight& f, QNetworkReply *reply)
+{
     f.reply = reply;
     connect(reply, &QNetworkReply::readyRead,        this, &ComicDownloader::onReadyRead);
     connect(reply, &QNetworkReply::finished,         this, &ComicDownloader::onFinished);
@@ -1421,7 +1428,13 @@ void ComicDownloader::issueAttempt(InFlight& f)
 void ComicDownloader::onReadyRead()
 {
     if (!m_active || sender() != m_active->reply.data()) return;
-    drainReply(*m_active);
+    auto &f = *m_active;
+    if (!drainReply(f) || f.attempt != 0) return;
+    if (auto *ranges = HttpDownloadRange::ParallelReply::takeOver(this, m_nam, f.reply.data(),
+            f.transfer.tag, f.receivedBytes, f.transfer.total)) {
+        f.transfer.offset = 0; // The combined reply reports absolute progress.
+        watchReply(f, ranges);
+    }
 }
 
 bool ComicDownloader::drainReply(InFlight& f)
@@ -1491,6 +1504,10 @@ void ComicDownloader::onFinished()
     auto* reply = f.reply.data();
     const auto err = reply->error();
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (status == 429 || (err != QNetworkReply::NoError && reply->hasRawHeader("Retry-After"))) {
+        failAndCleanup(f, tr("The comic server is busy. Please retry later."));
+        return;
+    }
     if ((status == 200 || status == 206) && !drainReply(f)) return;
     reply->deleteLater();
     f.reply.clear();

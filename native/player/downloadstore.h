@@ -117,6 +117,8 @@ private:
         qint64 baseOffset = 0;       // resume: bytes already in .part before this reply
         bool resumeFromPart = false;
         bool torrentRoute = false;
+        bool singleStream = false;
+        bool parallel = false;
         QByteArray httpTag;
         QByteArray httpSource;
         QByteArray httpResource;
@@ -159,6 +161,7 @@ private:
     void transitionExecutionAvailability(bool available);
     void pump();                             // promote oldest queued while under cap
     void startHttp(Job &job);
+    void watchHttp(Job &job);
     QString writeHttpBody(Job &job);
     void failHttp(Job &job, const QString &reason);
     void finishHttp(Job &job);

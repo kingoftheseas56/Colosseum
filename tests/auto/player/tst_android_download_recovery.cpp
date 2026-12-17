@@ -222,6 +222,103 @@ private slots:
             QCOMPARE(read(output()), expected);
         }
     }
+    void parallelRanges_data() {
+        QTest::addColumn<QString>("mode");
+        for (const char *mode : {"parallel", "ignored", "wrong-offset", "changed", "short", "pause", "cancel", "busy"})
+            QTest::newRow(mode) << QString::fromLatin1(mode);
+    }
+    void parallelRanges() {
+        QFETCH(QString, mode);
+        constexpr int chunk = 4 * 1024 * 1024;
+        const QByteArray data = QByteArray(chunk, 'a') + QByteArray(chunk, 'b')
+            + QByteArray(chunk, 'c') + QByteArray(8192, 'd');
+        const QByteArray size = QByteArray::number(data.size());
+        const QByteArray full = "HTTP/1.1 200 OK\r\nContent-Length: " + size
+            + "\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n";
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        int requests = 0;
+        int bounded = 0;
+        bool recovered = false;
+        QMap<int, QTcpSocket *> pending;
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, &server, [&, socket, buf = QByteArray()]() mutable {
+                buf += socket->readAll().toLower();
+                if (!buf.contains("\r\n\r\n")) return;
+                QVERIFY(buf.contains("authorization: test-key"));
+                if (++requests == 1) {
+                    socket->write(full + data.left(1024));
+                    return;
+                }
+                const auto match = QRegularExpression("range: bytes=([0-9]+)-([0-9]*)")
+                    .match(QString::fromLatin1(buf));
+                if (!match.hasMatch() || match.captured(2).isEmpty()) {
+                    recovered = true;
+                    socket->write(full);
+                    socket->write(data);
+                    socket->disconnectFromHost();
+                    return;
+                }
+                QVERIFY(buf.contains("if-range: \"v1\""));
+                const int start = match.captured(1).toInt();
+                const int end = match.captured(2).toInt();
+                QCOMPARE(end, qMin(start + chunk, int(data.size())) - 1);
+                pending.insert(start, socket);
+                ++bounded;
+                if (bounded < 3) return; // prove concurrency before replying
+                if (bounded == 3 && mode != "parallel" && !recovered) {
+                    if (mode == "cancel" || mode == "pause") return;
+                    if (mode == "ignored") socket->write(full + "x");
+                    else if (mode == "busy") socket->write("HTTP/1.1 429 Slow\r\nRetry-After: 120\r\nContent-Length: 0\r\n\r\n");
+                    else socket->write("HTTP/1.1 206 Partial Content\r\nContent-Length: "
+                        + QByteArray::number(chunk) + "\r\nETag: " + (mode == "changed" ? "\"v2\"" : "\"v1\"")
+                        + "\r\nContent-Range: bytes " + QByteArray::number(start + (mode == "wrong-offset"))
+                        + "-" + QByteArray::number(end) + "/" + size + "\r\n\r\n" + QByteArray(mode == "short" ? 500 : chunk, 'x'));
+                    socket->disconnectFromHost();
+                    return;
+                }
+                while (!pending.isEmpty()) {
+                    const int from = pending.lastKey();
+                    auto *s = pending.take(from);
+                    const auto body = data.mid(from, chunk);
+                    s->write("HTTP/1.1 206 Partial Content\r\nContent-Length: " + QByteArray::number(body.size())
+                        + "\r\nETag: \"v1\"\r\nContent-Range: bytes " + QByteArray::number(from) + "-"
+                        + QByteArray::number(from + body.size() - 1) + "/" + size + "\r\nConnection: close\r\n\r\n");
+                    s->write(body);
+                    s->disconnectFromHost();
+                }
+            });
+        });
+        DownloadStore store;
+        const QString url = QString("http://127.0.0.1:%1/file").arg(server.serverPort());
+        store.enqueue({{"id","test"},{"kind","movie"},{"url",url},{"outputPath",output()},
+                       {"headers", QVariantMap{{"Authorization","test-key"}}}});
+        QTRY_VERIFY_WITH_TIMEOUT(bounded >= 3, 5000);
+        if (mode == "pause" || mode == "cancel") {
+            QCOMPARE(DownloadQueue::instance().snapshot().size(), 1);
+            if (mode == "cancel") {
+                store.cancelJob("test");
+                QVERIFY(!QFile::exists(output()+".part"));
+                QVERIFY(DownloadQueue::instance().snapshot().isEmpty());
+                return;
+            }
+            store.pauseJob("test");
+            QCOMPARE(read(output()+".part"), data.left(1024));
+            QVERIFY(DownloadQueue::instance().snapshot().isEmpty());
+            store.resumeJob("test");
+        }
+        if (mode == "busy") {
+            QTRY_COMPARE(row(store).value("state").toString(), QString("failed"));
+            QCOMPARE(requests, 4);
+            QVERIFY(!QFile::exists(output()));
+            return;
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(store.hasVideo("test"), 8000);
+        QCOMPARE(recovered, mode != "parallel");
+        QCOMPARE(bounded, mode == "parallel" ? 4 : 3);
+        QVERIFY(read(output()) == data);
+    }
     void directRecovery_data() {
         QTest::addColumn<QByteArray>("tag");
         QTest::addColumn<QByteArray>("second");
