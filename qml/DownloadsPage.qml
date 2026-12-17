@@ -32,6 +32,7 @@ Item {
     signal backRequested()
     signal detailRequested(var entry, var row)
     property bool managing: false
+    readonly property bool downloadedWallVisible: mediaView.visible && mediaView.wall
     function requestEscape() {
         if (confirmationOpen) { closeConfirmation(); return true }
         if (managing) { managing = false; return true }

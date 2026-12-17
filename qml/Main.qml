@@ -458,19 +458,13 @@ Window {
     function cueArtwork(item, cover) {
         if (cover && artworkTracker.presented(item)) followPoster(Qt.resolvedUrl(cover, item))
     }
-    function seedPoster(cover) {
-        if (cover && ambientPosters && !win.immersiveSurfaceOpen) wall.seed(cover)
-    }
-    // Universe artwork lights the page's own wallpaper. Leave the shell's
-    // previous poster intact for the return trip.
-    readonly property bool lightingUniverse: artworkTracker.surface === universeLayer
-        && universeLayer.visible && (universeLayer.templatePage.length > 0 || universeLayer.plain)
-    readonly property string universeArtwork: lightingUniverse && artworkTracker.enabled
-        && artworkTracker.currentArt && artworkTracker.presented(artworkTracker.watchedImage)
-        ? artworkTracker.currentArt : ""
+    // Keep reactive lighting confined to the Downloaded poster wall during tuning.
+    readonly property bool downloadedAtmosphere: ambientPosters && wallpaperSource === defaultWallpaperSource
+        && downloadsLayer.visible && downloadsLayer.item?.downloadedWallVisible === true
+        && !accountHost.visible && !boot.visible && !collectionsPanel.showing && wall.visible
+    readonly property string universeArtwork: ""
     function followPoster(cover) {
-        if (lightingUniverse) return
-        if (cover && ambientPosters && !win.immersiveSurfaceOpen) wall.follow(cover)
+        if (cover && downloadedAtmosphere) wall.follow(cover)
     }
     property string wallpaperSource: win.defaultWallpaperSource
     onDefaultWallpaperSourceChanged: Qt.callLater(win.refreshWallpaper)
@@ -5931,21 +5925,8 @@ Window {
         parent: dockScene
         scene: dockScene
         shell: win
-        enabled: win.ambientPosters && win.wallpaperSource === win.defaultWallpaperSource
-                 && wall.visible && !accountHost.visible && !boot.visible
-        surface: {
-            if (collectionsPanel.showing) return collectionsPanel
-            if (win.fullWindowPageOpen || win.startupPageLoader) {
-                let top = null
-                for (const child of dockScene.children) {
-                    if (child instanceof Loader && child.visible && child.active && child.enabled
-                            && child.height >= dockScene.height * 0.8 && (!top || child.z >= top.z))
-                        top = child
-                }
-                return top || win.startupPageLoader
-            }
-            return win.startupWorldLoader || page
-        }
+        enabled: win.downloadedAtmosphere
+        surface: downloadsLayer
     }
 
     ShellWallpaper {
@@ -5966,7 +5947,6 @@ Window {
 
     component ShellWallpaper: Rectangle {
         id: backdrop
-        function seed(cover) { posterWash.seed(cover) }
         function follow(cover) { posterWash.follow(cover) }
         property string wallpaperSource
         color: "transparent"
@@ -5980,7 +5960,8 @@ Window {
             id: posterWash
             objectName: backdrop === wall ? "shellPosterAtmosphere" : ""
             anchors.fill: parent
-            allowed: win.ambientPosters && backdrop.wallpaperSource === win.defaultWallpaperSource
+            allowed: backdrop === wall && win.downloadedAtmosphere
+            visible: allowed
         }
         // Global vignette so chrome + text read against the wallpaper, bright or dark.
         // The middle stop carries the world tab strips and catalogue headings; at 0.10 they
@@ -6115,7 +6096,7 @@ Window {
         // Above the shared wallpaper (z -1, created after this item) and below the pages.
         z: -0.5
         anchors.fill: parent
-        readonly property bool useAtmosphere: win.ambientPosters && win.wallpaperSource === win.defaultWallpaperSource
+        readonly property bool useAtmosphere: win.downloadedAtmosphere
         color: useAtmosphere ? "transparent" : theme.vinylBackground
         visible: worldStack.current === "Vinyl" && wall.visible
             && (!win.vinylWorld || !win.vinylWorld.fullWindowDetail || win.vinylWorld.searchOpen)

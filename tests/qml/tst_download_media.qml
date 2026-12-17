@@ -97,6 +97,24 @@ Item {
             compare(context.episodeQueue.map(r=>r.id), ["tmdb:123:1:1","tmdb:123:1:3"])
             verify(!show.rows[1].playbackContext)
         }
+        function test_wall_visibility_excludes_other_download_surfaces() {
+            surface.navigate("home")
+            verify(!page.downloadedWallVisible)
+            surface.navigate("wall")
+            verify(page.downloadedWallVisible)
+            page.managing = true
+            verify(!page.downloadedWallVisible)
+            page.managing = false
+            verify(page.downloadedWallVisible)
+            surface.navigate("remove",surface.library[0])
+            verify(!page.downloadedWallVisible)
+            surface.back()
+            verify(page.downloadedWallVisible)
+            surface.navigate("list")
+            verify(!page.downloadedWallVisible)
+            surface.navigate("transfer",surface.waiting[0])
+            verify(!page.downloadedWallVisible)
+        }
         function test_click_downloaded_and_return() {
             const wall = findChild(page, "downloadsWall")
             const list = findChild(page, "downloadsTransfers")
