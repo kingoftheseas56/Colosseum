@@ -239,6 +239,92 @@ Item {
     // downloadError does) but turns the sentence off. Default true: every other world is unchanged.
     property bool showDownloadError: true
 
+    // Downloads act from their source row: progress with Cancel while one runs,
+    // then Open and Delete once it is done. A world supplies rowDownloadState
+    // (row -> {state, ratio}) and handles the three requests (Vinyl); with none,
+    // play mode tracks Theatre's own Download store for this title.
+    property var rowDownloadState: null
+    property var downloadStore: typeof Download !== "undefined" ? Download : null
+    property int rowDownloadRevision: 0
+    property bool stayOpenOnDownload: false
+    signal rowCancelRequested(var row)
+    signal rowDeleteRequested(var row)
+    signal rowOpenRequested(var row)
+    Settings { id: theatrePins; category: "theatreSourceDownloads"; property string pins: "{}" }
+    function theatrePin(id) {
+        try { return String((JSON.parse(theatrePins.pins || "{}") || {})[id] || "") } catch (e) { return "" }
+    }
+    function setTheatrePin(id, hash) {
+        var all = {}
+        try { all = JSON.parse(theatrePins.pins || "{}") || {} } catch (e) { all = {} }
+        if (hash) all[id] = hash; else delete all[id]
+        theatrePins.pins = JSON.stringify(all)
+    }
+    function theatreDownloadState(row) {
+        if (!sheet.downloadStore || sheet.mode !== "play" || !sheet.subId.length || !row || row.vaultLocal) return null
+        var hash = String(row.infoHash || "").toLowerCase()
+        if (!hash) return null
+        var js = sheet.downloadStore.jobs()
+        for (var i = 0; i < js.length; i++) {
+            if (js[i].id !== sheet.subId) continue
+            if (String(js[i].infoHash || "").toLowerCase() !== hash) return null
+            return { state: String(js[i].state || "queued"), ratio: Number(js[i].ratio || 0) }
+        }
+        return sheet.downloadStore.hasVideo(sheet.subId) && sheet.theatrePin(sheet.subId) === hash ? { state: "done", ratio: 1 } : null
+    }
+    function downloadInfo(row) {
+        void sheet.rowDownloadRevision
+        var info = sheet.rowDownloadState ? sheet.rowDownloadState(row) : sheet.theatreDownloadState(row)
+        return info || ({})
+    }
+    function downloadBusy(info) {
+        return ["queued", "resolving", "downloading", "paused", "packing", "extracting"].indexOf(String(info.state || "")) >= 0
+    }
+    function downloadNote(info) {
+        var state = String(info.state || "")
+        if (state === "done") return qsTr("Downloaded")
+        if (state === "paused") return qsTr("Paused")
+        if (state === "queued") return qsTr("Queued")
+        if (state === "downloading" && Number(info.ratio) > 0) return qsTr("Downloading %1%").arg(Math.round(Number(info.ratio) * 100))
+        if (sheet.downloadBusy(info)) return qsTr("Downloading…")
+        return ""
+    }
+    function cancelRowDownload(row) {
+        if (sheet.rowDownloadState) sheet.rowCancelRequested(row)
+        else if (sheet.downloadStore) { sheet.downloadStore.cancelJob(sheet.subId); sheet.setTheatrePin(sheet.subId, "") }
+        sheet.refreshTitleQueued()
+        sheet.rowDownloadRevision++
+    }
+    function deleteRowDownload(row) {
+        if (sheet.rowDownloadState) sheet.rowDeleteRequested(row)
+        else if (sheet.downloadStore) {
+            var result = sheet.downloadStore.removeVideo(sheet.subId)
+            if (result && result.success === false) { sheet.downloadError = String(result.message || qsTr("Couldn't delete it. Check storage.")); return }
+            sheet.setTheatrePin(sheet.subId, "")
+        }
+        sheet.refreshTitleQueued()
+        sheet.rowDownloadRevision++
+    }
+    function openRowDownload(row) {
+        if (sheet.rowDownloadState) { sheet.rowOpenRequested(row); return }
+        if (!sheet.downloadStore) return
+        var videos = sheet.downloadStore.downloadedVideos()
+        var copy = videos.find(function(video) { return video.id === sheet.subId && !video.missing })
+        if (!copy || !copy.path) return
+        var path = copy.path
+        sheet.startPlayback(function() {
+            sheet.hide()
+            sheet.localMediaRequested(path)
+        })
+    }
+    Connections {
+        target: sheet.downloadStore
+        ignoreUnknownSignals: true
+        function onChanged() { if (sheet.open) sheet.rowDownloadRevision++ }
+        function onLibraryChanged() { if (sheet.open) sheet.rowDownloadRevision++ }
+        function onRemoved(id) { if (sheet.open) sheet.rowDownloadRevision++ }
+    }
+
     // Picking a transport is part of the card/episode's Play action. On TV,
     // hand that opener to Main before the sources layer disappears under video.
     function startPlayback(play) {
@@ -256,6 +342,9 @@ Item {
         if (index < 0 || index >= available.length) return
         sheet.smartPlayCancelled = true
         var row=available[index]
+        var downloadState = sheet.downloadInfo(row)
+        if (downloadState.state === "done") { sheet.openRowDownload(row); return }
+        if (sheet.mode !== "play" && sheet.downloadBusy(downloadState)) return
         if (row.vaultLocal) {
             if (sheet.mode !== "play") return
             // Revalidate current native truth before opening, not the old sheet snapshot.
@@ -276,7 +365,8 @@ Item {
             // the sheet then stays open and says why, instead of closing on a failure.
             sheet.downloadError = ""
             sheet.downloadRequested(row)
-            if (sheet.downloadError.length === 0) sheet.hide()
+            sheet.rowDownloadRevision++
+            if (sheet.downloadError.length === 0 && !sheet.stayOpenOnDownload) sheet.hide()
         }
         else {
             var candidates = sheet.baseRows().filter(function(candidate) { return !candidate.vaultLocal })
@@ -307,7 +397,9 @@ Item {
     function downloadSource(index) {
         if (sheet.mode !== "play" || sheet.titleQueued || index < 0 || index >= sheet.visibleRows.length) return
         if (sheet.visibleRows[index].vaultLocal || sheet.visibleRows[index].homeServer || String(sheet.visibleRows[index].infoHash || "").indexOf("home-server:") === 0) return
+        sheet.setTheatrePin(sheet.subId, String(sheet.visibleRows[index].infoHash || "").toLowerCase())
         sheet.downloadRequested(sheet.visibleRows[index]); sheet.titleQueued=true
+        sheet.rowDownloadRevision++
     }
     function activateSourceContext(choice) {
         var index=sheet.visibleRows.indexOf(sheet.sourceContextRow)
@@ -318,9 +410,9 @@ Item {
     }
 
     function refreshTitleQueued() {
-        if (typeof Download === "undefined" || !sheet.subId.length) { sheet.titleQueued = false; return }
-        if (Download.hasVideo(sheet.subId)) { sheet.titleQueued = true; return }
-        var js = Download.jobs()
+        if (!sheet.downloadStore || !sheet.subId.length) { sheet.titleQueued = false; return }
+        if (sheet.downloadStore.hasVideo(sheet.subId)) { sheet.titleQueued = true; return }
+        var js = sheet.downloadStore.jobs()
         for (var i = 0; i < js.length; i++)
             if (js[i].id === sheet.subId) { sheet.titleQueued = true; return }
         sheet.titleQueued = false
@@ -1222,6 +1314,8 @@ Item {
                 // when no raw byte count is available on the model.
                 readonly property string automationQuality: row.modelData && row.modelData.quality ? row.modelData.quality : ""
                 readonly property bool localCopy: !!row.modelData.vaultLocal
+                readonly property var download: sheet.downloadInfo(row.modelData)
+                property bool deleteArmed: false
                 readonly property string localCopyName: localCopy
                     ? (sheet.vaultLocalRows.some(copy => copy.vaultId !== row.modelData.vaultId
                         && copy.release === row.modelData.release)
@@ -1270,7 +1364,14 @@ Item {
                     downloadAvailable: copyAvailable && !choosingDownload && sheet.canDownloadFromRows
                     copied: row.copiedTick
                     queued: sheet.titleQueued
-                    note: row.index === sheet.smartPlayVisibleIndex ? qsTr("Best match") : ""
+                    note: sheet.downloadNote(row.download) || (row.index === sheet.smartPlayVisibleIndex ? qsTr("Best match") : "")
+                    cancelAvailable: sheet.downloadBusy(row.download)
+                    deleteAvailable: row.download.state === "done"
+                    primaryIcon: row.download.state === "done" ? "play" : choosingDownload ? "arrowDown" : "play"
+                    primaryLabel: row.download.state === "done" ? qsTr("Open")
+                                  : choosingDownload ? qsTr("Choose source") : qsTr("Play")
+                    onCancelRequested: { selectRow(); sheet.cancelRowDownload(row.modelData) }
+                    onDeleteRequested: { selectRow(); sheet.deleteRowDownload(row.modelData) }
                     compatibilityWarning: row.codecCompatibilityLabel
                     locationText: row.localCopy && sheet.showLocalLocations ? row.modelData.localPath || "" : ""
 
@@ -1493,7 +1594,7 @@ Item {
                             width: 56; height: 48; radius: 24; color: theme.gold
                             Text {
                                 anchors.centerIn: parent
-                                text: sheet.mode === "play" ? "▶" : "↓"
+                                text: row.download.state === "done" ? "▸" : sheet.mode === "play" ? "▶" : "↓"
                                 color: "#1a1306"; font.pixelSize: 18
                             }
                             MouseArea {
@@ -1529,6 +1630,7 @@ Item {
                         }
                         Rectangle {
                             visible: !row.modelData.homeServer && !row.modelData.vaultLocal && sheet.mode === "play" && typeof Download !== "undefined"
+                                     && !row.download.state
                             width: 48; height: 48; radius: 24
                             color: Qt.rgba(1, 1, 1, 0.05)
                             border.width: 1; border.color: theme.edge
@@ -1547,6 +1649,40 @@ Item {
                                     sheet.downloadSource(row.index)
                                 }
                             }
+                        }
+                        // Cancel while this row downloads; Delete (asks once) when it is done.
+                        Rectangle {
+                            objectName: "sourcePhoneDownloadAction_" + row.index
+                            visible: sheet.downloadBusy(row.download) || row.download.state === "done"
+                            width: 48; height: 48; radius: 24
+                            color: row.deleteArmed ? Qt.rgba(0.94, 0.77, 0.29, 0.18) : Qt.rgba(1, 1, 1, 0.05)
+                            border.width: 1; border.color: row.deleteArmed ? theme.gold : theme.edge
+                            MediaControlIcon {
+                                anchors.centerIn: parent; width: 16; height: 16
+                                symbol: row.download.state === "done" ? "trash" : "cancel"
+                                color: row.deleteArmed ? theme.gold : theme.inkDim
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: {
+                                    list.currentIndex = row.index
+                                    if (row.download.state !== "done") { sheet.cancelRowDownload(row.modelData); return }
+                                    if (!row.deleteArmed) { row.deleteArmed = true; phoneDisarm.restart(); return }
+                                    row.deleteArmed = false
+                                    sheet.deleteRowDownload(row.modelData)
+                                }
+                            }
+                            Timer { id: phoneDisarm; interval: 3000; onTriggered: row.deleteArmed = false }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: row.download.state !== "done" ? qsTr("Cancel download")
+                                             : row.deleteArmed ? qsTr("Tap again to delete") : qsTr("Delete download")
+                        }
+                        Text {
+                            objectName: "sourcePhoneDownloadNote_" + row.index
+                            visible: text.length > 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: sheet.downloadNote(row.download)
+                            color: theme.gold; font.family: theme.ui; font.pixelSize: 12; font.weight: Font.DemiBold
                         }
                     }
                 }

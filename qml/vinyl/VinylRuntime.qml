@@ -357,6 +357,21 @@ Item {
         albumSources.item.focusReturnItem = invoker && invoker.activationFocusReason === Qt.MouseFocusReason
             ? detailView : invoker;
     }
+    // Album sources: the row a download came from shows it in place (Cancel,
+    // then Open and Delete). Downloads are keyed by the release's torrent hash.
+    function albumRowDownload(row) {
+        const hash = String(row && row.infoHash || "").toLowerCase();
+        if (!albumTorrentService || !/^[0-9a-f]{40}$/.test(hash)) return null;
+        const job = Array.from(albumTorrentService.activeDownloads() || [])
+            .find(item => String(item.id || "").toLowerCase() === hash);
+        if (job) return {state: job.state === "failed" ? "" : String(job.state || "queued"), ratio: Number(job.ratio || 0)};
+        const done = downloadedAlbums.find(item => String(item.id || "").toLowerCase() === hash && item.availability === "ready");
+        return done ? {state: "done", ratio: 1} : null;
+    }
+    function downloadedAlbumFor(row) {
+        const hash = String(row && row.infoHash || "").toLowerCase();
+        return downloadedAlbums.find(item => String(item.id || "").toLowerCase() === hash) || null;
+    }
     function importNextDownloadedAlbum() {
         if (!canEnterVinyl || importing || session.pendingImportCeremony || !pendingAlbumImports.length) return;
         const paths = pendingAlbumImports[0];
@@ -2256,6 +2271,26 @@ Item {
             showDownloadError: false
             backdrop: root.chromeBackdrop
             querySource: root.albumTorrentService
+            stayOpenOnDownload: true
+            rowDownloadState: row => root.albumRowDownload(row)
+            onRowCancelRequested: row => {
+                const hash = String(row.infoHash || "").toLowerCase();
+                if (root.albumTorrentService) root.albumTorrentService.cancelDownload(hash, session.profileScope);
+            }
+            onRowDeleteRequested: row => {
+                const album = root.downloadedAlbumFor(row);
+                if (!album || !root.albumTorrentService) return;
+                const result = root.albumTorrentService.deleteAlbum(album.id, session.profileScope, album.path, album.addedAt);
+                if (result && result.success === false) downloadError = "refused";
+                root.refreshDownloadedAlbums();
+            }
+            onRowOpenRequested: row => {
+                const album = root.downloadedAlbumFor(row);
+                if (!album) return;
+                root.chooseCopy(root.albumSourcesEditionId, String(album.id));
+                hide();
+                root.playDownloadedAlbum(album);
+            }
             onDownloadRequested: row => {
                 const release = session.shownEdition;
                 const named = Object.assign({}, row, {
@@ -2274,8 +2309,8 @@ Item {
                     if (/^[0-9a-f]{40}$/.test(hash)) root.linkCopy(hash, root.albumSourcesEditionId, release.browseId);
                     root.chooseCopy(root.albumSourcesEditionId, hash);
                 }
-                // Success says nothing: the sheet closes (SourcesSheet.activateSource) and the dock pops
-                // with the gold Downloads chip, like every other download (win.totalActiveDownloads).
+                // Success says nothing: the sheet stays on its rows, the picked row shows its progress
+                // with Cancel, and the dock pops with the gold Downloads chip (win.totalActiveDownloads).
             }
         }
     }
@@ -2286,7 +2321,11 @@ Item {
             root.pendingAlbumImports = root.pendingAlbumImports.concat([Array.from(paths)]);
             root.importNextDownloadedAlbum();
         }
-        function onDownloadedChanged() { root.refreshDownloadedAlbums(); }
+        function onDownloadedChanged() {
+            root.refreshDownloadedAlbums();
+            if (albumSources.item) albumSources.item.rowDownloadRevision++;
+        }
+        function onChanged() { if (albumSources.item) albumSources.item.rowDownloadRevision++; }
         ignoreUnknownSignals: true
         // A failed album download is shown where it lives: its failed row on the Downloads page.
     }
