@@ -398,6 +398,37 @@ void testIndexerStates()
 }
 }
 
+
+// Live listings for "A Game of Thrones George R. R. Martin" (2026-12-18): the
+// miok 2003 recording is on Pirate Bay, Black Hole Bay and ExtraTorrents.
+void testGameOfThronesListings()
+{
+    IndexerFixture fixture;
+    fixture.rows = {
+        row("A Game of Thrones - George R.R. Martin - 2003 (miok) [Audiobook] (Fantasy)", 'a', 49),
+        row("A Game of Thrones George R R Martin 2003 miok Audiobook Fantasy", 'b', 47, "Books"),
+        row("A Game of Thrones - George R. R. Martin", 'c', 2, "Books"),
+        row("George R. R. Martin - A Game of Thrones - Epub", 'd', 42, ""),
+        row("A Game of Thrones 5 AudioBook Set - Plus 3 Extra Books - George R. R. Martin", 'e', 39, "")
+    };
+    fixture.rows[1].sourceKey = "exttorrents";
+    fixture.rows[2].sourceKey = "exttorrents";
+    fixture.rows[3].sourceKey = "torrentscsv";
+    fixture.rows[4].sourceKey = "torrentscsv";
+    AudiobookTorrents adapter(new TestableSearchService(fixture));
+    QList<Response> responses;
+    observe(adapter, responses);
+    adapter.searchBook("got", "A Game of Thrones", "George R. R. Martin", "got-pair", {});
+    pump([&] { return !responses.isEmpty(); });
+    QStringList titles;
+    for (const auto& r : responses.first().rows) titles << r.toMap().value("title").toString();
+    require(titles.contains("A Game of Thrones - George R.R. Martin - 2003 (miok) [Audiobook] (Fantasy)")
+            && titles.contains("A Game of Thrones George R R Martin 2003 miok Audiobook Fantasy"),
+            "year, genre and uploader tag do not hide a single-book audiobook");
+    require(!titles.contains("George R. R. Martin - A Game of Thrones - Epub")
+            && !titles.contains("A Game of Thrones - George R. R. Martin"), "ebooks and unproven listings stay out");
+}
+
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
@@ -408,5 +439,6 @@ int main(int argc, char** argv)
     testManualRows();
     testCancellation();
     testIndexerStates();
+    testGameOfThronesListings();
     std::cout << "audiobook_torrents_harness PASS\n";
 }

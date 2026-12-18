@@ -171,10 +171,18 @@ function bookCatalogue(title, author, matcher, done, service) {
     const pending = [];
     const seen = Object.create(null);
     const rows = [];
-    let cancelled = false, failed = false, searchHandle, detailHandle;
+    let cancelled = false, failed = false, triedTitle = false, searchHandle, detailHandle;
     function next() {
         if (cancelled) return;
         if (!pending.length) {
+            // AudioBookBay's search can bury the book under the author's
+            // other titles ("a game of thrones george r. r. martin" finds no
+            // English Game of Thrones); the title alone finds it.
+            if (!rows.length && !triedTitle && author) {
+                triedTitle = true;
+                run(String(title || "").trim().toLowerCase());
+                return;
+            }
             done(rows.slice(), failed, true);
             return;
         }
@@ -190,20 +198,23 @@ function bookCatalogue(title, author, matcher, done, service) {
             next();
         }, service);
     }
-    searchHandle = search(searchTerm(title, author), 1, function(page, error) {
-        if (cancelled || (page && page.stale && !error)) return;
-        if (error || !page || page.offline) {
-            done([], true, true);
-            return;
-        }
-        // Box sets stay out: a pick here is filed as this one book.
-        for (const row of relevantRows(page.rows || [], title, "")) {
-            if (!row.slug || seen[row.slug] || isBundleTitle(row.title + " " + row.author)) continue;
-            seen[row.slug] = true;
-            pending.push(row);
-        }
-        next();
-    }, service);
+    function run(term) {
+        searchHandle = search(term, 1, function(page, error) {
+            if (cancelled || (page && page.stale && !error)) return;
+            if (error || !page || page.offline) {
+                done(rows.slice(), true, true);
+                return;
+            }
+            // Box sets stay out: a pick here is filed as this one book.
+            for (const row of relevantRows(page.rows || [], title, "")) {
+                if (!row.slug || seen[row.slug] || isBundleTitle(row.title + " " + row.author)) continue;
+                seen[row.slug] = true;
+                pending.push(row);
+            }
+            next();
+        }, service);
+    }
+    run(searchTerm(title, author));
     return { cancel: function() {
         cancelled = true;
         if (searchHandle) searchHandle.cancel();

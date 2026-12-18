@@ -107,6 +107,19 @@ bool workEvidence(const TorrentResult& result, const QString& title, const QStri
     remainder = remainder.remove(audioDetails).simplified();
     if (remainder.isEmpty())
         return true;
+    // Real listings add a year, a genre and the uploader's tag after the
+    // credit ("A Game of Thrones George R R Martin 2003 miok Audiobook
+    // Fantasy"). Audio evidence is already proven above, so drop years and
+    // genre words and accept one leftover tag word that isn't a number or a
+    // pack/sample/volume marker.
+    static const QRegularExpression releaseNoise(QStringLiteral(
+        R"(\b(?:(?:19|20)\d\d|fantasy|sci ?fi|science fiction|fiction|non ?fiction|thriller|mystery|horror|romance|history|biography|classics?|literature)\b)"));
+    static const QRegularExpression tagWord(QStringLiteral(R"(^\p{L}[\p{L}\p{N}]{1,23}$)"));
+    static const QRegularExpression packWord(QStringLiteral(
+        R"(^(?:another|anthology|bonus|books?|bundle|collection|complete|edition|franchise|movie|novel|omnibus|part|preview|sample|series|stor(?:y|ies)|trailer|video|vol|volumes?|returns?|sequel|prequel)$)"));
+    const QString quiet = QString(remainder).remove(releaseNoise).simplified();
+    if (quiet.isEmpty() || (tagWord.match(quiet).hasMatch() && !packWord.match(quiet).hasMatch()))
+        return true;
 
     static const QRegularExpression credit(QStringLiteral(R"(^(?:narrated by|read by|narrator) )"));
     const bool explicitCredit = credit.match(remainder).hasMatch() || remainder.endsWith(QStringLiteral(" narrator"));
