@@ -29,6 +29,7 @@ cl /nologo /utf-8 /LD /MP3 /O2 /Zc:__cplusplus /std:c++20 /MD /EHsc /permissive-
    /I"%HERE%third_party\lexicon" /I"%PB%\subprojects\icu\source\common" /I"%PB%\include" /I"%PB%\build\include" /I"%HERE%third_party\spindle" /I"%HERE%..\third_party\miniz" /I"%OUT%" ^
    /I"%Q%\include" /I"%Q%\include\QtCore" /I"%Q%\include\QtGui" /I"%Q%\include\QtQml" /I"%Q%\include\QtQuick" /I"%Q%\include\QtXml" ^
    "%HERE%ReaderPlugin.cpp" "%HERE%third_party\lexicon\stardict.cpp" "%HERE%third_party\lexicon\lemma_std.cpp" ^
+   "%HERE%third_party\spindle\core\Search.cpp" "%HERE%third_party\spindle\core\ChapterText.cpp" "%HERE%third_party\spindle\core\BlockIndex.cpp" ^
    "%HERE%third_party\spindle\epub\EpubBook.cpp" "%HERE%third_party\spindle\epub\PathUtil.cpp" "%HERE%third_party\spindle\epub\ZipArchive.cpp" ^
    "%HERE%..\third_party\miniz\miniz.c" ^
    /Fe:Reader4\ReaderPlugin.dll ^

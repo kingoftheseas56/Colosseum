@@ -9,6 +9,95 @@ Item {
     TestCase {
         name: "NativeEpub"
         when: windowShown
+        function test_controls() {
+            const v=createTemporaryObject(reader,parent,{bookPath:Qt.resolvedUrl("passages.epub").toString()})
+            verify(v.openBook())
+            tryCompare(v,"indexed",true)
+            v.change({theme:3})
+            tryCompare(v,"currentTheme",3)
+            wait(100)
+            let before=grabImage(v)
+            v.change({invert:true})
+            wait(250)
+            let after=grabImage(v)
+            let inverted=false
+            for(let y=55;y<450 && !inverted;y+=5) {
+                for(let x=40;x<850;x+=5) {
+                    if(before.red(x,y)>240 && before.green(x,y)<10 &&
+                       after.red(x,y)<10 && after.green(x,y)>240 && after.blue(x,y)>240) {
+                        inverted=true
+                        break
+                    }
+                }
+            }
+            verify(inverted,"red illustration becomes cyan on Night")
+            const seek=findChild(v,"reader4Seek")
+            mouseClick(seek,seek.width*0.5,seek.height/2)
+            tryCompare(v,"chapterIndex",1)
+            verify(Math.abs(v.fraction-.5)<.03)
+            v.previousPassage()
+            compare(v.chapterIndex,0)
+            v.beginFind()
+            findChild(v,"reader4Find").text="lantern"
+            const list=findChild(v,"reader4Results")
+            tryCompare(list,"count",2)
+            mouseClick(list,40,100)
+            tryCompare(v,"chapterIndex",1)
+            compare(v.engine.quote(v.matchStart,v.matchEnd),"lantern")
+        }
+        function test_passages() {
+            const path=Qt.resolvedUrl("passages.epub").toString()
+            let v=createTemporaryObject(reader,parent,{bookPath:path})
+            verify(v.openBook())
+            tryCompare(v,"indexed",true,10000)
+            const r=v.engine
+            const hits=r.findText("SCARLET   lantern")
+            compare(hits.length,2)
+            compare(hits[1].chapter,1)
+            compare(r.selectedText(3,5),"scarlet lantern. A")
+            compare(r.linkAt(1).text,"A useful footnote.")
+            verify(v.followLink(r.linkAt(1)))
+            compare(v.panel,"footnote")
+            v.handleEscape()
+            const dest=r.linkAt(2)
+            compare(dest.chapter,1)
+            v.bookmark()
+            verify(v.bookmarked)
+            v.jumpTo(hits[1])
+            compare(v.chapterIndex,1)
+            verify(v.pageIndex>0)
+            compare(r.quote(v.matchStart,v.matchEnd).toLowerCase(),"scarlet lantern")
+            verify(v.fraction>0.8)
+            compare(r.destination(0.2).chapter,1)
+            const first=v.matchStart
+            const last=v.matchEnd
+            r.mark(first,last,1)
+            v.openNote(v.entries[1])
+            findChild(v,"reader4Note").text="Remember this"
+            v.saveNote()
+            r.mark(first,last,2)
+            compare(v.entries[1].note,"Remember this")
+            v.change({size:29,weight:700})
+            wait(250)
+            v.jumpTo(v.entries[1])
+            compare(r.quote(v.matchStart,v.matchEnd).toLowerCase(),"scarlet lantern")
+            v.jumpTo(v.history[0],false)
+            compare(v.chapterIndex,0)
+            verify(v.bookmarked)
+            verify(v.followLink(dest))
+            compare(v.anchor,first)
+            const again=createTemporaryObject(reader,parent,{bookPath:path,initialState:r.state})
+            verify(again.openBook())
+            tryCompare(again,"indexed",true)
+            compare(again.entries.length,2)
+            compare(again.entries[1].note,"Remember this")
+            compare(again.anchor,first)
+            again.engine.editEntry(again.entries[1],true)
+            compare(again.entries.length,1)
+            again.jumpTo(again.entries[0])
+            again.bookmark()
+            compare(again.entries.length,0)
+        }
         function test_themeAndResume() {
             const path = Qt.resolvedUrl("../../../tests/lanista-seeds/biblio-long-epub-v1/books/long-book.epub").toString()
             let view = createTemporaryObject(reader, parent, {bookPath:path})

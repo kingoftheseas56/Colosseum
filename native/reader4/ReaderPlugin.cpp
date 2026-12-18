@@ -1,4 +1,7 @@
 #include "epub/EpubBook.h"
+#include "PublicationIndex.h"
+#include <QClipboard>
+#include <QBuffer>
 
 #include <QCommandLineParser>
 #include <QDir>
@@ -50,9 +53,11 @@ struct WordBox {
 
 static const char kBase[] = "epub://book/";
 
+struct Resources { EpubBook *epub; bool invert; };
 static plutobook_resource_data_t *fetchFromEpub(void *closure, const char *rawUrl)
 {
-    auto *book = static_cast<EpubBook *>(closure);
+    auto resources = static_cast<Resources *>(closure);
+    auto book=resources->epub;
     QString url = QString::fromUtf8(rawUrl);
     if (!url.startsWith(QLatin1String(kBase)))
         return nullptr;
@@ -63,13 +68,22 @@ static plutobook_resource_data_t *fetchFromEpub(void *closure, const char *rawUr
     cut = path.indexOf(QLatin1Char('?'));
     if (cut >= 0)
         path.truncate(cut);
-    const QByteArray bytes = book->readBytes(path);
+    QByteArray bytes = book->readBytes(path);
     if (bytes.isEmpty())
         return nullptr;
     static QMimeDatabase mimes;
     QString mime = mimes.mimeTypeForFile(path, QMimeDatabase::MatchExtension).name();
     if (path.endsWith(QLatin1String(".css"), Qt::CaseInsensitive))
         mime = QStringLiteral("text/css");
+    if (resources->invert && mime.startsWith("image/")) {
+        auto image=QImage::fromData(bytes);
+        if(!image.isNull()) {
+            image.invertPixels(QImage::InvertRgb);
+            QBuffer buffer;
+            buffer.open(QIODevice::WriteOnly);
+            if(image.save(&buffer,"PNG")) {bytes=buffer.data(); mime="image/png";}
+        }
+    }
     return plutobook_resource_data_create(bytes.constData(), unsigned(bytes.size()), mime.toUtf8().constData(), "utf-8");
 }
 
@@ -86,7 +100,7 @@ class LaidOutChapter {
 public:
     ~LaidOutChapter() { if (m_book) plutobook_destroy(m_book); }
 
-    bool load(EpubBook &epub, int spineIndex, QSizeF pagePx, QByteArray css={})
+    bool load(EpubBook &epub, int spineIndex, QSizeF pagePx, QByteArray css={},bool invert=false)
     {
         const auto &chapter = epub.chapters().at(spineIndex);
         const QByteArray xhtml = epub.readBytes(chapter.path);
@@ -100,7 +114,8 @@ public:
         if (!m_book)
             return false;
         if (qEnvironmentVariableIsSet("COLOSSEUM_READER4_TRACE")) std::printf("  load %d %s (%d bytes)\n", spineIndex, qPrintable(chapter.path), int(xhtml.size()));
-        plutobook_set_custom_resource_fetcher(m_book, fetchFromEpub, &epub);
+        resources={&epub,invert};
+        plutobook_set_custom_resource_fetcher(m_book, fetchFromEpub, &resources);
         const QByteArray base = (QString::fromLatin1(kBase) + chapter.path).toUtf8();
         // Breathing room inside the page only; the publisher's own CSS is left as is.
         // Reader frame plus the image-fitting rule browser readers (Readium CSS, Foliate) add:
@@ -141,6 +156,7 @@ public:
     }
 
 private:
+    Resources resources{};
     plutobook_t *m_book = nullptr;
     QSizeF m_pagePx;
     int m_pageCount = 0;
@@ -249,7 +265,7 @@ public:
         std::function<void(const QVector<TocItem> &, int)> walk = [&](const QVector<TocItem> &items, int depth) {
             for (const auto &item : items) {
                 QString path = item.href.section(QLatin1Char('#'), 0, 0);
-                out.append(QVariantMap{{"label", item.label}, {"depth", depth},{"parentRow", !item.subitems.isEmpty()},
+                out.append(QVariantMap{{"label", item.label},{"href",item.href}, {"depth", depth},{"parentRow", !item.subitems.isEmpty()},
                                        {"chapter", m_epub.chapterIndexForPath(path)}});
                 walk(item.subitems, depth + 1);
             }
@@ -318,6 +334,163 @@ public:
         watcher->setFuture(QtConcurrent::run(&Reader::definition,word));
     }
 
+    Q_PROPERTY(bool indexed READ indexed NOTIFY indexReady)
+    bool indexed() const { return chapterCount()>0 && index.texts.size()==chapterCount(); }
+
+    Q_INVOKABLE QString sectionName(int ch) const {
+        if(ch<0 || ch>=chapterCount()) return {};
+        auto label=m_epub.chapters().at(ch).label;
+        return label.isEmpty()?tr("Section %1").arg(ch+1):label;
+    }
+    Q_INVOKABLE bool hasWords(int page) const { return !boxes(page).isEmpty(); }
+    Q_INVOKABLE QVariantList findText(const QString &query) const {
+        QVariantList result;
+        for (const auto &hit:searchChapters(index.texts,query,501)) {
+            const int ch=m_epub.chapterIndexForPath(hit.chapterPath);
+            if (ch<0) continue;
+            result.append(QVariantMap{{"chapter",ch},{"offset",hit.start},{"until",hit.end},
+                {"text",hit.snippetBefore+hit.snippetMatch+hit.snippetAfter}});
+        }
+        return result;
+    }
+    // Match rendered words to their source offsets once per layout. A split
+    // word can have several rectangles but must only consume its text once.
+    struct Span { int word, begin, end; };
+    QList<Span> spans;
+    int mappedPages=0;
+    void mapWords(int word,int offset) {
+        if (!indexed() || !m_chapter) return;
+        const auto &body=index.texts.at(m_chapterIndex).body;
+        int cursor=spans.empty()?0:spans.last().end;
+        int previous=spans.empty()?-1:spans.last().word;
+        while(mappedPages<pageCount() && (spans.empty() || previous<word || cursor<=offset)) {
+            const int p=mappedPages++;
+            for(const auto &w:boxes(p)) {
+                if(w.order<=previous || w.text.isEmpty()) continue;
+                previous=w.order;
+                int pos=int(QStringView(body).mid(cursor,4096).indexOf(w.text,0,Qt::CaseInsensitive));
+                if(pos<0) continue;
+                pos+=cursor;
+                cursor=pos+int(w.text.size());
+                spans.append({w.order,pos,cursor});
+            }
+        }
+    }
+    int wordFor(int offset) {
+        mapWords(-1,offset);
+        auto it=std::upper_bound(spans.cbegin(),spans.cend(),offset,
+            [](int pos,const Span &w){return pos<w.end;});
+        if(it!=spans.cend())return it->word;
+        return spans.isEmpty()?0:spans.last().word;
+    }
+    int offsetFor(int word) {
+        mapWords(word,-1);
+        auto it=std::lower_bound(spans.cbegin(),spans.cend(),word,
+            [](const Span &w,int id){return w.word<id;});
+        if(it!=spans.cend())return it->begin;
+        return spans.isEmpty()?0:spans.last().begin;
+    }
+    Q_INVOKABLE double progress(int word,int page) {
+        if(!indexed() || m_chapterIndex<0) return 0;
+        if(m_chapterIndex==chapterCount()-1 && page==pageCount()-1) return 1;
+        return double(index.starts.at(m_chapterIndex)+offsetFor(word))/index.starts.last();
+    }
+    Q_INVOKABLE QVariantMap destination(double fraction) const {
+        if(!indexed()) return {};
+        const auto pos=qBound<qint64>(0,qint64(fraction*index.starts.last()),index.starts.last()-1);
+        int ch=int(std::upper_bound(index.starts.cbegin(),index.starts.cend(),pos)-index.starts.cbegin())-1;
+        return {{"chapter",ch},{"offset",pos-index.starts.at(ch)}};
+    }
+    Q_INVOKABLE QVariantMap jump(QVariantMap to) {
+        int ch=to.value("chapter",-1).toInt();
+        if(ch<0 || ch>=chapterCount()) return {};
+        if(ch!=m_chapterIndex && !loadChapter(ch,0)) return {};
+        int start=to.contains("offset")?wordFor(to["offset"].toInt()):to.value("a",0).toInt();
+        int end=to.contains("until")?wordFor(to["until"].toInt()-1):to.value("b",start).toInt();
+        showPage(locate(start));
+        return {{"a",start},{"b",end}};
+    }
+    Q_INVOKABLE QVariantMap resolveLink(QString href) {
+        if(!indexed() || href.isEmpty()) return {};
+        auto path=path_util::stripHash(href);
+        int ch=m_epub.chapterIndexForPath(path);
+        const auto fragment=path_util::hashOf(href);
+        PublicationIndex::Section extra;
+        if(ch<0) {
+            if(fragment.isEmpty() || !m_epub.contains(path)) return {};
+            QString text;
+            extra=index.parse(m_epub.readText(path),text);
+        }
+        const auto &section=ch>=0?index.sections.at(ch):extra;
+        const auto target=section.targets.value(fragment);
+        if(!fragment.isEmpty() && !section.targets.contains(fragment)) return {};
+        return {{"chapter",ch},{"offset",target.offset},{"text",target.text},{"note",target.note||ch<0}};
+    }
+    Q_INVOKABLE QVariantMap linkAt(int word) {
+        if(!indexed() || word<0 || m_chapterIndex<0) return {};
+        const auto &section=index.sections.at(m_chapterIndex);
+        if(section.links.empty()) return {};
+        const int pos=offsetFor(word);
+        const auto &path=m_epub.chapters().at(m_chapterIndex).path;
+        for(const auto &link:section.links) {
+            if(pos<link.begin || pos>=link.end) continue;
+            const auto href=link.href.startsWith('#')?path+link.href:path_util::resolve(path_util::dirname(path),link.href);
+            auto dest=resolveLink(href);
+            if(!dest.isEmpty() && (link.note || link.href.contains("footnote",Qt::CaseInsensitive)
+                || link.href.contains("#fn",Qt::CaseInsensitive))) dest["note"]=true;
+            return dest;
+        }
+        return {};
+    }
+    // Word boxes exclude punctuation. Preserve intervening punctuation when
+    // the two selected endpoints have an exact match in the source.
+    Q_INVOKABLE QString selectedText(int a,int b) {
+        if(a>b) std::swap(a,b);
+        if(indexed() && a>=0) {
+            mapWords(b,-1);
+            int start=-1;
+            for(const auto &span:std::as_const(spans)) {
+                if(span.word==a) start=span.begin;
+                if(span.word==b && start>=0)
+                    return index.texts.at(m_chapterIndex).body.mid(start,span.end-start).simplified();
+            }
+        }
+        return quote(a,b);
+    }
+    Q_INVOKABLE void copySelection(int a,int b) {
+        const auto text=selectedText(a,b);
+        if(!text.isEmpty()) QGuiApplication::clipboard()->setText(text);
+    }
+    Q_INVOKABLE QVariantList entries() const {
+        QVariantList result;
+        for(int i=0;i<chapterCount();++i) {
+            for(const auto &kind:{QString("marks"),QString("bookmarks")}) {
+                for(auto v:store.value(kind+"/"+QString::number(i)).toList()) {
+                    auto e=v.toMap();
+                    e["chapter"]=i;
+                    e["kind"]=kind;
+                    result.append(e);
+                }
+            }
+        }
+        return result;
+    }
+    Q_INVOKABLE void editEntry(QVariantMap e,bool remove) {
+        const int ch=e.take("chapter").toInt();
+        const auto kind=e.take("kind").toString();
+        if(ch<0 || ch>=chapterCount() || (kind!="marks" && kind!="bookmarks")) return;
+        const auto key=kind+"/"+QString::number(ch);
+        auto rows=store.value(key).toList();
+        for(int i=int(rows.size())-1;i>=0;--i) {
+            auto row=rows.at(i).toMap();
+            if(row["a"].toInt()==e["a"].toInt() && row["b"].toInt()==e["b"].toInt()) rows.removeAt(i);
+        }
+        if(!remove) rows.append(e);
+        store[key]=rows;
+        emit entriesChanged();
+        emit stateChanged();
+    }
+
     // Readium-style overrides, targeting prose across editions.
     // Leave chapter titles, verse, captions and other display text alone.
     Q_INVOKABLE void configure(int width,int height,double dpr,QVariantMap cfg,int anchor) {
@@ -338,8 +511,13 @@ public:
         css+="}";
         if(cfg["face"]!="Book Default")
             css+="body, p, p span, li, dd {font-family:'"+cfg["face"].toString()+"' !important;}";
+        if(cfg["weight"].toInt()>0)
+            css+=QString("body,p,li,dd {font-weight:%1 !important;}").arg(cfg["weight"].toInt());
+        css+="\n"+cfg.value("css").toString();
+        const bool invert=cfg["invert"].toBool() && QColor(bg).lightnessF()<0.5;
         QSizeF size(width,height);
-        if(m_chapter && m_css==css.toUtf8() && size==m_pagePx && dpr==m_dpr) return;
+        if(m_chapter && invert==invertImages && m_css==css.toUtf8() && size==m_pagePx && dpr==m_dpr) return;
+        invertImages=invert;
         m_css=css.toUtf8();
         m_pagePx=size;
         m_dpr=dpr;
@@ -352,6 +530,7 @@ public:
     }
     Q_INVOKABLE void remember(int anchor) {
         if(m_chapterIndex<0) return;
+        if(store.contains("anchor") && store["chapter"].toInt()==m_chapterIndex && store["anchor"].toInt()==anchor) return;
         store.insert("chapter",m_chapterIndex);
         store.insert("anchor",qMax(0,anchor));
         emit stateChanged();
@@ -420,12 +599,14 @@ public:
         if(a>b) std::swap(a,b);
         const QString key="marks/"+QString::number(m_chapterIndex);
         auto data=store.value(key).toList();
+        QString note;
         for(int i=int(data.size())-1;i>=0;--i) {
             auto m=data[i].toMap();
-            if(m["a"].toInt()==a && m["b"].toInt()==b) data.removeAt(i);
+            if(m["a"].toInt()==a && m["b"].toInt()==b) {note=m.value("note").toString();data.removeAt(i);}
         }
-        if(color>=0) data.append(QVariantMap{{"a",a},{"b",b},{"text",quote(a,b)},{"color",color}});
+        if(color>=0) data.append(QVariantMap{{"a",a},{"b",b},{"text",quote(a,b)},{"color",color},{"note",note}});
         store.insert(key,data);
+        emit entriesChanged();
         emit stateChanged();
     }
     Q_INVOKABLE void navigate(int chapter,int page) {
@@ -445,7 +626,9 @@ public:
         QElapsedTimer timer;
         timer.start();
         auto chapter = std::make_unique<LaidOutChapter>();
-        if (index<0 || index>=chapterCount() || !chapter->load(m_epub, index, m_pagePx, m_css)) return false;
+        if (index<0 || index>=chapterCount() || !chapter->load(m_epub, index, m_pagePx, m_css,invertImages)) return false;
+        spans.clear();
+        mappedPages=0;
         cache.clear();
         m_chapter = std::move(chapter);
         m_chapterIndex = index;
@@ -465,12 +648,16 @@ public:
 
 
 signals:
+    void indexReady();
+    void entriesChanged();
     void stateChanged();
     void defined(QString result);
     void bookChanged();
     void pageChanged();
 
 private:
+    PublicationIndex index;
+    bool invertImages=false;
     QVariantMap store;
     mutable QMap<int,QList<WordBox>> cache;
     QByteArray m_css;
@@ -514,6 +701,13 @@ bool Reader::open(const QString &path, const QVariantMap &initial)
     m_provider = "reader4-" + QString::number(++nextId);
     store = initial;
     if (!load(local)) return false;
+    auto job=new QFutureWatcher<PublicationIndex>(this);
+    connect(job,&QFutureWatcher<PublicationIndex>::finished,this,[this,job] {
+        index=job->result();
+        job->deleteLater();
+        emit indexReady();
+    });
+    job->setFuture(QtConcurrent::run(&PublicationIndex::build,local));
     engine->addImageProvider(m_provider, new PageProvider(this));
     connect(this, &QObject::destroyed, engine, [engine, id=m_provider] {
         engine->removeImageProvider(id);

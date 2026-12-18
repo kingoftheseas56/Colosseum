@@ -1454,6 +1454,7 @@ FocusScope {
         if (paper.glueUp) openAtResume(bookPath)
         if (listen && canReadAndListen) toggleReadAndListen()
     }
+    Component { id: nativeRuler; RulerOverlay {} }
     Loader {
         id: nativePaper
         anchors.fill: parent
@@ -1462,6 +1463,8 @@ FocusScope {
         property var context: null
         sourceComponent: active ? shell.nativeModule : null
         onLoaded: {
+            item.rulerComponent = nativeRuler
+            item.bookDefaults = Reader2Bridge.settingsGet()?.reader4Defaults || {}
             item.bookPath = context.bookPath
             item.initialState = Reader2Bridge.progressGet(context.bookId)?.reader4 || {}
             item.audioIcon = Qt.resolvedUrl("../../assets/icons/reader2/headphones.svg")
@@ -1480,6 +1483,15 @@ FocusScope {
             function onLeave() { shell.goBack() }
             function onMinimize() { shell.goMinimize() }
             function onFullScreen() { shell.fullscreenRequested() }
+            function onSaveDefaults(values) {
+                const ctx = nativePaper.context
+                if (!nativePaper.active || shell.personalStateSealed ||
+                        !L.saveContextMatches(ctx, shell.personalStateGeneration,
+                                              Number(Reader2Bridge.personalStateGeneration))) return
+                const settings = Reader2Bridge.settingsGet() || {}
+                settings.reader4Defaults = values
+                Reader2Bridge.settingsSaveForGeneration(settings, ctx.bridgeStateGeneration)
+            }
             function onUseFoliate() { shell.returnToFoliate(false) }
             function onListen() { shell.returnToFoliate(true) }
             function onUpdated(data, fraction, chapter) {

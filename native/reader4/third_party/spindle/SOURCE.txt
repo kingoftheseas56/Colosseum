@@ -1,2 +1,2 @@
-fukuyori/Spindle @ d90e8acbe726b502f97a8d4067b097e5d658e68c (Apache-2.0), src/epub only.
+fukuyori/Spindle @ d90e8acbe726b502f97a8d4067b097e5d658e68c (Apache-2.0), src/epub and src/core Search, ChapterText and BlockIndex.
 Local change: ZipArchive::open uses _wfopen on Windows (non-ASCII paths).
