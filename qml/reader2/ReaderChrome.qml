@@ -541,7 +541,7 @@ Item {
         visible: !chrome.ordinaryEpub && chrome.audioAttached && !!chrome.audioSession && !chrome.sheetCoversBars
         overlayActive: visible && chrome.awake
         anchors.horizontalCenter: parent.horizontalCenter
-        y: chrome.cinema ? 0 : bottomRail.y - height - 10
+        y: chrome.cinema ? parent.height - height : bottomRail.y - height - 10
         width: chrome.cinema ? parent.width : Math.min(1060, parent.width - (parent.width < 600 ? 16 : 72))
         readonly property real barHeight: audioLoader.item ? audioLoader.item.implicitHeight : 0
         height: barHeight + touchPanel.height
@@ -549,7 +549,7 @@ Item {
         // A scene popup would require hiding the WebView during every edit.
         Loader {
             id: touchPanel
-            y: audioHud.barHeight
+            y: chrome.cinema ? 0 : audioHud.barHeight
             active: chrome.touchStyleOpen
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.min(448, parent.width - 16)
@@ -577,7 +577,7 @@ Item {
         }
         Loader {
             id: audioLoader
-            anchors.top: parent.top
+            y: chrome.cinema ? touchPanel.height : 0
             width: parent.width
             height: audioHud.barHeight
             active: !chrome.ordinaryEpub && chrome.audioAttached && !!chrome.audioSession
@@ -587,7 +587,6 @@ Item {
             id: playerControls
             ReadAlongHud {
                 host: chrome
-                transportVisible: audioHud.visible
                 onInteractingChanged: chrome.updatePin()
                 onSettingsRequested: (section, button) => {
                     if (!chrome.desktopReader) {
@@ -668,8 +667,8 @@ Item {
         opacity: (chrome.awake && chrome.readAlongAvailable && chrome.readAlongFollowDetached) ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 160 } }
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: chrome.cinema ? parent.bottom : audioHud.visible ? audioHud.top : bottomRail.top
-        anchors.bottomMargin: 10 + (chrome.cinema ? (audioLoader.item?.transportHeight ?? 0) : 0)
+        anchors.bottom: audioHud.visible ? audioHud.top : bottomRail.top
+        anchors.bottomMargin: 10
         width: returnRow.implicitWidth + 30
         height: 34
         Rectangle {

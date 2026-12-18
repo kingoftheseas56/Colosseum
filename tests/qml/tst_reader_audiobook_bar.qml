@@ -277,14 +277,43 @@ TestCase {
         verify(!chrome.awake, "the bar idles away once the pop-up is closed")
     }
 
-    function test_readAlongSplitControls() {
+    function test_readAlongCompactLeather() {
+        shell.width = 360
+        shell.openBook("legacy.epub")
+        shell.syncFile = "speech.m4b"
+        tryVerify(function() { return !named("narrationBuffer").visible })
+        chrome.wake()
+        const hud = named("readAlongHud")
+        const tools = named("readAlongTools")
+        const font = named("readAlongFontButton")
+        const time = named("readAlongTime")
+        const minus = named("readAlongBack15")
+        const plus = named("readAlongForward15")
+        tryCompare(named("readAlongLeather"), "status", Image.Ready)
+        verify(tools.visible && !font.visible)
+        verify(time.mapToItem(hud, time.width, 0).x <= tools.mapToItem(hud, 0, 0).x)
+        compare(minus.caption, "−15s")
+        compare(plus.caption, "+15s")
+        stub.calls = []
+        mouseClick(minus)
+        mouseClick(plus)
+        compare(stub.calls[0][1], -15)
+        compare(stub.calls[1][1], 15)
+        mouseClick(tools)
+        verify(font.visible && named("readAlongPlay").visible)
+        mouseClick(time)
+        verify(!font.visible && named("readAlongSeek").visible)
+        compare(hud.mapToItem(chrome, 0, hud.height).y, chrome.height)
+    }
+    function test_readAlongLeatherControls() {
         shell.openBook("legacy.epub")
         shell.syncFile = "speech.m4b"
         tryVerify(function() { return !named("narrationBuffer").visible })
         chrome.wake()
         verify(chrome.cinema)
         var settings = named("readerNarrationSettings")
-        compare(settings.dock.y, 0)
+        compare(settings.dock.y + settings.dock.height, chrome.height)
+        tryCompare(named("readAlongLeather"), "status", Image.Ready)
         var timeButton = named("readAlongTime")
         var seek = named("readAlongSeek")
         verify(!seek.visible)
@@ -296,6 +325,7 @@ TestCase {
         tryVerify(function() { return paper.visible && paper.enabled })
         mouseClick(paper, paper.width / 2, paper.height / 2)
         tryCompare(settings, "opened", true)
+        verify(settings.y + settings.height <= settings.dock.y)
         compare(settings.section, "paper")
         for (var name of ["glossy", "black", "white", "parchment"]) {
             var stock = findChild(settings.contentItem, "readAlongPaper_" + name)

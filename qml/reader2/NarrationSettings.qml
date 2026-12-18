@@ -7,7 +7,7 @@ Popup {
     objectName: "readerNarrationSettings"
     required property Item host
     required property Item dock
-    // Read Along opens one small section at a time, below the button
+    // Read Along opens one small section at a time, above the button
     // that asked for it. anchorRight is that button's right edge in the host's coordinates.
     property string section: "all"
     property real anchorRight: -1
@@ -45,7 +45,7 @@ Popup {
     }
     x: anchorRight >= 0 ? Math.max(8, Math.min(host.width - width - 8, anchorRight - width))
                         : Math.max(8, dock.x + dock.width - width - (host.cinema ? 32 : 0))
-    y: host.cinema ? dock.y + dock.height : Math.max(8, dock.y - height - 12)
+    y: Math.max(8, dock.y - height - 12)
     readonly property bool along: host.readAlongAvailable
     readonly property bool light: host.cinema && !host.stock.dark
     readonly property color previewInk: light ? ["#8c5107", "#565665", "#174c9b", "#755900", "#176533", "#9a2050", "#96430a"][Math.max(0, paletteNames.indexOf(host.readAlongColour))] : accent
