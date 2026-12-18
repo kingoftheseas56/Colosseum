@@ -1,6 +1,10 @@
 #include "epub/EpubBook.h"
 #include "PublicationIndex.h"
 #include <QClipboard>
+#ifdef Q_OS_ANDROID
+#include <QStandardPaths>
+#include <QSaveFile>
+#endif
 #include <QBuffer>
 
 #include <QCommandLineParser>
@@ -208,6 +212,43 @@ static QList<QRectF> rangeRects(const QList<WordBox> &words, int a, int b)
 
 namespace {
 QString moduleDir;
+#ifdef Q_OS_ANDROID
+// ICU, fontconfig and StarDict require real files, not Android asset URLs.
+bool copyAsset(const QString &name)
+{
+    QFile src("assets:/reader4/" + name);
+    const QString path = moduleDir + "/" + name;
+    if (!src.open(QIODevice::ReadOnly)) return false;
+    if (QFileInfo(path).size() == src.size()) return true;
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly)) return false;
+    while (!src.atEnd()) {
+        const auto chunk = src.read(256 * 1024);
+        if (chunk.isEmpty() || out.write(chunk) != chunk.size()) return false;
+    }
+    return out.commit();
+}
+
+bool initAndroidReader()
+{
+    moduleDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+        + "/reader4-v1";
+    if (!QDir().mkpath(moduleDir) || !copyAsset("icudt78l.dat")) return false;
+    QSaveFile config(moduleDir + "/fonts.conf");
+    if (!config.open(QIODevice::WriteOnly)) return false;
+    const auto xml = QStringLiteral("<fontconfig><dir>/system/fonts</dir>"
+        "<cachedir>%1</cachedir>"
+        "<alias><family>serif</family><prefer><family>Noto Serif</family></prefer></alias>"
+        "<alias><family>sans-serif</family><prefer><family>Roboto</family></prefer></alias>"
+        "</fontconfig>").arg(moduleDir.toHtmlEscaped()).toUtf8();
+    if (config.write(xml) != xml.size() || !config.commit()) return false;
+    static const auto dir = moduleDir.toUtf8();
+    u_setDataDirectory(dir.constData());
+    plutobook_set_fontconfig_path(dir.constData());
+    qputenv("FONTCONFIG_FILE", dir + "/fonts.conf");
+    return true;
+}
+#endif
 }
 class Reader : public QObject {
     Q_OBJECT
@@ -305,6 +346,14 @@ public:
         static std::once_flag once;
         static QString error;
         std::call_once(once,[&]{
+#ifdef Q_OS_ANDROID
+            for (const auto name : {"english.idx","english.ifo","english.dict"}) {
+                if (!copyAsset(QString::fromLatin1(name))) {
+                    error = "Dictionary unavailable";
+                    return;
+                }
+            }
+#endif
             QFileInfo offsets(path+"/english.idx.kobalt");
             if(!offsets.exists() || offsets.lastModified()<QFileInfo(path+"/english.idx").lastModified())
                 kobalt::StarDict::prepare(path,"english",&error);
@@ -697,6 +746,10 @@ bool Reader::open(const QString &path, const QVariantMap &initial)
     const auto local = path.startsWith("file:") ? QUrl(path).toLocalFile() : path;
     if (!engine || !m_provider.isEmpty() || !local.endsWith(".epub",Qt::CaseInsensitive)
         || !QFileInfo(local).isFile()) return false;
+#ifdef Q_OS_ANDROID
+    static const bool ready = initAndroidReader();
+    if (!ready) { qWarning("Reader 4 data initialization failed"); return false; }
+#endif
     static int nextId = 0;
     m_provider = "reader4-" + QString::number(++nextId);
     store = initial;
@@ -715,6 +768,14 @@ bool Reader::open(const QString &path, const QVariantMap &initial)
     return true;
 }
 
+#ifdef Q_OS_ANDROID
+static void registerAndroidReader()
+{
+    qmlRegisterType<Reader>("Reader4",1,0,"EpubEngine");
+    qmlRegisterType(QUrl("qrc:/Reader4/NativeReader.qml"),"Reader4",1,0,"NativeReader");
+}
+Q_COREAPP_STARTUP_FUNCTION(registerAndroidReader)
+#else
 class ReaderPlugin : public QQmlExtensionPlugin {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID QQmlExtensionInterface_iid)
@@ -727,4 +788,5 @@ public:
         qmlRegisterType<Reader>(uri,1,0,"EpubEngine");
     }
 };
+#endif
 #include "ReaderPlugin.moc"
