@@ -399,7 +399,7 @@ void installPlutoPaper(QQmlEngine &engine, LiveNarration *live) {
     auto runtime = std::make_shared<Pluto>();
     QDir dir(path);
     if (!dir.isAbsolute() || !dir.exists("fontconfig") || !runtime->init(dir)) {
-        qWarning() << "PlutoBook Read Along unavailable, using Foliate" << runtime->lib.errorString();
+        qWarning() << "PlutoBook Read Along unavailable, using shared publication view" << runtime->lib.errorString();
         return;
     }
     engine.rootContext()->setContextProperty("PlutoReadAlong", new PlutoPaper(engine, live, runtime));

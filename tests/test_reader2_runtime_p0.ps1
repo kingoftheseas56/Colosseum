@@ -23,7 +23,8 @@ Require ($shell -match 'L\.progressSaveContext\(shell\.bookId,\s*shell\.bookPath
     'relocated does not snapshot the producing book'
 Require ($shell -match 'var ctx = shell\.pendingSaveContext') `
     'flushProgressSave does not consume the pending context'
-Require ($shell -match 'Reader2Bridge\.progressSave\(ctx\.bookId,\s*L\.progressRecord\(prev,\s*pend,\s*ctx\.bookPath\)\)') `
+Require ($shell -match 'const record = L\.progressRecord\(prev,\s*pend,\s*ctx\.bookPath\)' -and
+         $shell -match 'Reader2Bridge\.progressSaveForGeneration\(ctx\.bookId,\s*record,\s*ctx\.bridgeStateGeneration\)') `
     'Reader2 progress write is not owned by the snapshot'
 Require ($shell -match 'var m = ctx\.bookMeta \|\| \(\{\}\)') `
     'Continue metadata is not read from the snapshot'
@@ -35,7 +36,8 @@ Require ($shell -match '"title":\s*m\.title \|\| "Book"') `
     'Continue title does not use the snapshot-only fallback'
 Require ($shell -notmatch '"caption":\s*m\.title \|\| shell\.bookTitle|"title":\s*m\.title \|\| shell\.bookTitle') `
     'Continue identity still falls back to live bookTitle'
-Require ($shell -match '"resume":\s*\{\s*"path":\s*ctx\.bookPath,\s*"book":\s*m\s*\}') `
+Require ($shell -match '"resume":\s*L\.progressResume\(ctx,\s*pend\)' -and
+         $logic -match 'var resume = \{ path: ctx\.bookPath \|\| "", book: meta \}') `
     'Continue resume path is not owned by the snapshot'
 
 Require ($stores -match '#include <QSaveFile>') `

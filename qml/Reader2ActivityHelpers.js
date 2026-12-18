@@ -8,7 +8,7 @@
 //
 // THE CENTRAL LAW (renderer page numbers are NOT truth — AUDIT.md Lane 4 #9, CPP-PORT-
 // CONTRACT.md §9 Lane D "Reflowable content"): resources/reader2/paper_glue.js's
-// `pageInChapter`/`pagesInChapter` are foliate's RENDERER-DERIVED pagination for a reflowable
+// `pageInChapter`/`pagesInChapter` are the renderer's RENDERER-DERIVED pagination for a reflowable
 // book — they shift with font size, margins, flow, and viewport. They must NEVER become
 // "Pages read." The only durable reflowable engagement unit is a FORWARD delta of the
 // whole-book `fraction` (canonical CFI-based progress), and only while the relocation that
@@ -20,7 +20,7 @@
 //   "programmatic" — the glue's own `programmaticNav` flag: the initial/resume open (view.init
 //                    is wrapped in beginProgrammatic/endProgrammatic) AND every read-along
 //                    controller move (navigateReadAlong/ensureReadAlongVisible, same wrap).
-//                    Foliate has no separate "this was the FIRST relocate after ready" signal,
+//                    The renderer has no separate "this was the FIRST relocate after ready" signal,
 //                    but initial/resume needs no separate bucket: it already reaches here as
 //                    "programmatic" and this module treats every non-"sequential" cause
 //                    identically (zero, reset baseline) — see decideReadingActivity below.
@@ -30,7 +30,7 @@
 //                    onSearchResultActivated/onScrubbed/onReturnRequested all call paper.goTo).
 //   "layout"       — the glue's own bounded `layoutNavUntilMs` window, armed inside
 //                    paperSetAppearance(): a font/margin/theme/flow/column edit reflows the
-//                    page and foliate re-anchors to (approximately) the SAME position. Best-
+//                    page and the renderer re-anchors to (approximately) the SAME position. Best-
 //                    effort/bounded, not depth-counted — see paper_glue.js's own comment for
 //                    why a missed tag here is safe, not an overcount vector.
 //   "sequential"   — the default: an ordinary page turn (next()/prev(), arrow keys, HUD
@@ -42,11 +42,11 @@
 //
 // FIXED-LAYOUT (PROVEN, not assumed): CBZ and PDF books opened through Reader2 (Biblio's ONE
 // generic book opener — qml/Main.qml's bookReaderLayer always sources reader2/ReaderShell.qml
-// regardless of format; this is NOT the separate Tankoban comic lane) set foliate's own
+// regardless of format; this is NOT the separate Tankoban comic lane) set the renderer's own
 // `view.isFixedLayout` true. For those, `chapterLocation.current`/`.total` (this module's
 // `pageInChapter`/`pagesInChapter`) are NOT renderer pagination — they come from
 // SectionProgress, which is built from `book.sections` (one section per CBZ page / PDF page,
-// fixed at parse time — see vendor/foliate-anx/src/{comic-book,pdf,progress,fixed-layout}.js)
+// fixed at parse time — see resources/reader2/{formats,pdf,view}.js)
 // and is completely independent of font/margin/viewport: paper_glue.js's applyAppearance()
 // returns immediately for a fixed-layout book, applying only the background color, before any
 // reflow knob is touched. That is real, source-grounded proof of a stable physical page

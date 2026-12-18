@@ -1,44 +1,5 @@
-// paper_glue.js — reader2 "paper" glue (OUR thin protocol seam)
-//
-// This is the ONLY custom JS running on the paper page. It drives the vendored
-// Anx foliate-js fork (`<foliate-view>`) directly and speaks OUR bridge — NOT the
-// donor's Flutter host contract.
-//
-//   Commands DOWN : window.paper.*(...)                       (called by Qt via runJavaScript)
-//   Events   UP   : window.bridge.paperEvent(name, jsonString) (forwarded to C++ / logged in bench)
-//
-// Format support is REUSED from the fork: the magic-byte dispatch below is lifted
-// verbatim from vendor/foliate-anx/src/book.js `getView()` (that function is a
-// non-exported `const`, and book.js self-boots + requires a #footnote-dialog on
-// import, so we cannot import it — we call the SAME book-maker modules it calls).
-//
-// [Agent 2 (Claude), biblio]
-//
-// ESM-over-file:// (Qt) — this file is a CLASSIC script (loaded via a plain
-// <script src="paper_glue.js">, NOT type=module), so it CANNOT use top-level
-// static `import` statements: over file:// in QtWebEngine a module entry script
-// with static imports is blocked. Instead the vendored fork's view.js (registers
-// <foliate-view>) and overlayer.js (the highlight/underline painter) are pulled
-// in via DYNAMIC `import(new URL(..., location.href))` inside boot() at the bottom
-// — the proven house pattern (see resources/book_reader/.../engine_foliate.js),
-// which works over BOTH file:// (Qt, localContentCanAccessFileUrls) and http://
-// (the browser bench). The book-maker modules below (epub/mobi/fb2/pdf/zip) were
-// already dynamic-imported, so only these two entry modules needed converting.
-let Overlayer = null   // assigned in boot() once overlayer.js resolves
-let FootnoteHandler = null  // the fork's footnote extractor class (footnotes.js), assigned in boot()
-let footnoteHandler = null  // one instance; its render/before-render listeners attach once
-// Footnote tap captures, keyed by PER-REQUEST TOKEN (re-review #4 fix, Codex-recommended):
-// href alone couldn't distinguish two rapid taps on anchors sharing one note, and FIFO
-// pairing broke under out-of-order completion / rejection. The vendored footnotes.js now
-// carries an opaque `token` from the link event's detail through to the 'render' detail
-// ([Colosseum patch] — additive, upstream-identical without one), so every render consumes
-// EXACTLY its own tap's capture and a rejection deletes exactly its own token. A zombie
-// chain that never renders (admission-dropped: its unattached view's iframe never fires
-// 'load', so the vendor chain never reaches 'render') leaks one entry until the per-open
-// clear — bounded and inert (a token is never reused).
-const footnoteTaps = new Map()  // token → {gen, rect} (rect may be null)
-let footnoteTapSeq = 0          // token source — unique per tap for the page lifetime
-
+// Publication events and commands shared by desktop and Android.
+let Overlayer
 // ---------------------------------------------------------------------------
 // event emit (UP)
 // ---------------------------------------------------------------------------
@@ -87,13 +48,13 @@ const isFBZ = ({ name, type }) => {
   return type === 'application/x-zip-compressed-fb2'
     || n.endsWith('.fb2.zip') || n.endsWith('.fbz')
 }
-// TXT is the one format the fork lacks — plain text has no magic bytes, so it can
+// TXT is the one format the parser lacks — plain text has no magic bytes, so it can
 // only be identified by extension (checked last, after every magic-byte branch misses).
 const isTXT = ({ name }) => /\.txt$/i.test(name || '')
 
 const makeZipLoader = async file => {
   const { configure, ZipReader, BlobReader, TextWriter, BlobWriter } =
-    await import('./vendor/foliate-anx/src/vendor/zip.js')
+    await import('./vendor/zip.js')
   configure({ useWebWorkers: false })
   const reader = new ZipReader(new BlobReader(file))
   const entries = await reader.getEntries()
@@ -103,57 +64,9 @@ const makeZipLoader = async file => {
   const loadText = load(entry => entry.getData(new TextWriter()))
   const loadBlob = load((entry, type) => entry.getData(new BlobWriter(type)))
   const getSize = name => map.get(name)?.uncompressedSize ?? 0
-  return { entries, loadText, loadBlob, getSize }
+  return { entries, loadText, loadBlob, getSize, close:()=>reader.close() }
 }
-
-// The fork's epub.js Loader reads `JSON.parse(location.search 'style').allowScript`
-// straight off the URL (the donor always boots the page with JSON params in the query).
-// We don't self-boot from params, so we mirror our appearance into a fork-shaped `style`
-// param on the URL before a book is parsed. Keeps the vendored src untouched.
-const forkStyleFromAppearance = () => ({
-  fontSize: (appearance.sizePx ?? 18) / 16,
-  fontName: appearance.font ?? 'book',
-  fontPath: '',
-  fontWeight: appearance.fontWeight ?? 400,
-  letterSpacing: appearance.letterSpacing ?? 0,
-  spacing: appearance.lineHeight ?? 1.5,
-  paragraphSpacing: 1,
-  textIndent: 0,
-  fontColor: appearance.theme?.fg ?? '#e6e1d5',
-  backgroundColor: appearance.theme?.bg ?? '#000000',
-  justify: !!appearance.justify,
-  textAlign: 'auto',
-  hyphenate: false,
-  writingMode: 'auto',
-  backgroundImage: '',
-  topMargin: appearance.marginPx ?? 48,
-  bottomMargin: appearance.marginPx ?? 48,
-  sideMargin: 5,
-  maxColumnCount: 1,
-  columnThreshold: 800,
-  pageTurnStyle: 'noAnimation',
-  useBookStyles: false,
-  headingFontSize: 1,
-  customCSS: '',
-  customCSSEnabled: false,
-  codeHighlightTheme: 'off',
-  allowScript: false,
-})
-
-const syncVendorParams = () => {
-  try {
-    const params = new URLSearchParams(window.location.search)
-    params.set('style', JSON.stringify(forkStyleFromAppearance()))
-    if (!params.has('importing')) params.set('importing', 'false')
-    if (!params.has('initialCfi')) params.set('initialCfi', 'null')
-    if (!params.has('url')) params.set('url', 'null')
-    if (!params.has('readingRules'))
-      params.set('readingRules', JSON.stringify({ convertChineseMode: 'none', bionicReadingMode: false }))
-    history.replaceState(null, '', window.location.pathname + '?' + params.toString())
-  } catch (e) { console.warn('[paper] syncVendorParams failed', e) }
-}
-
-// Build a parsed "book" object from a File. Same branches as the fork's getView().
+// Open the appropriate decoder only after identifying the file.
 const makeBook = async file => {
   let book
   if (window.bridge?.epubOnly && !(await isZip(file)))
@@ -161,35 +74,39 @@ const makeBook = async file => {
   if (!file.size) throw new Error('File not found')
   else if (await isZip(file)) {
     const loader = await makeZipLoader(file)
+    if (window.bridge?.epubOnly && !loader.getSize("META-INF/container.xml")) { loader.close(); throw Error("Invalid EPUB") }
     if (isCBZ(file)) {
-      const { makeComicBook } = await import('./vendor/foliate-anx/src/comic-book.js')
-      book = makeComicBook(loader, file)
+
+      const {comic}=await import('./formats.js')
+      book=comic(loader,file)
     } else if (isFBZ(file)) {
-      const { makeFB2 } = await import('./vendor/foliate-anx/src/fb2.js')
+
+      const {fiction}=await import('./formats.js')
       const { entries } = loader
       // Case-insensitive inner lookup: an FBZ packed with `BOOK.FB2` (uppercase off some
       // exporters) must still find its FictionBook entry — same rule as the outer
       // extension checks above (ratified constraint: extension matching is case-blind).
       const entry = entries.find(e => e.filename.toLowerCase().endsWith('.fb2'))
       const blob = await loader.loadBlob((entry ?? entries[0]).filename)
-      book = await makeFB2(blob)
+
+      book=await fiction(blob)
+      loader.close()
     } else {
-      const { EPUB } = await import('./vendor/foliate-anx/src/epub.js')
-      book = await new EPUB(loader).init()
+      const {EPUB}=await import('./epub.js')
+      book=await new EPUB(loader).init()
     }
   } else if (await isPDF(file)) {
-    const { makePDF } = await import('./vendor/foliate-anx/src/pdf.js')
-    book = await makePDF(file)
+    const {makePDF}=await import('./pdf.js')
+    book=await makePDF(file)
   } else {
-    const { isMOBI, MOBI } = await import('./vendor/foliate-anx/src/mobi.js')
-    if (await isMOBI(file)) {
-      const fflate = await import('./vendor/foliate-anx/src/vendor/fflate.js')
-      book = await new MOBI({ unzlib: fflate.unzlibSync }).open(file)
-    } else if (isFB2(file)) {
-      const { makeFB2 } = await import('./vendor/foliate-anx/src/fb2.js')
-      book = await makeFB2(file)
+    if(await file.slice(60,68).text()==='BOOKMOBI') {
+      const {kindle}=await import('./formats.js')
+      book=await kindle(file)
+    } else if(isFB2(file)) {
+      const {fiction}=await import('./formats.js')
+      book=await fiction(file)
     } else if (isTXT(file)) {
-      // OUR addition (not in the fork): synthesize a reflowable XHTML book from plain
+      // OUR addition (not in the parser): synthesize a reflowable XHTML book from plain
       // text so it reads with full appearance/pagination/selection. See paper_text.js.
       const { makeTextBook } = await import('./paper_text.js')
       book = await makeTextBook(file)
@@ -213,7 +130,6 @@ let readyEmitted = false               // gate: suppress 'relocated' until 'read
 // QWebChannel when we switched to book B then carries A's gen and is dropped shell-side.
 // (See ReaderShell + L.acceptReady / L.acceptBookEvent.)
 let openGen = 0
-let footnoteRenderPending = false      // one throwaway footnote render host loads at a time (see setupFootnoteHandler)
 let sectionHasText = true              // is the CURRENT section real prose (vs a cover/full-image page)?
                                        // reported as relocated.textPage so the reading ruler only dims
                                        // TEXT pages — a focus band over a cover image is a bug, not an aid.
@@ -227,7 +143,7 @@ let readAlong = null                   // the single createReadAlongPainter inst
 // initiated move (wheel/drag/page-turn/TOC/search — emits manualNavigation) from a
 // programmatic one (emits nothing). Cleared on the NEXT tick so a relocate dispatched just
 // after the move still counts programmatic. (Depth-counted for overlapping moves.)
-// Foliate can relocate again after the navigation promise resolves (font
+// The renderer can relocate again after the navigation promise resolves (font
 // load, pagination, resize). Only detach follow after a real reader gesture.
 let readerGestureUntil = 0
 const markReaderGesture = event => {
@@ -245,7 +161,7 @@ let programmaticDepth = 0
 // ACTIVITY PROVENANCE (Slice D8, Your Colosseum reading activity — CPP-PORT-CONTRACT.md §9
 // Lane D) — the SMALLEST cause tag riding every 'relocated' emit, letting ReaderShell tell a
 // genuine forward-reading page turn apart from a jump/programmatic/layout relocation BEFORE
-// any activity fact is recorded. Foliate's own internal relocate `reason` ('page'|'snap'|
+// any activity fact is recorded. The renderer's own internal relocate `reason` ('page'|'snap'|
 // 'scroll'|'anchor') is discarded by view.js's #onRelocate before it ever reaches `lastLocation`
 // (and even if it weren't: 'anchor' alone conflates a TOC/search/bookmark/scrub jump, the
 // initial resume open, AND a post-appearance-edit re-anchor — see paginator.js scrollToAnchor(),
@@ -391,20 +307,6 @@ const buildCss = (bg, fg) => {
     ${FONT_FACE_CSS}
     html { color: ${fg} !important; background-color: transparent !important; font-size: ${size}px !important; }
     body { background: none !important; padding: 0; }
-    /* READABLE MEASURE (2026-07-20, the Wool full-bleed finding): in PAGE mode with
-       max-column-count 1 the paginator sizes its one column to the whole viewport (the
-       #container spans the full grid) and ignores max-inline-size, so an unconstrained body
-       renders 1700px+ lines — and justify across a line that long shreds word spacing.
-       Centered max-width column is the OLD reader's ratified pattern. PARITY (2026-07-24):
-       the value is the user's Max line width dial (default 960 == the old hardcoded clamp).
-       PAGE MODE ONLY here: SCROLL constrains its column a different way — foliate's own
-       scrolled() sets body max-width = the max-inline-size attribute INLINE (beats this
-       stylesheet rule), so we drive scroll's measure via that attribute in applyAppearance
-       (2026-08-01 constrained-column ruling). SPREAD self-measures via its two columns. */
-    ${(appearance.flow === 'scrolled' || appearance.columns === 'spread') ? '' :
-      `body { max-width: ${appearance.maxLineWidthPx ?? 960}px !important;
-           margin-left: auto !important; margin-right: auto !important;
-           box-sizing: border-box !important; }`}
     p, li, blockquote, dd, div, font { color: ${fg} !important; line-height: ${lh} !important; text-align: ${align}; }
     a, a:link { color: #a76034 !important; }
     ${fontCss}
@@ -457,7 +359,7 @@ const applyAppearance = () => {
   if (document.body) document.body.style.backgroundColor = bg
   const r = currentView?.renderer
   if (!r) return
-  // Foliate lays out paginated columns across its viewport. Constrain the
+  // The renderer lays out paginated columns across its viewport. Constrain the
   // viewport itself so publisher body widths cannot stretch a spoken line.
   if (appearance.cinema && !currentView.isFixedLayout) {
     currentView.style.display = 'block'
@@ -470,13 +372,7 @@ const applyAppearance = () => {
     currentView.style.removeProperty('max-width')
     currentView.style.removeProperty('margin-inline')
   }
-  // FIXED-LAYOUT FORMATS (PDF, CBZ): the pages are images, not reflowable text, so the
-  // reflow knobs — font / size / line-height / margins / justify / columns — have no
-  // meaning. Degrade GRACEFULLY: apply just the theme background (shown around the fixed
-  // page) and skip the rest. The <foliate-fxl> renderer ignores these attributes and has
-  // no setStyles(), so the appearance panel already can't throw here — but setting them
-  // is noise, and doing this explicitly keeps a future fxl build from honouring (and
-  // distorting) them. The sliders simply have no visible effect on a PDF, by design.
+  // Fixed pages keep their physical size.
   if (currentView?.isFixedLayout) {
     r.setAttribute('background-color', bg)
     return
@@ -486,24 +382,12 @@ const applyAppearance = () => {
   const verticalMargin = appearance.cinema ? 0 : appearance.marginPx ?? 48
   r.setAttribute('top-margin', `${verticalMargin}px`)
   r.setAttribute('bottom-margin', `${verticalMargin}px`)
-  // Foliate converts g to padding on EACH side using width * g / (1-g).
-  // At 360px the ordinary 18% cap would consume 158px of the reading area.
   const gapPct = appearance.cinema ? 5 : Math.max(2, Math.min(18,
     Math.round(((appearance.marginPx ?? 48) / (window.innerWidth || 1000)) * 100)))
   r.setAttribute('gap', `${gapPct}%`)
   r.setAttribute('max-column-count',
     (appearance.columns === 'spread' && appearance.flow !== 'scrolled') ? '2' : '1')
-  // CONSTRAINED COLUMN IN SCROLL (2026-08-01, Hemanth — supersedes the 07-20 edge-to-edge
-  // ruling). In scrolled flow foliate's scrolled() sets the reading column's width from the
-  // max-inline-size attribute (as an INLINE body max-width, so it overrides our buildCss
-  // rule). Feed it the user's Line-width dial so scroll reads as a centered measure that the
-  // dial controls — instead of foliate's fixed 720px default. PAGE mode leaves this unset
-  // (its measure comes from the buildCss body-max-width hack), so paginated is byte-for-byte
-  // unchanged from before this ruling.
-  if (appearance.flow === 'scrolled')
-    r.setAttribute('max-inline-size', `${appearance.maxLineWidthPx ?? 960}px`)
-  else
-    r.removeAttribute('max-inline-size')
+  r.setAttribute('max-inline-size', `${appearance.maxLineWidthPx ?? 960}px`)
   r.removeAttribute('animated')                 // no-animation page turns
   r.setStyles?.(buildCss(bg, fg))
 }
@@ -514,96 +398,12 @@ const applyAppearance = () => {
 const reAddAnnotations = () => {
   for (const a of annotations.values()) currentView?.addAnnotation(a)
 }
-
-// ---------------------------------------------------------------------------
-// footnotes (TASK 9 R2) — reuse the fork's FootnoteHandler (footnotes.js), the proven
-// path book.js uses. On a footnote/endnote/noteref link tap the handler resolves the
-// note href, spins a throwaway <foliate-view> to render just the note fragment, and
-// fires 'render'; we read that fragment's TEXT and emit it UP as 'footnote' for a native
-// FootnoteCard — we do NOT navigate the page to the note (book.js shows a modal; we show
-// a card). The offscreen render host is our own hidden div (not the fork's
-// #footnote-dialog) so it always renders regardless of the dialog's display state.
-// ---------------------------------------------------------------------------
-const footnoteHost = () => {
-  let host = document.getElementById('reader2-footnote-host')
-  if (!host) {
-    host = document.createElement('div')
-    host.id = 'reader2-footnote-host'
-    // connected + laid out but off-screen: an iframe only loads (fires the view 'load'
-    // that drives extraction) while attached to the document; visibility is irrelevant.
-    host.style.cssText =
-      'position:fixed;left:-99999px;top:0;width:600px;height:600px;overflow:hidden;pointer-events:none;'
-    document.body.appendChild(host)
-  }
-  return host
-}
-
-const FOOTNOTE_TEXT_CAP = 4000   // defensive: a well-formed note is short; never ship a chapter
-
-const setupFootnoteHandler = () => {
-  if (!FootnoteHandler || footnoteHandler) return
-  footnoteHandler = new FootnoteHandler()
-  // before-render: attach the throwaway view to our hidden host so its section iframe
-  // actually loads (mirrors book.js replaceFootnote, minus the modal styling).
-  //
-  // RAPID DOUBLE-TAP GUARD: only ONE render host loads at a time. A second footnote tap
-  // whose before-render arrives while the first is still loading is DROPPED (return without
-  // attaching) — replaceChildren()-ing a second view in would detach the first's still-
-  // loading iframe mid-flight, and its pending paginator load handler (getDirection →
-  // getComputedStyle) throws on the now-null doc. The first render wins and emits its card;
-  // the flag clears on 'render' (below) or on the handle() promise reject (link handler).
-  footnoteHandler.addEventListener('before-render', e => {
-    const view = e.detail?.view
-    if (!view) return
-    if (footnoteRenderPending) return          // a prior footnote is still rendering — drop this one
-    footnoteRenderPending = true
-    try {
-      footnoteHost().replaceChildren(view)
-      const r = view.renderer
-      if (r) {
-        r.setAttribute('flow', 'scrolled')
-        r.setAttribute('gap', '5%')
-        r.setAttribute('top-margin', '0px')
-        r.setAttribute('bottom-margin', '0px')
-      }
-    } catch (err) { footnoteRenderPending = false; console.warn('[paper] footnote before-render', err) }
-  })
-  // render: the note fragment now lives in the throwaway view's section doc.body — read
-  // its text, emit UP, then drop the view. (Text v1: the native card renders plain text.)
-  footnoteHandler.addEventListener('render', e => {
-    const view = e.detail?.view
-    const target = e.detail?.target
-    let text = ''
-    try {
-      const contents = view?.renderer?.getContents?.() || []
-      text = contents.map(c => (c?.doc?.body?.textContent || '')).join('\n').trim()
-    } catch (err) { /* fall through to target */ }
-    if (!text && target) { try { text = String(target.textContent || '').trim() } catch (e) {} }
-    if (text.length > FOOTNOTE_TEXT_CAP) text = text.slice(0, FOOTNOTE_TEXT_CAP) + '…'
-    // Emit THIS request's own capture: the render detail carries back the exact token our
-    // link handler stamped ([Colosseum patch] in vendor footnotes.js), so correlation is
-    // per-request — same-href taps, out-of-order completion, and rejections cannot mispair.
-    // NO capture → NO emit: a render with no recorded tap is a superseded book's straggler
-    // (paperOpen clears the map on switch) — inventing a gen for it would relabel the OLD
-    // book's note as the new book's and leak it past the shell's gate.
-    const token = e.detail?.token
-    const tap = (token !== undefined) ? footnoteTaps.get(token) : undefined
-    if (token !== undefined) footnoteTaps.delete(token)   // consumed (or stale — either way done)
-    if (tap) emit('footnote', { gen: tap.gen, html: text, rect: tap.rect ?? null })
-    footnoteRenderPending = false   // host free again → the next footnote tap can render
-    // Do NOT remove the throwaway view here: it still has a pending iframe 'load' handler
-    // (paginator getDirection → getComputedStyle) that would throw on a null doc if we detach
-    // mid-load. The next footnote's before-render replaceChildren()s it out of the hidden host,
-    // so at most ONE inert footnote view ever lingers (off-screen, not on our event seam).
-  })
-}
-
 // ---------------------------------------------------------------------------
 // in-page keyboard (OLD-READER MODEL) — the web view owns keys; we handle the
-// nav/Esc set here and emit semantic events UP. foliate renders each section in an
+// nav/Esc set here and emit semantic events UP. publication renders each section in an
 // IFRAME, so a keydown handler on the TOP document alone misses keys while the iframe
 // has focus — we attach to BOTH the top document (once) and each section's iframe doc
-// (in the view 'load' handler, mirroring engine_foliate.js bindDocEvents). Reading stays
+// (in the view 'load' handler, mirroring the frame bindDocEvents). Reading stays
 // immersive: keys NEVER emit a reveal/chrome-wake event (matches the reveal doctrine —
 // the naked surface only wakes on a deliberate edge-reach / double-click).
 // ---------------------------------------------------------------------------
@@ -862,20 +662,6 @@ const wireView = (view, gen) => {
     sectionHasText = txt.length >= 200
   })
 
-  // Highlight/underline rendering — the view asks US to draw (matches book.js Reader.setView).
-  // Draw ONLY for the types we know: 'highlight' → wash, 'underline' → rule; anything else
-  // is a no-op (Task 2 carry-forward a). The previous default-to-highlight would mis-paint a
-  // future non-highlight annotation type as a highlight — mirror book.js's exact-match handler.
-  view.addEventListener('draw-annotation', e => {
-    const { draw, annotation } = e.detail || {}
-    if (!draw) return
-    const opts = { color: annotation?.color, writingMode: view.renderer?.writingMode }
-    if (annotation?.type === 'highlight') draw(Overlayer.highlight, opts)
-    else if (annotation?.type === 'underline') draw(Overlayer.underline, opts)
-    // else: unknown annotation type → don't draw (no mis-render).
-  })
-
-  // A (re)loaded section rebuilds its overlay — re-attach our annotations.
   view.addEventListener('create-overlay', () => reAddAnnotations())
 
   view.addEventListener('show-annotation', e => {
@@ -894,56 +680,16 @@ const wireView = (view, gen) => {
     emit('highlightTapped', { gen, id: found?.id ?? null, rect })   // gen-stamped (re-review #2)
   })
 
-  // Footnote/endnote link taps (TASK 9 R2). The view emits 'link' (cancelable) for every
-  // internal <a href> click. Hand it to the fork's FootnoteHandler: for a footnote/noteref
-  // it calls preventDefault() (so the view does NOT navigate) and renders the note fragment,
-  // which our render listener above turns into a 'footnote' event. For a NORMAL internal
-  // link handle() returns undefined and does not preventDefault, so the view goToes as usual.
-  view.addEventListener('link', e => {
-    // Record this tap's anchor rect + open-gen under a fresh per-request TOKEN, and stamp the
-    // token onto the link detail — the patched vendor handler threads it through to the
-    // 'render' detail, so the async render consumes exactly THIS tap's capture (see
-    // footnoteTaps above). A book switch or a second tap mid-render can never relabel it.
-    const tapToken = ++footnoteTapSeq
-    let tapRect = null
-    try {
-      const a = e.detail && e.detail.a
-      if (a && a.ownerDocument) {
-        const rng = a.ownerDocument.createRange()
-        rng.selectNode(a)
-        tapRect = clientRectOf(rng, a.ownerDocument)
-      }
-    } catch (err) { /* rect stays null → the card clamps to frame center */ }
-    if (e.detail) e.detail.token = tapToken            // ride the vendor chain ([Colosseum patch])
-    footnoteTaps.set(tapToken, { gen, rect: tapRect }) // gen: this view's captured open-gen
-    try {
-      const p = footnoteHandler && footnoteHandler.handle(view.book, e)
-      if (p && typeof p.catch === 'function') {
-        // Clear the render-pending guard if the render fails (resolveHref/load reject),
-        // so a failed footnote can never wedge every later footnote shut. Deleting by OUR
-        // exact token can never evict another tap's capture.
-        p.catch(err => {
-          footnoteRenderPending = false
-          footnoteTaps.delete(tapToken)   // no render coming for this tap
-          console.warn('[paper] footnote render failed', err)
-        })
-      } else {
-        // handle() returned nothing → a NORMAL internal link (the view navigates): no render
-        // will ever consume this entry, so drop it now instead of letting it linger.
-        footnoteTaps.delete(tapToken)
-      }
-    } catch (err) {
-      footnoteRenderPending = false
-      footnoteTaps.delete(tapToken)
-      console.warn('[paper] footnote handle threw', err)
-    }
+
+  view.addEventListener('footnote', ({detail:{text,range}}) => {
+    if (gen===openGen && text) emit('footnote',{gen,html:text,rect:clientRectOf(range,range.startContainer.ownerDocument)})
   })
 }
 
 // ---------------------------------------------------------------------------
 // read-along (Task 4) — non-destructive alignment painting + canonical navigation.
 // The pure paint/resolve logic lives in alignment_text.js (createReadAlongPainter); these
-// supply it the LIVE platform: on-screen foliate sections, a foliate Overlayer wash/emphasis
+// supply it the LIVE platform: on-screen publication sections, a publication Overlayer wash/emphasis
 // layer per section, and word-clone geometry. No model, SQLite, matching, job, or playback
 // authority ever enters here (design §"Reader2 paper bridge": QML paints, C++ decides).
 // ---------------------------------------------------------------------------
@@ -972,14 +718,11 @@ const narrationInk = colour => {
     green:'#176533',pink:'#9a2050',orange:'#96430a'})[colour] || '#8c5107'
 }
 
-// One dedicated Overlayer per section doc, SEPARATE from foliate's annotation overlay so
+// One dedicated Overlayer per section doc, SEPARATE from publication's annotation overlay so
 // clear() never disturbs a reader's highlights. Built lazily; the empty SVG lingering in the
-// body after clear is inert (foliate leaves its own annotation SVG the same way).
+// body after clear is inert (publication leaves its own annotation SVG the same way).
 const makeReadAlongOverlay = doc => {
   const layer = new Overlayer(doc)
-  // The narration colors already include alpha. Foliate otherwise applies
-  // another 0.3 opacity to each highlight.
-  layer.element.style.setProperty('--overlayer-highlight-opacity', '1')
   try { (doc.body || doc.documentElement).appendChild(layer.element) } catch (e) {}
   const toRange = rd => { const r = doc.createRange(); r.setStart(rd.startNode, rd.startOffset); r.setEnd(rd.endNode, rd.endOffset); return r }
   const win = doc.defaultView
@@ -1129,7 +872,7 @@ const measureReadAlong = (doc, rd, colour, scale) => {
   } catch (e) { return { split: true } }
 }
 
-// The on-screen rendered sections, each tagged with its spine href (foliate's section id =
+// The on-screen rendered sections, each tagged with its spine href (publication's section id =
 // the manifest-relative href). The painter matches a cue's spineHref against these.
 const spineHrefForIndex = index => {
   try { const sec = currentView?.book?.sections?.[index]; return sec ? (sec.id || '') : '' }
@@ -1220,12 +963,11 @@ window.addEventListener('resize', reflowMotion)
 const followRange = (hit, jump) => {
   const renderer = currentView.renderer
   const range = toDomRange(hit.doc, hit.range)
-  const container = renderer?.shadowRoot?.getElementById('container')
+  const container = hit.doc.scrollingElement
   const frame = hit.doc.defaultView?.frameElement
   if (!appearance.cinema || !renderer?.scrolled || renderer.vertical || !container || !frame)
     return runProgrammatic(() => renderer?.scrollToAnchor?.(range))
-  const y = frame.getBoundingClientRect().top + range.getBoundingClientRect().top -
-    container.getBoundingClientRect().top
+  const y = range.getBoundingClientRect().top
   const h = container.clientHeight
   if (!jump && y > h * .3 && y < h * .55) return
   const top = Math.max(0, container.scrollTop + y - h * .41)
@@ -1237,7 +979,7 @@ const followRange = (hit, jump) => {
 
 
 // ensureReadAlongVisible(location): bring a resolved canonical location into the comfort zone
-// with a MINIMAL foliate scroll — programmatic, so no manualNavigation. No text mutation.
+// with a MINIMAL publication scroll — programmatic, so no manualNavigation. No text mutation.
 const paperEnsureReadAlongVisible = json => {
   const loc = parseArg(json)
   if (!loc || !readAlong || !currentView) return
@@ -1249,7 +991,7 @@ const paperEnsureReadAlongVisible = json => {
 // navigateReadAlong(location): programmatically move the view to a canonical location (the
 // double-click-to-seek RETURN path). PROGRAMMATIC → must NOT emit manualNavigation. If the
 // section is on screen we comfort-scroll to the range; otherwise we goTo the spine section and
-// resolve the range in the freshly-rendered doc (foliate calls the anchor fn with the new doc).
+// resolve the range in the freshly-rendered doc (publication calls the anchor fn with the new doc).
 const paperNavigateReadAlong = json => {
   const loc = parseArg(json)
   if (!loc || !currentView) return
@@ -1279,7 +1021,7 @@ const paperNavigateReadAlong = json => {
 // ---------------------------------------------------------------------------
 // commands DOWN — window.paper.*
 // ---------------------------------------------------------------------------
-// Drop a <foliate-view> WE appended once a newer open superseded us: close+remove it, and
+// Drop a <publication-view> WE appended once a newer open superseded us: close+remove it, and
 // null currentView ONLY if it still points at ours (a newer open may already own currentView,
 // and we must never yank the newest book's view out from under it). Used at the two abort
 // points that come after the view is mounted (post view.open, post view.init).
@@ -1304,9 +1046,6 @@ const paperOpen = async (path, cfi, gen) => {
   // and defeat the guard (the exact race it exists to close). Declared OUTSIDE the try so the
   // catch's 'error' emit can gen-tag with `myGen` and superseded() can close over it.
   const myGen = openGen
-  footnoteRenderPending = false   // a prior book's in-flight footnote render can't gate this one
-  footnoteTaps.clear()            // and its recorded taps can't label a straggler render (no
-                                  // entry → the render handler drops the emit entirely)
   // CANCEL-STALE-OPEN (the biggest fix): a newer paperOpen (book B) bumps openGen. After EVERY
   // await below we re-check superseded() — a slow open of book A (a big PDF) whose awaits
   // resolve AFTER B opened must NOT mount its view over B, emit a stale 'ready', or emit a
@@ -1315,10 +1054,10 @@ const paperOpen = async (path, cfi, gen) => {
   const superseded = () => myGen !== openGen
   try {
     // Teardown the PREVIOUS book first (open A -> Esc -> open B): without this the
-    // old <foliate-view> stays in the DOM and its relocate/selection listeners keep
+    // old <publication-view> stays in the DOM and its relocate/selection listeners keep
     // firing stale events into our seam. close() destroys+removes the renderer and
     // its book iframes (whose docs carry the pointerup/selectionchange listeners) and
-    // clears view internal state; remove() drops the <foliate-view> element itself.
+    // clears view internal state; remove() drops the <publication-view> element itself.
     if (currentView) {
       try { currentView.close?.() } catch (e) { /* vendor teardown best-effort */ }
       try { currentView.remove() } catch (e) { /* already detached */ }
@@ -1367,11 +1106,10 @@ const paperOpen = async (path, cfi, gen) => {
     const name = String(path).split(/[\\/]/).pop() || String(path)
     file = base64ToFile(b64, name)
     }
-    syncVendorParams()                            // satisfy epub.js Loader's URL 'style' read
     const book = await makeBook(file)
-    if (superseded()) return                      // a newer open replaced us during makeBook (big-PDF parse)
+    if (superseded()) { book.destroy?.(); return }
 
-    const view = document.createElement('foliate-view')
+    const view = document.createElement('publication-view')
     document.body.append(view)
     currentView = view
     wireView(view, myGen)
@@ -1381,7 +1119,7 @@ const paperOpen = async (path, cfi, gen) => {
     flatToc = flattenToc(view.book?.toc)
     applyAppearance()                             // set flow/margins/bg/styles before first paint
 
-    // Attach a REAL start `fraction` to each toc entry from the fork's per-section
+    // Attach a REAL start `fraction` to each toc entry from the publication’s per-section
     // fractions (getSectionFractions() is available right after open() — SectionProgress
     // is built there, before init()). We resolve each toc href to its spine-section index
     // and read that section's start fraction. This makes railTicks emit TRUE chapter
@@ -1466,7 +1204,7 @@ const paperSetAppearance = json => {
 // matches THOUSANDS of times; collecting them all builds a giant JSON that is parsed on
 // the GUI thread (a stall) and floods a list nobody scrolls to the end of. So we stop at
 // SEARCH_RESULT_CAP and set `capped` — and, crucially, BREAK out of the async generator so
-// the fork stops scanning the rest of the book (the generator's return() tears it down).
+// the parser stops scanning the rest of the book (the generator's return() tears it down).
 const SEARCH_RESULT_CAP = 300
 
 const paperSearch = async query => {
@@ -1528,15 +1266,13 @@ const paperClearSelection = () => { currentView?.deselect?.() }
 // Profile transitions can leave the reader mounted while the account-owned stores
 // are being replaced. Scrub the web surface before a new profile is exposed: bump
 // openGen so every pending paperOpen/search/relocate continuation becomes stale,
-// close and remove the live foliate view, and clear all per-book JS caches. This is
+// close and remove the live publication view, and clear all per-book JS caches. This is
 // intentionally silent; ReaderShell has already invalidated its own QML generation.
 const paperScrub = () => {
   openGen += 1
   readyEmitted = false
   flatToc = []
   annotations.clear()
-  footnoteTaps.clear()
-  footnoteRenderPending = false
   dropMotion()
   try { readAlong?.invalidate() } catch (e) { /* best-effort cache teardown */ }
   if (currentView) {
@@ -1545,8 +1281,8 @@ const paperScrub = () => {
     currentView = null
   }
   // A superseded view should already have been removed above. Remove any detached
-  // foliate nodes left by a vendor failure so old book DOM cannot remain visible.
-  for (const view of Array.from(document.querySelectorAll('foliate-view'))) {
+  // publication nodes left by a vendor failure so old book DOM cannot remain visible.
+  for (const view of Array.from(document.querySelectorAll('publication-view'))) {
     try { view.close?.() } catch (e) {}
     try { view.remove() } catch (e) {}
   }
@@ -1574,16 +1310,15 @@ const waitForBridge = (timeoutMs = 5000) => new Promise((resolve) => {
 // ---------------------------------------------------------------------------
 // boot — load the vendor entry modules by DYNAMIC import (file:// safe), then
 // publish window.paper and announce glueLoaded. Ordering matters: view.js must
-// register <foliate-view> and Overlayer must be assigned BEFORE any book opens,
+// register <publication-view> and Overlayer must be assigned BEFORE any book opens,
 // and window.paper must exist BEFORE glueLoaded so the shell's open-on-glue works.
 // ---------------------------------------------------------------------------
 const boot = async () => {
   const mod = rel => new URL(rel, window.location.href).toString()
-  await import(mod('./vendor/foliate-anx/src/view.js'))          // registers <foliate-view>
-  const ov = await import(mod('./vendor/foliate-anx/src/overlayer.js'))
-  Overlayer = ov.Overlayer
+
+  Overlayer = (await import(mod('./view.js'))).Overlayer
   // read-along (Task 4): the shared canonical module + the single paint state machine, wired
-  // to the LIVE view (on-screen sections, a foliate Overlayer layer, and clone geometry).
+  // to the LIVE view (on-screen sections, a publication Overlayer layer, and clone geometry).
   try {
     AT = await import(mod('./alignment_text.js'))
     readAlong = AT.createReadAlongPainter({
@@ -1594,21 +1329,6 @@ const boot = async () => {
       getGen: () => openGen,
     })
   } catch (e) { console.warn('[paper] read-along module load failed (alignment disabled)', e) }
-  // footnotes: the fork's FootnoteHandler (no self-boot, imports nothing DOM-bound) — the
-  // proven note-extraction path. Set up one handler for the page lifetime (its listeners
-  // fan out per book via handle(view.book, e)).
-  try {
-    const fn = await import(mod('./vendor/foliate-anx/src/footnotes.js'))
-    FootnoteHandler = fn.FootnoteHandler
-    setupFootnoteHandler()
-  } catch (e) { console.warn('[paper] footnotes.js load failed (footnotes disabled)', e) }
-
-  // The vendored view.js #handleClick calls window.isFootNoteOpen()/closeFootNote() on every
-  // click in the book — globals that the fork's OWN reader (book.js, which we do NOT use)
-  // defines. We render footnotes in native QML, so provide inert stubs; without them every tap
-  // throws a console error and the handler bails before its (unused-by-us) click-view emit.
-  if (typeof window.isFootNoteOpen !== 'function') window.isFootNoteOpen = () => false
-  if (typeof window.closeFootNote !== 'function') window.closeFootNote = () => {}
 
   window.paper = {
     open: (path, cfi, gen) => paperOpen(path, cfi ?? '', gen),

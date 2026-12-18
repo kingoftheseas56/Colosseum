@@ -1,7 +1,7 @@
 // AndroidPaper.qml - Android-side renderer contract for ReaderShell.
 //
 // ReaderShell keeps its existing state/chrome logic. The native backend supplies
-// a foreign Android WebView window and the shared Foliate command/event protocol.
+// a foreign Android WebView window and the shared publication command/event protocol.
 import QtQuick
 
 Item {

@@ -501,7 +501,7 @@ function dictParse(json) {
     return out
 }
 
-// authorText(metadata) → a display author string from foliate book metadata, whose
+// authorText(metadata) → a display author string from publication metadata, whose
 // `author` field may be a plain string, an array of strings, or an array/one of
 // { name } objects. Pure normalizer so the chrome shows one clean line.
 function authorText(metadata) {
@@ -821,7 +821,7 @@ function escapeHtml_(s) {
 }
 
 // searchExcerpt(excerpt) → normalized { pre, match, post } strings. The glue passes the
-// foliate excerpt shape { pre, match, post }; tolerate a missing/partial object or a bare
+// publication excerpt shape { pre, match, post }; tolerate a missing/partial object or a bare
 // string (older shape) by putting the whole string in `match` so it still renders.
 function searchExcerpt(excerpt) {
     var e = excerpt

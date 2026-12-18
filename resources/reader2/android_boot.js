@@ -1,4 +1,4 @@
-// Transport/source adapter only. The shared paper_glue owns Foliate behavior.
+// Transport/source adapter only. The shared paper_glue owns publication behavior.
 (() => {
   'use strict'
   const origin = 'https://appassets.androidplatform.net'

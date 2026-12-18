@@ -1,6 +1,6 @@
 // paper_text.js — TXT support, the ONE format the Anx fork lacks (its getView throws
 // on text/plain). We do NOT bolt on a second renderer: we synthesize a single
-// REFLOWABLE XHTML section and hand it to <foliate-view> like any other book, so
+// REFLOWABLE XHTML section and hand it to <publication-view> like any other book, so
 // pagination, appearance (font/size/margins/justify), selection, highlight and search
 // all come for free from the SAME paginator path as EPUB. Shape mirrors the fork's
 // makeFB2 (a section with load()/createDocument()/size + toc/resolveHref/...).
@@ -53,7 +53,7 @@ export const decodeText = buf => {
     catch (e) { return new TextDecoder('utf-8').decode(b) }
 }
 
-// Build the parsed "book" object <foliate-view>.open() consumes — one reflowable
+// Build the parsed "book" object <publication-view>.open() consumes — one reflowable
 // section. load() returns a blob: URL (paginator fetches it); createDocument() parses
 // the SAME string (both must agree). destroy() revokes the URL.
 export const makeTextBook = async file => {

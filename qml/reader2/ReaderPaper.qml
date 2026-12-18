@@ -11,6 +11,7 @@ Item {
 
     signal paperEvent(string name, var payload)
     property bool readerDebug: false
+    property bool running: true
     property bool covered: false
     readonly property bool glueUp: loader.item ? !!loader.item.glueUp : false
 
@@ -47,6 +48,7 @@ Item {
 
     Loader {
         id: loader
+        active: Qt.platform.os !== "windows" || host.running
         anchors.fill: parent
         source: Qt.platform.os === "android" ? "AndroidPaper.qml" : "Paper.qml"
         onLoaded: {

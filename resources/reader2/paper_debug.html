@@ -13,14 +13,12 @@
       background: #000;
       overflow: hidden;
     }
-    #footnote-dialog { display: none; }
-    foliate-view { width: 100%; height: 100%; }
+    publication-view { display:block; width: 100%; height: 100%; }
   </style>
   <!-- PDF support (harmless for other formats) -->
-  <script src="./vendor/foliate-anx/src/vendor/pdfjs/pdf.js"></script>
+  <script src="./vendor/pdfjs/pdf.js"></script>
 </head>
 <body>
-  <dialog id="footnote-dialog"><main></main></dialog>
   <!-- Bench-only: defines window.bridge + a file picker. CLASSIC script, runs first. -->
   <script src="./mock_bridge.js"></script>
   <!-- CLASSIC script (matches production paper.html): paper_glue.js dynamic-imports its

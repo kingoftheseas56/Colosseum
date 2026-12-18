@@ -184,7 +184,7 @@ export function canonicalRangeFromDom(walk, sel) {
 
 const stripHashFrag = h => String(h || '').split('#')[0]
 // Tolerant spine-href match: exact, or one path is a '/'-boundary suffix of the other.
-// foliate resolves spine hrefs relative to the OPF (e.g. "OEBPS/Text/ch1.xhtml") while the
+// The EPUB parser resolves spine hrefs relative to the OPF (e.g. "OEBPS/Text/ch1.xhtml") while the
 // native indexer records the manifest-relative href ("Text/ch1.xhtml"); a suffix match on a
 // segment boundary reconciles the two without matching "xch1.xhtml" against "ch1.xhtml".
 const hrefMatches = (a, b) => {
@@ -198,7 +198,7 @@ const hrefMatches = (a, b) => {
 //
 // PURE over injected platform deps so a headless node test drives it with a fake DOM +
 // fake overlay + fake emit; paper_glue.js constructs ONE instance wired to the live
-// foliate view. It owns: the active style, the last-painted cue identity (for idempotent
+// publication view. It owns: the active style, the last-painted cue identity (for idempotent
 // repaint), a per-section canonicalWalk cache, and the current paint (for the double-click
 // gate). It resolves canonical spans to DOM ranges and asks the overlay to draw a
 // non-destructive wash (sentence) + emphasis (word); word enlargement is a positioned
@@ -207,7 +207,7 @@ const hrefMatches = (a, b) => {
 //
 // deps:
 //   sections()            -> [{ doc, spineHref }]  on-screen rendered sections (doc has .body + createElement)
-//   makeOverlay(doc)      -> { draw(kind, rangeDesc, opts), clear() }  wash/emphasis layer (foliate Overlayer live; recorder in tests)
+//   makeOverlay(doc)      -> { draw(kind, rangeDesc, opts), clear() }  wash/emphasis layer (publication Overlayer live; recorder in tests)
 //   measure(doc, rd)      -> { left, top, width, height } | null       clone geometry (live in the bench; fake in node)
 //   emit(name, payload)   -> event UP
 //   getGen()              -> int                                        current open generation, stamped on every event

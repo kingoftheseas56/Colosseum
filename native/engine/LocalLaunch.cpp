@@ -101,35 +101,8 @@ bool LocalLaunch::validateVideo(const QString& path)
 
 bool LocalLaunch::validateBook(const QString& path)
 {
-    // Arc 14 D6 capability matrix — ground-truthed against the vendored Reader 2 engine
-    // (resources/reader2/vendor/foliate-anx/src/book.js + mobi.js), not assumed from extension:
-    //
-    //   ext   | verdict            | evidence
-    //   epub  | renders            | engine-dispatch: book.js isZip() -> new EPUB().init()
-    //   pdf   | renders            | engine-dispatch: book.js isPDF() magic '%PDF-' -> pdf.js makePDF
-    //   fb2   | renders            | engine-dispatch: book.js isFB2() -> fb2.js makeFB2
-    //   mobi  | renders            | engine-execution: mobi.js isMOBI() (PalmDB 'BOOKMOBI' magic,
-    //         |                    | content-based, NOT extension) -> MOBI.open() -> MOBI6; verified
-    //         |                    | live under Node against a synthetic PalmDOC fixture (real text
-    //         |                    | extracted end to end through the unmodified vendored module).
-    //   azw3  | renders            | engine-execution: AZW3 IS KF8-in-a-PalmDB container. The SAME
-    //         |                    | isMOBI() magic check admits it (extension irrelevant to the
-    //         |                    | engine); mobi.js's MOBI.open() reads MOBI_HEADER.version >= 8
-    //         |                    | and dispatches to the real KF8 class. Verified live under Node:
-    //         |                    | a synthetic KF8 fixture drove the unmodified KF8 class through
-    //         |                    | real FDST + INDX/TAGX skeleton+fragment table parsing and real
-    //         |                    | EXTH metadata parsing to a successful KF8.init() (no synthetic
-    //         |                    | content pages were authored, so no page render was attempted —
-    //         |                    | structural dispatch only, not full render).
-    //   djvu  | rejected-unsupported| No DJVU path exists anywhere in the engine: it is not a zip,
-    //         |                    | not '%PDF-', fails the MOBI PalmDB magic check, and is not FB2
-    //         |                    | by name/type, so book.js's getView() falls through every branch
-    //         |                    | and throws "File type not supported". Verified: a DJVU magic
-    //         |                    | ('AT&TFORM') fixture run through the real detection functions
-    //         |                    | hits every reject branch.
-    //
-    // Only DJVU is fail-closed here; the QML picker (qml/BiblioApi.js) mirrors this so a LibGen/
-    // torrent pick never lands a file the reader provably cannot open.
+    // Format dispatch lives in resources/reader2/paper_glue.js. The Android
+    // publication loader only accepts EPUB. Desktop has no DjVu decoder.
     const QString ext = QFileInfo(sourceFileName(path)).suffix().toLower();
 #ifdef Q_OS_ANDROID
     return ext == QLatin1String("epub");

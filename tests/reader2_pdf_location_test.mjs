@@ -50,10 +50,10 @@ function makeFixture() {
 }
 
 async function browserTest() {
-    const { makePDF } = await import('/resources/reader2/vendor/foliate-anx/src/pdf.js')
-    await import('/resources/reader2/vendor/foliate-anx/src/view.js')
+    const { makePDF } = await import('/resources/reader2/pdf.js')
+    await import('/resources/reader2/view.js')
     pdfjsLib.GlobalWorkerOptions.workerSrc =
-        '/resources/reader2/vendor/foliate-anx/src/vendor/pdfjs/pdf.worker.js'
+        '/resources/reader2/vendor/pdfjs/pdf.worker.js'
     const markers = ['ALPHAONLY', 'BRAVOONLY', 'CHARLIEONLY',
         'DELTAONLY', 'ECHOONLY', 'FOXTROTONLY']
     const fixture = await (await fetch('/fixture.pdf')).blob()
@@ -70,7 +70,7 @@ async function browserTest() {
             book.dir = 'rtl'
             book.sections[0].pageSpread = 'left'
         }
-        const view = document.createElement('foliate-view')
+        const view = document.createElement('publication-view')
         view.style.cssText = 'display:block;width:' + mode.width
             + 'px;height:' + mode.height + 'px'
         document.body.append(view)
@@ -206,14 +206,11 @@ async function browserTest() {
         }
     })
     async function epubReflowGuard() {
-        const base = '/resources/reader2/vendor/foliate-anx/src/'
+        const base = '/resources/reader2/'
         const { EPUB } = await import(base + 'epub.js')
         const { configure, ZipReader, BlobReader, TextWriter, BlobWriter } =
             await import(base + 'vendor/zip.js')
         configure({ useWebWorkers: false })
-        const params = new URLSearchParams(location.search)
-        params.set('style', JSON.stringify({ allowScript: false }))
-        history.replaceState(null, '', location.pathname + '?' + params)
         const blob = await (await fetch('/reflow.epub')).blob()
         const mounted = []
         async function fresh() {
@@ -226,12 +223,12 @@ async function browserTest() {
                 loadBlob: (name, type) => byName.has(name) ? byName.get(name).getData(new BlobWriter(type)) : null,
                 getSize: name => byName.get(name)?.uncompressedSize ?? 0,
             }).init()
-            const view = document.createElement('foliate-view')
+            const view = document.createElement('publication-view')
             view.style.cssText = 'display:block;width:640px;height:800px'
             document.body.append(view)
             mounted.push(view)
             await view.open(book)
-            check(!view.isFixedLayout && view.renderer.localName === 'foliate-paginator',
+            check(!view.isFixedLayout && view.renderer.localName === 'publication-pages',
                 'EPUB must exercise ordinary reflow', view.renderer.localName)
             const renderer = view.renderer
             renderer.setAttribute('flow', 'paginated')
@@ -295,7 +292,7 @@ const identity = { root, browser, node: process.version,
     fixtureSha256: sha256(fixture), epubFixtureSha256: sha256(reflowFixture),
     testSha256: sha256(await readFile(fileURLToPath(import.meta.url))),
     ownerSha256: sha256(await readFile(join(root,
-        'resources/reader2/vendor/foliate-anx/src/fixed-layout.js'))) }
+        'resources/reader2/view.js'))) }
 let finish
 const verdict = new Promise(resolve => { finish = resolve })
 const server = createServer(async (req, res) => {
@@ -309,7 +306,7 @@ const server = createServer(async (req, res) => {
         }
         if (pathname === '/') {
             res.setHeader('Content-Type', 'text/html')
-            return res.end('<style>body{margin:0}</style><script src="/resources/reader2/vendor/foliate-anx/src/vendor/pdfjs/pdf.js"></script>'
+            return res.end('<style>body{margin:0}</style><script src="/resources/reader2/vendor/pdfjs/pdf.js"></script>'
                 + '<script type="module">const run=' + browserTest.toString() + ';'
                 + 'try{await fetch("/result",{method:"POST",body:JSON.stringify(await run())})}'
                 + 'catch(e){await fetch("/result",{method:"POST",body:JSON.stringify({error:e.stack})})}</script>')

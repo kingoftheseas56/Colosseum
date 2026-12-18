@@ -11,7 +11,6 @@ Pane {
     padding: 0
     focus: true
     signal leave()
-    signal useFoliate()
     signal listen()
     signal minimize()
     signal fullScreen()

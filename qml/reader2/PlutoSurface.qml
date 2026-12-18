@@ -1,6 +1,6 @@
 import QtQuick
 
-// Only instantiated by the development Read Along switch. Foliate continues to
+// Only instantiated by the development Read Along switch. The shared publication view continues to
 // own location/CFI events while this view follows the same canonical offsets.
 Rectangle {
     id: root

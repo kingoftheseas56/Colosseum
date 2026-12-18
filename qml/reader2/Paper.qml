@@ -1,5 +1,4 @@
-// Paper.qml — the web "paper" wrapper: a WebEngineView hosting the vendored Anx
-// foliate fork + our thin glue (resources/reader2/paper.html + paper_glue.js).
+// Paper.qml — the web "paper" wrapper: a WebEngineView hosting the publication view + our thin glue (resources/reader2/paper.html + paper_glue.js).
 // This is the WHOLE command/event surface between native QML and the paper:
 //   commands DOWN  → window.paper.*  (runJavaScript)
 //   events   UP    → Reader2Bridge.paperEventReceived → paperEvent(name, payload)
@@ -38,7 +37,7 @@ Item {
     function removeHighlight(id) { run("window.paper.removeHighlight(" + JSON.stringify(id) + ")") }
     function clearSelection() { run("window.paper.clearSelection()") }
     // Profile switches invalidate the current paper even when no new book opens.
-    // The glue closes the foliate view, cancels in-flight opens via its generation,
+    // The glue closes the publication view, cancels in-flight opens via its generation,
     // and clears annotations/read-along caches without emitting a stale event.
     function scrub() { if (glueUp) run("window.paper.scrub()") }
     // read-along (Task 4): alignment presentation. Objects are double-encoded (like addHighlight)

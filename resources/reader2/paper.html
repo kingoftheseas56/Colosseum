@@ -14,8 +14,7 @@
       overflow: hidden;
     }
     /* footnote popup host used by the fork's footnote path (kept for parity) */
-    #footnote-dialog { display: none; }
-    foliate-view { width: 100%; height: 100%; }
+    publication-view { display:block; width: 100%; height: 100%; }
   </style>
   <!--
     Production paper page: native QML chrome sits above this. The native Reader2Bridge is
@@ -29,10 +28,9 @@
   -->
   <script src="./qwebchannel.js"></script>
   <script src="./bridge_boot.js"></script>
-  <script src="./vendor/foliate-anx/src/vendor/pdfjs/pdf.js"></script>
+  <script src="./vendor/pdfjs/pdf.js"></script>
 </head>
 <body>
-  <dialog id="footnote-dialog"><main></main></dialog>
   <!-- CLASSIC script (NOT type=module): a module entry with top-level static imports is
        blocked over file:// in QtWebEngine. paper_glue.js dynamic-imports its vendor modules
        in boot() instead, so it loads over both file:// (Qt) and http:// (bench). -->

@@ -922,7 +922,7 @@ FocusScope {
         paper.setReadAlongStyle(style)
     }
     // The experimental motion choice is session-only. Opening ordinary reading
-    // or running without the switch must leave the saved Foliate style intact.
+    // or running without the switch must leave the saved shared reader style intact.
     property string plutoMotion: "Magnetic"
     readonly property var plutoAppearance: pluto.active
         ? L.mergeReadAlong(appearance, { motion: plutoMotion }) : appearance
@@ -1000,7 +1000,7 @@ FocusScope {
             const speed = shell.audioSession?.speed || 1
             const timed = Object.assign({}, cue, { durationMs: cue.durationMs / speed || 0 })
             if (pluto.item) pluto.item.paint(timed)
-            // Foliate still owns CFI relocation. Only animate the visible renderer.
+            // The publication view owns CFI relocation. Only animate the visible renderer.
             if (!pluto.item?.visible && !pluto.item?.waitingForPage)
                 paper.paintReadAlong(timed)
         }
@@ -1286,7 +1286,7 @@ FocusScope {
         var prev = Reader2Bridge.progressGet(ctx.bookId)
         const record = L.progressRecord(prev, pend, ctx.bookPath)
         if (pend.reader4) {
-            // A native word offset is not a Foliate CFI. Retain its entire locator.
+            // A native word offset is not an EPUB CFI. Retain its entire locator.
             record.locator = prev?.locator || {}
             record.reader4 = pend.reader4
         }
@@ -1427,7 +1427,7 @@ FocusScope {
     Component.onDestruction: { shell.exitNarration(); shell.flushProgressSave() }
 
     // Discover the optional module beside the desktop executable. Other builds
-    // never need to import Reader4 and retain the ordinary Foliate surface.
+    // never need to import Reader4 and retain the shared publication view.
     readonly property var nativeModule: Qt.platform.os === "windows" && !tvReader
         ? Qt.createComponent("Reader4", "NativeReader", Component.PreferSynchronous, shell) : null
     readonly property bool nativeAvailable: nativeModule?.status === Component.Ready
@@ -1443,16 +1443,13 @@ FocusScope {
         nativePaper.context.bridgeStateGeneration = Number(Reader2Bridge.personalStateGeneration)
         nativePaper.active = true
     }
-    function returnToFoliate(listen) {
-        if (!nativePaper.active) return
+    function startNativeReadAlong() {
+        if (!nativePaper.active || !canReadAndListen) return
         flushProgressSave()
-        const prior = Reader2Bridge.progressGet(bookId)
-        prior.reader4 = Object.assign({},prior.reader4,{active:false})
-        Reader2Bridge.progressSaveForGeneration(bookId,prior,nativePaper.context.bridgeStateGeneration)
-        nativePaper.active = false
         bookReady = false
+        nativePaper.active = false
+        toggleReadAndListen()
         if (paper.glueUp) openAtResume(bookPath)
-        if (listen && canReadAndListen) toggleReadAndListen()
     }
     Component { id: nativeRuler; RulerOverlay {} }
     Loader {
@@ -1470,9 +1467,8 @@ FocusScope {
             item.audioIcon = Qt.resolvedUrl("../../assets/icons/reader2/headphones.svg")
             item.paired = Qt.binding(() => shell.canReadAndListen)
             if (!item.openBook()) {
-                console.warn("Reader 4 could not open EPUB. Returning to Foliate.")
+                console.warn("Reader 4 could not open EPUB. Trying the shared publication view.")
                 active = false
-                if (paper.glueUp && !shell.bookReady) shell.openAtResume(shell.bookPath)
                 return
             }
             shell.bookReady = true
@@ -1492,8 +1488,7 @@ FocusScope {
                 settings.reader4Defaults = values
                 Reader2Bridge.settingsSaveForGeneration(settings, ctx.bridgeStateGeneration)
             }
-            function onUseFoliate() { shell.returnToFoliate(false) }
-            function onListen() { shell.returnToFoliate(true) }
+            function onListen() { shell.startNativeReadAlong() }
             function onUpdated(data, fraction, chapter) {
                 const ctx = nativePaper.context
                 if (!nativePaper.active || shell.personalStateSealed || ctx.bookPath !== shell.bookPath
@@ -1509,6 +1504,7 @@ FocusScope {
 
     ReaderPaper {
         id: paper
+        running: shell.bookPath !== "" && !nativePaper.active && !shell.personalStateSealed
         visible: !nativePaper.active
         enabled: !nativePaper.active
         anchors.fill: parent
@@ -2168,8 +2164,13 @@ FocusScope {
         if (!readAlongKey && !resume?.readOnly && !resume?.readAlongKey && shouldResumeNarration())
             syncRecording = audioRecordingKey
         if (!readAlongKey && !shell.readAlongAvailable && !bookMeta?.openAudio
-                && nativeAvailable && Reader2Bridge.progressGet(shell.bookId)?.reader4?.active) {
-            openNativeReader()
+                && nativeAvailable) {
+            // Preserve existing EPUB CFI sessions on the shared surface. New
+            // Windows books and native saves open directly in Reader 4.
+            const entry = Reader2Bridge.progressGet(shell.bookId)
+            if (entry?.reader4 || !(resume?.readingCfi || L.resumeCfiOf(entry)
+                    || L.resumeCfiOf(Reader2Bridge.progressGet(path)) || L.resumeCfiOf(shell.movedEditionProgress(path))))
+                openNativeReader()
             if (nativePaper.active) return
         }
         if (paper.glueUp) shell.openAtResume(path)

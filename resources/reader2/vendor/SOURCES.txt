@@ -1,0 +1,20 @@
+Browser modules are shipped locally, with no network installation at runtime.
+Bundled as ES modules using esbuild 0.28.2 --bundle --format=esm --minify --legal-comments=inline.
+
+core.js
+  epubjs 0.3.93 default export from src/epubcfi.js as CFI
+  Use the browser DOMParser in place of the Node @xmldom/xmldom shim.
+  dompurify 3.5.1 default export as clean (Apache 2.0 option)
+
+zip.js
+  @zip.js/zip.js 2.27.0 exports configure, ZipReader, BlobReader, TextWriter, BlobWriter
+
+kindle.js (desktop only)
+  @lingo-reader/mobi-parser 0.4.7 browser exports initKf8File and initMobiFile
+  Local fix in index.browser.mjs uses this.exth?.boundary for books without extended headers.
+  Includes @lingo-reader/shared 0.4.7, fflate 0.8.4, events, sax and path-browserify.
+  Lingo credits John Factotum's foliate-js MOBI parsing implementation as its basis.
+  https://github.com/hhk-png/lingo-reader/tree/main/packages/mobi-parser
+
+pdfjs/ (desktop only)
+  Mozilla PDF.js and worker, retained unchanged. Apache 2.0 notices in the files.

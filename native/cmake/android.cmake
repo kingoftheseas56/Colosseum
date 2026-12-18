@@ -229,14 +229,14 @@ if(COLOSSEUM_VINYL_IN_APP)
     endif()
 endif()
 
-# The WebView serves the common Foliate sources directly through AssetManager.
-# Stage one source-of-truth graph; desktop boot and non-EPUB engines stay out.
+# Package only the EPUB publication graph. Desktop decoders stay off Android.
 set(_reader_root "${CMAKE_CURRENT_SOURCE_DIR}/../resources/reader2")
-file(GLOB_RECURSE _reader_assets CONFIGURE_DEPENDS LIST_DIRECTORIES false
-    RELATIVE "${_reader_root}" "${_reader_root}/vendor/*")
-list(FILTER _reader_assets EXCLUDE REGEX "(^|/)[.][^/]+|/pdfjs/|/(pdf|mobi|fb2|comic-book|book)[.]js$")
-list(APPEND _reader_assets android_paper.html android_boot.js paper_glue.js alignment_text.js
-     prose-motion.js vendor/animejs/anime.umd.min.js vendor/animejs/LICENSE.md)
+# Invalidate files left by earlier configurations of this generated overlay.
+file(REMOVE_RECURSE "${COLOSSEUM_ANDROID_PACKAGE_DIR}/assets/reader2/vendor/foliate-anx")
+set(_reader_assets android_paper.html android_boot.js paper_glue.js alignment_text.js
+    epub.js gestures.js view.js vendor/core.js vendor/zip.js vendor/epubjs-LICENSE.txt
+    vendor/dompurify-LICENSE.txt vendor/zip.js-LICENSE.txt
+    prose-motion.js vendor/animejs/anime.umd.min.js vendor/animejs/LICENSE.md)
 foreach(_reader_asset IN LISTS _reader_assets)
     get_filename_component(_reader_dir "${COLOSSEUM_ANDROID_PACKAGE_DIR}/assets/reader2/${_reader_asset}" DIRECTORY)
     file(MAKE_DIRECTORY "${_reader_dir}")

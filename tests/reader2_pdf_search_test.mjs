@@ -42,9 +42,9 @@ function makeFixture() {
 }
 
 async function browserTest(liveExpected) {
-    const { makePDF } = await import('/resources/reader2/vendor/foliate-anx/src/pdf.js')
-    await import('/resources/reader2/vendor/foliate-anx/src/view.js')
-    pdfjsLib.GlobalWorkerOptions.workerSrc = '/resources/reader2/vendor/foliate-anx/src/vendor/pdfjs/pdf.worker.js'
+    const { makePDF } = await import('/resources/reader2/pdf.js')
+    await import('/resources/reader2/view.js')
+    pdfjsLib.GlobalWorkerOptions.workerSrc = '/resources/reader2/vendor/pdfjs/pdf.worker.js'
     const check = (ok, message) => { if (!ok) throw new Error(message) }
     let bitmaps = 0
     const toBlob = HTMLCanvasElement.prototype.toBlob
@@ -52,7 +52,7 @@ async function browserTest(liveExpected) {
     const results = []
     async function run(url, expected, synthetic) {
         const book = await makePDF(await (await fetch(url)).blob())
-        const view = document.createElement('foliate-view')
+        const view = document.createElement('publication-view')
         view.style.cssText = 'display:block;width:800px;height:900px'
         document.body.append(view)
         await view.open(book)
@@ -116,7 +116,7 @@ const server = createServer(async (req, res) => {
         }
         if (pathname === '/') {
             res.setHeader('Content-Type', 'text/html')
-            res.end(`<script src="/resources/reader2/vendor/foliate-anx/src/vendor/pdfjs/pdf.js"></script><script type="module">
+            res.end(`<script src="/resources/reader2/vendor/pdfjs/pdf.js"></script><script type="module">
                 const run = ${browserTest.toString()};
                 try { const results = await run(${JSON.stringify(liveExpected)}); await fetch('/result', {method:'POST', body:JSON.stringify({results})}) }
                 catch (error) { await fetch('/result', {method:'POST', body:JSON.stringify({error:error.stack})}) }
