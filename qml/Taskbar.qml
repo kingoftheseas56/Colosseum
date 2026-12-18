@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 import "collections" as Collections
+import "TabIcons.js" as TabIcons
 
 Item {
     id: bar
@@ -280,6 +281,66 @@ Item {
         onActivityRequested: { bar.open = false; bar.historyStatsClicked() }
     }
 
+    // Collections deck: four world cards resting in the Collections slot; on hover they fan up
+    // above the dock like a hand of cards. Drawn here, outside the dock, because the dock clips.
+    Item {
+        id: collectionsDeck
+        objectName: "taskbarCollectionsDeck"
+        z: 3
+        visible: collectionsSlot.visible && dock.visible
+        x: dock.x + dockRow.x + collectionsSlot.x
+        y: dock.y + dockRow.y + collectionsSlot.y
+        width: collectionsSlot.width
+        height: collectionsSlot.height
+        property int cardsHovered: 0
+        readonly property bool fanned: (collectionsInput.hovered || cardsHovered > 0) && !bar.portraitDock
+        readonly property bool lit: fanned || collectionsInput.interactionActive || bar.collectionsActive
+
+        Repeater {
+            // back to front: Vinyl, Theatre, Biblio, Tankoban
+            model: [
+                { key: "vinyl", rest: [5, -3], fan: 22 },
+                { key: "theatre", rest: [3, -1], fan: 7 },
+                { key: "biblio", rest: [1, 1], fan: -7 },
+                { key: "tankoban", rest: [-1, 3], fan: -22 }
+            ]
+            delegate: AppTile {
+                required property var modelData
+                readonly property var colors: TabIcons.worldTileColors(modelData.key, theme)
+                x: 11; y: 8
+                width: 22; height: 29
+                radius: 6
+                iconScale: 0.68
+                face: colors[0]
+                deep: colors[1]
+                iconSource: TabIcons.worldSource(modelData.key)
+                lit: collectionsDeck.lit
+                transform: [
+                    Rotation {
+                        origin.x: 11; origin.y: 67
+                        angle: collectionsDeck.fanned ? modelData.fan : 0
+                        Behavior on angle { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+                    },
+                    Translate {
+                        x: collectionsDeck.fanned ? 0 : modelData.rest[0]
+                        y: collectionsDeck.fanned ? -30 : modelData.rest[1]
+                        Behavior on x { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+                        Behavior on y { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+                    }
+                ]
+                // A fanned card keeps the fan open and opens Collections like the slot does.
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: collectionsDeck.fanned || containsMouse
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onContainsMouseChanged: collectionsDeck.cardsHovered += containsMouse ? 1 : -1
+                    onClicked: bar.collectionsClicked(true)
+                }
+            }
+        }
+    }
+
     Rectangle {
         id: dock
         z: 2
@@ -356,6 +417,16 @@ Item {
                     fillMode: Image.PreserveAspectFit
                 }
 
+                // The launcher stands apart from the apps: a gold hairline centred in the next gap.
+                Rectangle {
+                    objectName: "taskbarLauncherDivider"
+                    visible: dockRow.spacing >= 8
+                    x: parent.width + Math.round(dockRow.spacing / 2)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 1; height: 30
+                    color: Qt.rgba(0.94, 0.77, 0.29, 0.42)
+                }
+
                 KeyboardAction {
                     id: startInput
                     objectName: "taskbarToggleAction"
@@ -396,23 +467,18 @@ Item {
             }
 
             Item {
+                id: collectionsSlot
                 objectName: "taskbarCollections"
                 Layout.preferredWidth: 46
                 Layout.preferredHeight: 46
                 Layout.alignment: Qt.AlignVCenter
                 visible: !bar.portraitDock
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 13
-                    color: collectionsInput.interactionActive ? Qt.rgba(1, 1, 1, 0.15)
-                        : bar.collectionsActive ? Qt.rgba(0.94, 0.76, 0.35, 0.12) : Qt.rgba(1, 1, 1, 0.055)
-                    border.width: bar.collectionsActive ? 1 : 0
-                    border.color: Qt.rgba(0.94, 0.76, 0.35, 0.45)
-                }
-                Collections.CollectionIcon {
-                    anchors.centerIn: parent
-                    width: 28; height: 28
-                    strokeColor: "white"
+                Rectangle {   // active-page underline, same gold language as session tiles
+                    visible: bar.collectionsActive
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: parent.bottom; anchors.topMargin: -3
+                    width: 20; height: 3; radius: 2
+                    color: Qt.rgba(0.94, 0.77, 0.29, 0.95)
                 }
                 KeyboardAction {
                     id: collectionsInput
@@ -594,30 +660,25 @@ Item {
                 activeFocusOnTab: visible
                 Accessible.role: Accessible.Button
                 Accessible.name: "Downloads"
-                Rectangle {
+                AppTile {
                     anchors.fill: parent
-                    radius: 13
-                    color: downloadsInput.interactionActive || bar.downloadsActive ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.055)
-                    border.width: downloadsInput.activeFocus ? 1 : 0
-                    border.color: theme.gold
-                }
-                Image {
-                    anchors.centerIn: parent
-                    width: 26; height: 26
-                    source: "../assets/icons/lucide/download.svg"
-                    fillMode: Image.PreserveAspectFit
+                    anchors.margins: 8      // 30 px, matched to the Colosseum arch
+                    face: theme.dockDownloadsTile
+                    deep: theme.dockDownloadsTileDeep
+                    iconSource: "../assets/icons/lucide/download.svg"
+                    lit: downloadsInput.interactionActive || bar.downloadsActive
                 }
                 Rectangle {   // active-page underline, same gold language as session tiles
                     visible: bar.downloadsActive
                     anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.bottom: parent.bottom; anchors.bottomMargin: 4
+                    anchors.top: parent.bottom; anchors.topMargin: -3
                     width: 20; height: 3; radius: 2
                     color: Qt.rgba(0.94, 0.77, 0.29, 0.95)
                 }
                 Rectangle {   // live-jobs badge
                     visible: bar.downloadsBadge > 0
                     anchors.top: parent.top; anchors.right: parent.right
-                    anchors.topMargin: 2; anchors.rightMargin: 2
+                    anchors.topMargin: 2; anchors.rightMargin: 1
                     width: Math.max(17, badgeT.implicitWidth + 8); height: 17; radius: 9
                     color: "#f0c44a"
                     Text { id: badgeT; anchors.centerIn: parent

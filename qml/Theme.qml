@@ -31,6 +31,11 @@ QtObject {
     readonly property color worldFeriaTile: "#9b5ff0"
     readonly property color worldFeriaTileDeep: "#42207a"
     readonly property color worldTileInk: "#1a1408"
+    // Dock app tiles: the permanent residents wear the world-tile material (approved 2026-12-18).
+    readonly property color dockVaultTile: "#c4815f"        // terracotta
+    readonly property color dockVaultTileDeep: "#5a2a1a"
+    readonly property color dockDownloadsTile: "#8fae95"    // patina
+    readonly property color dockDownloadsTileDeep: "#2e4a38"
 
     // ink
     readonly property color ink: "#f7f7f5"
