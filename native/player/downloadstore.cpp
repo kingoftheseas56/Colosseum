@@ -717,6 +717,13 @@ bool DownloadStore::scheduleRetry(Job &job, int status) {
         delay = qMax(delay, int(wait) * 1000);
     } else if (status == 429) {
         delay = job.retries == 0 ? 5000 : 15000;
+    } else if (status == 403) {
+        // YouTube refuses its signed audio links in short stretches. Drop the
+        // refused link so pump() asks the resolver for a fresh one, after a pause.
+        delay = job.retries == 0 ? 5000 : 30000;
+        job.url.clear();
+        job.request.remove(QStringLiteral("headers"));
+        job.httpTag.clear();
     }
     // A stale prefix is not evidence that the file is complete. Request
     // a fresh body once instead of repeating an unsatisfiable range.
@@ -791,7 +798,10 @@ void DownloadStore::finishHttp(Job &job) {
     const bool incomplete = job.expectedResponseBytes >= 0
         && job.responseBytes != job.expectedResponseBytes;
     if (err != QNetworkReply::NoError || incomplete || !job.responseValidated || bytes <= 0) {
-        const bool transient = (status == 416 && job.baseOffset > 0)
+        // Only music re-resolves its link; elsewhere 403 stays a final refusal.
+        const bool refusedMusicLink = status == 403
+            && job.request.value(QStringLiteral("kind")).toString() == QStringLiteral("music");
+        const bool transient = (status == 416 && job.baseOffset > 0) || refusedMusicLink
             || status == 408 || status == 429 || status == 500
             || status == 502 || status == 503 || status == 504
             || (status < 300 && (isTransientTransportError(err)

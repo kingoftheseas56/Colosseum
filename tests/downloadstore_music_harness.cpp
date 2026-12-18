@@ -366,6 +366,29 @@ bool rejectedResource(const QString &name, ByteServer &server, int variant) {
         "malformed audio resource must not issue HTTP or create a payload");
 }
 
+bool refusedLinkResolvesAgain(const QString &name, ByteServer &server) {
+    OwnedRoot owned(name);
+    DownloadStore store;
+    store.setMusicProfileScope(scopeA);
+    owned.remember(store, scopeA, videoA);
+    Resolution requested;
+    requested.observe(store);
+    const QString id = store.enqueueMusic(album(videoA), 0, scopeA);
+    if (!require(!id.isEmpty() && requested.count == 1, "refusal fixture must start resolving")) return false;
+    // A link without its fixture header is answered 403, like a refused YouTube link.
+    auto refused = server.resource(videoA);
+    refused.remove("headers");
+    const bool restoreAllHeaders = server.allHeaders;
+    store.feedMusicSource(id, refused);
+    const bool retried = until([&] { return requested.count == 2; }, 9000);
+    server.allHeaders = restoreAllHeaders;
+    if (!require(retried && store.musicJobState(scopeA, videoA) == "resolving",
+        "a refused music link must be dropped and resolved again, not failed")) return false;
+    store.feedMusicSource(id, server.resource(videoA));
+    return require(until([&] { return store.downloadedMusic(scopeA).size() == 1; }),
+        "the fresh link after a refusal must complete the song");
+}
+
 bool outsidePath(const QString &name, ByteServer &server) {
     OwnedRoot owned(name);
     DownloadStore store;
@@ -452,6 +475,7 @@ int main(int argc, char **argv) {
         if (!rejectedResource(base + "-reject-" + QString::number(variant), server, variant)) return 1;
     if (!outsidePath(base + "-outside", server) || !admissionAndRetry(base + "-admission")) return 1;
     if (!pairedRecordingRestart(base + "-paired", server)) return 1;
+    if (!refusedLinkResolvesAgain(base + "-refused", server)) return 1;
     std::printf("PASS: music transfer/restart, paired recording identity, profile fences, admission, job controls, deletion, contained output, and safe missing-video dismissal.\n");
     return 0;
 }
