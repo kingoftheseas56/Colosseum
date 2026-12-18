@@ -352,6 +352,10 @@ const collapseSpacerParagraphs = doc => {
   } catch (e) { console.warn('[paper] spacer collapse skipped', e) }
 }
 
+// The photographed Paper Collection; files live in ./papers/<name>.jpg.
+const photoPapers = ['papyrus', 'vellum', 'washi', 'laid', 'wove', 'cream-book', 'bible', 'newsprint', 'pulp',
+  'midnight', 'obsidian']
+
 const applyAppearance = () => {
   const bg = appearance.theme?.bg ?? '#000000'
   const fg = appearance.theme?.fg ?? '#e6e1d5'
@@ -363,6 +367,8 @@ const applyAppearance = () => {
     const edges = 'linear-gradient(90deg, #65391642, transparent 1.6%, transparent 98.4%, #65391642)'
     sheet.backgroundImage = stock === 'parchment'
       ? edges + ', url("./parchment.jpg")'
+      : photoPapers.includes(stock)
+        ? edges + ', url("./papers/' + stock + '.jpg")'
       : stock === 'glossy'
         ? 'linear-gradient(113deg, #8392ae24, transparent 13%, #ffffffb0 31%, transparent 46%, #8092b31a 89%, #fff9)'
         : 'none'

@@ -58,9 +58,24 @@ Pane {
     property var layoutDefaults: ({curl:true,invert:false,ruler:false,band:92,dim:42,bandY:40,mode:1,measure:mobile?91:80,follow:false,theme:mobile?"parchment":0,light:0,dark:3})
     property var prefs: Object.assign({custom:[],marker:0},defaults,layoutDefaults)
     // Keep numeric preset and custom indices stable in existing libraries.
+    // [label, paper, ink, key, accent, tint, control ink, photographed paper]
     readonly property var stocks: [
-        ["Parchment","#f4e6ca","#4b301d","parchment"],
-        ["Glossy","#f5f6fa","#233049","glossy"]]
+        ["Parchment","#f4e6ca","#4b301d","parchment","#903820","#ebd3b0","#241206",""],
+        ["Glossy","#f5f6fa","#233049","glossy","#255da3","#d8e4f4","#101a2d",""],
+        ["Papyrus","#b2875b","#2a1608","papyrus","#6b2a10","#e2c49a","#1e0e04","papyrus"],
+        ["Vellum","#ebe4d3","#2e2418","vellum","#7a3b1c","#e6d6b6","#1d150c","vellum"],
+        ["Washi","#d1c7bb","#2b2622","washi","#8b2f2a","#e4d6c8","#1c1815","washi"],
+        ["Laid","#dcd1c0","#33281e","laid","#7c3a1e","#e6d4b8","#211912","laid"],
+        ["Wove","#d7d6d4","#22252a","wove","#2f4f7a","#d9e0ea","#14171b","wove"],
+        ["Cream","#d6cdb8","#2d261c","cream-book","#7a4a1e","#e8d9b8","#1c170f","cream-book"],
+        ["Bible","#f4f3f1","#1b1b1d","bible","#8c1c1c","#f0d9d9","#101012","bible"],
+        ["Newsprint","#b1a7a2","#1a1817","newsprint","#5a2020","#d2c6c0","#0e0d0c","newsprint"],
+        ["Pulp","#d9caba","#3a2a1a","pulp","#8a4a14","#ead4b4","#241708","pulp"],
+        ["Midnight","#353537","#e9e2d0","midnight","#e0b45c","#55504a","#f4eedf","midnight"],
+        ["Obsidian","#161417","#d4d6dc","obsidian","#b8c2d4","#34363c","#eceef2","obsidian"]]
+    readonly property var stock: stocks.find(t=>t[3]===currentTheme) ?? null
+    readonly property url papers: mobile ? "assets:/reader2/papers/" : Qt.resolvedUrl("../../../resources/reader2/papers/")
+    readonly property url paperPhoto: material && stock && stock[7] ? papers+stock[7]+".jpg" : ""
     readonly property var themes: presets.concat(prefs.custom)
     function paletteFor(key) {
         return stocks.find(t=>t[3]===key) || themes[key] || presets[0]
@@ -69,7 +84,7 @@ Pane {
         change(prefs.follow?(darkOS?{dark:key}:{light:key}):{theme:key})
     }
     readonly property bool glossy: currentTheme==="glossy"
-    readonly property bool material: (glossy || currentTheme==="parchment") && GraphicsInfo.api!==GraphicsInfo.Software
+    readonly property bool material: stock!==null && GraphicsInfo.api!==GraphicsInfo.Software
     readonly property bool turning: book.item?.turning ?? false
     readonly property var pageView:view
     readonly property int headSpace:height<560?48:60
@@ -88,8 +103,8 @@ Pane {
     readonly property color primary: material?ink:night ? "#f4f3ee" : "#242527"
     readonly property color secondary: night ? "#b3b7bf" : "#62676c"
     readonly property color edge: night ? "#424750" : "#deded8"
-    readonly property color accent: material?(glossy?"#255da3":"#903820"):night ? "#82dcca" : "#116c61"
-    readonly property color tint: material?(glossy?"#d8e4f4":"#ebd3b0"):night ? "#304d4b" : "#e2f2ee"
+    readonly property color accent: material?stock[4]:night ? "#82dcca" : "#116c61"
+    readonly property color tint: material?stock[5]:night ? "#304d4b" : "#e2f2ee"
     readonly property var markers: night ? ["#ffcb39","#50c790","#63adfa","#fa77ab"] : ["#fbc636","#52d397","#62b2ff","#ff83a4"]
     background: Rectangle {color: win.material?"#171718":win.paper}
     palette.window: surface
@@ -1262,10 +1277,10 @@ Pane {
     readonly property bool wideHead:material && columns===2 && leaf>=625
     // Printed controls have their own ink so stronger contrast never changes the prose.
     function stockInk(key,fallback) {
-        return key==="parchment"?"#241206":key==="glossy"?"#101a2d":fallback
+        return stocks.find(t=>t[3]===key)?.[6] ?? fallback
     }
     readonly property color controlInk:material?stockInk(currentTheme,primary):primary
-    readonly property color controlAccent:material?(glossy?"#103f7b":"#682208"):accent
+    readonly property color controlAccent:material?(glossy?"#103f7b":currentTheme==="parchment"?"#682208":stock[4]):accent
     component PrintButton:ReaderButton {
         font.weight:Font.Bold
         textInk:chosen?win.controlAccent:win.controlInk
@@ -1548,7 +1563,11 @@ Pane {
                                 required property var modelData
                                 required property int index
                                 width:(settingsBody.width-12)/3;height:win.height<520?40:52
-                                background:Rectangle {radius:7;color:swatch.modelData[1];border.width:currentTheme===swatch.key?3:1;border.color:currentTheme===swatch.key?controlAccent:Qt.alpha(controlInk,.44)}
+                                background:Rectangle {
+                                    radius:7;color:swatch.modelData[1];border.width:currentTheme===swatch.key?3:1;border.color:currentTheme===swatch.key?controlAccent:Qt.alpha(controlInk,.44)
+                                    // Photographed papers show a sample of the sheet itself.
+                                    Image {anchors.fill:parent;anchors.margins:parent.border.width+1;visible:!!swatch.modelData[7];source:visible?win.papers+swatch.modelData[7]+".jpg":"";sourceSize.width:192;fillMode:Image.PreserveAspectCrop;asynchronous:true}
+                                }
                                 contentItem:LabelText {text:swatch.modelData[0];font.bold:true;font.pixelSize:13;color:stockInk(swatch.key,swatch.modelData[2]);horizontalAlignment:Text.AlignHCenter;font.family:"Georgia"}
                                 onClicked:win.chooseTheme(swatch.key)
                             }

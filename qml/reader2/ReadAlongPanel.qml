@@ -123,11 +123,11 @@ Column {
             columns: 2
             spacing: 8
             Repeater {
-                model: ["parchment", "glossy", "black", "white"]
+                model: Logic.readAlongPapers
                 Choice {
                     required property string modelData
                     width: (panel.width - 8) / 2
-                    text: [qsTr("Parchment"),qsTr("Glossy"),qsTr("Night"),qsTr("Day")][index]
+                    text: qsTr(Logic.readAlongPaperNames[index])
                     required property int index
                     objectName: "readAlongPaper_" + modelData
                     selected: panel.prefs.paper === modelData
