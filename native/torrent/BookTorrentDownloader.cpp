@@ -19,6 +19,7 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUuid>
 #include <QtConcurrent>
 #include <QVector>
@@ -187,6 +188,21 @@ void BookTorrentDownloader::onEngineFinished(const QString& infoHash)
 {
     Job* job = jobForHash(infoHash);
     if (!alive(job) || !job->picked || !job->settlementToken.isEmpty()) return;
+    // The metadata-only add wants no files, so libtorrent can report "finished"
+    // just before the picked file's priority lands. That finish is not the book:
+    // keep the job and wait for the real one instead of failing it.
+    if (!job->earlyFinishSeen && !QFileInfo::exists(dirFor(job->infoHash) + QStringLiteral("/") + job->fileName)) {
+        job->earlyFinishSeen = true;
+        qInfo() << "[BookTorrentDownloader]" << infoHash << "finish before the book file exists; waiting";
+        // A real finish whose file only lands a moment later settles here.
+        QTimer::singleShot(3000, this, [this, hash = infoHash] {
+            Job* late = jobForHash(hash);
+            if (alive(late) && late->picked && late->settlementToken.isEmpty()
+                    && QFileInfo::exists(dirFor(late->infoHash) + QStringLiteral("/") + late->fileName))
+                onEngineFinished(hash);
+        });
+        return;
+    }
     job->admission.reset();
     finalizeJob(job);
 }

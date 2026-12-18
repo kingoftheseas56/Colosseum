@@ -1024,6 +1024,8 @@ Item {
                 || detail.pendingReadAcquisitionId !== String(id)
                 || detail.pendingReadBookIdentity !== detail._bookIdentity()) return
         detail._invalidateReadIntent()
+        // Cancelling is the reader's own choice, not a failure.
+        if (String(reason) === "cancelled by user") return
         detail.readError = reason && String(reason).length ? ("Read failed · " + reason) : "Read failed · try again"
     }
     function _resolvePendingLookup(gen) {
@@ -2119,7 +2121,7 @@ Item {
                                             function onResolving(h) { if (h === torRow.modelData.infoHash) torRow.dlState = "resolving" }
                                             function onProgress(h, rcv, tot) { if (h === torRow.modelData.infoHash) { torRow.dlState = "downloading"; torRow.dlPct = tot > 0 ? rcv / tot : 0 } }
                                             function onFinished(h, path) { if (h === torRow.modelData.infoHash) { torRow.dlState = "done"; torRow.dlPct = 1 } }
-                                            function onFailed(h, why) { if (h === torRow.modelData.infoHash) torRow.dlState = "failed" }
+                                            function onFailed(h, why) { if (h === torRow.modelData.infoHash) { torRow.dlState = why === "cancelled by user" ? "idle" : "failed"; if (torRow.dlState === "idle") torRow.dlPct = 0 } }
                                             function onRemoved(h) { if (h === torRow.modelData.infoHash) { torRow.dlState = "idle"; torRow.dlPct = 0 } }
                                         }
                                         BiblioSource {
