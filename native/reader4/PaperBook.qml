@@ -108,16 +108,6 @@ Item {
         if(accept && d)step(d)
     }
     NumberAnimation {id:curl;target:book;property:"progress";easing.type:Easing.InOutSine;onFinished:book.finish(book.commit)}
-    Repeater {
-        model:5
-        Rectangle {
-            required property int index
-            x:-5+index;y:7-index
-            width:book.width-2*x;height:book.height
-            color:index%2===0?(glossy?"#d4d2ce":"#ab8d60"):(glossy?"#918f90":"#795c38")
-            radius:2
-        }
-    }
     Image {id:a1;visible:false;cache:false}
     Image {id:a2;visible:false;cache:false}
     Image {id:b1;visible:false;cache:false}

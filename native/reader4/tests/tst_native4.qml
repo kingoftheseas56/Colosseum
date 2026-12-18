@@ -101,6 +101,40 @@ Item {
             again.bookmark()
             compare(again.entries.length,0)
         }
+        function test_contentsCover() {
+            const v=createTemporaryObject(reader,parent,{bookPath:Qt.resolvedUrl("passages.epub").toString()})
+            verify(v.openBook())
+            tryCompare(v,"indexed",true)
+            const book=findChild(v,"reader4Paper")
+            const cover=findChild(v,"reader4Leather")
+            for(const mode of [2,1,0]) {
+                v.change({mode:mode,theme:mode===1?"glossy":"parchment"})
+                tryCompare(v,"currentTheme",mode===1?"glossy":"parchment")
+                waitForRendering(v)
+                compare(book.width,v.width)
+                compare(book.height,v.height)
+                const anchor=v.anchor, y=v.pageView.contentY
+                const contents=findChild(v,"paperContents")
+                mouseMove(contents,10,10)
+                tryCompare(contents,"enabled",true)
+                mouseClick(contents)
+                compare(v.panel,"toc")
+                verify(v.coverMoving)
+                compare(cover.width,mode===2?v.width/2:v.width)
+                compare(cover.height,v.height)
+                tryCompare(v,"coverMoving",false)
+                compare(v.reveal,1)
+                if(mode===2)mouseClick(v,v.width-40,v.height/2)
+                else if(mode===1)mouseClick(findChild(v,"reader4CloseContents"))
+                else v.handleEscape()
+                verify(v.coverMoving)
+                tryCompare(v,"coverMoving",false)
+                compare(v.reveal,0)
+                verify(!cover.visible)
+                compare(v.anchor,anchor)
+                compare(v.pageView.contentY,y)
+            }
+        }
         function test_paper() {
             const path=Qt.resolvedUrl("passages.epub").toString()
             const v=createTemporaryObject(reader,parent,{bookPath:path})
