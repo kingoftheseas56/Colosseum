@@ -244,7 +244,9 @@ FocusScope {
         { key: "scores", title: qsTr("Additional Scores"), items: music.filter(record => record.browseId), square: true }
     ].filter(row => !wizardingEditorial || !["screens", "recordings", "scores"].includes(row.key))
 
-    readonly property bool desktopLibrary: Qt.platform.os !== "android"
+    // Which shelf draws the books: the 3D library on desktop, the lighter bookcase on Android.
+    // Both get the same books (libraryCategories); only the drawing differs.
+    property bool desktopLibrary: Qt.platform.os !== "android"
     readonly property var doubleBillPanels: (profile?.doubleBill?.panels || []).map(panel => {
         const entry = shelves.find(shelf => shelf.key === panel.shelf)?.items[0]
         return entry ? Object.assign({}, entry, { sign: panel.sign }) : null
@@ -295,10 +297,12 @@ FocusScope {
         return base.reduce((result, key) => key === "beyond"
             ? result.concat(additions, key) : result.concat(key), [])
     }
-    readonly property var beyondRows: desktopLibrary ? rowsWithoutBooks(residualShelves) : residualShelves
-    readonly property var behindRows: desktopLibrary ? rowsWithoutBooks(behindTheScenesShelves) : behindTheScenesShelves
-    readonly property var continuationRows: desktopLibrary ? rowsWithoutBooks(continuationGroups) : continuationGroups
-    readonly property var libraryCategories: desktopLibrary ? collectLibraryCategories() : []
+    readonly property var beyondRows: rowsWithoutBooks(residualShelves)
+    readonly property var behindRows: rowsWithoutBooks(behindTheScenesShelves)
+    readonly property var continuationRows: rowsWithoutBooks(continuationGroups)
+    readonly property var libraryCategories: collectLibraryCategories()
+    readonly property var phoneLibraryGroups: libraryCategories.map(group =>
+        ({ title: group.title, items: group.books.map(book => book.entry) }))
     readonly property int libraryBookCount: libraryCategories.reduce((n, group) => n + group.books.length, 0)
 
     function rowsWithoutBooks(groups) {
@@ -762,7 +766,7 @@ FocusScope {
                     const extras = keys.indexOf("beyond")
                     keys.splice(extras < 0 ? keys.length : extras, 0, "doubleBill")
                 }
-                if (root.desktopLibrary && novelsSection.available && keys.indexOf("novels") < 0) {
+                if (novelsSection.available && keys.indexOf("novels") < 0) {
                     const i = keys.findIndex(key => ["beyond", "behindTheScenes", "continuations", "information"].indexOf(key) >= 0)
                     keys.splice(i < 0 ? keys.length : i, 0, "novels")
                 }
@@ -884,8 +888,7 @@ FocusScope {
                 key: "novels"
                 objectName: "wizardingNovelsSection"
                 revealWhileLoading: root.desktopLibrary
-                available: root.desktopLibrary ? root.libraryBookCount > 0
-                    : root.novels.length > 0 || root.bookShelves.length > 0
+                available: root.libraryBookCount > 0
 
                 UniverseWidgetLoading {
                     id: booksLoading
@@ -907,7 +910,7 @@ FocusScope {
 
                 body: Column {
                     readonly property real shelfTop: libraryLoader.y
-                    readonly property bool libraryPresented: libraryLoader.status === Loader.Ready && libraryLoader.item.presentationReady
+                    readonly property bool libraryPresented: libraryLoader.status === Loader.Ready && libraryLoader.item?.presentationReady === true
                     readonly property bool libraryFailed: libraryLoader.status === Loader.Error
 
                     Item {
@@ -930,7 +933,7 @@ FocusScope {
                     Item { visible: !root.profile; width: 1; height: Math.min(34, Math.max(18, root.width * 0.0235)) }
                     SectionHeading {
                         objectName: "wizardingBooksHeading"
-                        text: root.profile || root.desktopLibrary ? qsTr("Books") : qsTr("The novels")
+                        text: qsTr("Books")
                     }
                     Item { width: 1; height: 20 }
                     Loader {
@@ -955,7 +958,7 @@ FocusScope {
                         width: novelsSection.width
                         sourceComponent: WizardingBookcase {
                             objectName: "wizardingContinuousLibrary"
-                            groups: root.bookGroups.concat(root.companionBookGroups)
+                            groups: root.phoneLibraryGroups
                             books: []
                             columns: width < 788 ? 4 : Math.max(4, Math.floor((width - 70) / 170))
                             textFamily: root.textFamily
@@ -970,18 +973,8 @@ FocusScope {
                     }
                     Repeater {
                         model: root.desktopLibrary || root.profile?.androidContinuousLibrary ? []
-                            : root.profile ? root.bookGroups.concat(root.companionBookGroups)
-                                           : [{ title: "", items: root.novels }]
+                            : root.phoneLibraryGroups
                         delegate: BookcaseGroup {}
-                    }
-                    Column {
-                        visible: !root.desktopLibrary && root.bookShelves.length > 0
-                        width: parent.width
-                        spacing: 28
-                        Repeater {
-                            model: root.desktopLibrary ? [] : root.bookShelves
-                            delegate: CatalogueRow {}
-                        }
                     }
                 }
             }

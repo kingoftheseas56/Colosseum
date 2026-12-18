@@ -180,5 +180,23 @@ Item {
             tryVerify(() => library.visibleHeight > 0, 5000)
             verify(library.visibleHeight <= scroll.height)
         }
+
+        // Phones draw the lighter bookcase, but it must hold every book the desktop library does.
+        function test_phone_inventory_data() { return test_inventory_data() }
+        function test_phone_inventory(data) {
+            world.desktopLibrary = false
+            world.universeName = data.name
+            const ids = expected(data.name)
+            tryCompare(world, "libraryBookCount", ids.size)
+            const phoneIds = world.phoneLibraryGroups.reduce((all, group) =>
+                all.concat(group.items.map(item => item.id)), [])
+            compare(new Set(phoneIds).size, ids.size)
+            for (const id of phoneIds) verify(ids.has(id), "Unexpected or incorrect identity " + id)
+            for (const shelf of world.beyondRows.concat(world.behindRows, world.continuationRows))
+                verify(shelf.items.every(item => item.medium !== "book"))
+            compare(findChild(world, "wizardingNovelsSection").available, ids.size > 0)
+            tryVerify(() => !findChild(world, "universeLibrary"))
+        }
+        function cleanup() { world.desktopLibrary = true }
     }
 }
