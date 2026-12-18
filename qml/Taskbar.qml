@@ -48,8 +48,9 @@ Item {
     readonly property Item dockFace: dock
     readonly property bool tvMode: bar.Window.window?.televisionMode === true
     readonly property bool portraitDock: Window.window?.narrowPortrait === true
-    readonly property bool showDownloads: portraitDock ? downloadsBadge > 0 : (open || !!pickerScene)
-    readonly property int portraitButtonCount: 2 + Number(searchAvailable) + Number(showDownloads)
+    readonly property bool showDownloads: portraitDock || open || !!pickerScene
+    // Phones carry the desktop four: launcher, Vault, Collections, Downloads.
+    readonly property int portraitButtonCount: 4
         + Number(extensionsActive) + Number(historyStatsActive) + Number(vinylHudAvailable)
         + Number(screenshotAvailable) + Number(recorderAvailable)
     readonly property real portraitButtonWidths: portraitButtonCount * 48
@@ -473,7 +474,6 @@ Item {
                 Layout.preferredWidth: 48
                 Layout.preferredHeight: 48
                 Layout.alignment: Qt.AlignVCenter
-                visible: !bar.portraitDock
                 Rectangle {
                     anchors.fill: parent
                     radius: 24
@@ -503,37 +503,6 @@ Item {
                         if (viaPointer && bar.collectionsActive && activeFocus) focus = false
                         bar.collectionsClicked(viaPointer)
                     }
-                }
-            }
-
-            KeyboardAction {
-                id: searchAction
-                objectName: "taskbarSearchAction"
-                visible: bar.portraitDock && bar.searchAvailable
-                Layout.preferredWidth: 48
-                Layout.preferredHeight: 48
-                Layout.alignment: Qt.AlignVCenter
-                accessibleName: qsTr("Search")
-                focusRadius: 24
-                onTriggered: {
-                    bar.open = false
-                    bar.autoRevealed = false
-                    idleTimer.stop()
-                    bar.searchClicked()
-                }
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 24
-                    color: searchAction.interactionActive ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.055)
-                }
-                Image {
-                    anchors.centerIn: parent
-                    width: 24
-                    height: 24
-                    source: "../assets/icons/search.svg"
-                    sourceSize.width: 48
-                    sourceSize.height: 48
-                    opacity: searchAction.interactionActive ? 1.0 : 0.8
                 }
             }
 

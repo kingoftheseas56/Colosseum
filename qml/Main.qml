@@ -8669,14 +8669,6 @@ Window {
             run: () => win.portraitPickerTopBar?.openShelfIndex()
         },
         {
-            key: "collections", title: qsTr("Your Collections"), icon: "collections-app.png",
-            available: true, utility: true, run: () => win.openNamedCollectionsPage()
-        },
-        {
-            key: "downloads", title: qsTr("Downloads"), icon: "lucide/download.svg",
-            available: win.totalActiveDownloads === 0, utility: true, run: () => win.openDownloadsPage()
-        },
-        {
             key: "account", title: qsTr("Account Centre"), icon: "lucide/user-plus.svg",
             available: portraitPickerTopBar?.accountInPicker === true, utility: true,
             run: invoker => {

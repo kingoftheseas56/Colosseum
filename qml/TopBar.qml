@@ -77,7 +77,7 @@ Item {
         ? shelfIndexHost.width + portraitGap : 0
     readonly property real portraitBackSpace: activeMedium !== "" ? backSlot.width : 0
     readonly property bool offersSearch: activeMedium !== "" && activeMedium !== "Universes"
-    readonly property bool showSearch: offersSearch && !(portraitLine && Window.window?.portraitDockSearch === true)
+    readonly property bool showSearch: offersSearch
     readonly property real portraitSearchWidth: portraitBackSpace + worldPicker.width + portraitIndexSpace
         + portraitAccountSpace + searchButton.width
     readonly property int portraitSearchGapCount: portraitAccountSpace > 0 ? 3 : 2

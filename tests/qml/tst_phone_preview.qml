@@ -546,8 +546,9 @@ TestCase {
         compare(account.visible, !top.accountInPicker)
         if (account.visible)
             verify(account.width >= 48 && account.height >= 48)
+        // Search sits beside Account, as on desktop; the dock carries no search.
         const search = findChild(top, data.medium === "Theatre" ? "topBarSearch" : "topBarSearch_" + data.medium)
-        verify(!search.visible)
+        verify(search.visible)
         for (const item of chrome) verify(Math.abs(item.y + item.height / 2 - top.height / 2) <= 1)
         verify(world.pageFlickable.y >= top.y + top.height)
         const inline = world.tabBarSource
@@ -618,7 +619,8 @@ TestCase {
         }
     }
 
-    function test_portrait_dock_search_and_active_downloads() {
+    // Phones carry the desktop four: launcher, Vault, Collections, Downloads. Search lives in the top bar.
+    function test_portrait_dock_carries_the_desktop_four() {
         const host = createTemporaryObject(fixture, suite, {
             width: 320, height: 720, nativeLike: true
         })
@@ -626,28 +628,24 @@ TestCase {
         tryCompare(host.contentItem, "width", 320)
         const bar = createTemporaryObject(portraitDock, host.contentItem)
         const dock = findChild(bar, "taskbarDock")
-        const search = findChild(bar, "taskbarSearchAction")
         const collections = findChild(bar, "taskbarCollections")
         const downloads = findChild(bar, "taskbarDownloads")
+        verify(!findChild(bar, "taskbarSearchAction"))
         const idleWidth = bar.closedWidth
         tryCompare(dock, "width", idleWidth)
-        verify(search.visible && !collections.visible && !downloads.visible)
-        tryCompare(search, "width", 48)
-        let searches = 0
-        bar.searchClicked.connect(() => ++searches)
-        mouseClick(search)
-        tryVerify(() => searches === 1)
+        verify(collections.visible && downloads.visible)
+        verify(idleWidth <= host.contentItem.width)
+        verify(downloads.mapToItem(dock, downloads.width, 0).x <= dock.width)
+        let opened = 0
+        bar.collectionsClicked.connect(() => ++opened)
+        mouseClick(collections)
+        tryVerify(() => opened === 1)
 
         bar.downloadsBadge = 2
-        tryCompare(downloads, "visible", true)
-        tryCompare(dock, "width", bar.closedWidth)
-        verify(bar.closedWidth > idleWidth)
-        verify(downloads.mapToItem(dock, downloads.width, 0).x <= dock.width)
-        bar.downloadsActive = true
-        bar.downloadsBadge = 0
-        tryCompare(downloads, "visible", false)
+        verify(downloads.visible)
         tryCompare(dock, "width", idleWidth)
-        verify(search.visible)
+        bar.downloadsBadge = 0
+        verify(downloads.visible)
     }
 
     function test_narrow_hud_keeps_secondary_actions_reachable() {
@@ -660,7 +658,7 @@ TestCase {
         const top = world.shellTopBar
         const index = createTemporaryObject(indexAction, top.shelfIndexHeaderHost)
         tryCompare(top, "indexInPicker", true)
-        tryCompare(top, "showSearch", false)
+        tryCompare(top, "showSearch", true)
         compare(index.enabled, false)
         top.openShelfIndex()
         compare(index.triggerCount, 1)

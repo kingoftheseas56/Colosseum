@@ -364,7 +364,8 @@ FocusScope {
                         }
                         Text {
                             id: shortcutLabel
-                            x: Math.min(43, shortcut.height) + 10
+                            // Phones size the row from this label, so its x must not read the row height.
+                            x: picker.narrowPortrait ? 53 : Math.min(43, shortcut.height) + 10
                             width: Math.max(0, shortcut.width - x)
                             anchors.verticalCenter: parent.verticalCenter
                             text: shortcut.modelData.title

@@ -112,8 +112,8 @@ TestCase {
     function test_portraitDock() {
         const host = openOverlay();
         const dock = findChild(host, "taskbarDock");
-        const search = findChild(dock, "taskbarSearchAction");
-        verify(search.visible && search.enabled);
+        const collections = findChild(dock, "taskbarCollections");
+        verify(collections.visible);
         verify(dock.parent.closedWidth > 0);
         tryCompare(dock, "width", dock.parent.closedWidth);
         mouseClick(dock, dock.width / 2, 3);
@@ -122,8 +122,7 @@ TestCase {
         mouseWheel(dock, dock.width / 2, 3, 0, -120);
         compare(host.presses, 0);
         compare(host.wheels, 0);
-        mouseClick(search);
-        compare(host.searches, 1);
-        compare(host.presses, 0);
+        mouseClick(collections);
+        compare(host.presses, 0, "A dock button must not press the track row behind it");
     }
 }
