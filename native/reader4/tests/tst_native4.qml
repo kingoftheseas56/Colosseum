@@ -44,7 +44,8 @@ Item {
             findChild(v,"reader4Find").text="lantern"
             const list=findChild(v,"reader4Results")
             tryCompare(list,"count",2)
-            mouseClick(list,40,100)
+            tryVerify(()=>list.itemAtIndex(1)!==null && list.height>list.itemAtIndex(1).y+12)
+            mouseClick(list.itemAtIndex(1),40,12)
             tryCompare(v,"chapterIndex",1)
             compare(v.engine.quote(v.matchStart,v.matchEnd),"lantern")
         }
@@ -100,6 +101,57 @@ Item {
             again.jumpTo(again.entries[0])
             again.bookmark()
             compare(again.entries.length,0)
+        }
+        function test_selectProse() {
+            const v=createTemporaryObject(reader,parent,{bookPath:Qt.resolvedUrl("passages.epub").toString()})
+            verify(v.openBook())
+            tryCompare(v,"indexed",true)
+            const r=v.engine
+            for(const mode of [2,1,0]) {
+                v.change({theme:mode===1?"glossy":"parchment",mode:mode})
+                tryCompare(v,"currentTheme",mode===1?"glossy":"parchment")
+                waitForRendering(v)
+                const centre=i=>{
+                    const box=r.bars(v.pageIndex,i,i)[0]
+                    return Qt.point((v.width/v.columns-r.pageWidth)/2+box.x+box.w/2,
+                                    v.pageView.y+box.y+box.h/2-v.pageView.contentY)
+                }
+                const a=centre(mode===1?5:3),b=centre(mode===1?3:5)
+                mousePress(v,a.x,a.y)
+                verify(v.selecting)
+                mouseMove(v,b.x,b.y,35,Qt.LeftButton)
+                mouseRelease(v,b.x,b.y)
+                compare(v.term,"scarlet lantern. A")
+                verify(!v.turning)
+                verify(findChild(v,"reader4Selection").visible)
+                v.clearSelection()
+            }
+        }
+        function test_inlineTools() {
+            const v=createTemporaryObject(reader,parent,{bookPath:Qt.resolvedUrl("passages.epub").toString()})
+            verify(v.openBook())
+            v.change({theme:"parchment"})
+            tryCompare(v,"currentTheme","parchment")
+            const header=findChild(v,"reader4InlineTools")
+            v.toggle("text")
+            verify(header.visible)
+            verify(header.height<=v.pageView.y)
+            const before=v.prefs.size
+            waitForRendering(v)
+            mouseClick(findChild(v,"reader4Larger"))
+            compare(v.prefs.size,before+1)
+            v.toggle("layout")
+            waitForRendering(v)
+            mouseClick(findChild(v,"reader4Mode2"))
+            tryCompare(v,"columns",2)
+            v.handleEscape()
+            verify(!header.visible)
+            v.bookmark()
+            v.toggle("entries")
+            waitForRendering(v)
+            const slip=findChild(v,"reader4PassageSlip")
+            verify(slip.visible && slip.height<v.height/2)
+            verify(!findChild(v,"reader4Find").visible)
         }
         function test_contentsCover() {
             const v=createTemporaryObject(reader,parent,{bookPath:Qt.resolvedUrl("passages.epub").toString()})
