@@ -38,7 +38,7 @@ cl /nologo /utf-8 /LD /MP3 /O2 /Zc:__cplusplus /std:c++20 /MD /EHsc /permissive-
    user32.lib gdi32.lib msimg32.lib ole32.lib shell32.lib advapi32.lib ws2_32.lib dwrite.lib d2d1.lib windowscodecs.lib crypt32.lib bcrypt.lib || exit /b 1
 
 copy /y "%HERE%qmldir" Reader4\ >nul || exit /b 1
-copy /y "%HERE%NativeReader.qml" Reader4\ >nul || exit /b 1
+call "%HERE%deploy-paper.cmd" "%Q%" || exit /b 1
 if not exist Reader4\icu mkdir Reader4\icu
 copy /y "%PB%\subprojects\icu\source\data\in\icudt78l.dat" Reader4\icu\ >nul || exit /b 1
 xcopy /e /i /q /y "%FONTS%" Reader4\fontconfig >nul || exit /b 1

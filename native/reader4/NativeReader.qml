@@ -42,7 +42,8 @@ Pane {
         return true
     }
     function handleEscape() {
-        if(panel) panel=""
+        if(turning)book.item.finish(false)
+        else if(panel) panel=""
         else if(term) clearSelection()
         else if(marking) marking=false
         else leave()
@@ -55,24 +56,45 @@ Pane {
         ["Sepia","#f6ecd7","#493523"], ["Night","#191c22","#d5d8df"],
         ["Solarized","#002b36","#a9bdbc"]]
     property var defaults: ({size:20,css:"",weight:0,face:"Book Default",line:1.5,word:0,para:0,align:"left"})
-    property var layoutDefaults: ({invert:false,ruler:false,band:92,dim:42,bandY:40,mode:1,measure:80,follow:false,theme:0,light:0,dark:3})
+    property var layoutDefaults: ({curl:true,invert:false,ruler:false,band:92,dim:42,bandY:40,mode:1,measure:80,follow:false,theme:0,light:0,dark:3})
     property var prefs: Object.assign({custom:[],marker:0},defaults,layoutDefaults)
+    // Keep numeric preset and custom indices stable in existing libraries.
+    readonly property var stocks: [
+        ["Parchment","#f4e6ca","#4b301d","parchment"],
+        ["Glossy","#f5f6fa","#233049","glossy"]]
     readonly property var themes: presets.concat(prefs.custom)
+    function paletteFor(key) {
+        return stocks.find(t=>t[3]===key) || themes[key] || presets[0]
+    }
+    function chooseTheme(key) {
+        change(prefs.follow?(darkOS?{dark:key}:{light:key}):{theme:key})
+    }
+    readonly property bool glossy: currentTheme==="glossy"
+    readonly property bool material: (glossy || currentTheme==="parchment") && GraphicsInfo.api!==GraphicsInfo.Software
+    readonly property bool turning: book.item?.turning ?? false
+    readonly property var pageView:view
+    readonly property int headSpace:height<560?48:60
+    readonly property real leaf:book.width/columns
+    readonly property real pitch:material?leaf:reader.pageWidth+42
+    readonly property real panelY:material?book.y+headSpace+4:56
+    readonly property real panelX:material?book.x+16:10
+    function bookWidth(n) {return Math.max(1,Math.floor(Math.min(width-50,(height-60)*.79*n)/n)*n)}
+    function bookHeight(n) {return Math.max(1,Math.floor(Math.min(height-60,bookWidth(n)/n*1.6)))}
     readonly property bool darkOS: Application.styleHints.colorScheme === Qt.Dark
-    readonly property int requestedTheme: prefs.follow ? (darkOS ? prefs.dark : prefs.light) : prefs.theme
+    readonly property var requestedTheme: prefs.follow ? (darkOS ? prefs.dark : prefs.light) : prefs.theme
     // Publish the palette only after synchronous page images have been replaced.
-    property int currentTheme: 0
-    readonly property color paper: themes[currentTheme][1]
-    readonly property color ink: themes[currentTheme][2]
+    property var currentTheme: 0
+    readonly property color paper: paletteFor(currentTheme)[1]
+    readonly property color ink: paletteFor(currentTheme)[2]
     readonly property bool night: brightness(paper)<0.5
-    readonly property color surface: night ? "#25292f" : "#fffefa"
-    readonly property color primary: night ? "#f4f3ee" : "#242527"
+    readonly property color surface: material?paper:night ? "#25292f" : "#fffefa"
+    readonly property color primary: material?ink:night ? "#f4f3ee" : "#242527"
     readonly property color secondary: night ? "#b3b7bf" : "#62676c"
     readonly property color edge: night ? "#424750" : "#deded8"
-    readonly property color accent: night ? "#82dcca" : "#116c61"
-    readonly property color tint: night ? "#304d4b" : "#e2f2ee"
+    readonly property color accent: material?(glossy?"#255da3":"#903820"):night ? "#82dcca" : "#116c61"
+    readonly property color tint: material?(glossy?"#d8e4f4":"#ebd3b0"):night ? "#304d4b" : "#e2f2ee"
     readonly property var markers: night ? ["#ffcb39","#50c790","#63adfa","#fa77ab"] : ["#fbc636","#52d397","#62b2ff","#ff83a4"]
-    background: Rectangle {color: win.paper}
+    background: Rectangle {color: win.material?"#171718":win.paper}
     palette.window: surface
     palette.base: surface
     palette.text: primary
@@ -90,13 +112,14 @@ Pane {
     property int matchStart: -1
     property int matchEnd: -1
     readonly property bool bookmarked: entries.some(e=>e.kind==="bookmarks" && e.chapter===chapterIndex && e.a===anchor)
-    readonly property bool typing: query.activeFocus || noteField.activeFocus || (editor.visible && panel==="layout")
+    readonly property bool typing: query.activeFocus || noteField.activeFocus || (editor.visible && panel==="theme")
     function publish() {
         if(!loaded || reader.pageCount<1) return
         if(indexed) fraction=reader.progress(anchor,visiblePage)
         win.updated(Object.assign({},reader.state,{fraction:fraction}),fraction,reader.chapterLabel)
     }
     function bookmark() {
+        if(turning)return
         const entry={kind:"bookmarks",chapter:chapterIndex,a:anchor,b:anchor,
             text:reader.selectedText(anchor,anchor+10)||reader.chapterLabel||"Page "+(visiblePage+1)}
         reader.editEntry(entry,bookmarked)
@@ -112,10 +135,12 @@ Pane {
         panel=""
     }
     function jumpTo(entry,remember=true) {
+        if(turning)book.item.finish(false)
         if(entry.chapter===undefined || entry.chapter<0)return
         const prior={chapter:chapterIndex,a:anchor}
         syncing=true
         const point=reader.jump(entry)
+        if(book.item)book.item.refresh()
         if(point.a!==undefined) {
             if(remember) history=history.slice(-49).concat([prior])
             anchor=point.a
@@ -142,6 +167,7 @@ Pane {
         jumpTo(h,false)
     }
     function beginFind() {
+        if(turning)return
         if(panel!=="find")toggle("find")
         query.forceActiveFocus()
         query.selectAll()
@@ -179,6 +205,7 @@ Pane {
         firstSelected=-1; end=-1; term=""; result=""; editing=false; selecting=false; reader.lookup("")
     }
     function toggle(name) {
+        if(turning)return
         clearSelection(); panel=panel===name ? "" : name
     }
     function change(values) {
@@ -188,16 +215,23 @@ Pane {
     }
     function apply() {
         if(!loaded) return
+        if(turning)book.item.finish(false)
         syncing=true
         scrolling=prefs.mode===0
-        columns=prefs.mode===2 && view.width>=820 ? 2 : 1
-        let maxWidth=view.width-72-(columns-1)*42
+        columns=prefs.mode===2 && width>=820 ? 2 : 1
+        let maxWidth=width-72-(columns-1)*42
         let w=Math.floor(Math.min(maxWidth/columns,Math.max(245,maxWidth*prefs.measure/(100*columns))))
-        let h=Math.max(240,Math.floor(view.height))
+        let h=Math.max(240,Math.floor(height-52))
         const next = requestedTheme
-        const colors = themes[next]
+        const stocked=stocks.some(t=>t[3]===next) && GraphicsInfo.api!==GraphicsInfo.Software
+        const colors=stocked?[null,"#ffffff","#141414"]:paletteFor(next)
+        if(stocked) {
+            w=Math.floor(bookWidth(columns)/columns*Math.min(.9,prefs.measure/100+.05))
+            h=Math.max(1,bookHeight(columns)-headSpace-30)
+        }
         reader.configure(w,h,Screen.devicePixelRatio,Object.assign({},prefs,{paper:colors[1],ink:colors[2],scroll:scrolling}),anchor)
         currentTheme = next
+        if(book.item)book.item.refresh()
         if(anchor<0) anchor=reader.firstWord(reader.pageIndex,0)
         position()
         syncing=false
@@ -214,6 +248,7 @@ Pane {
         syncing=true
         anchor=-1
         reader.navigate(chapter,page)
+        if(book.item)book.item.refresh()
         anchor=reader.firstWord(reader.pageIndex,0)
         position()
         if(scrolling && page<0) view.contentY=Math.max(0,view.contentHeight-view.height)
@@ -227,6 +262,10 @@ Pane {
         reader.remember(anchor)
     }
     function step(d) {
+        if(material && !scrolling && prefs.curl && book.item && !book.item.failed) {
+            if(!reflow.running)book.item.step(d)
+            return
+        }
         clearSelection()
         if(scrolling) {
             let bottom=Math.max(0,view.contentHeight-view.height)
@@ -262,6 +301,7 @@ Pane {
             win.clearSelection(); hoverWord=-1
             matchStart=-1;matchEnd=-1
             generation++; saved=reader.marks()
+            if(book.item && !turning && !syncing)book.item.refresh()
         }
         function onIndexReady() {
             publish()
@@ -274,6 +314,8 @@ Pane {
         function onStateChanged() { publish() }
         function onDefined(value) {result=value;waiting=false}
     }
+    onWidthChanged:reflow.restart()
+    onHeightChanged:reflow.restart()
     Timer {id:reflow;interval:65;onTriggered:win.apply()}
     Timer {id:wheelDelay;interval:220}
     onDarkOSChanged: if(prefs.follow) reflow.restart()
@@ -307,41 +349,99 @@ Pane {
         MouseArea {anchors.fill:parent; onWheel:wheel=>wheel.accepted=true}
     }
 
-    Rectangle {
-        id:top; width:parent.width;height:50;color:surface;z:5
-        Rectangle {anchors.bottom:parent.bottom;width:parent.width;height:1;color:edge}
-        Row {
-            id:leftTools;x:10;anchors.verticalCenter:parent.verticalCenter;spacing:4
-            ReaderButton {text:qsTr("Back");objectName:"reader4Back";onClicked:win.leave()}
-            ReaderButton {text:qsTr("Foliate");objectName:"reader4Foliate";onClicked:win.useFoliate()}
-            ReaderButton {text:"☰";font.pixelSize:19;hint:"Table of contents";chosen:panel==="toc";onClicked:win.toggle("toc")}
-            ReaderButton {text:"←";visible:history.length>0;hint:"Return to previous passage";onClicked:previousPassage()}
+    readonly property url assets: Qt.resolvedUrl("../../../assets/")
+    readonly property bool narrow: width<680
+    readonly property bool tiny: width<485
+    readonly property color gold:"#f4cb7d"
+    component Tool: Button {
+        id:tool
+        property string glyph:""
+        property string hint
+        property bool chosen:false
+        width:win.tiny?30:win.narrow?34:40;height:38
+        hoverEnabled:true
+        Accessible.name:hint
+        ToolTip.visible:hovered && !!hint
+        ToolTip.text:hint
+        ToolTip.delay:430
+        background:Rectangle {
+            radius:6;color:tool.chosen?"#38eeb855":tool.hovered||tool.visualFocus?"#26ffffff":"transparent"
+            border.color:tool.visualFocus?gold:"transparent"
         }
-        LabelText {
-            anchors.left:leftTools.right;anchors.leftMargin:12;anchors.right:rightTools.left;anchors.rightMargin:8
-            anchors.verticalCenter:parent.verticalCenter
-            text:reader.title+(reader.chapterLabel?"    ·    "+reader.chapterLabel:"")
-            font.weight:Font.DemiBold
-        }
-        Row {
-            id:rightTools;anchors.right:parent.right;anchors.rightMargin:10;anchors.verticalCenter:parent.verticalCenter;spacing:5
-            ReaderButton {
-                objectName:"reader4Listen"
-                enabled:win.paired
-                icon.source:win.audioIcon; icon.width:18; icon.height:18
-                hint:qsTr("Read Along")
-                contentItem:Image {source:win.audioIcon;sourceSize:Qt.size(18,18);fillMode:Image.PreserveAspectFit}
-                background:Rectangle {radius:7;color:win.night?win.edge:"#43505b"}
-                onClicked:win.listen()
+        contentItem:Item {
+            Image {
+                visible:!!tool.glyph
+                anchors.centerIn:parent
+                source:tool.glyph?win.assets+"icons/reader2/"+tool.glyph+".svg":""
+                sourceSize:Qt.size(44,44);width:win.narrow?19:22;height:width
+                opacity:tool.enabled?1:.36
             }
-            ReaderButton {visible:marking;text:"Highlighting  ×";chosen:true;onClicked:marking=false}
-            ReaderButton {visible:win.width>840;text:bookmarked?"★":"☆";font.pixelSize:20;hint:"Bookmark page";onClicked:bookmark()}
-            ReaderButton {objectName:"reader4Typography";text:"Aa";font.family:"Georgia";font.pixelSize:20;hint:"Text & spacing";chosen:panel==="text";onClicked:win.toggle("text")}
-            ReaderButton {objectName:"reader4Layout";text:win.width>680?"Layout":"◫";hint:"Layout & themes";chosen:panel==="layout";onClicked:win.toggle("layout")}
-            ReaderButton {text:"•••";hint:"More";chosen:panel==="more";onClicked:win.toggle("more")}
+            Text {anchors.centerIn:parent;text:tool.text;color:"#fff5df";font.pixelSize:18}
         }
     }
-                component Stripes:Repeater {
+    component Divider:Rectangle {
+        width:1;height:20;anchors.verticalCenter:parent.verticalCenter;color:"#4affebcb"
+        visible:!win.narrow
+    }
+    Rectangle {
+        id:top;visible:!material;width:parent.width;height:52;color:"#201d1b";z:5
+        Image {
+            anchors.fill:parent
+            source:material?"":win.assets+"universes/hall/sherlock-holmes/leather.webp"
+            sourceClipRect:Qt.rect(292,38,624,154)
+            fillMode:Image.Tile
+            opacity:.82
+        }
+        Rectangle {anchors.bottom:parent.bottom;width:parent.width;height:1;color:"#99795733"}
+        Row {
+            id:leftTools;x:win.narrow?4:14;anchors.verticalCenter:parent.verticalCenter;spacing:win.narrow?0:5
+            Tool {glyph:"back";hint:"Back";objectName:"reader4Back";onClicked:win.leave()}
+            Divider {}
+            Tool {glyph:"contents";hint:"Contents";objectName:"reader4Contents";chosen:panel==="toc";onClicked:win.toggle("toc")}
+            Tool {glyph:"passages";hint:"Bookmarks, notes and highlights";chosen:panel==="entries";onClicked:win.toggle("entries")}
+            Tool {glyph:"bookmark";hint:bookmarked?"Remove bookmark":"Bookmark page   Ctrl+D";chosen:bookmarked;onClicked:bookmark()}
+            Tool {glyph:"return";visible:history.length>0 && !win.tiny;hint:"Previous passage   Alt+Left";onClicked:previousPassage()}
+        }
+        Tool {
+            id:location;objectName:"reader4Location"
+            anchors.horizontalCenter:parent.horizontalCenter
+            anchors.horizontalCenterOffset:Math.min(0,(leftTools.width-rightTools.width)/2)
+            anchors.verticalCenter:parent.verticalCenter
+            width:Math.min(460,Math.max(42,top.width-leftTools.width-rightTools.width-(win.narrow?12:48)))
+            chosen:panel==="position";hint:"Go to a page   Ctrl+G"
+            onClicked:win.toggle("position")
+            contentItem:Item {
+                Row {
+                    anchors.centerIn:parent;spacing:10
+                    LabelText {
+                        visible:location.width>138
+                        width:Math.max(0,Math.min(implicitWidth,location.width-84))
+                        text:reader.title;textFormat:Text.PlainText
+                        color:"#fff5dc";font.family:"Georgia";font.pixelSize:17
+                    }
+                    LabelText {
+                        text:indexed?Math.floor(fraction*100)+"%":"…"
+                        font.pixelSize:13;color:gold;font.weight:Font.DemiBold;height:22
+                    }
+                }
+            }
+        }
+        Row {
+            id:rightTools;anchors.right:parent.right;anchors.rightMargin:win.narrow?4:14
+            anchors.verticalCenter:parent.verticalCenter;spacing:win.narrow?0:5
+            Tool {glyph:"search";hint:"Search book   Ctrl+F";chosen:panel==="find";onClicked:panel==="find"?win.toggle("find"):beginFind()}
+            Tool {glyph:"headphones";hint:"Read Along";objectName:"reader4Listen";visible:win.paired && !win.tiny;onClicked:win.listen()}
+            Divider {}
+            Tool {glyph:"appearance";objectName:"reader4Typography";hint:"Type and spacing";chosen:panel==="text"||panel==="spacing";onClicked:win.toggle("text")}
+            Tool {glyph:"page-layout";objectName:"reader4Layout";hint:"Page layout";chosen:panel==="layout";onClicked:win.toggle("layout")}
+            Tool {glyph:"page-theme";hint:"Page theme";objectName:"reader4Themes";chosen:panel==="theme";onClicked:win.toggle("theme")}
+            Tool {glyph:"ruler";visible:!win.narrow;hint:"Reading ruler";chosen:prefs.ruler||panel==="ruler";onClicked:win.toggle("ruler")}
+            Divider {}
+            Tool {visible:!win.narrow;glyph:"fullscreen";hint:"Toggle fullscreen";onClicked:win.fullScreen()}
+            Tool {text:"•••";hint:"More";objectName:"reader4More";chosen:panel==="more"||marking;onClicked:win.toggle("more")}
+        }
+    }
+    component Stripes:Repeater {
                     id:strip
                     required property var pageItem
                     property int a
@@ -357,15 +457,152 @@ Pane {
                         opacity:strip.outline?.68:(night?.36:.44)
                     }
                 }
+    Loader {
+        id:book
+        objectName:"reader4Paper"
+        anchors.centerIn:parent
+        anchors.verticalCenterOffset:-3
+        width:win.bookWidth(columns);height:win.bookHeight(columns)
+        active:material
+        source:"PaperBook.qml"
+        onLoaded:{item.host=win;hideInk.restart()}
+    }
+    // The text keeps its selection and link gestures. Only the outer
+    // margins start a curl, including when the last spread has a blank leaf.
+    MouseArea {
+        anchors.fill:book
+        visible:material && !scrolling
+        cursorShape:pressed?Qt.ClosedHandCursor:Qt.PointingHandCursor
+        property real origin
+        property int direction
+        onPressed:m=>{
+            origin=m.x
+            direction=m.x>width/2?1:-1
+            if(turning || reflow.running || !book.item){m.accepted=false;return}
+            if(prefs.curl && !book.item.failed)
+                book.item.dragging=book.item.begin(direction,m.y>height/2?1:-1)
+        }
+        onPositionChanged:m=>{
+            if(book.item?.dragging)
+                book.item.progress=Math.max(.001,Math.min(.999,direction*(origin-m.x)/width))
+        }
+        onReleased:m=>{
+            if(book.item?.dragging)book.item.settle(Math.abs(m.x-origin)<6 || book.item.progress>.32)
+            else if(!prefs.curl || book.item?.failed)win.step(direction)
+        }
+        onCanceled:if(book.item?.dragging)book.item.settle(false)
+        onWheel:e=>{if(!wheelDelay.running){win.step(e.angleDelta.y<0?1:-1);wheelDelay.restart()}}
+    }
+    HoverHandler {
+        enabled:material
+        property point previous:Qt.point(-1,-1)
+        onPointChanged:{
+            if(point.position.x===previous.x && point.position.y===previous.y)return
+            previous=point.position
+            hideInk.restart()
+        }
+    }
+    Timer {id:hideInk;interval:3900}
+    onMaterialChanged:if(material)hideInk.restart()
+    component InkTool:Button {
+        id:button
+        required property string glyph
+        required property string hint
+        property bool chosen:false
+        width:Math.max(18,Math.min(34,Math.floor((book.width*.866-126)/9)));height:34
+        padding:2
+        hoverEnabled:true
+        Accessible.name:hint
+        ToolTip.visible:hovered
+        ToolTip.text:hint
+        ToolTip.delay:450
+        icon.source:win.assets+"icons/reader2/"+glyph+".svg"
+        icon.width:20;icon.height:20
+        icon.color:chosen || hovered?win.accent:win.ink
+        background:Rectangle {
+            radius:4;color:win.accent
+            opacity:button.chosen?.17:button.hovered || button.visualFocus?.09:0
+        }
+    }
+    Item {
+        id:imprint
+        anchors.fill:book;z:5
+        visible:material && !turning
+        readonly property bool awake:hideInk.running || headerHover.hovered || !!panel
+        Item {
+            width:parent.width;height:headSpace
+            HoverHandler {id:headerHover}
+            MouseArea {anchors.fill:parent;onClicked:win.toggle("position")}
+            Row {
+                id:leftInk;x:leaf*.067;anchors.verticalCenter:parent.verticalCenter
+                opacity:imprint.awake?1:0;enabled:opacity>.1
+                Behavior on opacity {NumberAnimation {duration:180}}
+                InkTool {glyph:"back";hint:"Back";onClicked:win.leave()}
+                InkTool {glyph:"contents";hint:"Contents";chosen:panel==="toc";onClicked:win.toggle("toc")}
+                InkTool {glyph:"passages";hint:"Bookmarks, notes and highlights";chosen:panel==="entries";onClicked:win.toggle("entries")}
+                InkTool {glyph:"bookmark";hint:bookmarked?"Remove bookmark":"Bookmark this page";chosen:bookmarked;onClicked:win.bookmark()}
+            }
+            Row {
+                id:rightInk;anchors.right:parent.right;anchors.rightMargin:leaf*.067;anchors.verticalCenter:parent.verticalCenter
+                opacity:imprint.awake?1:0;enabled:opacity>.1
+                Behavior on opacity {NumberAnimation {duration:180}}
+                InkTool {glyph:"search";hint:"Search book";chosen:panel==="find";onClicked:panel==="find"?win.toggle("find"):win.beginFind()}
+                InkTool {glyph:"appearance";hint:"Typography";chosen:panel==="text" || panel==="spacing";onClicked:win.toggle("text")}
+                InkTool {glyph:"page-theme";hint:"Page theme";objectName:"paperThemes";chosen:panel==="theme";onClicked:win.toggle("theme")}
+                InkTool {glyph:"page-layout";hint:"Page layout";chosen:panel==="layout";onClicked:win.toggle("layout")}
+                InkTool {glyph:"";text:"•••";hint:"More";chosen:panel==="more";onClicked:win.toggle("more")
+                    icon.source:"";palette.buttonText:win.ink
+                }
+            }
+        }
+        Repeater {
+            model:material?columns:0
+            Item {
+                required property int index
+                x:index*leaf;width:leaf;height:book.height
+                Rectangle {x:leaf*.074;width:leaf*.852;y:headSpace-5;height:1;color:ink;opacity:.39}
+                Rectangle {anchors.horizontalCenter:parent.horizontalCenter;y:headSpace-7;width:5;height:5;rotation:45;color:ink;opacity:.65}
+                LabelText {
+                    x:index===0?leftInk.x+leftInk.width+4:leaf*.075
+                    width:Math.max(0,(index===columns-1?rightInk.x-index*leaf-4:leaf*.925)-x)
+                    height:headSpace
+                    horizontalAlignment:columns===1?Text.AlignHCenter:index?Text.AlignLeft:Text.AlignRight
+                    font.family:glossy?"Segoe UI":"Georgia";font.pixelSize:columns===1 && width<120?12:13;font.letterSpacing:columns===1?.6:1.3
+                    color:titleMouse.containsMouse?accent:ink
+                    textFormat:Text.PlainText;text:(index===0?reader.title:reader.chapterLabel).toUpperCase()
+                    MouseArea {
+                        id:titleMouse;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor
+                        onClicked:win.toggle("position")
+                    }
+                }
+                LabelText {
+                    anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom;anchors.bottomMargin:9
+                    color:ink;font.family:"Georgia";font.pixelSize:13
+                    text:visiblePage+index<reader.pageCount?String(visiblePage+index+1):""
+                }
+            }
+        }
+        Canvas {
+            visible:bookmarked;x:leaf*.029;width:12;height:headSpace+8
+            onPaint:{
+                const c=getContext("2d")
+                c.clearRect(0,0,width,height);c.fillStyle="#92372c"
+                c.beginPath();c.moveTo(0,0);c.lineTo(width,0);c.lineTo(width,height)
+                c.lineTo(width/2,height-7);c.lineTo(0,height);c.closePath();c.fill()
+            }
+        }
+    }
     Flickable {
         id:view
-        anchors {left:parent.left;right:parent.right;top:top.bottom;bottom:foot.top}
+        x:material?book.x:0;y:material?book.y+headSpace:52
+        width:material?book.width:win.width
+        height:material?Math.max(1,book.height-headSpace-30):Math.max(1,win.height-52)
+        opacity:turning?0:1
+        enabled:!turning
         clip:true; boundsBehavior:Flickable.StopAtBounds
         contentWidth:width;contentHeight:scrolling?reader.pageCount*reader.pageHeight:height
         interactive:scrolling
         onContentYChanged: {if(!syncing) {track();if(term)clearSelection()}}
-        onWidthChanged:reflow.restart()
-        onHeightChanged:reflow.restart()
         ScrollBar.vertical:ScrollBar {visible:scrolling}
         Repeater {
             model:scrolling?Math.min(5,reader.pageCount):columns
@@ -375,13 +612,13 @@ Pane {
                 readonly property int num:scrolling?base+((index-base%5+5)%5):reader.pageIndex+index
                 readonly property int base:Math.max(0,Math.min(reader.pageCount-5,visiblePage-2))
                 width:reader.pageWidth;height:reader.pageHeight
-                x:Math.round((view.width-width)/2+(index-(columns-1)/2)*(scrolling?0:width+42))
+                x:Math.round((view.width-width)/2+(index-(columns-1)/2)*(scrolling?0:win.pitch))
                 y:scrolling?num*height:0
                 visible:num>=0 && num<reader.pageCount && (!scrolling || Math.abs(num-visiblePage)<=2)
                 clip:true
                 Image {
                     anchors.fill:parent;cache:false;asynchronous:false
-                    source:sheet.visible && generation>0?"image://"+reader.provider+"/"+generation+"/"+sheet.num:""
+                    source:(!material || scrolling || book.item?.failed) && sheet.visible && generation>0?"image://"+reader.provider+"/"+generation+"/"+sheet.num:""
                 }
                 Repeater {
                     model:sheet.visible?saved:[]
@@ -412,7 +649,7 @@ Pane {
                             let i=pos.x<view.width/2?0:1
                             n=reader.pageIndex+i
                         }
-                        let w=reader.wordAt(n,m.x-(scrolling?0:(n-sheet.num)*(sheet.width+42)),m.y-(scrolling?(n-sheet.num)*sheet.height:0))
+                        let w=reader.wordAt(n,m.x-(scrolling?0:(n-sheet.num)*win.pitch),m.y-(scrolling?(n-sheet.num)*sheet.height:0))
                         hoverWord=w
                         if(selecting && w>=0) end=w
                     }
@@ -435,12 +672,12 @@ Pane {
             }
         }
     }
-    Rectangle {visible:columns===2;anchors.centerIn:view;width:1;height:view.height*.91;color:ink;opacity:.15}
+    Rectangle {visible:!material && columns===2;anchors.centerIn:view;width:1;height:view.height*.91;color:ink;opacity:.15}
     Repeater {
         model:2
         ReaderButton {
             required property int index
-            x:index?win.width-35:1;y:view.y+view.height/2-30
+            visible:!material;x:index?win.width-35:1;y:view.y+view.height/2-30
             width:34;height:60;text:index?"›":"‹";font.pixelSize:28
             hint:index?"Next page":"Previous page";onClicked:win.step(index?1:-1)
             contentItem:Text {text:parent.text;color:ink;opacity:.62;font:parent.font;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter}
@@ -450,7 +687,7 @@ Pane {
     Loader {
         objectName:"reader4Ruler"
         anchors.fill:view
-        active:!!rulerComponent && !!prefs.ruler && generation>0 && reader.hasWords(visiblePage)
+        active:!turning && !!rulerComponent && !!prefs.ruler && generation>0 && reader.hasWords(visiblePage)
         sourceComponent:rulerComponent
         onLoaded:{
             item.on=true
@@ -459,29 +696,41 @@ Pane {
             item.dimPct=Qt.binding(()=>prefs.dim)
         }
     }
-    Item {
-        id:foot;anchors.bottom:parent.bottom;width:parent.width;height:46
+    Card {
+        id:positionCard;visible:panel==="position";z:3
+        y:material?panelY:60;width:Math.min(600,material?book.width-32:win.width-24);height:112
+        x:material?(win.width-width)/2:Math.max(12,Math.min(win.width-width-12,location.x+(location.width-width)/2))
+        readonly property real preview:seek.pressed?seek.position:win.fraction
+        LabelText {
+            x:20;y:13;width:parent.width-110;height:26;font.family:"Georgia";font.pixelSize:18
+            text:seek.pressed?reader.sectionName(reader.destination(seek.position).chapter??0):reader.chapterLabel||reader.sectionName(reader.chapterIndex)
+        }
+        LabelText {anchors.right:parent.right;anchors.rightMargin:20;y:16;color:accent;text:Math.floor(positionCard.preview*100)+"%"}
         Slider {
             id:seek;objectName:"reader4Seek"
-            x:16;y:0;width:parent.width-92;height:20;enabled:indexed
+            x:16;y:39;width:parent.width-32;height:32;enabled:indexed
             from:0;to:1;live:false
             value:win.fraction
             onMoved:if(!pressed)jumpTo(reader.destination(value))
-            onPressedChanged:if(!pressed && indexed)jumpTo(reader.destination(position))
-            ToolTip.visible:pressed
-            ToolTip.text:Math.round(position*100)+"%  ·  "+reader.sectionName(reader.destination(position).chapter??0)
+            onPressedChanged:if(!pressed && indexed && positionCard.visible)jumpTo(reader.destination(position))
             background:Rectangle {
-                x:seek.leftPadding;y:seek.height/2-1;height:2;width:seek.availableWidth;color:win.edge
-                Rectangle {width:seek.visualPosition*parent.width;height:2;color:accent}
+                x:seek.leftPadding;y:seek.height/2-2;height:4;radius:2;width:seek.availableWidth;color:win.edge
+                Rectangle {width:seek.visualPosition*parent.width;height:4;radius:2;color:accent}
+            }
+            handle:Rectangle {
+                x:seek.leftPadding+seek.visualPosition*(seek.availableWidth-width)
+                y:(seek.height-height)/2;width:16;height:16;radius:8;color:accent;border.width:2;border.color:surface
             }
         }
-        LabelText {x:seek.width+26;y:1;color:ink;text:indexed?Math.floor(fraction*100)+"%":"…"}
-
-        LabelText {anchors.horizontalCenter:parent.horizontalCenter;y:23;color:ink;opacity:.65;font.pixelSize:12
-            text:(visiblePage+1)+(columns===2 && visiblePage+1<reader.pageCount?" – "+(visiblePage+2):"")+"   /   "+reader.pageCount}
+        ReaderButton {x:10;y:70;text:"‹";hint:"Previous page";onClicked:step(-1)}
+        LabelText {
+            anchors.horizontalCenter:parent.horizontalCenter;y:78;color:secondary;font.pixelSize:13
+            text:seek.pressed?"Release to jump":"Page "+(visiblePage+1)+" of "+reader.pageCount+" in chapter"
+        }
+        ReaderButton {anchors.right:parent.right;anchors.rightMargin:10;y:70;text:"›";hint:"Next page";onClicked:step(1)}
     }
     MouseArea {
-        anchors.top:top.bottom;anchors.bottom:parent.bottom;width:parent.width
+        y:material?panelY-4:52;height:win.height-y;width:parent.width
         visible:panel!=="" || term!==""
         onClicked:{panel="";clearSelection()}
         onWheel:e=>{panel="";clearSelection();e.accepted=false}
@@ -537,7 +786,7 @@ Pane {
     }
     Card {
         visible:panel==="entries" || panel==="find"
-        x:10;y:56;width:Math.min(430,win.width-20);height:win.height-66
+        x:panelX;y:panelY;width:Math.min(430,win.width-2*panelX);height:Math.max(1,(material?book.y+book.height:win.height)-y-10)
         Column {
             anchors.fill:parent;anchors.margins:12;spacing:8
             Row {
@@ -618,21 +867,32 @@ Pane {
         }
     }
     Card {
-        visible:panel==="more";x:win.width-width-10;y:55;width:236;height:218
-        Column {anchors.centerIn:parent
-            ReaderButton {text:"Search book    Ctrl+F";onClicked:beginFind()}
-            ReaderButton {text:bookmarked?"Remove bookmark":"Bookmark page    Ctrl+D";onClicked:{bookmark();panel=""}}
-            ReaderButton {text:"Saved passages";onClicked:toggle("entries")}
-            ReaderButton {text:qsTr("Toggle fullscreen");onClicked:{panel="";win.fullScreen()}}
-            ReaderButton {text:qsTr("Minimize");onClicked:{panel="";win.minimize()}}
-        ReaderButton {text:marking?"Disable highlight mode":"Enable highlight mode";onClicked:{marking=!marking;panel=""}}
+        visible:panel==="more";x:win.width-width-panelX;y:panelY;width:228;height:moreActions.height+16
+        Column {id:moreActions;x:8;y:8;width:parent.width-16
+            ReaderButton {width:parent.width;text:marking?"Stop highlighting":"Highlight mode";chosen:marking;onClicked:{marking=!marking;panel=""}}
+            ReaderButton {visible:win.narrow || material;width:parent.width;text:"Reading ruler";onClicked:win.toggle("ruler")}
+            ReaderButton {visible:(win.tiny || material) && win.paired;width:parent.width;text:"Read Along";onClicked:win.listen()}
+            ReaderButton {visible:(win.tiny || material) && history.length>0;width:parent.width;text:"Previous passage";onClicked:previousPassage()}
+            ReaderButton {visible:win.narrow || material;width:parent.width;text:"Toggle fullscreen";onClicked:{panel="";win.fullScreen()}}
+            ReaderButton {width:parent.width;text:"Minimize";onClicked:{panel="";win.minimize()}}
+            ReaderButton {width:parent.width;objectName:"reader4Foliate";text:"Open in Foliate";onClicked:win.useFoliate()}
         }
     }
-    Card {
-        visible:panel==="toc";x:8;y:56;width:310;height:win.height-y-10
-        LabelText {x:18;y:15;text:"Contents";font.pixelSize:19;font.weight:Font.DemiBold}
+    Rectangle {
+        id:drawer
+        visible:panel==="toc";x:0;y:material?panelY:top.height;width:Math.min(364,win.width-24);height:win.height-y
+        color:"#f8eed8"
+        MouseArea {anchors.fill:parent;onWheel:wheel=>wheel.accepted=true}
+        Image {
+            anchors.fill:parent;source:win.assets+"universes/hall/westeros/paper.webp"
+            sourceClipRect:Qt.rect(24,12,600,41);fillMode:Image.Tile;opacity:.46
+        }
+        Rectangle {anchors.right:parent.right;width:1;height:parent.height;color:"#6a523819"}
+        LabelText {x:26;y:24;text:"Contents";font.family:"Georgia";font.pixelSize:27;color:"#382619"}
+        LabelText {x:27;y:64;width:parent.width-55;text:reader.title;font.pixelSize:13;color:"#755637"}
+        Rectangle {x:26;y:94;width:parent.width-52;height:1;color:"#457c562e"}
         ListView {
-            id:tocView;x:8;y:54;width:parent.width-16;height:parent.height-y-8;clip:true
+            id:tocView;x:12;y:108;width:parent.width-20;height:parent.height-y-12;clip:true
             property var collapsed:({})
             property int active:-1
             function refresh() {
@@ -655,14 +915,18 @@ Pane {
                 width:tocView.width-8;height:42
                 ReaderButton {
                     anchors.fill:parent;chosen:tocRow.index===tocView.active
-                    contentItem:LabelText {leftPadding:28+tocRow.modelData.depth*12;text:tocRow.modelData.label;color:parent.chosen?accent:primary}
+                    background:Rectangle {
+                        radius:4;color:parent.chosen?"#22714619":parent.hovered||parent.visualFocus?"#16714619":"transparent"
+                        Rectangle {visible:tocRow.index===tocView.active;width:3;height:24;anchors.verticalCenter:parent.verticalCenter;color:"#98561e"}
+                    }
+                    contentItem:LabelText {leftPadding:24+tocRow.modelData.depth*12;text:tocRow.modelData.label;font.family:"Georgia";font.pixelSize:16;font.bold:parent.chosen;color:"#382619"}
                     onClicked:{
                         const dest=reader.resolveLink(tocRow.modelData.href)
                         jumpTo(dest.chapter>=0?dest:tocRow.modelData)
                     }
                 }
                 ReaderButton {visible:tocRow.modelData.parentRow;x:tocRow.modelData.depth*12;y:4
-                    text:tocView.collapsed[tocRow.modelData.key]?"›":"⌄"
+                    contentItem:LabelText {color:"#624622";horizontalAlignment:Text.AlignHCenter;text:tocView.collapsed[tocRow.modelData.key]?"›":"⌄"}
                     onClicked:{let k=tocRow.modelData.key;tocView.collapsed[k]=!tocView.collapsed[k];tocView.refresh()}}
             }
         }
@@ -738,9 +1002,9 @@ Pane {
     }
     Card {
         id:fly
-        visible:panel==="text" || panel==="layout"
-        x:win.width-width-10;y:56;width:330
-        height:Math.min(win.height-y-8,settingsBody.height+28)
+        visible:["text","spacing","layout","theme","ruler"].includes(panel)
+        x:Math.max(4,win.width-width-panelX);y:panelY;width:330
+        height:Math.min((material?book.y+book.height:win.height)-y-8,settingsBody.height+28)
         Flickable {
             anchors.fill:parent;anchors.margins:14
             clip:true;contentWidth:width;contentHeight:settingsBody.height
@@ -751,8 +1015,18 @@ Pane {
                 id:settingsBody;width:parent.width-6;spacing:win.height<520?4:10
                 Item {
                     width:parent.width;height:34
-                    LabelText {height:34;text:panel==="text"?"Text & spacing":"Layout & themes";font.pixelSize:18;font.weight:Font.DemiBold}
-                    ReaderButton {anchors.right:parent.right;text:"Reset";onClicked:change(panel==="text"?defaults:layoutDefaults)}
+                    LabelText {height:34;text:({text:"Typography",spacing:"Spacing",theme:"Page theme",layout:"Page layout",ruler:"Reading ruler"})[panel]||"";font.pixelSize:18;font.weight:Font.DemiBold}
+                    ReaderButton {anchors.right:parent.right;text:"Reset";onClicked:{
+                        const keys=({text:["face","size","weight","css"],spacing:["line","word","para","align"],layout:["mode","measure"],theme:["theme","light","dark","follow","invert"],ruler:["ruler","band","bandY","dim"]})[panel]
+                        let reset={}
+                        for(let k of keys)reset[k]=defaults[k]??layoutDefaults[k]
+                        change(reset)
+                    }}
+                }
+                Row {
+                    visible:panel==="text"||panel==="spacing";spacing:6
+                    ReaderButton {text:"Font";chosen:panel==="text";onClicked:panel="text"}
+                    ReaderButton {text:"Spacing & alignment";chosen:panel==="spacing";onClicked:panel="spacing"}
                 }
                 Column {
                     visible:panel==="text";spacing:win.height<520?3:6;width:parent.width
@@ -775,10 +1049,13 @@ Pane {
                         }
                     }
                     Scale {caption:prefs.weight?"Weight":"Publisher weight";key:"weight";low:0;high:900;increment:100}
+                    ReaderButton {text:"Custom CSS…";onClicked:{panel="css";noteField.text=prefs.css;noteField.forceActiveFocus()}}
+                }
+                Column {
+                    visible:panel==="spacing";spacing:6;width:parent.width
                     Scale {caption:"Line space";key:"line";low:1;high:2.4;increment:.1;suffix:"×"}
                     Scale {caption:"Word space";key:"word"}
                     Scale {caption:"Paragraph space";key:"para"}
-                    ReaderButton {text:"Custom CSS…";onClicked:{panel="css";noteField.text=prefs.css;noteField.forceActiveFocus()}}
                     LabelText {text:"Text alignment"}
                     Options {
                         labels:hints
@@ -788,7 +1065,7 @@ Pane {
                     }
                 }
                 Column {
-                    visible:panel==="layout";spacing:win.height<520?5:10;width:parent.width
+                    visible:panel==="theme";spacing:win.height<520?5:10;width:parent.width
                     Options {
                         labels:["Follow system","Use one theme"];hints:labels
                         selected:prefs.follow?0:1
@@ -798,15 +1075,17 @@ Pane {
                     Grid {
                         columns:3;spacing:6;width:parent.width
                         Repeater {
-                            model:themes
+                            model:themes.concat(stocks)
                             Button {
                                 id:swatch
+                                readonly property var key:modelData[3]??index
+                                objectName:"reader4Theme"+key
                                 required property var modelData
                                 required property int index
                                 width:94;height:win.height<520?40:52
-                                background:Rectangle {radius:7;color:swatch.modelData[1];border.width:currentTheme===swatch.index?2:1;border.color:currentTheme===swatch.index?accent:edge}
+                                background:Rectangle {radius:7;color:swatch.modelData[1];border.width:currentTheme===swatch.key?2:1;border.color:currentTheme===swatch.key?accent:edge}
                                 contentItem:LabelText {text:swatch.modelData[0];color:swatch.modelData[2];horizontalAlignment:Text.AlignHCenter;font.family:"Georgia"}
-                                onClicked:change(prefs.follow?(darkOS?{dark:index}:{light:index}):{theme:index})
+                                onClicked:win.chooseTheme(swatch.key)
                             }
                         }
                         ReaderButton {width:94;height:win.height<520?40:52;text:"+  Add";hint:"Add theme";onClicked:{editor.visible=!editor.visible;if(editor.visible)Qt.callLater(()=>settingsBody.parent.contentY=Math.max(0,settingsBody.height-settingsBody.parent.height))}}
@@ -825,13 +1104,19 @@ Pane {
                             Text {id:sample;anchors.centerIn:parent;text:"Paper  /  Ink";color:/^#[a-f\d]{6}$/i.test(typeInk.text)?typeInk.text:"#222222"}}
                     }
                     ReaderButton {text:"Invert images in dark themes";chosen:prefs.invert;onClicked:change({invert:!prefs.invert})}
-                    ReaderButton {text:"Reading ruler";chosen:prefs.ruler;onClicked:change({ruler:!prefs.ruler})}
+                }
+                Column {
+                    visible:panel==="ruler";spacing:8;width:parent.width
+                    ReaderButton {text:prefs.ruler?"Turn ruler off":"Turn ruler on";chosen:prefs.ruler;onClicked:change({ruler:!prefs.ruler})}
                     Scale {visible:prefs.ruler;caption:"Band height";key:"band";low:48;high:200}
                     Scale {visible:prefs.ruler;caption:"Band position";key:"bandY";low:0;high:100;suffix:"%"}
                     Scale {visible:prefs.ruler;caption:"Dim outside";key:"dim";low:0;high:100;suffix:"%"}
-                    LabelText {text:"Page layout"}
+                }
+                Column {
+                    visible:panel==="layout";spacing:8;width:parent.width
                     Options {labels:["Scroll","Single","Spread"];hints:["Continuous scroll","Single page","Two-page spread"];selected:prefs.mode;onPick:i=>change({mode:i})}
                     LabelText {visible:prefs.mode===2 && columns===1;text:"Widen the window for two pages.";color:secondary}
+                    Options {visible:material && !scrolling;labels:["Page curl","Instant"];hints:labels;selected:prefs.curl?0:1;onPick:i=>change({curl:i===0})}
                     Scale {caption:"Reading width";key:"measure";low:30;high:100;suffix:"%"}
                     ReaderButton {text:"Use as default for all books";onClicked:{
                         bookDefaults=Object.assign({},prefs);win.saveDefaults(bookDefaults);panel=""
@@ -843,11 +1128,13 @@ Pane {
             }
         }
     }
+    Shortcut {sequence:"P";enabled:win.visible && material && !typing && !panel && !turning;onActivated:chooseTheme(glossy?"parchment":"glossy")}
     Shortcut {sequences:["Right","PgDown","Space"];enabled:win.visible && !typing && !panel;onActivated:step(1)}
     Shortcut {sequences:["Left","PgUp"];enabled:win.visible && !typing && !panel;onActivated:step(-1)}
     Shortcut {sequences:["Ctrl++","Ctrl+="];enabled:win.visible && !typing;onActivated:change({size:Math.min(40,prefs.size+1)})}
     Shortcut {enabled:win.visible && !typing;sequence:"Ctrl+-";onActivated:change({size:Math.max(12,prefs.size-1)})}
     Shortcut {enabled:win.visible && !typing;sequence:"Ctrl+0";onActivated:change({size:defaults.size})}
+    Shortcut {sequence:"Ctrl+G";enabled:win.visible && !typing;onActivated:win.toggle("position")}
     Shortcut {sequence:"Ctrl+F";enabled:win.visible && panel!=="note" && panel!=="css";onActivated:beginFind()}
     Shortcut {sequence:"Ctrl+D";enabled:win.visible && !typing;onActivated:bookmark()}
     Shortcut {sequence:"Ctrl+C";enabled:win.visible && !!term && !typing;onActivated:reader.copySelection(firstSelected,end)}
