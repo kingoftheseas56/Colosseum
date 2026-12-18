@@ -143,7 +143,7 @@ Item {
                 height: 52; spacing: hud.narrow ? 0 : 8
                 Button { visible: hud.width >= (hud.host.desktopReader ? 430 : 344); icon: "speed"; label: qsTr("Speed"); caption: (hud.audio?.speed || 1) + "×"; onPressed: hud.audio.cycleSpeed() }
                 Button { objectName: "readAlongSettingsButton"; icon: "fit"; label: qsTr("Read Along settings"); onPressed: hud.settingsRequested() }
-                Button { visible: hud.host.desktopReader && hud.width >= 360; icon: hud.host.shellWindowed ? "fullscreen" : "fullscreenExit"; label: qsTr("Fullscreen"); onPressed: hud.host.fullscreenRequested() }
+                Button { objectName: "readAlongFullscreenButton"; visible: hud.host.desktopReader && hud.width >= 360; icon: hud.host.shellWindowed ? "fullscreen" : "fullscreenExit"; label: qsTr("Fullscreen"); onPressed: hud.host.fullscreenRequested() }
             }
         }
     }

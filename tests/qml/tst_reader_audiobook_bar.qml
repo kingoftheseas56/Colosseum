@@ -236,6 +236,20 @@ TestCase {
         shell.dispatchScrub("commit", .5)
         compare(stub.names().join(","), "mark,seek")
     }
+    SignalSpy { id: fullscreenSpy; signalName: "fullscreenRequested" }
+    function test_readAlongFullscreenButton() {
+        shell.openBook("legacy.epub")
+        shell.syncFile = "speech.m4b"   // synced: the loading cover is down, as in the live reader
+        tryVerify(function() { return !named("narrationBuffer").visible })
+        chrome.wake()
+        verify(chrome.cinema)
+        fullscreenSpy.target = shell
+        fullscreenSpy.clear()
+        var button = named("readAlongFullscreenButton")
+        tryVerify(function() { return button.visible && button.enabled })
+        mouseClick(button, button.width / 2, button.height / 2)
+        compare(fullscreenSpy.count, 1)
+    }
     function test_desktopReadAlong() {
         shell.openBook("legacy.epub")
         chrome.wake()
