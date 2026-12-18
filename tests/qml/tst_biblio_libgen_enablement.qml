@@ -495,6 +495,8 @@ TestCase {
             mouseClick(bookButton, bookButton.width / 2, bookButton.height / 2)
             verify(ebook.visible && torrents.visible && !audio.visible && !bookButton.visible)
             compare(ebook.width, torrents.width)
+            compare(item.providerOptions.join(","), "all,LibGen,Tankorent")
+            tryVerify(() => ebook.height > 0 && ebook.y + ebook.height <= torrents.y)
             const back = findChild(item, "biblioBookBack")
             mouseClick(back, back.width / 2, back.height / 2)
             verify(bookButton.visible)
