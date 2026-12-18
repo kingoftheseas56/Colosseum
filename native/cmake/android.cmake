@@ -233,7 +233,7 @@ endif()
 set(_reader_root "${CMAKE_CURRENT_SOURCE_DIR}/../resources/reader2")
 # Invalidate files left by earlier configurations of this generated overlay.
 file(REMOVE_RECURSE "${COLOSSEUM_ANDROID_PACKAGE_DIR}/assets/reader2/vendor/foliate-anx")
-set(_reader_assets android_paper.html android_boot.js paper_glue.js alignment_text.js
+set(_reader_assets parchment.jpg android_paper.html android_boot.js paper_glue.js alignment_text.js
     epub.js gestures.js view.js vendor/core.js vendor/zip.js vendor/epubjs-LICENSE.txt
     vendor/dompurify-LICENSE.txt vendor/zip.js-LICENSE.txt
     prose-motion.js vendor/animejs/anime.umd.min.js vendor/animejs/LICENSE.md)

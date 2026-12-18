@@ -63,3 +63,23 @@ assert.deepEqual(details({kind:'comic',id:'retired:123',resume:{chapterId:'/tmp/
 assert.deepEqual(details({kind:'comic',id:'vault:missing',resume:{}}),[], 'Missing local path must not open a provider'); count++;
 assert.deepEqual(details(null),[]); count++;
 console.log(`PASS ${count} actual Continue Details routing cases`);
+
+const copy = (id, author, key = '') => ({
+    id, title: 'The Last Wish', resume: {book: {author, editionId: id}, path: id + '.epub', readAlongKey: key}
+});
+const recent = [
+    copy('vault:private', 'Andrzej Sapkowski'),
+    copy('read-along:a', 'Andrzej Sapkowski', 'narration'),
+    copy('a', 'Andrzej Sapkowski'),
+    copy('b', 'ANDRZEJ SAPKOWSKI'),
+    copy('c', 'Another Author')
+];
+const rows = BiblioApi.continueRows(recent);
+assert.deepEqual(Array.from(rows.book, item => item.id), ['a','c']);
+assert.deepEqual(Array.from(rows.readAlong, item => item.resume.readAlongKey), ['narration']);
+assert.equal(rows.book[0].resume.path, 'a.epub');
+const dismissed = [];
+BiblioApi.dismissCopies({dismissContinue: (kind,id) => dismissed.push([kind,id])}, rows.book[0]);
+assert.deepEqual(dismissed, [['book','a'],['book','b']]);
+assert.equal(recent[2].continueCopyIds, undefined);
+console.log('PASS Continue rows preserve mode, latest copy, distinct authors and mode-specific dismissal');
