@@ -324,6 +324,7 @@ Pane {
     }
     component ReaderButton: Button {
         id: act
+        property color textInk:chosen?win.accent:win.primary
         property bool chosen:false
         property string hint:""
         implicitHeight:34; implicitWidth:Math.max(34,contentItem.implicitWidth+20)
@@ -334,7 +335,7 @@ Pane {
         ToolTip.text:hint
         contentItem:LabelText {
             text:act.text; font:act.font; horizontalAlignment:Text.AlignHCenter
-            color:act.chosen ? win.accent : win.primary
+            color:act.textInk
         }
         background:Rectangle {
             radius:7
@@ -1188,15 +1189,31 @@ Pane {
     // body visible while changing the type, measure or reading ruler.
     readonly property bool adjusting:["text","spacing","layout","ruler","defaults"].includes(panel)
     readonly property bool wideHead:material && columns===2 && leaf>=625
+    // Printed controls have their own ink so stronger contrast never changes the prose.
+    function stockInk(key,fallback) {
+        return key==="parchment"?"#241206":key==="glossy"?"#101a2d":fallback
+    }
+    readonly property color controlInk:material?stockInk(currentTheme,primary):primary
+    readonly property color controlAccent:material?(glossy?"#103f7b":"#682208"):accent
+    component PrintButton:ReaderButton {
+        font.weight:Font.Bold
+        textInk:chosen?win.controlAccent:win.controlInk
+    }
     component Picker:ComboBox {
         id:pick
         height:36
-        font.family:"Georgia";font.pixelSize:15
+        font.family:"Georgia";font.pixelSize:14;font.bold:true
         background:Rectangle {color:pick.hovered || pick.down?tint:"transparent";radius:4}
-        indicator:LabelText {x:pick.width-17;height:pick.height;text:"⌄";color:accent}
+        indicator:Item {
+            x:pick.width-15;y:(pick.height-height)/2;width:12;height:8
+            Repeater {
+                model:2
+                Rectangle {x:index*5;y:3;width:8;height:2.5;radius:1;rotation:index?-45:45;color:controlInk}
+            }
+        }
         contentItem:LabelText {
             text:pick.displayText;font:pick.font;rightPadding:14
-            color:accent;textFormat:Text.PlainText
+            color:controlInk;textFormat:Text.PlainText
         }
         popup.height:Math.min(300,win.height*.5,count*36+2)
         popup.background:Rectangle {color:surface;border.color:edge;radius:4}
@@ -1204,7 +1221,7 @@ Pane {
             required property int index
             required property string modelData
             width:pick.width;height:36
-            contentItem:LabelText {text:parent.modelData;font.family:pick.font.family}
+            contentItem:LabelText {text:parent.modelData;font.family:pick.font.family;font.weight:Font.DemiBold}
             highlighted:index===pick.highlightedIndex
             background:Rectangle {color:parent.highlighted?tint:surface}
         }
@@ -1225,17 +1242,17 @@ Pane {
             Accessible.name:adjust.key
             onMoved:win.change({[adjust.key]:Math.round(value*10)/10})
             background:Rectangle {
-                x:scaleSlider.leftPadding;y:17;width:scaleSlider.availableWidth;height:2
-                color:Qt.alpha(primary,.24)
-                Rectangle {width:parent.width*scaleSlider.position;height:2;color:accent}
+                x:scaleSlider.leftPadding;y:16;width:scaleSlider.availableWidth;height:4;radius:2
+                color:Qt.alpha(controlInk,.55)
+                Rectangle {width:parent.width*scaleSlider.position;height:4;radius:2;color:controlAccent}
             }
             handle:Rectangle {
-                x:scaleSlider.leftPadding+(scaleSlider.availableWidth-width)*scaleSlider.position;y:11
-                width:14;height:14;radius:7;color:accent;border.width:2;border.color:surface
+                x:scaleSlider.leftPadding+(scaleSlider.availableWidth-width)*scaleSlider.position;y:9
+                width:18;height:18;radius:9;color:controlAccent;border.width:2;border.color:surface
             }
         }
         LabelText {
-            width:60;height:36;horizontalAlignment:Text.AlignHCenter
+            width:60;height:36;font.bold:true;color:controlInk;horizontalAlignment:Text.AlignHCenter
             text:adjust.key==="weight" && !prefs.weight?"Auto":String(prefs[adjust.key])+adjust.suffix
         }
     }
@@ -1275,7 +1292,7 @@ Pane {
                 else lineTools.setting=i
             }
         }
-        Rectangle {x:section.width+3;anchors.verticalCenter:parent.verticalCenter;width:1;height:20;color:primary;opacity:.25}
+        Rectangle {x:section.width+3;anchors.verticalCenter:parent.verticalCenter;width:2;height:22;color:controlInk;opacity:.6}
         Item {
             id:command
             anchors.left:section.right;anchors.leftMargin:12;anchors.right:resetOne.left;anchors.rightMargin:5
@@ -1296,9 +1313,9 @@ Pane {
                         background:Rectangle {color:parent.index===faces.highlightedIndex?tint:surface}
                     }
                 }
-                ReaderButton {width:37;text:"A−";hint:"Smaller text";onClicked:change({size:Math.max(12,prefs.size-1)})}
-                LabelText {width:41;height:36;text:prefs.size+" px";horizontalAlignment:Text.AlignHCenter}
-                ReaderButton {width:37;text:"A+";objectName:"reader4Larger";hint:"Larger text";onClicked:change({size:Math.min(40,prefs.size+1)})}
+                PrintButton {width:37;text:"A−";hint:"Smaller text";onClicked:change({size:Math.max(12,prefs.size-1)})}
+                LabelText {width:41;height:36;font.bold:true;color:controlInk;text:prefs.size+" px";horizontalAlignment:Text.AlignHCenter}
+                PrintButton {width:37;text:"A+";objectName:"reader4Larger";hint:"Larger text";onClicked:change({size:Math.min(40,prefs.size+1)})}
             }
             Adjust {
                 visible:!!lineTools.limits[lineTools.option];width:parent.width
@@ -1315,7 +1332,7 @@ Pane {
                 visible:lineTools.option==="Layout";width:parent.width
                 Repeater {
                     model:["Scroll","Single","Spread"]
-                    ReaderButton {
+                    PrintButton {
                         id:modeChoice
                         required property int index
                         required property string modelData
@@ -1350,7 +1367,7 @@ Pane {
                                     }
                                 }
                             }
-                            LabelText {text:modeChoice.modelData;color:modeChoice.chosen?accent:primary;height:30;font.family:"Georgia";font.pixelSize:13}
+                            LabelText {text:modeChoice.modelData;color:modeChoice.chosen?controlAccent:controlInk;font.bold:true;height:30;font.family:"Georgia";font.pixelSize:13}
                         }
                     }
                 }
@@ -1359,17 +1376,19 @@ Pane {
             Options {visible:lineTools.option==="Ruler";labels:["Off","On"];hints:labels;selected:prefs.ruler?1:0;onPick:i=>change({ruler:i===1})}
             Row {
                 visible:panel==="defaults";width:parent.width
-                ReaderButton {width:parent.width/2;text:"Save for all books";onClicked:{
+                PrintButton {width:parent.width/2;text:"Save for all books";onClicked:{
                     bookDefaults=Object.assign({},prefs);win.saveDefaults(bookDefaults);panel=""
                 }}
-                ReaderButton {width:parent.width/2;text:"Restore defaults";onClicked:{
+                PrintButton {width:parent.width/2;text:"Restore defaults";onClicked:{
                     change(Object.assign({custom:[],marker:0},defaults,layoutDefaults,bookDefaults));panel=""
                 }}
             }
         }
-        ReaderButton {
-            id:resetOne;visible:panel!=="defaults";width:visible?34:0;anchors.right:done.left;anchors.verticalCenter:parent.verticalCenter
-            text:"↺";font.pixelSize:19;hint:"Reset "+lineTools.option.toLowerCase()
+        InkTool {
+            glyph:"";id:resetOne;visible:panel!=="defaults";width:visible?34:0;anchors.right:done.left;anchors.verticalCenter:parent.verticalCenter
+            icon.source:win.assets+"icons/lucide/rotate-ccw.svg"
+            icon.color:controlInk;icon.width:21;icon.height:21
+            hint:"Reset "+lineTools.option.toLowerCase()
             onClicked:{
                 const keys=({"Font & size":["size","face"],"Layout":["mode"],"Page turn":["curl"],"Alignment":["align"],"Ruler":["ruler"]})[lineTools.option] || [lineTools.range[0]]
                 let reset={}
@@ -1377,7 +1396,7 @@ Pane {
                 win.change(reset)
             }
         }
-        ReaderButton {id:done;anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;text:"✓";hint:"Done";width:34;font.pixelSize:18;onClicked:panel=""}
+        PrintButton {id:done;anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;text:"✓";hint:"Done";width:34;font.pixelSize:21;onClicked:panel=""}
     }
     component Options:Row {
         id:opts
@@ -1388,7 +1407,7 @@ Pane {
         width:parent.width;spacing:6
         Repeater {
             model:opts.labels
-            ReaderButton {
+            PrintButton {
                 required property int index
                 required property string modelData
                 width:(opts.width-(opts.labels.length-1)*6)/opts.labels.length
@@ -1402,7 +1421,7 @@ Pane {
                         model:4
                         Rectangle {
                             required property int index
-                            height:1;width:index%2===0 || choice.index===2?20:13
+                            height:2;width:index%2===0 || choice.index===2?20:13
                             x:choice.index===3?20-width:choice.index===1?(20-width)/2:0
                             color:choice.chosen?accent:primary
                         }
@@ -1426,10 +1445,13 @@ Pane {
             Column {
                 id:settingsBody;width:parent.width-6;spacing:10
                 Row {
-                    ReaderButton {visible:themePrefs || editor.visible;text:"‹";hint:"Back";onClicked:{themePrefs=false;editor.visible=false}}
-                    LabelText {width:180;height:34;font.family:"Georgia";font.pixelSize:19;text:themePrefs?"Paper settings":editor.visible?"Custom paper":"Paper"}
-                    ReaderButton {visible:!themePrefs && !editor.visible;text:"Settings";onClicked:themePrefs=true}
-                    ReaderButton {text:"×";hint:"Close";onClicked:panel=""}
+                    width:parent.width
+                    PrintButton {id:paperBack;visible:themePrefs || editor.visible;text:"‹";hint:"Back";onClicked:{themePrefs=false;editor.visible=false}}
+                    LabelText {
+                        width:parent.width-paperClose.width-(paperBack.visible?paperBack.width:paperSettings.width)
+                        height:34;font.bold:true;color:controlInk;font.family:"Georgia";font.pixelSize:19;text:themePrefs?"Paper settings":editor.visible?"Custom paper":"Paper"}
+                    PrintButton {id:paperSettings;visible:!themePrefs && !editor.visible;text:"Settings";onClicked:themePrefs=true}
+                    PrintButton {id:paperClose;text:"×";font.pixelSize:19;hint:"Close";onClicked:panel=""}
                 }
                 Column {
                     visible:themePrefs;width:parent.width;spacing:8
@@ -1438,8 +1460,8 @@ Pane {
                         selected:prefs.follow?0:1
                         onPick:i=>change({follow:i===0,theme:requestedTheme})
                     }
-                    ReaderButton {text:"Invert images in dark themes";chosen:prefs.invert;onClicked:change({invert:!prefs.invert})}
-                    ReaderButton {text:"Reset paper";onClicked:change({theme:0,light:0,dark:3,follow:false,invert:false})}
+                    PrintButton {text:"Invert images in dark themes";chosen:prefs.invert;onClicked:change({invert:!prefs.invert})}
+                    PrintButton {text:"Reset paper";onClicked:change({theme:0,light:0,dark:3,follow:false,invert:false})}
                 }
                 Column {
                     visible:!themePrefs && !editor.visible;width:parent.width;spacing:8
@@ -1454,13 +1476,13 @@ Pane {
                                 objectName:"reader4Theme"+key
                                 required property var modelData
                                 required property int index
-                                width:94;height:win.height<520?40:52
-                                background:Rectangle {radius:7;color:swatch.modelData[1];border.width:currentTheme===swatch.key?2:1;border.color:currentTheme===swatch.key?accent:edge}
-                                contentItem:LabelText {text:swatch.modelData[0];color:swatch.modelData[2];horizontalAlignment:Text.AlignHCenter;font.family:"Georgia"}
+                                width:(settingsBody.width-12)/3;height:win.height<520?40:52
+                                background:Rectangle {radius:7;color:swatch.modelData[1];border.width:currentTheme===swatch.key?3:1;border.color:currentTheme===swatch.key?controlAccent:Qt.alpha(controlInk,.44)}
+                                contentItem:LabelText {text:swatch.modelData[0];font.bold:true;font.pixelSize:13;color:stockInk(swatch.key,swatch.modelData[2]);horizontalAlignment:Text.AlignHCenter;font.family:"Georgia"}
                                 onClicked:win.chooseTheme(swatch.key)
                             }
                         }
-                        ReaderButton {width:94;height:win.height<520?40:52;text:"+  Add";hint:"Add theme";onClicked:{editor.visible=!editor.visible;if(editor.visible)Qt.callLater(()=>settingsBody.parent.contentY=Math.max(0,settingsBody.height-settingsBody.parent.height))}}
+                        PrintButton {width:(settingsBody.width-12)/3;height:win.height<520?40:52;text:"+  Add";hint:"Add theme";onClicked:{editor.visible=!editor.visible;if(editor.visible)Qt.callLater(()=>settingsBody.parent.contentY=Math.max(0,settingsBody.height-settingsBody.parent.height))}}
                     }
                 }
                     Column {
@@ -1470,7 +1492,7 @@ Pane {
                             spacing:6
                             TextField {id:ground;width:102;text:"#f7efdf";placeholderText:"Paper";maximumLength:7;placeholderTextColor:secondary}
                             TextField {id:typeInk;width:102;text:"#28231a";placeholderText:"Ink";maximumLength:7;placeholderTextColor:secondary}
-                            ReaderButton {text:"Save";enabled:customName.text.trim().length>0 && /^#[a-f\d]{6}$/i.test(ground.text) && /^#[a-f\d]{6}$/i.test(typeInk.text) && Math.abs(brightness(preview.color)-brightness(sample.color))>.3
+                            PrintButton {text:"Save";enabled:customName.text.trim().length>0 && /^#[a-f\d]{6}$/i.test(ground.text) && /^#[a-f\d]{6}$/i.test(typeInk.text) && Math.abs(brightness(preview.color)-brightness(sample.color))>.3
                                 onClicked:{change({custom:prefs.custom.concat([[customName.text,ground.text,typeInk.text]]),theme:themes.length,follow:false});editor.visible=false;customName.clear()}}
                         }
                         Rectangle {id:preview;width:parent.width;height:30;color:/^#[a-f\d]{6}$/i.test(ground.text)?ground.text:"#ffffff"
