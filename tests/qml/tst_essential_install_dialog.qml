@@ -125,7 +125,6 @@ TestCase {
             {tag: "OpenSubtitles", id: "org.stremio.opensubtitlesv3", art: "opensubtitles.png"},
             {tag: "Tankoyomi", id: "colosseum.well.tankoyomi", art: "tankoyomi.png"},
             {tag: "Tankorent", id: "colosseum.well.indexers", art: "tankorent.png"},
-            {tag: "LibGen", id: "colosseum.well.libgen", art: "libgen.ico"},
             {tag: "yt-dlp", id: "colosseum.vinyl.ytdlp", art: "yt-dlp.svg"}
         ]
     }
@@ -183,7 +182,7 @@ TestCase {
     }
 
     function test_failure_retry_and_dismiss() {
-        request("colosseum.well.libgen")
+        request("colosseum.well.tankoyomi")
         confirm()
         fakeRegistry.installFailed("https://unrelated.test/manifest.json", "Unrelated")
         compare(prompt.busy, true)
@@ -199,7 +198,7 @@ TestCase {
         prompt.close()
         tryCompare(prompt, "opened", false)
         request("colosseum.well.indexers")
-        fakeRegistry.complete("colosseum.well.libgen")
+        fakeRegistry.complete("colosseum.well.tankoyomi")
         compare(resumes, 0)
         compare(prompt.busy, false)
         compare(prompt.request.addon.id, "colosseum.well.indexers")

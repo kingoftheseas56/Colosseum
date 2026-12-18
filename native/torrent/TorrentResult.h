@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QHash>
 #include <QList>
 #include <QUrl>
 #include <QDateTime>
@@ -19,6 +20,9 @@ struct TorrentResult {
     QString   infoHash;      // canonical 40-char lowercase hex BTIH; empty if indexer couldn't extract
     QDateTime publishDate;   // invalid if indexer couldn't extract
     QString   detailsUrl;    // per-indexer details page; empty if none
+    // Direct-download sites only: edition facts the site file reads from the
+    // results page (author, year, language, format, fileName). Empty otherwise.
+    QHash<QString, QString> facts;
 };
 
 // Normalize any raw info-hash string to 40-char lowercase hex. Returns empty

@@ -2118,6 +2118,32 @@ int main(int argc, char *argv[]) {
     comics->setSourceEnabledCheck([extensions] {
         return extensions->tankorentGetComicsEnabled();
     });
+    // LibGen's addresses, its waiting page and how to read the download links
+    // all come from its Tankorent site file, so a moved mirror is an add-on update.
+    BookDownloader::setSource({
+        [extensions](const QString &md5) {
+            QList<QUrl> pages;
+            if (!extensions->tankorentLibgenEnabled()
+                || !QRegularExpression(QStringLiteral("^[a-f0-9]{32}$")).match(md5).hasMatch())
+                return pages;
+            const auto site = TankorentSiteCatalog::load(TankorentSiteCatalog::defaultDirectory())
+                                  .value(QStringLiteral("libgen"));
+            if (!site.engineSupports() || site.links != QLatin1String("direct") || site.resolve.idPath.isEmpty())
+                return pages;
+            const QString path = TankorentSiteParse::fillTemplate(
+                site.resolve.idPath, {{QStringLiteral("id"), md5}}, true);
+            for (const QString &mirror : site.mirrors) {
+                const QUrl page = QUrl(mirror).resolved(QUrl(path));
+                if (page.isValid() && site.hostAllowed(page))
+                    pages.append(page);
+            }
+            return pages;
+        },
+        [](const QByteArray &html, const QUrl &page) {
+            const auto site = TankorentSiteCatalog::load(TankorentSiteCatalog::defaultDirectory())
+                                  .value(QStringLiteral("libgen"));
+            return TankorentSiteParse::directLinks(site, html, page);
+        }});
     audiobooks->setSourceEnabledCheck([extensions] {
         return extensions->tankorentAbbEnabled();
     });

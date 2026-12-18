@@ -58,9 +58,12 @@ assert.ok(qml.includes('../assets/icons/download.svg'),
 
 for (const name of [
     'Tributes', 'Grand Database', 'Tankoyomi',
-    'Tankorent', 'LibGen'
+    'Tankorent'
 ])
     assert.ok(qml.includes(name), 'missing House tile ' + name);
+// LibGen and GetComics are Tankorent sites, configured inside the Tankorent tile.
+for (const retired of ['colosseum.well.libgen', 'colosseum.well.getcomics.issues'])
+    assert.ok(!qml.includes(retired), 'retired House tile still present ' + retired);
 
 has(/signal\s+sectionRequested\s*\(string section\)/,
     'House picker must expose section routing');

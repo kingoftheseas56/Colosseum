@@ -189,8 +189,7 @@ Window {
             width: harness.width,
             height: harness.height,
             extensionsRef: { revision: 0, installed: function() {
-                return [{ id: "colosseum.well.libgen", enabled: true },
-                        { id: "colosseum.well.indexers", enabled: true }]
+                return [{ id: "colosseum.well.indexers", enabled: true }]
             } },
             booksRef: books,
             bookTorrentsRef: torrents,

@@ -94,6 +94,25 @@ protected:
         return QNetworkAccessManager::createRequest(op, req, data);
     }
 };
+// Stands in for LibGen's Tankorent site file: two addresses, the waiting page
+// by file id, and its get.php links. LocalNam sends every host to the fixture,
+// so the address is told apart by the `mirror` query value.
+static void useTestSiteFile()
+{
+    BookDownloader::setSource({
+        [](const QString& md5) {
+            return QList<QUrl>{QUrl("https://libgen.test/ads.php?md5=" + md5 + "&mirror=1"),
+                               QUrl("https://libgen2.test/ads.php?md5=" + md5 + "&mirror=2")};
+        },
+        [](const QByteArray& html, const QUrl& page) {
+            QStringList urls;
+            static const QRegularExpression link(QStringLiteral("href=\"(get\\.php\\?[^\"]+)\""));
+            auto it = link.globalMatch(QString::fromUtf8(html));
+            while (it.hasNext())
+                urls.append(page.resolved(QUrl(it.next().captured(1).replace("&amp;", "&"))).toString());
+            return urls;
+        }});
+}
 class NetworkTest : public QObject {
     Q_OBJECT
 private:
@@ -106,7 +125,42 @@ private:
         if (QDir(path).exists()) QVERIFY(QDir(path).removeRecursively());
     }
 private slots:
+    void initTestCase() { useTestSiteFile(); }
     void init() { clearOwnData(); }
+    void downAddressFallsThrough() {
+        Fixture server;
+        LocalNam nam(server.serverPort());
+        BookDownloader books(&nam);
+        QSignalSpy done(&books, &BookDownloader::finished);
+        const auto book = epub('m');
+        const auto md5 = digest(book);
+        QStringList asked;
+        server.handle = [&](QTcpSocket* socket, const QUrl& url) {
+            if (url.path() == "/ads.php") {
+                const auto mirror = QUrlQuery(url).queryItemValue("mirror");
+                asked.append(mirror);
+                if (mirror == "1") { Fixture::send(socket, "down", 503, "text/html"); return; }
+                Fixture::send(socket, Fixture::links(md5));
+                return;
+            }
+            Fixture::send(socket, book);
+        };
+        books.downloadBook(md5, "m.epub");
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 8000);
+        QCOMPARE(asked, QStringList({"1", "2"}));
+    }
+    void noSiteFileFailsClearly() {
+        BookDownloader::setSource({});
+        Fixture server;
+        LocalNam nam(server.serverPort());
+        BookDownloader books(&nam);
+        QSignalSpy failed(&books, &BookDownloader::failed);
+        books.downloadBook(QString(32, 'a'), "none.epub");
+        QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 3000);
+        QVERIFY(failed.first().at(1).toString().contains("Tankorent"));
+        QVERIFY(server.requests.isEmpty());
+        useTestSiteFile();
+    }
     void cleanup() { clearOwnData(); }
     void parallelBook() {
         Fixture server;
@@ -248,7 +302,16 @@ private slots:
         QPointer<QTcpSocket> heldResolver; QStringList resolves;
         server.handle=[&](QTcpSocket* socket,const QUrl& url) {
             const QString md5=QUrlQuery(url).queryItemValue("md5");
-            if(url.path()=="/ads.php") { resolves.append(md5); if(md5==A) heldResolver=socket; else Fixture::send(socket,Fixture::links(md5)); }
+            const bool secondAddress=QUrlQuery(url).queryItemValue("mirror")=="2";
+            if(url.path()=="/ads.php") {
+                resolves.append(md5);
+                // A's other LibGen address fails the same way as the first.
+                if(md5==A && secondAddress) {
+                    if(failureMode==0) Fixture::send(socket,"error",503);
+                    else Fixture::send(socket,"no links",200,"text/html");
+                } else if(md5==A) heldResolver=socket;
+                else Fixture::send(socket,Fixture::links(md5));
+            }
             else Fixture::send(socket,(md5 == B ? bookB : bookC));
         };
         // A terminal handler adds C while B is already queued. B must retain priority.
@@ -263,7 +326,8 @@ private slots:
         else books.cancelDownload(A);
         QTRY_COMPARE_WITH_TIMEOUT(done.size(),2,2000);
         QCOMPARE(requestsBeforeRelease,QStringList({A}));
-        QCOMPARE(resolves,QStringList({A,B,C}));
+        // A failing LibGen address is followed by the next one before A fails.
+        QCOMPARE(resolves,failureMode==2 ? QStringList({A,B,C}) : QStringList({A,A,B,C}));
         QCOMPARE(done[0][0].toString(),B); QCOMPARE(done[1][0].toString(),C);
         QCOMPARE(failed.size(),failureMode==2 ? 0 : 1); QCOMPARE(removed.size(),failureMode==2 ? 1 : 0);
         QCOMPARE(books.statusOf(A).value("state").toString(),"none");

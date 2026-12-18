@@ -44,6 +44,8 @@ class ExtensionsStore : public QObject
     Q_PROPERTY(bool tankorentMangaEnabled READ tankorentMangaEnabled NOTIFY changed)
     Q_PROPERTY(bool tankorentAbbEnabled READ tankorentAbbEnabled NOTIFY changed)
     Q_PROPERTY(bool tankorentGetComicsEnabled READ tankorentGetComicsEnabled NOTIFY changed)
+    Q_PROPERTY(bool tankorentLibgenSelected READ tankorentLibgenSelected NOTIFY changed)
+    Q_PROPERTY(bool tankorentLibgenEnabled READ tankorentLibgenEnabled NOTIFY changed)
     // Mirrors the global ContentPreferences.showExplicit, bound from Main.qml. When false
     // (the default) an adult-flagged manifest is refused on preview/install, as it always
     // was; when true the user may install whatever they point at. Same preference the
@@ -62,9 +64,12 @@ public:
     bool tankorentMangaEnabled() const;
     bool tankorentAbbEnabled() const;
     bool tankorentGetComicsEnabled() const;
+    bool tankorentLibgenSelected() const { return m_tankorentLibgenSelected; }
+    bool tankorentLibgenEnabled() const;
     Q_INVOKABLE bool setTankorentNyaaSelected(bool selected);
     Q_INVOKABLE bool setTankorentAbbSelected(bool selected);
     Q_INVOKABLE bool setTankorentGetComicsSelected(bool selected);
+    Q_INVOKABLE bool setTankorentLibgenSelected(bool selected);
 
     static constexpr auto VinylResolverId = "colosseum.vinyl.ytdlp";
     static constexpr auto TurntableId = "colosseum.catalogue.turntable";
@@ -190,6 +195,7 @@ private:
     bool m_tankorentNyaaSelected = true;
     bool m_tankorentAbbSelected = true;
     bool m_tankorentGetComicsSelected = true;
+    bool m_tankorentLibgenSelected = true;
     // Which generation of house defaults this profile has already been given.
     // Absent from an older installed.json → treated as 1 (the original four).
     // Bumping kHouseDefaultsVersion adds the new rows once, and never again — so a

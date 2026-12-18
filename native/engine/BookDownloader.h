@@ -6,8 +6,9 @@
 // HTTP / LibGen path. BookTorrentDownloader owns the distinct torrent transport.
 //
 // Pipeline (mirrors TB2 BookDownloader + LibGenScraper::resolveDownload):
-//   1. resolve: GET libgen.li/ads.php?md5=<md5> → parse <a href="get.php?...key=Y">
-//      → the ephemeral direct-file URL(s). The key rotates ~60s, so resolve is
+//   1. resolve: GET the waiting page for <md5> on each LibGen address the
+//      Tankorent site file lists, in order, and read its download links
+//      (get.php?...key=Y) → the ephemeral direct-file URL(s). The key rotates ~60s, so resolve is
 //      done immediately before streaming (fresh key = the safe pattern).
 //   2. stream into <dir>/<name>.part in bounded chunks. Fail over on bad mirror
 //      responses, and verify the digest and format before publishing the file.
@@ -32,6 +33,7 @@
 #include <QObject>
 #include <QHash>
 #include <QList>
+#include <QUrl>
 #include <QPointer>
 #include <QString>
 #include <QStringList>
@@ -51,6 +53,16 @@ public:
     // served from the image disk-cache. Mirrors MangaDownloader's dlNam.
     explicit BookDownloader(QNetworkAccessManager* nam, QObject* parent = nullptr);
     ~BookDownloader() override;
+    // Where LibGen lives comes from its Tankorent site file, never from this
+    // class: `pages` gives the waiting pages for one file id, best address
+    // first (empty when LibGen is off or its site file is missing); `links`
+    // reads the download links from one waiting page. Process-wide.
+    struct Source {
+        std::function<QList<QUrl>(const QString& md5)> pages;
+        std::function<QStringList(const QByteArray& html, const QUrl& page)> links;
+    };
+    static void setSource(Source source);
+
     void setCoverLookup(std::function<QString(const QString&, const QString&)> lookup) {
         m_coverLookup = std::move(lookup);
     }
@@ -110,7 +122,6 @@ signals:
 private:
     // ── resolve (ads.php → get.php urls) ──
     void onResolveFinished(QNetworkReply* reply);
-    QStringList parseResolveHtml(const QByteArray& html) const;
 
     // ── HTTP streaming download (ported from TB2 BookDownloader, HTTP path) ──
     struct InFlight {
@@ -118,6 +129,7 @@ private:
         HttpDownloadRange::Attempt transfer;
         QString     md5;
         QString     title;
+        QList<QUrl> pages;         // waiting pages still to try, one per LibGen address
         QStringList urls;          // remaining URLs to try (front = current)
         int         urlIdx = 0;
         quint64     generation = 0; // distinguishes cancelled/recreated jobs
@@ -139,6 +151,7 @@ private:
     };
 
     void startResolution(InFlight job);
+    void requestPage(InFlight job);
     void startDownload(InFlight job, const QStringList& urls);
     void startAttempt(InFlight& f);
     void issueAttempt(InFlight& f);

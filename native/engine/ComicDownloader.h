@@ -14,7 +14,7 @@
 //      href (getcomics.org/dls/<payload>:<sig>==). The bare /dls/<token>/ link
 //      is the ad-gate (TB2's 2026-06-05 scar); the signed one 302s straight to
 //      comicfiles.ru, clean HTTP, no browser. Mirror links are kept as failover.
-//   2. stream: GET the signed URL with Chrome UA + getcomics.org Referer →
+//   2. stream: GET the signed URL with Chrome UA + the release site's Referer →
 //      write <dir>/<file>.part in chunks (readyRead, NEVER readAll — TPBs run
 //      300MB–1GB), text/html first-chunk detection (ad-gate/interstitial ⇒
 //      failover to next link), retry 2/4/8s, atomic rename.

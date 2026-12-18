@@ -69,7 +69,11 @@ int TankorentSiteBridge::search(const QString &siteId, const QString &query, con
         QVariantList rows;
         rows.reserve(results.size());
         for (const auto &r : results) {
+            QVariantMap facts;
+            for (auto it = r.facts.cbegin(); it != r.facts.cend(); ++it)
+                facts.insert(it.key(), it.value());
             rows.append(QVariantMap{
+                {QStringLiteral("facts"), facts},
                 {QStringLiteral("title"), r.title},
                 {QStringLiteral("detailsUrl"), r.detailsUrl},
                 {QStringLiteral("infoHash"), r.infoHash},

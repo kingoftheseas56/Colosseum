@@ -23,7 +23,6 @@ for (const medium of ['comics', 'manga', 'books', 'audiobook', 'tv', 'movies'])
 for (const id of [
     'colosseum.well.tankoyomi',
     'colosseum.well.indexers',
-    'colosseum.well.libgen',
     'com.stremio.torrentio.addon'
 ])
     assert.ok(qml.includes(id), 'missing extension id ' + id);

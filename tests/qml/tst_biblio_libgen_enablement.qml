@@ -37,6 +37,8 @@ TestCase {
         property int revision: 0
         property var rows: []
         property string installUrl: ""
+        property bool tankorentLibgenSelected: true
+        function setTankorentLibgenSelected(value) { tankorentLibgenSelected = value; revision++; return true }
         signal installFinished(string id, string name)
         signal installFailed(string url, string reason)
         function installed() { return rows }
@@ -355,9 +357,10 @@ TestCase {
             BiblioApi.search = search
         }
     }
+    // LibGen is a Tankorent site with its own switch (sites/libgen.json).
     function enable(value) {
-        extensions.setRows([{ id: "colosseum.well.libgen", enabled: value },
-                            { id: "colosseum.well.indexers", enabled: true }])
+        extensions.tankorentLibgenSelected = value
+        extensions.setRows([{ id: "colosseum.well.indexers", enabled: true }])
     }
     function initTestCase() {
         originalSearch = BiblioApi.searchLibgen
@@ -382,6 +385,7 @@ TestCase {
         audiobooks.recordings = []
         promptHost.directInstall = false
         extensions.installUrl = ""
+        extensions.tankorentLibgenSelected = true
         extensions.setRows([])
         searches = 0; callbacks = []; audioCallbacks = []; audioSearches = 0; hashCallbacks = []
         lastLibgenQuery = []; routedBook = null; torrents.lastQuery = []
@@ -393,21 +397,24 @@ TestCase {
     function cleanup() {
         prompt.close()
     }
-    function test_read_installs_libgen_and_continues_the_book() {
+    function test_read_installs_tankorent_and_continues_the_book() {
         promptHost.directInstall = true
         const item = page(extensions)
         item.parent = promptHost.contentItem
         item.readBook()
         tryCompare(prompt, "opened", true)
-        compare(prompt.request.addon.name, "LibGen")
+        compare(prompt.request.addon.name, "Tankorent")
         compare(searches, 0)
         verify(!item.pendingReadActive)
         prompt.confirm()
-        extensions.complete("colosseum.well.libgen")
+        extensions.complete("colosseum.well.indexers")
         tryCompare(item, "pendingReadActive", true)
         compare(searches, 1)
         callbacks[0]([edition()])
-        compare(books.downloads, 1)
+        // Tankorent also brings book torrents; Read waits for that search first.
+        torrents.resultsReady([])
+        torrents.searchFinished()
+        tryCompare(books, "downloads", 1)
     }
 
     QtObject {
@@ -470,7 +477,7 @@ TestCase {
     }
 
     function test_sources_are_separate_and_back_restores_book() {
-        extensions.setRows(["libgen", "indexers"].map(name => ({id:"colosseum.well." + name, enabled:true})))
+        enable(true)
         const item = page(extensions, promptHost.contentItem)
         const audio = findChild(item, "biblioAudioResults")
         const ebook = findChild(item, "biblioEbookResults")
@@ -844,6 +851,43 @@ TestCase {
         compare(reads.signalArguments[0][0], "/fixture/torrent.epub")
         compare(torrents.downloads, 0)
     }
+    function test_search_reads_libgen_site_file_rows() {
+        const md5 = "92651ea7d95073ba4c8d345285b6bf74"
+        const fake = {
+            args: [], cancelled: -1,
+            search: function(id, query, world, done) {
+                fake.args = [id, query, world]
+                done([{ title: "Dune", detailsUrl: "https://libgen.la/ads.php?md5=" + md5.toUpperCase(),
+                        sizeBytes: 1048576, facts: { format: "EPUB", year: "1965", language: "English" } },
+                      { title: "No file id", detailsUrl: "https://libgen.la/edition.php?id=1" }], "")
+                return 7
+            },
+            cancel: function(request) { fake.cancelled = request }
+        }
+        let shown = null
+        const request = originalSearch("Dune", "Frank Herbert", function(eds) { shown = eds }, false, fake)
+        compare(fake.args, ["libgen", "Dune Frank Herbert", "books"])
+        compare(shown.length, 1)
+        compare(shown[0].md5, md5)
+        compare(shown[0].format, "epub")
+        compare(shown[0].size, "1.0 MB")
+        compare(shown[0].year, "1965")
+        compare(shown[0].language, "English")
+        verify(shown[0].best)
+        request.cancel()
+        compare(fake.cancelled, 7)
+        let none = null
+        originalSearch("Dune", "", function(eds) { none = eds }, false, null)
+        compare(none, [])
+    }
+    function test_find_editions_turns_libgen_back_on_in_tankorent() {
+        enable(false)
+        const item = page(extensions)
+        compare(searches, 0)
+        verify(item.enableLibgen())
+        compare(extensions.tankorentLibgenSelected, true)
+        compare(searches, 1)
+    }
     function test_missing_extension_does_not_search() {
         const item = page(null)
         compare(searches, 0)
@@ -889,7 +933,7 @@ TestCase {
         compare(searches, 2)
         compare(audioSearches, 1)
         compare(torrents.searches, 1)
-        extensions.setRows([{ id: "colosseum.well.libgen", enabled: true },
+        extensions.setRows([{ id: "colosseum.well.indexers", enabled: true },
                             { id: "other", enabled: true }])
         compare(searches, 2)
         callbacks[1]([edition()])

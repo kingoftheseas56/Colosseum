@@ -153,9 +153,7 @@ function essentialsPreview(all) {
                 "opensubtitles.png", "https://opensubtitles-v3.strem.io/manifest.json", "Subtitles"),
         bundled("colosseum.well.indexers", "tankorent", "Tankorent", "tankorent.png",
                 "https://colosseum-tankorent.colosseum-watchparty-relay.workers.dev/manifest.json",
-                "Manga, comics, books and audiobooks including AudioBookBay", true),
-        bundled("colosseum.well.libgen", "libgen", "LibGen", "libgen.ico",
-                "colosseum://well/libgen", "Book sources")
+                "Manga, comics, books and audiobooks including AudioBookBay and LibGen", true)
     ]
 }
 

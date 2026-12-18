@@ -53,7 +53,6 @@ Popup {
         case "org.stremio.opensubtitlesv3": return qsTr("Find online subtitles for this video.")
         case "colosseum.well.tankoyomi": return qsTr("Find manga chapters to read online.")
         case "colosseum.well.indexers": return qsTr("Find download sources for this title.")
-        case "colosseum.well.libgen": return qsTr("Find downloadable editions of this book.")
         case "colosseum.vinyl.ytdlp": return qsTr("Play YouTube audio and video in Vinyl.")
         default: return ""
         }

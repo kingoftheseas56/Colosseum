@@ -861,7 +861,7 @@ TestCase {
             }
             if (data.popup) tryCompare(findChild(surface, data.popup), "opened", true)
             if (data.tag === "ExtensionsHouse") {
-                for (const tile of ["universes", "database", "tankoyomi", "getcomics", "tankorent", "libgen"])
+                for (const tile of ["universes", "database", "tankoyomi", "tankorent"])
                     tryVerify(() => {
                         const item = findChild(surface, "extensionsHouse_" + tile)
                         return item?.visible && item.width > 0 && item.height > 0

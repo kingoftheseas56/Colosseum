@@ -62,7 +62,7 @@ TestCase {
         const world = findChild(page, "extensionsStoreWorld")
         const index = findChild(page, "extensionsRowIndexSidebar")
         compare(index.automationRows, "Essentials\nMore Sources\nEnrichment\nCatalogues")
-        compare(page.essentials.length, 8)
+        compare(page.essentials.length, 4)
         compare(page.moreSources.length, 5)
         compare(page.enrichment.length, 4)
         compare(page.catalogues.length, 7)
@@ -257,7 +257,8 @@ TestCase {
         compare(page.manifestResources({id: "colosseum.well.libgen", resources: ["stream"],
                                         types: ["book"]}), "Book sources")
         compare(page.manifestResources({id: "colosseum.well.indexers", resources: ["stream"],
-                                        types: ["comic", "book", "audiobook"]}), "Comic and book torrent sources")
+                                        types: ["comic", "book", "audiobook"]}),
+                "Manga, comics, books and audiobooks including AudioBookBay and LibGen")
         compare(page.manifestResources({resources: ["stream", "subtitles"],
                                         types: ["movie"]}), "Playback sources · Subtitles")
         compare(page.manifestResources({resources: [{name: "stream", types: ["audiobook"]}],

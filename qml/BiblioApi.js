@@ -455,48 +455,9 @@ function loadAudiobookChart(done) {
     });
 }
 // ───────────────────────────────────────────────────────────────────────────
-// LIBGEN — the delivery layer. Recreates TB2's LibGenScraper (C++) in QML JS:
-// search libgen.li by title+author, scrape the result table, list the available
-// editions (format · size · year · language + md5). Opening an edition links to its
-// libgen page to download (full in-app streaming download needs the native engine —
-// a follow-up). libgen.li verified reachable 2026-06-27 (.is/.rs are not, here).
+// LIBGEN — the delivery layer. Editions come from LibGen's Tankorent site file
+// (searchLibgen, below); the native Books downloader fetches the chosen one.
 // ───────────────────────────────────────────────────────────────────────────
-
-var LIBGEN = "https://libgen.li";
-var LIBGEN_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-
-// libgen.li is flaky — a slow reply used to hang forever or land a partial page (few/no
-// editions for a book that actually has dozens). So: a 25s timeout + ONE retry, and a settled
-// guard so timeout + late-DONE can't both fire. The caller adds a cache-buster (below) so the
-// image disk-cache never serves a stale/partial scrape.
-function requestText(url, done, attempt) {
-    attempt = attempt || 0;
-    var xhr = new XMLHttpRequest();
-    var settled = false;
-    function retryOrFail(v) {
-        if (settled) return; settled = true;
-        if (attempt < 1) { requestText(url, done, attempt + 1); return; }   // one fresh retry
-        done(v);
-    }
-    function ok(v) { if (settled) return; settled = true; done(v); }
-    xhr.timeout = 25000;
-    xhr.onreadystatechange = function() {
-        if (xhr.readyState !== XMLHttpRequest.DONE) return;
-        if (xhr.status < 200 || xhr.status >= 300) { retryOrFail(null); return; }
-        ok(xhr.responseText);
-    };
-    xhr.ontimeout = function() { retryOrFail(null); };
-    xhr.onerror = function() { retryOrFail(null); };
-    xhr.open("GET", url);
-    try { xhr.setRequestHeader("User-Agent", LIBGEN_UA); } catch (e) {}
-    xhr.send();
-}
-
-function cellsOf(rowHtml) {
-    var cells = [], re = /<td[^>]*>([\s\S]*?)<\/td>/gi, m;
-    while ((m = re.exec(rowHtml)) !== null) cells.push(m[1]);
-    return cells;
-}
 
 // Format policy (shared): the reader renders epub/mobi/fb2/azw3/pdf (getEngineCandidates).
 // Arc 14 D6 ground-truth (2026-08-21): AZW3 is KF8 in a PalmDB container — the vendored
@@ -514,6 +475,75 @@ function libgenFormatTier(fmt, epubOnly) {
 
 function readableDownloadedPath(path, epubOnly) {
     return !!path && (!epubOnly || /\.epub$/i.test(String(path)));
+}
+
+// Derived from the native inventories. Never join on a search hit, pairKey,
+// folder or title. Group keys are presentation keys, never deletion handles.
+function confirmedWorks(ebooks, recordings, readerBridge, progress) {
+    const editions = new Map(), paths = new Map(), audio = new Map()
+    const links = new Map(), groups = new Map()
+    function group(key) {
+        if (!groups.has(key)) groups.set(key, {key: key, editions: [], recordings: []})
+        return groups.get(key)
+    }
+    function link(copy, work) {
+        if (!links.has(copy)) links.set(copy, new Set())
+        links.get(copy).add(work)
+    }
+    for (const row of ebooks || []) {
+        if (!row || row.missing || !row.path || row.vaultFileId || (row.world && row.world !== "biblio")) continue
+        const id = String(row.editionId || row.id || "").toLowerCase()
+        if (!id || id.startsWith("vault:")) continue
+        const transport = row.editionTransport || row.transport || (id.length === 40 ? "torrent" : "books")
+        const key = transport + ":" + id
+        if ((transport !== "books" && transport !== "torrent") || editions.has(key)) continue
+        if (paths.has(row.path)) {
+            // Multiple acquisitions of one physical file cannot prove a link.
+            paths.set(row.path, null)
+            continue
+        }
+        const copy = Object.assign({}, row, {editionId: id, editionTransport: transport})
+        editions.set(key, copy)
+        paths.set(row.path, copy)
+    }
+    for (const row of recordings || []) {
+        if (!row || row.missing || row.bundle || row.local === false || row.vaultFileId || row.world === "vault") continue
+        const key = row.recordingKey
+        if (!key || key.startsWith("vault:") || audio.has(key)) continue
+        const work = row.workId ? "audioWork:" + row.workId : "recording:" + key
+        audio.set(key, work)
+        group(work).recordings.push(row)
+        const copy = paths.get(row.bookPath)
+        if (copy && row.bookId && readerBridge && readerBridge.bookKey
+                && readerBridge.bookKey(copy.path) === row.bookId) link(copy, work)
+    }
+    // Read Along can also be paired after download. Validate both endpoints.
+    if (progress && progress.get && audio.size) {
+        for (const copy of editions.values()) {
+            if (!/\.epub$/i.test(copy.path) || paths.get(copy.path) !== copy) continue
+            const entry = progress.get("book", "read-along:" + copy.editionId)
+            const resume = entry && entry.resume
+            const book = resume && resume.book
+            if (book && resume.path === copy.path && book.editionId === copy.editionId
+                    && book.editionTransport === copy.editionTransport && audio.has(resume.readAlongKey))
+                link(copy, audio.get(resume.readAlongKey))
+        }
+    }
+    for (const [key, copy] of editions) {
+        const targets = links.get(copy)
+        // Conflicting evidence must never bridge unrelated catalogue works.
+        const work = targets && targets.size === 1 ? Array.from(targets)[0] : "edition:" + key
+        group(work).editions.push(copy)
+    }
+    return Array.from(groups.values())
+}
+
+function copiesForSelection(groups, selection) {
+    if (!selection) return null
+    return groups.find(g => selection.recordingKey
+        ? g.recordings.some(r => r.recordingKey === selection.recordingKey)
+        : g.editions.some(e => e.editionId === selection.editionId
+            && e.editionTransport === selection.editionTransport)) || null
 }
 
 function downloadedEditionPath(book, books, torrents, epubOnly) {
@@ -539,40 +569,44 @@ function cascadeEditions(editions, epubOnly) {
 
 // search libgen for a book → its available editions (one row = one downloadable file)
 // columns (verified 2026-06-27): [3]=year [4]=language [6]=size [7]=extension [8]=mirrors(md5)
-function searchLibgen(title, author, done, epubOnly) {
+function libgenSizeText(bytes) {
+    var n = Number(bytes) || 0;
+    if (n <= 0) return "";
+    var units = ["B", "KB", "MB", "GB"];
+    var i = 0;
+    while (n >= 1024 && i < units.length - 1) { n /= 1024; ++i; }
+    return (i === 0 ? String(n) : n.toFixed(n < 10 ? 1 : 0)) + " " + units[i];
+}
+
+// LibGen editions come from its Tankorent site file (sites/libgen.json): the
+// site's addresses and its results table live there, so a moved mirror is an
+// add-on update. `sites` is the TankorentSites service; returns a canceller.
+function searchLibgen(title, author, done, epubOnly, sites) {
     var term = (title || "") + (author ? " " + author : "");
-    if (!term.trim()) { done([]); return; }
-    // &nc= cache-buster: the app's shared NAM prefers-cache (built for images) — without a unique
-    // param a slow/partial first scrape gets cached and every later view shows the stunted list.
-    var url = LIBGEN + "/index.php?req=" + encodeURIComponent(term)
-            + "&topics%5B%5D=l&topics%5B%5D=f&nc=" + Date.now();
-    requestText(url, function(html) {
-        if (!html) { done([]); return; }
-        var tm = html.match(/<table[^>]*id="tablelibgen"[^>]*>([\s\S]*?)<\/table>/i);
-        if (!tm) { done([]); return; }
-        var body = tm[1].replace(/<(br|wbr|hr)\s*\/?>/gi, " ");
-        var rows = body.match(/<tr[^>]*>[\s\S]*?<\/tr>/gi) || [];
+    if (!term.trim() || !sites) { done([]); return { cancel: function() {} }; }
+    var request = sites.search("libgen", term, "books", function(rows, error) {
+        if (error) console.warn("[LibGen] search failed (" + error + ")");
         var out = [];
-        for (var i = 0; i < rows.length; i++) {
-            var md5m = rows[i].match(/(?:ads|get)\.php\?[^"']*md5=([a-fA-F0-9]{32})/i);
-            if (!md5m) continue;                       // skips the header row
-            var c = cellsOf(rows[i]);
-            if (c.length < 9) continue;
-            var ed = {
+        rows = rows || [];
+        for (var i = 0; i < rows.length && out.length < 40; i++) {
+            var row = rows[i] || {};
+            var md5m = String(row.detailsUrl || "").match(/md5=([a-fA-F0-9]{32})/);
+            if (!md5m) continue;
+            var facts = row.facts || {};
+            out.push({
                 md5: md5m[1].toLowerCase(),
-                format: stripHtml(c[7]).toLowerCase(),
-                size: stripHtml(c[6]),
-                year: stripHtml(c[3]),
-                language: stripHtml(c[4]),
-                detailUrl: LIBGEN + "/ads.php?md5=" + md5m[1],
+                format: String(facts.format || "").toLowerCase(),
+                size: libgenSizeText(row.sizeBytes),
+                year: facts.year || "",
+                language: facts.language || "",
+                detailUrl: row.detailsUrl,
                 best: false
-            };
-            out.push(ed);
-            if (out.length >= 40) break;   // gather generously; the cascade filters down a tier
+            });
         }
         // Cascade to the best-available renderable tier, then recommend the first of it.
         var shown = cascadeEditions(out, epubOnly).slice(0, 12);
         for (var k = 0; k < shown.length; k++) shown[k].best = (k === 0);
         done(shown, !!epubOnly && shown.length === 0 && out.length > 0);
     });
+    return { cancel: function() { sites.cancel(request); } };
 }

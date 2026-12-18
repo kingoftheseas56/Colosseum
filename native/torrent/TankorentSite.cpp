@@ -145,6 +145,14 @@ TorrentResult buildResult(const TankorentSite &site, const RawRow &raw,
     result.leechers = static_cast<int>(qBound<qint64>(0, TankorentSiteParse::count(valueOf(QStringLiteral("leechers"))), qint64(INT_MAX)));
     result.publishDate = TankorentSiteParse::date(valueOf(QStringLiteral("published")));
     result.detailsUrl = details;
+    if (site.links == QLatin1String("direct")) {
+        for (const auto &name : {QStringLiteral("author"), QStringLiteral("year"), QStringLiteral("language"),
+                                 QStringLiteral("format"), QStringLiteral("fileName")}) {
+            const QString value = valueOf(name).simplified();
+            if (!value.isEmpty())
+                result.facts.insert(name, value.left(kMaxTitleLength));
+        }
+    }
     result.sourceKey = site.id;
     result.sourceName = site.name;
 
@@ -348,6 +356,10 @@ bool TankorentSite::fromJson(const QByteArray &json, TankorentSite &out, QString
         s.resolve.path = resolve.value(QStringLiteral("request")).toObject()
                              .value(QStringLiteral("path")).toString();
         s.resolve.response = resolve.value(QStringLiteral("response")).toString(QStringLiteral("html"));
+        s.resolve.idPath = resolve.value(QStringLiteral("idPath")).toString();
+        if (!s.resolve.idPath.isEmpty() && (!s.resolve.idPath.startsWith(QLatin1Char('/'))
+                                            || !s.resolve.idPath.contains(QStringLiteral("{id}"))))
+            return fail(error, QStringLiteral("resolve.idPath must be a path with {id}"));
         if (s.resolve.path.isEmpty())
             return fail(error, QStringLiteral("resolve.request.path is empty"));
         if (s.resolve.response != QLatin1String("html") && s.resolve.response != QLatin1String("json"))

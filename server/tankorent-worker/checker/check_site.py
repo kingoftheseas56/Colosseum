@@ -32,7 +32,9 @@ FIELDS = {"title", "magnet", "infoHash", "torrentUrl", "downloadUrl", "detailsUr
           "size", "seeders", "leechers", "published", "category", "uploader",
           "trusted", "remake", "fileName", "format",
           # edition facts (audiobooks), read by the resolve stage
-          "author", "narrator", "bitrate", "edition", "language"}
+          "author", "narrator", "bitrate", "edition", "language",
+          # edition facts (books), read from LibGen's results table
+          "year"}
 
 
 class SiteError(Exception):
@@ -63,6 +65,9 @@ def validate(site: dict) -> list[str]:
                 errs.append(f"{stage}.fields.{name} is not a known field")
             if spec.get("parse") and spec["parse"] not in PARSERS:
                 errs.append(f"{stage}.fields.{name}: unknown parser {spec['parse']}")
+    id_path = site.get("resolve", {}).get("idPath")
+    if id_path is not None and (not str(id_path).startswith("/") or "{id}" not in str(id_path)):
+        errs.append("resolve.idPath must be a path with {id}")
     urls = site.get("mirrors", {}).get("urls", [])
     if not urls:
         errs.append("mirrors.urls is empty")

@@ -32,6 +32,7 @@ struct TankorentSiteResolve {
     bool present = false;
     QStringList prefer; // direct mirror labels, best first
     QString path;       // template; {detailsUrl} is the row's details link
+    QString idPath;     // optional: the same page from the site's own file id ({id}), for retries
     QString response;   // "html" | "json"
     QHash<QString, TankorentSiteField> fields;
 };

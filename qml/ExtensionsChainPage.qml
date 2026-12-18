@@ -106,7 +106,6 @@ Item {
                     || root.isInstalled("colosseum.well.indexers")
         case "books":
             return root.isInstalled("colosseum.well.indexers")
-                    || root.isInstalled("colosseum.well.libgen")
         case "audiobook":
             return root.isInstalled("colosseum.well.indexers")
         case "tv":
@@ -858,11 +857,6 @@ Item {
             }
             ChainWire {
                 startX: stage.width * 0.50; startY: 564
-                endX: stage.width * 0.5795; endY: 732
-                active: root.isInstalled("colosseum.well.libgen")
-            }
-            ChainWire {
-                startX: stage.width * 0.50; startY: 564
                 endX: stage.width * 0.42; endY: 732
                 active: root.isInstalled("colosseum.well.indexers")
             }
@@ -891,11 +885,6 @@ Item {
                 startX: stage.width * 0.42; startY: 864
                 endX: stage.width * 0.4175; endY: 1044
                 active: root.isInstalled("colosseum.well.indexers")
-            }
-            ChainWire {
-                startX: stage.width * 0.5795; startY: 864
-                endX: stage.width * 0.4175; endY: 1044
-                active: root.isInstalled("colosseum.well.libgen")
             }
             ChainWire {
                 startX: stage.width * 0.42; startY: 864
@@ -983,14 +972,6 @@ Item {
                     modelIcon: "../assets/addon-logos/tankorent.png"
                     xPct: 0.3525
                     isShared: true
-                }
-                ListElement {
-                    modelExtensionId: "colosseum.well.libgen"
-                    modelTitle: "LibGen"
-                    modelSubtitle: "Book source"
-                    modelIcon: "../assets/addon-logos/libgen.ico"
-                    xPct: 0.512
-                    isShared: false
                 }
                 ListElement {
                     modelExtensionId: "com.stremio.torrentio.addon"

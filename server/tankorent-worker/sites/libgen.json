@@ -1,0 +1,93 @@
+{
+  "format": 1,
+  "id": "libgen",
+  "name": "LibGen",
+  "version": "2026.12.18",
+  "worlds": [
+    "biblio"
+  ],
+  "access": "public",
+  "links": "direct",
+  "mirrors": {
+    "strategy": "ordered",
+    "urls": [
+      "https://libgen.la",
+      "https://libgen.bz",
+      "https://libgen.li",
+      "https://libgen.gl",
+      "https://libgen.vg"
+    ]
+  },
+  "politeness": {
+    "minIntervalMs": 1500,
+    "maxConcurrent": 1
+  },
+  "search": {
+    "request": {
+      "method": "GET",
+      "path": "/index.php?req={query}&topics%5B%5D=l&topics%5B%5D=f&res=50"
+    },
+    "response": "html",
+    "rows": "#tablelibgen > tbody > tr",
+    "fields": {
+      "title": {
+        "from": "td:nth-child(1) a[href^=\"edition.php\"]"
+      },
+      "author": {
+        "from": "td:nth-child(2)"
+      },
+      "year": {
+        "from": "td:nth-child(4)"
+      },
+      "language": {
+        "from": "td:nth-child(5)"
+      },
+      "size": {
+        "from": "td:nth-child(7)",
+        "parse": "size"
+      },
+      "format": {
+        "from": "td:nth-child(8)"
+      },
+      "detailsUrl": {
+        "from": "td:nth-child(9) a[href*=\"ads.php?md5=\"]",
+        "attr": "href",
+        "parse": "url"
+      }
+    }
+  },
+  "resolve": {
+    "idPath": "/ads.php?md5={id}",
+    "request": {
+      "method": "GET",
+      "path": "{detailsUrl}"
+    },
+    "response": "html",
+    "fields": {
+      "downloadUrl": {
+        "from": "a[href*=\"get.php?md5=\"]",
+        "attr": "href",
+        "all": true,
+        "parse": "url"
+      }
+    },
+    "prefer": [
+      "GET"
+    ]
+  },
+  "categories": {
+    "search": {
+      "books": ""
+    }
+  },
+  "canary": {
+    "query": "dune frank herbert",
+    "world": "books",
+    "minResults": 5,
+    "requireFields": [
+      "title",
+      "detailsUrl",
+      "format"
+    ]
+  }
+}

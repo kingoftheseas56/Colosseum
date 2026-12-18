@@ -43,11 +43,11 @@
 namespace {
 
 // GetComics fronts with Cloudflare-adjacent checks: a browser UA + the site
-// Referer is what the live-proven curl path used (2026-07-04).
+// The Referer is the release page's own site (live-proven with curl 2026-07-04),
+// so GetComics' addresses come only from its Tankorent site file.
 constexpr const char* kUserAgent =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36";
-constexpr const char* kReferer = "https://getcomics.org/";
 
 constexpr qint64 kDiskSpaceSafetyBytes = 50LL * 1024 * 1024;
 constexpr int    kProgressThrottleMs    = 500;
@@ -1066,9 +1066,12 @@ void ComicDownloader::downloadIssue(const QString& issueIdIn, const QString& pos
         if (it.value().id == id) return;
 
     const QUrl sourcePage(postUrl);
-    if (sourcePage.scheme() == "https" && sourcePage.userInfo().isEmpty()
-        && !sourcePage.hasQuery() && !sourcePage.hasFragment()
-        && (sourcePage.host() == "getcomics.org" || sourcePage.host() == "getcomics.info"))
+    const auto site = TankorentSiteCatalog::load(TankorentSiteCatalog::defaultDirectory())
+                          .value(QStringLiteral("getcomics"));
+    // A release page must be on one of the addresses GetComics' site file lists.
+    const bool releasePage = sourcePage.userInfo().isEmpty() && sourcePage.port(-1) == -1
+        && site.hostAllowed(sourcePage);
+    if (releasePage && !sourcePage.hasQuery() && !sourcePage.hasFragment())
         TransferJournal::instance().remember("comic:" + id, {{"page", postUrl},
             {"series", seriesId}, {"title", seriesTitle}, {"label", issueLabel}, {"bytes", expectedBytes}});
 
@@ -1130,14 +1133,10 @@ void ComicDownloader::downloadIssue(const QString& issueIdIn, const QString& pos
     }
 
     // Resolve the FULL signed DOWNLOAD NOW href from the release post.
-    if (sourcePage.scheme() != "https" || !sourcePage.userInfo().isEmpty()
-        || sourcePage.port(-1) != -1
-        || (sourcePage.host() != "getcomics.org" && sourcePage.host() != "getcomics.info")) {
+    if (!releasePage) {
         emit failed(id, QStringLiteral("Invalid GetComics release page."));
         return;
     }
-    const auto site = TankorentSiteCatalog::load(TankorentSiteCatalog::defaultDirectory())
-                          .value(QStringLiteral("getcomics"));
     const auto details = TankorentSiteResolver::requestUrl(site, postUrl);
     if (!site.engineSupports() || site.links != "direct" || details.host() != sourcePage.host()
         || details.port(-1) != -1) {
@@ -1420,7 +1419,10 @@ void ComicDownloader::issueAttempt(InFlight& f)
     f.transfer.prepare(req, f.receivedBytes);
     req.setTransferTimeout(60000);
     req.setRawHeader("User-Agent", kUserAgent);
-    req.setRawHeader("Referer", kReferer);
+    const QUrl releasePage(f.postUrl);
+    if (!releasePage.host().isEmpty())
+        req.setRawHeader("Referer", (releasePage.scheme() + QStringLiteral("://") + releasePage.host()
+                                     + QLatin1Char('/')).toUtf8());
     req.setRawHeader("Accept", "*/*");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::NoLessSafeRedirectPolicy);

@@ -260,15 +260,19 @@ Item {
     // Arc 19: injectable service seams preserve production defaults while letting the
     // foreground Read contract run deterministically in an offscreen harness.
     property var extensionsRef: (typeof Extensions !== "undefined") ? Extensions : null
-    readonly property bool libgenEnabled: {
-        var owner = detail.extensionsRef
-        if (!owner || !owner.installed) return false
-        var rows = (owner.revision, owner.installed()) || []
-        for (var i = 0; i < rows.length; ++i)
-            if (rows[i].id === "colosseum.well.libgen") return rows[i].enabled === true
-        return false
-    }
+    readonly property bool libgenEnabled: ExtensionCatalog.libgenEnabled(detail.extensionsRef)
     property int libgenGeneration: 0
+    property var libgenRequest: null
+    // LibGen is a Tankorent site: install Tankorent, or turn LibGen back on in it.
+    function enableLibgen(resume) {
+        if (detail.libgenEnabled) return false
+        if (!detail.tankorentEnabled)
+            return detail.requestSource("colosseum.well.indexers", resume)
+        const owner = detail.extensionsRef
+        if (!owner?.setTankorentLibgenSelected || !owner.setTankorentLibgenSelected(true)) return false
+        if (resume) Qt.callLater(resume)
+        return true
+    }
     onLibgenEnabledChanged: {
         detail.loadLibgenEditions()
         if (!detail.libgenEnabled)
@@ -678,20 +682,23 @@ Item {
 
     function loadLibgenEditions() {
         var gen = ++detail.libgenGeneration
+        if (detail.libgenRequest) detail.libgenRequest.cancel()
+        detail.libgenRequest = null
         detail.editions = []
         detail.unsupportedEditions = false
         detail.edLoading = false
         if (!detail.libgenEnabled || !detail.book || !detail.book.title) return
         detail.edLoading = true
         const queryBook = detail.currentBookDetails()
-        BiblioApi.searchLibgen(queryBook.title, queryBook.author, function(eds, unsupported) {
+        detail.libgenRequest = BiblioApi.searchLibgen(queryBook.title, queryBook.author, function(eds, unsupported) {
             if (!detail || gen !== detail.libgenGeneration || !detail.libgenEnabled) return
+            detail.libgenRequest = null
             detail.unsupportedEditions = !!unsupported
             detail.editions = eds
             detail.edLoading = false
             detail.refreshLocal()
             detail._resolvePendingLookup(detail.pendingReadGeneration)
-        }, detail.epubOnly)
+        }, detail.epubOnly, typeof TankorentSites !== "undefined" ? TankorentSites : null)
     }
 
     // ── torrents: live federated indexer search for this book (BookTorrents facade) ──
@@ -938,7 +945,7 @@ Item {
         if (transport === "books" && stateName !== "done" && !detail._inFlight(stateName)
                 && !detail.libgenEnabled) {
             detail._invalidateReadIntent()
-            detail.readError = "LibGen is disabled in Extensions"
+            detail.readError = qsTr("LibGen is off. Turn it on in Tankorent.")
             return false
         }
         if (transport === "torrent" && stateName !== "done" && !detail._inFlight(stateName)
@@ -1069,8 +1076,7 @@ Item {
             detail.readError = detail.unsupportedBookMessage()
             return false
         }
-        if (!detail.libgenEnabled && detail.booksRef
-                && detail.requestSource("colosseum.well.libgen", detail.readBook)) return true
+        if (!detail.libgenEnabled && detail.booksRef && detail.enableLibgen(detail.readBook)) return true
         detail.readError = qsTr("No tracked readable source yet")
         return false
     }
@@ -1153,7 +1159,7 @@ Item {
             var st = detail._status(detail.booksRef, String(ed.md5))
             if (String(st.state || "") === "done" || detail._inFlight(String(st.state || ""))) return
             if (!detail.libgenEnabled) {
-                if (!detail.requestSource("colosseum.well.libgen", function() { detail.downloadEdition(ed) }))
+                if (!detail.enableLibgen(function() { detail.downloadEdition(ed) }))
                     detail.readError = qsTr("LibGen is needed to download this edition.")
                 return
             }
@@ -2135,7 +2141,7 @@ Item {
                                     objectName: "biblioSetUpLibGen"
                                     visible: !!detail.booksRef && !detail.libgenEnabled
                                     text: qsTr("Find editions")
-                                    onClicked: detail.requestSource("colosseum.well.libgen")
+                                    onClicked: detail.enableLibgen()
                                 }
 
                                 Repeater {

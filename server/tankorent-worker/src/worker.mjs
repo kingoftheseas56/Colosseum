@@ -1,5 +1,6 @@
 import siteGetComics from '../sites/getcomics.json' with { type: 'json' };
 import siteAudioBookBay from '../sites/audiobookbay.json' with { type: 'json' };
+import siteLibgen from '../sites/libgen.json' with { type: 'json' };
 import siteBlackHoleBay from '../sites/blackholebay.json' with { type: 'json' };
 import siteExtTorrents from '../sites/exttorrents.json' with { type: 'json' };
 import siteNyaa from '../sites/nyaa.json' with { type: 'json' };
@@ -9,7 +10,7 @@ import siteTorrentsCsv from '../sites/torrentscsv.json' with { type: 'json' };
 // Tankorent site files (docs/tankorent/site-format.md). The app downloads these
 // when Tankorent is installed and searches each site from the user's device;
 // this Worker only hands them out.
-export const SITE_FILES = Object.freeze([sitePirateBay, siteTorrentsCsv, siteExtTorrents, siteNyaa, siteBlackHoleBay, siteAudioBookBay, siteGetComics]);
+export const SITE_FILES = Object.freeze([sitePirateBay, siteTorrentsCsv, siteExtTorrents, siteNyaa, siteBlackHoleBay, siteAudioBookBay, siteGetComics, siteLibgen]);
 export const SITES_REVISION = SITE_FILES.map(site => `${site.id}@${site.version}`).join(',');
 
 const CONTRACT_VERSION = 1;

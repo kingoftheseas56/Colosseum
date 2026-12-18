@@ -18,6 +18,11 @@ function abbEnabled(owner) {
     return sourceEnabled(owner, "colosseum.well.indexers") && owner.tankorentAbbSelected !== false;
 }
 
+// LibGen lives inside Tankorent (sites/libgen.json) behind its own switch.
+function libgenEnabled(owner) {
+    return sourceEnabled(owner, "colosseum.well.indexers") && owner.tankorentLibgenSelected !== false;
+}
+
 function sourceEnabled(owner, id) {
     if (!owner || !owner.installed) return false;
     var rows = (owner.revision, owner.installed()) || [];
@@ -319,7 +324,6 @@ function isWell(entry) {
 // ─────────────────────────────────────────────────────────────────────────────
 var JOB = {
     "colosseum.well.tankoyomi":          "chapter pages",
-    "colosseum.well.libgen":            "book files",
     "colosseum.well.indexers":          "manga, comics, books and audiobooks",
 };
 

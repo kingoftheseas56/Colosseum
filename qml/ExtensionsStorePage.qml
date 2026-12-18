@@ -1384,7 +1384,7 @@ Item {
             Switch {
                 id: tankorentGetComicsSwitch
                 KeyNavigation.up: root.tvMode ? tankorentAbbSwitch : null
-                KeyNavigation.down: root.tvMode ? tankorentConfiguration.standardButton(Dialog.Close) : null
+                KeyNavigation.down: root.tvMode ? tankorentLibgenSwitch : null
                 objectName: "tankorentGetComicsSwitch"
                 text: qsTr("GetComics direct downloads")
                 checked: root.registry?.tankorentGetComicsSelected === true
@@ -1392,6 +1392,20 @@ Item {
                     if (!root.registry?.setTankorentGetComicsSelected(checked)) {
                         checked = Qt.binding(function() { return root.registry?.tankorentGetComicsSelected === true })
                         root.showInstallError(qsTr("Couldn't save the GetComics setting. Try again."))
+                    }
+                }
+            }
+            Switch {
+                id: tankorentLibgenSwitch
+                KeyNavigation.up: root.tvMode ? tankorentGetComicsSwitch : null
+                KeyNavigation.down: root.tvMode ? tankorentConfiguration.standardButton(Dialog.Close) : null
+                objectName: "tankorentLibgenSwitch"
+                text: qsTr("LibGen books")
+                checked: root.registry?.tankorentLibgenSelected === true
+                onToggled: {
+                    if (!root.registry?.setTankorentLibgenSelected(checked)) {
+                        checked = Qt.binding(function() { return root.registry?.tankorentLibgenSelected === true })
+                        root.showInstallError(qsTr("Couldn't save the LibGen setting. Try again."))
                     }
                 }
             }

@@ -264,7 +264,7 @@ private slots:
         QVERIFY(file.open(QIODevice::ReadOnly));
         const auto saved = QJsonDocument::fromJson(file.readAll()).object();
         QCOMPARE(saved.value("extensions").toArray(), QJsonArray::fromVariantList(expected));
-        QCOMPARE(saved.value("defaultsVersion").toInt(), 24);
+        QCOMPARE(saved.value("defaultsVersion").toInt(), 25);
         file.close();
         ExtensionsStore restarted(nullptr);
         QCOMPARE(QJsonArray::fromVariantList(restarted.installed()), QJsonArray::fromVariantList(expected));
@@ -318,30 +318,41 @@ private slots:
         QVERIFY(restarted.tankorentAbbEnabled());
     }
 
-    void bundled_wells_can_be_reinstalled_data()
+    void migrate_libgen_data()
     {
-        QTest::addColumn<QString>("id");
-        QTest::addColumn<QString>("url");
-        QTest::newRow("libgen") << QStringLiteral("colosseum.well.libgen")
-            << QStringLiteral("colosseum://well/libgen");
+        QTest::addColumn<bool>("enabled");
+        QTest::newRow("enabled") << true;
+        QTest::newRow("disabled") << false;
     }
 
-    void bundled_wells_can_be_reinstalled()
+    // LibGen's own row folds into Tankorent (generation 25), carrying its switch.
+    void migrate_libgen()
     {
-        QFETCH(QString, id);
-        QFETCH(QString, url);
+        QFETCH(bool, enabled);
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/extensions";
+        QVERIFY(QDir().mkpath(dir));
+        QFile file(dir + "/installed.json");
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const QString legacy = "colosseum.well.libgen";
+        const QJsonObject lg{{"id", legacy}, {"transportUrl", "colosseum://well/libgen"},
+            {"enabled", enabled}, {"manifest", QJsonObject{{"id", legacy}}}};
+        const QJsonObject addon{{"id", "colosseum.well.indexers"}, {"enabled", true},
+            {"transportUrl", "https://example.test/manifest.json"},
+            {"manifest", QJsonObject{{"id", "colosseum.well.indexers"}}}};
+        QVERIFY(file.write(QJsonDocument(QJsonObject{{"defaultsVersion", 24},
+            {"tankorentGetComicsSelected", false}, {"extensions", QJsonArray{lg, addon}}}).toJson()) > 0);
+        file.close();
         ExtensionsStore store(nullptr);
-        QVERIFY(!store.isInstalled(id));
-        store.install(url);
-        QVERIFY(store.isInstalled(id));
-        store.removeInstance(url);
-        QVERIFY(!store.isInstalled(id));
-
-        QSignalSpy installed(&store, &ExtensionsStore::installFinished);
-        store.install(url);
-        QCOMPARE(installed.count(), 1);
-        QVERIFY(store.isInstalled(id));
-        QVERIFY(findById(store.installed(), id).value(QStringLiteral("enabled")).toBool());
+        QVERIFY(!store.isInstalled(legacy));
+        QCOMPARE(store.tankorentLibgenEnabled(), enabled);
+        // An earlier generation's choice is not re-read from a missing row.
+        QVERIFY(!store.tankorentGetComicsSelected());
+        QVERIFY(store.setTankorentLibgenSelected(!enabled));
+        ExtensionsStore restarted(nullptr);
+        QCOMPARE(restarted.tankorentLibgenEnabled(), !enabled);
+        // The old address no longer installs a separate LibGen.
+        restarted.install("colosseum://well/libgen");
+        QVERIFY(!restarted.isInstalled(legacy));
     }
 
     void defaults_upgrade_does_not_reinstall_tankorent()
@@ -651,7 +662,7 @@ private slots:
         QFile verify(path);
         QVERIFY(verify.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(verify.readAll()).object()
-                     .value(QStringLiteral("defaultsVersion")).toInt(), 24);
+                     .value(QStringLiteral("defaultsVersion")).toInt(), 25);
     }
 
     void generation_14_worker_migration_preserves_tankoyomi_user_state()
@@ -711,7 +722,7 @@ private slots:
         QFile verify(path);
         QVERIFY(verify.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(verify.readAll()).object()
-                     .value(QStringLiteral("defaultsVersion")).toInt(), 24);
+                     .value(QStringLiteral("defaultsVersion")).toInt(), 25);
     }
 
     void generation_14_custom_tankoyomi_url_is_not_overwritten()

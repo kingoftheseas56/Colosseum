@@ -152,7 +152,8 @@ with `server/tankorent-worker/checker/check_site.py`.
 `infoHash`, `torrentUrl`, or `detailsUrl` with a `resolve` stage. A direct row
 needs `title` plus `downloadUrl`, or `detailsUrl` with a `resolve` stage
 (LibGen-style sites: results page, then mirror page, then the file).
-Direct rows may also give `fileName` and `format` (`epub`, `cbz`, `m4b`...). A magnet the
+Direct rows may also give `fileName`, `format` (`epub`, `cbz`, `m4b`...), `author`,
+`year` and `language`; Colosseum shows them as the edition's facts. A magnet the
 site gives is **kept whole** (trackers, `xt` v1 and v2); the engine only builds a
 magnet from a bare hash when the site gives nothing else.
 
@@ -175,6 +176,11 @@ rows). Runs when the user opens or downloads a result, never for the whole list.
 
 Today's worker fetches up to 30 detail pages per search, eagerly; this stage
 replaces that with one fetch for the one result the user picks.
+
+A direct site may add `"idPath": "/ads.php?md5={id}"`: the same page built from
+the site's own file id, on each of its `mirrors` in order. Downloads uses it to
+fetch a fresh link for a file it already knows (a retry, a queued book) without
+searching again; LibGen's links expire within minutes. (Added 2026-12-18.)
 
 ### `categories`: site categories → Colosseum worlds
 

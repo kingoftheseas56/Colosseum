@@ -429,15 +429,13 @@ Item {
             ListElement {
                 tileName: "Tankorent"; extensionId: "colosseum.well.indexers"; icon: "../assets/addon-logos/tankorent.png"; tileKind: "tankorent"; downloadable: true
             }
-            ListElement {
-                tileName: "LibGen"; extensionId: "colosseum.well.libgen"; icon: "../assets/addon-logos/libgen.ico"; tileKind: "libgen"; downloadable: true
-            }
         }
 
         Row {
             id: tileRow
             anchors.centerIn: parent
-            width: root.width < 1250 ? 1053 : 1276
+            // Sized by its tiles (no fixed width), so the row stays centred as
+            // sources fold into Tankorent.
             height: root.width < 1250 ? 148 : 166
             spacing: root.width < 1250 ? 11 : 20
             transformOrigin: Item.Center

@@ -31,7 +31,11 @@
 
 namespace {
 
-constexpr const char* kLibGenBase = "https://libgen.li";
+BookDownloader::Source& librarySource()
+{
+    static BookDownloader::Source source;
+    return source;
+}
 
 // Match LibGen's UA — some CDNs (cdn2.booksdl.lc) flag bare Qt / curl defaults.
 constexpr const char* kUserAgent =
@@ -486,16 +490,36 @@ void BookDownloader::downloadBook(const QString& md5In, const QString& suggested
     startQueuedDownload();
 }
 
+void BookDownloader::setSource(Source source)
+{
+    librarySource() = std::move(source);
+}
+
 void BookDownloader::startResolution(InFlight job)
 {
     // The resolver and transfer share one slot: signed keys never age in the queue.
+    const auto &source = librarySource();
+    job.pages = source.pages ? source.pages(job.md5) : QList<QUrl>();
+    if (job.pages.isEmpty() || !source.links) {
+        const QString md5 = job.md5;
+        qWarning() << "[BookDownloader] no LibGen site file for" << md5;
+        QPointer<BookDownloader> guard(this);
+        emit failed(md5, tr("LibGen is off or its Tankorent site file is missing. Turn on LibGen in Tankorent."));
+        if (guard) startQueuedDownload();
+        return;
+    }
     const QString md5 = job.md5;
-    const QUrl target(QStringLiteral("%1/ads.php?md5=%2").arg(QString::fromLatin1(kLibGenBase), md5));
-    QNetworkRequest req(target);
+    requestPage(std::move(job));
+    emit resolving(md5);
+}
+
+void BookDownloader::requestPage(InFlight job)
+{
+    QNetworkRequest req(job.pages.first());
     req.setTransferTimeout(requestTimeout(m_nam));
     req.setRawHeader("User-Agent", kUserAgent);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
+                     QNetworkRequest::SameOriginRedirectPolicy);
 
     QNetworkReply* reply = m_nam->get(req);
     m_resolving.insert(reply, std::move(job));
@@ -513,7 +537,6 @@ void BookDownloader::startResolution(InFlight job)
     });
     connect(reply, &QNetworkReply::finished, this, [this, reply]() { onResolveFinished(reply); });
     deadline->start(requestTimeout(m_nam));
-    emit resolving(md5);
 }
 
 void BookDownloader::onResolveFinished(QNetworkReply* reply)
@@ -522,58 +545,32 @@ void BookDownloader::onResolveFinished(QNetworkReply* reply)
     InFlight job = m_resolving.take(reply);
     const QNetworkReply::NetworkError err = reply->error();
     const QByteArray body = err == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+    const QUrl page = reply->url();
     const QString reason = networkFailure(QStringLiteral("Book link resolution"), reply);
     reply->deleteLater();
 
     if (job.md5.isEmpty()) return;  // cancelled or retired reply
 
-    const QStringList urls = err == QNetworkReply::NoError ? parseResolveHtml(body) : QStringList();
+    const auto &source = librarySource();
+    const QStringList urls = err == QNetworkReply::NoError && source.links
+        ? source.links(body, page) : QStringList();
     if (err != QNetworkReply::NoError || urls.isEmpty()) {
         const QString failure = err != QNetworkReply::NoError ? reason
-            : QStringLiteral("LibGen /ads.php returned no get.php links");
-        qWarning() << "[BookDownloader] resolver:" << failure;
+            : QStringLiteral("LibGen's waiting page had no download links");
+        qWarning() << "[BookDownloader] resolver:" << page.host() << failure;
+        // One LibGen address down is not the book unavailable: try the next.
+        job.pages.removeFirst();
+        if (!job.pages.isEmpty()) {
+            requestPage(std::move(job));
+            return;
+        }
         QPointer<BookDownloader> guard(this);
         emit failed(job.md5, failure);
         if (guard) startQueuedDownload();
         return;
     }
-    qInfo() << "[BookDownloader] resolved" << urls.size() << "mirror URL(s) for" << job.md5;
+    qInfo() << "[BookDownloader] resolved" << urls.size() << "mirror URL(s) for" << job.md5 << "on" << page.host();
     startDownload(std::move(job), urls);
-}
-
-QStringList BookDownloader::parseResolveHtml(const QByteArray& html) const
-{
-    const QString text = QString::fromUtf8(html);
-    // Direct-download link: <a href="get.php?md5=X&key=Y">. RX( )RX delimiters
-    // so the embedded )" can't terminate the raw string early.
-    static const QRegularExpression kGetRe(
-        QStringLiteral(R"RX(<a[^>]*href="(get\.php\?[^"]*md5=[a-fA-F0-9]{32}[^"]*)"[^>]*>)RX"),
-        QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression kLibraryLolRe(
-        QStringLiteral(R"RX(<a[^>]*href="(https?://[^"]*library\.lol[^"]+)"[^>]*>)RX"),
-        QRegularExpression::CaseInsensitiveOption);
-
-    QStringList urls;
-    QSet<QString> seen;
-    auto pushUnique = [&](const QString& c) {
-        if (c.isEmpty() || seen.contains(c)) return;
-        seen.insert(c);
-        urls.append(c);
-    };
-
-    auto getIt = kGetRe.globalMatch(text);
-    while (getIt.hasNext()) {
-        QString rel = getIt.next().captured(1);
-        rel.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
-        pushUnique(QStringLiteral("%1/%2").arg(QString::fromLatin1(kLibGenBase), rel));
-    }
-    auto lolIt = kLibraryLolRe.globalMatch(text);
-    while (lolIt.hasNext()) {
-        QString url = lolIt.next().captured(1);
-        url.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
-        pushUnique(url);
-    }
-    return urls;
 }
 
 void BookDownloader::cancelDownload(const QString& md5In)
