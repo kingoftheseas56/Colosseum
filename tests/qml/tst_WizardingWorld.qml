@@ -489,6 +489,34 @@ Item {
             }
         }
 
+        function test_slowHorsesClosingQuote() {
+            const previousWorld = world.universeName
+            const previousWidth = harness.width
+            const previousHeight = harness.height
+            try {
+                world.universeName = "Slow Horses"
+                for (const size of [[1280, 672], [920, 700], [390, 844]]) {
+                    harness.width = size[0]
+                    harness.height = size[1]
+                    visitSection("Information")
+                    const folio = findChild(world, "wizardingInformationFolio")
+                    const leaf = findChild(folio, "wizardingSynopsisLeaf")
+                    const quote = findChild(leaf, "wizardingFolioQuote")
+                    const credit = findChild(leaf, "wizardingCreatorCredit")
+                    compare(credit.text, "Created by Mick Herron")
+                    verify(quote.visible && credit.visible)
+                    tryVerify(() => credit.mapToItem(leaf, 0, 0).y >= quote.y + quote.height + 12,
+                              1000, "Quote overlaps credit at width " + size[0])
+                    verifyInside(quote, leaf, folio.inset)
+                    verifyInside(credit, leaf, folio.inset)
+                }
+            } finally {
+                harness.width = previousWidth
+                harness.height = previousHeight
+                world.universeName = previousWorld
+            }
+        }
+
         function test_informationFolioDesktopCompactBoundsAndFinalScroll() {
             const previousWorld = world.universeName
             const previousWidth = harness.width

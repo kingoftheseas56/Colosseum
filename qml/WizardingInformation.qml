@@ -25,7 +25,10 @@ Rectangle {
     readonly property real leafWidth: (width - 14) / (compact ? 1 : 2)
     readonly property real inset: Math.min(50, Math.max(20, Math.min(viewportWidth * 0.04, leafWidth * 0.14)))
     readonly property real legacyLeavesHeight: Math.max(373, Math.max(leftCopy.implicitHeight, rightCopy.implicitHeight) + 2 * inset)
-    readonly property real folioLeavesHeight: Math.max(373, Math.max(synopsisCopy.implicitHeight, catalogueCopy.implicitHeight) + 2 * inset)
+    readonly property real creditGap: synopsisCopy.implicitHeight > 0 ? synopsisCopy.spacing : 0
+    readonly property real synopsisHeight: synopsisCopy.implicitHeight
+        + (centeredQuote ? quote.implicitHeight + creditGap : 0)
+    readonly property real folioLeavesHeight: Math.max(373, Math.max(synopsisHeight, catalogueCopy.implicitHeight) + 2 * inset)
     readonly property real leavesHeight: folioMode ? folioLeavesHeight : legacyLeavesHeight
     height: leaves.implicitHeight + 10
     radius: 12
@@ -86,7 +89,7 @@ Rectangle {
             objectName: "wizardingSynopsisLeaf"
             width: root.leafWidth
             height: root.folioMode
-                ? (root.compact ? Math.max(240, synopsisCopy.implicitHeight + 2 * root.inset) : root.leavesHeight)
+                ? (root.compact ? Math.max(240, root.synopsisHeight + 2 * root.inset) : root.leavesHeight)
                 : (root.compact ? leftCopy.implicitHeight + 2 * root.inset : root.leavesHeight)
             radius: 15
             gradient: Gradient {
@@ -111,9 +114,12 @@ Rectangle {
                 wrapMode: Text.WordWrap
             }
             Text {
+                id: quote
                 objectName: "wizardingFolioQuote"
                 visible: root.folioMode && root.centeredQuote
-                anchors.centerIn: parent
+                // Keep short quotes centered and leave the credit block its own space.
+                x: root.inset
+                y: Math.min((parent.height - height) / 2, synopsisCopy.y - root.creditGap - height)
                 width: parent.width - 2 * root.inset
                 horizontalAlignment: Text.AlignHCenter
                 text: root.summary
