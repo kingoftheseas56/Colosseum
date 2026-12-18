@@ -453,8 +453,8 @@ Pane {
         enabled:opacity>.1
         Behavior on opacity {NumberAnimation {duration:180}}
         ReadingTools {visible:!adjusting}
-        ActionDivider {visible:!adjusting && win.width>=620}
-        WindowTools {id:windowButtons}
+        ActionDivider {visible:windowButtons.visible && !adjusting && win.width>=620}
+        WindowTools {id:windowButtons;visible:!win.mobile}
     }
     component Stripes:Repeater {
                     id:strip
@@ -1297,7 +1297,7 @@ Pane {
         // Keep the slider clear of the spine when the right leaf is too
         // narrow to share with the window buttons.
         readonly property bool useLeft:material && columns===2 && !wideHead && leaf>=420
-        readonly property real available:useLeft?0:windowButtons.width+22
+        readonly property real available:useLeft || !windowButtons.visible ? 0 : windowButtons.width+22
         width:Math.min(620,((wideHead || useLeft)?leaf:win.width)-available-24)
         x:useLeft?(leaf-width)/2:win.width-available-((wideHead?leaf:win.width)-available+width)/2
         property int setting:0
