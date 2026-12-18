@@ -362,7 +362,7 @@ Pane {
         width:win.tiny?30:win.narrow?34:40;height:38
         hoverEnabled:true
         Accessible.name:hint
-        ToolTip.visible:hovered && !!hint
+        ToolTip.visible:hovered && !!hint && !win.contentsOpen && !win.coverMoving
         ToolTip.text:hint
         ToolTip.delay:430
         background:Rectangle {
@@ -521,7 +521,7 @@ Pane {
         padding:2
         hoverEnabled:true
         Accessible.name:hint
-        ToolTip.visible:hovered
+        ToolTip.visible:hovered && !win.contentsOpen && !win.coverMoving
         ToolTip.text:hint
         ToolTip.delay:450
         icon.source:win.assets+"icons/reader2/"+glyph+".svg"
