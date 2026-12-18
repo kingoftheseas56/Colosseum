@@ -1476,7 +1476,8 @@ void ExtensionsStore::preview(const QString& rawUrl)
 {
     const QString url = normalizeUrl(rawUrl);
     if (url.compare(QLatin1String(kLegacyNyaaUrl), Qt::CaseInsensitive) == 0
-        || url.compare(QStringLiteral("colosseum://well/audiobookbay"), Qt::CaseInsensitive) == 0) {
+        || url.compare(QStringLiteral("colosseum://well/audiobookbay"), Qt::CaseInsensitive) == 0
+        || url.compare(QStringLiteral("colosseum://well/libgen"), Qt::CaseInsensitive) == 0) {
         emit previewFailed(url, tr("This source is configured in Tankorent."));
         return;
     }

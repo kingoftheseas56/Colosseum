@@ -266,6 +266,7 @@ TestCase {
             property bool tankorentAbbSelected: true
             property int revision: 0
             function installed() { return sourceIds.map(id => ({ id: id, enabled: true })) }
+            function setTankorentAbbSelected(selected) { tankorentAbbSelected = selected; return true }
         }
     }
 
@@ -547,12 +548,10 @@ TestCase {
         const detail = view.flow.currentPage
         const action = findChild(detail, "audiobookPrimaryAction")
         compare(detail.primary.kind, "extensions")
+        // The button turns AudioBookBay back on in Tankorent and carries on with the lookup.
         action.triggered()
+        verify(extensions.tankorentAbbSelected)
         compare(view.flow.currentPage, detail)
-        compare(view.flow.abb.requests, 0)
-
-        extensions.tankorentAbbSelected = true
-        action.triggered()
         compare(detail.primary.kind, "lookup")
         compare(view.flow.abb.requests, 1)
 

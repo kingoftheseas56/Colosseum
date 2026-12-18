@@ -487,7 +487,6 @@ Item {
                             width: tileItem.tileKind === "tankoyomi" ? parent.width * 0.60
                                   : tileItem.tileKind === "database" ? parent.width * 0.60
                                   : tileItem.tileKind === "universes" ? parent.width * 0.60
-                                  : (tileItem.tileKind === "libgen") ? parent.width * 0.55
                                   : parent.width * 0.58
                             height: width
                             sourceComponent: tileItem.tileKind === "universes" ? universeIcon : imageIcon

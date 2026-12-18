@@ -43,10 +43,17 @@ FocusScope {
     signal fullscreenRequested()
     signal quitRequested()
 
+    // AudioBookBay is a Tankorent site: install Tankorent, or turn AudioBookBay back on in it.
     function requestAudioBookBay(owner, resume) {
-        if (ExtensionCatalog.sourceEnabled(extensions, "colosseum.well.indexers")
-                || !EssentialInstall.request(owner, flow.Window.window, "colosseum.well.indexers", resume))
+        if (ExtensionCatalog.sourceEnabled(extensions, "colosseum.well.indexers")) {
+            if (extensions?.tankorentAbbSelected === false && extensions.setTankorentAbbSelected?.(true)) {
+                if (resume) resume()
+                return
+            }
             flow.openExtensionsRequested()
+        } else if (!EssentialInstall.request(owner, flow.Window.window, "colosseum.well.indexers", resume)) {
+            flow.openExtensionsRequested()
+        }
     }
 
     property int downloadsRevision: 0
