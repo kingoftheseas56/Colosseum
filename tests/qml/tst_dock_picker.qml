@@ -704,7 +704,7 @@ Item {
             verify(!extensions.visible && !activity.visible)
             bar.extensionsActive = true
             verify(extensions.visible && !activity.visible)
-            tryCompare(findChild(bar, "taskbarDock"), "width", 310)
+            tryCompare(findChild(bar, "taskbarDock"), "width", 296)
             bar.extensionsActive = false
             bar.historyStatsActive = true
             verify(!extensions.visible && activity.visible)
@@ -726,7 +726,7 @@ Item {
 
             bar.screenshotAvailable = true
             verify(camera.visible)
-            tryCompare(dock, "width", closedWidth + 60)
+            tryCompare(dock, "width", closedWidth + 54)
             tryVerify(() => camera.mapToItem(dock, camera.width, 0).x <= dock.width)
             mouseClick(camera)
             compare(captures.count, 1)
@@ -792,12 +792,12 @@ Item {
             const action = findChild(button, "taskbarVinylHudAction")
             const underline = findChild(button, "taskbarVinylHudUnderline")
             const dot = findChild(button, "taskbarVinylHudPlayingDot")
-            compare(bar.closedWidth, closedWidth + 60)
-            tryCompare(dock, "width", closedWidth + 60)
-            compare(button.width, 46)
-            compare(button.height, 46)
+            compare(bar.closedWidth, closedWidth + 54)
+            tryCompare(dock, "width", closedWidth + 54)
+            compare(button.width, 48)
+            compare(button.height, 48)
             const downloads = findChild(bar, "taskbarDownloads")
-            compare(button.x, downloads.x + downloads.width + 14)
+            compare(button.x, downloads.x + downloads.width + 6)
 
             compare(button.opacity, 0.4)
             compare(action.accessibleName, "Player, nothing playing")
@@ -1232,7 +1232,7 @@ Item {
             verify(!bar.pickerShown)
             verify(!findChild(bar, "taskbarOpenMedia").visible)
             verify(!findChild(bar, "taskbarExtensions").visible)
-            tryCompare(dock, "width", bar.closedWidth + 14 + strip.implicitWidth)
+            tryCompare(dock, "width", bar.closedWidth + 6 + strip.implicitWidth)
             verify(dock.width < picker.width)
             tryCompare(dock, "radius", bar.closedSize / 2)
             verify(strip.enabled && strip.implicitWidth > 0)

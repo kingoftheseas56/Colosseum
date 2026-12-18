@@ -39,21 +39,17 @@ Item {
 
     Theme { id: theme }
 
-    // The dock's permanent apps wear the world-tile material: a terracotta file-manager folder.
-    AppTile {
+    // The launcher's bubble, with the Vault folder drawn in terracotta.
+    Rectangle {
         id: doorTile
         anchors.fill: parent
-        anchors.margins: 8      // a 30 px tile: the same visual weight as the Colosseum arch
-        face: theme.dockVaultTile
-        deep: theme.dockVaultTileDeep
-        iconSource: "../assets/icons/dock-vault.svg"
-        lit: doorMa.containsMouse || doorKey.activeFocus || door.active
+        radius: height / 2
+        color: doorMa.containsMouse || doorKey.activeFocus || door.active ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.055)
 
-        // arrival glow: a brief gold ring around the tile
+        // arrival glow: a brief gold ring around the bubble
         Rectangle {
             anchors.fill: parent
-            anchors.margins: -2
-            radius: doorTile.radius + 2
+            radius: parent.radius
             color: "transparent"
             border.width: 2
             border.color: Qt.rgba(0.94, 0.77, 0.29, 0.95)
@@ -62,11 +58,19 @@ Item {
         }
     }
 
+    TabLineIcon {
+        anchors.centerIn: parent
+        width: 28; height: 28
+        source: "../assets/icons/dock-vault.svg"
+        ink: theme.dockVaultTile
+        Accessible.ignored: true
+    }
+
     // active-page underline, same gold language as session tiles
     Rectangle {
         visible: door.active
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.bottom; anchors.topMargin: -3
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 4
         width: 20; height: 3; radius: 2
         color: Qt.rgba(0.94, 0.77, 0.29, 0.95)
     }
@@ -76,7 +80,7 @@ Item {
         objectName: "vaultDoorScanDot"
         visible: door.scanning
         anchors.right: parent.right; anchors.bottom: parent.bottom
-        anchors.rightMargin: 5; anchors.bottomMargin: 5
+        anchors.rightMargin: 7; anchors.bottomMargin: 7
         width: 7; height: 7; radius: 3.5
         color: Qt.rgba(0.94, 0.77, 0.29, 0.95)
         border.width: 1; border.color: Qt.rgba(0, 0, 0, 0.55)

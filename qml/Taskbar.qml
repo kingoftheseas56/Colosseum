@@ -52,16 +52,16 @@ Item {
     readonly property int portraitButtonCount: 2 + Number(searchAvailable) + Number(showDownloads)
         + Number(extensionsActive) + Number(historyStatsActive) + Number(vinylHudAvailable)
         + Number(screenshotAvailable) + Number(recorderAvailable)
-    readonly property real portraitButtonWidths: 48 + (portraitButtonCount - 1) * 46 + (searchAvailable ? 2 : 0)
+    readonly property real portraitButtonWidths: portraitButtonCount * 48
     readonly property real portraitButtonSpacing: Math.max(0, Math.min(14,
         (pickerWidth - 22 - portraitButtonWidths) / (portraitButtonCount - 1)))
     readonly property int closedWidth: portraitDock && pickerScene
         ? Math.min(pickerWidth, Math.ceil(22 + portraitButtonWidths + (portraitButtonCount - 1) * portraitButtonSpacing))
         : (pickerScene
-        ? 250 + (extensionsActive ? 60 : 0) + (historyStatsActive ? 60 : 0) : 190)
-        + (vinylHudAvailable ? 60 : 0)
-        + (screenshotAvailable ? 60 : 0)
-        + (recorderAvailable ? 60 : 0)
+        ? 242 + (extensionsActive ? 54 : 0) + (historyStatsActive ? 54 : 0) : 188)
+        + (vinylHudAvailable ? 54 : 0)
+        + (screenshotAvailable ? 54 : 0)
+        + (recorderAvailable ? 54 : 0)
     property bool screenshotAvailable: false
     property bool recorderAvailable: false
     property bool recorderRecording: false
@@ -299,31 +299,31 @@ Item {
         Repeater {
             // back to front: Vinyl, Theatre, Biblio, Tankoban
             model: [
-                { key: "vinyl", rest: [5, -3], fan: 22 },
-                { key: "theatre", rest: [3, -1], fan: 7 },
-                { key: "biblio", rest: [1, 1], fan: -7 },
-                { key: "tankoban", rest: [-1, 3], fan: -22 }
+                { key: "vinyl", rest: [4, -3], fan: 22 },
+                { key: "theatre", rest: [2, -1], fan: 7 },
+                { key: "biblio", rest: [0, 1], fan: -7 },
+                { key: "tankoban", rest: [-2, 3], fan: -22 }
             ]
             delegate: AppTile {
                 required property var modelData
                 readonly property var colors: TabIcons.worldTileColors(modelData.key, theme)
-                x: 11; y: 8
-                width: 22; height: 29
-                radius: 6
+                x: 15; y: 12
+                width: 18; height: 24
+                radius: 5
                 iconScale: 0.68
                 face: colors[0]
                 deep: colors[1]
                 iconSource: TabIcons.worldSource(modelData.key)
-                lit: collectionsDeck.lit
+                lit: true
                 transform: [
                     Rotation {
-                        origin.x: 11; origin.y: 67
+                        origin.x: 9; origin.y: 60
                         angle: collectionsDeck.fanned ? modelData.fan : 0
                         Behavior on angle { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
                     },
                     Translate {
                         x: collectionsDeck.fanned ? 0 : modelData.rest[0]
-                        y: collectionsDeck.fanned ? -30 : modelData.rest[1]
+                        y: collectionsDeck.fanned ? -32 : modelData.rest[1]
                         Behavior on x { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
                         Behavior on y { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
                     }
@@ -390,13 +390,14 @@ Item {
             anchors.fill: parent
             anchors.leftMargin: 8
             anchors.rightMargin: 14
-            spacing: bar.portraitDock ? bar.portraitButtonSpacing : 14
+            spacing: bar.portraitDock ? bar.portraitButtonSpacing : 6
 
             Item {
                 id: homeAction
                 objectName: "colosseumTaskbarHomeButton"
                 Layout.preferredWidth: 48
                 Layout.preferredHeight: 48
+                Layout.rightMargin: bar.portraitDock ? 0 : 10   // room for the gold divider
                 Layout.alignment: Qt.AlignVCenter
 
                 Rectangle {
@@ -420,8 +421,8 @@ Item {
                 // The launcher stands apart from the apps: a gold hairline centred in the next gap.
                 Rectangle {
                     objectName: "taskbarLauncherDivider"
-                    visible: dockRow.spacing >= 8
-                    x: parent.width + Math.round(dockRow.spacing / 2)
+                    visible: !bar.portraitDock || dockRow.spacing >= 8
+                    x: parent.width + Math.round((parent.Layout.rightMargin + dockRow.spacing) / 2)
                     anchors.verticalCenter: parent.verticalCenter
                     width: 1; height: 30
                     color: Qt.rgba(0.94, 0.77, 0.29, 0.42)
@@ -456,8 +457,8 @@ Item {
             //      landing — painted from VaultLibrary.scanning + the arrivalTick clock, no counts
             //      (spec §3). The component owns the doorState machine (tested by tst_vault_door). ----
             VaultDoor {
-                Layout.preferredWidth: 46
-                Layout.preferredHeight: 46
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
                 Layout.alignment: Qt.AlignVCenter
                 active: bar.vaultActive
                 scanning: (typeof VaultLibrary !== "undefined") ? VaultLibrary.scanning : false
@@ -469,14 +470,19 @@ Item {
             Item {
                 id: collectionsSlot
                 objectName: "taskbarCollections"
-                Layout.preferredWidth: 46
-                Layout.preferredHeight: 46
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
                 Layout.alignment: Qt.AlignVCenter
                 visible: !bar.portraitDock
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 24
+                    color: collectionsDeck.lit ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.055)
+                }
                 Rectangle {   // active-page underline, same gold language as session tiles
                     visible: bar.collectionsActive
                     anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.top: parent.bottom; anchors.topMargin: -3
+                    anchors.bottom: parent.bottom; anchors.bottomMargin: 4
                     width: 20; height: 3; radius: 2
                     color: Qt.rgba(0.94, 0.77, 0.29, 0.95)
                 }
@@ -491,7 +497,7 @@ Item {
                     anchors.bottomMargin: -touchMetrics.targetInset(parent.height)
                     accessibleName: "Your Collections"
                     accessibleDescription: "Open your named collections"
-                    focusRadius: 13
+                    focusRadius: 24
                     onTriggered: {
                         const viaPointer = activationFocusReason === Qt.MouseFocusReason
                         if (viaPointer && bar.collectionsActive && activeFocus) focus = false
@@ -508,7 +514,7 @@ Item {
                 Layout.preferredHeight: 48
                 Layout.alignment: Qt.AlignVCenter
                 accessibleName: qsTr("Search")
-                focusRadius: 13
+                focusRadius: 24
                 onTriggered: {
                     bar.open = false
                     bar.autoRevealed = false
@@ -517,7 +523,7 @@ Item {
                 }
                 Rectangle {
                     anchors.fill: parent
-                    radius: 13
+                    radius: 24
                     color: searchAction.interactionActive ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.055)
                 }
                 Image {
@@ -536,13 +542,13 @@ Item {
             Item {
                 objectName: "taskbarOpenMedia"
                 opacity: bar.localMediaAvailable ? 1 : 0.45
-                Layout.preferredWidth: 46
-                Layout.preferredHeight: 46
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
                 Layout.alignment: Qt.AlignVCenter
                 visible: bar.legacyExpanded
                 Rectangle {
                     anchors.fill: parent
-                    radius: 13
+                    radius: 24
                     color: openMediaInput.interactionActive ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.055)
                 }
                 Image {
@@ -559,7 +565,7 @@ Item {
                     anchors.fill: parent
                     accessibleName: bar.localMediaAvailable ? qsTr("Open media") : qsTr("Open media unavailable")
                     accessibleDescription: bar.localMediaAvailable ? "" : bar.localMediaUnavailableReason
-                    focusRadius: 13
+                    focusRadius: 24
                     onTriggered: bar.requestOpenMedia()
                 }
                 // Recent disclosure (Slice 9): the corner caret opens the remembered-files list;
@@ -601,8 +607,8 @@ Item {
             Item {
                 id: watchPartyJoinAction
                 objectName: "taskbarWatchPartyJoin"
-                Layout.preferredWidth: 46
-                Layout.preferredHeight: 46
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
                 Layout.alignment: Qt.AlignVCenter
                 visible: bar.legacyExpanded
                 readonly property bool atlasActive: bar.watchPartyJoinOpen
@@ -611,7 +617,7 @@ Item {
                     objectName: "taskbarWatchPartyJoinSurface"
                     property bool activeState: watchPartyJoinAction.atlasActive
                     anchors.fill: parent
-                    radius: 13
+                    radius: 24
                     color: watchPartyJoinAction.atlasActive || watchPartyInput.interactionActive || watchPartyJoinAction.activeFocus
                            ? Qt.rgba(1, 1, 1, 0.15)
                            : Qt.rgba(1, 1, 1, 0.055)
@@ -639,7 +645,7 @@ Item {
                     id: watchPartyInput
                     anchors.fill: parent
                     accessibleName: "Join Watch Party"
-                    focusRadius: 13
+                    focusRadius: 24
                     onTriggered: bar.watchPartyJoinClicked()
                 }
             }
@@ -653,32 +659,35 @@ Item {
                 // isolated journey can reach the Downloads page the same way taskbarOpenMedia
                 // already reaches the Open Media control (vault_launch_smoke.json precedent).
                 objectName: "taskbarDownloads"
-                Layout.preferredWidth: 46
-                Layout.preferredHeight: 46
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
                 Layout.alignment: Qt.AlignVCenter
                 visible: bar.showDownloads
                 activeFocusOnTab: visible
                 Accessible.role: Accessible.Button
                 Accessible.name: "Downloads"
-                AppTile {
+                Rectangle {
                     anchors.fill: parent
-                    anchors.margins: 8      // 30 px, matched to the Colosseum arch
-                    face: theme.dockDownloadsTile
-                    deep: theme.dockDownloadsTileDeep
-                    iconSource: "../assets/icons/lucide/download.svg"
-                    lit: downloadsInput.interactionActive || bar.downloadsActive
+                    radius: 24
+                    color: downloadsInput.interactionActive || bar.downloadsActive ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.055)
+                }
+                TabLineIcon {
+                    anchors.centerIn: parent
+                    width: 26; height: 26
+                    source: "../assets/icons/lucide/download.svg"
+                    ink: theme.dockDownloadsTile
                 }
                 Rectangle {   // active-page underline, same gold language as session tiles
                     visible: bar.downloadsActive
                     anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.top: parent.bottom; anchors.topMargin: -3
+                    anchors.bottom: parent.bottom; anchors.bottomMargin: 4
                     width: 20; height: 3; radius: 2
                     color: Qt.rgba(0.94, 0.77, 0.29, 0.95)
                 }
                 Rectangle {   // live-jobs badge
                     visible: bar.downloadsBadge > 0
                     anchors.top: parent.top; anchors.right: parent.right
-                    anchors.topMargin: 2; anchors.rightMargin: 1
+                    anchors.topMargin: 2; anchors.rightMargin: 2
                     width: Math.max(17, badgeT.implicitWidth + 8); height: 17; radius: 9
                     color: "#f0c44a"
                     Text { id: badgeT; anchors.centerIn: parent
@@ -691,7 +700,7 @@ Item {
                     anchors.fill: parent
                     focusOnPointer: false
                     accessibleName: "Downloads"
-                    focusRadius: 13
+                    focusRadius: 24
                     onTriggered: {
                         if (activationFocusReason === Qt.MouseFocusReason && bar.downloadsActive && activeFocus)
                             focus = false
@@ -705,8 +714,8 @@ Item {
 
             Item {
                 objectName: bar.vinylHudAvailable ? "taskbarVinylHud" : ""
-                Layout.preferredWidth: 46
-                Layout.preferredHeight: 46
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
                 Layout.alignment: Qt.AlignVCenter
                 visible: bar.vinylHudAvailable
                 enabled: bar.vinylHasMedia
@@ -715,7 +724,7 @@ Item {
                 Accessible.name: vinylHudInput.accessibleName
                 Rectangle {
                     anchors.fill: parent
-                    radius: 13
+                    radius: 24
                     color: vinylHudInput.interactionActive || bar.vinylHudOpen ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.055)
                     border.width: vinylHudInput.activeFocus ? 1 : 0
                     border.color: theme.gold
@@ -750,7 +759,7 @@ Item {
                     focusOnPointer: !bar.pickerScene
                     accessibleName: !bar.vinylHasMedia ? qsTr("Player, nothing playing")
                         : bar.vinylPlaying ? qsTr("Player, playing") : qsTr("Player")
-                    focusRadius: 13
+                    focusRadius: 24
                     spaceActivates: true
                     onTriggered: bar.vinylHudClicked(activationFocusReason === Qt.MouseFocusReason)
                 }
@@ -760,8 +769,8 @@ Item {
             Item {
                 id: extensionsAction
                 objectName: "taskbarExtensions"
-                Layout.preferredWidth: 46
-                Layout.preferredHeight: 46
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
                 Layout.alignment: Qt.AlignVCenter
                 visible: bar.legacyExpanded || (!!bar.pickerScene && bar.extensionsActive)
                 activeFocusOnTab: visible
@@ -769,7 +778,7 @@ Item {
                 Accessible.name: "Extensions"
                 Rectangle {
                     anchors.fill: parent
-                    radius: 13
+                    radius: 24
                     color: extensionsInput.interactionActive || bar.extensionsActive ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.055)
                     border.width: extensionsInput.activeFocus ? 1 : 0
                     border.color: theme.gold
@@ -793,7 +802,7 @@ Item {
                     anchors.fill: parent
                     focusOnPointer: !bar.pickerScene
                     accessibleName: "Extensions"
-                    focusRadius: 13
+                    focusRadius: 24
                     onTriggered: bar.extensionsClicked()
                 }
                 Keys.onReturnPressed: bar.extensionsClicked()
@@ -806,14 +815,14 @@ Item {
             Item {
                 id: historyStatsAction
                 objectName: "taskbarHistoryStats"
-                Layout.preferredWidth: 46
-                Layout.preferredHeight: 46
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
                 Layout.alignment: Qt.AlignVCenter
                 visible: bar.legacyExpanded || (!!bar.pickerScene && bar.historyStatsActive)
                 Rectangle {
                     objectName: "taskbarHistoryStatsSurface"
                     anchors.fill: parent
-                    radius: 13
+                    radius: 24
                     color: historyStatsInput.interactionActive || bar.historyStatsActive
                            ? Qt.rgba(1, 1, 1, 0.15)
                            : Qt.rgba(1, 1, 1, 0.055)
@@ -847,7 +856,7 @@ Item {
                     focusOnPointer: !bar.pickerScene
                     accessibleName: bar.activityLabel
                     spaceActivates: true
-                    focusRadius: 13
+                    focusRadius: 24
                     onTriggered: bar.historyStatsClicked()
                 }
             }
@@ -855,19 +864,19 @@ Item {
             KeyboardAction {
                 id: screenshotInput
                 objectName: "taskbarScreenshotAction"
-                Layout.preferredWidth: 46
-                Layout.preferredHeight: 46
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
                 Layout.alignment: Qt.AlignVCenter
                 visible: bar.screenshotAvailable
                 focusOnPointer: false
-                focusRadius: 13
+                focusRadius: 24
                 spaceActivates: true
                 accessibleName: qsTr("Take screenshot")
                 onTriggered: bar.screenshotRequested()
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: 13
+                    radius: 24
                     color: screenshotInput.interactionActive ? Qt.rgba(1, 1, 1, 0.15)
                                                              : Qt.rgba(1, 1, 1, 0.055)
                 }
@@ -883,20 +892,20 @@ Item {
             KeyboardAction {
                 id: recorderInput
                 objectName: "taskbarRecorderAction"
-                Layout.preferredWidth: 46
-                Layout.preferredHeight: 46
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
                 Layout.alignment: Qt.AlignVCenter
                 visible: bar.recorderAvailable
                 enabled: !bar.recorderBusy || bar.recorderRecording
                 focusOnPointer: false
-                focusRadius: 13
+                focusRadius: 24
                 spaceActivates: true
                 accessibleName: bar.recorderRecording ? qsTr("Stop video recording") : qsTr("Record video")
                 onTriggered: bar.recorderRequested()
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: 13
+                    radius: 24
                     color: recorderInput.interactionActive ? Qt.rgba(1, 1, 1, 0.15)
                                                            : Qt.rgba(1, 1, 1, 0.055)
                 }
