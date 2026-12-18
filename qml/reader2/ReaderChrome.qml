@@ -387,7 +387,7 @@ Item {
     // last one unpins and restarts the idle countdown. Both open-state changes route here.
     // Read the RAW open flags (not the derived anyPanelOpen binding, which can lag one beat
     // behind a change signal) so the pin reflects the just-applied state.
-    function updatePin() { setPanelOpen(tvControlsEngaged || anyPanelOpen || (audioLoader.item && audioLoader.item.interacting) || chrome.keyboardFocusWithin) }
+    function updatePin() { setPanelOpen(tvControlsEngaged || panelOpen || appearanceOpen || searchOpen || narration.visible || touchStyleOpen || (audioLoader.item && audioLoader.item.interacting) || chrome.keyboardFocusWithin) }
     onPanelOpenChanged: updatePin()
     onAppearanceOpenChanged: updatePin()
     onSearchOpenChanged: updatePin()

@@ -14,10 +14,31 @@ Popup {
     // Pressing the bar's button closes the sheet (press outside) before its click lands here;
     // that same button's click must read as "close", not "reopen".
     property double closedAt: 0
-    onClosed: closedAt = Date.now()
+    // Closing hands focus back to the bar button that opened the sheet. If a mouse opened it,
+    // say so again, or the bar reads the returned focus as keyboard use and never idles away.
+    property Item opener: null
+    property bool openerByPointer: false
+    property bool restorePointer: false
+    onClosed: {
+        closedAt = Date.now()
+        restorePointer = openerByPointer && !!opener
+        if (restorePointer && opener.activeFocus) { opener.pointerFocused = true; restorePointer = false }
+    }
+    onAboutToShow: restorePointer = false
+    Connections {
+        target: sheet.restorePointer ? sheet.opener : null
+        function onActiveFocusChanged() {
+            if (!sheet.opener.activeFocus) return
+            sheet.opener.pointerFocused = true
+            sheet.restorePointer = false
+        }
+    }
     function openSection(name, button) {
         if (visible && section === name) { close(); return }
         if (!visible && section === name && Date.now() - closedAt < 400) return
+        var w = host.Window.window
+        opener = w ? w.activeFocusItem : null
+        openerByPointer = !!opener && opener.pointerFocused === true
         section = name
         anchorRight = button ? button.mapToItem(host, button.width, 0).x : -1
         open()

@@ -250,6 +250,29 @@ TestCase {
         mouseClick(button, button.width / 2, button.height / 2)
         compare(fullscreenSpy.count, 1)
     }
+    // An open pop-up keeps the bar it belongs to on screen past the idle timeout.
+    function test_readAlongPopupPinsBar() {
+        shell.openBook("legacy.epub")
+        shell.syncFile = "speech.m4b"
+        tryVerify(function() { return !named("narrationBuffer").visible })
+        chrome.wake()
+        var motion = named("readAlongMotionButton")
+        tryVerify(function() { return motion.visible && motion.enabled })
+        mouseClick(motion, motion.width / 2, motion.height / 2)
+        var settings = named("readerNarrationSettings")
+        tryCompare(settings, "opened", true)
+        var s = chrome.revealState
+        chrome.revealState = { shown: true, lastActive: 0, pinned: s.pinned, frozen: false }
+        chrome.tick()
+        verify(chrome.awake, "the bar must stay while its pop-up is open")
+        settings.close()
+        tryCompare(settings, "visible", false)
+        s = chrome.revealState
+        chrome.revealState = { shown: true, lastActive: 0, pinned: s.pinned, frozen: false }
+        chrome.tick()
+        verify(!chrome.awake, "the bar idles away once the pop-up is closed")
+    }
+
     function test_readAlongSplitControls() {
         shell.openBook("legacy.epub")
         shell.syncFile = "speech.m4b"
