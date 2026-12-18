@@ -36,6 +36,20 @@ QtObject {
     readonly property color dockVaultTileDeep: "#5a2a1a"
     readonly property color dockDownloadsTile: "#8fae95"    // patina
     readonly property color dockDownloadsTileDeep: "#2e4a38"
+    // Launcher tray tiles: muted hues no world or dock app uses.
+    readonly property var trayTiles: ({
+        media:          ["#6a8cc4", "#26385e"],   // cobalt
+        wallpaper:      ["#b47a96", "#4f2a3d"],   // mauve
+        watchParty:     ["#5ea3a0", "#1f4846"],   // teal
+        extensions:     ["#7d80b8", "#2f3060"],   // indigo
+        activity:       ["#a3a35e", "#4a4a1e"],   // olive laurel
+        sync:           ["#7fb3d0", "#2a4f66"],   // sky
+        dlna:           ["#a39a88", "#48423a"],   // stone
+        developerTools: ["#868b94", "#33363c"],   // graphite
+        index:          ["#a86b3c", "#4a2a16"],   // Biblio's own brown
+        downloads:      ["#8fae95", "#2e4a38"],   // patina, as on the dock
+        account:        ["#a39a88", "#48423a"]    // stone
+    })
 
     // ink
     readonly property color ink: "#f7f7f5"

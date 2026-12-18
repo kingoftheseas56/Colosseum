@@ -319,13 +319,33 @@ FocusScope {
                         width: shortcutRail.width
                         height: picker.narrowPortrait ? Math.max(44, shortcutLabel.implicitHeight + 12) : Math.max(34, Math.min(52, (shortcutRail.height - railHeading.height) /
                             Math.max(1, shortcuts.count) - shortcutGrid.spacing))
+                        readonly property var tile: theme.trayTiles[modelData.key] || null
+                        Rectangle {   // row highlight, behind the coloured tile
+                            visible: shortcut.tile !== null
+                            anchors.fill: parent
+                            anchors.leftMargin: -6
+                            radius: 12
+                            color: input.interactionActive ? "#14ffffff" : "transparent"
+                        }
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.min(43, shortcut.height)
                             height: width
                             radius: 12
-                            color: input.interactionActive ? "#2affffff" : "#13ffffff"
+                            color: shortcut.tile ? "transparent" : input.interactionActive ? "#2affffff" : "#13ffffff"
+                            AppTile {
+                                visible: shortcut.tile !== null
+                                anchors.fill: parent
+                                anchors.margins: 3
+                                face: shortcut.tile ? shortcut.tile[0] : "transparent"
+                                deep: shortcut.tile ? shortcut.tile[1] : "transparent"
+                                iconSource: "../assets/icons/" + shortcut.modelData.icon
+                                iconScale: 0.55
+                                lit: true
+                                opacity: shortcut.modelData.available ? 1 : .5
+                            }
                             Image {
+                                visible: shortcut.tile === null
                                 anchors.centerIn: parent
                                 width: 22; height: 22
                                 source: "../assets/icons/" + shortcut.modelData.icon
@@ -335,7 +355,9 @@ FocusScope {
                             Rectangle {
                                 width: 7; height: 7; radius: 3.5
                                 anchors.top: parent.top; anchors.right: parent.right
-                                anchors.margins: 3
+                                anchors.margins: 1
+                                border.width: shortcut.tile ? 1.5 : 0
+                                border.color: "#14151a"
                                 color: shortcut.modelData.badge ? shortcut.modelData.badge() : "transparent"
                                 visible: color.a > 0
                             }
