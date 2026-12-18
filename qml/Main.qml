@@ -6720,6 +6720,9 @@ Window {
                     if (item.collectionOpenRequested) item.collectionOpenRequested.connect(win.openCollectionEntry)
                     if (item.libraryResumeRequested) item.libraryResumeRequested.connect(win.resumeLibraryEntry)
                     if (item.libraryMarkWatchedRequested) item.libraryMarkWatchedRequested.connect(win.markLibraryWatched)
+                    if (item.readAlongSeeAllRequested) item.readAlongSeeAllRequested.connect(function() {
+                        win.openContinueSeeAll("readAlong")
+                    })
                     if (item.continueSeeAllRequested) item.continueSeeAllRequested.connect(function() {
                         win.openContinueSeeAll(mode === "Theatre" ? "video"
                                              : mode === "Biblio"  ? "book" : "tankoban")
