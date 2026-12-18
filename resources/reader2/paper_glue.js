@@ -356,7 +356,17 @@ const applyAppearance = () => {
   const bg = appearance.theme?.bg ?? '#000000'
   const fg = appearance.theme?.fg ?? '#e6e1d5'
   document.documentElement.style.backgroundColor = bg
-  if (document.body) document.body.style.backgroundColor = bg
+  if (document.body) {
+    const sheet = document.body.style
+    sheet.backgroundColor = bg
+    const stock = appearance.cinema && appearance.stock
+    const edges = 'linear-gradient(90deg, #65391642, transparent 1.6%, transparent 98.4%, #65391642)'
+    sheet.backgroundImage = stock === 'parchment'
+      ? edges + ', url("./parchment.jpg")'
+      : stock === 'glossy'
+        ? 'linear-gradient(113deg, #8392ae24, transparent 13%, #ffffffb0 31%, transparent 46%, #8092b31a 89%, #fff9)'
+        : 'none'
+  }
   const r = currentView?.renderer
   if (!r) return
   // The renderer lays out paginated columns across its viewport. Constrain the
@@ -365,7 +375,7 @@ const applyAppearance = () => {
     currentView.style.display = 'block'
     currentView.style.maxWidth = Math.round(appearance.maxLineWidthPx * 1.09) + 'px'
     currentView.style.marginInline = 'auto'
-    r.style.maskImage = 'linear-gradient(transparent, black 9%, black 91%, transparent)'
+    r.style.maskImage = 'linear-gradient(transparent, black 12%, black 91%, transparent)'
   } else {
     r.style.removeProperty('mask-image')
     currentView.style.removeProperty('display')

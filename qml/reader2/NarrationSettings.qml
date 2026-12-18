@@ -7,7 +7,7 @@ Popup {
     objectName: "readerNarrationSettings"
     required property Item host
     required property Item dock
-    // Read Along opens one small section at a time ("font" or "motion"), above the button
+    // Read Along opens one small section at a time, below the button
     // that asked for it. anchorRight is that button's right edge in the host's coordinates.
     property string section: "all"
     property real anchorRight: -1
@@ -45,19 +45,19 @@ Popup {
     }
     x: anchorRight >= 0 ? Math.max(8, Math.min(host.width - width - 8, anchorRight - width))
                         : Math.max(8, dock.x + dock.width - width - (host.cinema ? 32 : 0))
-    y: Math.max(8, dock.y - height - 12)
+    y: host.cinema ? dock.y + dock.height : Math.max(8, dock.y - height - 12)
     readonly property bool along: host.readAlongAvailable
-    readonly property bool light: host.cinema && host.narrationPage.paper === "white"
+    readonly property bool light: host.cinema && !host.stock.dark
     readonly property color previewInk: light ? ["#8c5107", "#565665", "#174c9b", "#755900", "#176533", "#9a2050", "#96430a"][Math.max(0, paletteNames.indexOf(host.readAlongColour))] : accent
     width: Math.min(!host.cinema ? (along ? 390 : 474) : section === "motion" ? 216 : section === "font" ? 352 : 448,
                     host.width - 24)
-    height: Math.min(scroll.contentHeight + 2 * padding, Math.max(140, host.height - 16))
+    height: Math.min(scroll.contentHeight + 2 * padding, Math.max(100, host.height - (host.cinema ? dock.height : 0) - 16))
     padding: host.cinema && section !== "all" ? 10 : 18
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: Rectangle {
-        color: sheet.host.cinema ? (sheet.light ? "#ffffff" : "#111111") : "transparent"
-        radius: sheet.host.cinema && sheet.section !== "all" ? 14 : 18
+        color: sheet.host.cinema ? sheet.host.stock.bg : "transparent"
+        radius: sheet.host.cinema && sheet.section !== "all" ? 4 : 18
         border.color: sheet.host.cinema ? (sheet.light ? "#40000000" : "#45ffffff") : "transparent"
         App.Glass {
             anchors.fill: parent
