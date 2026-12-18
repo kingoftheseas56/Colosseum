@@ -62,7 +62,9 @@ TestCase {
         function localBook(id) { return state === "done" ? "/fixture/book.epub" : "" }
         function isDownloaded(id) { return state === "done" }
         function downloadedBooks() { return state === "done" ? [{ id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", title: "Offline fixture", author: "Author", path: "/fixture/book.epub" }] : [] }
-        function deleteBook(id) { deletions++; return { success: true } }
+        function deleteBook(id) { deletions++; state = "none"; return { success: true } }
+        property int cancels: 0
+        function cancelDownload(id) { cancels++ }
         function downloadBook(id, name, title, size, author) { downloads++ }
     }
     QtObject {
@@ -959,6 +961,36 @@ TestCase {
         compare(reads.signalArguments[0][0], "/fixture/book.epub")
         compare(books.downloads, 1)
         compare(books.deletions, 0)
+    }
+    function test_sources_row_cancels_opens_and_deletes() {
+        enable(true)
+        books.state = "downloading"
+        const item = page(extensions)
+        item.showSources("book")
+        callbacks[0]([edition()])
+        const row = findChild(item, "biblioEdition_" + edition().md5)
+        verify(row)
+        const cancel = findChild(row, "sourceCancel_0")
+        verify(cancel && cancel.shown, "cancel shown while downloading: " + row.dlState)
+        verify(!findChild(row, "sourceDelete_0").shown)
+        cancel.clicked()
+        compare(books.cancels, 1)
+        tryVerify(() => !cancel.shown)
+
+        books.state = "done"
+        books.finished(edition().md5, "/fixture/book.epub")
+        const remove = findChild(row, "sourceDelete_0")
+        tryVerify(() => remove.shown && !cancel.shown)
+        item.activateEditionRow(edition())
+        compare(reads.count, 1)
+        compare(reads.signalArguments[0][0], "/fixture/book.epub")
+
+        remove.clicked()
+        compare(books.deletions, 0)                 // first tap only asks
+        remove.clicked()
+        compare(books.deletions, 1)
+        tryVerify(() => !remove.shown)
+        compare(item.localPath, "")
     }
     function test_disabling_keeps_existing_foreground_job() {
         enable(true)

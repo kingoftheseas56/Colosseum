@@ -30,8 +30,9 @@ Require 'text: detail.primaryReadLabel()' "hero CTA uses consumption-first label
 Require 'onClicked: detail.readBook()' "hero CTA asserts Read, not Download"
 Require 'detail.activateEditionRow(edRow.modelData)' "edition rows use the source action handler"
 Require 'detail.activateTorrentRow(torRow.modelData)' "torrent rows use the source action handler"
-Require 'detail.selectDownloadedCopy("books", row.md5)' "ready direct editions select an exact copy"
-Require 'detail.selectDownloadedCopy("torrent", row.infoHash)' "ready torrents select an exact copy"
+Require 'detail.openSourceCopy("books", row.md5)' "ready direct editions open their exact copy"
+Require 'detail.openSourceCopy("torrent", row.infoHash)' "ready torrents open their exact copy"
+Require 'detail.selectDownloadedCopy(transport, id)' "opening a source copy also selects it for Read"
 Require 'detail.chooseReadSource(modelData)' "Read source chooser preserves intent"
 Require 'detail.cancelReadChoice()' "source chooser can abandon foreground intent"
 

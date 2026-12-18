@@ -229,6 +229,8 @@ Window {
                "multiple available copies without a saved selection must require a choice")
             page.cancelReadChoice()
             page.activateEditionRow(ed1)
+            ck(openedCount === 1 && openedPath === oldEpub, "a ready edition row opens that exact copy")
+            clearOpen()
 
             page.activateEditionRow(ed2)
             ck(books.statusOf(ed2.md5).state === "resolving", "new direct edition must start")
@@ -252,8 +254,9 @@ Window {
                "retry must acquire the new edition without deleting existing results")
             ck(openedCount === 0, "explicit edition downloads must not open Reader2")
             page.activateTorrentRow(tor2)
-            ck(openedCount === 0 && page.selectedEditionId === hash2,
-               "a ready torrent selects the exact copy without opening it")
+            ck(openedCount === 1 && openedPath === newTorrent && page.selectedEditionId === hash2,
+               "a ready torrent selects and opens the exact copy")
+            clearOpen()
             page.torrents = [tor2, tor1]
             page.readBook()
             ck(openedCount === 1 && openedPath === newTorrent && openedBook.editionId === hash2

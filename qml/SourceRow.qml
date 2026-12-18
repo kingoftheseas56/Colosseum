@@ -30,10 +30,18 @@ Item {
     property string primaryIcon: choosingDownload ? "arrowDown" : "play"
     property string primaryLabel: choosingDownload ? qsTr("Choose source") : qsTr("Play")
     property Component primaryReplacement: null
+    // A running download can be cancelled and a finished one deleted right
+    // from its source row. Delete asks once: the first tap arms it.
+    property bool cancelAvailable: false
+    property bool deleteAvailable: false
+    property bool deleteArmed: false
+    onDeleteAvailableChanged: deleteArmed = false
 
     signal activated()
     signal copyRequested()
     signal downloadRequested()
+    signal cancelRequested()
+    signal deleteRequested()
 
     readonly property bool revealActions: hover.hovered || keyboardSelected
     readonly property string suffix: "_" + rowIndex
@@ -117,7 +125,8 @@ Item {
     readonly property int qualityWidth: !headings && !tileText && !singleAction ? 0 : narrow ? 60 : 72
     readonly property int sizeWidth: stackedMetadata ? 0 : narrow ? 48 : 92
     readonly property int seedWidth: stackedMetadata ? 0 : narrow ? 60 : 96
-    readonly property int actionWidth: singleAction ? 54 : narrow ? 116 : 150
+    readonly property int rowExtras: (cancelAvailable ? 1 : 0) + (deleteAvailable ? 1 : 0)
+    readonly property int actionWidth: (singleAction ? 54 : narrow ? 116 : 150) + rowExtras * (narrow ? 38 : 44)
 
     implicitHeight: headings ? 30 : Math.max(40, content.implicitHeight) + 22
     height: implicitHeight
@@ -364,6 +373,31 @@ Item {
                     confirmed: row.queued
                     waiting: row.queued
                     onClicked: row.downloadRequested()
+                }
+                GhostAction {
+                    id: cancelButton
+                    objectName: "sourceCancel" + row.suffix
+                    anchors.right: deleteButton.visible ? deleteButton.left : playButton.left
+                    anchors.rightMargin: parent.gap
+                    shown: row.cancelAvailable
+                    label: qsTr("Cancel download")
+                    symbol: "cancel"
+                    onClicked: row.cancelRequested()
+                }
+                GhostAction {
+                    id: deleteButton
+                    objectName: "sourceDelete" + row.suffix
+                    anchors.right: playButton.left; anchors.rightMargin: parent.gap
+                    shown: row.deleteAvailable
+                    label: row.deleteArmed ? qsTr("Tap again to delete") : qsTr("Delete download")
+                    symbol: "trash"
+                    confirmed: row.deleteArmed
+                    onClicked: {
+                        if (!row.deleteArmed) { row.deleteArmed = true; disarm.restart(); return }
+                        row.deleteArmed = false
+                        row.deleteRequested()
+                    }
+                    Timer { id: disarm; interval: 3000; onTriggered: row.deleteArmed = false }
                 }
                 GhostAction {
                     id: copyButton

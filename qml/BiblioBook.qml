@@ -109,7 +109,13 @@ Item {
         property bool selectedCopy: false
         property var extra: []
         signal chosen()
+        signal cancelled()
+        signal deleted()
         width: parent.width
+        cancelAvailable: status === "downloading" || status === "queued" || status === "resolving"
+        deleteAvailable: status === "done"
+        onCancelRequested: cancelled()
+        onDeleteRequested: deleted()
         bookSource: true
         singleAction: true
         stackedMetadata: width < 620
@@ -117,8 +123,9 @@ Item {
         keyboardSelected: list.activeFocus && list.currentIndex === rowIndex
         activationEnabled: !detail.audiobookBusy(status)
         primaryObjectName: "biblioSourceDownload_" + providerName + "_" + rowIndex
-        primaryIcon: status === "done" ? "check" : status === "failed" ? "reset" : "arrowDown"
-        primaryLabel: note || qsTr("Download")
+        primaryIcon: status === "done" ? "play" : status === "failed" ? "reset" : "arrowDown"
+        primaryLabel: status === "done" ? (detail.sourceMode === "audio" ? qsTr("Listen") : qsTr("Open"))
+                                        : note || qsTr("Download")
         note: status === "done" ? (selectedCopy ? qsTr("Selected") : qsTr("Downloaded"))
             : status === "downloading" ? Math.round(progress * 100) + "%"
             : status === "failed" ? qsTr("Retry") : status === "queued" ? qsTr("Queued")
@@ -1221,7 +1228,7 @@ Item {
         if (!row) return
         var st=detail._status(detail.bookTorrentsRef,String(row.infoHash||"").toLowerCase())
         if (String(st.state || "") === "done") {
-            detail.selectDownloadedCopy("torrent", row.infoHash)
+            detail.openSourceCopy("torrent", row.infoHash)
             return
         }
         if (!detail._inFlight(String(st.state || ""))) detail.downloadTorrent(row)
@@ -1230,10 +1237,51 @@ Item {
         if (!row) return
         var st=detail._status(detail.booksRef,String(row.md5||""))
         if (String(st.state || "") === "done") {
-            detail.selectDownloadedCopy("books", row.md5)
+            detail.openSourceCopy("books", row.md5)
             return
         }
         if (!detail._inFlight(String(st.state || ""))) detail.downloadEdition(row)
+    }
+    // Sources page: a finished copy opens in place; cancel and delete act on
+    // the same download the Downloads page shows.
+    function openSourceCopy(transport, id) {
+        detail.selectDownloadedCopy(transport, id)
+        const wanted = String(id || "").toLowerCase()
+        const copy = detail.localReadCopies.find(c => c.transport === transport && c.id === wanted)
+        if (copy) detail.openDownloadedCopy(copy)
+    }
+    function deleteSourceCopy(transport, id) {
+        const service = transport === "books" ? detail.booksRef : detail.bookTorrentsRef
+        const result = transport === "books" ? service?.deleteBook(id) : service?.removeCompletedBook(id)
+        if (!result || result.success !== true) {
+            detail.readError = result?.message || qsTr("This copy couldn’t be removed. Check storage.")
+            return false
+        }
+        if (detail.selectedEditionTransport === transport
+                && detail.selectedEditionId === String(id || "").toLowerCase()) {
+            detail.selectedEditionId = ""
+            detail.selectedEditionTransport = ""
+        }
+        detail.refreshLocal()
+        return true
+    }
+    function cancelAudiobookSource() {
+        if (!detail.audiobooksRef || !detail.pairKey) return
+        detail.audiobooksRef.cancelDownload(detail.pairKey)
+        abCol.syncStatus()
+    }
+    function deleteAudiobookSource(row) {
+        const key = detail.pairKey + "#src:" + row.infoHash
+        const result = detail.audiobooksRef?.deleteAudiobook(key)
+        if (!result || result.success !== true) {
+            detail.readError = result?.message || qsTr("This copy couldn’t be removed. Check storage.")
+            return
+        }
+        if (detail.audioRecordingKey === key) {
+            detail.audioRecordingKey = ""
+            detail.audioLocal = false
+        }
+        detail.loadAudiobookSources()
     }
     function audiobookBusy(state) {
         return state === "resolving" || state === "queued" || state === "downloading"
@@ -1256,6 +1304,7 @@ Item {
         const recording = detail.pairKey + "#src:" + row.infoHash
         if (detail.localRecordings.some(copy => copy.recordingKey === recording)) {
             chooseRecording(recording)
+            detail.listen()
             return
         }
         abCol.failure = ""; abCol.abActiveSlug = row.slug; abCol.abState = "resolving"
@@ -2084,6 +2133,8 @@ Item {
                                             selectedCopy: detail.selectedEditionTransport === "torrent" && detail.selectedEditionId === entry.infoHash
                                             extra: [entry.pack ? qsTr("Collection") : "", rowIndex === 0 ? qsTr("Best match") : ""]
                                             onChosen: detail.activateTorrentRow(entry)
+                                            onCancelled: { detail.bookTorrentsRef?.cancelDownload(entry.infoHash); torRow.dlState = "idle"; torRow.dlPct = 0 }
+                                            onDeleted: if (detail.deleteSourceCopy("torrent", entry.infoHash)) { torRow.dlState = "idle"; torRow.dlPct = 0 }
                                         }
                                     }
                                 }
@@ -2180,6 +2231,8 @@ Item {
                                             selectedCopy: detail.selectedEditionTransport === "books" && detail.selectedEditionId === entry.md5
                                             extra: [entry.year, entry.best ? qsTr("Best match") : ""]
                                             onChosen: detail.activateEditionRow(entry)
+                                            onCancelled: { detail.booksRef?.cancelDownload(entry.md5); edRow.dlState = "idle"; edRow.dlPct = 0 }
+                                            onDeleted: if (detail.deleteSourceCopy("books", entry.md5)) { edRow.dlState = "idle"; edRow.dlPct = 0 }
                                         }
                                     }
                                 }
@@ -2400,6 +2453,8 @@ Item {
                                     extra: [entry.narrators?.length ? qsTr("Narrated by %1").arg(entry.narrators.join(", ")) : "",
                                             entry.abridgement, entry.request?.selectFromPack ? qsTr("Collection · check for this book") : ""]
                                     onChosen: detail.activateAudiobookRow(entry)
+                                    onCancelled: detail.cancelAudiobookSource()
+                                    onDeleted: detail.deleteAudiobookSource(entry)
                                 }
                             }
                         }
