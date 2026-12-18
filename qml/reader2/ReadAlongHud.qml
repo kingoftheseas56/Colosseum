@@ -13,12 +13,16 @@ Item {
     readonly property color accent: host.stock.accent
     readonly property bool parchment: host.narrationPage.paper === "parchment"
     readonly property bool glossy: host.narrationPage.paper === "glossy"
-    implicitHeight: 96
+    required property bool transportVisible
+    readonly property real transportHeight: transport.height
+    property bool scrubbing: false
+    onVisibleChanged: if (!visible) scrubbing = false
+    implicitHeight: 52
     opacity: host.awake ? 1 : 0
     enabled: opacity > 0
     visible: opacity > 0
     Behavior on opacity { NumberAnimation { duration: 180 } }
-    Rectangle {
+    component Sheet: Rectangle {
         anchors.fill: parent
         color: hud.host.stock.bg
         Image {
@@ -40,28 +44,27 @@ Item {
             }
         }
     }
+    Sheet {}
     MouseArea { anchors.fill: parent }
     component Button: Item {
         id: button
         required property string icon
         required property string label
-        property bool hero: false
         property string caption: ""
         signal pressed()
-        width: hud.narrow ? Math.min(44, Math.floor(hud.width * .108)) : hero ? 46 : 38
+        width: hud.narrow ? Math.min(44, Math.floor(hud.width * .108)) : 40
         height: hud.narrow ? 44 : width
         anchors.verticalCenter: parent.verticalCenter
         Rectangle {
             anchors.fill: parent
             radius: width / 2
-            anchors.margins: button.hero ? 2 : 0
-            color: button.hero ? hud.accent : hit.containsMouse || hit.activeFocus ? Qt.alpha(hud.ink,.12) : "transparent"
+            color: hit.containsMouse || hit.activeFocus ? Qt.alpha(hud.ink,.12) : "transparent"
         }
         App.PlayerIcon {
             anchors.fill: parent
             visible: button.icon !== "seekBack" && button.icon !== "seekForward" && !button.caption
             kind: button.icon
-            ink: button.hero ? hud.host.stock.bg : hud.ink
+            ink: hud.ink
         }
         App.PlayerSeekIcon {
             anchors.fill: parent
@@ -70,7 +73,8 @@ Item {
             seconds: 15
             ink: hud.ink
         }
-        Text { anchors.centerIn: parent; text: button.caption; color: hud.ink; font.bold: true; font.pixelSize: 13 }
+        Text { id: captionText; anchors.centerIn: parent; text: button.caption; color: hud.ink; font.bold: true; font.pixelSize: 13 }
+        readonly property real captionWidth: captionText.implicitWidth
         ReaderKeyboardArea {
             id: hit
             anchors.fill: parent
@@ -94,88 +98,99 @@ Item {
         }
         function seekRelative(delta) { hud.audio.skipBook(delta) }
     }
-    Text {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.bottom
-        anchors.topMargin: 6
-        visible: !!text
-        text: hud.host.seekNotice
-        color: "white"
-        padding: 8
-        Rectangle { anchors.fill: parent; color: "#ed171719"; radius: 8; z: -1 }
-    }
     Item {
         anchors.fill: parent
-        anchors.leftMargin: Math.min(60, hud.width * .045)
-        anchors.rightMargin: Math.min(60, hud.width * .045)
-        Text { id: elapsed; y: 64; color: hud.ink; font.bold: true; font.pixelSize: 13; text: rail.fmtTime(rail.shownPos) }
-        App.PlaybackSeekBar {
-            id: rail
-            objectName: "readAlongSeek"
-            y: 53
-            height: 38
-            theme: QtObject {
-                readonly property color gold: hud.accent
-                readonly property color ink: "white"
-            }
-            trackInk: hud.ink
-            anchors.left: elapsed.right
-            anchors.right: remaining.left
-            anchors.margins: 14
-            session: clock
-            Keys.onEscapePressed: if (seeking) { cancelled = true; seeking = false }
-            property bool cancelled: false
-            property int origin: -1
-            onSeekingChanged: if (seeking) { cancelled = false; origin = hud.audio.chapterIndex }
+        anchors.leftMargin: hud.narrow ? 6 : 32
+        anchors.rightMargin: anchors.leftMargin
+        Button { id: exitButton; icon: "back"; label: qsTr("Exit Read Along"); onPressed: hud.host.backRequested() }
+        Text {
+            anchors.left: exitButton.right
+            anchors.leftMargin: 6
+            anchors.right: settings.left
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            text: hud.host.chapterLabel || hud.host.title || hud.host.audioTitle
+            textFormat: Text.PlainText
+            font.capitalization: Font.AllUppercase
+            font.letterSpacing: 1.1
+            font.pixelSize: hud.narrow ? 12 : 14
+            font.family: hud.glossy ? "Roboto" : "Georgia"
+            color: hud.ink
+            elide: Text.ElideRight
         }
-        Text { id: remaining; anchors.right: parent.right; y: 64; color: hud.ink; font.bold: true; font.pixelSize: 13; text: rail.fmtTime(clock.duration) }
+        Row {
+            id: settings
+            anchors.right: parent.right
+            height: parent.height
+            spacing: hud.narrow ? 0 : 4
+            Button { icon: "speed"; label: qsTr("Speed"); caption: (hud.audio?.speed || 1) + "×"; onPressed: hud.audio.cycleSpeed() }
+            Button { id: fontButton; objectName: "readAlongFontButton"; icon: "type"; label: qsTr("Font"); onPressed: hud.settingsRequested("font", fontButton) }
+            Button { id: paperButton; objectName: "readAlongPaperToggle"; icon: hud.host.stock.dark ? "moon" : "sun"; label: qsTr("Paper"); onPressed: hud.settingsRequested("paper", paperButton) }
+            Button { id: motionButton; objectName: "readAlongMotionButton"; icon: "audioLines"; label: qsTr("Spoken word"); onPressed: hud.settingsRequested("motion", motionButton) }
+            Button { objectName: "readAlongFullscreenButton"; visible: hud.host.desktopReader && !hud.narrow; icon: hud.host.shellWindowed ? "fullscreen" : "fullscreenExit"; label: qsTr("Fullscreen"); onPressed: hud.host.fullscreenRequested() }
+        }
+    }
+
+    // Keep the centre of the WebView available for scrolling and double-tap seek.
+    ReaderOverlay {
+        id: transport
+        objectName: "readAlongTransport"
+        parent: hud.host
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: 52 + (hud.scrubbing ? 40 : 0)
+        opacity: hud.opacity
+        visible: hud.transportVisible && hud.visible
+        overlayActive: visible && hud.host.awake
+        Sheet {}
+        MouseArea { anchors.fill: parent }
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            height: 52
+            spacing: hud.narrow ? 6 : 12
+            Button { icon: "seekBack"; label: qsTr("Back 15 seconds"); onPressed: clock.seekRelative(-15) }
+            Button {
+                objectName: "readAlongPlay"
+                icon: hud.audio?.paused ? "play" : "pause"
+                label: hud.audio?.paused ? qsTr("Play") : qsTr("Pause")
+                onPressed: hud.audio.togglePlay()
+            }
+            Button { icon: "seekForward"; label: qsTr("Forward 15 seconds"); onPressed: clock.seekRelative(15) }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 1; height: 16; color: hud.ink; opacity: .4 }
+            Button {
+                objectName: "readAlongTime"
+                icon: ""
+                width: Math.max(50, captionWidth + 12)
+                caption: hud.host.seekNotice || rail.fmtTime(rail.shownPos)
+                label: qsTr("Seek in chapter") + " " + caption
+                onPressed: hud.scrubbing = !hud.scrubbing
+            }
+        }
         Item {
-            y: 4; height: 52; width: parent.width
-            Button { id: exitButton; icon: "back"; label: qsTr("Exit Read Along"); onPressed: hud.host.backRequested() }
-            Image {
-                id: cover
-                visible: !hud.narrow
-                anchors.left: exitButton.right; anchors.leftMargin: 6
-                width: 38; height: 52
-                source: hud.host.audioCover
-                fillMode: Image.PreserveAspectFit
-            }
-            Column {
-                visible: !hud.narrow
-                anchors.left: cover.right; anchors.leftMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(0, centre.x - x - 12)
-                spacing: 3
-                Text { width: parent.width; text: hud.host.title || hud.host.audioTitle; color: hud.ink; font.family: hud.glossy ? "Roboto" : "Georgia"; font.bold: true; elide: Text.ElideRight }
-                Text { width: parent.width; text: hud.host.chapterLabel; color: hud.ink; opacity: .8; elide: Text.ElideRight }
-            }
-            Row {
-                id: centre
-                x: hud.narrow ? exitButton.width : Math.round((parent.width-width)/2)
-                height: 52; spacing: hud.narrow ? 0 : 12
-                Button { icon: "seekBack"; label: qsTr("Back 15 seconds"); onPressed: clock.seekRelative(-15) }
-                Button {
-                    hero: true
-                    icon: hud.audio?.paused ? "play" : "pause"
-                    label: hud.audio?.paused ? qsTr("Play") : qsTr("Pause")
-                    onPressed: hud.audio.togglePlay()
+            visible: hud.scrubbing
+            width: Math.min(640,parent.width-28)
+            height: 40
+            anchors.horizontalCenter: parent.horizontalCenter
+            Text { id: elapsed; anchors.verticalCenter: parent.verticalCenter; color: hud.ink; font.pixelSize: 13; text: rail.fmtTime(rail.shownPos) }
+            Text { id: remaining; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; color: hud.ink; font.pixelSize: 13; text: rail.fmtTime(clock.duration) }
+            App.PlaybackSeekBar {
+                id: rail
+                objectName: "readAlongSeek"
+                height: parent.height
+                theme: QtObject {
+                    readonly property color gold: hud.accent
+                    readonly property color ink: "white"
                 }
-                Button { icon: "seekForward"; label: qsTr("Forward 15 seconds"); onPressed: clock.seekRelative(15) }
-            }
-            Row {
-                anchors.right: parent.right
-                height: 52; spacing: hud.narrow ? 0 : 8
-                Button { icon: "speed"; label: qsTr("Speed"); caption: (hud.audio?.speed || 1) + "Ã—"; onPressed: hud.audio.cycleSpeed() }
-                Button {
-                    id: paperButton
-                    objectName: "readAlongPaperToggle"
-                    icon: hud.host.stock.dark ? "moon" : "sun"
-                    label: qsTr("Paper")
-                    onPressed: hud.settingsRequested("paper", paperButton)
-                }
-                Button { id: fontButton; objectName: "readAlongFontButton"; icon: "type"; label: qsTr("Font"); onPressed: hud.settingsRequested("font", fontButton) }
-                Button { id: motionButton; objectName: "readAlongMotionButton"; icon: "audioLines"; label: qsTr("Spoken word"); onPressed: hud.settingsRequested("motion", motionButton) }
-                Button { objectName: "readAlongFullscreenButton"; visible: hud.host.desktopReader && !hud.narrow; icon: hud.host.shellWindowed ? "fullscreen" : "fullscreenExit"; label: qsTr("Fullscreen"); onPressed: hud.host.fullscreenRequested() }
+                trackInk: hud.ink
+                anchors.left: elapsed.right
+                anchors.right: remaining.left
+                anchors.margins: 14
+                session: clock
+                Keys.onEscapePressed: if (seeking) { cancelled = true; seeking = false }
+                property bool cancelled: false
+                property int origin: -1
+                onSeekingChanged: if (seeking) { cancelled = false; origin = hud.audio.chapterIndex }
             }
         }
     }

@@ -587,6 +587,7 @@ Item {
             id: playerControls
             ReadAlongHud {
                 host: chrome
+                transportVisible: audioHud.visible
                 onInteractingChanged: chrome.updatePin()
                 onSettingsRequested: (section, button) => {
                     if (!chrome.desktopReader) {
@@ -668,7 +669,7 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 160 } }
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: chrome.cinema ? parent.bottom : audioHud.visible ? audioHud.top : bottomRail.top
-        anchors.bottomMargin: 10
+        anchors.bottomMargin: 10 + (chrome.cinema ? (audioLoader.item?.transportHeight ?? 0) : 0)
         width: returnRow.implicitWidth + 30
         height: 34
         Rectangle {
