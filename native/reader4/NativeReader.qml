@@ -435,7 +435,7 @@ Pane {
                         color:"#fff5dc";font.family:"Georgia";font.pixelSize:17
                     }
                     LabelText {
-                        text:indexed?Math.floor(fraction*100)+"%":"…"
+                        text:(indexed?Math.floor(fraction*100)+"%":"…")+" ▾"
                         font.pixelSize:13;color:gold;font.weight:Font.DemiBold;height:22
                     }
                 }
@@ -580,10 +580,17 @@ Pane {
                         onClicked:win.toggle("position")
                     }
                 }
-                LabelText {
-                    anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom;anchors.bottomMargin:9
-                    color:ink;font.family:"Georgia";font.pixelSize:13
-                    text:visiblePage+index<reader.pageCount?String(visiblePage+index+1):""
+                ReaderButton {
+                    objectName:"reader4PageButton"+index
+                    anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom
+                    visible:visiblePage+index<reader.pageCount
+                    width:Math.min(leaf,Math.max(112,implicitWidth));height:44
+                    topPadding:14;bottomPadding:0
+                    text:"Page "+(visiblePage+index+1)+"  ▾"
+                    textInk:hovered || chosen?win.accent:win.ink
+                    font.family:glossy?"Segoe UI":"Georgia";font.pixelSize:15;font.weight:Font.DemiBold
+                    hint:"Page slider   Ctrl+G";Accessible.name:"Open page slider, page "+(visiblePage+index+1)
+                    chosen:panel==="position";onClicked:win.toggle("position")
                 }
             }
         }
@@ -605,7 +612,25 @@ Pane {
         height:material?Math.max(1,book.height-headSpace-30):Math.max(1,win.height-52)
         opacity:turning?0:1
         enabled:!turning
-        clip:true; boundsBehavior:Flickable.StopAtBounds
+        clip:true
+        flickableDirection:Flickable.VerticalFlick
+        boundsBehavior:Flickable.DragAndOvershootBounds
+        boundsMovement:Flickable.StopAtBounds
+        // Wait for release so a reversed drag can cancel and a fling crosses only once.
+        property int edgeDirection:0
+        onVerticalOvershootChanged:{
+            if(!scrolling || syncing || reflow.running || win.panel || selecting) return
+            if(dragging || flicking) {
+                if(Math.abs(verticalOvershoot)>=16) edgeDirection=verticalOvershoot>0?1:-1
+                else if(dragging && Math.abs(verticalOvershoot)<4) edgeDirection=0
+            }
+        }
+        onMovementEnded:{
+            const d=edgeDirection
+            edgeDirection=0
+            if(d && scrolling && !syncing && !reflow.running && !win.panel && !selecting
+                    && (d>0?atYEnd:atYBeginning)) win.go(reader.chapterIndex+d,d>0?0:-1)
+        }
         contentWidth:width;contentHeight:scrolling?reader.pageCount*reader.pageHeight:height
         interactive:scrolling
         onContentYChanged: {if(!syncing) {track();if(term)clearSelection()}}
@@ -624,7 +649,7 @@ Pane {
                 clip:true
                 Image {
                     anchors.fill:parent;cache:false;asynchronous:false
-                    source:(!material || scrolling || book.item?.failed) && sheet.visible && generation>0?"image://"+reader.provider+"/"+generation+"/"+sheet.num:""
+                    source:(!material || scrolling || book.item?.failed) && sheet.visible && sheet.num<reader.pageCount && generation>0?"image://"+reader.provider+"/"+generation+"/"+sheet.num:""
                 }
                 Repeater {
                     model:sheet.visible?saved:[]
@@ -729,7 +754,8 @@ Pane {
     }
     Card {
         id:positionCard;visible:panel==="position";z:3
-        y:material?panelY:60;width:Math.min(600,material?book.width-32:win.width-24);height:112
+        y:material?Math.max(panelY,book.y+book.height-height-46):60
+        width:Math.min(600,material?book.width-32:win.width-24);height:138
         x:material?(win.width-width)/2:Math.max(12,Math.min(win.width-width-12,location.x+(location.width-width)/2))
         readonly property real preview:seek.pressed?seek.position:win.fraction
         LabelText {
@@ -739,7 +765,7 @@ Pane {
         LabelText {anchors.right:parent.right;anchors.rightMargin:20;y:16;color:accent;text:Math.floor(positionCard.preview*100)+"%"}
         Slider {
             id:seek;objectName:"reader4Seek"
-            x:16;y:39;width:parent.width-32;height:32;enabled:indexed
+            x:16;y:37;width:parent.width-32;height:44;enabled:indexed
             from:0;to:1;live:false
             value:win.fraction
             onMoved:if(!pressed)jumpTo(reader.destination(value))
@@ -750,15 +776,26 @@ Pane {
             }
             handle:Rectangle {
                 x:seek.leftPadding+seek.visualPosition*(seek.availableWidth-width)
-                y:(seek.height-height)/2;width:16;height:16;radius:8;color:accent;border.width:2;border.color:surface
+                y:(seek.height-height)/2;width:22;height:22;radius:11;color:accent;border.width:2;border.color:surface
             }
         }
-        ReaderButton {x:10;y:70;text:"‹";hint:"Previous page";onClicked:step(-1)}
-        LabelText {
-            anchors.horizontalCenter:parent.horizontalCenter;y:78;color:secondary;font.pixelSize:13
-            text:seek.pressed?"Release to jump":"Page "+(visiblePage+1)+" of "+reader.pageCount+" in chapter"
+        Repeater {
+            model:2
+            InkTool {
+                required property int index
+                objectName:index?"reader4PageNext":"reader4PagePrevious"
+                x:index?positionCard.width-width-8:8;y:81;width:54;height:50
+                hint:index?"Next page":"Previous page"
+                glyph:index?"chevron-right":"chevron-left"
+                icon.width:36;icon.height:36;icon.color:win.ink
+                onClicked:win.step(index?1:-1)
+            }
         }
-        ReaderButton {anchors.right:parent.right;anchors.rightMargin:10;y:70;text:"›";hint:"Next page";onClicked:step(1)}
+        LabelText {
+            anchors.horizontalCenter:parent.horizontalCenter;y:81;height:50;width:parent.width-128
+            horizontalAlignment:Text.AlignHCenter;color:ink;font.pixelSize:14
+            text:seek.pressed?"Release to jump":"Page "+(visiblePage+1)+" of "+reader.pageCount
+        }
     }
     MouseArea {
         y:material?panelY-4:52;height:win.height-y;width:parent.width
