@@ -117,6 +117,9 @@ Item {
                                     v.pageView.y+box.y+box.h/2-v.pageView.contentY)
                 }
                 const a=centre(mode===1?5:3),b=centre(mode===1?3:5)
+                mouseMove(v,a.x,a.y)
+                compare(v.firstSelected,-1)
+                compare(v.term,"")
                 mousePress(v,a.x,a.y)
                 verify(v.selecting)
                 mouseMove(v,b.x,b.y,35,Qt.LeftButton)
@@ -127,6 +130,41 @@ Item {
                 v.clearSelection()
             }
         }
+        function test_directControls() {
+            const v=createTemporaryObject(reader,parent,{bookPath:Qt.resolvedUrl("passages.epub").toString()})
+            verify(v.openBook())
+            compare(v.defaultBookUrl("C:/Books/Slow Horses #1.epub"),"file:///C:/Books/Slow%20Horses%20%231.epub")
+            compare(v.defaultBookUrl("https://example.org/title.epub"),"")
+            const rows=v.senses("<b>test</b><br><i>noun</i> one; &quot;example&quot;<br><br><i>noun</i> two<br><br><i>verb</i> three")
+            compare(rows.length,3)
+            compare(rows[0].example,"&quot;example&quot;")
+            compare(rows[1].number,2)
+            compare(rows[1].heading,"")
+            compare(rows[2].heading,"Verb")
+            compare(rows[2].number,1)
+            compare(v.senses("").length,0)
+            verify(!findChild(v,"reader4More"))
+            verify(!findChild(v,"reader4Foliate"))
+            const listen=findChild(v,"reader4Listen")
+            verify(!listen.visible)
+            v.paired=true
+            let actions=[]
+            v.listen.connect(()=>actions.push("listen"))
+            v.minimize.connect(()=>actions.push("min"))
+            v.fullScreen.connect(()=>actions.push("full"))
+            v.leave.connect(()=>actions.push("leave"))
+            waitForRendering(v)
+            verify(listen.visible)
+            mouseClick(listen)
+            mouseClick(findChild(v,"reader4Spacing"))
+            const header=findChild(v,"reader4InlineTools")
+            compare(header.option,"Line spacing")
+            verify(!header.choices.includes("Font & size"))
+            waitForRendering(v)
+            for(const name of ["Minimize","Fullscreen","Close"])
+                mouseClick(findChild(v,"reader4"+name))
+            compare(actions.join(","),"listen,min,full,leave")
+        }
         function test_inlineTools() {
             const v=createTemporaryObject(reader,parent,{bookPath:Qt.resolvedUrl("passages.epub").toString()})
             verify(v.openBook())
@@ -135,6 +173,8 @@ Item {
             const header=findChild(v,"reader4InlineTools")
             v.toggle("text")
             verify(header.visible)
+            compare(header.option,"Font & size")
+            verify(!header.choices.includes("Line spacing"))
             verify(header.height<=v.pageView.y)
             const before=v.prefs.size
             waitForRendering(v)
