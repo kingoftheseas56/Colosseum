@@ -3,15 +3,14 @@ import QtQuick.Controls
 import ".." as App
 import "Reader2Logic.js" as Logic
 
-// section: "font" (typeface + size), "motion" (spoken-word animations) or "all"
-// (touch: one sheet with everything, paper included).
+// The transport opens one of paper, font or motion. The keyboard can also open all.
 Column {
     id: panel
     required property Item host
     property string section: "all"
     readonly property var prefs: host.narrationPage
-    readonly property bool light: prefs.paper === "white"
-    readonly property color ink: light ? "#121212" : "#fafafa"
+    readonly property bool light: !host.stock.dark
+    readonly property color ink: host.stock.fg
     readonly property color muted: light ? "#565656" : "#bcbcbc"
     readonly property color edge: light ? "#25000000" : "#31ffffff"
     readonly property bool compact: width < 370
@@ -74,7 +73,7 @@ Column {
     }
 
     Row {
-        visible: panel.section !== "motion"
+        visible: panel.section === "font" || panel.section === "all"
         width: parent.width
         spacing: 8
         Repeater {
@@ -115,21 +114,21 @@ Column {
             }
         }
     }
-    Row {
-        visible: panel.section === "all"
+    Flow {
+        visible: panel.section === "all" || panel.section === "paper"
         width: parent.width
         spacing: 8
-        LabelText { text: qsTr("Paper"); height: 38; width: panel.width - swatches.width - 8 }
-        Row {
+        Grid {
             id: swatches
+            columns: 2
             spacing: 8
             Repeater {
-                model: ["black", "white"]
+                model: Logic.readAlongPapers
                 Choice {
                     required property string modelData
-                    width: panel.compact ? 82 : 96
-                    text: modelData === "black" ? qsTr("Night") : qsTr("Day")
-                    glyph: modelData === "black" ? "moon" : "sun"
+                    width: (panel.width - 8) / 2
+                    text: qsTr(Logic.readAlongPaperNames[index])
+                    required property int index
                     objectName: "readAlongPaper_" + modelData
                     selected: panel.prefs.paper === modelData
                     onClicked: panel.host.readAlongOptionPicked("paper", modelData)
@@ -140,7 +139,7 @@ Column {
     Rectangle { visible: panel.section === "all"; width: parent.width; height: 1; color: panel.edge }
     LabelText { visible: panel.section === "all"; text: qsTr("Spoken word") }
     Flow {
-        visible: panel.section !== "font"
+        visible: panel.section === "motion" || panel.section === "all"
         width: panel.width
         spacing: panel.list ? 4 : 7
         Repeater {

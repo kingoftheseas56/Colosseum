@@ -3,7 +3,6 @@
 import QtQuick
 import "Catalog.js" as Catalog
 import "BiblioApi.js" as BiblioApi
-import "CatalogueRecents.js" as CatalogueRecents
 
 WorldPage {
     id: biblio
@@ -98,16 +97,29 @@ WorldPage {
         onSecondaryClicked: (i) => biblio._openFeaturedSlide(i)
     }
 
+    signal readAlongSeeAllRequested()
+    readonly property var readingRows: lifecycleActive && typeof Progress !== "undefined"
+        ? (Progress.revision, BiblioApi.continueRows(Progress.recent("book", 0)))
+        : ({book: [], readAlong: []})
+
     ContinueRow {
         objectName: "biblioContinueReading"
         title: "Continue Reading"
-        // Do not hydrate the Progress-backed row while this retained world is hidden. The live
-        // binding re-evaluates on activation and keeps the existing Continue signal wiring.
-        items: biblio.lifecycleActive && typeof Progress !== "undefined"
-               ? (Progress.revision, CatalogueRecents.recent(Progress, "book", 12)) : []
+        items: biblio.readingRows.book.slice(0, 12)
+        forgetHandler: item => BiblioApi.dismissCopies(Progress, item)
         onResumeRequested: (item) => biblio.continueResumeRequested(item)
         onDetailRequested: (item) => biblio.continueDetailRequested(item)
         onSeeAllRequested: biblio.continueSeeAllRequested()
+    }
+
+    ContinueRow {
+        objectName: "biblioContinueReadAlong"
+        title: "Continue Read Along"
+        items: biblio.readingRows.readAlong.slice(0, 12)
+        forgetHandler: item => BiblioApi.dismissCopies(Progress, item)
+        onResumeRequested: (item) => biblio.continueResumeRequested(item)
+        onDetailRequested: (item) => biblio.continueDetailRequested(item)
+        onSeeAllRequested: biblio.readAlongSeeAllRequested()
     }
 
     // Your Collection row REMOVED (Hemanth 2026-08-07): it was functionally identical to the
