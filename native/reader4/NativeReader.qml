@@ -537,7 +537,7 @@ Pane {
         Item {
             width:parent.width;height:headSpace
             HoverHandler {id:headerHover}
-            MouseArea {anchors.fill:parent;enabled:!adjusting;onClicked:win.toggle("position")}
+            MouseArea {anchors.fill:parent;enabled:!adjusting;onClicked:hideInk.restart()}
             Row {
                 id:leftInk;visible:!adjusting || wideHead;x:leaf*.067;anchors.verticalCenter:parent.verticalCenter
                 opacity:imprint.awake?1:0;enabled:opacity>.1
