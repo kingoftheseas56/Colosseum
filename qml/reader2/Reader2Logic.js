@@ -670,13 +670,14 @@ function readAlongSize(size, width) {
 function appearanceToPaper(settings, readAndListen, cinema, viewportWidth) {
     if (readAndListen && cinema) {
         var prefs = readAlongFrom(settings)
-        var dark = prefs.paper === "black"
+        var stock = narrationStock(prefs.paper)
         var page = appearanceToPaper({justify:false, paraIndent:"indent", lineHeight:1.73,
             wordSpacing:0.24, marginPx:72, maxLineWidthPx:33 * prefs.size, invertImages:false})
         page.cinema = true
         page.flow = "scrolled"
-        page.isDark = dark
-        page.theme = dark ? {bg:"#000000",fg:"#ffffff"} : {bg:"#ffffff",fg:"#000000"}
+        page.isDark = stock.dark
+        page.stock = prefs.paper
+        page.theme = {bg:stock.bg, fg:stock.fg}
         page.font = prefs.typeface === "Literata" ? "Literata, Georgia, serif" : "Georgia, Literata, serif"
         page.sizePx = readAlongSize(prefs.size, viewportWidth)
         return page
@@ -1030,13 +1031,21 @@ function readAlongModeValid_(mode) {
     return mode === "sentence" || mode === "word" || mode === "sentenceWord"
 }
 var motionEffects = ["Ink", "Breathe", "Ripple", "Typewriter", "Underline", "Focus", "Magnetic"]
+function narrationStock(name) {
+    switch (name) {
+    case "black": return {bg:"#000000",fg:"#ffffff",accent:"#ffc957",dark:true}
+    case "white": return {bg:"#ffffff",fg:"#000000",accent:"#884213",dark:false}
+    case "glossy": return {bg:"#f5f6fa",fg:"#233049",accent:"#255da3",dark:false}
+    default: return {bg:"#f4e6ca",fg:"#4b301d",accent:"#903820",dark:false}
+    }
+}
 function readAlongDefaults() {
-    return { motion: "Ink", mode: "word", effect: "enlarge", colour: "gold", wordScale: 1.35, paper: "black", typeface: "Georgia", size: 24 }
+    return { motion: "Ink", mode: "word", effect: "enlarge", colour: "gold", wordScale: 1.35, paper: "parchment", typeface: "Georgia", size: 24 }
 }
 function applyReadAlongOptions_(v, patch) {
     var p = patch || {}
     if (motionEffects.indexOf(p.motion) >= 0) v.motion = p.motion
-    if (p.paper === "black" || p.paper === "white") v.paper = p.paper
+    if (["black","white","parchment","glossy"].includes(p.paper)) v.paper = p.paper
     if (p.typeface === "Georgia" || p.typeface === "Literata") v.typeface = p.typeface
     if (Number.isFinite(p.size)) v.size = clamp_(Math.round(p.size), 16, 42)
     if (readAlongModeValid_(p.mode)) v.mode = p.mode

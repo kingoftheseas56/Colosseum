@@ -36,7 +36,7 @@ Pane {
         fraction=initialState.fraction||0
         loaded=true
         apply()
-        if(reader.pageCount<1){loaded=false;return false}
+        if(reader.pageCount<1){console.warn("Reader 4 EPUB layout returned no pages");loaded=false;return false}
         forceActiveFocus()
         return true
     }
@@ -46,7 +46,8 @@ Pane {
         else if(term) clearSelection()
         else leave()
     }
-    font.family: "Segoe UI"
+    readonly property bool mobile: Qt.platform.os === "android"
+    font.family: mobile ? "Roboto" : "Segoe UI"
     font.pixelSize: 14
 
     property var presets: [
@@ -54,7 +55,7 @@ Pane {
         ["Sepia","#f6ecd7","#493523"], ["Night","#191c22","#d5d8df"],
         ["Solarized","#002b36","#a9bdbc"]]
     property var defaults: ({size:20,css:"",weight:0,face:"Book Default",line:1.5,word:0,para:0,align:"left"})
-    property var layoutDefaults: ({curl:true,invert:false,ruler:false,band:92,dim:42,bandY:40,mode:1,measure:80,follow:false,theme:0,light:0,dark:3})
+    property var layoutDefaults: ({curl:true,invert:false,ruler:false,band:92,dim:42,bandY:40,mode:1,measure:mobile?91:80,follow:false,theme:mobile?"parchment":0,light:0,dark:3})
     property var prefs: Object.assign({custom:[],marker:0},defaults,layoutDefaults)
     // Keep numeric preset and custom indices stable in existing libraries.
     readonly property var stocks: [
@@ -103,6 +104,7 @@ Pane {
     readonly property var engine: reader
     property Component rulerComponent
     property real fraction: 0
+    property real resumeFraction: 0
     property var entries: []
     property var target: ({})
     property int matchStart: -1
@@ -110,7 +112,7 @@ Pane {
     readonly property bool bookmarked: entries.some(e=>e.kind==="bookmarks" && e.chapter===chapterIndex && e.a===anchor)
     readonly property bool typing: query.activeFocus || noteField.activeFocus || (editor.visible && panel==="theme")
     function publish() {
-        if(!loaded || reader.pageCount<1) return
+        if(!loaded || reader.pageCount<1 || resumeFraction>0) return
         if(indexed) fraction=reader.progress(anchor,visiblePage)
         win.updated(Object.assign({},reader.state,{fraction:fraction}),fraction,reader.chapterLabel)
     }
@@ -302,6 +304,11 @@ Pane {
             if(book.item && !turning && !syncing)book.item.refresh()
         }
         function onIndexReady() {
+            if(resumeFraction>0) {
+                const destination=reader.destination(Math.min(1,resumeFraction))
+                resumeFraction=0
+                jumpTo(destination,false)
+            }
             publish()
             if(panel==="find") refreshResults()
         }
@@ -348,7 +355,9 @@ Pane {
         MouseArea {anchors.fill:parent; onWheel:wheel=>wheel.accepted=true}
     }
 
-    readonly property url assets: Qt.resolvedUrl("../../../assets/")
+    property url assets: mobile ? "assets:/colosseum-runtime/assets/" : Qt.resolvedUrl("../../../assets/")
+    readonly property url leatherSource: mobile ? "qrc:/Reader4/leather.webp"
+                                                : assets+"universes/hall/sherlock-holmes/leather.webp"
     readonly property bool narrow: width<680
     readonly property bool tiny: width<485
     readonly property color gold:"#f4cb7d"
@@ -393,7 +402,7 @@ Pane {
         id:top;visible:!material && !adjusting;width:parent.width;height:52;color:"#201d1b";z:5
         Image {
             anchors.fill:parent
-            source:material?"":win.assets+"universes/hall/sherlock-holmes/leather.webp"
+            source:material?"":win.leatherSource
             sourceClipRect:Qt.rect(292,38,624,154)
             fillMode:Image.Tile
             opacity:.82
@@ -426,7 +435,7 @@ Pane {
                         color:"#fff5dc";font.family:"Georgia";font.pixelSize:17
                     }
                     LabelText {
-                        text:indexed?Math.floor(fraction*100)+"%":"…"
+                        text:(indexed?Math.floor(fraction*100)+"%":"…")+" ▾"
                         font.pixelSize:13;color:gold;font.weight:Font.DemiBold;height:22
                     }
                 }
@@ -444,8 +453,8 @@ Pane {
         enabled:opacity>.1
         Behavior on opacity {NumberAnimation {duration:180}}
         ReadingTools {visible:!adjusting}
-        ActionDivider {visible:!adjusting && win.width>=620}
-        WindowTools {id:windowButtons}
+        ActionDivider {visible:windowButtons.visible && !adjusting && win.width>=620}
+        WindowTools {id:windowButtons;visible:!win.mobile}
     }
     component Stripes:Repeater {
                     id:strip
@@ -513,7 +522,8 @@ Pane {
         required property string glyph
         required property string hint
         property bool chosen:false
-        width:Math.max(19,Math.min(34,Math.floor((win.width*.90-84)/15)));height:34
+        width:win.mobile?Math.min(42,Math.floor(win.width*.88/10)):Math.max(19,Math.min(34,Math.floor((win.width*.90-84)/15)))
+        height:win.mobile?42:34
         padding:2
         hoverEnabled:true
         Accessible.name:hint
@@ -539,7 +549,7 @@ Pane {
             HoverHandler {id:headerHover}
             MouseArea {anchors.fill:parent;enabled:!adjusting;onClicked:hideInk.restart()}
             Row {
-                id:leftInk;visible:!adjusting || wideHead;x:leaf*.067;anchors.verticalCenter:parent.verticalCenter
+                id:leftInk;visible:!adjusting || wideHead;x:win.mobile?4:leaf*.067;anchors.verticalCenter:parent.verticalCenter
                 opacity:imprint.awake?1:0;enabled:opacity>.1
                 Behavior on opacity {NumberAnimation {duration:180}}
                 InkTool {glyph:"back";hint:"Back";onClicked:win.leave()}
@@ -570,10 +580,17 @@ Pane {
                         onClicked:win.toggle("position")
                     }
                 }
-                LabelText {
-                    anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom;anchors.bottomMargin:9
-                    color:ink;font.family:"Georgia";font.pixelSize:13
-                    text:visiblePage+index<reader.pageCount?String(visiblePage+index+1):""
+                ReaderButton {
+                    objectName:"reader4PageButton"+index
+                    anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom
+                    visible:visiblePage+index<reader.pageCount
+                    width:Math.min(leaf,Math.max(112,implicitWidth));height:44
+                    topPadding:14;bottomPadding:0
+                    text:"Page "+(visiblePage+index+1)+"  ▾"
+                    textInk:hovered || chosen?win.accent:win.ink
+                    font.family:glossy?"Segoe UI":"Georgia";font.pixelSize:15;font.weight:Font.DemiBold
+                    hint:"Page slider   Ctrl+G";Accessible.name:"Open page slider, page "+(visiblePage+index+1)
+                    chosen:panel==="position";onClicked:win.toggle("position")
                 }
             }
         }
@@ -595,7 +612,25 @@ Pane {
         height:material?Math.max(1,book.height-headSpace-30):Math.max(1,win.height-52)
         opacity:turning?0:1
         enabled:!turning
-        clip:true; boundsBehavior:Flickable.StopAtBounds
+        clip:true
+        flickableDirection:Flickable.VerticalFlick
+        boundsBehavior:Flickable.DragAndOvershootBounds
+        boundsMovement:Flickable.StopAtBounds
+        // Wait for release so a reversed drag can cancel and a fling crosses only once.
+        property int edgeDirection:0
+        onVerticalOvershootChanged:{
+            if(!scrolling || syncing || reflow.running || win.panel || selecting) return
+            if(dragging || flicking) {
+                if(Math.abs(verticalOvershoot)>=16) edgeDirection=verticalOvershoot>0?1:-1
+                else if(dragging && Math.abs(verticalOvershoot)<4) edgeDirection=0
+            }
+        }
+        onMovementEnded:{
+            const d=edgeDirection
+            edgeDirection=0
+            if(d && scrolling && !syncing && !reflow.running && !win.panel && !selecting
+                    && (d>0?atYEnd:atYBeginning)) win.go(reader.chapterIndex+d,d>0?0:-1)
+        }
         contentWidth:width;contentHeight:scrolling?reader.pageCount*reader.pageHeight:height
         interactive:scrolling
         onContentYChanged: {if(!syncing) {track();if(term)clearSelection()}}
@@ -614,7 +649,7 @@ Pane {
                 clip:true
                 Image {
                     anchors.fill:parent;cache:false;asynchronous:false
-                    source:(!material || scrolling || book.item?.failed) && sheet.visible && generation>0?"image://"+reader.provider+"/"+generation+"/"+sheet.num:""
+                    source:(!material || scrolling || book.item?.failed) && sheet.visible && sheet.num<reader.pageCount && generation>0?"image://"+reader.provider+"/"+generation+"/"+sheet.num:""
                 }
                 Repeater {
                     model:sheet.visible?saved:[]
@@ -628,10 +663,22 @@ Pane {
                 Stripes {pageItem:sheet;a:win.matchStart;b:win.matchEnd;shade:"#ffc040"}
                 Stripes {pageItem:sheet;a:win.firstSelected;b:win.end;shade:"#53aef7"}
                 MouseArea {
-                    anchors.fill:parent;preventStealing:true
+                    anchors.fill:parent
+                    property bool holding:false
+                    property point start
+                    preventStealing:!win.mobile || holding
+                    onCanceled:{holding=false;clearSelection()}
+                    onPressAndHold:m=>{
+                        if(!win.mobile)return
+                        holding=true
+                        firstSelected=reader.wordAt(sheet.num,m.x,m.y)
+                        end=firstSelected;selecting=firstSelected>=0
+                    }
                     cursorShape:Qt.IBeamCursor
                     onPressed:m=>{
                         clearSelection();matchStart=-1
+                        start=Qt.point(m.x,m.y);holding=false
+                        if(win.mobile)return
                         let w=reader.wordAt(sheet.num,m.x,m.y)
                         firstSelected=w;end=w;selecting=w>=0
                     }
@@ -648,6 +695,19 @@ Pane {
                         if(w>=0) end=w
                     }
                     onReleased:m=>{
+                        if(win.mobile && !holding) {
+                            const dx=m.x-start.x
+                            if(!scrolling && Math.abs(dx)>32 && Math.abs(dx)>Math.abs(m.y-start.y)) {
+                                step(dx<0?1:-1);return
+                            }
+                            if(Math.abs(dx)>10 || Math.abs(m.y-start.y)>10)return
+                            const w=reader.wordAt(sheet.num,m.x,m.y)
+                            if(w>=0 && followLink(reader.linkAt(w)))return
+                            if(!scrolling && (m.x<width*.22 || m.x>width*.78)) step(m.x<width/2?-1:1)
+                            else hideInk.restart()
+                            return
+                        }
+                        holding=false
                         if(firstSelected===end && firstSelected>=0) {
                             for(let v of saved) if(firstSelected>=v.a && firstSelected<=v.b) {
                                 firstSelected=v.a;end=v.b;editing=true;break
@@ -694,7 +754,8 @@ Pane {
     }
     Card {
         id:positionCard;visible:panel==="position";z:3
-        y:material?panelY:60;width:Math.min(600,material?book.width-32:win.width-24);height:112
+        y:material?Math.max(panelY,book.y+book.height-height-46):60
+        width:Math.min(600,material?book.width-32:win.width-24);height:138
         x:material?(win.width-width)/2:Math.max(12,Math.min(win.width-width-12,location.x+(location.width-width)/2))
         readonly property real preview:seek.pressed?seek.position:win.fraction
         LabelText {
@@ -704,7 +765,7 @@ Pane {
         LabelText {anchors.right:parent.right;anchors.rightMargin:20;y:16;color:accent;text:Math.floor(positionCard.preview*100)+"%"}
         Slider {
             id:seek;objectName:"reader4Seek"
-            x:16;y:39;width:parent.width-32;height:32;enabled:indexed
+            x:16;y:37;width:parent.width-32;height:44;enabled:indexed
             from:0;to:1;live:false
             value:win.fraction
             onMoved:if(!pressed)jumpTo(reader.destination(value))
@@ -715,15 +776,26 @@ Pane {
             }
             handle:Rectangle {
                 x:seek.leftPadding+seek.visualPosition*(seek.availableWidth-width)
-                y:(seek.height-height)/2;width:16;height:16;radius:8;color:accent;border.width:2;border.color:surface
+                y:(seek.height-height)/2;width:22;height:22;radius:11;color:accent;border.width:2;border.color:surface
             }
         }
-        ReaderButton {x:10;y:70;text:"‹";hint:"Previous page";onClicked:step(-1)}
-        LabelText {
-            anchors.horizontalCenter:parent.horizontalCenter;y:78;color:secondary;font.pixelSize:13
-            text:seek.pressed?"Release to jump":"Page "+(visiblePage+1)+" of "+reader.pageCount+" in chapter"
+        Repeater {
+            model:2
+            InkTool {
+                required property int index
+                objectName:index?"reader4PageNext":"reader4PagePrevious"
+                x:index?positionCard.width-width-8:8;y:81;width:54;height:50
+                hint:index?"Next page":"Previous page"
+                glyph:index?"chevron-right":"chevron-left"
+                icon.width:36;icon.height:36;icon.color:win.ink
+                onClicked:win.step(index?1:-1)
+            }
         }
-        ReaderButton {anchors.right:parent.right;anchors.rightMargin:10;y:70;text:"›";hint:"Next page";onClicked:step(1)}
+        LabelText {
+            anchors.horizontalCenter:parent.horizontalCenter;y:81;height:50;width:parent.width-128
+            horizontalAlignment:Text.AlignHCenter;color:ink;font.pixelSize:14
+            text:seek.pressed?"Release to jump":"Page "+(visiblePage+1)+" of "+reader.pageCount
+        }
     }
     MouseArea {
         y:material?panelY-4:52;height:win.height-y;width:parent.width
@@ -994,7 +1066,7 @@ Pane {
     component ActionDivider:Rectangle {
         width:1;height:17;anchors.verticalCenter:parent.verticalCenter
         color:win.material?win.ink:"#fff5df";opacity:.35
-        visible:win.width>=620
+        visible:!win.mobile && win.width>=620
     }
     component WindowTools:Row {
         spacing:win.width<680?0:3
@@ -1013,7 +1085,7 @@ Pane {
         InkTool {objectName:material?"paperLayout":"reader4Layout";glyph:"page-layout";hint:"Page layout";chosen:panel==="layout";onClicked:win.toggle("layout")}
         ActionDivider {}
         InkTool {objectName:"reader4Listen";glyph:"headphones";hint:"Switch to Read Along";visible:win.paired;onClicked:win.listen()}
-        InkTool {objectName:"reader4OpenDefault";glyph:"open-default";hint:"Open in default app";onClicked:win.openDefault()}
+        InkTool {objectName:"reader4OpenDefault";glyph:"open-default";visible:!win.mobile;hint:"Open in default app";onClicked:win.openDefault()}
     }
     // The contents cover occupies exactly one leaf. Freeze only that part of
     // the reading surface for the reveal, without navigating the EPUB.
@@ -1049,7 +1121,7 @@ Pane {
             id:leather
             anchors.fill:parent
             visible:GraphicsInfo.api===GraphicsInfo.Software
-            source:drawer.visible?win.assets+"universes/hall/sherlock-holmes/leather.webp":""
+            source:drawer.visible?win.leatherSource:""
             sourceClipRect:Qt.rect(292,38,624,154)
             fillMode:visible?Image.Tile:Image.Stretch
             opacity:visible?.74:1
@@ -1262,7 +1334,7 @@ Pane {
         // Keep the slider clear of the spine when the right leaf is too
         // narrow to share with the window buttons.
         readonly property bool useLeft:material && columns===2 && !wideHead && leaf>=420
-        readonly property real available:useLeft?0:windowButtons.width+22
+        readonly property real available:useLeft || !windowButtons.visible ? 0 : windowButtons.width+22
         width:Math.min(620,((wideHead || useLeft)?leaf:win.width)-available-24)
         x:useLeft?(leaf-width)/2:win.width-available-((wideHead?leaf:win.width)-available+width)/2
         property int setting:0

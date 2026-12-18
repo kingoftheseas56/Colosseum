@@ -109,7 +109,7 @@ TestCase {
             .replace(/\bProgress\b/g, "tc.progress")
             .replace(/\bReadAlong\b/g, "tc.controller")
             .replace(/\bAudiobooks\b/g, "tc.audiobooks")
-            .replace("ReaderPaper {", 'Item { signal paperEvent(string name, var p); property bool glueUp: false; property bool readerDebug; property bool covered; property bool automationFocused: false; function setAppearance(a) {} function setReadAlongStyle(s) {} function focusPaper() {} function clearReadAlong() {} function clearSearch() {} function scrub() {} Rectangle { anchors.fill: parent; color: "#eee5d4" } Text { anchors.centerIn: parent; width: 620; text: "12  Unity\\n\\nThe storm had passed in the night, leaving the stone washed clean and the air cold enough to sting. From the terrace, the distant hills almost looked blue beneath the thinning clouds.\\n\\nHe stood for a time without speaking. Below him, the city stirred awake: the muted clang of metal, hurried footsteps, the first voices rising from the market. The world moved forward whether he understood it or not."; wrapMode: Text.WordWrap; font.family: "Georgia"; font.pixelSize: 22; lineHeight: 1.5; color: "#29231c" }')
+            .replace("ReaderPaper {", 'Item { signal paperEvent(string name, var p); property bool running; property bool glueUp: false; property bool readerDebug; property bool covered; property bool automationFocused: false; function setAppearance(a) {} function setReadAlongStyle(s) {} function focusPaper() {} function clearReadAlong() {} function clearSearch() {} function scrub() {} Rectangle { anchors.fill: parent; color: "#eee5d4" } Text { anchors.centerIn: parent; width: 620; text: "12  Unity\\n\\nThe storm had passed in the night, leaving the stone washed clean and the air cold enough to sting. From the terrace, the distant hills almost looked blue beneath the thinning clouds.\\n\\nHe stood for a time without speaking. Below him, the city stirred awake: the muted clang of metal, hurried footsteps, the first voices rising from the market. The world moved forward whether he understood it or not."; wrapMode: Text.WordWrap; font.family: "Georgia"; font.pixelSize: 22; lineHeight: 1.5; color: "#29231c" }')
         shell = Qt.createQmlObject(source, win.contentItem, Qt.resolvedUrl("../../qml/reader2/TestReaderShell.qml"))
         verify(shell !== null)
         shell.width = 1280; shell.height = 720
@@ -277,22 +277,64 @@ TestCase {
         verify(!chrome.awake, "the bar idles away once the pop-up is closed")
     }
 
-    function test_readAlongSplitControls() {
+    function test_readAlongCompactLeather() {
+        shell.width = 360
+        shell.openBook("legacy.epub")
+        shell.syncFile = "speech.m4b"
+        tryVerify(function() { return !named("narrationBuffer").visible })
+        chrome.wake()
+        const hud = named("readAlongHud")
+        const tools = named("readAlongTools")
+        const font = named("readAlongFontButton")
+        const time = named("readAlongTime")
+        const minus = named("readAlongBack15")
+        const plus = named("readAlongForward15")
+        tryCompare(named("readAlongLeather"), "status", Image.Ready)
+        verify(tools.visible && !font.visible)
+        verify(time.mapToItem(hud, time.width, 0).x <= tools.mapToItem(hud, 0, 0).x)
+        compare(minus.caption, "−15s")
+        compare(plus.caption, "+15s")
+        stub.calls = []
+        mouseClick(minus)
+        mouseClick(plus)
+        compare(stub.calls[0][1], -15)
+        compare(stub.calls[1][1], 15)
+        mouseClick(tools)
+        verify(font.visible && named("readAlongPlay").visible)
+        mouseClick(time)
+        verify(!font.visible && named("readAlongSeek").visible)
+        compare(hud.mapToItem(chrome, 0, hud.height).y, chrome.height)
+    }
+    function test_readAlongLeatherControls() {
         shell.openBook("legacy.epub")
         shell.syncFile = "speech.m4b"
         tryVerify(function() { return !named("narrationBuffer").visible })
         chrome.wake()
         verify(chrome.cinema)
-        verify(!named("readAlongSettingsButton").visible)
-        // Day/Night is one toggle on the bar, no pop-up.
+        var settings = named("readerNarrationSettings")
+        compare(settings.dock.y + settings.dock.height, chrome.height)
+        tryCompare(named("readAlongLeather"), "status", Image.Ready)
+        var timeButton = named("readAlongTime")
+        var seek = named("readAlongSeek")
+        verify(!seek.visible)
+        mouseClick(timeButton, timeButton.width/2, timeButton.height/2)
+        tryCompare(seek, "visible", true)
+        mouseClick(timeButton, timeButton.width/2, timeButton.height/2)
+        tryCompare(seek, "visible", false)
         var paper = named("readAlongPaperToggle")
         tryVerify(function() { return paper.visible && paper.enabled })
-        var before = chrome.narrationPage.paper
         mouseClick(paper, paper.width / 2, paper.height / 2)
-        compare(chrome.narrationPage.paper, before === "white" ? "black" : "white")
-        mouseClick(paper, paper.width / 2, paper.height / 2)
-        compare(chrome.narrationPage.paper, before)
-        var settings = named("readerNarrationSettings")
+        tryCompare(settings, "opened", true)
+        verify(settings.y + settings.height <= settings.dock.y)
+        compare(settings.section, "paper")
+        for (var name of ["glossy", "black", "white", "parchment"]) {
+            var stock = findChild(settings.contentItem, "readAlongPaper_" + name)
+            verify(stock.visible)
+            mouseClick(stock, stock.width / 2, stock.height / 2)
+            compare(chrome.narrationPage.paper, name)
+        }
+        settings.close()
+        tryCompare(settings, "opened", false)
         // Font: its own small pop-up with typefaces and size only.
         var font = named("readAlongFontButton")
         mouseClick(font, font.width / 2, font.height / 2)

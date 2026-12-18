@@ -307,6 +307,37 @@ function titleKey(value) {
         .replace(/[’']/g, "").replace(/[\s:.,!?–—-]+/g, " ").trim();
 }
 
+// Progress returns newest first. Keep each edition's exact resume data and
+// only collapse copies in the catalogue presentation, independently by mode.
+function continueRows(entries) {
+    var rows = { book: [], readAlong: [] };
+    var groups = new Map();
+    for (var entry of entries) {
+        if (!entry || String(entry.id || "").startsWith("vault:")) continue;
+        var resume = entry.resume || {};
+        var book = resume.book || {};
+        var mode = resume.readAlongKey ? "readAlong" : "book";
+        var title = titleKey(book.title || entry.title);
+        var author = titleKey(book.author || entry.author);
+        var work = title && author ? [title, author] : [book.canonicalId || appleBookId(book) || entry.id];
+        var key = JSON.stringify([mode, work]);
+        var group = groups.get(key);
+        if (!group) {
+            group = Object.assign({}, entry, { continueCopyIds: [] });
+            groups.set(key, group);
+            rows[mode].push(group);
+        }
+        group.continueCopyIds.push(entry.id);
+    }
+    return rows;
+}
+
+function dismissCopies(progress, item) {
+    // Each dismissal refreshes the model. Capture the IDs before the first one.
+    var ids = item.continueCopyIds || [item.id];
+    for (var id of ids) progress.dismissContinue("book", id);
+}
+
 function exactBookMatches(books, title, author) {
     var wantedTitle = titleKey(title);
     var wantedAuthor = titleKey(author);
