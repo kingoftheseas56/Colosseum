@@ -36,7 +36,7 @@ Pane {
         fraction=initialState.fraction||0
         loaded=true
         apply()
-        if(reader.pageCount<1){loaded=false;return false}
+        if(reader.pageCount<1){console.warn("Reader 4 EPUB layout returned no pages");loaded=false;return false}
         forceActiveFocus()
         return true
     }
@@ -355,7 +355,7 @@ Pane {
         MouseArea {anchors.fill:parent; onWheel:wheel=>wheel.accepted=true}
     }
 
-    property url assets: Qt.resolvedUrl("../../../assets/")
+    property url assets: mobile ? "assets:/colosseum-runtime/assets/" : Qt.resolvedUrl("../../../assets/")
     readonly property url leatherSource: mobile ? "qrc:/Reader4/leather.webp"
                                                 : assets+"universes/hall/sherlock-holmes/leather.webp"
     readonly property bool narrow: width<680

@@ -1430,7 +1430,8 @@ FocusScope {
     readonly property var nativeModule: (Qt.platform.os === "windows" || Qt.platform.os === "android") && !tvReader
         ? Qt.createComponent("Reader4", "NativeReader", Component.PreferSynchronous, shell) : null
     readonly property bool nativeAvailable: nativeModule?.status === Component.Ready
-        && /[.]epub$/i.test(bookPath) && !personalStateSealed && !readAlongAvailable
+        && (/[.]epub$/i.test(bookPath) || (Qt.platform.os === "android" && bookPath.startsWith("content://")))
+        && !personalStateSealed && !readAlongAvailable
     readonly property bool nativeReaderActive: nativePaper.active && !!nativePaper.item
     function openNativeReader() {
         if (!nativeAvailable || nativePaper.active) return
@@ -2171,8 +2172,8 @@ FocusScope {
             syncRecording = audioRecordingKey
         if (!readAlongKey && !shell.readAlongAvailable && !bookMeta?.openAudio
                 && nativeAvailable) {
-            // Preserve existing EPUB CFI sessions on the shared surface. New
-            // Windows books and native saves open directly in Reader 4.
+            // Android transfers legacy reading progress by fraction. Windows
+            // retains the exact CFI on its existing surface until an explicit switch.
             const entry = Reader2Bridge.progressGet(shell.bookId)
             if (Qt.platform.os === "android" || entry?.reader4 || !(resume?.readingCfi || L.resumeCfiOf(entry)
                     || L.resumeCfiOf(Reader2Bridge.progressGet(path)) || L.resumeCfiOf(shell.movedEditionProgress(path))))

@@ -3,6 +3,7 @@
 #include <QClipboard>
 #ifdef Q_OS_ANDROID
 #include <QStandardPaths>
+#include <QJniObject>
 #include <QSaveFile>
 #endif
 #include <QBuffer>
@@ -744,8 +745,22 @@ bool Reader::open(const QString &path, const QVariantMap &initial)
 {
     auto engine = qmlEngine(this);
     const auto local = path.startsWith("file:") ? QUrl(path).toLocalFile() : path;
-    if (!engine || !m_provider.isEmpty() || !local.endsWith(".epub",Qt::CaseInsensitive)
-        || !QFileInfo(local).isFile()) return false;
+    if (!engine || !m_provider.isEmpty()) return false;
+    bool document = false;
+#ifdef Q_OS_ANDROID
+    document = local.startsWith("content://");
+    if (document && !local.endsWith(".epub",Qt::CaseInsensitive)) {
+        const auto context = QNativeInterface::QAndroidApplication::context();
+        const auto uri = QJniObject::fromString(local);
+        const auto name = QJniObject::callStaticObjectMethod(
+            "org/colosseum/platform/DocumentName", "displayName",
+            "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+            context.object<jobject>(), uri.object<jstring>());
+        if (!name.toString().endsWith(".epub",Qt::CaseInsensitive)) return false;
+    }
+#endif
+    if (!document && (!local.endsWith(".epub",Qt::CaseInsensitive) || !QFileInfo(local).isFile()))
+        return false;
 #ifdef Q_OS_ANDROID
     static const bool ready = initAndroidReader();
     if (!ready) { qWarning("Reader 4 data initialization failed"); return false; }
@@ -753,7 +768,10 @@ bool Reader::open(const QString &path, const QVariantMap &initial)
     static int nextId = 0;
     m_provider = "reader4-" + QString::number(++nextId);
     store = initial;
-    if (!load(local)) return false;
+    if (!load(local)) {
+        qWarning() << "Reader 4 EPUB open failed" << (document ? "document" : "file") << m_error;
+        return false;
+    }
     auto job=new QFutureWatcher<PublicationIndex>(this);
     connect(job,&QFutureWatcher<PublicationIndex>::finished,this,[this,job] {
         index=job->result();
