@@ -1034,7 +1034,7 @@ var motionEffects = ["Ink", "Breathe", "Ripple", "Typewriter", "Underline", "Foc
 function narrationStock(name) {
     switch (name) {
     case "black": return {bg:"#000000",fg:"#ffffff",accent:"#ffc957",dark:true}
-    case "white": return {bg:"#ffffff",fg:"#171717",accent:"#884213",dark:false}
+    case "white": return {bg:"#ffffff",fg:"#000000",accent:"#884213",dark:false}
     case "glossy": return {bg:"#f5f6fa",fg:"#233049",accent:"#255da3",dark:false}
     default: return {bg:"#f4e6ca",fg:"#4b301d",accent:"#903820",dark:false}
     }
