@@ -24,6 +24,8 @@ Item {
     objectName: "readerChrome"
 
     // ---- inputs from the shell (book metadata + the paper's relocated position) ----
+    property bool nativeReaderAvailable: false
+    signal nativeReaderRequested()
     property string title: ""
     property string author: ""
     property string chapterLabel: ""
@@ -492,6 +494,8 @@ Item {
         HoverHandler { onHoveredChanged: hovered ? chrome.enterBar() : chrome.exitBar() }
         TopBar {
             id: topBar
+            nativeReaderAvailable: chrome.nativeReaderAvailable
+            onNativeReaderRequested: chrome.nativeReaderRequested()
             remoteKeyHandler: event => chrome.handleTvControls(event, topNav, railNav, Qt.Key_Down)
             anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
             shown: chrome.awake && !chrome.cinema

@@ -20,6 +20,7 @@ Item {
     }
 
     function open(path, cfi, gen) { _call("open", [path, cfi, gen]) }
+    function scrub() { _call("scrub") }
     function next() { _call("next") }
     function prev() { _call("prev") }
     function goTo(target) { _call("goTo", [target]) }

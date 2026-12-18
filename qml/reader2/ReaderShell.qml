@@ -1284,8 +1284,13 @@ FocusScope {
             return
         }
         var prev = Reader2Bridge.progressGet(ctx.bookId)
-        Reader2Bridge.progressSaveForGeneration(
-            ctx.bookId, L.progressRecord(prev, pend, ctx.bookPath), ctx.bridgeStateGeneration)
+        const record = L.progressRecord(prev, pend, ctx.bookPath)
+        if (pend.reader4) {
+            // A native word offset is not a Foliate CFI. Retain its entire locator.
+            record.locator = prev?.locator || {}
+            record.reader4 = pend.reader4
+        }
+        Reader2Bridge.progressSaveForGeneration(ctx.bookId, record, ctx.bridgeStateGeneration)
         // Feed the unified home Continue/resume row (old-reader parity — the swap dropped this
         // wire, so Continue went stale and never learned about fresh-reader sessions). Same
         // record shape the old reader wrote; resume carries {path, book} for openBookSession.
@@ -1319,6 +1324,7 @@ FocusScope {
     // all private reader state before the bridge seals the route. The shell stays
     // mounted for the host Loader but is hidden until Main opens a new book.
     function scrubForPersonalStateChange() {
+        nativePaper.active = false
         shell.stopSync()
         shell.flushProgressSave()
         shell.personalStateGeneration += 1
@@ -1405,6 +1411,7 @@ FocusScope {
     // Reader-local cards/panels always get the first press; only a clean reader leaves,
     // through goBack(), so the pending progress write is flushed before the session closes.
     function requestEscape() {
+        if (nativePaper.item) { nativePaper.item.handleEscape(); return }
         if (shell.dictShown) shell.dismissDict()
         else if (shell.footnoteShown) shell.dismissFootnote()
         else if (shell.selMenuShown) shell.dismissSelectionMenu()
@@ -1419,8 +1426,79 @@ FocusScope {
     function goMinimize() { shell.flushProgressSave(); shell.minimized() }
     Component.onDestruction: { shell.exitNarration(); shell.flushProgressSave() }
 
+    // Discover the optional module beside the desktop executable. Other builds
+    // never need to import Reader4 and retain the ordinary Foliate surface.
+    readonly property var nativeModule: Qt.platform.os === "windows" && !tvReader
+        ? Qt.createComponent("Reader4", "NativeReader", Component.PreferSynchronous, shell) : null
+    readonly property bool nativeAvailable: nativeModule?.status === Component.Ready
+        && /[.]epub$/i.test(bookPath) && !personalStateSealed && !readAlongAvailable
+    readonly property bool nativeReaderActive: nativePaper.active && !!nativePaper.item
+    function openNativeReader() {
+        if (!nativeAvailable || nativePaper.active) return
+        flushProgressSave()
+        chrome.closeAnyPanel()
+        nativePaper.context = L.progressSaveContext(bookId, bookPath, bookMeta)
+        nativePaper.context.readAlongKey = ""
+        nativePaper.context.personalStateGeneration = personalStateGeneration
+        nativePaper.context.bridgeStateGeneration = Number(Reader2Bridge.personalStateGeneration)
+        nativePaper.active = true
+    }
+    function returnToFoliate(listen) {
+        if (!nativePaper.active) return
+        flushProgressSave()
+        const prior = Reader2Bridge.progressGet(bookId)
+        prior.reader4 = Object.assign({},prior.reader4,{active:false})
+        Reader2Bridge.progressSaveForGeneration(bookId,prior,nativePaper.context.bridgeStateGeneration)
+        nativePaper.active = false
+        bookReady = false
+        if (paper.glueUp) openAtResume(bookPath)
+        if (listen && canReadAndListen) toggleReadAndListen()
+    }
+    Loader {
+        id: nativePaper
+        anchors.fill: parent
+        z: 1000
+        active: false
+        property var context: null
+        sourceComponent: active ? shell.nativeModule : null
+        onLoaded: {
+            item.bookPath = context.bookPath
+            item.initialState = Reader2Bridge.progressGet(context.bookId)?.reader4 || {}
+            item.audioIcon = Qt.resolvedUrl("../../assets/icons/reader2/headphones.svg")
+            item.paired = Qt.binding(() => shell.canReadAndListen)
+            if (!item.openBook()) {
+                console.warn("Reader 4 could not open EPUB. Returning to Foliate.")
+                active = false
+                if (paper.glueUp && !shell.bookReady) shell.openAtResume(shell.bookPath)
+                return
+            }
+            shell.bookReady = true
+            shell.bookTitle = item.bookTitle
+        }
+        Connections {
+            target: nativePaper.item
+            function onLeave() { shell.goBack() }
+            function onMinimize() { shell.goMinimize() }
+            function onFullScreen() { shell.fullscreenRequested() }
+            function onUseFoliate() { shell.returnToFoliate(false) }
+            function onListen() { shell.returnToFoliate(true) }
+            function onUpdated(data, fraction, chapter) {
+                const ctx = nativePaper.context
+                if (!nativePaper.active || shell.personalStateSealed || ctx.bookPath !== shell.bookPath
+                        || !L.saveContextMatches(ctx, shell.personalStateGeneration,
+                                                 Number(Reader2Bridge.personalStateGeneration))) return
+                shell.pendingSaveContext = ctx
+                shell.pendingSave = {reader4:Object.assign({},data,{active:true}), fraction:fraction,
+                    chapterTitle:chapter, percent:Math.floor(fraction*100), updatedAt:Date.now()}
+                progressSaveTimer.restart()
+            }
+        }
+    }
+
     ReaderPaper {
         id: paper
+        visible: !nativePaper.active
+        enabled: !nativePaper.active
         anchors.fill: parent
         opacity: pluto.item?.visible ? 0 : 1
         readerDebug: shell.readerDebug
@@ -1428,9 +1506,10 @@ FocusScope {
         // its own native overlay so the live page stays visible while settings change.
         covered: Qt.platform.os === "android" && (chrome.panelOpen || chrome.searchOpen
                  || chrome.narrationOpen || (shell.bookReady && syncBuffer.visible) || shell.openErrorShown)
-        onGlueUpChanged: if (glueUp && shell.bookPath !== "" && !shell.personalStateSealed)
+        onGlueUpChanged: if (!nativePaper.active && glueUp && shell.bookPath !== "" && !shell.personalStateSealed)
                               shell.openAtResume(shell.bookPath)
         onPaperEvent: (name, p) => {
+            if (nativePaper.active) return
             if (shell.bookPath === "" || shell.personalStateSealed) return
             if (shell.readerDebug) console.log("[shell]", name, JSON.stringify(p).slice(0, 160))
 
@@ -1673,6 +1752,10 @@ FocusScope {
 
     ReaderChrome {
         id: chrome
+        visible: !nativePaper.active
+        enabled: !nativePaper.active
+        nativeReaderAvailable: shell.nativeAvailable && shell.bookReady
+        onNativeReaderRequested: shell.openNativeReader()
         onTvBackRequested: shell.requestEscape()
         paperBackdrop: pluto.item?.visible ? pluto.item : paper
         anchors.fill: parent
@@ -2042,6 +2125,7 @@ FocusScope {
     }
 
     function openBook(path, readAlongKey) {
+        nativePaper.active = false
         shell.flushProgressSave()          // don't lose the previous book's last position (Part B4)
         if (shell.personalStateSealed) {
             shell.scrubForPersonalStateChange()
@@ -2071,6 +2155,11 @@ FocusScope {
             stopSync()
         if (!readAlongKey && !resume?.readOnly && !resume?.readAlongKey && shouldResumeNarration())
             syncRecording = audioRecordingKey
+        if (!readAlongKey && !shell.readAlongAvailable && !bookMeta?.openAudio
+                && nativeAvailable && Reader2Bridge.progressGet(shell.bookId)?.reader4?.active) {
+            openNativeReader()
+            if (nativePaper.active) return
+        }
         if (paper.glueUp) shell.openAtResume(path)
     }
 

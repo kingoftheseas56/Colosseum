@@ -1,0 +1,3 @@
+module Reader4
+plugin ReaderPlugin
+NativeReader 1.0 NativeReader.qml

@@ -28,6 +28,8 @@ ReaderOverlay {
     signal backRequested()
     signal searchRequested()
     signal contentsRequested()
+    property bool nativeReaderAvailable: false
+    signal nativeReaderRequested()
     signal appearanceRequested()
     signal bookmarkRequested()
     signal audiobookRequested()
@@ -203,6 +205,14 @@ ReaderOverlay {
             label: qsTr("Audio")
             source: Qt.resolvedUrl("../../assets/icons/reader2/headphones.svg")
             onClicked: root.audiobookRequested()
+        }
+        IconButton {
+            objectName: "openReader4"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.nativeReaderAvailable
+            label: qsTr("Open Reader 4")
+            source: Qt.resolvedUrl("../../assets/icons/books.svg")
+            onClicked: root.nativeReaderRequested()
         }
         IconButton { id: appearanceBtn; anchors.verticalCenter: parent.verticalCenter
             label: "Appearance"; source: Qt.resolvedUrl("../../assets/icons/reader2/appearance.svg"); onClicked: root.appearanceRequested() }
