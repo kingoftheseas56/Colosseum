@@ -122,6 +122,8 @@ TestCase {
         signal failed(string key, string reason)
         signal removed(string key)
         property var recordings: []
+        function activeDownloads() { return [] }
+        function downloadedAudiobooks() { return recordings }
         function recordingsForWork(key) { return recordings.filter(r => r.pairKey === key) }
         function setDefaultRecording(pair, key) {
             recordings = recordings.map(r => Object.assign({}, r, { preferred: r.recordingKey === key }))
@@ -134,13 +136,18 @@ TestCase {
     }
     QtObject {
         id: audioSession
+        property var book: ({})
+        property var chapterModel: [{label:"Chapter One", kind:"file", index:0, time:0}]
+        property int chapterIndex: 0
+        property real volume: 60
+        property bool canGoBack: false
         property string activePairKey: ""
         property bool ready: false
         property bool paused: true
         property bool completed: false
         function openFor(key, book, startPaused) {
             activePairKey = key
-            paused = startPaused
+            paused = !!startPaused
             ready = true
         }
         function togglePlay() { paused = !paused }
@@ -229,6 +236,7 @@ TestCase {
         compare(reads.count, 1)
         compare(reads.signalArguments[0][0], "/vault/Book.epub")
         compare(reads.signalArguments[0][1].id, "vault:epub")
+        verify(reads.signalArguments[0][1].resume.readOnly)
         const selected = item.preferredVaultCopy
         vault.epubAvailable = false
         item.readVaultCopy(selected)
@@ -280,6 +288,7 @@ TestCase {
             item.readBook()
             compare(reads.signalArguments[0][0], "/vault/Book.epub")
             compare(reads.signalArguments[0][1].id, "vault:epub")
+            verify(reads.signalArguments[0][1].resume.readOnly)
             compare(replies.length, 0)
 
             item.book = { id: "biblio:work", vaultIdentityId: "biblio:work",
@@ -490,6 +499,32 @@ TestCase {
             verify(!item.closeSources())
         }
     }
+    Component {
+        id: playerFlow
+        App.AudiobookFlow { anchors.fill: parent; downloads: audiobooks; session: audioSession }
+    }
+    function test_listen_opens_player_for_selected_download() {
+        const key = BiblioApi.pairKey("Offline fixture", "Author")
+        const selected = key + "#src:chosen"
+        audiobooks.recordings = [{pairKey:key, recordingKey:selected, local:true, preferred:true,
+                                  title:"Offline fixture", recordingId:"chosen"}]
+        const item = page(extensions, promptHost.contentItem)
+        item.audiobookBridge = {workId:"work", recordingKey:key + "#src:other", recordingId:"other"}
+        item.loadAudiobookSources()
+        const flow = createTemporaryObject(playerFlow, promptHost.contentItem)
+        verify(!!flow)
+        item.audiobookBridgeRequested.connect(function(bridge) {
+            flow.openListen(bridge.recordingKey, bridge)
+        })
+        const action = findChild(item, "biblioPrimaryListen")
+        item.ensureBookItemVisible(action)
+        verify(waitForRendering(action))
+        mouseClick(action)
+        tryCompare(flow, "active", true)
+        compare(flow.currentPage.objectName, "audiobookListenPage")
+        compare(flow.currentPage.route.recordingId, "chosen")
+        compare(audioSession.activePairKey, selected)
+    }
     SignalSpy { id: pairs; signalName: "readAlongRequested" }
     function test_preferred_copies_survive_reopen_and_pair_independently() {
         books.state = "done"
@@ -518,8 +553,12 @@ TestCase {
         tryVerify(() => !!findChild(item, "biblioRecording_1"))
         pick("biblioRecording_1")
         compare(item.selectedRecording, second.recordingKey)
-        item.listen()
-        compare(audioSession.activePairKey, second.recordingKey)
+        bridgeRoutes.target = item
+        bridgeRoutes.clear()
+        findChild(item, "biblioPrimaryListen").clicked()
+        compare(bridgeRoutes.count, 1)
+        compare(bridgeRoutes.signalArguments[0][0].recordingKey, second.recordingKey)
+        verify(!audioSession.ready)
         const again = page(extensions, promptHost.contentItem)
         compare(again.localPath, "/fixture/torrent.epub")
         compare(again.selectedRecording, second.recordingKey)
@@ -529,7 +568,14 @@ TestCase {
         compare(pairs.count, 1)
         compare(pairs.signalArguments[0][0].path, "/fixture/torrent.epub")
         compare(pairs.signalArguments[0][1], second.recordingKey)
-        again.readBook()
+        again.progressRef = {get: function() { return {resume: {
+            path: "/fixture/torrent.epub", readOnly: true, readingCfi: "saved-cfi"
+        }} }}
+        findChild(again, "biblioPrimaryRead").clicked()
+        const resume = reads.signalArguments[0][1].resume
+        verify(resume.readOnly)
+        verify(!resume.readAlongKey)
+        compare(resume.readingCfi, "saved-cfi")
         compare(reads.signalArguments[0][0], "/fixture/torrent.epub")
         extensions.setRows([{id:"colosseum.well.indexers", enabled:true}])
         again.showSources("audio")
@@ -565,12 +611,13 @@ TestCase {
         compare(status.text, "Downloaded")
         verify(action.visible)
         compare(action.text, "Listen")
+        bridgeRoutes.target = item
+        bridgeRoutes.clear()
         action.clicked()
-        compare(audioSession.activePairKey, audiobooks.downloadedKey)
-        compare(audioSession.paused, false)
-        compare(action.text, "Pause")
-        action.clicked()
-        compare(audioSession.paused, true)
+        compare(bridgeRoutes.count, 1)
+        compare(bridgeRoutes.signalArguments[0][0].recordingKey, audiobooks.downloadedKey)
+        verify(!audioSession.ready)
+        compare(action.text, "Listen")
         compare(item.localPath, "")
         item.closeSources()
         compare(audioSearches, 0)

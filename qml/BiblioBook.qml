@@ -163,8 +163,18 @@ Item {
     }
 
     function listen() {
-        if (audioLocal) toggleLocalAudiobook()
-        else if (hasAudiobookBridge) audiobookBridgeRequested(audiobookBridge)
+        if (audioLocal) {
+            const key = audioRecordingKey
+            if (!key || !audiobooksRef?.isDownloaded(key)) {
+                loadAudiobookSources()
+                return
+            }
+            // The selected local narrator can differ from the catalogue default.
+            const bridge = Object.assign({}, audiobookBridge || {}, { recordingKey: key, pairKey: pairKey })
+            if (audiobookBridge?.recordingKey !== key)
+                bridge.recordingId = localRecordings.find(row => row.recordingKey === key)?.recordingId || ""
+            audiobookBridgeRequested(bridge)
+        } else if (hasAudiobookBridge) audiobookBridgeRequested(audiobookBridge)
         else {
             showSources("audio")
             startAudiobookLookup()
@@ -393,8 +403,6 @@ Item {
                              : BiblioApi.pairKey(detail.book ? detail.book.title : "",
                                                  detail.book ? detail.book.author : "")
     property bool audioLocal: false                     // recomputed in loadEditions + on Audiobooks.finished
-    readonly property bool audioPlayingHere: audioLocal && audioSessionRef && audioSessionRef.ready
-        && audioSessionRef.activePairKey === audioRecordingKey && !audioSessionRef.paused && !audioSessionRef.completed
 
     Theme { id: theme }
 
@@ -1066,6 +1074,14 @@ Item {
         detail.readError = qsTr("No tracked readable source yet")
         return false
     }
+    function requestReading(path, metadata) {
+        // An explicit Read must override even a remembered Read Along session.
+        const saved = progressRef?.get?.("book", metadata.editionId || metadata.id || path)?.resume
+        const resume = { path: path, readOnly: true }
+        if (saved?.readOnly && saved.path === path && saved.readingCfi)
+            resume.readingCfi = saved.readingCfi
+        detail.readRequested(path, Object.assign({}, metadata, { resume: resume, openAudio: false }))
+    }
     function readBook() {
         detail.explicitEditionMd5 = ""
         const local = detail.preferredVaultCopy
@@ -1119,7 +1135,7 @@ Item {
         }
         detail._invalidateReadIntent()
         detail.readError = ""
-        detail.readRequested(confirmed.path, Object.assign({}, detail.book, { id: confirmed.id }))
+        detail.requestReading(confirmed.path, Object.assign({}, detail.book, { id: confirmed.id }))
     }
     // Explicit Editions/Torrents actions are acquire-only. They deliberately invalidate any
     // foreground Read before starting, so their completion can only stop at Ready.
@@ -1217,18 +1233,6 @@ Item {
         return state === "resolving" || state === "queued" || state === "downloading"
                 || state === "stopping" || state === "finishing"
     }
-    function toggleLocalAudiobook() {
-        if (!detail.audioLocal || !detail.audioSessionRef) return
-        if (!detail.audiobooksRef.isDownloaded(detail.audioRecordingKey)) {
-            detail.loadAudiobookSources()
-            return
-        }
-        var session = detail.audioSessionRef
-        if (session.ready && session.activePairKey === detail.audioRecordingKey)
-            session.togglePlay()
-        else
-            session.openFor(detail.audioRecordingKey, detail.book, false)
-    }
     function chooseRecording(key) {
         if (audiobooksRef?.setDefaultRecording && audiobooksRef.setDefaultRecording(pairKey, key))
             loadAudiobookSources()
@@ -1279,7 +1283,7 @@ Item {
         detail.localPath = copy.path
         detail._invalidateReadIntent()
         detail.readError = ""
-        detail.readRequested(copy.path, Object.assign({}, detail.book, {
+        detail.requestReading(copy.path, Object.assign({}, detail.book, {
             editionId: copy.id, editionTransport: copy.transport
         }))
     }
@@ -1754,8 +1758,8 @@ Item {
                     BookAction {
                         objectName: "biblioPrimaryListen"
                         width: actions.side
-                        symbol: detail.audioPlayingHere ? "pause" : "headphones"
-                        text: detail.audioPlayingHere ? qsTr("Pause") : qsTr("Listen")
+                        symbol: "headphones"
+                        text: qsTr("Listen")
                         onClicked: detail.listen()
                     }
                 }
@@ -2326,17 +2330,17 @@ Item {
                                 wrapMode: Text.WordWrap
                             }
                             BookAction {
-                                quiet: true; symbol: lookupStatus.localOnly ? (detail.audioPlayingHere ? "pause" : "headphones") : "reset"
+                                quiet: true; symbol: lookupStatus.localOnly ? "headphones" : "reset"
                                 id: legacyAudiobookAction
                                 objectName: "biblioAudiobookStatusAction"
                                 anchors.right: parent.right; anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: lookupStatus.localOnly ? !!detail.audioSessionRef
                                     : detail.abLookupUnavailable
-                                text: lookupStatus.localOnly ? (detail.audioPlayingHere ? qsTr("Pause") : qsTr("Listen"))
+                                text: lookupStatus.localOnly ? qsTr("Listen")
                                     : qsTr("Retry")
                                 onClicked: {
-                                    if (lookupStatus.localOnly) detail.toggleLocalAudiobook()
+                                    if (lookupStatus.localOnly) detail.listen()
                                     else detail.startAudiobookLookup()
                                 }
                             }

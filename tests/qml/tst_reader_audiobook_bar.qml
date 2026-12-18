@@ -184,6 +184,10 @@ TestCase {
         verify(!chrome.panelOpen)
         shell.rememberNarration(true)
         compare(saved["one.epub"].resumeNarration, "test-recording")
+        shell.bookMeta = {resume: {path: "one.epub", readOnly: true}}
+        shell.openBook("one.epub")
+        verify(!shell.readAlongAvailable)
+        shell.bookMeta = ({})
         shell.openBook("two.epub")
         verify(!shell.readAlongAvailable)
         shell.openBook("one.epub")
