@@ -199,6 +199,8 @@ Item {
     // Arc 19: a consume-originated pick hands its exact identity back to MangaSeries;
     // user dismissal cancels only the auto-open intent, never the native acquisition.
     signal consumeReady(string volumeId, int intentGeneration)
+    // A finished pick opens from its row (the series page opens the volume).
+    signal openRequested(string volumeId)
     signal consumeAbandoned(string volumeId, int intentGeneration)
 
 
@@ -374,7 +376,9 @@ Item {
             if (livePhase !== "done") {
                 livePhase = "done"
                 _liveStallTimer.stop()
-                _liveCloseTimer.restart()   // the ✓ beat, then the sheet closes itself
+                // Reading intent: the ✓ beat, then the reader. A plain download
+                // stays here so the row can Open or Delete it.
+                if (String(context.intent || "") === "consume") _liveCloseTimer.restart()
             }
             return
         }
@@ -436,6 +440,32 @@ Item {
         } else {
             toast(liveIds.length + " volumes are downloading — follow the shelf", false)
         }
+    }
+
+    // Row actions on the picked release. Detach before acting: native cancel and
+    // remove emit `removed` synchronously, which must not start a failure beat.
+    function cancelPick() {
+        var s = sheet.serviceObject
+        var ids = liveIds.slice()
+        _resetLive()
+        for (var i = 0; s && i < ids.length; i++) s.cancel(ids[i])
+    }
+    function deletePick() {
+        var s = sheet.serviceObject
+        var ids = liveIds.slice()
+        _resetLive()
+        var failed = 0
+        for (var i = 0; s && i < ids.length; i++) {
+            var result = s.remove(ids[i])
+            if (result && result.success === false) failed++
+        }
+        if (failed) toast(qsTr("Couldn't delete it. Check storage."), true)
+    }
+    function openPick() {
+        if (livePhase !== "done" || !liveIds.length) return
+        var id = String(liveIds[0])
+        hide(false)
+        openRequested(id)
     }
 
     function applySources(vid, results) {
@@ -915,7 +945,11 @@ Item {
                 opacity: row.dimmed ? 0.7 : 1
                 Behavior on opacity { NumberAnimation { duration: 180 } }
 
+                readonly property bool pickDone: row.isPickRow && sheet.livePhase === "done"
+                readonly property bool pickRunning: row.isPickRow && sheet.livePhase === "live"
+                property bool deleteArmed: false
                 function pick() {
+                    if (row.pickDone) { sheet.openPick(); return }
                     if (!row.rowEnabled || row.isPickRow) return
                     list.currentIndex = row.index
                     list.forceActiveFocus(Qt.MouseFocusReason)
@@ -949,13 +983,17 @@ Item {
                             sheet.evidenceChips(row.modelData, bookVolumeRange))
                         note: row.carriesDisc ? sheet.statusText() : ""
                         keyboardSelected: list.activeFocus && list.currentIndex === row.index
-                        activationEnabled: row.rowEnabled && !row.isPickRow
+                        activationEnabled: row.rowEnabled && (!row.isPickRow || row.pickDone)
                         copyAvailable: false
                         primaryObjectName: "tankobanSourceDownload_" + row.index
-                        primaryIcon: "arrowDown"
-                        primaryLabel: qsTr("Download")
-                        primaryReplacement: row.carriesDisc ? wideStatusDisc : null
+                        primaryIcon: row.pickDone ? "play" : "arrowDown"
+                        primaryLabel: row.pickDone ? qsTr("Open") : qsTr("Download")
+                        primaryReplacement: row.carriesDisc && !row.pickDone ? wideStatusDisc : null
+                        cancelAvailable: row.pickRunning
+                        deleteAvailable: row.pickDone
                         onActivated: row.pick()
+                        onCancelRequested: sheet.cancelPick()
+                        onDeleteRequested: sheet.deletePick()
                     }
                 }
                 Component {
@@ -992,7 +1030,8 @@ Item {
                     Column {
                         id: sourceText
                         anchors.left: srcBadge.right; anchors.leftMargin: sheet.narrowPortrait ? 14 : 24
-                        anchors.right: pickBtn.left; anchors.rightMargin: sheet.narrowPortrait ? 12 : 20
+                        anchors.right: phoneAction.visible ? phoneAction.left : pickBtn.left
+                        anchors.rightMargin: sheet.narrowPortrait ? 12 : 20
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 7
 
@@ -1063,16 +1102,16 @@ Item {
                         anchors.right: parent.right; anchors.rightMargin: sheet.narrowPortrait ? 14 : 30
                         anchors.verticalCenter: parent.verticalCenter
                         width: sheet.downloadSize; height: width; radius: width / 2; color: theme.gold
-                        visible: !row.carriesDisc
+                        visible: !row.carriesDisc || row.pickDone
                         scale: rowMa.containsMouse ? 1.05 : 1.0
                         Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                         Text {
-                            anchors.centerIn: parent; text: "↓"; color: "#1a1306"
+                            anchors.centerIn: parent; text: row.pickDone ? "▸" : "↓"; color: "#1a1306"
                             font.pixelSize: 18; font.weight: Font.DemiBold
                         }
                     }
                     StatusDisc {
-                        visible: row.carriesDisc
+                        visible: row.carriesDisc && !row.pickDone
                         anchors.right: pickBtn.right
                         anchors.verticalCenter: parent.verticalCenter
                     }
@@ -1086,8 +1125,38 @@ Item {
                 MouseArea {
                     id: rowMa; anchors.fill: parent; hoverEnabled: true
                     visible: sheet.narrowPortrait
-                    cursorShape: row.rowEnabled && !row.isPickRow ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    cursorShape: row.rowEnabled && (!row.isPickRow || row.pickDone) ? Qt.PointingHandCursor : Qt.ArrowCursor
                     onClicked: row.pick()
+                }
+                // Phone: Cancel while the pick runs, Delete (asks once) when it's done.
+                Rectangle {
+                    id: phoneAction
+                    objectName: "tankobanSourcePhoneAction_" + row.index
+                    visible: sheet.narrowPortrait && (row.pickRunning || row.pickDone)
+                    z: 2
+                    anchors.right: parent.right; anchors.rightMargin: 14 + sheet.downloadSize + 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 40; height: 40; radius: 20
+                    color: row.deleteArmed ? Qt.rgba(0.94, 0.77, 0.29, 0.18) : "transparent"
+                    border.width: 1; border.color: row.deleteArmed ? theme.gold : theme.edge
+                    MediaControlIcon {
+                        anchors.centerIn: parent; width: 16; height: 16
+                        symbol: row.pickDone ? "trash" : "cancel"
+                        color: row.deleteArmed ? theme.gold : theme.inkDim
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: {
+                            if (row.pickRunning) { sheet.cancelPick(); return }
+                            if (!row.deleteArmed) { row.deleteArmed = true; phoneDisarm.restart(); return }
+                            row.deleteArmed = false
+                            sheet.deletePick()
+                        }
+                    }
+                    Timer { id: phoneDisarm; interval: 3000; onTriggered: row.deleteArmed = false }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: row.pickRunning ? qsTr("Cancel download")
+                                     : row.deleteArmed ? qsTr("Tap again to delete") : qsTr("Delete download")
                 }
             }
         }

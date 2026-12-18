@@ -44,6 +44,12 @@ TestCase {
                 calls.push(["downloadNyaaBatch", ids.slice(), hash])
                 ids.forEach(begin)
             }
+            function remove(vid) {
+                calls.push(["remove", vid])
+                delete states[vid]
+                removed(vid)
+                return { success: true }
+            }
             function cancel(vid) {
                 calls.push(["cancel", vid])
                 delete states[vid]
@@ -120,6 +126,52 @@ TestCase {
         clickRow(sheet, 1)
         compare(service.calls, [["downloadNyaa", "v1", "first"], ["downloadNyaa", "v1", "second"]])
         compare(sheet.pickedHash, "second")
+    }
+
+    function test_row_cancels_opens_and_deletes_data() {
+        return [{ tag: "wide", portrait: false }, { tag: "phone", portrait: true }]
+    }
+    function test_row_cancels_opens_and_deletes(data) {
+        const sheet = showSheet(false, data.portrait)
+        const service = sheet.service
+        clickRow(sheet, 0)
+        compare(sheet.livePhase, "live")
+        if (data.portrait) {
+            const action = findChild(sheet, "tankobanSourcePhoneAction_0")
+            verify(action && action.visible)
+            mouseClick(action)
+        } else {
+            sheet.cancelPick()
+        }
+        compare(service.calls[1], ["cancel", "v1"])
+        compare(sheet.livePhase, "")                       // no failure beat for a cancel
+        compare(sheet.pickedHash, "")
+
+        clickRow(sheet, 0)
+        service.states.v1 = { state: "ready" }
+        service.finished("v1")
+        compare(sheet.livePhase, "done")
+        wait(1600)
+        verify(sheet.open, "a plain download stays open with Open and Delete")
+        if (data.portrait) {
+            const action = findChild(sheet, "tankobanSourcePhoneAction_0")
+            mouseClick(action)
+            compare(service.calls.length, 3, "the first tap only asks")
+            mouseClick(action)
+        } else {
+            sheet.deletePick()
+        }
+        compare(service.calls[3], ["remove", "v1"])
+        compare(sheet.livePhase, "")
+
+        clickRow(sheet, 0)
+        service.states.v1 = { state: "ready" }
+        service.finished("v1")
+        let opened = ""
+        sheet.openRequested.connect(id => opened = id)
+        clickRow(sheet, 0)
+        compare(opened, "v1")
+        verify(!sheet.open)
     }
 
     function test_switch_data() {

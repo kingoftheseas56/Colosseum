@@ -835,6 +835,10 @@ Item {
         id: torrentSources
         extensionsRef: page.extensionsRef
         onDirectStarted: Collection.add("tankoban", page.collectionEntry())
+        onOpenRequested: (issueId, label) => {
+            page.openChapterId = issueId
+            page.openChapterLabel = label
+        }
         anchors.fill: parent
         z: 70
         backdrop: page.backdrop

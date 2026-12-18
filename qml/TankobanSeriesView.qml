@@ -1912,6 +1912,7 @@ Item {
         z: 70
         backdrop: page.backdrop
         onConsumeReady: (volumeId, generation) => page._completePendingRead(volumeId, generation)
+        onOpenRequested: volumeId => page._readVolume(volumeId)
         onConsumeAbandoned: (volumeId, generation) => {
             if (page._readIntentMatches(volumeId, generation)) page._invalidateReadIntent()
         }

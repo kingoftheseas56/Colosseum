@@ -34,6 +34,8 @@ TestCase {
         signal removed(string issueId)
         function statusOf(id) { return {state: state, done: 10, total: 100} }
         function cancelDownload(id) { cancels++; cancelledId = id }
+        property int deletions: 0
+        function deleteIssue(id) { deletions++; return {success: true} }
         property string picked: ""
         function downloadIssue(id, url, series, title, edition, bytes) { picked = id + "|" + url }
         function searchTorrentSources() {}
@@ -43,6 +45,7 @@ TestCase {
     }
     Component { id: ledgerComponent; App.ComicDbLedger {} }
     Component { id: pickerComponent; App.ComicTorrentSourcesPage {} }
+    Component { id: spyComponent; SignalSpy {} }
 
     function byName(root, name) {
         if (root.objectName === name) return root
@@ -213,7 +216,8 @@ TestCase {
         compare(api.picked, "")
         sheet.selectRow(sheet.visibleRows[0])
         compare(api.picked, "issue|" + edition.postUrl)
-        verify(!sheet.open)
+        verify(sheet.open)                                   // stays, the picked row shows progress
+        compare(sheet.rowState(sheet.visibleRows[0]), "resolving")
         sheet.show({issueId: "other", seriesTitle: "Title", editionTitle: "Volume 2"})
         sheet.applySources("other", [{title: "torrent"}], true)
         compare(sheet.visibleRows.length, 1)
@@ -222,6 +226,38 @@ TestCase {
         sheet.show(edition)
         compare(sheet.visibleRows.length, 0)
         sheet.hide()
+    }
+
+    function test_sources_row_cancels_opens_and_deletes() {
+        const sheet = createTemporaryObject(pickerComponent, host.contentItem, {comicsApi: api})
+        const opened = createTemporaryObject(spyComponent, sheet, {target: sheet, signalName: "openRequested"})
+        const edition = {issueId: "issue", seriesId: "series", seriesTitle: "Title",
+                         editionTitle: "Volume 1", postUrl: "https://getcomics.org/test/"}
+        sheet.show(edition)
+        const source = sheet.visibleRows[0]
+        sheet.selectRow(source)
+        api.progress("issue", 25, 100)
+        compare(sheet.rowState(source), "downloading")
+        compare(sheet.rowNote(source), "Downloading 25%")
+        verify(sheet.issueBusy)
+        sheet.cancelActive()
+        compare(api.cancels, 1)
+        compare(sheet.rowState(source), "")
+
+        sheet.selectRow(source)
+        api.finished("issue")
+        compare(sheet.rowState(source), "done")
+        sheet.deleteActive()
+        compare(api.deletions, 1)
+        compare(sheet.rowState(source), "")
+
+        sheet.selectRow(source)
+        api.finished("issue")
+        sheet.selectRow(source)                               // a finished row opens
+        compare(opened.count, 1)
+        compare(opened.signalArguments[0][0], "issue")
+        compare(opened.signalArguments[0][1], "Volume 1")
+        verify(!sheet.open)
     }
 
     function test_completed_edition_keeps_read_action() {

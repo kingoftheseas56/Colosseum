@@ -52,6 +52,41 @@ Item {
     property bool confirmingWeak: false
     property bool acquiring: false        // a torrent has been chosen and is being acquired
     property var pendingRow: null
+    // The source this page started a download from stays on screen: its row
+    // shows progress with Cancel, then Open and Delete once it's done.
+    property string activeKey: ""
+    property string issueState: ""          // resolving | queued | downloading | extracting | done | error
+    property real issuePct: 0
+    readonly property bool issueBusy: issueState === "resolving" || issueState === "queued"
+        || issueState === "downloading" || issueState === "extracting"
+    signal openRequested(string issueId, string label)
+    function rowKey(row) { return !row ? "" : row.direct ? String(row.postUrl || "") : String(row.infoHash || "") }
+    function rowState(row) { return activeKey.length && rowKey(row) === activeKey ? issueState : "" }
+    function rowNote(row) {
+        const state = rowState(row)
+        return state === "done" ? qsTr("Downloaded")
+            : state === "downloading" ? (issuePct > 0 ? qsTr("Downloading %1%").arg(Math.round(issuePct * 100)) : qsTr("Downloading…"))
+            : state === "extracting" ? qsTr("Extracting…")
+            : state === "queued" ? qsTr("Queued")
+            : state === "resolving" ? qsTr("Resolving…")
+            : state === "error" ? qsTr("Failed")
+            : ""
+    }
+    function cancelActive() {
+        if (comicsApi && context.issueId) comicsApi.cancelDownload(context.issueId)
+        activeKey = ""; issueState = ""; issuePct = 0
+    }
+    function deleteActive() {
+        const result = comicsApi && context.issueId ? comicsApi.deleteIssue(context.issueId) : null
+        if (result && result.success === false) { errors = [String(result.message || qsTr("Couldn't delete it. Check storage."))]; return }
+        activeKey = ""; issueState = ""; issuePct = 0
+    }
+    function openActive() {
+        if (issueState !== "done") return
+        const id = String(context.issueId || ""), label = String(context.editionTitle || "")
+        hide()
+        openRequested(id, label)
+    }
     // ONE typed-state driver for everything past "a torrent was tapped":
     //   results     — browsing/query, nothing chosen yet (also the confirmingWeak gate)
     //   inspecting  — automatic pack path is resolving metadata / just resumed after a choice
@@ -140,6 +175,7 @@ Item {
         queryText = ""
         loading = true; complete = false
         confirmingWeak = false; selectionState = "results"; acquiring = false; pendingRow = null
+        activeKey = ""; issueState = ""; issuePct = 0
         open = true
         searchDirect(Api.releaseQuery(context.seriesTitle, context.editionTitle))
         forceActiveFocus()
@@ -161,6 +197,7 @@ Item {
             if (acquiring) comicsApi.cancelDownload(context.issueId)
         }
         open = false; rows = []; pendingRow = null
+        activeKey = ""; issueState = ""; issuePct = 0
         confirmingWeak = false; selectionState = "results"; acquiring = false
         archiveFiles = []; missingIssues = []; combinedFiles = []
         closed()
@@ -185,12 +222,17 @@ Item {
     }
 
     function selectRow(row) {
+        if (activeKey.length && rowKey(row) === activeKey) {
+            if (issueState === "done") openActive()
+            return
+        }
+        if (issueBusy || issueState === "done") return    // one copy per issue: cancel or delete first
         if (row && row.direct) {
             if (!directAvailable || !comicsApi || acquiring) return
             const source = directRows.find(r => r.postUrl === row.postUrl)
             if (!source) return
             const picked = context
-            hide()
+            activeKey = rowKey(source); issueState = "resolving"; issuePct = 0
             comicsApi.downloadIssue(picked.issueId, source.postUrl, picked.seriesId,
                 picked.seriesTitle, picked.editionTitle, source.sizeBytes || 0)
             directStarted()
@@ -215,6 +257,7 @@ Item {
     // CANONICAL edition title/isbn/collects are the identity the transport
     // matches against; the row's release title/magnet are display/source only.
     function beginAutomaticDownload(row) {
+        activeKey = rowKey(row); issueState = "resolving"; issuePct = 0
         acquiring = true
         selectionState = "inspecting"
         comicsApi.downloadTorrentEdition(context.issueId, context.seriesId, context.seriesTitle,
@@ -229,6 +272,7 @@ Item {
     function cancelInspection() {
         if (!acquiring || selectionState !== "inspecting") return
         acquiring = false; selectionState = "results"; pendingRow = null
+        activeKey = ""; issueState = ""; issuePct = 0
         if (comicsApi) comicsApi.cancelDownload(context.issueId)
     }
 
@@ -256,6 +300,7 @@ Item {
     function rejectIncomplete(focusManualQuery) {
         if (comicsApi) comicsApi.cancelDownload(context.issueId)
         acquiring = false; selectionState = "results"; missingIssues = []
+        activeKey = ""; issueState = ""; issuePct = 0
         if (focusManualQuery) queryInput.forceActiveFocus()
     }
 
@@ -272,16 +317,17 @@ Item {
     function rejectCombined() {
         if (comicsApi) comicsApi.cancelDownload(context.issueId)
         acquiring = false; selectionState = "results"; combinedFiles = []
+        activeKey = ""; issueState = ""; issuePct = 0
     }
 
     // A safe, unique auto-decision (or a resumed manual choice) has started
-    // moving bytes — hand off to the normal ledger-row progress and close.
-    // Cleared BEFORE hide() so its cancel-on-Back guard does not fire.
+    // moving bytes — the series ledger row owns it now (Back no longer cancels),
+    // and the page returns to the list where the picked row shows its progress.
     function closeOnSafeProgress(issueId) {
         if (issueId !== context.issueId) return
         if (selectionState !== "inspecting") return
         acquiring = false
-        hide()
+        selectionState = "results"
     }
 
     // Any typed failure while a pack attempt is live (TargetMissing,
@@ -289,6 +335,7 @@ Item {
     // leave the user stuck mid-state; fall back to browsing the same results.
     function applyAcquisitionFailure(issueId) {
         if (issueId !== context.issueId) return
+        if (activeKey.length) issueState = "error"
         if (selectionState === "results") return
         acquiring = false; selectionState = "results"
     }
@@ -319,8 +366,19 @@ Item {
         // A safe, unique auto-decision (or a resumed manual choice) has begun
         // moving bytes, or has already finished outright — either way the
         // ledger row owns it now; close without cancelling.
-        function onProgress(issueId, done, total) { sheet.closeOnSafeProgress(issueId) }
-        function onFinished(issueId) { sheet.closeOnSafeProgress(issueId) }
+        function onProgress(issueId, done, total) {
+            if (issueId === sheet.context.issueId && sheet.activeKey.length) {
+                sheet.issueState = "downloading"; sheet.issuePct = total > 0 ? done / total : 0
+            }
+            sheet.closeOnSafeProgress(issueId)
+        }
+        function onFinished(issueId) {
+            if (issueId === sheet.context.issueId && sheet.activeKey.length) { sheet.issueState = "done"; sheet.issuePct = 1 }
+            sheet.closeOnSafeProgress(issueId)
+        }
+        function onRemoved(issueId) {
+            if (issueId === sheet.context.issueId) { sheet.activeKey = ""; sheet.issueState = ""; sheet.issuePct = 0 }
+        }
         function onFailed(issueId, reason) { sheet.applyAcquisitionFailure(issueId) }
     }
 
@@ -559,6 +617,8 @@ Item {
                     required property int index
                     width: ListView.view.width
                     height: sheet.narrowPortrait ? 150 : wideRow.implicitHeight
+                    readonly property string dlState: sheet.rowState(row.modelData)
+                    property bool deleteArmed: false
 
                     Loader {
                         id: wideRow
@@ -586,10 +646,15 @@ Item {
                                     ? qsTr("TRUSTED · %1").arg(row.modelData.uploader) : ""].filter(Boolean)
                             keyboardSelected: sourceKeyboard.activeFocus
                             copyAvailable: false
+                            note: sheet.rowNote(row.modelData)
                             primaryObjectName: "comicSourceDownload"
-                            primaryIcon: "arrowDown"
-                            primaryLabel: qsTr("Download")
+                            primaryIcon: row.dlState === "done" ? "play" : "arrowDown"
+                            primaryLabel: row.dlState === "done" ? qsTr("Open") : qsTr("Download")
+                            cancelAvailable: sheet.issueBusy && row.dlState.length > 0
+                            deleteAvailable: row.dlState === "done"
                             onActivated: sheet.selectRow(row.modelData)
+                            onCancelRequested: sheet.cancelActive()
+                            onDeleteRequested: sheet.deleteActive()
                         }
                     }
 
@@ -618,7 +683,8 @@ Item {
                         id: sourceText
                         visible: sheet.narrowPortrait
                         anchors.left: srcBadge.right; anchors.leftMargin: sheet.narrowPortrait ? 14 : 24
-                        anchors.right: pickBtn.left; anchors.rightMargin: sheet.narrowPortrait ? 12 : 20
+                        anchors.right: phoneAction.visible ? phoneAction.left : pickBtn.left
+                        anchors.rightMargin: sheet.narrowPortrait ? 12 : 20
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 7
 
@@ -695,13 +761,17 @@ Item {
                             }
                         }
                         Text {
+                            objectName: "comicSourceStatus_" + row.index
                             text: {
+                                var note = sheet.rowNote(row.modelData)
+                                if (note.length) return note
                                 var p = []
                                 if (row.modelData.sizeText) p.push(String(row.modelData.sizeText))
                                 if (row.modelData.seeders !== undefined) p.push("\u{1F464} " + row.modelData.seeders)
                                 return p.join("   ·   ")
                             }
-                            color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12; font.weight: Font.DemiBold
+                            color: row.dlState.length ? theme.gold : theme.inkDimmer
+                            font.family: theme.ui; font.pixelSize: 12; font.weight: Font.DemiBold
                         }
                     }
 
@@ -716,7 +786,9 @@ Item {
                         scale: rowMa.containsMouse ? 1.05 : 1.0
                         Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                         Text {
-                            anchors.centerIn: parent; text: "↓"; color: "#1a1306"
+                            anchors.centerIn: parent
+                            text: row.dlState === "done" ? "▸" : sheet.issueBusy && row.dlState.length ? "…" : "↓"
+                            color: "#1a1306"
                             font.pixelSize: 18; font.weight: Font.DemiBold
                         }
                     }
@@ -725,6 +797,36 @@ Item {
                         visible: sheet.narrowPortrait
                         cursorShape: Qt.PointingHandCursor
                         onClicked: sheet.selectRow(row.modelData)
+                    }
+                    // Phone: Cancel while this source downloads, Delete (asks once) when done.
+                    Rectangle {
+                        id: phoneAction
+                        objectName: "comicSourcePhoneAction_" + row.index
+                        visible: sheet.narrowPortrait && (row.dlState === "done" || (sheet.issueBusy && row.dlState.length > 0))
+                        z: 2
+                        anchors.right: pickBtn.left; anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 40; height: 40; radius: 20
+                        color: row.deleteArmed ? Qt.rgba(0.94, 0.77, 0.29, 0.18) : "transparent"
+                        border.width: 1; border.color: row.deleteArmed ? theme.gold : theme.edge
+                        MediaControlIcon {
+                            anchors.centerIn: parent; width: 16; height: 16
+                            symbol: row.dlState === "done" ? "trash" : "cancel"
+                            color: row.deleteArmed ? theme.gold : theme.inkDim
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: {
+                                if (row.dlState !== "done") { sheet.cancelActive(); return }
+                                if (!row.deleteArmed) { row.deleteArmed = true; phoneDisarm.restart(); return }
+                                row.deleteArmed = false
+                                sheet.deleteActive()
+                            }
+                        }
+                        Timer { id: phoneDisarm; interval: 3000; onTriggered: row.deleteArmed = false }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: row.dlState !== "done" ? qsTr("Cancel download")
+                                         : row.deleteArmed ? qsTr("Tap again to delete") : qsTr("Delete download")
                     }
                     KeyboardAction {
                         id: sourceKeyboard
