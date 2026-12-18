@@ -58,11 +58,13 @@ Item {
         }
     }
 
-    TabLineIcon {
-        anchors.centerIn: parent
-        width: 28; height: 28
-        source: "../assets/icons/dock-vault.svg"
-        ink: theme.dockVaultTile
+    AppTile {
+        anchors.fill: parent
+        anchors.margins: 9      // 30 px tile inside the launcher's bubble
+        face: theme.dockVaultTile
+        deep: theme.dockVaultTileDeep
+        iconSource: "../assets/icons/dock-vault.svg"
+        lit: doorMa.containsMouse || doorKey.activeFocus || door.active
         Accessible.ignored: true
     }
 

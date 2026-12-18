@@ -307,17 +307,17 @@ Item {
             delegate: AppTile {
                 required property var modelData
                 readonly property var colors: TabIcons.worldTileColors(modelData.key, theme)
-                x: 15; y: 12
-                width: 18; height: 24
-                radius: 5
+                x: 13; y: 10
+                width: 22; height: 29
+                radius: 6
                 iconScale: 0.68
                 face: colors[0]
                 deep: colors[1]
                 iconSource: TabIcons.worldSource(modelData.key)
-                lit: true
+                lit: collectionsDeck.lit
                 transform: [
                     Rotation {
-                        origin.x: 9; origin.y: 60
+                        origin.x: 11; origin.y: 64
                         angle: collectionsDeck.fanned ? modelData.fan : 0
                         Behavior on angle { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
                     },
@@ -671,11 +671,13 @@ Item {
                     radius: 24
                     color: downloadsInput.interactionActive || bar.downloadsActive ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.055)
                 }
-                TabLineIcon {
-                    anchors.centerIn: parent
-                    width: 26; height: 26
-                    source: "../assets/icons/lucide/download.svg"
-                    ink: theme.dockDownloadsTile
+                AppTile {
+                    anchors.fill: parent
+                    anchors.margins: 9      // 30 px tile inside the launcher's bubble
+                    face: theme.dockDownloadsTile
+                    deep: theme.dockDownloadsTileDeep
+                    iconSource: "../assets/icons/lucide/download.svg"
+                    lit: downloadsInput.interactionActive || bar.downloadsActive
                 }
                 Rectangle {   // active-page underline, same gold language as session tiles
                     visible: bar.downloadsActive
