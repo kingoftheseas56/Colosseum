@@ -133,6 +133,7 @@ Item {
     // (ReaderShell's cascade). Search counts too, so Esc dismisses it via closeAnyPanel.
     readonly property bool narrationOpen: narration.visible
     property bool touchStyleOpen: false
+    property string touchStyleSection: "all"
     readonly property bool anyPanelOpen: panelOpen || appearanceOpen || searchOpen || narration.visible || touchStyleOpen
     onTouchStyleOpenChanged: updatePin()
     onCinemaChanged: if (!cinema) touchStyleOpen = false
@@ -563,6 +564,7 @@ Item {
                     ReadAlongPanel {
                         id: touchOptions
                         host: chrome
+                        section: chrome.touchStyleSection
                         width: parent.width
                     }
                 }
@@ -581,10 +583,11 @@ Item {
             ReadAlongHud {
                 host: chrome
                 onInteractingChanged: chrome.updatePin()
-                onSettingsRequested: {
-                    if (!chrome.desktopReader) chrome.touchStyleOpen = !chrome.touchStyleOpen
-                    else if (narration.visible) narration.close()
-                    else narration.open()
+                onSettingsRequested: (section, button) => {
+                    if (!chrome.desktopReader) {
+                        chrome.touchStyleOpen = !(chrome.touchStyleOpen && chrome.touchStyleSection === section)
+                        chrome.touchStyleSection = section
+                    } else narration.openSection(section, button)
                 }
             }
         }

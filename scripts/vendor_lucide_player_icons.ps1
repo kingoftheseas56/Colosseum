@@ -30,7 +30,10 @@ $icons = @(
   # fallback for any unmapped kind
   'circle-alert',
   # developer dock
-  'camera'
+  'camera',
+  # Read Along: paper toggle, font, spoken word and one glyph per motion
+  'sun','moon','type','audio-lines',
+  'highlighter','wind','waves','keyboard','underline','focus','magnet'
 )
 
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("lucide_vendor_" + [System.Guid]::NewGuid().ToString("N"))

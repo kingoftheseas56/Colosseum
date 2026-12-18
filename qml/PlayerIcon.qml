@@ -51,6 +51,18 @@ Item {
         case "reset":          return "rotate-ccw"
         case "chevronLeft":    return "chevron-left"
         case "chevronRight":   return "chevron-right"
+        // Read Along: paper toggle, font, spoken word, one glyph per motion
+        case "sun":            return "sun"
+        case "moon":           return "moon"
+        case "type":           return "type"
+        case "audioLines":     return "audio-lines"
+        case "Ink":            return "highlighter"
+        case "Breathe":        return "wind"
+        case "Ripple":         return "waves"
+        case "Typewriter":     return "keyboard"
+        case "Underline":      return "underline"
+        case "Focus":          return "focus"
+        case "Magnetic":       return "magnet"
         default:
             console.warn("PlayerIcon: unmapped kind '" + k + "' -> circle-alert")
             return "circle-alert"

@@ -8,7 +8,7 @@ Item {
     readonly property var audio: host.audioSession
     readonly property bool interacting: rail.seeking
     readonly property bool narrow: width < 620
-    signal settingsRequested()
+    signal settingsRequested(string section, Item button)
     implicitHeight: host.desktopReader ? 104 : 106
     opacity: host.awake ? 1 : 0
     enabled: opacity > 0
@@ -142,7 +142,19 @@ Item {
                 anchors.right: parent.right
                 height: 52; spacing: hud.narrow ? 0 : 8
                 Button { visible: hud.width >= (hud.host.desktopReader ? 430 : 344); icon: "speed"; label: qsTr("Speed"); caption: (hud.audio?.speed || 1) + "×"; onPressed: hud.audio.cycleSpeed() }
-                Button { objectName: "readAlongSettingsButton"; icon: "fit"; label: qsTr("Read Along settings"); onPressed: hud.settingsRequested() }
+                // Phone widths keep the one combined sheet; wider screens split it into
+                // a paper toggle and two small pop-ups (Hemanth, 2026-12-18).
+                Button { visible: hud.narrow; objectName: "readAlongSettingsButton"; icon: "fit"; label: qsTr("Read Along settings"); onPressed: hud.settingsRequested("all", null) }
+                Button {
+                    readonly property bool day: hud.host.narrationPage.paper === "white"
+                    visible: !hud.narrow
+                    objectName: "readAlongPaperToggle"
+                    icon: day ? "moon" : "sun"
+                    label: day ? qsTr("Night paper") : qsTr("Day paper")
+                    onPressed: hud.host.readAlongOptionPicked("paper", day ? "black" : "white")
+                }
+                Button { id: fontButton; visible: !hud.narrow; objectName: "readAlongFontButton"; icon: "type"; label: qsTr("Font"); onPressed: hud.settingsRequested("font", fontButton) }
+                Button { id: motionButton; visible: !hud.narrow; objectName: "readAlongMotionButton"; icon: "audioLines"; label: qsTr("Spoken word"); onPressed: hud.settingsRequested("motion", motionButton) }
                 Button { objectName: "readAlongFullscreenButton"; visible: hud.host.desktopReader && hud.width >= 360; icon: hud.host.shellWindowed ? "fullscreen" : "fullscreenExit"; label: qsTr("Fullscreen"); onPressed: hud.host.fullscreenRequested() }
             }
         }

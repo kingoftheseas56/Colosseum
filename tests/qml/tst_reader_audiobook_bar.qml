@@ -250,6 +250,53 @@ TestCase {
         mouseClick(button, button.width / 2, button.height / 2)
         compare(fullscreenSpy.count, 1)
     }
+    function test_readAlongSplitControls() {
+        shell.openBook("legacy.epub")
+        shell.syncFile = "speech.m4b"
+        tryVerify(function() { return !named("narrationBuffer").visible })
+        chrome.wake()
+        verify(chrome.cinema)
+        verify(!named("readAlongSettingsButton").visible)
+        // Day/Night is one toggle on the bar, no pop-up.
+        var paper = named("readAlongPaperToggle")
+        tryVerify(function() { return paper.visible && paper.enabled })
+        var before = chrome.narrationPage.paper
+        mouseClick(paper, paper.width / 2, paper.height / 2)
+        compare(chrome.narrationPage.paper, before === "white" ? "black" : "white")
+        mouseClick(paper, paper.width / 2, paper.height / 2)
+        compare(chrome.narrationPage.paper, before)
+        var settings = named("readerNarrationSettings")
+        // Font: its own small pop-up with typefaces and size only.
+        var font = named("readAlongFontButton")
+        mouseClick(font, font.width / 2, font.height / 2)
+        tryCompare(settings, "opened", true)
+        compare(settings.section, "font")
+        verify(settings.width <= 352)
+        verify(findChild(settings.contentItem, "readAlongFont_Literata").visible)
+        verify(!findChild(settings.contentItem, "readAlongStyle_Ink").visible)
+        verify(!findChild(settings.contentItem, "readAlongPaper_white").visible)
+        // Spoken word: switches the same small pop-up to the seven animations.
+        var motion = named("readAlongMotionButton")
+        mouseClick(motion, motion.width / 2, motion.height / 2)
+        tryCompare(settings, "section", "motion")
+        tryCompare(settings, "opened", true)
+        verify(settings.width <= 220)
+        verify(!findChild(settings.contentItem, "readAlongFont_Literata").visible)
+        var fontRight = font.mapToItem(chrome, font.width, 0).x
+        var motionRight = motion.mapToItem(chrome, motion.width, 0).x
+        compare(Math.round(settings.x + settings.width), Math.round(Math.min(chrome.width - 8, motionRight)))
+        verify(fontRight < motionRight)
+        for (var effect of ["Ink", "Breathe", "Ripple", "Typewriter", "Underline", "Focus", "Magnetic"]) {
+            var option = findChild(settings.contentItem, "readAlongStyle_" + effect)
+            verify(option.visible && option.y + option.height <= settings.contentItem.height + 1, effect)
+            compare(option.glyph, effect)
+            mouseClick(option, option.width / 2, option.height / 2)
+            compare(chrome.narrationPage.motion, effect)
+        }
+        // The same button again closes it.
+        mouseClick(motion, motion.width / 2, motion.height / 2)
+        tryCompare(settings, "visible", false)
+    }
     function test_desktopReadAlong() {
         shell.openBook("legacy.epub")
         chrome.wake()

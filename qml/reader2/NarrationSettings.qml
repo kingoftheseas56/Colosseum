@@ -7,19 +7,36 @@ Popup {
     objectName: "readerNarrationSettings"
     required property Item host
     required property Item dock
-    x: Math.max(8, dock.x + dock.width - width - (host.cinema ? 32 : 0))
+    // Read Along opens one small section at a time ("font" or "motion"), above the button
+    // that asked for it. anchorRight is that button's right edge in the host's coordinates.
+    property string section: "all"
+    property real anchorRight: -1
+    // Pressing the bar's button closes the sheet (press outside) before its click lands here;
+    // that same button's click must read as "close", not "reopen".
+    property double closedAt: 0
+    onClosed: closedAt = Date.now()
+    function openSection(name, button) {
+        if (visible && section === name) { close(); return }
+        if (!visible && section === name && Date.now() - closedAt < 400) return
+        section = name
+        anchorRight = button ? button.mapToItem(host, button.width, 0).x : -1
+        open()
+    }
+    x: anchorRight >= 0 ? Math.max(8, Math.min(host.width - width - 8, anchorRight - width))
+                        : Math.max(8, dock.x + dock.width - width - (host.cinema ? 32 : 0))
     y: Math.max(8, dock.y - height - 12)
     readonly property bool along: host.readAlongAvailable
     readonly property bool light: host.cinema && host.narrationPage.paper === "white"
     readonly property color previewInk: light ? ["#8c5107", "#565665", "#174c9b", "#755900", "#176533", "#9a2050", "#96430a"][Math.max(0, paletteNames.indexOf(host.readAlongColour))] : accent
-    width: Math.min(host.cinema ? 448 : along ? 390 : 474, host.width - 24)
-    height: Math.min(scroll.contentHeight + 36, Math.max(140, host.height - 16))
-    padding: 18
+    width: Math.min(!host.cinema ? (along ? 390 : 474) : section === "motion" ? 216 : section === "font" ? 352 : 448,
+                    host.width - 24)
+    height: Math.min(scroll.contentHeight + 2 * padding, Math.max(140, host.height - 16))
+    padding: host.cinema && section !== "all" ? 10 : 18
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: Rectangle {
         color: sheet.host.cinema ? (sheet.light ? "#ffffff" : "#111111") : "transparent"
-        radius: 18
+        radius: sheet.host.cinema && sheet.section !== "all" ? 14 : 18
         border.color: sheet.host.cinema ? (sheet.light ? "#40000000" : "#45ffffff") : "transparent"
         App.Glass {
             anchors.fill: parent
@@ -173,6 +190,7 @@ Popup {
             width: scroll.width
             visible: sheet.host.cinema
             host: sheet.host
+            section: sheet.section
         }
         Column {
             id: body
