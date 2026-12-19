@@ -89,20 +89,41 @@ AudiobookTorrentTransport::AudiobookTorrentTransport(IAudiobookTorrentEngine* e,
  : AudiobookTorrentTransport(e,Timeouts{},parent) {}
 AudiobookTorrentTransport::AudiobookTorrentTransport(IAudiobookTorrentEngine* e,Timeouts t,QObject* parent)
  : QObject(parent),m_engine(e),m_timeouts(t) {
-    connect(&m_poll,&QTimer::timeout,this,[this] { if(m_attempt) poll(m_attempt->generation); });
+    connect(&m_poll,&QTimer::timeout,this,[this] { pollAll(); });
     if(e) {
         connect(e,&IAudiobookTorrentEngine::changed,this,[this](const QString& hash) {
-            if(m_attempt && (hash.isEmpty() || hash==m_attempt->hash)) poll(m_attempt->generation);
+            pollAll(hash);
         },Qt::QueuedConnection);
         connect(e,&IAudiobookTorrentEngine::removalSettled,this,[this](const QString& token,bool success,int error) {
-            if(m_attempt && !m_attempt->token.isEmpty() && m_attempt->token==token) finish(success,error);
+            for(const auto& [generation,attempt]:m_attempts)
+                if(!attempt->token.isEmpty() && attempt->token==token) {finish(generation,success,error);return;}
         },Qt::QueuedConnection);
         connect(e,&IAudiobookTorrentEngine::unavailable,this,&AudiobookTorrentTransport::engineLost);
         connect(e,&QObject::destroyed,this,&AudiobookTorrentTransport::engineLost);
     }
 }
-AudiobookTorrentTransport::~AudiobookTorrentTransport() { if(m_attempt) cancel(m_attempt->generation); }
-bool AudiobookTorrentTransport::current(quint64 g) const {return m_attempt && m_attempt->generation==g;}
+AudiobookTorrentTransport::~AudiobookTorrentTransport() { for(const quint64 g:generations()) cancel(g); }
+bool AudiobookTorrentTransport::current(quint64 g) const {return m_attempts.count(g)!=0;}
+AudiobookTorrentTransport::Attempt* AudiobookTorrentTransport::at(quint64 g) const {return m_attempts.at(g).get();}
+QList<quint64> AudiobookTorrentTransport::generations() const {
+    QList<quint64> all;for(const auto& attempt:m_attempts)all.append(attempt.first);return all;
+}
+void AudiobookTorrentTransport::pollAll(const QString& hash) {
+    QPointer<AudiobookTorrentTransport> self(this);
+    for(const quint64 g:generations()) {
+        if(current(g) && (hash.isEmpty() || hash==at(g)->hash))poll(g);
+        if(!self)return;
+    }
+}
+std::unique_ptr<AudiobookTorrentTransport::Attempt> AudiobookTorrentTransport::retire(quint64 g) {
+    auto attempt=std::move(m_attempts.at(g));m_attempts.erase(g);
+    if(m_attempts.empty())m_poll.stop();
+    return attempt;
+}
+void AudiobookTorrentTransport::setSeeking(quint64 g,bool seeking) {
+    if(!current(g) || at(g)->seeking==seeking)return;
+    at(g)->seeking=seeking;emit seekingChanged(g,seeking);
+}
 bool AudiobookTorrentTransport::owns(const Attempt& a) const {
     // Copy all state before external methods, which may synchronously cancel us.
     const QString hash=a.hash,path=a.path;const bool added=a.added;QPointer<IAudiobookTorrentEngine> engine=m_engine;
@@ -111,48 +132,53 @@ bool AudiobookTorrentTransport::owns(const Attempt& a) const {
 }
 bool AudiobookTorrentTransport::setPhase(quint64 g,const QString& phase) {
     if(!current(g)) return false;
-    m_attempt->phase=phase;QPointer<AudiobookTorrentTransport> self(this);
-    emit phaseChanged(g,phase);return self && current(g) && m_attempt->phase==phase;
+    at(g)->phase=phase;QPointer<AudiobookTorrentTransport> self(this);
+    emit phaseChanged(g,phase);return self && current(g) && at(g)->phase==phase;
 }
 void AudiobookTorrentTransport::engineLost() {
-    if(!m_attempt)return;
-    m_poll.stop();auto retired=std::move(m_attempt);
-    emit failed(retired->generation,retired->ending
-        ? QStringLiteral("Audiobook engine stopped before cleanup was confirmed; removal outcome is unknown.")
-        : QStringLiteral("Audiobook torrent engine is unavailable."), StallPhase::None);
+    QPointer<AudiobookTorrentTransport> self(this);
+    for(const quint64 g:generations()) {
+        if(!current(g))continue;
+        const auto retired=retire(g);
+        emit failed(g,retired->ending
+            ? QStringLiteral("Audiobook engine stopped before cleanup was confirmed; removal outcome is unknown.")
+            : QStringLiteral("Audiobook torrent engine is unavailable."), StallPhase::None);
+        if(!self)return;
+    }
 }
 void AudiobookTorrentTransport::cancel(quint64 g) {
     if(!current(g)) return;
-    if(m_attempt->parking) { // cancelled while stepping aside: discard instead
-        m_attempt->parking=false;m_attempt->cancelRequested=true;m_attempt->sweep=true;return;
+    if(at(g)->parking) { // cancelled while stepping aside: discard instead
+        at(g)->parking=false;at(g)->cancelRequested=true;at(g)->sweep=true;return;
     }
-    if(m_attempt->ending) return; // a requested KEEP may finish normally
+    if(at(g)->ending) return; // a requested KEEP may finish normally
     end(g,{},true);
 }
-void AudiobookTorrentTransport::park(quint64 g) {
-    if(!current(g) || m_attempt->ending || !m_attempt->added) return;
-    m_attempt->parking=true;
+bool AudiobookTorrentTransport::park(quint64 g) {
+    if(!current(g) || at(g)->ending || !at(g)->added) return false;
+    at(g)->parking=true;
     end(g);
+    return true;
 }
 void AudiobookTorrentTransport::end(quint64 g,const QString& failure,bool cancel,const QStringList& result,
                                     StallPhase stallPhase) {
-    if(!current(g) || m_attempt->ending) return;
-    m_attempt->ending=true;m_attempt->failure=failure;m_attempt->cancelRequested=cancel;m_attempt->resultFiles=result;
-    m_attempt->stallPhase = stallPhase;
-    m_attempt->settling.start();
+    if(!current(g) || at(g)->ending) return;
+    at(g)->ending=true;at(g)->failure=failure;at(g)->cancelRequested=cancel;at(g)->resultFiles=result;
+    at(g)->stallPhase = stallPhase;
+    at(g)->settling.start();
     if(!setPhase(g,result.isEmpty()?QStringLiteral("stopping"):QStringLiteral("finishing"))) return;
-    if(m_attempt->inAdd)return; // the captured late admission must return before we can retire it
+    if(at(g)->inAdd)return; // the captured late admission must return before we can retire it
     requestSettlement(g);
 }
 void AudiobookTorrentTransport::requestSettlement(quint64 g) {
-    if(!current(g) || !m_attempt->ending || !m_attempt->token.isEmpty() || m_attempt->inAdd)return;
-    if(!m_attempt->added){finish(true,0);return;}
-    const Attempt snapshot=*m_attempt;QPointer<AudiobookTorrentTransport> self(this);
+    if(!current(g) || !at(g)->ending || !at(g)->token.isEmpty() || at(g)->inAdd)return;
+    if(!at(g)->added){finish(g,true,0);return;}
+    const Attempt snapshot=*at(g);QPointer<AudiobookTorrentTransport> self(this);
     const bool owner=owns(snapshot);
     if(!self || !current(g))return;
     if(!owner) {
-        if(!m_attempt->settlementWarned) {
-            m_attempt->settlementWarned=true;
+        if(!at(g)->settlementWarned) {
+            at(g)->settlementWarned=true;
             qWarning()<<"[AudiobookDownloader] cleanup ownership could not be confirmed; keeping job live";
         }
         return; // unknown outcome is live, never permission to sweep directories
@@ -160,17 +186,17 @@ void AudiobookTorrentTransport::requestSettlement(quint64 g) {
     bool erase=snapshot.resultFiles.isEmpty() && snapshot.validManifest && !snapshot.parking;
     for(const QString& path:snapshot.manifestPaths)erase=erase && contained(snapshot.path,path);
     const QString token=QUuid::createUuid().toString(QUuid::WithoutBraces);
-    m_attempt->token=token;QPointer<IAudiobookTorrentEngine> engine=m_engine;
+    at(g)->token=token;QPointer<IAudiobookTorrentEngine> engine=m_engine;
     const bool accepted=engine && engine->requestRemoval(token,snapshot.hash,snapshot.path,erase);
     if(!self || !current(g))return;
     if(!accepted) {
-        m_attempt->token.clear();
-        if(!m_attempt->settlementWarned){m_attempt->settlementWarned=true;qWarning()<<"[AudiobookDownloader] owned cleanup request rejected; outcome remains unknown";}
+        at(g)->token.clear();
+        if(!at(g)->settlementWarned){at(g)->settlementWarned=true;qWarning()<<"[AudiobookDownloader] owned cleanup request rejected; outcome remains unknown";}
     }
 }
-void AudiobookTorrentTransport::finish(bool success,int error) {
-    if(!m_attempt)return;
-    m_poll.stop();auto retired=std::move(m_attempt);
+void AudiobookTorrentTransport::finish(quint64 g,bool success,int error) {
+    if(!current(g))return;
+    const auto retired=retire(g);
     // The engine can only erase files it has listed. A continued folder may hold
     // earlier data without a list, so remove that private folder directly.
     if(success && retired->sweep && !retired->parking && retired->resultFiles.isEmpty() && !retired->path.isEmpty())
@@ -186,14 +212,16 @@ void AudiobookTorrentTransport::finish(bool success,int error) {
     emit completed(retired->generation,retired->path,retired->resultFiles,retired->total);
 }
 void AudiobookTorrentTransport::start(quint64 g,const QString& hash,const QString& root,
-                                     const QString& packTitle, const QString& packAuthor, const Resume& resume) {
-    if(m_attempt)return;
-    m_attempt=std::make_unique<Attempt>();m_attempt->generation=g;m_attempt->hash=hash;m_attempt->age.start();m_attempt->activity.start();
-    m_attempt->packTitle=packTitle;
-    m_attempt->packAuthor=packAuthor;
+                                     const QString& packTitle, const QString& packAuthor, const Resume& resume,
+                                     const QStringList& trackers) {
+    if(current(g))return;
+    m_attempts.emplace(g,std::make_unique<Attempt>());at(g)->generation=g;at(g)->hash=hash;at(g)->age.start();at(g)->activity.start();
+    at(g)->packTitle=packTitle;
+    at(g)->packAuthor=packAuthor;
+    at(g)->trackers=trackers;
     const QFileInfo kept(resume.path);
     if(!resume.path.isEmpty() && kept.isDir() && !kept.isSymLink()) {
-        m_attempt->resume=resume;m_attempt->path=kept.canonicalFilePath();m_attempt->sweep=true;
+        at(g)->resume=resume;at(g)->path=kept.canonicalFilePath();at(g)->sweep=true;
     }
     QTimer::singleShot(0,this,[this,g,hash,root] {
         if(!current(g))return;QPointer<AudiobookTorrentTransport> self(this);QPointer<IAudiobookTorrentEngine> engine=m_engine;
@@ -202,31 +230,32 @@ void AudiobookTorrentTransport::start(quint64 g,const QString& hash,const QStrin
         if(!self || !current(g))return;
         if(busy){end(g,"This torrent is already in use by another download.");return;}
         if(!QDir().mkpath(root) || QFileInfo(root).isSymLink()){end(g,"Cannot prepare audiobook storage.");return;}
-        if(m_attempt->path.isEmpty()) {
+        if(at(g)->path.isEmpty()) {
             const QString name="attempt-"+QUuid::createUuid().toString(QUuid::WithoutBraces);
             if(!QDir(root).mkdir(name)){end(g,"Cannot prepare audiobook storage.");return;}
-            m_attempt->path=canonicalDirectory(QDir(root).filePath(name));
+            at(g)->path=canonicalDirectory(QDir(root).filePath(name));
         }
-        const QString path=m_attempt->path;
+        const QString path=at(g)->path;
         if(path.isEmpty()){end(g,"Cannot prepare audiobook storage.");return;}
-        const bool running=engine->isRunning();if(!self || !current(g) || m_attempt->ending)return;
-        if(!running)engine->start();if(!self || !current(g) || m_attempt->ending)return;
-        m_attempt->inAdd=true;
-        const QString added=engine ? engine->addMagnet(BookTorrentMagnet::buildMagnet(hash),path,true) : QString();
+        const bool running=engine->isRunning();if(!self || !current(g) || at(g)->ending)return;
+        if(!running)engine->start();if(!self || !current(g) || at(g)->ending)return;
+        at(g)->inAdd=true;
+        const QString magnet=BookTorrentMagnet::buildMagnet(hash,at(g)->trackers);
+        const QString added=engine ? engine->addMagnet(magnet,path,true) : QString();
         if(!self){retireLateAdmission(engine,hash,path,added);return;}
         if(!current(g)){retireLateAdmission(engine,hash,path,added);return;}
-        m_attempt->inAdd=false;m_attempt->added=added==hash;
-        if(!m_attempt->added){if(m_attempt->ending)finish(true,0);else end(g,"Torrent engine rejected the audiobook request.");return;}
-        const bool owner=owns(*m_attempt);if(!self || !current(g))return;
-        if(!owner){m_attempt->added=false;if(m_attempt->ending){m_attempt->failure="Torrent storage is owned elsewhere; no files were deleted.";finish(true,0);}else end(g,"Torrent storage is already owned elsewhere; audiobook request stopped.");return;}
-        m_poll.start(qMax(1,m_timeouts.pollMs));
-        if(m_attempt->ending)requestSettlement(g);else poll(g);
+        at(g)->inAdd=false;at(g)->added=added==hash;
+        if(!at(g)->added){if(at(g)->ending)finish(g,true,0);else end(g,"Torrent engine rejected the audiobook request.");return;}
+        const bool owner=owns(*at(g));if(!self || !current(g))return;
+        if(!owner){at(g)->added=false;if(at(g)->ending){at(g)->failure="Torrent storage is owned elsewhere; no files were deleted.";finish(g,true,0);}else end(g,"Torrent storage is already owned elsewhere; audiobook request stopped.");return;}
+        if(!m_poll.isActive())m_poll.start(qMax(1,m_timeouts.pollMs));
+        if(at(g)->ending)requestSettlement(g);else poll(g);
     });
 }
 void AudiobookTorrentTransport::admit(quint64 g,const QJsonArray& files) {
-    if(!current(g) || m_attempt->ending)return;
+    if(!current(g) || at(g)->ending)return;
     if(files.size()>20000){end(g,"Audiobook file manifest is invalid.");return;}
-    const QString root=m_attempt->path;QSet<QString> paths;QVector<int> priorities(files.size(),0);QList<File> selected;QStringList allPaths;qint64 total=0;
+    const QString root=at(g)->path;QSet<QString> paths;QVector<int> priorities(files.size(),0);QList<File> selected;QStringList allPaths;qint64 total=0;
     for(int i=0;i<files.size();++i) {
         const auto row=files[i].toObject();QString path=row.value("name").toString();path.replace('\\','/');
         const qint64 size=row.value("size").toVariant().toLongLong();const auto parts=path.split('/');
@@ -247,10 +276,10 @@ void AudiobookTorrentTransport::admit(quint64 g,const QJsonArray& files) {
         if(size<=0 || size>std::numeric_limits<qint64>::max()-total){end(g,"Audiobook file sizes are invalid.");return;}
         selected.append({i,QDir(root).filePath(path),size});total+=size;priorities[i]=4;
     }
-    m_attempt->validManifest=true;m_attempt->manifestPaths=allPaths;
+    at(g)->validManifest=true;at(g)->manifestPaths=allPaths;
     if(selected.isEmpty()){end(g,"This torrent has no audio files.");return;}
-    if (!m_attempt->packTitle.isEmpty()) {
-        const auto chosen = bookFiles(allPaths, priorities, m_attempt->packTitle, m_attempt->packAuthor);
+    if (!at(g)->packTitle.isEmpty()) {
+        const auto chosen = bookFiles(allPaths, priorities, at(g)->packTitle, at(g)->packAuthor);
         if (chosen.isEmpty()) {
             end(g, tr("Could not identify one book in this collection. Choose another edition."));
             return;
@@ -265,61 +294,65 @@ void AudiobookTorrentTransport::admit(quint64 g,const QJsonArray& files) {
     }
     QCollator order;order.setNumericMode(true);order.setCaseSensitivity(Qt::CaseInsensitive);
     std::stable_sort(selected.begin(),selected.end(),[&](const File& x,const File& y){return order.compare(x.path,y.path)<0;});
-    m_attempt->selected=selected;m_attempt->total=total;QPointer<AudiobookTorrentTransport> self(this);QPointer<IAudiobookTorrentEngine> engine=m_engine;const QString hash=m_attempt->hash;
-    const bool owner=owns(*m_attempt);if(!self || !current(g) || m_attempt->ending)return;
+    at(g)->selected=selected;at(g)->total=total;QPointer<AudiobookTorrentTransport> self(this);QPointer<IAudiobookTorrentEngine> engine=m_engine;const QString hash=at(g)->hash;
+    const bool owner=owns(*at(g));if(!self || !current(g) || at(g)->ending)return;
     if(!owner){end(g,"Audiobook torrent storage ownership changed.");return;}
     auto &queue = DownloadQueue::instance();
-    if (!queue.reserveEntry(queue.torrentEntry(hash), root, qMax<qint64>(0,total-m_attempt->resume.received))) {
+    if (!queue.reserveEntry(queue.torrentEntry(hash), root, qMax<qint64>(0,total-at(g)->resume.received))) {
         end(g, tr("There is not enough space for this audiobook."));
         return;
     }
-    engine->setPriorities(hash,priorities);if(!self || !current(g) || m_attempt->ending)return;
-    const bool stillOwner=owns(*m_attempt);if(!self || !current(g) || m_attempt->ending)return;
+    engine->setPriorities(hash,priorities);if(!self || !current(g) || at(g)->ending)return;
+    const bool stillOwner=owns(*at(g));if(!self || !current(g) || at(g)->ending)return;
     if(!stillOwner){end(g,"Audiobook torrent storage ownership changed.");return;}
-    if(engine)engine->startPayload(hash);if(!self || !current(g) || m_attempt->ending)return;
-    m_attempt->admitted=true;m_attempt->activity.restart();setPhase(g,"downloading");
+    if(engine)engine->startPayload(hash);if(!self || !current(g) || at(g)->ending)return;
+    at(g)->admitted=true;at(g)->activity.restart();at(g)->seeking=false;emit seekingChanged(g,false);
+    if(!self || !current(g) || at(g)->ending)return;
+    setPhase(g,"downloading");
 }
 void AudiobookTorrentTransport::poll(quint64 g) {
     if(!current(g))return;
-    if(m_attempt->ending) {
-        if(m_attempt->token.isEmpty())requestSettlement(g);
-        if(current(g) && m_attempt->settling.elapsed()>=m_timeouts.settlementWarnMs && !m_attempt->settlementWarned){m_attempt->settlementWarned=true;qWarning()<<"[AudiobookDownloader] waiting for confirmed removal; outcome remains unknown";}
+    if(at(g)->ending) {
+        if(at(g)->token.isEmpty())requestSettlement(g);
+        if(current(g) && at(g)->settling.elapsed()>=m_timeouts.settlementWarnMs && !at(g)->settlementWarned){at(g)->settlementWarned=true;qWarning()<<"[AudiobookDownloader] waiting for confirmed removal; outcome remains unknown";}
         return;
     }
     QPointer<AudiobookTorrentTransport> self(this);QPointer<IAudiobookTorrentEngine> engine=m_engine;
-    const bool owner=owns(*m_attempt);if(!self || !current(g) || m_attempt->ending)return;
+    const bool owner=owns(*at(g));if(!self || !current(g) || at(g)->ending)return;
     if(!owner){end(g,"Audiobook torrent engine or storage is no longer available.");return;}
-    if(!m_attempt->admitted) {
-        const QString hash=m_attempt->hash;const auto files=engine->files(hash);
-        if(!self || !current(g) || m_attempt->ending)return;
+    if(!at(g)->admitted) {
+        const QString hash=at(g)->hash;const auto files=engine->files(hash);
+        if(!self || !current(g) || at(g)->ending)return;
         if (files.isEmpty()) {
             // A torrent that already gave its file list is only slow, never failed.
-            if (!m_attempt->resume.hadFiles
-                && m_attempt->resume.waitedMs + m_attempt->age.elapsed() >= m_timeouts.metadataMs)
+            if (!at(g)->resume.hadFiles
+                && at(g)->resume.waitedMs + at(g)->age.elapsed() >= m_timeouts.metadataMs)
                 end(g, QStringLiteral("Audiobook torrent metadata timed out."), false, {}, StallPhase::FileList);
-            else if (m_attempt->activity.elapsed() >= m_timeouts.idleMs)
+            else if (at(g)->activity.elapsed() >= m_timeouts.idleMs)
                 emit idle(g);
             return;
         }
-        admit(g,files);if(!self || !current(g) || m_attempt->ending || !m_attempt->admitted)return;
+        admit(g,files);if(!self || !current(g) || at(g)->ending || !at(g)->admitted)return;
     }
-    const QString hash=m_attempt->hash;
+    const QString hash=at(g)->hash;
     if (auto *entry = DownloadQueue::instance().torrentEntry(hash); entry && entry->stopped) {
-        m_attempt->activity.restart();
+        at(g)->activity.restart();
+        setSeeking(g,false);
         return;
     }
     const auto counts=engine->verifiedBytes(hash);
-    if(!self || !current(g) || m_attempt->ending)return;
+    if(!self || !current(g) || at(g)->ending)return;
     qint64 received=0;bool complete=true;
-    for(const auto& f:m_attempt->selected){const qint64 n=f.index<counts.size()?counts[f.index].toVariant().toLongLong():0;received+=qBound<qint64>(0,n,f.bytes);complete=complete&&n>=f.bytes;}
-    if(received!=m_attempt->received){m_attempt->received=received;m_attempt->activity.restart();const qint64 total=m_attempt->total;emit progress(g,received,total);if(!self || !current(g) || m_attempt->ending)return;}
-    const bool stillOwner=owns(*m_attempt);if(!self || !current(g) || m_attempt->ending)return;
+    for(const auto& f:at(g)->selected){const qint64 n=f.index<counts.size()?counts[f.index].toVariant().toLongLong():0;received+=qBound<qint64>(0,n,f.bytes);complete=complete&&n>=f.bytes;}
+    if(received!=at(g)->received){at(g)->received=received;at(g)->activity.restart();const qint64 total=at(g)->total;emit progress(g,received,total);if(!self || !current(g) || at(g)->ending)return;}
+    setSeeking(g,at(g)->activity.elapsed()>=m_timeouts.quietMs);if(!self || !current(g) || at(g)->ending)return;
+    const bool stillOwner=owns(*at(g));if(!self || !current(g) || at(g)->ending)return;
     if(!stillOwner){end(g,"Audiobook torrent storage ownership changed.");return;}
     if(complete) {
-        const Attempt snapshot=*m_attempt;QStringList paths;
+        const Attempt snapshot=*at(g);QStringList paths;
         for(const auto& f:snapshot.selected){const QFileInfo info(f.path);if(!contained(snapshot.path,QDir(snapshot.path).relativeFilePath(f.path)) || !info.isFile() || info.isSymLink() || info.size()!=f.bytes || !info.canonicalFilePath().startsWith(snapshot.path+'/')){end(g,"Verified audiobook files are missing, incomplete, or outside private storage.");return;}paths.append(info.absoluteFilePath());}
         end(g,{},false,paths);
-    } else if(m_attempt->activity.elapsed() >= m_timeouts.idleMs) {
+    } else if(at(g)->activity.elapsed() >= m_timeouts.idleMs) {
         emit idle(g);
     }
 }

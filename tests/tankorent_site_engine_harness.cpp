@@ -215,6 +215,7 @@ void deterministic()
             "fields":{"title":{"from":"h2 a"},"detailsUrl":{"from":"h2 a","attr":"href","parse":"url"}}},
           "resolve":{"request":{"path":"{detailsUrl}"},"response":"html",
             "fields":{"title":{"from":"h1"},"infoHash":{"from":"td","label":"Info Hash"},
+              "trackers":{"from":"td","label":"Tracker","all":true},
               "size":{"from":"td","label":"Combined File Size","parse":"size"},
               "narrator":{"from":"span.narrator","all":true}}}})", page, &pageError);
         check(pageOk && page.resolve.present && page.lowercaseQuery, "site with a resolve stage loads");
@@ -230,11 +231,14 @@ void deterministic()
         const QHash<QString, QString> facts = TankorentSiteParse::resolveDetail(page, R"(<html><body>
           <h1>Book One</h1><span class="narrator">A Reader</span><span class="narrator">B Reader</span>
           <table><tr><td>Combined File Size:</td><td><span>876.59</span> MBs</td></tr>
+          <tr><td>Tracker:</td><td>udp://one.example:80/announce</td></tr>
+          <tr><td>Tracker:</td><td>http://two.example/announce</td></tr>
           <tr><td> Info Hash: </td><td>2F1C3573D617CD7DBB3BB23E330AD3BB04A639F6</td></tr></table></body></html>)",
           QUrl(QStringLiteral("https://pages.example/abss/one/")));
         check(facts.value(QStringLiteral("infoHash")) == QLatin1String("2f1c3573d617cd7dbb3bb23e330ad3bb04a639f6")
                   && facts.value(QStringLiteral("magnet")).startsWith(QLatin1String("magnet:?xt=urn:btih:2f1c"))
                   && facts.value(QStringLiteral("size")) == QLatin1String("876590000")
+                  && facts.value(QStringLiteral("trackers")) == QLatin1String("udp://one.example:80/announce, http://two.example/announce")
                   && facts.value(QStringLiteral("narrator")) == QLatin1String("A Reader, B Reader"),
               "resolve reads the labelled hash, the size in MBs, every narrator, and builds the magnet");
         QString noHash;

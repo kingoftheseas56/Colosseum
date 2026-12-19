@@ -118,7 +118,10 @@ AudiobookDownloader::AudiobookDownloader(QNetworkAccessManager* nam, StreamServe
 AudiobookDownloader::~AudiobookDownloader()
 {
     if (m_torrent) m_torrent->disconnect(this);
-    if (m_active && m_torrent && m_active->nativeTorrent) m_torrent->cancel(m_active->generation);
+    for (const Job* job : std::as_const(m_torrents))
+        if (m_torrent) m_torrent->cancel(job->generation);
+    qDeleteAll(m_torrents);
+    m_torrents.clear();
     if (m_active) { cleanupInFlight(m_active); delete m_active; m_active = nullptr; }
     for (const Job* job : std::as_const(m_queue))
         if (!job->parkedDir.isEmpty()) QDir(job->parkedDir).removeRecursively();
@@ -132,34 +135,46 @@ AudiobookDownloader::~AudiobookDownloader()
 
 void AudiobookDownloader::setTorrentTransport(AudiobookTorrentTransport* transport)
 {
-    if (m_active || !m_queue.isEmpty() || m_torrent || !transport) return;
+    if (activeCount() || m_torrent || !transport) return;
     m_torrent = transport;
     transport->setParent(this);
     connect(transport, &AudiobookTorrentTransport::phaseChanged, this,
             [this](quint64 generation, const QString& phase) {
-        if (!m_active || !m_active->nativeTorrent || m_active->generation != generation) return;
-        m_active->nativePhase = phase;
-        const QString key = m_active->signalKey;
+        Job* job = torrentJob(generation);
+        if (!job) return;
+        job->nativePhase = phase;
+        const QString key = job->signalKey;
         emit resolving(key); // canonical stopping/finishing state is already visible
     });
     connect(transport, &AudiobookTorrentTransport::cancelled, this, [this](quint64 generation) {
-        if (m_active && m_active->nativeTorrent && m_active->generation == generation)
-            retireCancelledJob(m_active);
+        if (Job* job = torrentJob(generation)) retireCancelledJob(job);
     });
-    // Audiobooks download one at a time. While the current torrent gets nothing,
-    // the next one goes ahead and this one continues from its files on a later turn.
+    connect(transport, &AudiobookTorrentTransport::seekingChanged, this, [this](quint64 generation, bool seeking) {
+        Job* job = torrentJob(generation);
+        if (!job) return;
+        job->seeking = seeking;
+        const QString key = job->signalKey;
+        emit resolving(key); // observers read the fresh status
+    });
+    // Audiobooks download side by side. When every download place is taken and one
+    // torrent gets nothing, it gives its place away and continues from its files later.
     connect(transport, &AudiobookTorrentTransport::idle, this, [this](quint64 generation) {
-        if (!m_active || !m_active->nativeTorrent || m_active->generation != generation
-            || DownloadQueue::instance().suspended() || !DownloadMediaPaths::ready()) return;
-        const bool waiting = std::any_of(m_queue.cbegin(), m_queue.cend(), [](const Job* job) {
-            return !TransferJournal::instance().held(QStringLiteral("audiobook:") + job->recordingKey);
-        });
-        if (waiting) m_torrent->park(generation);
+        Job* job = torrentJob(generation);
+        if (!job || !DownloadMediaPaths::ready() || !DownloadQueue::instance().crowded()
+            || (job->admission && job->admission->stopped)
+            || std::any_of(m_torrents.cbegin(), m_torrents.cend(), [](const Job* j) { return j->parking; })) return;
+        // Set first: park() announces the change before it returns.
+        job->parking = true;
+        QPointer<AudiobookDownloader> guard(this);
+        if (!m_torrent->park(generation) && guard && (job = torrentJob(generation))) job->parking = false;
     });
     connect(transport, &AudiobookTorrentTransport::parked, this,
             [this](quint64 generation, const AudiobookTorrentTransport::Resume& resume) {
-        if (!m_active || !m_active->nativeTorrent || m_active->generation != generation) return;
-        Job* job = std::exchange(m_active, nullptr);
+        Job* job = torrentJob(generation);
+        if (!job) return;
+        m_torrents.removeOne(job);
+        job->parking = false;
+        job->steppedAside = true;
         job->parkedDir = resume.path;
         job->parkedWaitMs = resume.waitedMs;
         job->parkedBytes = resume.received;
@@ -171,42 +186,46 @@ void AudiobookDownloader::setTorrentTransport(AudiobookTorrentTransport* transpo
         m_queue.append(job);
         TransferJournal::instance().defer(QStringLiteral("audiobook:") + job->recordingKey);
         const QString key = job->signalKey;
-        qInfo() << "[AudiobookDownloader] nothing arriving; next audiobook goes ahead of" << job->recordingKey;
+        qInfo() << "[AudiobookDownloader] nothing arriving; giving up the place of" << job->recordingKey;
         QPointer<AudiobookDownloader> guard(this);
         emit resolving(key);
         if (guard) promoteQueue();
     });
     connect(transport, &AudiobookTorrentTransport::progress, this,
             [this](quint64 generation, qint64 received, qint64 total) {
-        if (!m_active || !m_active->nativeTorrent || m_active->generation != generation) return;
-        if (m_active->admission) m_active->admission->reserved = qMax<qint64>(0, total - received);
-        m_active->doneBytes = received;
-        m_active->totalBytes = total;
-        const QString key = m_active->signalKey;
+        Job* job = torrentJob(generation);
+        if (!job) return;
+        if (job->admission) job->admission->reserved = qMax<qint64>(0, total - received);
+        job->doneBytes = received;
+        job->totalBytes = total;
+        const QString key = job->signalKey;
         emit progress(key, double(received), double(total));
     });
     connect(transport, &AudiobookTorrentTransport::completed, this,
             [this](quint64 generation, const QString& dir, const QStringList& files, qint64 bytes) {
-        if (!m_active || !m_active->nativeTorrent || m_active->generation != generation) return;
-        m_active->completedDir = dir;
-        m_active->doneBytes = bytes;
-        m_active->totalBytes = bytes;
+        Job* job = torrentJob(generation);
+        if (!job) return;
+        job->completedDir = dir;
+        job->doneBytes = bytes;
+        job->totalBytes = bytes;
         for (const QString& path : files) {
             FileJob file; file.finalPath = path;
-            m_active->files.append(file);
+            job->files.append(file);
         }
-        finalizeJob(m_active);
+        finalizeJob(job);
     });
     connect(transport, &AudiobookTorrentTransport::failed, this,
             [this](quint64 generation, const QString& reason, AudiobookTorrentTransport::StallPhase phase) {
-        if (!m_active || !m_active->nativeTorrent || m_active->generation != generation) return;
+        Job* job = torrentJob(generation);
+        if (!job) return;
         using StallPhase = AudiobookTorrentTransport::StallPhase;
         const QString stall = phase == StallPhase::FileList ? QStringLiteral("file-list") : QString();
-        failJob(m_active, reason, stall);
+        failJob(job, reason, stall);
     });
     connect(transport, &QObject::destroyed, this, [this] {
-        if (m_active && m_active->nativeTorrent)
-            failJob(m_active, QStringLiteral("Audiobook torrent transport is unavailable."));
+        QPointer<AudiobookDownloader> guard(this);
+        while (guard && !m_torrents.isEmpty())
+            failJob(m_torrents.first(), QStringLiteral("Audiobook torrent transport is unavailable."));
     });
 }
 
@@ -417,11 +436,12 @@ QVariantMap AudiobookDownloader::statusOf(const QString& key) const
         s[QStringLiteral("total")] = static_cast<double>(m_index.value(resolved).bytes);
         return s;
     }
-    if (m_active && (m_active->recordingKey == key || m_active->signalKey == key)) {
-        s[QStringLiteral("state")] = m_active->nativeTorrent ? m_active->nativePhase
-            : (m_active->files.isEmpty() ? QStringLiteral("resolving") : QStringLiteral("downloading"));
-        s[QStringLiteral("received")] = static_cast<double>(m_active->doneBytes + m_active->fileReceived);
-        s[QStringLiteral("total")] = static_cast<double>(m_active->totalBytes);
+    for (const Job* job : running()) {
+        if (job->recordingKey != key && job->signalKey != key) continue;
+        s[QStringLiteral("state")] = stateOf(job);
+        s[QStringLiteral("seeking")] = seekingOf(job);
+        s[QStringLiteral("received")] = static_cast<double>(job->doneBytes + job->fileReceived);
+        s[QStringLiteral("total")] = static_cast<double>(job->totalBytes);
         return s;
     }
     for (const Job* q : m_queue)
@@ -445,6 +465,7 @@ QVariantList AudiobookDownloader::activeDownloads() const
             {QStringLiteral("title"),j->title},
             {QStringLiteral("author"),j->author},
             {QStringLiteral("state"),state},
+            {QStringLiteral("seeking"),seekingOf(j)},
             {QStringLiteral("received"),static_cast<double>(j->doneBytes + j->fileReceived)},
             {QStringLiteral("total"),static_cast<double>(j->totalBytes)}
         };
@@ -453,9 +474,7 @@ QVariantList AudiobookDownloader::activeDownloads() const
         if (!j->smartIntent.isEmpty()) row.insert(QStringLiteral("smartIntent"), j->smartIntent);
         return row;
     };
-    if (m_active)
-        out.append(describe(m_active, m_active->nativeTorrent ? m_active->nativePhase
-                  : (m_active->files.isEmpty() ? QStringLiteral("resolving") : QStringLiteral("downloading"))));
+    for (const Job* job : running()) out.append(describe(job, stateOf(job)));
     for (const Job* q : m_queue) out.append(describe(q,QStringLiteral("queued")));
     for (const QVariantMap& failure : m_failures) out.append(failure);
     return out;
@@ -530,7 +549,7 @@ void AudiobookDownloader::refreshDownloadPaths()
 
 bool AudiobookDownloader::isActive(const QString& recordingKey) const
 {
-    if (m_active && m_active->recordingKey == recordingKey) return true;
+    for (const Job* job : running()) if (job->recordingKey == recordingKey) return true;
     for (const Job* q : m_queue) if (q->recordingKey == recordingKey) return true;
     return false;
 }
@@ -538,7 +557,7 @@ bool AudiobookDownloader::isActive(const QString& recordingKey) const
 AudiobookDownloader::Job* AudiobookDownloader::jobForHash(const QString& infoHash) const
 {
     const QString h = infoHash.toLower();
-    if (m_active && m_active->infoHash == h) return m_active;
+    for (Job* job : running()) if (job->infoHash == h) return job;
     for (Job* q : m_queue) if (q->infoHash == h) return q;
     return nullptr;
 }
@@ -702,12 +721,13 @@ bool AudiobookDownloader::beginDownload(const QVariantMap& request, bool legacyC
     job->smartIntent = smartIntent;
     const QVariant rawNames = request.value(QStringLiteral("narrators"));
     if (rawNames.canConvert<QStringList>()) job->narrators = rawNames.toStringList();
+    job->trackers = request.value(QStringLiteral("trackers")).toStringList();
     if (!DownloadMediaPaths::enabled())
         job->downloadDir = dirFor(recordingKey);
     QVariantMap replay{{"legacy", legacyCaller}, {"signal", signalKey}};
     for (const auto *field : {"recordingKey", "pairKey", "infoHash", "title", "author", "workId",
                               "audiosiloRecordingId", "format", "language", "abridgement", "sourceKind",
-                              "bundle", "selectFromPack", "narrators", "bookId", "bookPath"})
+                              "bundle", "selectFromPack", "narrators", "trackers", "bookId", "bookPath"})
         if (request.contains(field)) replay.insert(field, request.value(field));
     TransferJournal::instance().remember("audiobook:" + recordingKey, replay);
     m_queue.append(job);
@@ -1005,7 +1025,7 @@ void AudiobookDownloader::finalizeJob(Job* job)
     const QString key = job->recordingKey, signalKey = job->signalKey;
     const QString dir = e.dir;
     qInfo() << "[AudiobookDownloader] complete" << key << "files=" << e.files.size() << "dir=" << dir;
-    delete m_active; m_active = nullptr;
+    release(job);
     QPointer<AudiobookDownloader> guard(this);
     attachToBook(key,dir);
     if (!guard) return;
@@ -1057,9 +1077,7 @@ void AudiobookDownloader::failJob(Job* job, const QString& reason, const QString
         if (!job->smartIntent.isEmpty()) stall.insert(QStringLiteral("smartIntent"), job->smartIntent);
     }
     const QString failure = reason; // reason may alias the retired Job
-    if (m_active == job) m_active = nullptr;
-    else m_queue.removeAll(job);
-    delete job; // retire before rememberFailure's failuresChanged observer
+    release(job); // retire before rememberFailure's failuresChanged observer
     QPointer<AudiobookDownloader> guard(this);
     rememberFailure(key, title, author, failure, workId, received, total, std::move(stall));
     if (!guard) return;
@@ -1088,43 +1106,104 @@ void AudiobookDownloader::rememberFailure(const QString& recordingKey, const QSt
     emit failuresChanged();
 }
 
+QList<AudiobookDownloader::Job*> AudiobookDownloader::running() const
+{
+    QList<Job*> jobs = m_torrents;
+    if (m_active) jobs.prepend(m_active);
+    return jobs;
+}
+
+AudiobookDownloader::Job* AudiobookDownloader::torrentJob(quint64 generation) const
+{
+    for (Job* job : m_torrents) if (job->generation == generation) return job;
+    return nullptr;
+}
+
+QString AudiobookDownloader::stateOf(const Job* job)
+{
+    if (job->nativeTorrent) return job->nativePhase;
+    return job->files.isEmpty() ? QStringLiteral("resolving") : QStringLiteral("downloading");
+}
+
+bool AudiobookDownloader::seekingOf(const Job* job)
+{
+    return job->nativeTorrent && job->seeking
+        && (job->nativePhase == QLatin1String("resolving") || job->nativePhase == QLatin1String("downloading"));
+}
+
+void AudiobookDownloader::release(Job* job)
+{
+    if (m_active == job) m_active = nullptr;
+    m_torrents.removeOne(job);
+    m_queue.removeOne(job);
+    delete job;
+}
+
 void AudiobookDownloader::promoteQueue()
 {
-    if (m_active || m_queue.isEmpty() || !DownloadMediaPaths::ready()) return;
-    selectDownloadHead(m_queue, [](auto &j) { return j; },
-                       [](auto *j) { return "audiobook:" + j->recordingKey; });
-    Job *next = m_queue.first();
-    if (next->downloadDir.isEmpty()) {
-        next->downloadDir = DownloadMediaPaths::allocate(DownloadMediaPaths::audiobookPath(next->title, next->author),
-            true, {}, QStringLiteral("audiobook:") + next->recordingKey);
-        if (next->downloadDir.isEmpty())
-            return;
-    }
-    if (!DownloadQueue::instance().enter(next->admission, this,
-            QStringLiteral("audiobook:") + next->recordingKey, [this] { promoteQueue(); })) return;
-    m_active = m_queue.takeFirst();
-    const quint64 generation = m_active->generation;
-    m_active->nativeTorrent = bool(m_torrent);
-    m_active->admission->torrent = m_active->nativeTorrent;
-    if (m_active->nativeTorrent) m_active->admission->hash = m_active->infoHash;
     QPointer<AudiobookDownloader> guard(this);
-    const QString key = m_active->signalKey;
-    emit resolving(key);
-    if (!guard || !m_active || m_active->generation != generation) return;
-    if (m_active->selectFromPack && !m_torrent) {
-        failJob(m_active, tr("Collection selection is unavailable."));
-        return;
+    while (guard && startNextQueued()) {}
+}
+
+// Native torrents run side by side within the shared download limit. The old
+// stream route still carries one audiobook at a time.
+bool AudiobookDownloader::startNextQueued()
+{
+    if ((!m_torrent && m_active) || !DownloadMediaPaths::ready()) return false;
+    // Two books from one collection share a torrent, so they take turns.
+    QList<Job*> ready;
+    for (Job* job : std::as_const(m_queue)) {
+        if (std::any_of(m_torrents.cbegin(), m_torrents.cend(),
+                        [job](const Job* other) { return other->infoHash == job->infoHash; }))
+            job->admission.reset();
+        else ready.append(job);
     }
-    if (m_active->nativeTorrent) {
+    if (ready.isEmpty()) return false;
+    selectDownloadHead(ready, [](auto &j) { return j; },
+                       [](auto *j) { return "audiobook:" + j->recordingKey; });
+    Job* job = ready.first();
+    if (job->downloadDir.isEmpty()) {
+        job->downloadDir = DownloadMediaPaths::allocate(DownloadMediaPaths::audiobookPath(job->title, job->author),
+            true, {}, QStringLiteral("audiobook:") + job->recordingKey);
+        if (job->downloadDir.isEmpty())
+            return false;
+    }
+    if (!DownloadQueue::instance().enter(job->admission, this, QStringLiteral("audiobook:") + job->recordingKey,
+                                         [this] { promoteQueue(); }, job->steppedAside)) return false;
+    m_queue.removeOne(job);
+    const quint64 generation = job->generation;
+    job->nativeTorrent = bool(m_torrent);
+    job->admission->torrent = job->nativeTorrent;
+    if (job->nativeTorrent) {
+        job->admission->hash = job->infoHash;
+        job->steppedAside = false;
+        job->seeking = true;
+        m_torrents.append(job);
+    } else m_active = job;
+    QPointer<AudiobookDownloader> guard(this);
+    const QString key = job->signalKey;
+    emit resolving(key);
+    if (!guard) return false;
+    const auto current = [&] {
+        const auto jobs = running();
+        return std::any_of(jobs.cbegin(), jobs.cend(), [&](const Job* j) { return j->generation == generation; });
+    };
+    if (!current()) return true; // an observer cancelled it
+    if (job->selectFromPack && !m_torrent) {
+        failJob(job, tr("Collection selection is unavailable."));
+        return bool(guard);
+    }
+    if (job->nativeTorrent) {
         // The transport owns the kept folder again from here.
-        const AudiobookTorrentTransport::Resume resume{std::exchange(m_active->parkedDir, {}),
-            m_active->parkedWaitMs, m_active->parkedBytes, m_active->parkedHadFiles};
-        m_torrent->start(generation, m_active->infoHash, m_active->downloadDir,
-                         m_active->selectFromPack ? m_active->title : QString(), m_active->author, resume);
+        const AudiobookTorrentTransport::Resume resume{std::exchange(job->parkedDir, {}),
+            job->parkedWaitMs, job->parkedBytes, job->parkedHadFiles};
+        m_torrent->start(generation, job->infoHash, job->downloadDir,
+                         job->selectFromPack ? job->title : QString(), job->author, resume, job->trackers);
     } else {
-        m_stream->prefetch(m_active->infoHash, 0);
+        m_stream->prefetch(job->infoHash, 0);
         if (guard && m_active && m_active->generation == generation) pollEngine(m_active);
     }
+    return bool(guard);
 }
 
 void AudiobookDownloader::cleanupInFlight(Job* job)
@@ -1145,7 +1224,7 @@ void AudiobookDownloader::cleanupInFlight(Job* job)
 void AudiobookDownloader::cancelDownload(const QString& key)
 {
     Job* target = nullptr;
-    if (m_active && m_active->recordingKey == key) target = m_active;
+    for (Job* j : running()) if (j->recordingKey == key) target = j;
     for (Job* j : m_queue) if (j->recordingKey == key) target = j;
     if (!target && !m_failures.value(key).value(QStringLiteral("smartIntent")).toString().isEmpty()) {
         // The confirmed cancel can arrive while the stalled recording is looking for a replacement.
@@ -1155,7 +1234,7 @@ void AudiobookDownloader::cancelDownload(const QString& key)
     if (!target) {
         // A bare work key may only cancel when it identifies one in-flight recording.
         int matches = 0;
-        if (m_active && m_active->pairKey == key) { target = m_active; ++matches; }
+        for (Job* j : running()) if (j->pairKey == key) { target = j; ++matches; }
         for (Job* j : m_queue) if (j->pairKey == key) { target = j; ++matches; }
         if (matches != 1) return;
     }
@@ -1237,7 +1316,7 @@ QVariantMap AudiobookDownloader::deleteAudiobook(const QString& key, const QStri
 
 QVariantMap AudiobookDownloader::removeIncompleteDownloads()
 {
-    if (m_active || !m_queue.isEmpty())
+    if (activeCount())
         return DownloadFileOps::toMap({false,QStringLiteral("Audiobook downloads are still stopping.")});
     if (!m_index.isEmpty())
         return DownloadFileOps::toMap({false,QStringLiteral("Some downloaded audiobooks could not be deleted.")});
@@ -1277,9 +1356,7 @@ void AudiobookDownloader::retireCancelledJob(Job* job)
         result = DownloadFileOps::removeTree(dir);
     }
     if (!job->parkedDir.isEmpty()) result = DownloadFileOps::removeTree(job->parkedDir);
-    if (m_active == job) m_active = nullptr;
-    else m_queue.removeAll(job);
-    delete job;
+    release(job);
     QPointer<AudiobookDownloader> guard(this);
     if (!result.success) {
         rememberFailure(key,{},{},result.message);

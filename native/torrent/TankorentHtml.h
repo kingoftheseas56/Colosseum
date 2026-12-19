@@ -32,7 +32,7 @@ public:
     //   attr   read this attribute instead of the text
     //   label  among the matches, the one whose text is this label; the value is
     //          its next element sibling ("<td>Info Hash:</td><td>abc…</td>")
-    //   all    every match, joined with ", "
+    //   all    every match (with label: every labelled value), joined with ", "
     QString value(Node scope, const TankorentSiteField &field) const;
 
 private:

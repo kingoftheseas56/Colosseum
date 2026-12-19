@@ -117,11 +117,17 @@ QString TankorentHtml::value(Node scope, const TankorentSiteField &field) const
     QList<Node> matches = field.from.isEmpty() ? QList<Node>{scope} : select(field.from, scope);
     if (!field.label.isEmpty()) {
         const QString wanted = normalizeLabel(field.label);
+        QStringList values;
         for (Node n : matches) {
-            if (normalizeLabel(text(n)) == wanted)
-                return read(nextElement(static_cast<lxb_dom_node_t *>(n)));
+            if (normalizeLabel(text(n)) != wanted)
+                continue;
+            const QString v = read(nextElement(static_cast<lxb_dom_node_t *>(n)));
+            if (!field.all)
+                return v;
+            if (!v.isEmpty() && !values.contains(v))
+                values.append(v);
         }
-        return {};
+        return values.join(QStringLiteral(", "));
     }
     if (field.all) {
         QStringList parts;

@@ -30,6 +30,7 @@ public:
         bool running = false;
         bool torrent = false;
         bool held = false;
+        bool yielded = false; // stepped aside: admitted after everything else
         void written(qint64 bytes) { reserved = qMax<qint64>(0, reserved - bytes); }
         ~Entry() { DownloadQueue::instance().remove(this); }
     };
@@ -41,7 +42,7 @@ public:
 
     // Only the head eligible under a backend's local limits competes.
     // A deferred wake must repeat those checks and call enter again.
-    bool enter(Ticket &ticket, QObject *owner, const QString &key, Wake wake) {
+    bool enter(Ticket &ticket, QObject *owner, const QString &key, Wake wake, bool yielded = false) {
         Q_ASSERT(!qApp || qApp->thread() == owner->thread());
         if (!ticket) {
             ticket = std::make_shared<Entry>();
@@ -50,6 +51,7 @@ public:
             auto &journal = TransferJournal::instance();
             journal.track(key);
             ticket->held = journal.held(key);
+            ticket->yielded = yielded;
             m_entries.append(ticket.get());
             schedule();
         }
@@ -82,6 +84,8 @@ public:
     }
     void setSuspended(bool value) { m_suspended = value; TransferJournal::instance().suspend(value); schedule(); }
     bool suspended() const { return m_suspended; }
+    // Every place is taken and something admissible is waiting.
+    bool crowded() const { return next(true) != nullptr; }
     void observe(QObject *owner, Wake changed) {
         m_observer = owner;
         m_changed = std::move(changed);
@@ -90,6 +94,7 @@ public:
         for (auto *entry : std::as_const(m_entries)) {
             if (entry->key == key && !entry->running) {
                 TransferJournal::instance().prioritize(key);
+                entry->yielded = false;
                 m_entries.move(m_entries.indexOf(entry), 0);
                 schedule();
                 return true;
@@ -175,22 +180,23 @@ public:
 
 private:
     DownloadQueue() = default;
-    Entry *next() const {
+    Entry *next(bool whenFull = false) const {
         if (m_suspended) return nullptr;
         int active = 0;
         Entry *candidate = nullptr;
         const auto order = TransferJournal::instance().order();
-        qsizetype best = order.size() + 1;
+        qsizetype best = order.size() + 2;
         for (auto *entry : m_entries) {
             if (!entry->owner) continue;
             if (entry->running) ++active;
             else if (!entry->held && entry->wake) {
                 auto rank = order.indexOf(entry->key);
                 if (rank < 0) rank = order.size();
+                if (entry->yielded) rank = order.size() + 1;
                 if (rank < best) { best = rank; candidate = entry; }
             }
         }
-        return active < m_limit ? candidate : nullptr;
+        return (active >= m_limit) == whenFull ? candidate : nullptr;
     }
     void remove(Entry *entry) {
         m_entries.removeOne(entry);

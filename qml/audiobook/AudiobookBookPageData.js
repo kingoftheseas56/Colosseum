@@ -150,7 +150,8 @@ function primaryAction(built, record, local, states) {
     if (!status.state) status = stateOf(states, built.workId);
     if (status.state === "active" || status.state === "queued" || status.state === "paused") {
         var label = status.state === "queued" ? qsTr("Queued")
-            : status.state === "paused" ? qsTr("Download paused") : qsTr("Downloading");
+            : status.state === "paused" ? qsTr("Download paused")
+            : status.seeking ? qsTr("Looking for seeders") : qsTr("Downloading");
         if (status.progress >= 0) label += " " + Math.round(status.progress * 100) + "%";
         return { kind: "progress", label: label, enabled: false, progress: status.progress };
     }

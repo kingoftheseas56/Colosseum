@@ -36,6 +36,9 @@ private:
  quint16 m_port;
 };
 
+struct OneDownloadPlace { // every place taken: the next one must wait
+ OneDownloadPlace(){DownloadQueue::instance().setLimit(1);} ~OneDownloadPlace(){DownloadQueue::instance().setLimit(3);}
+};
 class Tests:public QObject {
  Q_OBJECT
 private:
@@ -384,12 +387,73 @@ private slots:
   transport->start(1,A,root.path());QTRY_VERIFY_WITH_TIMEOUT(transport==nullptr,500);
   QCOMPARE(engine.paths.size(),0);QCOMPARE(engine.tokens.size(),1);QCOMPARE(engine.deletions[0],false);
  }
+ void audiobooksDownloadSideBySide() {
+  QTemporaryDir location;DownloadMediaPaths::install(location.path(), {}, {});
+  FakeEngine engine;engine.manifests[A]=engine.manifests[B]=engine.manifests[C]=FakeEngine::mixed();
+  QNetworkAccessManager nam;AudiobookDownloader books(&nam,nullptr);
+  books.setTorrentTransport(new AudiobookTorrentTransport(&engine,{5000,5000,5,60}));
+  QSignalSpy done(&books,&AudiobookDownloader::finished),failed(&books,&AudiobookDownloader::failed),removed(&books,&AudiobookDownloader::removed);
+  books.downloadAudiobook("a|author",A,"A","Author");books.downloadAudiobook("b|author",B,"B","Author");books.downloadAudiobook("c|author",C,"C","Author");
+  QTRY_COMPARE_WITH_TIMEOUT(engine.payloadStarts,3,1000);QCOMPARE(books.activeCount(),3);
+  // Nothing is waiting, so quiet torrents keep their places.
+  QTest::qWait(200);QCOMPARE(engine.adds.size(),3);QCOMPARE(engine.deletions.size(),0);
+  // Each finishes or stops on its own.
+  engine.complete(B);QTRY_COMPARE_WITH_TIMEOUT(done.size(),1,500);QCOMPARE(done[0][0].toString(),QString("b|author"));
+  books.cancelDownload("a|author#src:"+A);QTRY_COMPARE_WITH_TIMEOUT(removed.size(),1,500);
+  QCOMPARE(books.statusOf("c|author").value("state").toString(),QString("downloading"));
+  engine.complete(C);QTRY_COMPARE_WITH_TIMEOUT(done.size(),2,500);QCOMPARE(failed.size(),0);QCOMPARE(books.activeCount(),0);
+ }
+ void booksFromOneCollectionTakeTurns() {
+  QTemporaryDir location;DownloadMediaPaths::install(location.path(), {}, {});
+  FakeEngine engine;engine.manifests[A]={QJsonObject{{"index",0},{"name","Pack/One.m4b"},{"size",3}},QJsonObject{{"index",1},{"name","Pack/Two.m4b"},{"size",2}}};
+  QNetworkAccessManager nam;AudiobookDownloader books(&nam,nullptr);books.setTankorentEnabledCheck([]{return true;});
+  books.setTorrentTransport(new AudiobookTorrentTransport(&engine,{5000,5000,5}));
+  QSignalSpy done(&books,&AudiobookDownloader::finished),failed(&books,&AudiobookDownloader::failed);
+  for(const QString title:{"One","Two"})
+   QVERIFY(books.downloadRecording({{"sourceKind","tankorent"},{"selectFromPack",true},{"pairKey",title.toLower()+"|author"},
+    {"recordingKey",title.toLower()+"|author#src:"+A},{"infoHash",A},{"title",title},{"author","Author"}}));
+  QTRY_COMPARE_WITH_TIMEOUT(engine.payloadStarts,1,500);QTest::qWait(50);QCOMPARE(engine.adds.size(),1);QCOMPARE(failed.size(),0);
+  engine.complete(A);QTRY_COMPARE_WITH_TIMEOUT(engine.adds.size(),2,1000);
+  QTRY_COMPARE_WITH_TIMEOUT(done.size()>=1,true,500);QCOMPARE(failed.size(),0);
+ }
+ void stuckAudiobookYieldsToOtherDownloads() {
+  QTemporaryDir location;DownloadMediaPaths::install(location.path(), {}, {});
+  FakeEngine engine;const OneDownloadPlace place;QNetworkAccessManager nam;AudiobookDownloader books(&nam,nullptr);
+  books.setTorrentTransport(new AudiobookTorrentTransport(&engine,{5000,5000,5,60}));
+  books.downloadAudiobook("a|author",A,"A","Author");QTRY_COMPARE_WITH_TIMEOUT(engine.adds.size(),1,500);
+  QObject other;DownloadQueue::Ticket ticket;bool entered=false;
+  std::function<void()> enter=[&]{entered=DownloadQueue::instance().enter(ticket,&other,"music:song",enter);};enter();
+  QVERIFY(!entered);QTRY_VERIFY_WITH_TIMEOUT(entered,1000);
+  QCOMPARE(books.statusOf("a|author").value("state").toString(),QString("queued"));
+  ticket.reset();QTRY_COMPARE_WITH_TIMEOUT(engine.adds.size(),2,500);
+ }
+ void statusSaysWhenNobodyIsSending() {
+  FakeEngine engine;QNetworkAccessManager nam;AudiobookDownloader books(&nam,nullptr);
+  books.setTorrentTransport(new AudiobookTorrentTransport(&engine,{5000,5000,5,5000,60}));
+  const auto seeking=[&]{return books.statusOf("a|author").value("seeking").toBool();};
+  books.downloadAudiobook("a|author",A,"A","Author");QTRY_COMPARE_WITH_TIMEOUT(engine.adds.size(),1,500);QVERIFY(seeking());
+  engine.manifests[A]=FakeEngine::mixed();
+  QTRY_COMPARE_WITH_TIMEOUT(books.statusOf("a|author").value("state").toString(),QString("downloading"),500);QVERIFY(!seeking());
+  QSignalSpy told(&books,&AudiobookDownloader::resolving);
+  QTRY_VERIFY_WITH_TIMEOUT(seeking(),500);QCOMPARE(told.size(),1);
+  engine.counts[A]={0,2,0};QTRY_VERIFY_WITH_TIMEOUT(!seeking(),500);QCOMPARE(books.statusOf("a|author").value("received").toInt(),2);
+ }
+ void sourceTrackersReachTheEngine() {
+  FakeEngine engine;QNetworkAccessManager nam;AudiobookDownloader books(&nam,nullptr);books.setSourceEnabledCheck([]{return true;});
+  books.setTorrentTransport(new AudiobookTorrentTransport(&engine,{5000,5000,5}));
+  QVERIFY(books.downloadRecording({{"sourceKind","abb"},{"sourceRef","slug"},{"pairKey","a|author"},{"recordingKey","a|author#src:"+A},{"infoHash",A},{"title","A"},{"author","Author"},
+   {"trackers",QVariantList{"udp://tracker.dler.org:6969/announce","http://tracker.bt4g.com:2095/announce","file:///etc/x","http://u:p@h/announce","udp://tracker.opentrackr.org:1337/announce"}}}));
+  QTRY_COMPARE_WITH_TIMEOUT(engine.magnets.size(),1,500);
+  const auto trackers=QUrlQuery(QUrl(engine.magnets[0])).allQueryItemValues("tr",QUrl::FullyDecoded);
+  QVERIFY(trackers.contains("udp://tracker.dler.org:6969/announce"));QVERIFY(trackers.contains("http://tracker.bt4g.com:2095/announce"));
+  QCOMPARE(trackers.count("udp://tracker.opentrackr.org:1337/announce"),1);QVERIFY(!trackers.join(' ').contains("file:"));QVERIFY(!trackers.join(' ').contains("u:p@"));
+ }
  void stuckAudiobookLetsTheNextGoAhead() {
   QTemporaryDir location;DownloadMediaPaths::install(location.path(), {}, {});
   FakeEngine engine;engine.manifests[A]=engine.manifests[B]=engine.manifests[C]=FakeEngine::mixed();
   engine.counts[A]={0,2,0};
   engine.onPayload=[&]{if(engine.adds.last()==B)engine.complete(B);};
-  QNetworkAccessManager nam;AudiobookDownloader books(&nam,nullptr);
+  const OneDownloadPlace place;QNetworkAccessManager nam;AudiobookDownloader books(&nam,nullptr);
   books.setTorrentTransport(new AudiobookTorrentTransport(&engine,{200,200,5,60}));
   QSignalSpy done(&books,&AudiobookDownloader::finished),failed(&books,&AudiobookDownloader::failed);
   books.downloadAudiobook("a|author",A,"A","Author");
@@ -408,7 +472,7 @@ private slots:
  void steppedAsideAudiobookCanBeCancelledOrTimeOut() {
   QTemporaryDir location;DownloadMediaPaths::install(location.path(), {}, {});
   FakeEngine engine;engine.manifests[A]=engine.manifests[B]=FakeEngine::mixed();
-  QNetworkAccessManager nam;AudiobookDownloader books(&nam,nullptr);
+  const OneDownloadPlace place;QNetworkAccessManager nam;AudiobookDownloader books(&nam,nullptr);
   books.setTorrentTransport(new AudiobookTorrentTransport(&engine,{5000,5000,5,150}));
   QSignalSpy removed(&books,&AudiobookDownloader::removed),failed(&books,&AudiobookDownloader::failed);
   books.downloadAudiobook("a|author",A,"A","Author");books.downloadAudiobook("b|author",B,"B","Author");

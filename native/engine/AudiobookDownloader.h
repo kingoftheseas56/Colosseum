@@ -103,7 +103,8 @@ public:
     Q_INVOKABLE bool isDownloaded(const QString& pairKey) const;
     // Ordered local audio file paths for the player's chapter/playlist (or empty).
     Q_INVOKABLE QStringList localFiles(const QString& pairKey) const;
-    // { state:"none"|"resolving"|"downloading"|"done", received, total }.
+    // { state:"none"|"resolving"|"downloading"|"done", seeking, received, total }.
+    // seeking: the torrent is active but nobody is sending it anything.
     Q_INVOKABLE QVariantMap statusOf(const QString& pairKey) const;
     Q_INVOKABLE QVariantList downloadedAudiobooks() const;
     QList<DownloadLocation::Item> managedDownloadItems() const;
@@ -116,7 +117,7 @@ public:
     // resolving() fired once at click time, then a cold engine moved no bytes for 60s+,
     // so a freshly opened Downloads page showed nothing while the download ran).
     Q_INVOKABLE QVariantList activeDownloads() const;
-    int activeCount() const { return (m_active ? 1 : 0) + m_queue.size(); }
+    int activeCount() const { return (m_active ? 1 : 0) + int(m_torrents.size() + m_queue.size()); }
     Q_INVOKABLE void cancelDownload(const QString& pairKey);
     Q_INVOKABLE QVariantMap deleteAudiobook(const QString& key, const QString& expectedDir = {},
                                         qint64 expectedAddedAt = -1, bool allowIncomplete = false);
@@ -154,7 +155,7 @@ private:
         DownloadQueue::Ticket admission;
         QString pairKey, recordingKey, signalKey, infoHash, title, author;
         QString workId, audiosiloRecordingId, format, abridgement, language, sourceKind, sourceRef;
-        QStringList narrators;
+        QStringList narrators, trackers;
         QString smartIntent, coverUrl;
         bool selectFromPack = false;
         bool bundle = false;
@@ -164,6 +165,8 @@ private:
         QString parkedDir;
         qint64 parkedWaitMs = 0, parkedBytes = 0;
         bool parkedHadFiles = false;
+        bool parking = false, steppedAside = false;
+        bool seeking = true;
         QString nativePhase = QStringLiteral("resolving");
         QString completedDir;
         QString downloadDir;
@@ -204,7 +207,13 @@ private:
     void cancelJob(Job* job);
     void retireCancelledJob(Job* job);
     void cleanupInFlight(Job* job);
-    void promoteQueue();                       // active done → start next queued
+    void promoteQueue();                       // start every queued job that has a place
+    bool startNextQueued();
+    QList<Job*> running() const;
+    Job* torrentJob(quint64 generation) const;
+    static QString stateOf(const Job* job);
+    static bool seekingOf(const Job* job);
+    void release(Job* job);                    // forget and delete
 
     Job* jobForHash(const QString& infoHash) const;
     bool isActive(const QString& pairKey) const;
@@ -237,7 +246,8 @@ private:
     quint64 m_nextGeneration = 0;
     QNetworkAccessManager* m_nam = nullptr;
     StreamServer* m_stream = nullptr;
-    Job* m_active = nullptr;
+    Job* m_active = nullptr;                   // stream route: one at a time
+    QList<Job*> m_torrents;                    // native torrents: side by side
     QList<Job*> m_queue;
     QHash<QString, Entry> m_index;             // recordingKey → entry
     QHash<QString, QVariantMap> m_failures;

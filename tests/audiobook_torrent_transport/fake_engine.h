@@ -10,7 +10,7 @@ class FakeEngine final:public IAudiobookTorrentEngine {
 public:
  QHash<QString,QString> paths;
  QHash<QString,QJsonArray> manifests,counts;
- QList<QString> adds;
+ QList<QString> adds,magnets;
  QList<QVector<int>> priorities;
  QList<bool> deletions;
  struct Removal { QString hash,path;bool erase=false; };
@@ -25,7 +25,7 @@ public:
  QString addMagnet(const QString& magnet,const QString& path,bool metadataOnly) override {
   Q_ASSERT(metadataOnly);
   const auto hash=QUrlQuery(QUrl(magnet)).queryItemValue("xt").mid(9);
-  adds.append(hash);paths.insert(hash,duplicatePath.isEmpty()?path:duplicatePath);
+  adds.append(hash);magnets.append(magnet);paths.insert(hash,duplicatePath.isEmpty()?path:duplicatePath);
   if(afterAdd)afterAdd(hash,path);
   return hash;
  }

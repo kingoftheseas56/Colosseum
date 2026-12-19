@@ -123,7 +123,8 @@ function fetchDetail(ref, done, service) {
             narrator: String(facts.narrator || "").split(", ").filter(Boolean),
             format: facts.format || "", bitrate: facts.bitrate || "",
             abridgement: abridgementOf(facts.edition), language: facts.language || "",
-            size: humanSize(facts.size)
+            size: humanSize(facts.size),
+            trackers: String([facts.announce, facts.trackers].filter(Boolean).join(", ")).split(", ").filter(Boolean)
         });
     });
     return { cancel: function() { service.cancel(request); } };
@@ -162,7 +163,8 @@ function editionFor(matcher, title, author, row, facts) {
     return Object.assign({}, row, {
         title: name, author: credit, language: facts.language || row.language,
         format: facts.format || row.format, abridgement: facts.abridgement || "",
-        narrators: facts.narrator || [], infoHash: facts.infoHash, size: facts.size || row.size
+        narrators: facts.narrator || [], infoHash: facts.infoHash, trackers: facts.trackers || [],
+        size: facts.size || row.size
     });
 }
 

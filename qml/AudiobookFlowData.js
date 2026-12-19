@@ -66,7 +66,7 @@ function status(service, key, failed) {
     if (state === "done" || state === "queued" || state === "paused") return current
     if (state !== "none" && state !== "failed") {
         var total = Number(current.total)
-        return { state: "active", progress: total > 0 ? Number(current.received) / total : -1 }
+        return { state: "active", seeking: !!current.seeking, progress: total > 0 ? Number(current.received) / total : -1 }
     }
     return failed ? { state: "failed" } : (current || { state: "none" })
 }

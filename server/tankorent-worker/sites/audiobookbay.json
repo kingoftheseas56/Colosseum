@@ -2,7 +2,7 @@
   "format": 1,
   "id": "audiobookbay",
   "name": "AudioBookBay",
-  "version": "2026.12.17",
+  "version": "2026.12.20",
   "notes": "Search uses the site's WordPress search feed (/?s=...&feed=rss2); queries go out lowercase because capitals redirect. The info hash and the edition facts (author, narrators, format, abridgement, language, size) are only on each book's page, read by the resolve stage for the one book picked.",
   "worlds": [
     "biblio"
@@ -54,6 +54,15 @@
       "infoHash": {
         "from": "td",
         "label": "Info Hash"
+      },
+      "announce": {
+        "from": "td",
+        "label": "Announce URL"
+      },
+      "trackers": {
+        "from": "td",
+        "label": "Tracker",
+        "all": true
       },
       "size": {
         "from": "td",

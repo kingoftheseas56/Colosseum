@@ -1,5 +1,6 @@
 #include "AudiobookTorrents.h"
 
+#include "BookTorrentMagnet.h"
 #include "BookTorrentRanker.h"
 #include "TankorentSearchService.h"
 
@@ -220,6 +221,7 @@ QVariantList buildRows(const QVariantMap& work, const QString& pairKey,
             {"title", title},
             {"author", author},
             {"infoHash", hash},
+            {"trackers", BookTorrentMagnet::trackersOf(result.magnetUri)},
             {"narrators", narrators},
             {"format", format}
         };

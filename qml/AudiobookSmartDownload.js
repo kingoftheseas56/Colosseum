@@ -224,6 +224,7 @@ function describe(listing, facts, matcher, context, editions, target) {
         recordingKey: bundle ? "bundle#src:" + infoHash : confident ? confident.recordingKey
             : pairKey + "#src:" + infoHash,
         infoHash: infoHash,
+        trackers: facts.trackers || [],
         title: sameWork ? context.title : title,
         author: sameWork ? context.author : author,
         sourceKind: "abb",

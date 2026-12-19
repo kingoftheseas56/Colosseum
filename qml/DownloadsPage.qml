@@ -371,6 +371,7 @@ Item {
                     jobToken: item.jobToken || "",
                     coverUrl: item.coverUrl || "",
                     stallPhase: item.stallPhase || "",
+                    seeking: !!item.seeking,
                     received: item.received || 0,
                     total: item.total || 0,
                     pct: item.total > 0 ? item.received / item.total : 0
@@ -469,6 +470,9 @@ Item {
             : qsTr("Stopped receiving audio data.")
         if (job.state === "failed") return qsTr("Audiobook · failed — %1").arg(job.error || qsTr("download failed"))
         if (job.state === "queued") return qsTr("Audiobook · queued")
+        if (job.seeking && (job.state === "resolving" || job.state === "downloading"))
+            return job.received > 0 ? qsTr("Audiobook · %1 · looking for seeders").arg(progress)
+                                    : qsTr("Audiobook · looking for seeders")
         if (job.state === "resolving") return qsTr("Audiobook · resolving")
         return progress ? qsTr("Audiobook · %1").arg(progress) : qsTr("Audiobook · downloading")
     }

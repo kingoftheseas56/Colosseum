@@ -107,6 +107,7 @@ Item {
         required property string status
         required property real progress
         property bool selectedCopy: false
+        property bool seeking: false // a running torrent nobody is sending to
         property var extra: []
         signal chosen()
         signal cancelled()
@@ -127,6 +128,8 @@ Item {
         primaryLabel: status === "done" ? (detail.sourceMode === "audio" ? qsTr("Listen") : qsTr("Open"))
                                         : note || qsTr("Download")
         note: status === "done" ? (selectedCopy ? qsTr("Selected") : qsTr("Downloaded"))
+            : seeking && progress > 0 ? qsTr("%1% · Looking for seeders…").arg(Math.round(progress * 100))
+            : seeking ? qsTr("Looking for seeders…")
             : status === "downloading" ? Math.round(progress * 100) + "%"
             : status === "failed" ? qsTr("Retry") : status === "queued" ? qsTr("Queued")
             : detail.audiobookBusy(status) ? qsTr("Preparing…") : ""
@@ -1312,7 +1315,7 @@ Item {
         abCol.failure = ""; abCol.abActiveSlug = row.slug; abCol.abState = "resolving"
         if (!detail.audiobooksRef.downloadRecording(torrent
                 ? Object.assign({}, row.request, {bookId: bookId, bookPath: detail.localPath}) : {
-            pairKey: detail.pairKey, recordingKey: recording, infoHash: row.infoHash,
+            pairKey: detail.pairKey, recordingKey: recording, infoHash: row.infoHash, trackers: row.trackers || [],
             workId: detail.audiobookBridge?.workId || "", title: detail.book.title, author: detail.book.author,
             sourceKind: "abb", sourceRef: row.slug, narrators: row.narrators, language: row.language,
             abridgement: row.abridgement, format: row.format, bookId: bookId, bookPath: detail.localPath
@@ -2323,6 +2326,7 @@ Item {
                         property string failure: ""
                         property string abActiveSlug: ""     // the row being downloaded
                         property real abPct: 0
+                        property bool abSeeking: false
                         function belongsHere(key) {
                             return !!key && (key === detail.pairKey || key === detail.selectedRecording
                                 || (!!detail.pairKey && key.startsWith(detail.pairKey + "#src:")))
@@ -2330,7 +2334,7 @@ Item {
                         Connections {
                             target: detail.audiobooksRef
                             function onResolving(key) { if (abCol.belongsHere(key)) abCol.syncStatus(key) }
-                            function onProgress(key, rcv, tot) { if (abCol.belongsHere(key)) { abCol.abState = "downloading"; abCol.abPct = tot > 0 ? rcv / tot : 0 } }
+                            function onProgress(key, rcv, tot) { if (abCol.belongsHere(key)) { abCol.abState = "downloading"; abCol.abSeeking = false; abCol.abPct = tot > 0 ? rcv / tot : 0 } }
                             function onFinished(key, path) {
                                 if (abCol.belongsHere(key)) detail.loadAudiobookSources()
                             }
@@ -2355,6 +2359,7 @@ Item {
                                 ? detail.audiobooksRef.statusOf(identity) : null
                             abCol.abState = st && st.state && st.state !== "none" ? st.state : "idle"
                             abCol.abPct = st && st.total > 0 ? st.received / st.total : 0
+                            abCol.abSeeking = !!st?.seeking
                         }
                         Component.onCompleted: syncStatus()
                         Item {                              // background download banner (rehydrated state)
@@ -2366,6 +2371,7 @@ Item {
                                 text: abCol.abState === "stopping" ? "Stopping audiobook download…"
                                     : abCol.abState === "finishing" ? "Finishing audiobook download…"
                                     : abCol.abState === "queued" ? "Audiobook download queued"
+                                    : abCol.abSeeking ? qsTr("Downloading in the background — looking for seeders…")
                                     : abCol.abState === "resolving" ? "Downloading in the background — resolving…"
                                     : ("Downloading in the background — " + Math.round(abCol.abPct * 100) + "%")
                                 color: theme.gold; font.family: theme.ui; font.pixelSize: 13
@@ -2451,6 +2457,7 @@ Item {
                                     formatLabel: String(entry.format || "Audio").toUpperCase().slice(0, 6)
                                     status: abRow.rowState
                                     progress: abCol.abPct
+                                    seeking: detail.audiobookBusy(status) && abCol.abSeeking
                                     compatibilityWarning: status === "failed" ? abCol.failure : ""
                                     extra: [entry.narrators?.length ? qsTr("Narrated by %1").arg(entry.narrators.join(", ")) : "",
                                             entry.abridgement, entry.request?.selectFromPack ? qsTr("Collection · check for this book") : ""]
