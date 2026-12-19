@@ -670,13 +670,14 @@ function readAlongSize(size, width) {
 function appearanceToPaper(settings, readAndListen, cinema, viewportWidth) {
     if (readAndListen && cinema) {
         var prefs = readAlongFrom(settings)
-        var dark = prefs.paper === "black"
+        var stock = narrationStock(prefs.paper)
         var page = appearanceToPaper({justify:false, paraIndent:"indent", lineHeight:1.73,
             wordSpacing:0.24, marginPx:72, maxLineWidthPx:33 * prefs.size, invertImages:false})
         page.cinema = true
         page.flow = "scrolled"
-        page.isDark = dark
-        page.theme = dark ? {bg:"#000000",fg:"#ffffff"} : {bg:"#ffffff",fg:"#000000"}
+        page.isDark = stock.dark
+        page.stock = prefs.paper
+        page.theme = {bg:stock.bg, fg:stock.fg}
         page.font = prefs.typeface === "Literata" ? "Literata, Georgia, serif" : "Georgia, Literata, serif"
         page.sizePx = readAlongSize(prefs.size, viewportWidth)
         return page
@@ -1029,14 +1030,38 @@ function speedLabel(rate) {
 function readAlongModeValid_(mode) {
     return mode === "sentence" || mode === "word" || mode === "sentenceWord"
 }
+// Read Along papers: Reader 4's two stocks, then the photographed Paper Collection.
+var readAlongPapers = ["parchment", "glossy", "papyrus", "vellum", "washi", "laid", "wove",
+                       "cream-book", "bible", "newsprint", "pulp", "midnight", "obsidian"]
+var readAlongPaperNames = ["Parchment", "Glossy", "Papyrus", "Vellum", "Washi", "Laid", "Wove",
+                           "Cream", "Bible", "Newsprint", "Pulp", "Midnight", "Obsidian"]
 var motionEffects = ["Ink", "Breathe", "Ripple", "Typewriter", "Underline", "Focus", "Magnetic"]
+function narrationStock(name) {
+    switch (name) {
+    case "glossy": return {bg:"#f5f6fa",fg:"#233049",accent:"#255da3",dark:false}
+    case "papyrus": return {bg:"#b2875b",fg:"#2a1608",accent:"#6b2a10",dark:false}
+    case "vellum": return {bg:"#ebe4d3",fg:"#2e2418",accent:"#7a3b1c",dark:false}
+    case "washi": return {bg:"#d1c7bb",fg:"#2b2622",accent:"#8b2f2a",dark:false}
+    case "laid": return {bg:"#dcd1c0",fg:"#33281e",accent:"#7c3a1e",dark:false}
+    case "wove": return {bg:"#d7d6d4",fg:"#22252a",accent:"#2f4f7a",dark:false}
+    case "cream-book": return {bg:"#d6cdb8",fg:"#2d261c",accent:"#7a4a1e",dark:false}
+    case "bible": return {bg:"#f4f3f1",fg:"#1b1b1d",accent:"#8c1c1c",dark:false}
+    case "newsprint": return {bg:"#b1a7a2",fg:"#1a1817",accent:"#5a2020",dark:false}
+    case "pulp": return {bg:"#d9caba",fg:"#3a2a1a",accent:"#8a4a14",dark:false}
+    case "midnight": return {bg:"#353537",fg:"#e9e2d0",accent:"#e0b45c",dark:true}
+    case "obsidian": return {bg:"#161417",fg:"#d4d6dc",accent:"#b8c2d4",dark:true}
+    default: return {bg:"#f4e6ca",fg:"#4b301d",accent:"#903820",dark:false}
+    }
+}
 function readAlongDefaults() {
-    return { motion: "Ink", mode: "word", effect: "enlarge", colour: "gold", wordScale: 1.35, paper: "black", typeface: "Georgia", size: 24 }
+    return { motion: "Ink", mode: "word", effect: "enlarge", colour: "gold", wordScale: 1.35, paper: "parchment", typeface: "Georgia", size: 24 }
 }
 function applyReadAlongOptions_(v, patch) {
     var p = patch || {}
     if (motionEffects.indexOf(p.motion) >= 0) v.motion = p.motion
-    if (p.paper === "black" || p.paper === "white") v.paper = p.paper
+    const paper = p.paper === "black" ? "obsidian" : p.paper === "white" ? "glossy" : p.paper
+    if (readAlongPapers.includes(paper)) v.paper = paper
+    if (typeof p.paperChosen === "boolean") v.paperChosen = p.paperChosen
     if (p.typeface === "Georgia" || p.typeface === "Literata") v.typeface = p.typeface
     if (Number.isFinite(p.size)) v.size = clamp_(Math.round(p.size), 16, 42)
     if (readAlongModeValid_(p.mode)) v.mode = p.mode
@@ -1048,6 +1073,23 @@ function applyReadAlongOptions_(v, patch) {
     if (Number.isFinite(p.wordScale) && p.wordScale > 1)
         v.wordScale = clamp_(p.wordScale, 1.1, 2.0)
     return v
+}
+// Old builds saved their black default alongside any motion or font edit.
+// Keep inherited stock distinct from an intentional choice, including a legacy Night selection.
+function withBookPaper(appearance, reader4, defaults) {
+    var saved = (appearance || {}).readAlong || {}
+    if (saved.paperChosen === true || (saved.paperChosen === undefined &&
+            saved.paper && saved.paper !== "black" && saved.paper !== "parchment"))
+        return mergeReadAlong(appearance, {})
+    var prefs = reader4 && reader4.preferences
+    if (typeof prefs === "string") {
+        try { prefs = JSON.parse(prefs) } catch (e) { prefs = null }
+    }
+    var stock = prefs && prefs.theme
+    if (!readAlongPapers.includes(stock)) stock = defaults && defaults.theme
+    return mergeReadAlong(appearance, {
+        paper: readAlongPapers.includes(stock) ? stock : "parchment", paperChosen: false
+    })
 }
 function readAlongFrom(appearance) {
     return applyReadAlongOptions_(readAlongDefaults(), (appearance || {}).readAlong)

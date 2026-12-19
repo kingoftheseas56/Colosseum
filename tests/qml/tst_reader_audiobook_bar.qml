@@ -47,6 +47,7 @@ TestCase {
         function bookmarksGet(id) { return [] }
         function annotationsGet(id) { return [] }
         function settingsGet() { return {} }
+        function progressGet(id) { return {reader4: {preferences: JSON.stringify({theme:"glossy"})}} }
         function settingsSaveForGeneration(all, generation) {}
         function bookKey(path) { return path }
         property bool personalStateSealed: false
@@ -109,7 +110,7 @@ TestCase {
             .replace(/\bProgress\b/g, "tc.progress")
             .replace(/\bReadAlong\b/g, "tc.controller")
             .replace(/\bAudiobooks\b/g, "tc.audiobooks")
-            .replace("ReaderPaper {", 'Item { signal paperEvent(string name, var p); property bool glueUp: false; property bool readerDebug; property bool covered; property bool automationFocused: false; function setAppearance(a) {} function setReadAlongStyle(s) {} function focusPaper() {} function clearReadAlong() {} function clearSearch() {} function scrub() {} Rectangle { anchors.fill: parent; color: "#eee5d4" } Text { anchors.centerIn: parent; width: 620; text: "12  Unity\\n\\nThe storm had passed in the night, leaving the stone washed clean and the air cold enough to sting. From the terrace, the distant hills almost looked blue beneath the thinning clouds.\\n\\nHe stood for a time without speaking. Below him, the city stirred awake: the muted clang of metal, hurried footsteps, the first voices rising from the market. The world moved forward whether he understood it or not."; wrapMode: Text.WordWrap; font.family: "Georgia"; font.pixelSize: 22; lineHeight: 1.5; color: "#29231c" }')
+            .replace("ReaderPaper {", 'Item { signal paperEvent(string name, var p); property bool running; property bool glueUp: false; property bool readerDebug; property bool covered; property bool automationFocused: false; function setAppearance(a) {} function setReadAlongStyle(s) {} function focusPaper() {} function clearReadAlong() {} function clearSearch() {} function scrub() {} Rectangle { anchors.fill: parent; color: "#eee5d4" } Text { anchors.centerIn: parent; width: 620; text: "12  Unity\\n\\nThe storm had passed in the night, leaving the stone washed clean and the air cold enough to sting. From the terrace, the distant hills almost looked blue beneath the thinning clouds.\\n\\nHe stood for a time without speaking. Below him, the city stirred awake: the muted clang of metal, hurried footsteps, the first voices rising from the market. The world moved forward whether he understood it or not."; wrapMode: Text.WordWrap; font.family: "Georgia"; font.pixelSize: 22; lineHeight: 1.5; color: "#29231c" }')
         shell = Qt.createQmlObject(source, win.contentItem, Qt.resolvedUrl("../../qml/reader2/TestReaderShell.qml"))
         verify(shell !== null)
         shell.width = 1280; shell.height = 720
@@ -241,6 +242,20 @@ TestCase {
         compare(stub.names().join(","), "mark,seek")
     }
     SignalSpy { id: fullscreenSpy; signalName: "fullscreenRequested" }
+    function test_readAlongWindowButtons() {
+        shell.openBook("legacy.epub")
+        shell.syncFile = "speech.m4b"
+        tryVerify(function() { return !named("narrationBuffer").visible })
+        chrome.wake()
+        let parked = 0, closed = 0
+        shell.minimized.connect(function() { ++parked })
+        shell.closed.connect(function() { ++closed })
+        mouseClick(named("readAlongMinimize"))
+        compare(parked,1)
+        compare(closed,0)
+        mouseClick(named("readAlongClose"))
+        compare(closed,1)
+    }
     function test_readAlongFullscreenButton() {
         shell.openBook("legacy.epub")
         shell.syncFile = "speech.m4b"   // synced: the loading cover is down, as in the live reader
@@ -277,22 +292,135 @@ TestCase {
         verify(!chrome.awake, "the bar idles away once the pop-up is closed")
     }
 
-    function test_readAlongSplitControls() {
+    function test_readAlongInheritsPaper() {
+        shell.openBook("legacy.epub")
+        const legacy = {readAlong: {paper:"black", typeface:"Literata", size:26}}
+        const store = Logic.appearanceStore({reader2:{defaults:legacy, books:{}}})
+        shell.appearanceStore = store
+        shell.appearance = shell.bookAppearance(store, {})
+        const paper = Logic.appearanceToPaper(shell.appearance, true, true, 390)
+        compare(paper.stock, "glossy")
+        verify(!paper.isDark)
+        compare(chrome.narrationPage.typeface, "Literata")
+        compare(chrome.narrationPage.size, 26)
+        compare(Logic.withBookPaper(legacy, {}, {}).readAlong.paper, "parchment")
+        compare(Logic.withBookPaper(legacy, {preferences:"bad"}, {theme:"washi"}).readAlong.paper, "washi")
+        shell.applyReadAlongPatch("paper", "black")
+        const reopened = shell.bookAppearance(shell.appearanceStore, {})
+        compare(reopened.readAlong.paper, "obsidian")
+        compare(Logic.withBookPaper({readAlong:{paper:"white"}}, {}, {}).readAlong.paper, "glossy")
+        compare(Logic.withBookPaper({readAlong:{paper:"black",paperChosen:true}}, {}, {}).readAlong.paper, "obsidian")
+        verify(Logic.appearanceToPaper(reopened, true, true, 390).isDark)
+    }
+    function test_portraitSingleRow() {
+        shell.width = 360
+        shell.openBook("legacy.epub")
+        shell.syncFile = "speech.m4b"
+        tryVerify(function() { return !named("narrationBuffer").visible })
+        chrome.wake()
+        const hud = named("readAlongHud")
+        hud.singleRow = true
+        const dock = named("readerNarrationSettings").dock
+        function checkRow() {
+            compare(dock.height, 54)
+            compare(dock.y + dock.height, chrome.height)
+            verify(!chrome.touchStyleOpen)
+        }
+        for (const width of [320, 390, 720]) {
+            shell.width = width
+            shell.height = 960
+            checkRow()
+            mouseClick(named("readAlongTools"))
+            verify(!named("readAlongPlay").visible)
+            const close = named("readAlongClose")
+            verify(close.visible && named("readAlongMinimize").visible)
+            tryVerify(()=>close.mapToItem(hud,close.width,0).x <= named("readAlongTools").mapToItem(hud,0,0).x)
+            checkRow()
+            for (const control of ["FontButton", "PaperToggle", "MotionButton"]) {
+                mouseClick(named("readAlong" + control))
+                verify(named("readAlongNextOption").visible)
+                const key = control === "FontButton" ? "typeface" : control === "PaperToggle" ? "paper" : "motion"
+                const before = chrome.narrationPage[key]
+                mouseClick(named("readAlongNextOption"))
+                verify(chrome.narrationPage[key] !== before)
+                checkRow()
+                mouseClick(named("readAlongBack"))
+            }
+            mouseClick(named("readAlongTools"))
+            verify(named("readAlongPlay").visible)
+            mouseClick(named("readAlongTime"))
+            verify(named("readAlongSeek").visible && !named("readAlongPlay").visible)
+            checkRow()
+            chrome.closeAnyPanel()
+            verify(named("readAlongPlay").visible)
+        }
+        chrome.showSeekNotice("No timing for this word yet")
+        checkRow()
+        hud.singleRow = false
+        verify(!hud.inlineActive)
+    }
+    function test_readAlongCompactLeather() {
+        shell.width = 360
+        shell.openBook("legacy.epub")
+        shell.syncFile = "speech.m4b"
+        tryVerify(function() { return !named("narrationBuffer").visible })
+        chrome.wake()
+        const hud = named("readAlongHud")
+        const tools = named("readAlongTools")
+        const font = named("readAlongFontButton")
+        const time = named("readAlongTime")
+        const minus = named("readAlongBack15")
+        const plus = named("readAlongForward15")
+        tryCompare(named("readAlongLeather"), "status", Image.Ready)
+        verify(tools.visible && !font.visible)
+        verify(time.mapToItem(hud, time.width, 0).x <= tools.mapToItem(hud, 0, 0).x)
+        compare(minus.caption, "−15s")
+        compare(plus.caption, "+15s")
+        stub.calls = []
+        mouseClick(minus)
+        mouseClick(plus)
+        compare(stub.calls[0][1], -15)
+        compare(stub.calls[1][1], 15)
+        mouseClick(tools)
+        verify(font.visible && named("readAlongPlay").visible)
+        mouseClick(time)
+        verify(!font.visible && named("readAlongSeek").visible)
+        compare(hud.mapToItem(chrome, 0, hud.height).y, chrome.height)
+    }
+    function test_readAlongLeatherControls() {
         shell.openBook("legacy.epub")
         shell.syncFile = "speech.m4b"
         tryVerify(function() { return !named("narrationBuffer").visible })
         chrome.wake()
         verify(chrome.cinema)
-        verify(!named("readAlongSettingsButton").visible)
-        // Day/Night is one toggle on the bar, no pop-up.
+        var settings = named("readerNarrationSettings")
+        compare(settings.dock.y + settings.dock.height, chrome.height)
+        tryCompare(named("readAlongLeather"), "status", Image.Ready)
+        var timeButton = named("readAlongTime")
+        var seek = named("readAlongSeek")
+        verify(!seek.visible)
+        mouseClick(timeButton, timeButton.width/2, timeButton.height/2)
+        tryCompare(seek, "visible", true)
+        mouseClick(timeButton, timeButton.width/2, timeButton.height/2)
+        tryCompare(seek, "visible", false)
         var paper = named("readAlongPaperToggle")
         tryVerify(function() { return paper.visible && paper.enabled })
-        var before = chrome.narrationPage.paper
         mouseClick(paper, paper.width / 2, paper.height / 2)
-        compare(chrome.narrationPage.paper, before === "white" ? "black" : "white")
-        mouseClick(paper, paper.width / 2, paper.height / 2)
-        compare(chrome.narrationPage.paper, before)
-        var settings = named("readerNarrationSettings")
+        tryCompare(settings, "opened", true)
+        verify(settings.y + settings.height <= settings.dock.y)
+        compare(settings.section, "paper")
+        compare(Logic.readAlongPapers.length, 13)
+        compare(Logic.readAlongPaperNames.length, 13)
+        verify(!findChild(settings.contentItem, "readAlongPaper_black"))
+        verify(!findChild(settings.contentItem, "readAlongPaper_white"))
+        for (var name of Logic.readAlongPapers) {
+            var stock = findChild(settings.contentItem, "readAlongPaper_" + name)
+            verify(stock.visible)
+            mouseClick(stock, stock.width / 2, stock.height / 2)
+            compare(chrome.narrationPage.paper, name)
+        }
+        settings.close()
+        tryCompare(settings, "opened", false)
         // Font: its own small pop-up with typefaces and size only.
         var font = named("readAlongFontButton")
         mouseClick(font, font.width / 2, font.height / 2)
@@ -301,7 +429,7 @@ TestCase {
         verify(settings.width <= 352)
         verify(findChild(settings.contentItem, "readAlongFont_Literata").visible)
         verify(!findChild(settings.contentItem, "readAlongStyle_Ink").visible)
-        verify(!findChild(settings.contentItem, "readAlongPaper_white").visible)
+        verify(!findChild(settings.contentItem, "readAlongPaper_glossy").visible)
         // Spoken word: switches the same small pop-up to the seven animations.
         var motion = named("readAlongMotionButton")
         mouseClick(motion, motion.width / 2, motion.height / 2)
@@ -344,9 +472,9 @@ TestCase {
             compare(chrome.narrationPage.motion, effect)
             tryCompare(option.Accessible, "checked", true)
         }
-        var day = findChild(settings.contentItem, "readAlongPaper_white")
-        mouseClick(day, day.width/2, day.height/2)
-        compare(chrome.narrationPage.paper, "white")
+        var glossy = findChild(settings.contentItem, "readAlongPaper_glossy")
+        mouseClick(glossy, glossy.width/2, glossy.height/2)
+        compare(chrome.narrationPage.paper, "glossy")
         var plus = findChild(settings.contentItem, "A+")
         mouseClick(plus, plus.width/2, plus.height/2)
         compare(chrome.narrationPage.size, 26)
