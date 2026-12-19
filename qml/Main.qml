@@ -205,7 +205,7 @@ Window {
         && !yourFeriaLayer.active && !feriaLayer.open && !developerToolsLayer.active
     readonly property bool vinylSongPageOpen: win.vinylWorldFront
         && win.vinylWorld.page === "song" && win.vinylWorld.canEnterVinyl
-    readonly property bool vinylVideoFullscreen: !!win.vinylWorld && worldStack.current === "Vinyl"
+    readonly property bool vinylVideoFullscreen: !!win.vinylWorld && (songVisit.visible || worldStack.current === "Vinyl")
         && win.vinylWorld.videoFullscreen === true
     property var vinylVideoReturnWindowed: null
     onVinylVideoFullscreenChanged: {
@@ -266,16 +266,31 @@ Window {
         if (!item || !item.canEnterVinyl || item.session.ephemeralTrailer) return
         const hasPlayback = restoreSession === true ? item.session.playingIndex >= 0 : item.hudHasLoadedMedia
         if (!hasPlayback) return
-        if (win.guardNamedCollectionsNavigation(function() { win.openVinylNowPlaying(restoreSession) })) return
-        win.clearBrowsingPages(universeLayer.parkedForVinyl)
-        downloadsLayer.active = false
-        vaultLayer.active = false
-        extensionsLayer.active = false
-        updateLayer.active = false
-        historyStatsLayer.active = false
-        syncCenterLayer.active = false
-        win.openWorld("Vinyl")
-        win.vinylWorld.showSong()
+        if ((!win.vinylWorldFront || collectionsPanel.showing) && !songVisit.visible) {
+            songVisit.originLabel = downloadsLayer.active ? qsTr("Downloads")
+                : vaultLayer.active ? qsTr("Vault") : universeLayer.active ? qsTr("Universe")
+                : collectionsPanel.showing ? qsTr("Collections")
+                : searchLayer.active || worldSearchLayer.active ? qsTr("Search")
+                : extensionsLayer.active ? qsTr("Extensions") : updateLayer.active ? qsTr("Update")
+                : historyStatsLayer.active ? qsTr("History") : syncCenterLayer.active ? qsTr("Sync")
+                : seriesLayer.active ? seriesLayer.title : westernLayer.active ? westernLayer.title
+                : comicSeriesLayer.active ? comicSeriesLayer.title : win.currentSurface
+            songVisit.originLabel = songVisit.originLabel || qsTr("Back")
+            songVisit.open()
+            item.showSong(true)
+        } else item.showSong()
+    }
+    Popup {
+        id: songVisit
+        property string originLabel: ""
+        parent: Overlay.overlay
+        width: parent.width
+        height: parent.height
+        padding: 0
+        modal: true
+        focus: true
+        closePolicy: Popup.NoAutoClose
+        background: Rectangle { color: theme.vinylBackground }
     }
     function registerVinylSession() {
         if (!win.vinylEnabled || !win.vinylProfileActive) return
@@ -283,6 +298,7 @@ Window {
                                 target: { id: "vinyl-session" } })
     }
     function leaveVinylProfile() {
+        songVisit.close()
         win.closeUniverseTrailer(false)
         win.vinylProfileActive = false
         win.vinylShellGeneration++
@@ -1767,6 +1783,7 @@ Window {
             win.closeUniverseTrailer()
             return
         }
+        if (songVisit.visible) { win.vinylWorld.goBack(); return }
         if (win.activePortraitRowIndex?.dismissPortraitIndex()) return
         win.cancelCatalogueRoute();
         var action = ShellBackPolicy.actionFor(win.shellEscapeState())
@@ -6580,7 +6597,12 @@ Window {
                 required property string mode
                 objectName: "worldLoader_" + mode
                 anchors.fill: parent
-                visible: worldStack.current === mode && !win.immersiveSurfaceOpen
+                readonly property bool visitingSong: mode === "Vinyl" && songVisit.visible
+                states: State {
+                    when: worldLoader.visitingSong
+                    ParentChange { target: worldLoader; parent: songVisit.contentItem }
+                }
+                visible: visitingSong || (worldStack.current === mode && !win.immersiveSurfaceOpen)
                 readonly property bool continuousVinylLoading: mode === "Vinyl" && !win.androidHost
                 // Reuse the local launch artwork only during a visible, cold world open.
                 // Build the scene ahead of the async page, keeping image decoding async.
@@ -6680,10 +6702,10 @@ Window {
                         // never lays out under the taskbar pill while the world is still loading.
                         initialProperties.shellHudHost = shellVinylHud
                         initialProperties.shellHudOutsideWorld = Qt.binding(function() {
-                            return !win.vinylWorldFront
+                            return !worldLoader.visitingSong && !win.vinylWorldFront
                         })
                         initialProperties.shellDockRight = Qt.binding(function() {
-                            return taskbar.visible ? taskbar.leftEdge + taskbar.closedWidth : 0
+                            return !worldLoader.visitingSong && taskbar.visible ? taskbar.leftEdge + taskbar.closedWidth : 0
                         })
                         initialProperties.shellDockBottomExtent = Qt.binding(function() {
                             return taskbar.visible ? taskbar.bottomGap + taskbar.closedSize : 0
@@ -6695,7 +6717,7 @@ Window {
                 onLoaded: {
                     if (item.lifecycleActive !== undefined)
                         item.lifecycleActive = Qt.binding(function() {
-                            return worldStack.current === mode && !win.immersiveSurfaceOpen
+                            return worldLoader.visitingSong || (worldStack.current === mode && !win.immersiveSurfaceOpen)
                         })
                     phoneShell.attachHostedItem(item)
                     item.medium = mode
@@ -6710,9 +6732,11 @@ Window {
                         })
                         win.vinylWorld = item
                         item.shellHudButton = taskbar["vinylHudButton"] || null
+                        item.songVisitLabel = Qt.binding(function() { return songVisit.visible ? songVisit.originLabel : "" })
+                        item.songVisitFinished.connect(function() { songVisit.close() })
                         item.shellHudSongRequested.connect(win.openVinylNowPlaying)
                         item.shellDockRight = Qt.binding(function() {
-                            return taskbar.visible ? taskbar.leftEdge + taskbar.closedWidth : 0
+                            return !worldLoader.visitingSong && taskbar.visible ? taskbar.leftEdge + taskbar.closedWidth : 0
                         })
                         item.shellDockBottomExtent = Qt.binding(function() {
                             return taskbar.visible ? taskbar.bottomGap + taskbar.closedSize : 0
@@ -8911,7 +8935,7 @@ Window {
         onCloseRequested: (id) => win.closeSession(id)
         pagePicture: id => dockFlight.pictureUrl(id)
         landingId: dockFlight.landingId
-        coversOnly: win.vinylWorldFront
+        vinylCover: vinylHasMedia ? win.vinylWorld.session.artwork(win.vinylWorld.session.playingEdition.cover) : ""
         // A parked audiobook keeps its place in the one audio engine, so it can play from the dock.
         playableId: {
             const rec = win.parkedAudioOwner ? Sessions.get(win.parkedAudioOwner) : null

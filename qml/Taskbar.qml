@@ -37,7 +37,6 @@ Item {
     property string landingId: ""           // a page is still folding into this title
     property string playableId: ""          // the audiobook that can play from here
     property bool playableSounding: false
-    property bool coversOnly: false         // another bar needs the room beside the dock
     signal playToggleRequested(string id)
     property string activeId: (typeof Sessions !== "undefined") ? Sessions.activeId : ""
     property bool open: false
@@ -114,6 +113,7 @@ Item {
     property bool vinylHudAvailable: false
     property bool vinylHudOpen: false
     readonly property Item vinylHudButton: vinylHudInput
+    property string vinylCover: ""
     property bool vinylPlaying: false
     property bool vinylHasMedia: false
     signal extensionsClicked()
@@ -715,9 +715,18 @@ Item {
                 Image {
                     anchors.centerIn: parent
                     width: 21; height: 21
+                    visible: !songCover.ready
                     source: "../assets/icons/music.svg"
                     fillMode: Image.PreserveAspectFit
                     opacity: bar.vinylHudOpen ? 1 : 0.75
+                }
+                RoundedPosterImage {
+                    id: songCover
+                    objectName: "dockSongCover"
+                    anchors.centerIn: parent
+                    width: 30; height: 30; radius: 8
+                    visible: ready
+                    sources: bar.vinylCover ? [bar.vinylCover] : []
                 }
                 Rectangle {
                     objectName: "taskbarVinylHudUnderline"
@@ -923,10 +932,10 @@ Item {
                 opacity: bar.titlesShown ? 1 : 0
                 enabled: bar.titlesShown
 
-                readonly property bool compact: bar.portraitDock || bar.coversOnly
+                readonly property bool compact: bar.portraitDock
                 readonly property real budget: Math.max(48,
                     bar.pickerWidth - bar.appsWidth - dockRow.spacing - bar.titlesGap)
-                readonly property int places: Math.max(1, Math.min(bar.coversOnly && !bar.portraitDock ? 3 : 99,
+                readonly property int places: Math.max(1, Math.min(99,
                     Math.floor((budget + spacing) / (48 + spacing))))
                 readonly property int piled: bar.openTitles.length > places
                     ? bar.openTitles.length - places + 1 : 0

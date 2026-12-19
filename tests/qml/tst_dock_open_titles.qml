@@ -161,12 +161,14 @@ Item {
             tryVerify(() => !pile.visible && dock.width === bar.closedWidth)
             shot("seven")
         }
-        function test_besideVinylOnlyCovers() {
-            bar.coversOnly = true
+        function test_musicCoverKeepsDesktopTitleLabels() {
+            bar.vinylHudAvailable = true
+            bar.vinylHasMedia = true
+            bar.vinylCover = root.art
             bar.sessions = root.four
-            tryCompare(title("along"), "width", 48)
-            verify(findChild(bar, "taskbarTitlePile").visible)
-            compare(title("comic"), null)
+            tryVerify(() => title("along").width > 48)
+            verify(!findChild(bar, "taskbarTitlePile").visible)
+            tryVerify(() => findChild(bar, "dockSongCover").ready)
         }
         function test_pageFoldsIntoItsTitleAndGrowsBack() {
             bar.sessions = root.four

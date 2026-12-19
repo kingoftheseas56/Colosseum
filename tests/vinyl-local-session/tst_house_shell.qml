@@ -237,6 +237,23 @@ TestCase {
         if (data.route === "song")
             verifySearchReturnsToSongThenUniverse();
     }
+    function test_songReturnsToItsOpener() {
+        prepareDetailRuntime();
+        const edition = runtime.session.normalize(detailRecord());
+        verify(runtime.session.appendRows(runtime.session.editionRows(edition), false));
+        runtime.worldView.currentTab = "library";
+        runtime.showSong();
+        compare(runtime.detailBackLabel, "Library");
+        runtime.songVisitLabel = "Theatre";
+        runtime.showSong(true);
+        compare(runtime.detailBackLabel, "Theatre");
+        windowActionSpy.target = runtime;
+        windowActionSpy.signalName = "songVisitFinished";
+        windowActionSpy.clear();
+        mouseClick(runtime.detailTitleBar.backItem);
+        compare(windowActionSpy.count, 1);
+        compare(runtime.page, "song");
+    }
     function verifySearchReturnsToSongThenUniverse() {
         runtime.showLibrary();
         const record = detailRecord();
