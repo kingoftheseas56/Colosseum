@@ -113,6 +113,8 @@ Item {
     property bool vinylHudAvailable: false
     property bool vinylHudOpen: false
     readonly property Item vinylHudButton: vinylHudInput
+    signal closeVinylRequested()
+    property string vinylTitle: ""
     property string vinylCover: ""
     property bool vinylPlaying: false
     property bool vinylHasMedia: false
@@ -138,7 +140,8 @@ Item {
     }
 
     onOpenChanged: if (!open) fan.visible = false
-    onOpenTitlesChanged: if (!openTitles.some(record => record.id === preview.sessionId)) preview.sessionId = ""
+    onVinylHasMediaChanged: if (!vinylHasMedia && preview.music) preview.sessionId = ""
+    onOpenTitlesChanged: if (!preview.music && !openTitles.some(record => record.id === preview.sessionId)) preview.sessionId = ""
     onPickerShownChanged: if (pickerShown) {
         picker.focusEntry()
         if (bar.tvMode) Qt.callLater(picker.focusTvEntry)
@@ -746,6 +749,15 @@ Item {
                 }
                 KeyboardAction {
                     id: vinylHudInput
+                    readonly property var record: ({ id: "vinyl-hud" })
+                    onHoveredChanged: {
+                        if (touchMetrics.androidHost || bar.portraitDock) return
+                        if (hovered) preview.aim(vinylHudInput)
+                        else previewLeave.restart()
+                    }
+                    longPressEnabled: touchMetrics.androidHost || bar.portraitDock
+                    onLongPressed: { preview.aim(vinylHudInput); preview.sessionId = record.id }
+                    Keys.onDeletePressed: bar.closeVinylRequested()
                     objectName: "taskbarVinylHudAction"
                     anchors.fill: parent
                     focusOnPointer: !bar.pickerScene
@@ -1056,9 +1068,11 @@ Item {
             else previewArrive.restart()
         }
         y: dock.y - height - 8
-        info: record ? bar.describeSession(record) : ({})
+        readonly property bool music: sessionId === vinylHudInput.record.id
+        info: music ? { name: bar.vinylTitle || qsTr("Music"), cover: bar.vinylCover }
+                    : record ? bar.describeSession(record) : ({})
         picture: record ? bar.pagePicture(record.id) : ""
-        shown: !!record && !fan.visible && bar.visible
+        shown: (music ? bar.vinylHasMedia : !!record) && !fan.visible && bar.visible
         canPlay: !!record && sessionId === bar.playableId
         playing: canPlay && bar.playableSounding
         onSessionIdChanged: if (title && sessionId.length) {
@@ -1066,8 +1080,14 @@ Item {
             x = Math.round(Math.max(bar.leftEdge, Math.min(bar.width - bar.leftEdge - width, middle - width / 2)))
         }
         onHoveredChanged: hovered ? previewLeave.stop() : previewLeave.restart()
-        onOpened: bar.openTitle(sessionId)
-        onClosed: bar.closeRequested(sessionId)
+        onOpened: {
+            if (music) { sessionId = ""; bar.vinylHudClicked(true) }
+            else bar.openTitle(sessionId)
+        }
+        onClosed: {
+            if (music) { sessionId = ""; bar.closeVinylRequested() }
+            else bar.closeRequested(sessionId)
+        }
         onPlayToggled: bar.playToggleRequested(sessionId)
     }
     Timer {

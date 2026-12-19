@@ -88,6 +88,22 @@ Item {
             bar.vinylHudAvailable = true
             verify(!bar.titlesShown)
         }
+        function test_musicUsesPreviewClose() {
+            bar.vinylHasMedia = bar.vinylHudAvailable = true
+            bar.vinylTitle = "Strange Game"
+            bar.sessions = root.four
+            const closed = spy("closeVinylRequested"), toggled = spy("vinylHudClicked")
+            const preview = findChild(bar, "dockPagePreview")
+            tryVerify(() => findChild(bar, "taskbarDock").width === bar.closedWidth)
+            mouseMove(bar.vinylHudButton, 24, 24)
+            tryVerify(() => bar.vinylHudButton.hovered)
+            tryVerify(() => preview.shown && preview.opacity === 1)
+            compare(findChild(preview, "dockPreviewTitle").text, "Strange Game")
+            mouseClick(findChild(preview, "dockPreviewClose"))
+            compare(closed.count, 1)
+            compare(toggled.count, 0)
+            verify(!preview.shown)
+        }
         function test_clickOpensDeleteCloses() {
             bar.sessions = root.four
             const opens = spy("switchRequested"), closes = spy("closeRequested")

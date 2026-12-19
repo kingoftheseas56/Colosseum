@@ -8935,6 +8935,13 @@ Window {
         onCloseRequested: (id) => win.closeSession(id)
         pagePicture: id => dockFlight.pictureUrl(id)
         landingId: dockFlight.landingId
+        vinylTitle: vinylHasMedia ? win.vinylWorld.session.playingTrack.title : ""
+        onCloseVinylRequested: {
+            const music = taskbar.sessions.find(record => record.contentKind === "music")
+            if (music) win.closeSession(music.id)
+            else if (win.vinylWorld) win.vinylWorld.session.suspendPlayback("session-closed")
+            if (win.vinylWorld) win.vinylWorld.hudOpen = false
+        }
         vinylCover: vinylHasMedia ? win.vinylWorld.session.artwork(win.vinylWorld.session.playingEdition.cover) : ""
         // A parked audiobook keeps its place in the one audio engine, so it can play from the dock.
         playableId: {
