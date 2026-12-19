@@ -934,6 +934,7 @@ FocusScope {
         if (shell.bookPath === "" || shell.personalStateSealed) return
         var patch = {}
         patch[key] = value
+        if (key === "paper") patch.paperChosen = true
         if (key === "effect")
             patch.mode = ["highlight", "spotlight", "flow"].includes(value) ? "sentenceWord" : "word"
         shell.appearance = L.mergeReadAlong(shell.appearance, patch)
@@ -1138,10 +1139,15 @@ FocusScope {
 
     // Commit a new store: recompute this book's effective appearance, persist, and paint.
     // The single sync point for the three appearance actions (patch / use-as-default / reset).
+    function bookAppearance(store, settings) {
+        const base = L.effectiveAppearance(store, shell.bookId)
+        const entry = Reader2Bridge.progressGet(shell.bookId)
+        return L.withBookPaper(base, entry?.reader4, settings?.reader4Defaults)
+    }
     function commitAppearanceStore(newStore) {
         if (shell.bookPath === "" || shell.personalStateSealed) return
         shell.appearanceStore = newStore
-        shell.appearance = L.effectiveAppearance(newStore, shell.bookId)
+        shell.appearance = bookAppearance(newStore, Reader2Bridge.settingsGet())
         persistAppearanceStore()
         paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable, chrome.cinema, shell.width))
     }
@@ -1426,12 +1432,12 @@ FocusScope {
     function goMinimize() { shell.flushProgressSave(); shell.minimized() }
     Component.onDestruction: { shell.exitNarration(); shell.flushProgressSave() }
 
-    // Discover the optional module beside the desktop executable. Other builds
-    // never need to import Reader4 and retain the shared publication view.
-    readonly property var nativeModule: Qt.platform.os === "windows" && !tvReader
+    // Windows loads a plugin. Android registers the same type in the application.
+    readonly property var nativeModule: (Qt.platform.os === "windows" || Qt.platform.os === "android") && !tvReader
         ? Qt.createComponent("Reader4", "NativeReader", Component.PreferSynchronous, shell) : null
     readonly property bool nativeAvailable: nativeModule?.status === Component.Ready
-        && /[.]epub$/i.test(bookPath) && !personalStateSealed && !readAlongAvailable
+        && (/[.]epub$/i.test(bookPath) || (Qt.platform.os === "android" && bookPath.startsWith("content://")))
+        && !personalStateSealed && !readAlongAvailable
     readonly property bool nativeReaderActive: nativePaper.active && !!nativePaper.item
     function openNativeReader() {
         if (!nativeAvailable || nativePaper.active) return
@@ -1460,10 +1466,16 @@ FocusScope {
         property var context: null
         sourceComponent: active ? shell.nativeModule : null
         onLoaded: {
+            if (Qt.platform.os === "android") item.assets = Qt.resolvedUrl("../../assets/")
             item.rulerComponent = nativeRuler
             item.bookDefaults = Reader2Bridge.settingsGet()?.reader4Defaults || {}
             item.bookPath = context.bookPath
-            item.initialState = Reader2Bridge.progressGet(context.bookId)?.reader4 || {}
+            const previous = Reader2Bridge.progressGet(context.bookId)
+            item.initialState = previous?.reader4 || {}
+            if (Qt.platform.os === "android" && !previous?.reader4) {
+                const old = previous?.locator || Reader2Bridge.progressGet(context.bookPath)?.locator
+                item.resumeFraction = Number(old?.fraction || 0)
+            }
             item.audioIcon = Qt.resolvedUrl("../../assets/icons/reader2/headphones.svg")
             item.paired = Qt.binding(() => shell.canReadAndListen)
             if (!item.openBook()) {
@@ -1473,6 +1485,7 @@ FocusScope {
             }
             shell.bookReady = true
             shell.bookTitle = item.bookTitle
+            console.info("Reader 4 native EPUB ready")
         }
         Connections {
             target: nativePaper.item
@@ -1541,8 +1554,9 @@ FocusScope {
                 shell.reapplyHighlights()                         // re-paint stored highlights onto the fresh paper
                 // PARITY: adopt the store (legacy flat reader2 migrates silently), then paint
                 // THIS book's effective appearance — defaults overlaid by its own patch.
-                shell.appearanceStore = L.appearanceStore(Reader2Bridge.settingsGet())
-                shell.appearance = L.effectiveAppearance(shell.appearanceStore, shell.bookId)
+                const readerSettings = Reader2Bridge.settingsGet()
+                shell.appearanceStore = L.appearanceStore(readerSettings)
+                shell.appearance = shell.bookAppearance(shell.appearanceStore, readerSettings)
                 paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable, chrome.cinema, shell.width))           // first paint = the persisted appearance
                 shell.followOn = shell.readAlongAvailable
                 shell.lastSyncedAudioChapter = -1                 // fresh book → no prior audio-chapter sync
@@ -2165,10 +2179,10 @@ FocusScope {
             syncRecording = audioRecordingKey
         if (!readAlongKey && !shell.readAlongAvailable && !bookMeta?.openAudio
                 && nativeAvailable) {
-            // Preserve existing EPUB CFI sessions on the shared surface. New
-            // Windows books and native saves open directly in Reader 4.
+            // Android transfers legacy reading progress by fraction. Windows
+            // retains the exact CFI on its existing surface until an explicit switch.
             const entry = Reader2Bridge.progressGet(shell.bookId)
-            if (entry?.reader4 || !(resume?.readingCfi || L.resumeCfiOf(entry)
+            if (Qt.platform.os === "android" || entry?.reader4 || !(resume?.readingCfi || L.resumeCfiOf(entry)
                     || L.resumeCfiOf(Reader2Bridge.progressGet(path)) || L.resumeCfiOf(shell.movedEditionProgress(path))))
                 openNativeReader()
             if (nativePaper.active) return

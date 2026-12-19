@@ -9,6 +9,40 @@ Item {
     TestCase {
         name: "NativeEpub"
         when: windowShown
+        function test_sliderAndChapterEdges() {
+            const v=createTemporaryObject(reader,parent,{bookPath:Qt.resolvedUrl("passages.epub").toString()})
+            verify(v.openBook())
+            tryCompare(v,"indexed",true)
+            v.change({theme:"parchment",mode:1,curl:false})
+            tryCompare(v,"currentTheme","parchment")
+            waitForRendering(v)
+            const button=findChild(v,"reader4PageButton0")
+            verify(button.visible)
+            mouseClick(button)
+            compare(v.panel,"position")
+            const next=findChild(v,"reader4PageNext")
+            const prev=findChild(v,"reader4PagePrevious")
+            verify(next.height>=48 && prev.width>=48)
+            waitForRendering(next)
+            verify(next.contentItem.implicitWidth>=32 && prev.contentItem.implicitHeight>=32)
+            mouseClick(next)
+            verify(v.pageIndex>0 || v.chapterIndex>0)
+            mouseClick(prev)
+            compare(v.pageIndex,0)
+            compare(v.chapterIndex,0)
+            v.handleEscape()
+            v.change({mode:0})
+            tryCompare(v,"scrolling",true)
+            const view=v.pageView
+            view.contentY=Math.max(0,view.contentHeight-view.height)
+            verify(view.atYEnd)
+            mouseDrag(view,6,view.height*.7,0,-160,Qt.LeftButton,Qt.NoModifier,30)
+            tryCompare(v,"chapterIndex",1)
+            verify(view.atYBeginning)
+            mouseDrag(view,6,view.height*.3,0,160,Qt.LeftButton,Qt.NoModifier,30)
+            tryCompare(v,"chapterIndex",0)
+            verify(view.atYEnd)
+        }
         function test_controls() {
             const v=createTemporaryObject(reader,parent,{bookPath:Qt.resolvedUrl("passages.epub").toString()})
             verify(v.openBook())

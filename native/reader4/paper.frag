@@ -14,12 +14,15 @@ layout(std140,binding=0) uniform buf {
     float measure;
     float topInset;
     float bottomInset;
+    float photo;
+    vec4 photoInk;
 } u;
 layout(binding=1) uniform sampler2D aLeft;
 layout(binding=2) uniform sampler2D aRight;
 layout(binding=3) uniform sampler2D bLeft;
 layout(binding=4) uniform sampler2D bRight;
 layout(binding=5) uniform sampler2D field;
+layout(binding=6) uniform sampler2D photoStock;
 const float PI=3.14159265;
 vec3 printAt(vec2 uv, bool second, bool right) {
     vec4 raw;
@@ -35,7 +38,18 @@ vec3 paper(vec2 uv, bool second, bool right, float light, float shine, float rai
     float spine=right?uv.x:1.-uv.x;
     vec3 n=texture(field,fract(uv*vec2(.83,.83*u.aspect)+vec2(right?.11:.0,second?.23:.0))).rgb-.5;
     vec3 stock;
-    if(u.gloss<.5){
+    if(u.photo>.5){
+        // A photographed paper: tile the picture, shift it per page so leaves differ,
+        // and print the ink into it. Black type takes the paper's ink, which stays
+        // readable on dark papers; coloured artwork keeps its own colours.
+        stock=texture(photoStock,fract(uv*vec2(.83,.83*u.aspect)+vec2(right?.37:.0,second?.61:.0))).rgb;
+        stock*=1.-.16*exp(-edge*40.)-.08*exp(-edge*320.);
+        const vec3 luma=vec3(.299,.587,.114);
+        vec3 type=mix(u.photoInk.rgb,stock,dot(printColor,luma));
+        float chroma=max(max(printColor.r,printColor.g),printColor.b)-min(min(printColor.r,printColor.g),printColor.b);
+        vec3 art=dot(stock,luma)<.5?printColor*.92:printColor*mix(vec3(1),stock,.55);
+        printColor=mix(type,art,smoothstep(.08,.3,chroma));
+    }else if(u.gloss<.5){
         stock=vec3(.939,.87,.727)+vec3(.082,.111,.148)*n.r+.059*n.g-.12*max(n.b-.14,0.);
         stock-=vec3(.115,.184,.226)*exp(-edge*33.)*(.79+n.r);
         stock-=vec3(.09,.12,.14)*exp(-edge*320.);
