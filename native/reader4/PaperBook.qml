@@ -6,6 +6,7 @@ Item {
     property var host
     readonly property var engine: host?.engine
     readonly property bool glossy: host?.glossy ?? false
+    readonly property url photo: host?.paperPhoto ?? ""
     readonly property int count: host?.columns ?? 1
     readonly property bool scrolling: host?.scrolling ?? false
     property bool second: false
@@ -113,6 +114,7 @@ Item {
     Image {id:b1;visible:false;cache:false}
     Image {id:b2;visible:false;cache:false}
     Image {id:grain;visible:false;source:"grain.png"}
+    Image {id:photoStock;visible:false;source:book.photo.toString()?book.photo:"grain.png"}
     ShaderEffectSource {
         id:scrollTexture
         visible:false
@@ -126,6 +128,9 @@ Item {
         property variant bLeft:b1
         property variant bRight:b2
         property variant field:grain
+        property variant photoStock:photoStock
+        property real photo:book.photo.toString() && photoStock.status===Image.Ready?1:0
+        property color photoInk:book.host?.ink ?? "#141414"
         property real topInset:(book.host?.headSpace??0)/Math.max(1,height)
         property real bottomInset:30/Math.max(1,height)
         property real measure:book.scrolling?1:(engine?.pageWidth??1)*book.count/Math.max(1,width)

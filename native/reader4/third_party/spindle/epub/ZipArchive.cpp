@@ -3,6 +3,10 @@
 #include "miniz.h"
 
 #include <cstring>
+#ifdef Q_OS_ANDROID
+#include <QFile>
+#include <unistd.h>
+#endif
 
 struct ZipArchive::Impl {
     mz_zip_archive zip{};
@@ -18,7 +22,22 @@ bool ZipArchive::open(const QString &filePath)
     close();
     m_d = new Impl();
     std::memset(&m_d->zip, 0, sizeof(m_d->zip));
-#ifdef _WIN32
+#if defined(Q_OS_ANDROID)
+    // QFile resolves Android document-provider URLs through the user's grant.
+    // Give miniz its own descriptor, valid after the QFile goes out of scope.
+    QFile file(filePath);
+    if (file.open(QIODevice::ReadOnly)) {
+        const int fd = ::dup(file.handle());
+        if (fd >= 0) {
+            m_file = ::fdopen(fd, "rb");
+            if (!m_file) ::close(fd);
+        }
+    }
+    if (!m_file || !mz_zip_reader_init_cfile(&m_d->zip, m_file, 0, 0)) {
+        close();
+        return false;
+    }
+#elif defined(_WIN32)
     // miniz opens paths with the ANSI fopen; open the file ourselves as UTF-16
     // so books in folders with non-ASCII names still load.
     m_file = _wfopen(reinterpret_cast<const wchar_t *>(filePath.utf16()), L"rb");

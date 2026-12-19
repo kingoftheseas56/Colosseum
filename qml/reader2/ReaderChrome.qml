@@ -92,6 +92,7 @@ Item {
     readonly property bool desktopReader: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
     readonly property bool cinema: readAlongAvailable && (desktopReader || Qt.platform.os === "android")
     property var narrationPage: ({})
+    readonly property var stock: L.narrationStock(narrationPage.paper)
     property string seekNotice: ""
     Timer { id: noticeTimer; interval: 2400; onTriggered: chrome.seekNotice = "" }
     function showSeekNotice(message) {
@@ -540,8 +541,7 @@ Item {
         visible: !chrome.ordinaryEpub && chrome.audioAttached && !!chrome.audioSession && !chrome.sheetCoversBars
         overlayActive: visible && chrome.awake
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: chrome.cinema ? parent.bottom : bottomRail.top
-        anchors.bottomMargin: chrome.cinema ? 0 : 10
+        y: chrome.cinema ? parent.height - height : bottomRail.y - height - 10
         width: chrome.cinema ? parent.width : Math.min(1060, parent.width - (parent.width < 600 ? 16 : 72))
         readonly property real barHeight: audioLoader.item ? audioLoader.item.implicitHeight : 0
         height: barHeight + touchPanel.height
@@ -549,14 +549,15 @@ Item {
         // A scene popup would require hiding the WebView during every edit.
         Loader {
             id: touchPanel
+            y: chrome.cinema ? 0 : audioHud.barHeight
             active: chrome.touchStyleOpen
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.min(448, parent.width - 16)
             height: active && item ? Math.min(item.implicitHeight, Math.max(0, chrome.height - audioHud.barHeight - 12)) : 0
             sourceComponent: Rectangle {
                 implicitHeight: touchOptions.implicitHeight + 28
-                radius: 18
-                color: touchOptions.light ? "white" : "#111111"
+                radius: 4
+                color: chrome.stock.bg
                 border.color: touchOptions.light ? "#40000000" : "#45ffffff"
                 Flickable {
                     anchors.fill: parent
@@ -576,7 +577,7 @@ Item {
         }
         Loader {
             id: audioLoader
-            anchors.bottom: parent.bottom
+            y: chrome.cinema ? touchPanel.height : 0
             width: parent.width
             height: audioHud.barHeight
             active: !chrome.ordinaryEpub && chrome.audioAttached && !!chrome.audioSession

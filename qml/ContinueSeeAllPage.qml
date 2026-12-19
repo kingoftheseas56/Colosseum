@@ -10,6 +10,7 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
 import "ContinueSeeAll.js" as SeeAll
+import "BiblioApi.js" as BiblioApi
 import "WallpaperApi.js" as Wallpapers
 
 Item {
@@ -33,10 +34,11 @@ Item {
 
     readonly property string pageTitle: scope === "video" ? "Continue Watching"
                                       : scope === "home"  ? "Continue"
+                                      : scope === "readAlong" ? "Continue Read Along"
                                       : "Continue Reading"
     readonly property string kicker: scope === "video"    ? "THEATRE · CONTINUE"
                                    : scope === "tankoban" ? "TANKOBAN · CONTINUE"
-                                   : scope === "book"     ? "BIBLIO · CONTINUE"
+                                   : (scope === "book" || scope === "readAlong") ? "BIBLIO · CONTINUE"
                                    : "EVERYTHING · CONTINUE"
     readonly property bool hasMediumChips: scope === "home"
 
@@ -50,7 +52,8 @@ Item {
     function refresh() {
         if (typeof Progress === "undefined") { rawItems = []; return }
         if (scope === "video")         rawItems = Progress.recent("video", 0)
-        else if (scope === "book")     rawItems = Progress.recent("book", 0)
+        else if (scope === "book" || scope === "readAlong")
+            rawItems = BiblioApi.continueRows(Progress.recent("book", 0))[scope]
         else if (scope === "tankoban") rawItems = Progress.recent("manga", 0)
                                       .concat(Progress.recent("tankoban", 0))
                                       .concat(Progress.recent("comic", 0))
@@ -264,7 +267,9 @@ Item {
                         onDetailRequested: { grid.currentIndex=index; root.detailRequested(modelData) }
                         onRemoveRequested: {
                             grid.currentIndex=index
-                            if (typeof Progress !== "undefined") Progress.dismissContinue(modelData.kind, modelData.id)
+                            if (typeof Progress === "undefined") return
+                            if (modelData.continueCopyIds) BiblioApi.dismissCopies(Progress, modelData)
+                            else Progress.dismissContinue(modelData.kind, modelData.id)
                         }
                     }
                 }
