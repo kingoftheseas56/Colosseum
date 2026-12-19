@@ -1483,7 +1483,6 @@ Window {
         target: typeof NamedCollectionsProfileScope !== "undefined" ? NamedCollectionsProfileScope : null
         function onStoresAboutToChange() {
             essentialInstallDialog.close()
-            win.audiobookReaderArrival = null
             win.namedCollectionsProfileGeneration++
             win.clearDockPickReturns()
             win.resetNamedCollectionVisit()
@@ -1685,7 +1684,7 @@ Window {
             bookReaderLayer.item.requestEscape()
             return
         }
-        if (rec && rec.contentKind === "book") { win.closeBookReaderSession(); return }
+        if (win.isReaderWindow(rec)) { win.closeBookReaderSession(); return }
         if (bookReaderLayer.active) win.closeBookReader()
     }
     function requestUniverseEscape() {
@@ -5243,21 +5242,43 @@ Window {
         win.dockPickAudiobookReturn = null
         path = win.resolvedDownloadPath(path)
         setGuiStallContext("open", "Reader")
-        var b = book || ({})
+        const b = book || {}
+        const key = b.resume?.readAlongKey || ""
+        const title = b.title || "Book"
         return Sessions.openOrSwitch({
-            "appType": "biblio", "contentKind": "book", "title": b.title || "Book",
-            "target": { "path": path, "book": b, "id": path }
+            appType: "biblio", contentKind: key ? "readAlong" : "book",
+            title: key ? qsTr("Read Along") + " · " + title : title,
+            target: { path: path, book: b, recordingKey: key, id: key ? JSON.stringify([path,key]) : path }
         })
     }
 
-    property var audiobookReaderArrival: null
     property int ebookDownloadRevision: 0
 
-    function takeAudiobookArrival(path) {
-        if (!audiobookReaderArrival || audiobookReaderArrival.path !== path) return ""
-        const key = audiobookReaderArrival.recordingKey
-        audiobookReaderArrival = null
-        return key
+    function isReaderWindow(rec) {
+        return rec?.contentKind === "book" || rec?.contentKind === "readAlong"
+    }
+
+    property string parkedAudioOwner: ""
+    function openListenWindow(route, book, jump, direct) {
+        const key = route.recordingKey
+        const id = Sessions.openOrSwitch({
+            appType: "biblio", contentKind: "audiobook",
+            title: qsTr("Audiobook") + " · " + (book.title || route.title || key),
+            target: { id: key, recordingKey: key, route: route, book: book, direct: direct }
+        })
+        if (!id || Sessions.activeId !== id || !audiobookFlow.showingPlayer) return false
+        audiobookFlow.currentPage.listeningJump = jump || null
+        return true
+    }
+
+    function closeListenWindow() {
+        const id = Sessions.activeId
+        if (Sessions.get(id).contentKind !== "audiobook") return
+        const reader = audiobookFlow.returnSessionId
+        const vault = audiobookFlow.currentPage?.backToVault
+        win.closeSession(id)
+        if (reader && Sessions.get(reader).id) Sessions.switchTo(reader)
+        else if (vault) win.returnToVault("audiobook")
     }
 
     function openReadAlong(ebook, recordingKey, fromBook) {
@@ -5267,13 +5288,8 @@ Window {
         const current = fromBook ? null : audiobookFlow.currentPage
         const meta = Object.assign({}, ebook, { audiobookWorkId: current && current.route
                 ? current.route.workId || ebook.audiobookWorkId : ebook.audiobookWorkId })
-        audiobookReaderArrival = { path: path, recordingKey: recordingKey }
-        openBookSession(path, meta)
-        if (audiobookReaderArrival && bookReaderLayer.item && bookReaderLayer.bookPath === path) {
-            bookReaderLayer.bookMeta = meta
-            bookReaderLayer.item.bookMeta = meta
-            bookReaderLayer.item.openBook(path, takeAudiobookArrival(path))
-        }
+        meta.resume = Object.assign({}, meta.resume, {readAlongKey: recordingKey, readOnly: false})
+        return openBookSession(path, meta)
     }
 
     function openAudiobookBridge(bridge, recordingKey, jump, fromReader, cataloguePin) {
@@ -5288,7 +5304,7 @@ Window {
         } else audiobookFlow.openWork(bridge.workId, bridge.recordingId, null, cataloguePin)
         if (fromReader) {
             if (!alreadyOpen) audiobookFlow.returnSessionId = origin
-            minimizeBookReader()
+            if (!recordingKey) minimizeBookReader()
         }
     }
 
@@ -5521,8 +5537,6 @@ Window {
         // The folder → Vault shelf gesture is Slice 10; until then, explain + offer the picker.
         localLaunchToast.flash("Folders open in the Vault (coming soon). For now, pick media files:", true)
     }
-    // (openAudiobookSession retired 2026-07-18 — the standalone audiobook player is gone;
-    // the READER is the one audiobook surface. AudiobookSession, the engine, lives on below.)
 
     // ---- window-verbs for the reader/player chrome (Windows-taskbar vocabulary, 2026-07-04) ----
     // minimize = capture the exact spot, drop the surface, KEEP the session in the taskbar,
@@ -5543,6 +5557,10 @@ Window {
         if (rec && rec.contentKind === "movie" && win.warmPlayerSessionId === id) {
             if (playerLayer.item) playerLayer.item.stop()
             win.warmPlayerSessionId = ""
+        }
+        if (win.parkedAudioOwner === id) {
+            win.parkedAudioOwner = ""
+            if (audioSession.activePairKey === rec.target.recordingKey) audioSession.stop()
         }
         Sessions.close(id)
     }
@@ -5636,7 +5654,7 @@ Window {
     // a park; the register-if-missing arm mirrors minimizeComicReader's defensive shape.
     function minimizeBookReader() {
         var rec = Sessions.get(Sessions.activeId)
-        if (!(rec && rec.contentKind === "book")) {
+        if (!win.isReaderWindow(rec)) {
             if (!bookReaderLayer.active || !bookReaderLayer.bookPath.length) { win.closeBookReader(); return }
             win.openBookSession(bookReaderLayer.bookPath, bookReaderLayer.bookMeta)
         }
@@ -5646,14 +5664,13 @@ Window {
         var rec = Sessions.get(Sessions.activeId)
         const pick = win.dockPickAudiobookReturn
         win.dockPickAudiobookReturn = null
-        if (rec && rec.contentKind === "book") win.closeSession(rec.id)
+        if (win.isReaderWindow(rec)) win.closeSession(rec.id)
         else win.closeBookReader()
         if (pick && rec && rec.id === pick.sessionId && win.canReturnToDockPick(pick.intent)) {
             taskbar.restorePicker(pick.intent.state)
             if (win.televisionMode) shellLayerFocus.discard(bookReaderLayer)
         } else if (win.televisionMode) shellLayerFocus.restore(bookReaderLayer)
     }
-    // (minimizeAudiobook / closeAudiobookSession retired with the standalone player, 2026-07-18.)
 
     // dispatcher: build the active surface from a record (+ restore its saved state).
     // Player-specific half of session activation. This only runs with a READY Loader item.
@@ -5796,15 +5813,20 @@ Window {
                 else seriesLayer.item.openChapterId = savedComicId
             } else seriesLayer.active = true
             if (seriesLayer.item && seriesLayer.item.restoreState) seriesLayer.item.restoreState(st)  // Task 4
-        } else if (rec.contentKind === "book") {
+        } else if (rec.contentKind === "audiobook") {
+            win.parkedAudioOwner = ""
+            if (!audiobookFlow.showPlayer(t.route, t.book, null, t.direct, !!st.parked))
+                win.closeSession(rec.id)
+        } else if (win.isReaderWindow(rec)) {
+            win.parkedAudioOwner = ""
             if (win.televisionMode && !bookReaderLayer.active) shellLayerFocus.remember(bookReaderLayer)
             bookReaderLayer.bookPath = t.path
-            bookReaderLayer.bookMeta = t.book || ({})
+            bookReaderLayer.bookMeta = Object.assign({}, t.book, {parked: !!st.parked})
             // Fresh-reader contract (the old item.open(path, book) survived the swap here and
             // THREW when the layer was already live — Continue resume into an open reader died).
             if (bookReaderLayer.reuses(t.path)) {
                 bookReaderLayer.item.bookMeta = bookReaderLayer.bookMeta
-                bookReaderLayer.item.openBook(t.path, win.takeAudiobookArrival(t.path))
+                bookReaderLayer.item.openBook(t.path, bookReaderLayer.bookMeta.resume?.readAlongKey || "")
                 if (bookReaderLayer.bookMeta.openAudio) {
                     var audioPanelGeneration = win.vinylShellGeneration
                     var audioPanelSessionId = rec.id
@@ -5817,12 +5839,11 @@ Window {
             } else bookReaderLayer.active = true
             // book precision: the reader restores its own saved position on reopen (resume seam).
         }
-        // ('audiobook' sessions retired with the standalone player, 2026-07-18 — a stale
-        // taskbar record of that kind now activates to nothing and closes normally.)
     }
     // capture the live outgoing surface's state (called BEFORE teardown).
     function captureSession(rec) {
         if (!rec || !rec.id) return ({})
+        if (rec.contentKind === "audiobook" || rec.contentKind === "readAlong") return { parked: true }
         if (rec.contentKind === "music") return { page: win.vinylWorld ? win.vinylWorld.page : "library" }
         if (rec.contentKind === "movie" && playerLayer.item && playerLayer.item.captureState) return playerLayer.item.captureState()
         if (rec.contentKind === "comic") {
@@ -5831,7 +5852,7 @@ Window {
                     : (westernLayer.active ? westernLayer : seriesLayer)
             return (lay.item && lay.item.captureState) ? lay.item.captureState() : ({})
         }
-        if (rec.contentKind === "book"  && bookReaderLayer.item && bookReaderLayer.item.captureState) return bookReaderLayer.item.captureState()
+        if (win.isReaderWindow(rec) && bookReaderLayer.item && bookReaderLayer.item.captureState) return bookReaderLayer.item.captureState()
         return ({})
     }
     // tear the outgoing surface down. Player: stop media but KEEP the mpv host (use-after-free guard).
@@ -5869,8 +5890,20 @@ Window {
             else if (comicSeriesLayer.active) comicSeriesLayer.active = false
             else if (westernLayer.active) westernLayer.active = false
             else seriesLayer.active = false
-        } else if (rec.contentKind === "book")  {
-            bookReaderLayer.active = false
+        } else if (rec.contentKind === "audiobook" || win.isReaderWindow(rec)) {
+            // Disarm alignment callbacks before pausing the shared transport.
+            if (rec.contentKind === "readAlong" && bookReaderLayer.item)
+                bookReaderLayer.item.stopSync()
+            if (rec.target.recordingKey && audioSession.activePairKey === rec.target.recordingKey) {
+                if (Sessions.activeId === rec.id) audioSession.stop()
+                else {
+                    audioSession.suspendForAudioHandoff()
+                    win.parkedAudioOwner = rec.id
+                }
+            }
+            if (rec.contentKind === "audiobook") {
+                if (audiobookFlow.showingPlayer) audiobookFlow.leavePage(false)
+            } else bookReaderLayer.active = false
         }
     }
 
@@ -7539,6 +7572,9 @@ Window {
                 downloadsLayer.item.forceActiveFocus()
         }
         onOpenExtensionsRequested: win.openExtensionsPage("biblio")
+        openPlayerWindow: (route, book, jump, direct) => win.openListenWindow(route, book, jump, direct)
+        onParkPlayer: if (Sessions.get(Sessions.activeId).contentKind === "audiobook") Sessions.switchTo("")
+        onClosePlayer: win.closeListenWindow()
         onReadAlongRequested: (ebook, key) => win.openReadAlong(ebook, key)
         onReturnToReaderRequested: (id) => { if (Sessions.get(id).id) Sessions.switchTo(id) }
         onReturnToVaultRequested: win.returnToVault("audiobook")
@@ -7616,7 +7652,6 @@ Window {
         onActiveChanged: {
             if (!active) {
                 win.dockPickAudiobookReturn = null
-                audiobookFlow.refreshPlayerRoute()
             }
         }
         onStatusChanged: if (status === Loader.Error) win.dockPickAudiobookReturn = null
@@ -7645,7 +7680,12 @@ Window {
             Qt.callLater(function() { bookReaderLayer.freshLoadPath = "" })
             item.audioSession = audioSession   // the ONE shared audiobook engine → read-along Audio tab
             item.bookMeta = bookReaderLayer.bookMeta   // catalog identity → the pairing self-heal
-            item.openBook(bookReaderLayer.bookPath, win.takeAudiobookArrival(bookReaderLayer.bookPath))
+            if (item.switchReaderWindow !== undefined) item.switchReaderWindow = function(key) {
+                const meta = Object.assign({}, bookReaderLayer.bookMeta)
+                meta.resume = Object.assign({}, meta.resume, {readOnly: !key, readAlongKey: key})
+                win.openBookSession(bookReaderLayer.bookPath, meta)
+            }
+            item.openBook(bookReaderLayer.bookPath, bookReaderLayer.bookMeta.resume?.readAlongKey || "")
             if (bookReaderLayer.bookMeta.openAudio)
                 Qt.callLater(function() {
                     if (bookReaderLayer.item) bookReaderLayer.item.openAudioPanel()

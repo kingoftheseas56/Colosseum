@@ -242,6 +242,20 @@ TestCase {
         compare(stub.names().join(","), "mark,seek")
     }
     SignalSpy { id: fullscreenSpy; signalName: "fullscreenRequested" }
+    function test_readAlongWindowButtons() {
+        shell.openBook("legacy.epub")
+        shell.syncFile = "speech.m4b"
+        tryVerify(function() { return !named("narrationBuffer").visible })
+        chrome.wake()
+        let parked = 0, closed = 0
+        shell.minimized.connect(function() { ++parked })
+        shell.closed.connect(function() { ++closed })
+        mouseClick(named("readAlongMinimize"))
+        compare(parked,1)
+        compare(closed,0)
+        mouseClick(named("readAlongClose"))
+        compare(closed,1)
+    }
     function test_readAlongFullscreenButton() {
         shell.openBook("legacy.epub")
         shell.syncFile = "speech.m4b"   // synced: the loading cover is down, as in the live reader
@@ -318,6 +332,9 @@ TestCase {
             checkRow()
             mouseClick(named("readAlongTools"))
             verify(!named("readAlongPlay").visible)
+            const close = named("readAlongClose")
+            verify(close.visible && named("readAlongMinimize").visible)
+            tryVerify(()=>close.mapToItem(hud,close.width,0).x <= named("readAlongTools").mapToItem(hud,0,0).x)
             checkRow()
             for (const control of ["FontButton", "PaperToggle", "MotionButton"]) {
                 mouseClick(named("readAlong" + control))

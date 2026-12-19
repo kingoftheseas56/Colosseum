@@ -498,8 +498,13 @@ FocusScope {
         if (bookReady && !personalStateSealed && bookPath)
             paper.setAppearance(L.appearanceToPaper(appearance, readAlongAvailable, chrome.cinema, shell.width))
     }
+    property var switchReaderWindow: null
     function toggleReadAndListen() {
         if (!canReadAndListen) return
+        if (switchReaderWindow) {
+            switchReaderWindow(readAlongAvailable ? "" : audioRecordingKey)
+            return
+        }
         if (readAlongAvailable) {
             rememberNarration(false)
             stopSync()
@@ -568,7 +573,7 @@ FocusScope {
         seekProgress.stop()
         syncSeekHeld = false
         syncPausePending = false
-        resumeSyncPlayback = !syncFile || !audioSession.paused
+        resumeSyncPlayback = syncFile ? !audioSession.paused : !bookMeta?.parked
         syncFile = file
         rememberNarration(true)
         syncSpine = ""
@@ -1451,6 +1456,7 @@ FocusScope {
     }
     function startNativeReadAlong() {
         if (!nativePaper.active || !canReadAndListen) return
+        if (switchReaderWindow) { flushProgressSave(); switchReaderWindow(audioRecordingKey); return }
         flushProgressSave()
         bookReady = false
         nativePaper.active = false
@@ -2175,7 +2181,7 @@ FocusScope {
         // without an explicit mode keep the remembered pairing behavior.
         if (resume?.readAlongKey && syncRecording && audioRecordingKey !== syncRecording)
             stopSync()
-        if (!readAlongKey && !resume?.readOnly && !resume?.readAlongKey && shouldResumeNarration())
+        if (!switchReaderWindow && !readAlongKey && !resume?.readOnly && !resume?.readAlongKey && shouldResumeNarration())
             syncRecording = audioRecordingKey
         if (!readAlongKey && !shell.readAlongAvailable && !bookMeta?.openAudio
                 && nativeAvailable) {

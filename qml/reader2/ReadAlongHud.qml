@@ -10,7 +10,7 @@ Item {
     property bool singleRow: Qt.platform.os === "android" && host.height > host.width
     readonly property bool inlineActive: singleRow && (toolsOpen || scrubbing)
     readonly property bool interacting: rail.seeking || inlineActive
-    readonly property bool narrow: singleRow || width < 680
+    readonly property bool narrow: singleRow || width < 840
     property string section: ""
     function closeInline() {
         section = ""
@@ -72,7 +72,8 @@ Item {
         required property string label
         property string caption: ""
         signal pressed()
-        width: hud.narrow ? Math.min(44, Math.floor(hud.width * .13)) : 40
+        width: hud.singleRow && parent === settings ? Math.min(44, Math.floor((hud.width - 8 - 2 * tools.width) / 6))
+             : hud.narrow ? Math.min(44, Math.floor(hud.width * .13)) : 40
         height: hud.narrow ? 44 : width
         anchors.verticalCenter: parent.verticalCenter
         Rectangle {
@@ -170,7 +171,9 @@ Item {
             Button { id: fontButton; objectName: "readAlongFontButton"; icon: "type"; label: qsTr("Font"); onPressed: hud.settingsRequested("font", fontButton) }
             Button { id: paperButton; objectName: "readAlongPaperToggle"; icon: hud.host.stock.dark ? "moon" : "sun"; label: qsTr("Paper"); onPressed: hud.settingsRequested("paper", paperButton) }
             Button { id: motionButton; objectName: "readAlongMotionButton"; icon: "audioLines"; label: qsTr("Spoken word"); onPressed: hud.settingsRequested("motion", motionButton) }
+            Button { objectName: "readAlongMinimize"; icon: "minimizeToBar"; label: qsTr("Minimize Read Along"); onPressed: hud.host.minimizeRequested() }
             Button { objectName: "readAlongFullscreenButton"; visible: hud.host.desktopReader && !hud.narrow; icon: hud.host.shellWindowed ? "fullscreen" : "fullscreenExit"; label: qsTr("Fullscreen"); onPressed: hud.host.fullscreenRequested() }
+            Button { objectName: "readAlongClose"; icon: "cancel"; label: qsTr("Close Read Along"); onPressed: hud.host.closeRequested() }
         }
         Row {
             id: picker
