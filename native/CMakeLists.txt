@@ -1170,6 +1170,7 @@ if(ANDROID)
     find_package(Qt6 REQUIRED COMPONENTS Quick3D)
     target_link_libraries(colosseum PRIVATE "$<TARGET_FILE:Qt6::Quick3D>")
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/android.cmake")
+    include("${CMAKE_CURRENT_SOURCE_DIR}/reader4/android.cmake")
 endif()
 file(GLOB_RECURSE TANKOYOMI_RESOURCE_FILES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/../extensions/tankoyomi/*")

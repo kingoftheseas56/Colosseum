@@ -1,4 +1,5 @@
 import QtQuick
+import "Reader2Logic.js" as Logic
 
 // Only instantiated by the development Read Along switch. The shared publication view continues to
 // own location/CFI events while this view follows the same canonical offsets.
@@ -31,7 +32,8 @@ Rectangle {
     property var previous: null
     property real elapsed: 0
     property bool resting: false
-    readonly property bool dark: prefs?.paper !== "white"
+    readonly property var stock: Logic.narrationStock(prefs?.paper)
+    readonly property bool dark: stock.dark
     readonly property color gold: dark ? "#ebbf78" : "#995800"
     readonly property int pageWidth: Math.max(160, Math.min(Math.floor(width * .88), pixels * 36))
     readonly property int active: current && !resting ? current.id : -1
@@ -41,7 +43,28 @@ Rectangle {
     readonly property real q: Math.max(0,(p-.32)/.68)
     readonly property real pulse: p<.32 ? 1-Math.pow(1-p/.32,3) : q<.5 ? 1-2*q*q : 2*(1-q)*(1-q)
 
-    color: dark ? "#161719" : "#ffffff"
+    color: stock.bg
+    Image {
+        anchors.fill: parent
+        fillMode: Image.Tile
+        source: {
+            const paper = root.prefs?.paper
+            if (paper === "parchment") return Qt.resolvedUrl("../../resources/reader2/parchment.jpg")
+            if (Logic.readAlongPapers.indexOf(paper) >= 4)
+                return Qt.resolvedUrl("../../resources/reader2/papers/" + paper + ".jpg")
+            return ""
+        }
+    }
+    Rectangle {
+        anchors.fill: parent
+        visible: root.prefs?.paper === "glossy"
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: "#248392ae" }
+            GradientStop { position: .31; color: "#b0ffffff" }
+            GradientStop { position: 1; color: "#228392ae" }
+        }
+    }
     visible: pages.length > 0 && current !== null
     clip: true
     function paint(value) {
