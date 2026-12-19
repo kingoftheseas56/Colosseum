@@ -20,7 +20,7 @@ public:
     AudiobookTorrentTransport(IAudiobookTorrentEngine*,Timeouts,QObject* parent=nullptr);
     ~AudiobookTorrentTransport() override;
     void start(quint64 generation,const QString& hash,const QString& privateRoot,
-               const QString& packTitle = {}, const QString& packAuthor = {}, const Resume& resume = {},
+               const QString& packTitle = {}, const QString& packAuthor = {}, const Resume& resume = {QString(), 0, 0, false},
                const QStringList& trackers = {});
     void cancel(quint64 generation);
     // Release the torrent but keep its partial files for a later start().
