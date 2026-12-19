@@ -137,7 +137,8 @@ Item {
     readonly property bool narrationOpen: narration.visible
     property bool touchStyleOpen: false
     property string touchStyleSection: "all"
-    readonly property bool anyPanelOpen: panelOpen || appearanceOpen || searchOpen || narration.visible || touchStyleOpen
+    readonly property bool inlineReadAlong: cinema && !!audioLoader.item?.inlineActive
+    readonly property bool anyPanelOpen: inlineReadAlong || panelOpen || appearanceOpen || searchOpen || narration.visible || touchStyleOpen
     onTouchStyleOpenChanged: updatePin()
     onCinemaChanged: if (!cinema) touchStyleOpen = false
     // Android: the bars are native windows above the scene; a full-screen sheet lives in the
@@ -379,6 +380,7 @@ Item {
 
     // Esc / a shared close: drop whichever overlay is open.
     function closeAnyPanel() {
+        if (inlineReadAlong) { audioLoader.item.closeInline(); return }
         if (touchStyleOpen) { touchStyleOpen = false; return }
         if (narration.visible) { narration.close(); return }
         var hadOpen = panelOpen || appearanceOpen || searchOpen
@@ -589,7 +591,8 @@ Item {
                 host: chrome
                 onInteractingChanged: chrome.updatePin()
                 onSettingsRequested: (section, button) => {
-                    if (!chrome.desktopReader) {
+                    if (singleRow) audioLoader.item.section = section
+                    else if (!chrome.desktopReader) {
                         chrome.touchStyleOpen = !(chrome.touchStyleOpen && chrome.touchStyleSection === section)
                         chrome.touchStyleSection = section
                     } else narration.openSection(section, button)

@@ -1,13 +1,27 @@
 import QtQuick
 import ".." as App
+import "Reader2Logic.js" as Logic
 
 Item {
     id: hud
     objectName: "readAlongHud"
     required property Item host
     readonly property var audio: host.audioSession
-    readonly property bool interacting: rail.seeking
-    readonly property bool narrow: width < 680
+    property bool singleRow: Qt.platform.os === "android" && host.height > host.width
+    readonly property bool inlineActive: singleRow && (toolsOpen || scrubbing)
+    readonly property bool interacting: rail.seeking || inlineActive
+    readonly property bool narrow: singleRow || width < 680
+    property string section: ""
+    function closeInline() {
+        section = ""
+        toolsOpen = false
+        scrubbing = false
+    }
+    onSingleRowChanged: {
+        closeInline()
+        if (host) host.touchStyleOpen = false
+    }
+    onToolsOpenChanged: if (!toolsOpen) section = ""
     signal settingsRequested(string section, Item button)
     readonly property color ink: "#fff3d9"
     readonly property color accent: "#ebc071"
@@ -16,12 +30,13 @@ Item {
     onVisibleChanged: if (!visible) { scrubbing = false; toolsOpen = false }
     onNarrowChanged: toolsOpen = false
     readonly property bool showingNotice: !!host.seekNotice && !scrubbing && !toolsOpen
-    implicitHeight: 54 + (scrubbing ? 40 : toolsOpen ? 48 : showingNotice ? 30 : 0)
+    implicitHeight: singleRow ? 54 : 54 + (scrubbing ? 40 : toolsOpen ? 48 : showingNotice ? 30 : 0)
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
+        z: 1
         visible: hud.showingNotice
-        height: 30
-        width: parent.width - 16
+        height: hud.singleRow ? 54 : 30
+        width: parent.width - (hud.singleRow ? 104 : 16)
         verticalAlignment: Text.AlignVCenter
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
@@ -65,11 +80,10 @@ Item {
             radius: width / 2
             color: hit.containsMouse || hit.activeFocus ? Qt.alpha(hud.ink,.12) : "transparent"
         }
-        App.PlayerIcon {
+        Loader {
             anchors.fill: parent
-            visible: !button.caption
-            kind: button.icon
-            ink: hud.ink
+            active: !!button.icon && !button.caption
+            sourceComponent: App.PlayerIcon { kind: button.icon; ink: hud.ink }
         }
         Text { id: captionText; anchors.centerIn: parent; text: button.caption; color: hud.ink; font.bold: true; font.pixelSize: 13 }
         readonly property real captionWidth: captionText.implicitWidth
@@ -103,7 +117,17 @@ Item {
         anchors.right: parent.right
         anchors.leftMargin: hud.narrow ? 4 : 16
         anchors.rightMargin: anchors.leftMargin
-        Button { id: exitButton; icon: "back"; label: qsTr("Exit Read Along"); onPressed: hud.host.backRequested() }
+        Button {
+            id: exitButton
+            objectName: "readAlongBack"
+            icon: "back"
+            label: hud.inlineActive ? qsTr("Back") : qsTr("Exit Read Along")
+            onPressed: {
+                if (hud.section) hud.section = ""
+                else if (hud.inlineActive) hud.closeInline()
+                else hud.host.backRequested()
+            }
+        }
         Text {
             anchors.left: exitButton.right
             anchors.leftMargin: 6
@@ -126,20 +150,21 @@ Item {
             anchors.right: parent.right
             visible: hud.narrow
             icon: "type"
-            caption: hud.toolsOpen ? "×" : "Aa"
-            label: hud.toolsOpen ? qsTr("Close reading tools") : qsTr("Reading tools")
+            caption: hud.toolsOpen || hud.inlineActive ? "×" : "Aa"
+            label: hud.inlineActive ? qsTr("Return to playback") : hud.toolsOpen ? qsTr("Close reading tools") : qsTr("Reading tools")
             onPressed: {
                 hud.host.touchStyleOpen = false
+                if (hud.inlineActive) { hud.closeInline(); return }
                 hud.scrubbing = false
                 hud.toolsOpen = !hud.toolsOpen
             }
         }
         Row {
             id: settings
-            visible: !hud.narrow || hud.toolsOpen
+            visible: !hud.narrow || (hud.toolsOpen && !hud.section)
             x: hud.narrow ? (parent.width - width) / 2 : parent.width - width
-            y: hud.narrow ? -48 : 0
-            height: hud.narrow ? 48 : 54
+            y: hud.narrow && !hud.singleRow ? -48 : 0
+            height: hud.narrow && !hud.singleRow ? 48 : 54
             spacing: hud.narrow ? 0 : 4
             Button { icon: "speed"; label: qsTr("Speed"); caption: (hud.audio?.speed || 1) + "×"; onPressed: hud.audio.cycleSpeed() }
             Button { id: fontButton; objectName: "readAlongFontButton"; icon: "type"; label: qsTr("Font"); onPressed: hud.settingsRequested("font", fontButton) }
@@ -148,7 +173,51 @@ Item {
             Button { objectName: "readAlongFullscreenButton"; visible: hud.host.desktopReader && !hud.narrow; icon: hud.host.shellWindowed ? "fullscreen" : "fullscreenExit"; label: qsTr("Fullscreen"); onPressed: hud.host.fullscreenRequested() }
         }
         Row {
+            id: picker
+            anchors.centerIn: parent
+            height: parent.height
+            visible: hud.singleRow && !!hud.section
+            readonly property bool fontMode: hud.section === "font"
+            readonly property bool paperMode: hud.section === "paper"
+            readonly property var prefs: hud.host.narrationPage
+            readonly property string key: fontMode ? "typeface" : paperMode ? "paper" : "motion"
+            readonly property var choices: fontMode ? ["Georgia", "Literata"]
+                                                  : paperMode ? Logic.readAlongPapers : Logic.motionEffects
+            readonly property int current: Math.max(0, choices.indexOf(prefs[key]))
+            function cycle(delta) {
+                hud.host.readAlongOptionPicked(key, choices[(current + delta + choices.length) % choices.length])
+            }
+            Button { icon: "chevronLeft"; label: qsTr("Previous option"); onPressed: picker.cycle(-1) }
+            Text {
+                width: Math.max(0, Math.min(190, hud.width - 8 - (picker.fontMode ? 6 : 4) * tools.width))
+                anchors.verticalCenter: parent.verticalCenter
+                horizontalAlignment: Text.AlignHCenter
+                color: hud.ink
+                elide: Text.ElideRight
+                font.pixelSize: 14
+                text: picker.paperMode ? qsTr(Logic.readAlongPaperNames[picker.current]) : picker.choices[picker.current]
+            }
+            Button {
+                objectName: "readAlongNextOption"
+                icon: "chevronRight"; label: qsTr("Next option")
+                onPressed: picker.cycle(1)
+            }
+            Repeater {
+                model: picker.fontMode ? 2 : 0
+                Button {
+                    required property int index
+                    icon: ""
+                    caption: index ? "A+" : "A−"
+                    label: index ? qsTr("Larger text") : qsTr("Smaller text")
+                    enabled: index ? picker.prefs.size < 42 : picker.prefs.size > 16
+                    opacity: enabled ? 1 : 0.45
+                    onPressed: hud.host.readAlongOptionPicked("size", picker.prefs.size + (index ? 2 : -2))
+                }
+            }
+        }
+        Row {
             id: playback
+            visible: !hud.inlineActive && !(hud.singleRow && hud.showingNotice)
             anchors.horizontalCenter: parent.horizontalCenter
             height: 54
             spacing: hud.narrow ? 2 : 10
@@ -177,8 +246,8 @@ Item {
     }
     Item {
         visible: hud.scrubbing
-        width: Math.min(640,parent.width-28)
-        height: 40
+        width: Math.min(640, parent.width - (hud.singleRow ? 108 : 28))
+        height: hud.singleRow ? 54 : 40
         anchors.horizontalCenter: parent.horizontalCenter
         Text { id: elapsed; anchors.verticalCenter: parent.verticalCenter; color: hud.ink; font.pixelSize: 13; text: rail.fmtTime(rail.shownPos) }
         Text { id: remaining; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; color: hud.ink; font.pixelSize: 13; text: rail.fmtTime(clock.duration) }

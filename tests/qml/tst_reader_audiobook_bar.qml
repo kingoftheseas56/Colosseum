@@ -277,6 +277,50 @@ TestCase {
         verify(!chrome.awake, "the bar idles away once the pop-up is closed")
     }
 
+    function test_portraitSingleRow() {
+        shell.width = 360
+        shell.openBook("legacy.epub")
+        shell.syncFile = "speech.m4b"
+        tryVerify(function() { return !named("narrationBuffer").visible })
+        chrome.wake()
+        const hud = named("readAlongHud")
+        hud.singleRow = true
+        const dock = named("readerNarrationSettings").dock
+        function checkRow() {
+            compare(dock.height, 54)
+            compare(dock.y + dock.height, chrome.height)
+            verify(!chrome.touchStyleOpen)
+        }
+        for (const width of [320, 390, 720]) {
+            shell.width = width
+            shell.height = 960
+            checkRow()
+            mouseClick(named("readAlongTools"))
+            verify(!named("readAlongPlay").visible)
+            checkRow()
+            for (const control of ["FontButton", "PaperToggle", "MotionButton"]) {
+                mouseClick(named("readAlong" + control))
+                verify(named("readAlongNextOption").visible)
+                const key = control === "FontButton" ? "typeface" : control === "PaperToggle" ? "paper" : "motion"
+                const before = chrome.narrationPage[key]
+                mouseClick(named("readAlongNextOption"))
+                verify(chrome.narrationPage[key] !== before)
+                checkRow()
+                mouseClick(named("readAlongBack"))
+            }
+            mouseClick(named("readAlongTools"))
+            verify(named("readAlongPlay").visible)
+            mouseClick(named("readAlongTime"))
+            verify(named("readAlongSeek").visible && !named("readAlongPlay").visible)
+            checkRow()
+            chrome.closeAnyPanel()
+            verify(named("readAlongPlay").visible)
+        }
+        chrome.showSeekNotice("No timing for this word yet")
+        checkRow()
+        hud.singleRow = false
+        verify(!hud.inlineActive)
+    }
     function test_readAlongCompactLeather() {
         shell.width = 360
         shell.openBook("legacy.epub")
