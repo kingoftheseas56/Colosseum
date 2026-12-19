@@ -384,6 +384,58 @@ private slots:
   transport->start(1,A,root.path());QTRY_VERIFY_WITH_TIMEOUT(transport==nullptr,500);
   QCOMPARE(engine.paths.size(),0);QCOMPARE(engine.tokens.size(),1);QCOMPARE(engine.deletions[0],false);
  }
+ void stuckAudiobookLetsTheNextGoAhead() {
+  QTemporaryDir location;DownloadMediaPaths::install(location.path(), {}, {});
+  FakeEngine engine;engine.manifests[A]=engine.manifests[B]=engine.manifests[C]=FakeEngine::mixed();
+  engine.counts[A]={0,2,0};
+  engine.onPayload=[&]{if(engine.adds.last()==B)engine.complete(B);};
+  QNetworkAccessManager nam;AudiobookDownloader books(&nam,nullptr);
+  books.setTorrentTransport(new AudiobookTorrentTransport(&engine,{200,200,5,60}));
+  QSignalSpy done(&books,&AudiobookDownloader::finished),failed(&books,&AudiobookDownloader::failed);
+  books.downloadAudiobook("a|author",A,"A","Author");
+  // Alone, a stuck audiobook simply waits.
+  QTest::qWait(250);QCOMPARE(engine.adds,QList<QString>({A}));QCOMPARE(failed.size(),0);
+  const QString kept=engine.paths[A];
+  QFile partial(kept+"/partial");QVERIFY(partial.open(QIODevice::WriteOnly));partial.write("half");partial.close();
+  books.downloadAudiobook("b|author",B,"B","Author");
+  QTRY_COMPARE_WITH_TIMEOUT(done.size(),1,1500);QCOMPARE(done[0][0].toString(),QString("b|author"));
+  // A comes back in the same folder with its data, and no file-list deadline the second time.
+  QTRY_COMPARE_WITH_TIMEOUT(engine.adds,QList<QString>({A,B,A}),1500);
+  QCOMPARE(engine.paths[A],kept);QVERIFY(QFileInfo::exists(kept+"/partial"));
+  QCOMPARE(failed.size(),0);QCOMPARE(books.statusOf("a|author").value("received").toInt(),2);
+  engine.complete(A);QTRY_COMPARE_WITH_TIMEOUT(done.size(),2,1500);QCOMPARE(failed.size(),0);
+ }
+ void steppedAsideAudiobookCanBeCancelledOrTimeOut() {
+  QTemporaryDir location;DownloadMediaPaths::install(location.path(), {}, {});
+  FakeEngine engine;engine.manifests[A]=engine.manifests[B]=FakeEngine::mixed();
+  QNetworkAccessManager nam;AudiobookDownloader books(&nam,nullptr);
+  books.setTorrentTransport(new AudiobookTorrentTransport(&engine,{5000,5000,5,150}));
+  QSignalSpy removed(&books,&AudiobookDownloader::removed),failed(&books,&AudiobookDownloader::failed);
+  books.downloadAudiobook("a|author",A,"A","Author");books.downloadAudiobook("b|author",B,"B","Author");
+  QTRY_COMPARE_WITH_TIMEOUT(engine.adds.size(),1,500);const QString kept=engine.paths[A];
+  QTRY_COMPARE_WITH_TIMEOUT(engine.adds.size(),2,1500);
+  QCOMPARE(books.statusOf("a|author").value("state").toString(),QString("queued"));QVERIFY(QFileInfo::exists(kept));
+  books.cancelDownload("a|author#src:"+A);
+  QTRY_COMPARE_WITH_TIMEOUT(removed.size(),1,500);QVERIFY(!QFileInfo::exists(kept));QCOMPARE(failed.size(),0);
+  // Cancel during the hand-over must win over stepping aside.
+  AudiobookTorrentTransport transport(&engine,{5000,5000,5,5000});
+  QSignalSpy cancelled(&transport,&AudiobookTorrentTransport::cancelled),parked(&transport,&AudiobookTorrentTransport::parked);
+  transport.start(7,C,location.path()+"/c");QTRY_VERIFY_WITH_TIMEOUT(engine.paths.contains(C),500);
+  QTest::qWait(20);const QString path=engine.paths[C];
+  transport.park(7);transport.cancel(7);
+  QTRY_COMPARE_WITH_TIMEOUT(cancelled.size(),1,500);QCOMPARE(parked.size(),0);QVERIFY(!QFileInfo::exists(path));
+  // Turns without a file list add up to one deadline; a known list removes it.
+  AudiobookTorrentTransport late(&engine,{200,200,5,5000});QSignalSpy lateFailed(&late,&AudiobookTorrentTransport::failed);
+  late.start(8,C,location.path()+"/c",{},{},{location.path()+"/missing",0,0,false});
+  QTRY_COMPARE_WITH_TIMEOUT(lateFailed.size(),1,1000);
+  QDir().mkpath(location.path()+"/known");
+  late.start(9,C,location.path()+"/c",{},{},{location.path()+"/known",9000,2,true});
+  QTest::qWait(350);QCOMPARE(lateFailed.size(),1);
+  QDir().mkpath(location.path()+"/waited");
+  late.cancel(9);QTRY_VERIFY_WITH_TIMEOUT(!engine.paths.contains(C),500);QTest::qWait(20);
+  late.start(10,C,location.path()+"/c",{},{},{location.path()+"/waited",9000,0,false});
+  QTRY_COMPARE_WITH_TIMEOUT(lateFailed.size(),2,150);
+ }
  void deadlinesAndCancelGeneration() {
   QTemporaryDir root(evidence+"/deadline-XXXXXX");FakeEngine engine;
   AudiobookTorrentTransport transport(&engine,{70,70,5});QSignalSpy failed(&transport,&AudiobookTorrentTransport::failed),cancelled(&transport,&AudiobookTorrentTransport::cancelled);

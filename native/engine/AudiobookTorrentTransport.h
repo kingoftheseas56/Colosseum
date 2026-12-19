@@ -12,18 +12,24 @@ public:
 
     // Only the file list has a deadline. Once the files are known, a slow or
     // temporarily seedless torrent keeps waiting until it finishes or is cancelled.
-    struct Timeouts { int metadataMs=600000; int settlementWarnMs=120000; int pollMs=250; };
+    struct Timeouts { int metadataMs=600000; int settlementWarnMs=120000; int pollMs=250; int idleMs=120000; };
+    // What a parked attempt needs to continue where it stopped.
+    struct Resume { QString path; qint64 waitedMs=0, received=0; bool hadFiles=false; };
     explicit AudiobookTorrentTransport(IAudiobookTorrentEngine*,QObject* parent=nullptr);
     AudiobookTorrentTransport(IAudiobookTorrentEngine*,Timeouts,QObject* parent=nullptr);
     ~AudiobookTorrentTransport() override;
     void start(quint64 generation,const QString& hash,const QString& privateRoot,
-               const QString& packTitle = {}, const QString& packAuthor = {});
+               const QString& packTitle = {}, const QString& packAuthor = {}, const Resume& resume = {});
     void cancel(quint64 generation);
+    // Release the torrent but keep its partial files for a later start().
+    void park(quint64 generation);
 signals:
     void phaseChanged(quint64 generation,const QString& phase);
     void progress(quint64 generation,qint64 received,qint64 total);
     void completed(quint64 generation,const QString& directory,const QStringList& files,qint64 bytes);
     void cancelled(quint64 generation);
+    void idle(quint64 generation); // repeated while nothing has arrived for idleMs
+    void parked(quint64 generation,const AudiobookTorrentTransport::Resume& resume);
     void failed(quint64 generation,const QString& reason,StallPhase stallPhase);
 private:
     struct File { int index=0; QString path; qint64 bytes=0; };
@@ -31,9 +37,11 @@ private:
         quint64 generation=0; QString hash,path,packTitle,packAuthor; QList<File> selected;
         bool added=false,admitted=false,validManifest=false,inAdd=false;
         bool ending=false,cancelRequested=false,settlementWarned=false;
+        bool parking=false,sweep=false; // sweep: remove the folder itself when the attempt is discarded
+        Resume resume;
         QString phase="resolving",token,failure;QStringList manifestPaths,resultFiles;
         StallPhase stallPhase = StallPhase::None;
-        qint64 total=0,received=-1; QElapsedTimer age,settling;
+        qint64 total=0,received=-1; QElapsedTimer age,activity,settling;
     };
     bool current(quint64 generation) const;
     bool owns(const Attempt&) const;

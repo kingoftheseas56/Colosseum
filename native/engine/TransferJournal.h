@@ -45,6 +45,12 @@ public:
         m_order.prepend(key);
         event(key, "prioritized");
     }
+    // Stepping aside keeps the request and sends it behind everything waiting.
+    void defer(const QString &key) {
+        if (!m_order.removeAll(key)) return;
+        m_order.append(key);
+        save();
+    }
     void remember(const QString &key, QVariantMap request) {
         if (m_path.isEmpty()) return;
         request.remove("failed");

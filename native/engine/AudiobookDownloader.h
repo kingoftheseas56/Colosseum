@@ -160,6 +160,10 @@ private:
         bool bundle = false;
         quint64 generation = 0;
         bool nativeTorrent = false;
+        // Partial files kept while a stuck torrent waits for another turn.
+        QString parkedDir;
+        qint64 parkedWaitMs = 0, parkedBytes = 0;
+        bool parkedHadFiles = false;
         QString nativePhase = QStringLiteral("resolving");
         QString completedDir;
         QString downloadDir;

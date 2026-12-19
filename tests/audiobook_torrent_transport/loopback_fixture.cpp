@@ -58,7 +58,7 @@ public:
  void drain(){
   std::vector<lt::alert*> batch;session.pop_alerts(&batch);
   for(auto* alert:batch){lt::torrent_handle identity;bool removed=false,deletion=false,flushed=false;int error=0;
-   if(auto* a=lt::alert_cast<lt::torrent_removed_alert>(alert)){identity=a->handle;removed=true;}
+   if(auto* a=lt::alert_cast<lt::torrent_removed_alert>(alert)){identity=a->handle;removed=true;flushed=LIBTORRENT_VERSION_NUM>=20009;} // same rule as TorrentEngine
    else if(auto* a=lt::alert_cast<lt::cache_flushed_alert>(alert)){identity=a->handle;flushed=true;}
    else if(auto* a=lt::alert_cast<lt::torrent_deleted_alert>(alert)){identity=a->handle;deletion=true;}
    else if(auto* a=lt::alert_cast<lt::torrent_delete_failed_alert>(alert)){identity=a->handle;deletion=true;error=a->error.value();}
@@ -98,6 +98,21 @@ private slots:
   const auto actual=done[0][2].toStringList();QCOMPARE(actual.size(),2);QVERIFY(actual[0].endsWith("Chapter 2.mp3"));QVERIFY(actual[1].endsWith("Chapter 10.mp3"));
   for(int i=0;i<actual.size();++i){QFile f(actual[i]);QVERIFY(f.open(QIODevice::ReadOnly));QCOMPARE(f.readAll(),files[i==0?2:1].second);}
   QCOMPARE(done[0][3].toLongLong(),qint64(81920));
+  // A parked attempt continues from its files: with no peer at all, the kept
+  // chapter is verified from disk; parking again keeps it; a peer completes it.
+  const QString kept=dir.path()+"/kept";QDir().mkpath(kept+"/Book");
+  {QFile f(kept+"/Book/Chapter 10.mp3");QVERIFY(f.open(QIODevice::WriteOnly));f.write(files[1].second);}
+  const int livePort=engine.port;engine.port=1;
+  AudiobookTorrentTransport again(&engine,{10000,10000,20,60000});
+  QSignalSpy bytes(&again,&AudiobookTorrentTransport::progress),parked(&again,&AudiobookTorrentTransport::parked),redone(&again,&AudiobookTorrentTransport::completed),refailed(&again,&AudiobookTorrentTransport::failed);
+  again.start(2,engine.expected,dir.path()+"/unused",{},{},{kept,0,0,true});
+  QTRY_VERIFY_WITH_TIMEOUT(!bytes.isEmpty() && bytes.last()[1].toLongLong()>=16384,5000);
+  again.park(2);QTRY_COMPARE_WITH_TIMEOUT(parked.size(),1,5000);
+  const auto resume=parked[0][1].value<AudiobookTorrentTransport::Resume>();
+  QVERIFY(resume.hadFiles);QVERIFY(resume.received>=16384);QVERIFY(QFileInfo::exists(kept+"/Book/Chapter 10.mp3"));
+  engine.port=livePort;again.start(3,engine.expected,dir.path()+"/unused",{},{},resume);
+  QTRY_VERIFY_WITH_TIMEOUT(redone.size()+refailed.size()>0,15000);QCOMPARE(refailed.size(),0);
+  QCOMPARE(redone[0][1].toString(),QFileInfo(kept).canonicalFilePath());
   // Re-admit the owned complete torrent into a new attempt and confirm actual
   // erase completion from BOTH libtorrent removal and delete-I/O outcomes.
   const QString erasePath=dir.path()+"/erase";QDir().mkpath(erasePath+"/Book");
