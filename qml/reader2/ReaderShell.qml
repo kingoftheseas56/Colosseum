@@ -934,6 +934,7 @@ FocusScope {
         if (shell.bookPath === "" || shell.personalStateSealed) return
         var patch = {}
         patch[key] = value
+        if (key === "paper") patch.paperChosen = true
         if (key === "effect")
             patch.mode = ["highlight", "spotlight", "flow"].includes(value) ? "sentenceWord" : "word"
         shell.appearance = L.mergeReadAlong(shell.appearance, patch)
@@ -1138,10 +1139,15 @@ FocusScope {
 
     // Commit a new store: recompute this book's effective appearance, persist, and paint.
     // The single sync point for the three appearance actions (patch / use-as-default / reset).
+    function bookAppearance(store, settings) {
+        const base = L.effectiveAppearance(store, shell.bookId)
+        const entry = Reader2Bridge.progressGet(shell.bookId)
+        return L.withBookPaper(base, entry?.reader4, settings?.reader4Defaults)
+    }
     function commitAppearanceStore(newStore) {
         if (shell.bookPath === "" || shell.personalStateSealed) return
         shell.appearanceStore = newStore
-        shell.appearance = L.effectiveAppearance(newStore, shell.bookId)
+        shell.appearance = bookAppearance(newStore, Reader2Bridge.settingsGet())
         persistAppearanceStore()
         paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable, chrome.cinema, shell.width))
     }
@@ -1548,8 +1554,9 @@ FocusScope {
                 shell.reapplyHighlights()                         // re-paint stored highlights onto the fresh paper
                 // PARITY: adopt the store (legacy flat reader2 migrates silently), then paint
                 // THIS book's effective appearance — defaults overlaid by its own patch.
-                shell.appearanceStore = L.appearanceStore(Reader2Bridge.settingsGet())
-                shell.appearance = L.effectiveAppearance(shell.appearanceStore, shell.bookId)
+                const readerSettings = Reader2Bridge.settingsGet()
+                shell.appearanceStore = L.appearanceStore(readerSettings)
+                shell.appearance = shell.bookAppearance(shell.appearanceStore, readerSettings)
                 paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable, chrome.cinema, shell.width))           // first paint = the persisted appearance
                 shell.followOn = shell.readAlongAvailable
                 shell.lastSyncedAudioChapter = -1                 // fresh book → no prior audio-chapter sync

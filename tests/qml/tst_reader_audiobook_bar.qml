@@ -47,6 +47,7 @@ TestCase {
         function bookmarksGet(id) { return [] }
         function annotationsGet(id) { return [] }
         function settingsGet() { return {} }
+        function progressGet(id) { return {reader4: {preferences: JSON.stringify({theme:"glossy"})}} }
         function settingsSaveForGeneration(all, generation) {}
         function bookKey(path) { return path }
         property bool personalStateSealed: false
@@ -277,6 +278,24 @@ TestCase {
         verify(!chrome.awake, "the bar idles away once the pop-up is closed")
     }
 
+    function test_readAlongInheritsPaper() {
+        shell.openBook("legacy.epub")
+        const legacy = {readAlong: {paper:"black", typeface:"Literata", size:26}}
+        const store = Logic.appearanceStore({reader2:{defaults:legacy, books:{}}})
+        shell.appearanceStore = store
+        shell.appearance = shell.bookAppearance(store, {})
+        const paper = Logic.appearanceToPaper(shell.appearance, true, true, 390)
+        compare(paper.stock, "glossy")
+        verify(!paper.isDark)
+        compare(chrome.narrationPage.typeface, "Literata")
+        compare(chrome.narrationPage.size, 26)
+        compare(Logic.withBookPaper(legacy, {}, {}).readAlong.paper, "parchment")
+        compare(Logic.withBookPaper(legacy, {preferences:"bad"}, {theme:"washi"}).readAlong.paper, "washi")
+        shell.applyReadAlongPatch("paper", "black")
+        const reopened = shell.bookAppearance(shell.appearanceStore, {})
+        compare(reopened.readAlong.paper, "black")
+        verify(Logic.appearanceToPaper(reopened, true, true, 390).isDark)
+    }
     function test_portraitSingleRow() {
         shell.width = 360
         shell.openBook("legacy.epub")

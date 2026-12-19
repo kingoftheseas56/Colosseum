@@ -1062,6 +1062,7 @@ function applyReadAlongOptions_(v, patch) {
     var p = patch || {}
     if (motionEffects.indexOf(p.motion) >= 0) v.motion = p.motion
     if (readAlongPapers.includes(p.paper)) v.paper = p.paper
+    if (typeof p.paperChosen === "boolean") v.paperChosen = p.paperChosen
     if (p.typeface === "Georgia" || p.typeface === "Literata") v.typeface = p.typeface
     if (Number.isFinite(p.size)) v.size = clamp_(Math.round(p.size), 16, 42)
     if (readAlongModeValid_(p.mode)) v.mode = p.mode
@@ -1073,6 +1074,23 @@ function applyReadAlongOptions_(v, patch) {
     if (Number.isFinite(p.wordScale) && p.wordScale > 1)
         v.wordScale = clamp_(p.wordScale, 1.1, 2.0)
     return v
+}
+// Old builds saved their black default alongside any motion or font edit.
+// Keep inherited stock distinct from an intentional choice, including Night.
+function withBookPaper(appearance, reader4, defaults) {
+    var saved = (appearance || {}).readAlong || {}
+    if (saved.paperChosen === true || (saved.paperChosen === undefined &&
+            saved.paper && saved.paper !== "black" && saved.paper !== "parchment"))
+        return appearance
+    var prefs = reader4 && reader4.preferences
+    if (typeof prefs === "string") {
+        try { prefs = JSON.parse(prefs) } catch (e) { prefs = null }
+    }
+    var stock = prefs && prefs.theme
+    if (!readAlongPapers.includes(stock)) stock = defaults && defaults.theme
+    return mergeReadAlong(appearance, {
+        paper: readAlongPapers.includes(stock) ? stock : "parchment", paperChosen: false
+    })
 }
 function readAlongFrom(appearance) {
     return applyReadAlongOptions_(readAlongDefaults(), (appearance || {}).readAlong)
