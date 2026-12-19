@@ -606,6 +606,19 @@ QVariantMap MangaVolumeTorrentDownloader::statusOf(const QString& volumeId) cons
     return status;
 }
 
+MangaVolumeTorrentDownloader::PartialArchive
+MangaVolumeTorrentDownloader::partialArchive(const QString& volumeId) const
+{
+    const Job* job = m_jobs.value(m_hashByVolume.value(volumeId));
+    if (!job) return {};
+    if (!job->started) return {job->infoHash, {}, -1, 0};
+    for (const Intent& intent : job->intents)
+        if (intent.volumeId == volumeId && !intent.terminal && intent.pickedIndex >= 0)
+            return {job->infoHash, job->saveDir + QLatin1Char('/') + intent.pickedName,
+                    intent.pickedIndex, intent.fileSize};
+    return {};
+}
+
 VolumeRequestRow MangaVolumeTorrentDownloader::ledgerRow(const QString& volumeId) const
 {
     return m_ledger.row(volumeId);

@@ -25,11 +25,13 @@
 #include "MangaNyaaSource.h"          // MangaTankoban::MangaNyaaCandidate
 #include "engine/MangaTankobanTypes.h" // MangaTankoban::VolumeRecord
 
+#include <array>
 #include <functional>
 #include <QHash>
 #include <QJsonArray>
 #include <QList>
 #include <QObject>
+#include <QPair>
 #include <QString>
 #include <QVariantMap>
 #include <QVector>
@@ -50,6 +52,12 @@ public:
     virtual void startTorrent(const QString& infoHash, const QString& savePath) = 0;
     virtual void removeTorrent(const QString& infoHash, bool deleteFiles) = 0;
     virtual QJsonArray torrentFiles(const QString& infoHash) const = 0;
+    // Reading a volume while it downloads (ArchivePageStream). Called from a
+    // worker thread; the defaults mean "this engine can't stream".
+    virtual QList<QPair<qint64, qint64>> arrivedRanges(const QString&, int) const { return {}; }
+    // {file offset, length, ms from now}. `replace` forgets earlier wishes first.
+    virtual void wantSoon(const QString&, int, const QList<std::array<qint64, 3>>&, bool replace) { Q_UNUSED(replace); }
+    virtual void readInOrder(const QString&, bool) {}
 signals:
     void metadataReady(const QString& infoHash, const QString& name, qint64 totalSize, const QJsonArray& files);
     void torrentProgress(const QString& infoHash, float fraction, int dl, int ul, int peers, int seeds);
@@ -104,6 +112,12 @@ public:
     // volumeNumber / savePath / pickedFileIndex) from disk after a restart replay
     // when its in-memory model is empty. The row's volumeId is empty when unknown.
     MangaTankoban::VolumeRequestRow ledgerRow(const QString& volumeId) const;
+
+    // Where a volume's archive is being written, once its download has started.
+    // fileIndex is -1 until then.
+    struct PartialArchive { QString infoHash, path; int fileIndex = -1; qint64 size = 0; };
+    PartialArchive partialArchive(const QString& volumeId) const;
+    IMangaTorrentEngine* engine() const { return m_engine; }
 
 signals:
     void resolving(const QString& volumeId);

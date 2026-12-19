@@ -38,12 +38,14 @@
 #include <QString>
 #include <QVector>
 #include <QVariantList>
+#include <QUrl>
 #include <QVariantMap>
 #include <functional>
 #include <utility>
 
 class QNetworkAccessManager;
 class TorrentEngine;
+class QTimer;
 template <typename T> class QFutureWatcher;
 
 namespace MangaTankoban {
@@ -51,6 +53,7 @@ class MangaVolumeArchiveIngestor;
 class MangaSynopsisEnricher;
 class MangaVolumePacker;
 class MangaTorrentIndexer;
+class ArchivePageStream;
 }
 
 // ── Nyaa-search seam ─────────────────────────────────────────────────────────
@@ -133,6 +136,10 @@ public:
     void startTorrent(const QString& infoHash, const QString& savePath) override;
     void removeTorrent(const QString& infoHash, bool deleteFiles) override;
     QJsonArray torrentFiles(const QString& infoHash) const override;
+    QList<QPair<qint64, qint64>> arrivedRanges(const QString& infoHash, int fileIndex) const override;
+    void wantSoon(const QString& infoHash, int fileIndex,
+                  const QList<std::array<qint64, 3>>& ranges, bool replace) override;
+    void readInOrder(const QString& infoHash, bool on) override;
 private:
     QHash<QString, QObject*> m_routes;
     TorrentEngine* m_engine = nullptr;
@@ -208,6 +215,17 @@ public:
     Q_INVOKABLE QVariantMap statusOf(QString volumeId) const;
     Q_INVOKABLE QVariantList localPages(QString volumeId) const;
 
+    // ── Reading a volume while it downloads ─────────────────────────────────
+    // The same verbs and signals as MangaDownloader's live chapters, so
+    // MangaLivePageStore serves both. One volume at a time. startLive returns 0
+    // when the volume isn't downloading from a torrent.
+    Q_INVOKABLE double startLive(QString volumeId, QString seriesId);
+    Q_INVOKABLE void stopLive(QString volumeId, double token);
+    Q_INVOKABLE QVariantList livePages(QString volumeId) const;
+    Q_INVOKABLE void setLiveFocus(QString volumeId, int page, double token);
+    Q_INVOKABLE void retryLivePage(QString volumeId, int page, double token);
+    Q_INVOKABLE QVariantMap liveStatus(QString volumeId) const { return statusOf(volumeId); }
+
     // ── Downloads-page surface (LocalDownloads composes these) ──────────────
     // Every published (ready) volume as a normalized row incl. first-page art.
     Q_INVOKABLE QVariantList downloadedVolumes() const;
@@ -240,6 +258,10 @@ signals:
     void finished(const QString& volumeId);
     void failed(const QString& volumeId, const QString& reason);
     void removed(const QString& volumeId);
+    void liveManifestReady(const QString& volumeId, int count, double token);
+    void livePageReady(const QString& volumeId, int index, const QUrl& fileUrl, double token);
+    // index -1: nothing more will arrive this way (the download may still finish).
+    void liveFailed(const QString& volumeId, int index, const QString& reason, double token);
     void synopsisReady(const QString& volumeId);
     void recoveryReadyChanged();
 
@@ -325,6 +347,14 @@ private:
     bool m_nyaaEnabled = true;
     quint64 m_metaRequestSerial = 0;
     QHash<QString, QVariantMap> m_acq;                                          // volumeId -> in-flight status
+    void pollLive();
+    void endLive(const QString& volumeId, const QString& reason);
+    QString m_liveId, m_liveHash, m_liveRoot;
+    double m_liveToken = 0;
+    bool m_liveOver = false;    // this session already reported a final failure
+    MangaTankoban::ArchivePageStream* m_live = nullptr;
+    QTimer* m_livePoll = nullptr;
+
     QSet<QString> m_tornDown;   // volumeIds explicitly cancelled/removed — never resurrect as ready
 
     // Arc 18 M5 refresh bookkeeping.

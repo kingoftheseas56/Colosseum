@@ -864,6 +864,8 @@ Item {
     }
 
     function _invalidateReadIntent() {
+        if (page._streamingVolumeId.length && page.openChapterId !== page._streamingVolumeId)
+            page._stopVolumeStream()
         page._readIntentGeneration += 1
         page._clearReadIntent()
     }
@@ -883,6 +885,38 @@ Item {
             && page.pendingReadSeriesId === page.seriesId
     }
 
+    // ---- Reading a volume while it downloads ----
+    // Read on a volume that isn't here yet opens the reader as soon as its first page has arrived;
+    // the rest fills in behind. When the file can't be read early, the pending read simply waits for
+    // the finished download, as before.
+    property string _streamingVolumeId: ""
+    function _startVolumeStream(volumeId) {
+        var id = String(volumeId)
+        if (page._streamingVolumeId === id) return
+        page._stopVolumeStream()
+        page._streamingVolumeId = id
+        if (!volumeStreamLoader.item || !volumeStreamLoader.item.open(id, page.seriesId))
+            page._streamingVolumeId = ""
+    }
+    function _stopVolumeStream() {
+        if (volumeStreamLoader.item) volumeStreamLoader.item.stop()
+        page._streamingVolumeId = ""
+    }
+    Loader {
+        id: volumeStreamLoader
+        active: page._streamingVolumeId.length > 0
+        asynchronous: false
+        sourceComponent: MangaLivePageStore {
+            downloader: page.tankobanVolumesRef
+            onReadyToRead: (volumeId) => {
+                if (!page.pendingReadActive || String(volumeId) !== page.pendingReadVolumeId) return
+                page._clearReadIntent()
+                if (sourcesPage.open) sourcesPage.hide(false)
+                page._openVolume(volumeId)
+            }
+        }
+    }
+
     function _completePendingRead(volumeId, generation) {
         var id = String(volumeId)
         if (!page._readIntentMatches(id, generation)) return false
@@ -891,6 +925,7 @@ Item {
         var pages = service && service.localPages ? (service.localPages(id) || []) : []
         if (!pages.length) return false
         page._clearReadIntent()
+        page._stopVolumeStream()   // the finished volume is here first
         page._openVolume(id)
         return true
     }
@@ -913,7 +948,10 @@ Item {
 
         var generation = page._beginReadIntent(id, false)
         // A volume waiting for its file to be picked opens its sources to ask.
-        if (state !== "choosing" && page._inFlightVolumeState(state)) return
+        if (state !== "choosing" && page._inFlightVolumeState(state)) {
+            page._startVolumeStream(id)
+            return
+        }
 
         var row = page._volumeRow(id)
         if (!row) { page._invalidateReadIntent(); return }
@@ -1009,6 +1047,11 @@ Item {
             if (sid !== page.seriesId) return
             page._rebuildTankobanEntries()
             Qt.callLater(page.openRequestedVolume)
+        }
+        function onProgress(volumeId) {
+            // A source was picked for a volume someone asked to read.
+            if (page.pendingReadActive && String(volumeId) === page.pendingReadVolumeId)
+                page._startVolumeStream(volumeId)
         }
         function onFinished(volumeId) {
             if (!page.pendingReadActive || page._pendingReadViaSources) return
@@ -1548,6 +1591,9 @@ Item {
     property string openChapterId: ""
     property string openChapterLabel: ""
     onOpenChapterIdChanged: {
+        if (page._streamingVolumeId.length && page.openChapterId !== page._streamingVolumeId
+                && !page.pendingReadActive)
+            page._stopVolumeStream()
         if (!page.openChapterId.length && page._usingLiveReader && !page.pendingReadChapterId.length)
             page._clearPendingChapterRead()
     }
@@ -1570,7 +1616,11 @@ Item {
         entryKind: page.openEntryKind
         entryLabelPrefix: page.openEntryKind === "tankoban" ? "Vol. " : ""
         pageStore: page.openEntryKind === "tankoban"
-                   ? ((typeof TankobanVolumes !== "undefined") ? TankobanVolumes : null)
+                   // Follows the stream, not openChapterId: the store must already be in place
+                   // when the id changes, because the reader loads its pages at that moment.
+                   ? (volumeStreamLoader.item && volumeStreamLoader.item.ready
+                      ? volumeStreamLoader.item
+                      : page.tankobanVolumesRef)
                    : (page._usingLiveReader ? livePageStoreLoader.item : null)
         // chapters are gone entirely (catalogue-independence Slice 5, 2026-08-20) —
         // openEntryKind is never "manga" from a live route any more, so the reader's

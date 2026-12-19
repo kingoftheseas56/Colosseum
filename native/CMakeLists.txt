@@ -887,6 +887,8 @@ qt_add_executable(colosseum
     engine/MangaVolumeArchiveIngestor.cpp
     engine/MangaVolumeArchiveIngestor.h
     torrent/MangaVolumeTorrentDownloader.cpp
+    torrent/ArchivePageStream.cpp
+    torrent/ArchivePageStream.h
     torrent/MangaVolumeTorrentDownloader.h
     torrent/MangaVolumeRequestLedger.cpp
     torrent/MangaVolumeRequestLedger.h
@@ -2808,6 +2810,8 @@ add_executable(manga_nyaa_worker_harness
     torrent/MangaTorrentDiscovery.cpp
     torrent/MangaVolumeIdentity.cpp
     torrent/MangaVolumeTorrentDownloader.cpp
+    torrent/ArchivePageStream.cpp
+    torrent/ArchivePageStream.h
     torrent/MangaVolumeRequestLedger.cpp
     torrent/MangaVolumeFilePicker.cpp
     torrent/MangaTorrentIndex.cpp
@@ -2951,6 +2955,68 @@ add_executable(manga_volume_torrent_harness
 target_include_directories(manga_volume_torrent_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(manga_volume_torrent_harness PRIVATE Qt6::Core)
 
+# Reads a zip that is still arriving, page by page, against a fake torrent.
+add_executable(archive_page_stream_harness
+    ../tests/archive_page_stream_harness.cpp
+    torrent/ArchivePageStream.cpp
+    torrent/ArchivePageStream.h
+    engine/CbzArchive.cpp
+    third_party/miniz/miniz.c
+)
+target_include_directories(archive_page_stream_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(archive_page_stream_harness PRIVATE Qt6::Core Qt6::Concurrent)
+
+# The same service over the real torrent engine, reading a volume while it downloads (run by hand).
+add_executable(manga_volume_stream_engine_harness
+    ../tests/manga_volume_stream_engine_harness.cpp
+    engine/CbzArchive.cpp
+    engine/MangaTankobanService.cpp
+    engine/MangaTankobanService.h
+    engine/MangaTankobanLogic.cpp
+    engine/MangaSynopsisEnricher.cpp
+    engine/MangaVolumeIndex.cpp
+    engine/ComicCoverId.cpp
+    engine/MangaVolumeArchiveIngestor.cpp
+    engine/MangaVolumePacker.cpp
+    engine/MangaScraper.h
+    torrent/MangaNyaaSource.cpp
+    torrent/TankorentSite.cpp
+    torrent/TankorentHtml.cpp
+    torrent/TankorentHtml.h
+    torrent/TankorentSiteResolver.cpp
+    torrent/TankorentSiteResolver.h
+    torrent/MangaTorrentDiscovery.cpp
+    torrent/MangaTorrentDiscovery.h
+    torrent/MangaVolumeTorrentDownloader.cpp
+    torrent/ArchivePageStream.cpp
+    torrent/ArchivePageStream.h
+    torrent/MangaVolumeRequestLedger.cpp
+    torrent/MangaVolumeFilePicker.cpp
+    torrent/MangaVolumeIdentity.cpp
+    torrent/MangaVolumeIdentity.h
+    torrent/MangaTorrentIndex.cpp
+    torrent/MangaTorrentIndex.h
+    torrent/MangaTorrentIndexer.cpp
+    torrent/MangaTorrentIndexer.h
+    torrent/IMangaTorrentMetainfoResolver.h
+    third_party/miniz/miniz.c
+    torrent/TankorentSiteIndexer.cpp
+    torrent/TorrentIndexer.cpp
+    torrent/TankorentSiteIndexer.h
+    torrent/TorrentIndexer.h
+    engine/WeebCentralScraper.cpp
+    engine/WeebCentralScraper.h
+    torrent/MangaTorrentMetainfoResolver.cpp
+    torrent/MangaTorrentMetainfoResolver.h
+    torrent/engine/TorrentEngine.cpp
+    torrent/engine/TorrentEngine.h
+    torrent/engine/DebugLogBuffer.cpp
+    torrent/engine/DebugLogBuffer.h
+)
+target_include_directories(manga_volume_stream_engine_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(manga_volume_stream_engine_harness PRIVATE
+    Qt6::Core Qt6::Network Qt6::Sql Qt6::Concurrent colosseum_lexbor colosseum_libtorrent)
+
 add_executable(torrent_engine_link_harness
     ../tests/torrent_engine_link_harness.cpp
 )
@@ -2981,6 +3047,8 @@ add_executable(manga_tankoban_service_harness
     torrent/MangaTorrentDiscovery.cpp
     torrent/MangaTorrentDiscovery.h
     torrent/MangaVolumeTorrentDownloader.cpp
+    torrent/ArchivePageStream.cpp
+    torrent/ArchivePageStream.h
     torrent/MangaVolumeRequestLedger.cpp
     torrent/MangaVolumeFilePicker.cpp
     torrent/MangaVolumeIdentity.cpp

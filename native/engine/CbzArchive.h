@@ -11,6 +11,10 @@ struct CbzPageEntry
 {
     QString name;
     quint64 uncompressedBytes = 0;
+    // Where the page sits in the archive, so a partial download can fetch just it.
+    quint64 offset = 0;
+    quint64 compressedBytes = 0;
+    bool readable = true;   // store or deflate, not encrypted
 };
 
 // imageEntries() proves a file is a well-formed ZIP whose central directory lists

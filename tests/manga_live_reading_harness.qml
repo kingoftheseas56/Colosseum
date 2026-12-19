@@ -289,6 +289,129 @@ TestCase {
         verify(sources && sources.visible)
         compare(sources.context.volumeId, volumeId)
     }
+    // A volume being downloaded: the same live verbs, plus the volume service's own.
+    Component {
+        id: volumeServiceComponent
+        QtObject {
+            property string state: "none"
+            property double token: 0
+            property string currentId: ""
+            property bool streams: true
+            property int stops: 0
+            property var ready: ({})
+            property var focuses: []
+            property bool listed: false
+            signal volumesChanged(string sid)
+            signal progress(string id, real done, real total)
+            signal finished(string id)
+            signal failed(string id, string reason)
+            signal removed(string id)
+            signal liveManifestReady(string id, int count, double token)
+            signal livePageReady(string id, int index, string url, double token)
+            signal liveFailed(string id, int index, string reason, double token)
+            function statusOf(id) { return {state: state} }
+            function volumesForSeries(id) { return [] }
+            function localPages(id) {
+                return state === "ready" ? [{index:0,url:Qt.resolvedUrl("comicreader_fixtures/page-200x300.png")}] : []
+            }
+            function startLive(id, sid) { if (!streams) return 0; currentId = id; ready = ({}); listed = false; return ++token }
+            function stopLive(id, number) { if (id === currentId && number === token) { stops++; currentId = "" } }
+            function livePages(id) {
+                var out = []
+                if (id === currentId && listed) for (var i = 0; i < 30; ++i)
+                    out.push({index:i, group:0, url:Qt.resolvedUrl("comicreader_fixtures/page-200x300.png"), pending:!ready[i]})
+                return out
+            }
+            function setLiveFocus(id, index, number) { if (number === token) focuses = focuses.concat([index]) }
+            function retryLivePage(id, index, number) {}
+            function liveStatus(id) { return statusOf(id) }
+            function list() { listed = true; liveManifestReady(currentId, 30, token) }
+            function deliver(index) {
+                var next = Object.assign({}, ready); next[index] = true; ready = next
+                livePageReady(currentId, index, String(Qt.resolvedUrl("comicreader_fixtures/page-200x300.png")), token)
+            }
+        }
+    }
+    function test_readsVolumeWhileItDownloads_data() { return test_savedDownloadsRouting_data() }
+    function test_readsVolumeWhileItDownloads(row) {
+        const service = createTemporaryObject(volumeServiceComponent, test)
+        const component = Qt.createComponent("../qml/" + row.file)
+        compare(component.status, Component.Ready, component.errorString())
+        const view = createTemporaryObject(component, test, {
+            width: 1280, height: 850, mangaEngineRef: manga, downloadsRef: backend,
+            tankobanVolumesRef: service, extensionsRef: extensions, progressRef: progress
+        })
+        verify(view)
+        view.seriesTitle = "Fixture"
+        view.seriesId = "fixture-series"
+        const id = "tankoban:fixture-series:volume:1"
+
+        // Read on a volume that is already downloading.
+        service.state = "downloading"
+        view._readVolume(id)
+        compare(service.currentId, id)
+        compare(view.openChapterId, "", "nothing to show before the first page")
+        service.list()
+        service.deliver(4)
+        compare(view.openChapterId, "", "page 5 alone doesn't open it")
+        service.deliver(0)
+        compare(view.openChapterId, id, "page 1 opens the reader")
+        compare(view.openEntryKind, "tankoban")
+        compare(view.pendingReadActive, false)
+        const reader = find(view, "comicReaderShell")
+        verify(reader)
+        tryCompare(reader, "pageCount", 30)
+        reader.setLayout("single_page")
+        reader.currentPage = 21
+        verify(service.focuses.indexOf(20) >= 0, "a jump tells the download where the reader is")
+        compare(reader._livePageReady(21), false)
+        service.deliver(20)
+        compare(reader._livePageReady(21), true)
+
+        // The download ending must not disturb the open reader.
+        service.state = "ready"
+        service.finished(id)
+        compare(view.openChapterId, id)
+        compare(reader.currentPage, 21)
+        compare(service.currentId, id)
+        view.openChapterId = ""
+        compare(service.currentId, "", "leaving the reader ends the stream")
+        view._readVolume(id)
+        compare(view.openChapterId, id)
+        compare(service.currentId, "", "a finished volume opens normally")
+        tryCompare(reader, "pageCount", 1, 5000, "and from its own file, not the cleared live pages")
+        view.openChapterId = ""
+
+        // Read, then pick a source: the download starts after the page asked to read.
+        service.state = "none"
+        view._beginReadIntent(id, true)
+        service.state = "resolving"
+        service.progress(id, 0, 0)
+        service.progress(id, 1, 100)
+        compare(service.currentId, id)
+        service.list()
+        service.deliver(0)
+        compare(view.openChapterId, id)
+        view.openChapterId = ""
+
+        // Changing your mind stops the stream but leaves the download alone.
+        view._beginReadIntent(id, false)
+        view._startVolumeStream(id)
+        compare(service.currentId, id)
+        view._invalidateReadIntent()
+        compare(service.currentId, "")
+        compare(service.state, "resolving")
+
+        // A file that can't be read early opens when it's done, as before.
+        service.streams = false
+        service.state = "downloading"
+        view._readVolume(id)
+        compare(view.openChapterId, "")
+        compare(view.pendingReadActive, true)
+        service.state = "ready"
+        service.finished(id)
+        compare(view.openChapterId, id)
+    }
     function cleanup() {
         if (page) { page.destroy(); page=null }
     }

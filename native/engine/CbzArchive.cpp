@@ -151,7 +151,11 @@ QVector<CbzPageEntry> CbzArchive::imageEntries(const QString& archivePath, QStri
         const QString name = QString::fromUtf8(stat.m_filename);
         if (!imageNameAccepted(name))
             continue;
-        result.append(CbzPageEntry{name, static_cast<quint64>(stat.m_uncomp_size)});
+        result.append(CbzPageEntry{name, static_cast<quint64>(stat.m_uncomp_size),
+                                   static_cast<quint64>(stat.m_local_header_ofs),
+                                   static_cast<quint64>(stat.m_comp_size),
+                                   (stat.m_method == 0 || stat.m_method == MZ_DEFLATED)
+                                       && !(stat.m_bit_flag & kZipEncryptedBit)});
     }
     mz_zip_reader_end(&zip);
 

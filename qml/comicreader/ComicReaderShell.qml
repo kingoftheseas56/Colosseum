@@ -465,8 +465,9 @@ Item {
         return chapterLabel
     }
 
+    property bool _pagesFromLive: false         // the loaded pages are a live session's temporary files
     function _isLiveStore() {
-        return !western && entryKind === "manga" && !!(store && store.liveReading === true)
+        return !western && !!(store && store.liveReading === true)
     }
     function _livePageReady(page1) {
         return !_isLiveStore() || (typeof store.pageReady === "function"
@@ -499,6 +500,7 @@ Item {
         autoScrollRunning = false
         try {
             _pages = (curChapterId.length && store) ? (store.localPages(curChapterId) || []) : []
+            _pagesFromLive = _isLiveStore()
             _entryChapterNumber = progressKind === "manga" ? _currentChapterNumber() : ""
 
             // Pull this series' identity override and this entry's remembered reader state BEFORE
@@ -1479,10 +1481,11 @@ Item {
     onChapterIdChanged: {
         if (!_ready || !chapterId.length) return
         if (chapterId !== curChapterId) openEntryById(chapterId, openAtLast)
-        else if (_isLiveStore()) {
+        else if (_isLiveStore() || _pagesFromLive) {
             _resumeArmed = true
             _pendingAtLast = openAtLast
-            load() // reopened live session may have new pending files after LRU eviction
+            load() // reopened live session may have new pending files after LRU eviction, and a
+                   // finished download must replace the live session's temporary files
         }
     }
     // NOTE (Task 3): the old onPersistedModeChanged / onPersistedDirectionChanged reactions are

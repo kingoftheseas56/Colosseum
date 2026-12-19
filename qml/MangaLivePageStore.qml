@@ -1,4 +1,5 @@
-// Temporary Chapter Mode adapter. Native MangaDownloader owns transport, cache and lifetime.
+// Pages that are still arriving: a live chapter (MangaDownloader) or a volume being read while its
+// torrent downloads (MangaTankobanService). The native side owns transport, cache and lifetime.
 import QtQuick
 Item {
     id: store

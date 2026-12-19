@@ -2,16 +2,19 @@
 #include "engine/MangaTankobanService.h"
 #include "engine/DownloadFileOps.h"
 #include "engine/DownloadMediaPaths.h"
+#include "engine/DownloadQueue.h"
 
 #include "engine/MangaTankobanLogic.h"          // MangaTankoban::prepareSeries / volumeId / settingsKey
 #include "engine/MangaSynopsisEnricher.h"
 #include "engine/MangaVolumeArchiveIngestor.h"
 #include "engine/MangaVolumeIndex.h"
 #include "engine/MangaVolumePacker.h"
+#include "torrent/ArchivePageStream.h"
 #include "torrent/ComicTorrentMagnet.h"         // infoHash() — extract a canonical hash from a magnet-or-hash
 #include "torrent/BookTorrentMagnet.h"          // buildMagnet() — tracker-bearing magnet for a bare infohash
 #include "torrent/MangaTorrentIndexer.h"        // Arc 18 M4 coordinator (seam-driven, libtorrent-free)
 
+#include <QFileInfo>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -291,12 +294,42 @@ QJsonArray MangaTorrentEngineAdapter::torrentFiles(const QString& infoHash) cons
 {
     return m_engine ? m_engine->torrentFiles(infoHash) : QJsonArray{};
 }
+
+// Called from ArchivePageStream's worker thread: TorrentEngine is thread-safe.
+QList<QPair<qint64, qint64>> MangaTorrentEngineAdapter::arrivedRanges(const QString& infoHash,
+                                                                       int fileIndex) const
+{
+    if (!m_engine) return {};
+    const auto ranges = m_engine->fileByteRangesOfHavePieces(infoHash, fileIndex);
+    m_engine->flushCache(infoHash);   // so what arrived can be read from the file
+    return ranges;
+}
+
+void MangaTorrentEngineAdapter::wantSoon(const QString& infoHash, int fileIndex,
+                                         const QList<std::array<qint64, 3>>& ranges, bool replace)
+{
+    if (!m_engine) return;
+    if (replace) m_engine->clearPieceDeadlines(infoHash);
+    QList<QPair<int, int>> deadlines;
+    for (const auto& [offset, length, ms] : ranges) {
+        const auto span = m_engine->pieceRangeForFileOffset(infoHash, fileIndex, offset, length);
+        for (int piece = span.first; piece >= 0 && piece <= span.second; ++piece)
+            if (!m_engine->havePiece(infoHash, piece)) deadlines.append({piece, int(ms)});
+    }
+    m_engine->setPieceDeadlines(infoHash, deadlines);
+}
+
+void MangaTorrentEngineAdapter::readInOrder(const QString& infoHash, bool on)
+{
+    if (m_engine) m_engine->setSequentialDownload(infoHash, on);
+}
 #endif // HAS_LIBTORRENT
 
 // ── MangaTankobanService ─────────────────────────────────────────────────────
 
 MangaTankobanService::~MangaTankobanService()
 {
+    delete m_live;   // before the engine adapter its worker thread talks to
     // The indexer is a plain class (no QObject parent) — free it explicitly.
     // Borrowed trio members (DI ctor) and QObject-parented production
     // collaborators clean themselves up through Qt ownership.
@@ -317,6 +350,11 @@ MangaTankobanService::MangaTankobanService(QNetworkAccessManager* searchNam,
     const QString mv = base + QStringLiteral("/manga-volumes");
     QDir().mkpath(mv + QStringLiteral("/torrent"));
     QDir().mkpath(mv + QStringLiteral("/staging"));
+    // Unpacked live pages live only as long as their reader. Clear what a crash left.
+    m_liveRoot = mv + QStringLiteral("/live");
+    for (const auto& left : QDir(m_liveRoot).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot))
+        if (left.lastModified().secsTo(QDateTime::currentDateTime()) > 24 * 3600)
+            QDir(left.absoluteFilePath()).removeRecursively();
 
     m_search = new MangaNyaaSearchAdapter(searchNam, this);
 
@@ -853,6 +891,7 @@ void MangaTankobanService::cancel(QString volumeId)
     // Tombstone FIRST so a stray ingest/pack that completes after teardown is
     // ignored in onAcquired and never resurrects as ready.
     const QString state = m_acq.value(volumeId).value(QStringLiteral("state")).toString();
+    endLive(volumeId, tr("This download was cancelled."));
     m_tornDown.insert(volumeId);
     if (state == QStringLiteral("packing")) {
         if (m_packer)
@@ -888,6 +927,7 @@ QVariantMap MangaTankobanService::remove(QString volumeId)
                            == QStringLiteral("ready");
     if (!inflight && !ready)
         return DownloadFileOps::toMap({true, QString()});
+    endLive(volumeId, tr("This volume was deleted."));
     // Tombstone + arrest any in-flight acquisition so a late finish can't republish.
     m_tornDown.insert(volumeId);
     if (inflight) {
@@ -942,6 +982,111 @@ QVariantMap MangaTankobanService::statusOf(QString volumeId) const
 QVariantList MangaTankobanService::localPages(QString volumeId) const
 {
     return m_recoveryReady ? m_index->localPages(volumeId) : QVariantList{};
+}
+
+// ── Reading a volume while it downloads ─────────────────────────────────────
+
+double MangaTankobanService::startLive(QString volumeId, QString)
+{
+    if (!m_liveId.isEmpty()) stopLive(m_liveId, m_liveToken);
+    const QString state = statusOf(volumeId).value(QStringLiteral("state")).toString();
+    if (state != QStringLiteral("resolving") && state != QStringLiteral("queued")
+        && state != QStringLiteral("choosing") && state != QStringLiteral("downloading"))
+        return 0;
+    m_liveId = volumeId;
+    ++m_liveToken;
+    m_liveOver = false;
+    if (!m_livePoll) {
+        m_livePoll = new QTimer(this);
+        m_livePoll->setInterval(250);
+        connect(m_livePoll, &QTimer::timeout, this, &MangaTankobanService::pollLive);
+    }
+    m_livePoll->start();
+    return m_liveToken;
+}
+
+// Waits for the torrent to know its files and start, then opens the page stream on it.
+void MangaTankobanService::pollLive()
+{
+    const auto archive = m_transport->partialArchive(m_liveId);
+    if (archive.fileIndex < 0) {
+        // Someone is waiting to read this one, so it goes ahead of other queued downloads.
+        if (m_liveHash.isEmpty() && !archive.infoHash.isEmpty()
+            && DownloadQueue::instance().prioritize(QStringLiteral("volume-torrent:") + archive.infoHash))
+            m_liveHash = archive.infoHash;
+        return;
+    }
+    m_livePoll->stop();
+    const QString type = QFileInfo(archive.path).suffix().toLower();
+    if (type != QStringLiteral("cbz") && type != QStringLiteral("zip")) {
+        endLive(m_liveId, tr("This file opens when its download finishes."));
+        return;
+    }
+    auto* engine = m_transport->engine();
+    m_liveHash = archive.infoHash;
+    engine->readInOrder(m_liveHash, true);
+    const QString root = m_liveRoot.isEmpty() ? QDir::tempPath() + QStringLiteral("/colosseum-live") : m_liveRoot;
+    m_live = new ArchivePageStream(
+        {[engine, archive] { return engine->arrivedRanges(archive.infoHash, archive.fileIndex); },
+         [engine, archive](const QList<std::array<qint64, 3>>& ranges, bool replace) {
+             engine->wantSoon(archive.infoHash, archive.fileIndex, ranges, replace);
+         }},
+        archive.path, archive.size,
+        root + QStringLiteral("/%1-%2").arg(QCoreApplication::applicationPid()).arg(m_liveToken), this);
+    const QString id = m_liveId;
+    const double token = m_liveToken;
+    connect(m_live, &ArchivePageStream::listReady, this, [this, id, token](int count) {
+        qInfo() << "[MangaTankobanService] reading" << id << "while it downloads," << count << "pages";
+        emit liveManifestReady(id, count, token);
+    });
+    connect(m_live, &ArchivePageStream::pageReady, this, [this, id, token](int page, const QString& path) {
+        emit livePageReady(id, page, QUrl::fromLocalFile(path), token);
+    });
+    connect(m_live, &ArchivePageStream::failed, this, [this, id, token](int page, const QString& reason) {
+        qWarning() << "[MangaTankobanService] live page failed" << id << page << reason;
+        if (page >= 0) emit liveFailed(id, page, reason, token);
+        else if (token == m_liveToken) endLive(id, tr("This file opens when its download finishes."));
+    });
+}
+
+// Says once that no more pages will arrive. Pages already shown stay until stopLive.
+void MangaTankobanService::endLive(const QString& volumeId, const QString& reason)
+{
+    if (volumeId != m_liveId || volumeId.isEmpty() || m_liveOver) return;
+    m_liveOver = true;
+    if (m_livePoll) m_livePoll->stop();
+    if (m_live) m_live->releaseArchive();
+    emit liveFailed(volumeId, -1, reason, m_liveToken);
+}
+
+void MangaTankobanService::stopLive(QString volumeId, double token)
+{
+    if (volumeId != m_liveId || token != m_liveToken) return;
+    if (m_livePoll) m_livePoll->stop();
+    if (!m_liveHash.isEmpty() && m_transport->engine()) m_transport->engine()->readInOrder(m_liveHash, false);
+    m_liveId.clear();
+    m_liveHash.clear();
+    if (m_live) {
+        m_live->disconnect(this);
+        m_live->deleteLater();   // may be called from one of its own signals
+        m_live->releaseArchive();
+        m_live = nullptr;
+    }
+}
+
+QVariantList MangaTankobanService::livePages(QString volumeId) const
+{
+    return m_live && volumeId == m_liveId ? m_live->pages() : QVariantList{};
+}
+
+void MangaTankobanService::setLiveFocus(QString volumeId, int page, double token)
+{
+    if (m_live && volumeId == m_liveId && token == m_liveToken) m_live->setFocus(page);
+}
+
+void MangaTankobanService::retryLivePage(QString volumeId, int page, double token)
+{
+    if (m_live && volumeId == m_liveId && token == m_liveToken) m_live->retry(page);
 }
 
 QVariantList MangaTankobanService::downloadedVolumes() const
@@ -1202,6 +1347,7 @@ void MangaTankobanService::onTransportFinished(const QString& volumeId, const QS
     // through the REAL ingestor→index path (Task 5). onAcquired fires when the
     // index holds the ready volume.
     m_acq[volumeId] = QVariantMap{{QStringLiteral("state"), QStringLiteral("ingesting")}};
+    if (m_live && m_liveId == volumeId) m_live->releaseArchive();   // the file is about to move
     m_ingestor->ingestArchive(provenanceFor(vol, cand), archivePath);
 }
 
@@ -1218,6 +1364,9 @@ void MangaTankobanService::onAcquired(const QString& volumeId)
         m_index->remove(volumeId);
         return;
     }
+    // Someone is reading it: the pages still missing now come from the finished volume.
+    if (m_live && m_liveId == volumeId && !m_live->completeFrom(m_index->localPages(volumeId)))
+        endLive(volumeId, tr("The download finished. Open the volume again to read on."));
     emit finished(volumeId);
     if (m_volumes.contains(volumeId))
         emit volumesChanged(m_volumes.value(volumeId).seriesId);
@@ -1231,6 +1380,7 @@ void MangaTankobanService::onFailed(const QString& volumeId, const QString& reas
         m_acq.remove(volumeId);
         return;
     }
+    endLive(volumeId, tr("The download stopped."));
     m_acq[volumeId] = QVariantMap{{QStringLiteral("state"), QStringLiteral("failed")},
                                   {QStringLiteral("reason"), reason}};
     emit failed(volumeId, reason);
