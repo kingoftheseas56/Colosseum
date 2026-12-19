@@ -362,6 +362,7 @@ int live(const QString &sitesDir)
             std::cerr << "    resolve: " << qPrintable(facts.value(QStringLiteral("infoHash")))
                       << " narrator=" << qPrintable(facts.value(QStringLiteral("narrator")))
                       << " edition=" << qPrintable(facts.value(QStringLiteral("edition")))
+                      << " trackers=" << qPrintable(facts.value(QStringLiteral("trackers")))
                       << (why.isEmpty() ? "" : " error: ") << qPrintable(why) << '\n';
             check(facts.value(QStringLiteral("infoHash")).size() == 40,
                   qPrintable(QStringLiteral("%1 detail page gives the hash live").arg(run.first)));
