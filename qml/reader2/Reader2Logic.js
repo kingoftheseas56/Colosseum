@@ -1030,16 +1030,14 @@ function speedLabel(rate) {
 function readAlongModeValid_(mode) {
     return mode === "sentence" || mode === "word" || mode === "sentenceWord"
 }
-// Read Along papers: the plain pair, Reader 4's two stocks, then the photographed Paper Collection.
-var readAlongPapers = ["parchment", "glossy", "black", "white", "papyrus", "vellum", "washi", "laid", "wove",
+// Read Along papers: Reader 4's two stocks, then the photographed Paper Collection.
+var readAlongPapers = ["parchment", "glossy", "papyrus", "vellum", "washi", "laid", "wove",
                        "cream-book", "bible", "newsprint", "pulp", "midnight", "obsidian"]
-var readAlongPaperNames = ["Parchment", "Glossy", "Night", "Day", "Papyrus", "Vellum", "Washi", "Laid", "Wove",
+var readAlongPaperNames = ["Parchment", "Glossy", "Papyrus", "Vellum", "Washi", "Laid", "Wove",
                            "Cream", "Bible", "Newsprint", "Pulp", "Midnight", "Obsidian"]
 var motionEffects = ["Ink", "Breathe", "Ripple", "Typewriter", "Underline", "Focus", "Magnetic"]
 function narrationStock(name) {
     switch (name) {
-    case "black": return {bg:"#000000",fg:"#ffffff",accent:"#ffc957",dark:true}
-    case "white": return {bg:"#ffffff",fg:"#000000",accent:"#884213",dark:false}
     case "glossy": return {bg:"#f5f6fa",fg:"#233049",accent:"#255da3",dark:false}
     case "papyrus": return {bg:"#b2875b",fg:"#2a1608",accent:"#6b2a10",dark:false}
     case "vellum": return {bg:"#ebe4d3",fg:"#2e2418",accent:"#7a3b1c",dark:false}
@@ -1061,7 +1059,8 @@ function readAlongDefaults() {
 function applyReadAlongOptions_(v, patch) {
     var p = patch || {}
     if (motionEffects.indexOf(p.motion) >= 0) v.motion = p.motion
-    if (readAlongPapers.includes(p.paper)) v.paper = p.paper
+    const paper = p.paper === "black" ? "obsidian" : p.paper === "white" ? "glossy" : p.paper
+    if (readAlongPapers.includes(paper)) v.paper = paper
     if (typeof p.paperChosen === "boolean") v.paperChosen = p.paperChosen
     if (p.typeface === "Georgia" || p.typeface === "Literata") v.typeface = p.typeface
     if (Number.isFinite(p.size)) v.size = clamp_(Math.round(p.size), 16, 42)
@@ -1076,12 +1075,12 @@ function applyReadAlongOptions_(v, patch) {
     return v
 }
 // Old builds saved their black default alongside any motion or font edit.
-// Keep inherited stock distinct from an intentional choice, including Night.
+// Keep inherited stock distinct from an intentional choice, including a legacy Night selection.
 function withBookPaper(appearance, reader4, defaults) {
     var saved = (appearance || {}).readAlong || {}
     if (saved.paperChosen === true || (saved.paperChosen === undefined &&
             saved.paper && saved.paper !== "black" && saved.paper !== "parchment"))
-        return appearance
+        return mergeReadAlong(appearance, {})
     var prefs = reader4 && reader4.preferences
     if (typeof prefs === "string") {
         try { prefs = JSON.parse(prefs) } catch (e) { prefs = null }

@@ -293,7 +293,9 @@ TestCase {
         compare(Logic.withBookPaper(legacy, {preferences:"bad"}, {theme:"washi"}).readAlong.paper, "washi")
         shell.applyReadAlongPatch("paper", "black")
         const reopened = shell.bookAppearance(shell.appearanceStore, {})
-        compare(reopened.readAlong.paper, "black")
+        compare(reopened.readAlong.paper, "obsidian")
+        compare(Logic.withBookPaper({readAlong:{paper:"white"}}, {}, {}).readAlong.paper, "glossy")
+        compare(Logic.withBookPaper({readAlong:{paper:"black",paperChosen:true}}, {}, {}).readAlong.paper, "obsidian")
         verify(Logic.appearanceToPaper(reopened, true, true, 390).isDark)
     }
     function test_portraitSingleRow() {
@@ -390,7 +392,11 @@ TestCase {
         tryCompare(settings, "opened", true)
         verify(settings.y + settings.height <= settings.dock.y)
         compare(settings.section, "paper")
-        for (var name of ["glossy", "black", "white", "parchment"]) {
+        compare(Logic.readAlongPapers.length, 13)
+        compare(Logic.readAlongPaperNames.length, 13)
+        verify(!findChild(settings.contentItem, "readAlongPaper_black"))
+        verify(!findChild(settings.contentItem, "readAlongPaper_white"))
+        for (var name of Logic.readAlongPapers) {
             var stock = findChild(settings.contentItem, "readAlongPaper_" + name)
             verify(stock.visible)
             mouseClick(stock, stock.width / 2, stock.height / 2)
@@ -406,7 +412,7 @@ TestCase {
         verify(settings.width <= 352)
         verify(findChild(settings.contentItem, "readAlongFont_Literata").visible)
         verify(!findChild(settings.contentItem, "readAlongStyle_Ink").visible)
-        verify(!findChild(settings.contentItem, "readAlongPaper_white").visible)
+        verify(!findChild(settings.contentItem, "readAlongPaper_glossy").visible)
         // Spoken word: switches the same small pop-up to the seven animations.
         var motion = named("readAlongMotionButton")
         mouseClick(motion, motion.width / 2, motion.height / 2)
@@ -449,9 +455,9 @@ TestCase {
             compare(chrome.narrationPage.motion, effect)
             tryCompare(option.Accessible, "checked", true)
         }
-        var day = findChild(settings.contentItem, "readAlongPaper_white")
-        mouseClick(day, day.width/2, day.height/2)
-        compare(chrome.narrationPage.paper, "white")
+        var glossy = findChild(settings.contentItem, "readAlongPaper_glossy")
+        mouseClick(glossy, glossy.width/2, glossy.height/2)
+        compare(chrome.narrationPage.paper, "glossy")
         var plus = findChild(settings.contentItem, "A+")
         mouseClick(plus, plus.width/2, plus.height/2)
         compare(chrome.narrationPage.size, 26)

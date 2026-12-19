@@ -55,7 +55,7 @@ Pane {
         ["Sepia","#f6ecd7","#493523"], ["Night","#191c22","#d5d8df"],
         ["Solarized","#002b36","#a9bdbc"]]
     property var defaults: ({size:20,css:"",weight:0,face:"Book Default",line:1.5,word:0,para:0,align:"left"})
-    property var layoutDefaults: ({curl:true,invert:false,ruler:false,band:92,dim:42,bandY:40,mode:1,measure:mobile?91:80,follow:false,theme:mobile?"parchment":0,light:0,dark:3})
+    property var layoutDefaults: ({curl:true,invert:false,ruler:false,band:92,dim:42,bandY:40,mode:1,measure:mobile?91:80,follow:false,theme:"parchment",light:"parchment",dark:"midnight"})
     property var prefs: Object.assign({custom:[],marker:0},defaults,layoutDefaults)
     // Keep numeric preset and custom indices stable in existing libraries.
     // [label, paper, ink, key, accent, tint, control ink, photographed paper]
@@ -1547,7 +1547,7 @@ Pane {
                         onPick:i=>change({follow:i===0,theme:requestedTheme})
                     }
                     PrintButton {text:"Invert images in dark themes";chosen:prefs.invert;onClicked:change({invert:!prefs.invert})}
-                    PrintButton {text:"Reset paper";onClicked:change({theme:0,light:0,dark:3,follow:false,invert:false})}
+                    PrintButton {text:"Reset paper";onClicked:change({theme:"parchment",light:"parchment",dark:"midnight",follow:false,invert:false})}
                 }
                 Column {
                     visible:!themePrefs && !editor.visible;width:parent.width;spacing:8
@@ -1555,10 +1555,10 @@ Pane {
                     Grid {
                         columns:3;spacing:6;width:parent.width
                         Repeater {
-                            model:themes.concat(stocks)
+                            model:win.prefs.custom.concat(win.stocks)
                             Button {
                                 id:swatch
-                                readonly property var key:modelData[3]??index
+                                readonly property var key:modelData[3]??(win.presets.length+index)
                                 objectName:"reader4Theme"+key
                                 required property var modelData
                                 required property int index

@@ -50,7 +50,7 @@ Rectangle {
         source: {
             const paper = root.prefs?.paper
             if (paper === "parchment") return Qt.resolvedUrl("../../resources/reader2/parchment.jpg")
-            if (Logic.readAlongPapers.indexOf(paper) >= 4)
+            if (paper !== "glossy" && Logic.readAlongPapers.includes(paper))
                 return Qt.resolvedUrl("../../resources/reader2/papers/" + paper + ".jpg")
             return ""
         }

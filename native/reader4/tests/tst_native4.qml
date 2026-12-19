@@ -239,6 +239,7 @@ Item {
             for(const mode of [2,1,0]) {
                 v.change({mode:mode,theme:mode===1?"glossy":"parchment"})
                 tryCompare(v,"currentTheme",mode===1?"glossy":"parchment")
+                tryCompare(v,"columns",mode===2?2:1)
                 waitForRendering(v)
                 compare(book.width,v.width)
                 compare(book.height,v.height)
@@ -274,6 +275,9 @@ Item {
             mouseClick(findChild(v,"reader4Themes"))
             compare(v.panel,"theme")
             waitForRendering(v)
+            for (let i=0;i<5;++i) verify(!findChild(v,"reader4Theme"+i))
+            verify(findChild(v,"reader4Theme5").visible)
+            for (const stock of v.stocks) verify(findChild(v,"reader4Theme"+stock[3]).visible)
             mouseClick(findChild(v,"reader4Themeparchment"))
             tryCompare(v,"currentTheme","parchment")
             v.handleEscape()
@@ -320,7 +324,8 @@ Item {
         }
         function test_themeAndResume() {
             const path = Qt.resolvedUrl("../../../tests/lanista-seeds/biblio-long-epub-v1/books/long-book.epub").toString()
-            let view = createTemporaryObject(reader, parent, {bookPath:path})
+            // Exercise saved numeric palettes from before the paper collection.
+            let view = createTemporaryObject(reader, parent, {bookPath:path, bookDefaults:{theme:0}})
             verify(view.openBook())
             let state
             view.updated.connect(function(data) { state = data })
