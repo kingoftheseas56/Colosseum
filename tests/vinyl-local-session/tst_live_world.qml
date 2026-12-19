@@ -764,7 +764,7 @@ TestCase {
             ].join("\n"),
             "Item { id: shellVinylHud; anchors.fill: parent; z: 70; visible: taskbar.visible }",
             "App.Taskbar { id: taskbar; z: 900; pickerScene: win; pickerReducedMotion: true; activeId: sessionStore.activeId;",
-            "groups: [{appType:'vinyl', icon:'../assets/icons/music.svg', sessions:[win.musicRecord]}];",
+            "sessions: [win.musicRecord];",
             main.slice(start,end), switchHandler[0], "enabled: visible }", "}"
         ].join("\n");
         return Qt.createQmlObject(qml,host.contentItem,Qt.resolvedUrl("UniversePlayerShellFixture.qml"));
@@ -788,9 +788,9 @@ TestCase {
         tryCompare(dock,"width",shell.dock.pickerWidth);
         const tiles = findChild(shell.dock,"taskbarSessionTiles");
         tryVerify(() => tiles.opacity > 0.99);
-        const tile = tiles.children.find(child => child.isActive === true);
+        const tile = tiles.children.find(child => child.current === true);
         verify(tile !== undefined,"The real music tile already has the selected session");
-        const action = tile.children.find(child => child.accessibleName === "Vinyl");
+        const action = tile.children.find(child => child.accessibleName === shell.musicRecord.title);
         verify(action && action.enabled && action.visible);
         let requested = "";
         shell.dock.switchRequested.connect(id => requested = id);

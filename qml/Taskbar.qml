@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import "collections" as Collections
 import "TabIcons.js" as TabIcons
+import "DockOpenTitles.js" as OpenTitles
 
 Item {
     id: bar
@@ -26,7 +27,18 @@ Item {
 
     Theme { id: theme }
 
-    property var groups: (typeof Sessions !== "undefined") ? (Sessions.revision, Sessions.groups()) : []
+    // Everything open, in the order it was opened. Loaded music already has its button on this dock.
+    property var sessions: (typeof Sessions !== "undefined") ? (Sessions.revision, Sessions.list()) : []
+    readonly property var openTitles: Array.prototype.slice.call(sessions || [])
+        .filter(record => record.contentKind !== "music" || !vinylHudAvailable)
+    property var describeSession: record => OpenTitles.describe(record,
+        typeof Progress !== "undefined" ? Progress : null)
+    property var pagePicture: id => ""      // the page as it was left
+    property string landingId: ""           // a page is still folding into this title
+    property string playableId: ""          // the audiobook that can play from here
+    property bool playableSounding: false
+    property bool coversOnly: false         // another bar needs the room beside the dock
+    signal playToggleRequested(string id)
     property string activeId: (typeof Sessions !== "undefined") ? Sessions.activeId : ""
     property bool open: false
     property Item pickerScene
@@ -53,16 +65,19 @@ Item {
     readonly property int portraitButtonCount: 4
         + Number(extensionsActive) + Number(historyStatsActive) + Number(vinylHudAvailable)
         + Number(screenshotAvailable) + Number(recorderAvailable)
-    readonly property real portraitButtonWidths: portraitButtonCount * 48
+    readonly property real portraitButtonWidths: (portraitButtonCount + Math.min(1, openTitles.length)) * 48
     readonly property real portraitButtonSpacing: Math.max(0, Math.min(14,
-        (pickerWidth - 22 - portraitButtonWidths) / (portraitButtonCount - 1)))
-    readonly property int closedWidth: portraitDock && pickerScene
-        ? Math.min(pickerWidth, Math.ceil(22 + portraitButtonWidths + (portraitButtonCount - 1) * portraitButtonSpacing))
+        (pickerWidth - 22 - portraitButtonWidths - titlesGap) / (portraitButtonCount - 1 + Math.min(1, openTitles.length))))
+    readonly property int closedWidth: appsWidth + (titlesShown ? dockRow.spacing + titlesGap + sessionTiles.implicitWidth : 0)
+    readonly property int appsWidth: portraitDock && pickerScene
+        ? Math.min(pickerWidth, Math.ceil(22 + portraitButtonCount * 48 + (portraitButtonCount - 1) * portraitButtonSpacing))
         : (pickerScene
         ? 242 + (extensionsActive ? 54 : 0) + (historyStatsActive ? 54 : 0) : 188)
         + (vinylHudAvailable ? 54 : 0)
         + (screenshotAvailable ? 54 : 0)
         + (recorderAvailable ? 54 : 0)
+    readonly property bool titlesShown: openTitles.length > 0 && (!!pickerScene || open)
+    readonly property int titlesGap: openTitles.length > 0 ? 10 : 0     // room for the second gold divider
     property bool screenshotAvailable: false
     property bool recorderAvailable: false
     property bool recorderRecording: false
@@ -123,6 +138,7 @@ Item {
     }
 
     onOpenChanged: if (!open) fan.visible = false
+    onOpenTitlesChanged: if (!openTitles.some(record => record.id === preview.sessionId)) preview.sessionId = ""
     onPickerShownChanged: if (pickerShown) {
         picker.focusEntry()
         if (bar.tvMode) Qt.callLater(picker.focusTvEntry)
@@ -143,6 +159,7 @@ Item {
     onVisibleChanged: {
         if (!visible) open = false
         else if (pendingAutoReveal) reveal()
+        preview.sessionId = ""
     }
 
     // ---- auto-reveal (2026-07-04): a minimize extends the bar out of the icon so you SEE the
@@ -208,22 +225,19 @@ Item {
         onClicked: fan.visible = false
     }
 
-    function groupHasActive(group) {
-        var sessions = group.sessions || []
-        for (var i = 0; i < sessions.length; i++) {
-            if (sessions[i].id === bar.activeId) return true
-        }
-        return false
+    function openTitle(id) {
+        preview.sessionId = ""
+        bar.switchRequested(id)
+        bar.open = false
+        Qt.callLater(function() { startInput.forceActiveFocus(Qt.TabFocusReason) })
     }
-
-    // Session tiles are ICON CIRCLES now (Hemanth 2026-07-18, his three SVGs):
-    // the icon says which surface lives there — no world names on the bar.
-    function sessionIcon(group) {
-        var app = String(group.appType || "")
-        if (app === "tankoban") return "../assets/icons/comic-book.svg"
-        if (app === "biblio") return "../assets/icons/book-library.svg"
-        if (app === "theatre") return "../assets/icons/projector-theatre.svg"
-        return group.icon || ""
+    // Where a minimized page lands: its cover, or the pile that holds it.
+    function titleArt(id) {
+        for (let i = 0; i < titleRepeater.count; i++) {
+            const item = titleRepeater.itemAt(i)
+            if (item && item.record.id === id) return item.artItem
+        }
+        return pile.visible ? pileFace : null
     }
 
     Loader {
@@ -350,9 +364,7 @@ Item {
         y: parent.height - height - bar.bottomGap
         width: bar.pickerShown ? bar.pickerWidth
              : bar.legacyExpanded ? Math.min(bar.pickerWidth, 1720)
-             : bar.autoRevealed && bar.open && sessionTiles.implicitWidth > 0
-                 ? Math.min(bar.pickerWidth, bar.closedWidth + dockRow.spacing + sessionTiles.implicitWidth)
-                 : bar.closedWidth
+             : Math.min(bar.pickerWidth, bar.closedWidth)
         height: bar.closedSize
         radius: bar.dockExpanded ? 18 : bar.closedSize / 2
         clip: true
@@ -899,142 +911,165 @@ Item {
                 }
             }
 
-            // Session tiles — the dock's fill-width content.
+            // Open titles: cover and name, right of a second gold divider until they are closed.
             Row {
                 id: sessionTiles
                 objectName: "taskbarSessionTiles"
                 Layout.fillWidth: true
-                spacing: 10
-                opacity: bar.open ? 1 : 0
-                enabled: bar.open
+                Layout.preferredHeight: 48
+                Layout.alignment: Qt.AlignVCenter
+                Layout.leftMargin: bar.titlesShown ? bar.titlesGap : 0
+                spacing: 6
+                opacity: bar.titlesShown ? 1 : 0
+                enabled: bar.titlesShown
 
-                Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                readonly property bool compact: bar.portraitDock || bar.coversOnly
+                readonly property real budget: Math.max(48,
+                    bar.pickerWidth - bar.appsWidth - dockRow.spacing - bar.titlesGap)
+                readonly property int places: Math.max(1, Math.min(bar.coversOnly && !bar.portraitDock ? 3 : 99,
+                    Math.floor((budget + spacing) / (48 + spacing))))
+                readonly property int piled: bar.openTitles.length > places
+                    ? bar.openTitles.length - places + 1 : 0
+                readonly property var shown: bar.openTitles.slice(piled)
+                property var widths: []
+                function fit() {
+                    const natural = []
+                    for (let i = 0; i < titleRepeater.count; i++)
+                        natural.push(titleRepeater.itemAt(i)?.naturalWidth || 48)
+                    const room = budget - (piled ? 54 : 0) - spacing * Math.max(0, natural.length - 1)
+                    widths = OpenTitles.fitWidths(natural, room, 48)
+                }
+                onBudgetChanged: Qt.callLater(fit)
+                onShownChanged: Qt.callLater(fit)
+
+                Item {   // more titles than the dock has room for: the oldest share one place
+                    id: pile
+                    objectName: "taskbarTitlePile"
+                    visible: sessionTiles.piled > 0
+                    width: 48; height: 48
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 24
+                        color: pileInput.interactionActive ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.055)
+                    }
+                    Item {
+                        id: pileFace
+                        x: 9; y: 9
+                        width: 30; height: 30
+                        Repeater {
+                            model: pile.visible ? bar.openTitles.slice(0, sessionTiles.piled).slice(-3) : []
+                            RoundedPosterImage {
+                                required property var modelData
+                                required property int index
+                                x: 8 - index * 4; y: 3
+                                width: 24; height: 24
+                                radius: 7
+                                sources: [bar.describeSession(modelData).cover].filter(url => !!url)
+                            }
+                        }
+                    }
+                    Rectangle {
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.margins: 2
+                        width: Math.max(16, pileCount.implicitWidth + 8); height: 16; radius: 8
+                        color: Qt.rgba(0.10, 0.10, 0.13, 0.95)
+                        border.width: 1
+                        border.color: Qt.rgba(1, 1, 1, 0.22)
+                        Text {
+                            id: pileCount
+                            anchors.centerIn: parent
+                            text: sessionTiles.piled
+                            color: "#f1f1f4"
+                            font.pixelSize: 9
+                            font.weight: Font.DemiBold
+                        }
+                    }
+                    KeyboardAction {
+                        id: pileInput
+                        anchors.fill: parent
+                        focusRadius: 24
+                        accessibleName: qsTr("%n more open", "", sessionTiles.piled)
+                        onTriggered: fan.openFor(pile, bar.openTitles.slice(0, sessionTiles.piled), pileInput)
+                    }
+                }
 
                 Repeater {
-                    model: bar.groups
-                    // Windows-taskbar circles (Hemanth 2026-07-18): one icon circle per
-                    // surface — comic book / book library / projector — no world names.
-                    // Gold ring = the active session lives here; count chip = a stack
-                    // (click fans out, the fan rows still carry full titles + close).
-                    delegate: Rectangle {
-                        id: tile
+                    id: titleRepeater
+                    model: sessionTiles.shown
+                    delegate: DockOpenTitle {
+                        id: title
                         required property var modelData
-
-                        property bool isActive: bar.groupHasActive(modelData)
-                        property bool multi: (modelData.sessions || []).length > 1
-
-                        width: 46
-                        height: 46
-                        radius: 23
-                        color: tileInput.interactionActive || tile.isActive ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.055)
-                        border.width: tile.isActive ? 1.5 : 1
-                        border.color: tile.isActive ? Qt.rgba(0.94, 0.77, 0.29, 0.85)
-                                                    : Qt.rgba(1, 1, 1, 0.10)
-
-                        Image {
-                            anchors.centerIn: parent
-                            width: 24; height: 24
-                            sourceSize.width: 48; sourceSize.height: 48
-                            source: bar.sessionIcon(tile.modelData)
-                            fillMode: Image.PreserveAspectFit
-                            opacity: tileInput.interactionActive || tile.isActive ? 1 : 0.8
-                        }
-
-                        // stack count — the circle can't say "(3)" in words anymore
-                        Rectangle {
-                            visible: tile.multi
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            width: 16; height: 16; radius: 8
-                            color: Qt.rgba(0.10, 0.10, 0.13, 0.95)
-                            border.width: 1
-                            border.color: Qt.rgba(1, 1, 1, 0.22)
-                            Text {
-                                anchors.centerIn: parent
-                                text: (tile.modelData.sessions || []).length
-                                color: "#f1f1f4"
-                                font.pixelSize: 9
-                                font.weight: Font.DemiBold
-                            }
-                        }
-
-                        KeyboardAction {
-                            id: tileInput
-                            anchors.fill: parent
-                            accessibleName: {
-                                var sessions = tile.modelData.sessions || []
-                                if (sessions.length === 1) return sessions[0].title || "Open session"
-                                return "Open " + sessions.length + " sessions"
-                            }
-                            focusRadius: 23
-                            // Touch (Android): a finger can't hover or hit the 18px shoulder
-                            // close, so press-and-hold opens the fan for one session too; its
-                            // row carries the title and a finger-sized close.
-                            longPressEnabled: touchMetrics.androidHost
-                            onLongPressed: fan.openFor(tile, tile.modelData.sessions || [], tileInput)
-                            onTriggered: {
-                                var sessions = tile.modelData.sessions || []
-                                if (sessions.length === 1) {
-                                    bar.switchRequested(sessions[0].id)
-                                    bar.open = false
-                                    Qt.callLater(function() { startInput.forceActiveFocus(Qt.TabFocusReason) })
-                                } else {
-                                    fan.openFor(tile, sessions, tileInput)
-                                }
-                            }
-                        }
-                        Keys.onDeletePressed: {
-                            var sessions = tile.modelData.sessions || []
-                            if (sessions.length === 1) bar.closeRequested(sessions[0].id)
-                        }
-
-                        // Chrome-style close — single-session circles only (a stack fans
-                        // out; the fan rows carry their own close). Rides the circle's
-                        // top-right shoulder, painted on hover; click closes, not
-                        // switches, because it sits above tileMa in its corner.
-                        Item {
-                            id: tileClose
-                            visible: !tile.multi && !touchMetrics.androidHost
-                            anchors.right: parent.right
-                            anchors.rightMargin: -3
-                            anchors.top: parent.top
-                            anchors.topMargin: -3
-                            width: 18; height: 18
-                            opacity: tileInput.interactionActive ? 1 : 0
-                            Behavior on opacity { NumberAnimation { duration: 120 } }
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 9
-                                color: Qt.rgba(0.10, 0.10, 0.13, 0.95)
-                                border.width: 1
-                                border.color: Qt.rgba(1, 1, 1, 0.22)
-                            }
-                            Rectangle {
-                                width: 8; height: 1.4; radius: 1; anchors.centerIn: parent
-                                rotation: 45
-                                color: tileCloseMa.containsMouse ? "#efc15a" : "#9a9aa4"
-                            }
-                            Rectangle {
-                                width: 8; height: 1.4; radius: 1; anchors.centerIn: parent
-                                rotation: -45
-                                color: tileCloseMa.containsMouse ? "#efc15a" : "#9a9aa4"
-                            }
-
-                            MouseArea {
-                                id: tileCloseMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                enabled: tileClose.visible && tileInput.interactionActive
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: bar.closeRequested(tile.modelData.sessions[0].id)
-                            }
+                        required property int index
+                        objectName: "taskbarTitle_" + modelData.id
+                        record: modelData
+                        info: bar.describeSession(modelData)
+                        compact: sessionTiles.compact
+                        current: modelData.id === bar.activeId
+                        playing: modelData.id === bar.playableId && bar.playableSounding
+                        landing: modelData.id === bar.landingId
+                        touchHost: touchMetrics.androidHost || bar.portraitDock
+                        width: sessionTiles.widths[index] || 48
+                        onNaturalWidthChanged: Qt.callLater(sessionTiles.fit)
+                        onOpened: bar.openTitle(modelData.id)
+                        onClosed: bar.closeRequested(modelData.id)
+                        onHeld: fan.openFor(title, [modelData], title)
+                        onHoveredChanged: {
+                            if (touchHost) return
+                            if (hovered) preview.aim(title)
+                            else previewLeave.restart()
                         }
                     }
                 }
             }
 
         }
+
+        Rectangle {
+            objectName: "taskbarTitlesDivider"
+            visible: bar.titlesShown
+            x: dockRow.x + sessionTiles.x - Math.round((bar.titlesGap + dockRow.spacing) / 2)
+            anchors.verticalCenter: parent.verticalCenter
+            width: 1; height: 30
+            color: Qt.rgba(0.94, 0.77, 0.29, 0.42)
+        }
+    }
+
+    DockPagePreview {
+        id: preview
+        z: 4
+        property Item title: null
+        readonly property var record: bar.openTitles.find(each => each.id === sessionId) || null
+        function aim(item) {
+            previewLeave.stop()
+            title = item
+            if (shown) sessionId = item.record.id
+            else previewArrive.restart()
+        }
+        y: dock.y - height - 8
+        info: record ? bar.describeSession(record) : ({})
+        picture: record ? bar.pagePicture(record.id) : ""
+        shown: !!record && !fan.visible && bar.visible
+        canPlay: !!record && sessionId === bar.playableId
+        playing: canPlay && bar.playableSounding
+        onSessionIdChanged: if (title && sessionId.length) {
+            const middle = title.mapToItem(bar, title.width / 2, 0).x
+            x = Math.round(Math.max(bar.leftEdge, Math.min(bar.width - bar.leftEdge - width, middle - width / 2)))
+        }
+        onHoveredChanged: hovered ? previewLeave.stop() : previewLeave.restart()
+        onOpened: bar.openTitle(sessionId)
+        onClosed: bar.closeRequested(sessionId)
+        onPlayToggled: bar.playToggleRequested(sessionId)
+    }
+    Timer {
+        id: previewArrive
+        interval: 200
+        onTriggered: if (preview.title && preview.title.hovered) preview.sessionId = preview.title.record.id
+    }
+    Timer {
+        id: previewLeave
+        interval: 180
+        onTriggered: if (!preview.hovered && !(preview.title && preview.title.hovered)) preview.sessionId = ""
     }
 
     Rectangle {
@@ -1091,7 +1126,7 @@ Item {
                     width: parent.width
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
-                    Accessible.name: modelData.title || "Session"
+                    Accessible.name: bar.describeSession(modelData).name || "Session"
                     Accessible.description: "Enter opens this session. Delete closes it."
                     height: touchMetrics.androidHost ? 52 : 40
                     radius: 10
@@ -1117,7 +1152,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - 60
                         elide: Text.ElideRight
-                        text: modelData.title
+                        text: bar.describeSession(modelData).name
                         color: "#eaeaef"
                         font.pixelSize: 13
                     }

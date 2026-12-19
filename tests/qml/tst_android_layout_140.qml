@@ -71,7 +71,7 @@ TestCase {
         id: welcomeComponent
         Account.AccountWelcome { width: host.width; height: host.height }
     }
-    Component { id: taskbarComponent; App.Taskbar { groups: [] } }
+    Component { id: taskbarComponent; App.Taskbar { sessions: [] } }
     function test_taskbar_toggle_focus_follows_input_data() {
         return [{tag: "android-touch", android: true}, {tag: "desktop-pointer", android: false}]
     }

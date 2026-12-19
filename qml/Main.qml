@@ -5564,10 +5564,21 @@ Window {
         }
         Sessions.close(id)
     }
+    // Park the open title: photograph its page, take it down, fold the photo into the dock.
+    function parkSession() { if (!win.foldIntoDock()) Sessions.switchTo("") }
+    function foldIntoDock() {
+        const id = Sessions.activeId
+        if (!dockFlight.available) return false
+        // A native video window sits outside this scene, so a photo would miss the picture.
+        const native = win.playerOpen && win.nativePlayerControlsActive
+        const frame = native && playerLayer.item?.dockFrame ? playerLayer.item.dockFrame() : ""
+        if (native && !frame) return false
+        return dockFlight.park(id, () => { if (Sessions.activeId === id) Sessions.switchTo("") }, frame)
+    }
     function minimizePlayer() {
         if (win.smartPickPlayerPending) { win.closePlayer(); return }
         var rec = Sessions.get(Sessions.activeId)
-        if (rec && rec.contentKind === "movie") Sessions.switchTo("")
+        if (rec && rec.contentKind === "movie") win.parkSession()
         else win.closePlayer()                       // not session-run (legacy path): just drop it
     }
     function closePlayerSession() {
@@ -5593,7 +5604,7 @@ Window {
                 win.openComicSession(s.seriesTitle, s.seriesId, s.openChapterId, s.openEntryKind)
             }
         }
-        Sessions.switchTo("")
+        win.parkSession()
     }
     function closeComicReader() {
         var rec = Sessions.get(Sessions.activeId)
@@ -5642,7 +5653,7 @@ Window {
     }
     // Vault comic (standalone reader host) session verbs — mirror the comic reader verbs,
     // but the live surface is vaultComicLayer, not a series page.
-    function minimizeVaultComic() { Sessions.switchTo("") }
+    function minimizeVaultComic() { win.parkSession() }
     function closeVaultComic() {
         var rec = Sessions.get(Sessions.activeId)
         if (rec && rec.contentKind === "comic") win.closeSession(rec.id)
@@ -5658,7 +5669,7 @@ Window {
             if (!bookReaderLayer.active || !bookReaderLayer.bookPath.length) { win.closeBookReader(); return }
             win.openBookSession(bookReaderLayer.bookPath, bookReaderLayer.bookMeta)
         }
-        Sessions.switchTo("")
+        if (!win.foldIntoDock()) Sessions.switchTo("")
     }
     function closeBookReaderSession() {
         var rec = Sessions.get(Sessions.activeId)
@@ -7573,7 +7584,7 @@ Window {
         }
         onOpenExtensionsRequested: win.openExtensionsPage("biblio")
         openPlayerWindow: (route, book, jump, direct) => win.openListenWindow(route, book, jump, direct)
-        onParkPlayer: if (Sessions.get(Sessions.activeId).contentKind === "audiobook") Sessions.switchTo("")
+        onParkPlayer: if (Sessions.get(Sessions.activeId).contentKind === "audiobook") win.parkSession()
         onClosePlayer: win.closeListenWindow()
         onReadAlongRequested: (ebook, key) => win.openReadAlong(ebook, key)
         onReturnToReaderRequested: (id) => { if (Sessions.get(id).id) Sessions.switchTo(id) }
@@ -8892,11 +8903,23 @@ Window {
         onSwitchRequested: (id) => {
             const activate = () => {
                 developerToolsLayer.active = false
-                win.switchTaskbarSession(id)
+                if (id === Sessions.activeId || !dockFlight.raise(id, () => win.switchTaskbarSession(id)))
+                    win.switchTaskbarSession(id)
             }
             if (!win.guardNamedCollectionsNavigation(activate)) activate()
         }
         onCloseRequested: (id) => win.closeSession(id)
+        pagePicture: id => dockFlight.pictureUrl(id)
+        landingId: dockFlight.landingId
+        coversOnly: win.vinylWorldFront
+        // A parked audiobook keeps its place in the one audio engine, so it can play from the dock.
+        playableId: {
+            const rec = win.parkedAudioOwner ? Sessions.get(win.parkedAudioOwner) : null
+            return rec && rec.contentKind === "audiobook" && audioSession.ready
+                && audioSession.activePairKey === rec.target.recordingKey ? rec.id : ""
+        }
+        playableSounding: playableId.length > 0 && !audioSession.paused
+        onPlayToggleRequested: id => { if (id === playableId) audioSession.togglePlay() }
         onStartClicked: { /* Start menu is a later spec - placeholder */ }
         onOpenMediaClicked: {
             if (!win.localMediaAvailable) return
@@ -8962,6 +8985,24 @@ Window {
                 if (historyStatsLayer.active) win.closeHistoryStatsPage()
                 else win.openHistoryStatsPage()
             }
+        }
+    }
+
+    DockPageFlight {
+        id: dockFlight
+        anchors.fill: dockScene
+        z: 901     // over the dock it lands on
+        available: !win.androidHost && !win.televisionMode && !win.narrowPortrait
+        page: win.contentItem
+        landingItem: id => taskbar.titleArt(id)
+        coverFor: id => taskbar.describeSession(Sessions.get(id)).cover
+        reducedMotion: win.reducedMotion
+        surfaceReady: !bookReaderLayer.active || bookReaderLayer.item?.bookReady === true
+    }
+    Connections {
+        target: Sessions
+        function onChanged() {
+            dockFlight.keepOnly(Array.prototype.slice.call(Sessions.list()).map(record => record.id))
         }
     }
 

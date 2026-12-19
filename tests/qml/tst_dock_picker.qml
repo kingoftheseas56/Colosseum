@@ -1218,7 +1218,7 @@ Item {
         }
 
         function test_autoRevealShowsOnlyTheRealSession() {
-            bar.groups = [{ appType: "theatre", sessions: [{ id: "movie", title: "Movie" }] }]
+            bar.sessions = [{ id: "movie", appType: "theatre", contentKind: "movie", title: "Movie" }]
             sessions.clear()
             bar.visible = false
             bar.reveal()
@@ -1232,7 +1232,8 @@ Item {
             verify(!bar.pickerShown)
             verify(!findChild(bar, "taskbarOpenMedia").visible)
             verify(!findChild(bar, "taskbarExtensions").visible)
-            tryCompare(dock, "width", bar.closedWidth + 6 + strip.implicitWidth)
+            tryCompare(dock, "width", bar.closedWidth)
+            verify(bar.closedWidth > bar.appsWidth + strip.implicitWidth)
             verify(dock.width < picker.width)
             tryCompare(dock, "radius", bar.closedSize / 2)
             verify(strip.enabled && strip.implicitWidth > 0)
@@ -1242,7 +1243,7 @@ Item {
             bar.reveal()
             verify(bar.pickerShown)
             tryCompare(dock, "width", picker.width)
-            mouseClick(strip, 23, 23)
+            mouseClick(findChild(bar, "taskbarTitle_movie"), 23, 23)
             compare(sessions.count, 1)
             compare(sessions.signalArguments[0][0], "movie")
             verify(!bar.open)
