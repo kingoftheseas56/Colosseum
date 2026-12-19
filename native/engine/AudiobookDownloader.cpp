@@ -169,8 +169,7 @@ void AudiobookDownloader::setTorrentTransport(AudiobookTorrentTransport* transpo
             [this](quint64 generation, const QString& reason, AudiobookTorrentTransport::StallPhase phase) {
         if (!m_active || !m_active->nativeTorrent || m_active->generation != generation) return;
         using StallPhase = AudiobookTorrentTransport::StallPhase;
-        const QString stall = phase == StallPhase::FileList ? QStringLiteral("file-list")
-            : phase == StallPhase::AudioData ? QStringLiteral("audio-data") : QString();
+        const QString stall = phase == StallPhase::FileList ? QStringLiteral("file-list") : QString();
         failJob(m_active, reason, stall);
     });
     connect(transport, &QObject::destroyed, this, [this] {

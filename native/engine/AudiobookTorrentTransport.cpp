@@ -170,7 +170,7 @@ void AudiobookTorrentTransport::finish(bool success,int error) {
 void AudiobookTorrentTransport::start(quint64 g,const QString& hash,const QString& root,
                                      const QString& packTitle, const QString& packAuthor) {
     if(m_attempt)return;
-    m_attempt=std::make_unique<Attempt>();m_attempt->generation=g;m_attempt->hash=hash;m_attempt->age.start();m_attempt->activity.start();
+    m_attempt=std::make_unique<Attempt>();m_attempt->generation=g;m_attempt->hash=hash;m_attempt->age.start();
     m_attempt->packTitle=packTitle;
     m_attempt->packAuthor=packAuthor;
     QTimer::singleShot(0,this,[this,g,hash,root] {
@@ -252,13 +252,13 @@ void AudiobookTorrentTransport::admit(quint64 g,const QJsonArray& files) {
     const bool stillOwner=owns(*m_attempt);if(!self || !current(g) || m_attempt->ending)return;
     if(!stillOwner){end(g,"Audiobook torrent storage ownership changed.");return;}
     if(engine)engine->startPayload(hash);if(!self || !current(g) || m_attempt->ending)return;
-    m_attempt->admitted=true;m_attempt->activity.restart();setPhase(g,"downloading");
+    m_attempt->admitted=true;setPhase(g,"downloading");
 }
 void AudiobookTorrentTransport::poll(quint64 g) {
     if(!current(g))return;
     if(m_attempt->ending) {
         if(m_attempt->token.isEmpty())requestSettlement(g);
-        if(current(g) && m_attempt->settling.elapsed()>=m_timeouts.inactivityMs && !m_attempt->settlementWarned){m_attempt->settlementWarned=true;qWarning()<<"[AudiobookDownloader] waiting for confirmed removal; outcome remains unknown";}
+        if(current(g) && m_attempt->settling.elapsed()>=m_timeouts.settlementWarnMs && !m_attempt->settlementWarned){m_attempt->settlementWarned=true;qWarning()<<"[AudiobookDownloader] waiting for confirmed removal; outcome remains unknown";}
         return;
     }
     QPointer<AudiobookTorrentTransport> self(this);QPointer<IAudiobookTorrentEngine> engine=m_engine;
@@ -275,23 +275,17 @@ void AudiobookTorrentTransport::poll(quint64 g) {
         admit(g,files);if(!self || !current(g) || m_attempt->ending || !m_attempt->admitted)return;
     }
     const QString hash=m_attempt->hash;
-    if (auto *entry = DownloadQueue::instance().torrentEntry(hash); entry && entry->stopped) {
-        m_attempt->activity.restart();
-        return;
-    }
+    if (auto *entry = DownloadQueue::instance().torrentEntry(hash); entry && entry->stopped) return;
     const auto counts=engine->verifiedBytes(hash);
     if(!self || !current(g) || m_attempt->ending)return;
     qint64 received=0;bool complete=true;
     for(const auto& f:m_attempt->selected){const qint64 n=f.index<counts.size()?counts[f.index].toVariant().toLongLong():0;received+=qBound<qint64>(0,n,f.bytes);complete=complete&&n>=f.bytes;}
-    if(received!=m_attempt->received){m_attempt->received=received;m_attempt->activity.restart();const qint64 total=m_attempt->total;emit progress(g,received,total);if(!self || !current(g) || m_attempt->ending)return;}
+    if(received!=m_attempt->received){m_attempt->received=received;const qint64 total=m_attempt->total;emit progress(g,received,total);if(!self || !current(g) || m_attempt->ending)return;}
     const bool stillOwner=owns(*m_attempt);if(!self || !current(g) || m_attempt->ending)return;
     if(!stillOwner){end(g,"Audiobook torrent storage ownership changed.");return;}
     if(complete) {
         const Attempt snapshot=*m_attempt;QStringList paths;
         for(const auto& f:snapshot.selected){const QFileInfo info(f.path);if(!contained(snapshot.path,QDir(snapshot.path).relativeFilePath(f.path)) || !info.isFile() || info.isSymLink() || info.size()!=f.bytes || !info.canonicalFilePath().startsWith(snapshot.path+'/')){end(g,"Verified audiobook files are missing, incomplete, or outside private storage.");return;}paths.append(info.absoluteFilePath());}
         end(g,{},false,paths);
-    } else if (m_attempt->activity.elapsed() >= m_timeouts.inactivityMs) {
-        end(g, QStringLiteral("Audiobook download timed out without new verified file bytes."),
-            false, {}, StallPhase::AudioData);
     }
 }

@@ -7,10 +7,12 @@
 class AudiobookTorrentTransport final : public QObject {
     Q_OBJECT
 public:
-    enum class StallPhase { None, FileList, AudioData };
+    enum class StallPhase { None, FileList };
     Q_ENUM(StallPhase)
 
-    struct Timeouts { int metadataMs=120000; int inactivityMs=120000; int pollMs=250; };
+    // Only the file list has a deadline. Once the files are known, a slow or
+    // temporarily seedless torrent keeps waiting until it finishes or is cancelled.
+    struct Timeouts { int metadataMs=600000; int settlementWarnMs=120000; int pollMs=250; };
     explicit AudiobookTorrentTransport(IAudiobookTorrentEngine*,QObject* parent=nullptr);
     AudiobookTorrentTransport(IAudiobookTorrentEngine*,Timeouts,QObject* parent=nullptr);
     ~AudiobookTorrentTransport() override;
@@ -31,7 +33,7 @@ private:
         bool ending=false,cancelRequested=false,settlementWarned=false;
         QString phase="resolving",token,failure;QStringList manifestPaths,resultFiles;
         StallPhase stallPhase = StallPhase::None;
-        qint64 total=0,received=-1; QElapsedTimer age,activity,settling;
+        qint64 total=0,received=-1; QElapsedTimer age,settling;
     };
     bool current(quint64 generation) const;
     bool owns(const Attempt&) const;

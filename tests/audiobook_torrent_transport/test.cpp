@@ -273,13 +273,16 @@ private slots:
   transport.start(1,A,root.path());QTRY_COMPARE_WITH_TIMEOUT(failed.size(),1,500);
   QCOMPARE(engine.priorities.size(),0);QCOMPARE(engine.deletions,QList<bool>({false}));
  }
- void nativeInactivityAndNoAudioAreBounded() {
+ void slowPayloadKeepsWaitingAndNoAudioFails() {
   QTemporaryDir root(evidence+"/stall-XXXXXX");FakeEngine engine;engine.manifests[A]=FakeEngine::mixed();
   AudiobookTorrentTransport transport(&engine,{70,40,5});QSignalSpy failed(&transport,&AudiobookTorrentTransport::failed);
-  transport.start(1,A,root.path());QTRY_COMPARE_WITH_TIMEOUT(failed.size(),1,500);
-  QVERIFY(failed[0][1].toString().contains("without new verified"));QCOMPARE(engine.deletions,QList<bool>({true}));
+  QSignalSpy cancelled(&transport,&AudiobookTorrentTransport::cancelled);
+  // No bytes arrive for far longer than either limit: the download must stay alive.
+  transport.start(1,A,root.path());QTRY_COMPARE_WITH_TIMEOUT(engine.adds.size(),1,500);QTest::qWait(300);
+  QCOMPARE(failed.size(),0);QVERIFY(engine.deletions.isEmpty());
+  transport.cancel(1);QTRY_COMPARE_WITH_TIMEOUT(cancelled.size(),1,500);QCOMPARE(engine.deletions,QList<bool>({true}));
   engine.manifests[A]={QJsonObject{{"index",0},{"name","cover.jpg"},{"size",2}}};
-  transport.start(2,A,root.path());QTRY_COMPARE_WITH_TIMEOUT(failed.size(),2,500);QVERIFY(failed[1][1].toString().contains("no audio"));
+  transport.start(2,A,root.path());QTRY_COMPARE_WITH_TIMEOUT(failed.size(),1,500);QVERIFY(failed[0][1].toString().contains("no audio"));
  }
  void symlinkCannotEscapeOrDeleteOtherFiles() {
   QTemporaryDir root(evidence+"/symlink-XXXXXX");const QString outside=root.path()+"/outside.mp3";
@@ -493,7 +496,7 @@ private slots:
   QTest::addColumn<bool>("catalogue");
   QTest::addColumn<bool>("bundle");
   QTest::newRow("file list, title and author") << false << false;
-  QTest::newRow("audio bytes, catalogue recording") << true << false;
+  QTest::newRow("file list, catalogue recording") << true << false;
   QTest::newRow("bundle kept independent of catalogue recording") << true << true;
  }
 
@@ -505,10 +508,6 @@ private slots:
   AudioPairingStore pairing(root.path()+"/pairs.ini");
   FakeEngine engine;
   engine.manifests[B] = engine.manifests[C] = FakeEngine::mixed();
-  if (catalogue) {
-   engine.manifests[A] = FakeEngine::mixed();
-   engine.counts[A] = {0, 2, 0};
-  }
   QNetworkAccessManager nam;
   AudiobookDownloader books(&nam, nullptr);
   books.setPairing(&pairing);
@@ -539,9 +538,9 @@ private slots:
   QCOMPARE(stall.value("pairKey").toString(), pairKey);
   QCOMPARE(stall.value("workId").toString(), workId);
   QCOMPARE(stall.value("infoHash").toString(), A);
-  QCOMPARE(stall.value("stallPhase").toString(), catalogue ? "audio-data" : "file-list");
-  QCOMPARE(stall.value("received").toInt(), catalogue ? 2 : 0);
-  QCOMPARE(stall.value("total").toInt(), catalogue ? 5 : 0);
+  QCOMPARE(stall.value("stallPhase").toString(), "file-list");
+  QCOMPARE(stall.value("received").toInt(), 0);
+  QCOMPARE(stall.value("total").toInt(), 0);
 
   // Add an owned copy before replacing the failed release. Its files must survive.
   engine.autoComplete = true;
