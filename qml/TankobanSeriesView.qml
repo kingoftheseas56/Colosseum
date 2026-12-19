@@ -840,7 +840,7 @@ Item {
 
     function _inFlightVolumeState(state) {
         return state === "resolving" || state === "downloading"
-            || state === "ingesting" || state === "packing"
+            || state === "choosing" || state === "ingesting" || state === "packing"
     }
 
     function _clearReadIntent() {
@@ -898,7 +898,8 @@ Item {
         }
 
         var generation = page._beginReadIntent(id, false)
-        if (page._inFlightVolumeState(state)) return
+        // A volume waiting for its file to be picked opens its sources to ask.
+        if (state !== "choosing" && page._inFlightVolumeState(state)) return
 
         var row = page._volumeRow(id)
         if (!row) { page._invalidateReadIntent(); return }

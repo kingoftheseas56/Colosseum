@@ -50,6 +50,11 @@ TestCase {
                 removed(vid)
                 return { success: true }
             }
+            function chooseVolumeFile(vid, index) {
+                calls.push(["chooseVolumeFile", vid, index])
+                states[vid] = { state: "downloading" }
+                progress(vid, 0, 0)
+            }
             function cancel(vid) {
                 calls.push(["cancel", vid])
                 delete states[vid]
@@ -91,6 +96,54 @@ TestCase {
     function clickRow(sheet, index) {
         const row = rowAt(sheet, index)
         mouseClick(row, row.width / 2, row.height / 2)
+    }
+
+    function askWhichFile(sheet) {
+        sheet.service.states.v1 = { state: "choosing", infoHash: "first", files: [
+            { index: 4, name: "Deluxe A.cbz", sizeBytes: 1048576 },
+            { index: 6, name: "Deluxe B.cbz", sizeBytes: 1048576 }] }
+        sheet.service.progress("v1", 0, 0)
+    }
+
+    function test_unclearTorrentAsksForTheFile_data() {
+        return [{ tag: "wide", portrait: false }, { tag: "portrait", portrait: true }]
+    }
+    function test_unclearTorrentAsksForTheFile(data) {
+        const sheet = showSheet(false, data.portrait)
+        clickRow(sheet, 0)
+        askWhichFile(sheet)
+        const picker = findChild(sheet, "tankobanVolumeFilePicker")
+        verify(picker.visible)
+        compare(findChild(picker, "archivePickerTitle").text, "Which file is Vol. 1?")
+        verify(!findChild(sheet, "tankobanSourcesList").visible)
+        mouseClick(picker, picker.width / 2, 52 + 4 + 92 + 46) // the second file
+        const last = sheet.service.calls[sheet.service.calls.length - 1]
+        compare(last.join(), "chooseVolumeFile,v1,6")
+        verify(!picker.visible)
+        compare(sheet.livePhase, "live")
+    }
+
+    function test_turningEveryFileDownBringsTheReleasesBack() {
+        const sheet = showSheet(false)
+        clickRow(sheet, 0)
+        askWhichFile(sheet)
+        const picker = findChild(sheet, "tankobanVolumeFilePicker")
+        const none = findChild(picker, "archivePickerDecline")
+        mouseClick(none, none.width / 2, none.height / 2)
+        compare(sheet.service.calls[sheet.service.calls.length - 1].join(), "cancel,v1")
+        verify(!picker.visible)
+        compare(sheet.livePhase, "")
+        verify(findChild(sheet, "tankobanSourcesList").visible)
+    }
+
+    function test_reopeningAsksAgain() {
+        const sheet = showSheet(false)
+        clickRow(sheet, 0)
+        askWhichFile(sheet)
+        sheet.hide(true)
+        sheet.show({ volumeId: "v1", volumeNumber: 1 })
+        verify(sheet.choosing)
+        compare(sheet.pickedHash, "first")
     }
 
     function test_failureUnlocksRows_data() {

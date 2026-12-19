@@ -136,6 +136,10 @@ Item {
     property string liveActivity: ""
     property int stallInterval: 60000
     property bool liveStalled: false
+    // A volume whose torrent doesn't say which file it is: the user picks it here.
+    property string choosingId: ""
+    property var choosingFiles: []
+    readonly property bool choosing: choosingId.length > 0
     property bool _startingPick: false
     property string _startFailure: ""
     property string pickedHash: ""    // the Nyaa release that was picked (row match key)
@@ -243,6 +247,15 @@ Item {
             else sourcesBack.forceActiveFocus(Qt.PopupFocusReason)
         })
         requestSources()
+        // Left earlier with the question still open: ask it again.
+        var waiting = (sheet.isBatch ? sheet.batchIds.map(String) : [String(context.volumeId || "")])
+            .filter(function(id) { return id.length && sheet._status(id).state === "choosing" })
+        if (waiting.length) {
+            pickedHash = String(_status(waiting[0]).infoHash || "")
+            liveIds = waiting
+            livePhase = "live"
+            _refreshLive()
+        }
     }
 
     function requestSources() {
@@ -323,6 +336,7 @@ Item {
         liveIds = []; liveProgress = ({})
         livePhase = ""; liveFraction = -1; liveActivity = ""; liveStalled = false
         pickedHash = ""
+        choosingId = ""; choosingFiles = []
         _liveCloseTimer.stop()
         _liveFailTimer.stop()
         _liveStallTimer.stop()
@@ -335,12 +349,14 @@ Item {
 
     function _stillRunning(vid) {
         var state = _status(vid).state
-        return state === "resolving" || state === "downloading" || state === "ingesting" || state === "packing"
+        return state === "resolving" || state === "choosing" || state === "downloading"
+            || state === "ingesting" || state === "packing"
     }
 
     function _failLive(reason) {
         if (livePhase === "failed") return // Later batch ticks must not postpone the unlock.
         livePhase = "failed"
+        choosingId = ""; choosingFiles = []
         _liveCloseTimer.stop()
         _liveStallTimer.stop()
         var detail = String(reason || "").trim().replace(/[.!?]+$/, "") || qsTr("The download failed")
@@ -352,6 +368,7 @@ Item {
     function _refreshLive(progressChanged) {
         if (livePhase !== "live" && livePhase !== "done") return
         var done = 0, total = 0, allReady = true
+        var waitingId = "", waitingFiles = []
         var resolving = false, downloading = false, packing = false, ingesting = false
         for (var i = 0; i < liveIds.length; i++) {
             var vid = liveIds[i]
@@ -362,6 +379,10 @@ Item {
                 return
             }
             allReady = allReady && st === "ready"
+            if (st === "choosing" && !waitingId.length) {
+                waitingId = vid
+                waitingFiles = status.files || []
+            }
             resolving = resolving || st === "resolving"
             downloading = downloading || st === "downloading"
             packing = packing || st === "packing"
@@ -371,6 +392,14 @@ Item {
                 done += Number(p.done) || 0
                 total += Number(p.total)
             }
+        }
+        // Keep the same list while one question is open, so it doesn't lose its place.
+        if (waitingId !== choosingId) {
+            choosingFiles = waitingFiles
+            choosingId = waitingId
+            if (waitingId.length) Qt.callLater(function() {
+                if (sheet.open && sheet.choosing) filePicker.forceActiveFocus(Qt.PopupFocusReason)
+            })
         }
         if (allReady) {
             if (livePhase !== "done") {
@@ -386,7 +415,7 @@ Item {
             _liveCloseTimer.stop()
             livePhase = "live"
         }
-        liveActivity = packing ? "packing" : resolving ? "resolving" : ingesting ? "ingesting" : "downloading"
+        liveActivity = waitingId.length ? "choosing" : packing ? "packing" : resolving ? "resolving" : ingesting ? "ingesting" : "downloading"
         liveFraction = total > 0 ? Math.max(0, Math.min(1, done / total)) : -1
         if (!resolving && !downloading) {
             _liveStallTimer.stop()
@@ -404,6 +433,7 @@ Item {
                 ? "Ready — opening reader" : "Done — added to your shelf"
         if (livePhase === "failed") return "Failed — pick another source"
         if (liveStalled) return qsTr("No peers yet - try another source")
+        if (liveActivity === "choosing") return qsTr("Pick the file for this volume")
         if (liveActivity === "packing") return "Building from chapters…"
         if (liveActivity === "resolving") return "Resolving torrent…"
         if (liveActivity === "ingesting") return "Adding to library…"
@@ -460,6 +490,27 @@ Item {
             if (result && result.success === false) failed++
         }
         if (failed) toast(qsTr("Couldn't delete it. Check storage."), true)
+    }
+    function choosingTitle() {
+        var at = sheet.isBatch ? sheet.batchIds.map(String).indexOf(sheet.choosingId) : -1
+        var number = at >= 0 ? sheet.batchNumbers[at] : context.volumeNumber
+        return number !== undefined && String(number).length
+            ? qsTr("Which file is Vol. %1?").arg(number) : qsTr("Which file is this volume?")
+    }
+    function chooseVolumeFile(fileIndex) {
+        var s = sheet.serviceObject
+        if (s && sheet.choosing) s.chooseVolumeFile(sheet.choosingId, fileIndex)
+    }
+    // None of them is it: drop this volume only, and bring the releases back.
+    function declineFiles() {
+        var s = sheet.serviceObject
+        var id = sheet.choosingId
+        var rest = liveIds.filter(function(other) { return String(other) !== id })
+        if (rest.length) {
+            liveIds = rest
+            if (s) s.cancel(id)
+            _refreshLive()
+        } else cancelPick()
     }
     function openPick() {
         if (livePhase !== "done" || !liveIds.length) return
@@ -829,7 +880,7 @@ Item {
             id: tableHead
             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
             height: sheet.compactHeight ? 44 : 52
-            visible: sheet.rows.length > 0
+            visible: sheet.rows.length > 0 && !sheet.choosing
             Text {
                 anchors.left: parent.left; anchors.leftMargin: sheet.headerInset
                 anchors.verticalCenter: parent.verticalCenter
@@ -858,6 +909,7 @@ Item {
 
         Loader {
             readonly property bool setupRequired: !sheet.sourcesEnabled || sheet.installingTankorent
+            visible: !sheet.choosing
             anchors.centerIn: parent
             width: setupRequired ? Math.min(452, Math.max(0, parent.width - 24))
                                  : Math.max(0, parent.width - 80)
@@ -902,6 +954,20 @@ Item {
             }
         }
 
+        // The torrent doesn't say which file is this volume, so ask (comics' own picker).
+        ComicTorrentArchivePicker {
+            id: filePicker
+            objectName: "tankobanVolumeFilePicker"
+            anchors.fill: parent
+            visible: sheet.choosing
+            enabled: visible
+            files: sheet.choosingFiles
+            title: sheet.choosingTitle()
+            declineAvailable: true
+            onArchiveChosen: (fileIndex) => sheet.chooseVolumeFile(fileIndex)
+            onDeclined: sheet.declineFiles()
+        }
+
         ListView {
             id: list
             // `count` behind qml-get answers "did the search return anything" without pixels.
@@ -911,7 +977,7 @@ Item {
             anchors.bottom: parent.bottom
             anchors.topMargin: 4; anchors.bottomMargin: 8
             clip: true
-            visible: sheet.rows.length > 0
+            visible: sheet.rows.length > 0 && !sheet.choosing
             model: sheet.rows
             boundsBehavior: Flickable.StopAtBounds
             focusPolicy: sheet.rows.length > 0 ? Qt.TabFocus : Qt.NoFocus
@@ -1030,8 +1096,9 @@ Item {
                     Column {
                         id: sourceText
                         anchors.left: srcBadge.right; anchors.leftMargin: sheet.narrowPortrait ? 14 : 24
-                        anchors.right: phoneAction.visible ? phoneAction.left : pickBtn.left
-                        anchors.rightMargin: sheet.narrowPortrait ? 12 : 20
+                        anchors.right: pickBtn.left
+                        // Make room for Cancel / Delete, which sits outside this item.
+                        anchors.rightMargin: phoneAction.visible ? 10 + phoneAction.width + 12 : 12
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 7
 

@@ -94,6 +94,9 @@ public:
     // the torrent is removed (files deleted); otherwise the torrent keeps serving
     // the remaining volumes.
     bool cancel(const QString& volumeId);
+    // The user's answer to fileChoiceRequired: download exactly this file as the
+    // volume. False when the volume isn't waiting or the file wasn't offered.
+    bool chooseFile(const QString& volumeId, int fileIndex);
     // {state, done, total} for one volume ("none" when unknown).
     QVariantMap statusOf(const QString& volumeId) const;
     // Additive const accessor (Task 8 restart-resume): the PERSISTED ledger row
@@ -104,6 +107,9 @@ public:
 
 signals:
     void resolving(const QString& volumeId);
+    // The file list arrived but doesn't say which file is this volume. `files`
+    // holds {index, name, sizeBytes}; nothing downloads until chooseFile().
+    void fileChoiceRequired(const QString& volumeId, const QVariantList& files);
     void progress(const QString& volumeId, double received, double total);
     void finished(const QString& volumeId, const QString& archivePath);
     void failed(const QString& volumeId, const QString& reason);
@@ -127,11 +133,14 @@ private:
         // Arc 18 M6 indexed-identity expectation (-1 = none).
         int     expectIndex = -1;
         QString expectPath;
+        bool    resumed = false;  // expectation is this download's own earlier pick
+        QVariantList choices;     // non-empty = waiting for chooseFile()
     };
     struct Job {
         DownloadQueue::Ticket admission;
         QString infoHash;
         QString magnetUri;
+        QString releaseTitle;
         QString saveDir;
         bool    metadataKnown = false;
         bool    started = false;

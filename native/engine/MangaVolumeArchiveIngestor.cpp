@@ -97,7 +97,8 @@ bool isSupportedArchive(const QString& path)
 {
     static const QSet<QString> allowed{
         QStringLiteral("cbz"), QStringLiteral("cbr"),
-        QStringLiteral("cb7"), QStringLiteral("cbt"), QStringLiteral("zip")
+        QStringLiteral("cb7"), QStringLiteral("cbt"), QStringLiteral("zip"),
+        QStringLiteral("rar"), QStringLiteral("7z")
     };
     return allowed.contains(QFileInfo(path).suffix().toLower());
 }

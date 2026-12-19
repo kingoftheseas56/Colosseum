@@ -110,6 +110,46 @@ int main()
                 == PickFailure::CombinedArchive,
             "fractional target vs combined archive -> CombinedArchive");
 
+    // ── Real releases that failed on 2026-12-15 and 2026-08-12 ──────────────
+    require(pick("1", files({"v01.zip", "v02.zip", "v23.zip"}), "Dorohedoro v01-23 [digital]").index == 0,
+            "Dorohedoro: zip volumes are accepted");
+    require(pick("10", files({"[Tuxedo Time - Pocket Sized] Dragon Ball Kanzenban 10.cbz"}),
+                 "[Tuxedo Time - Pocket Sized] Dragon Ball V10 - SoM Kanzenban English").index == 0,
+            "Dragon Ball: a plain trailing number is accepted when the title agrees");
+    require(pick("1", files({"Ghost in the Shell (1995) (null-DCP).cbz"}),
+                 "Ghost in the Shell v01 (1995) (null-DCP) (Uncensored)").index == 0,
+            "Ghost in the Shell: the only archive of a single-volume release");
+
+    // ── Plain archives ──────────────────────────────────────────────────────
+    require(pick("2", files({"S v02.rar"})).index == 0 && pick("2", files({"S v02.7z"})).index == 0,
+            "rar and 7z accepted");
+    require(pick("2", files({"S v02.zip", "S v02.cbz"})).index == 1,
+            "a comic archive beats the same volume as a zip");
+    require(pick("2", files({"S v01.cbz", "S v02.zip"})).index == 1, "mixed pack still finds the zip");
+
+    // ── Plain numbers never guess ───────────────────────────────────────────
+    require(pick("2", files({"S 01.cbz", "S 02.cbz", "S 03 (Digital).cbz"}), "S v01-03").index == 1,
+            "plainly numbered pack");
+    require(pick("2", files({"S 01.cbz", "S 02.cbz"})).index == -1, "no title, no plain number");
+    require(pick("2", files({"S 001.cbz", "S 002.cbz", "S 040.cbz"}), "S v01-05").index == -1,
+            "numbers past the title's volumes are chapters");
+    require(pick("2", files({"S Chapter 2.cbz"}), "S v02").index == -1, "a chapter is not the volume");
+    require(pick("2", files({"S 02 (a).cbz", "S 02 (b).cbz"}), "S v01-03").failure == PickFailure::Ambiguous,
+            "two equal plain numbers stay ambiguous");
+    require(pick("3", files({"S 01-03.cbz"}), "S v01-03").index == -1, "a plain span is not its last volume");
+    require(pick("10", files({"Dragon Ball 11.cbz"}), "Dragon Ball v10").index == -1,
+            "a single file naming another number is refused");
+    require(pick("1", files({"Mob Psycho 100.cbz"}), "Mob Psycho 100 v01").index == 0,
+            "a number that belongs to the series name is fine");
+    require(pick("2", files({"S v05.cbz"}), "S v02").index == -1, "an explicit other volume always wins");
+
+    // ── What the user is asked ──────────────────────────────────────────────
+    require(choices("2", files({"S v02.cbz", "S Volume 02.cbr", "S v03.cbz"})).size() == 2,
+            "a tie offers only the equal files");
+    require(choices("2", files({"Part A.cbz", "S v05.cbz", "cover.jpg"})).size() == 1,
+            "only files that don't name another volume are offered");
+    require(choices("2", files({"S v05.cbz"})).isEmpty(), "clearly other volumes are never offered");
+
     std::cout << "MANGA_VOLUME_FILEPICKER_OK\n";
     return 0;
 }

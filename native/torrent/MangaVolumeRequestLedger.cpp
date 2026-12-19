@@ -25,6 +25,7 @@ VolumeRequestRow fromJson(const QJsonObject& o)
     r.savePath        = o.value(QStringLiteral("savePath")).toString();
     r.pickedFileIndex = o.value(QStringLiteral("pickedFileIndex")).toInt(-1);
     r.pickedFilePath = o.value(QStringLiteral("pickedFilePath")).toString();
+    r.releaseTitle = o.value(QStringLiteral("releaseTitle")).toString();
     r.expectedFileIndex = o.value(QStringLiteral("expectedFileIndex")).toInt(-1);
     r.expectedFilePath  = o.value(QStringLiteral("expectedFilePath")).toString();
     r.state           = o.value(QStringLiteral("state")).toString();
@@ -43,6 +44,7 @@ QJsonObject toJson(const VolumeRequestRow& r)
     o[QStringLiteral("savePath")]        = r.savePath;
     o[QStringLiteral("pickedFileIndex")] = r.pickedFileIndex;
     o[QStringLiteral("pickedFilePath")] = r.pickedFilePath;
+    if (!r.releaseTitle.isEmpty()) o[QStringLiteral("releaseTitle")] = r.releaseTitle;
     o[QStringLiteral("expectedFileIndex")] = r.expectedFileIndex;
     o[QStringLiteral("expectedFilePath")]  = r.expectedFilePath;
     o[QStringLiteral("state")]           = r.state;

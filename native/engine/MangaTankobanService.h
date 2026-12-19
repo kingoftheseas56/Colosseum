@@ -198,6 +198,9 @@ public:
     // The transport is already multi-intent (one Job per infoHash carrying an Intent
     // per volume, file priorities unioned), so this adds no download machinery.
     Q_INVOKABLE void downloadNyaaBatch(QStringList volumeIds, QString infoHash);
+    // Answer a volume in the "choosing" state (statusOf carries its `files`):
+    // download this file as the volume.
+    Q_INVOKABLE void chooseVolumeFile(QString volumeId, int fileIndex);
     Q_INVOKABLE void compileWeebCentral(QString volumeId);
     Q_INVOKABLE void cancel(QString volumeId);
     Q_INVOKABLE QVariantMap remove(QString volumeId);
@@ -211,7 +214,7 @@ public:
     QList<DownloadLocation::Item> managedDownloadItems() const;
     void refreshDownloadPaths();
     // Every acquisition currently in flight: {id, seriesTitle, label, state
-    // ("resolving"|"downloading"|"ingesting"|"packing"), done, total}.
+    // ("resolving"|"choosing"|"downloading"|"ingesting"|"packing"), done, total}.
     Q_INVOKABLE QVariantList activeVolumeJobs() const;
 
     // ── Test-only end-to-end self-test (COLOSSEUM_TANKOBAN_DLTEST) ─────────────

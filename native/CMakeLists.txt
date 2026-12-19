@@ -2771,6 +2771,10 @@ add_executable(manga_tankoban_logic_harness
     torrent/MangaVolumeIdentity.h
     torrent/MangaTorrentDiscovery.cpp
     torrent/MangaTorrentDiscovery.h
+    torrent/TankorentSiteIndexer.cpp
+    torrent/TorrentIndexer.cpp
+    torrent/TankorentSiteIndexer.h
+    torrent/TorrentIndexer.h
 )
 target_link_libraries(manga_tankoban_logic_harness PRIVATE colosseum_lexbor)
 target_include_directories(manga_tankoban_logic_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -2808,6 +2812,10 @@ add_executable(manga_nyaa_worker_harness
     torrent/MangaTorrentIndex.cpp
     torrent/MangaTorrentIndexer.cpp
     third_party/miniz/miniz.c
+    torrent/TankorentSiteIndexer.cpp
+    torrent/TorrentIndexer.cpp
+    torrent/TankorentSiteIndexer.h
+    torrent/TorrentIndexer.h
 )
 target_link_libraries(manga_nyaa_worker_harness PRIVATE colosseum_lexbor)
 target_include_directories(manga_nyaa_worker_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -2982,6 +2990,10 @@ add_executable(manga_tankoban_service_harness
     torrent/MangaTorrentIndexer.h
     torrent/IMangaTorrentMetainfoResolver.h
     third_party/miniz/miniz.c
+    torrent/TankorentSiteIndexer.cpp
+    torrent/TorrentIndexer.cpp
+    torrent/TankorentSiteIndexer.h
+    torrent/TorrentIndexer.h
 )
 target_link_libraries(manga_tankoban_service_harness PRIVATE colosseum_lexbor)
 target_include_directories(manga_tankoban_service_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -3033,8 +3045,13 @@ add_executable(manga_torrent_indexer_harness
     torrent/TankorentSiteResolver.cpp
     torrent/TankorentSiteResolver.h
     torrent/MangaTorrentDiscovery.cpp
+    torrent/MangaVolumeFilePicker.cpp
     torrent/MangaVolumeIdentity.cpp
     engine/MangaTankobanLogic.cpp
+    torrent/TankorentSiteIndexer.cpp
+    torrent/TorrentIndexer.cpp
+    torrent/TankorentSiteIndexer.h
+    torrent/TorrentIndexer.h
 )
 target_link_libraries(manga_torrent_indexer_harness PRIVATE colosseum_lexbor)
 target_include_directories(manga_torrent_indexer_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

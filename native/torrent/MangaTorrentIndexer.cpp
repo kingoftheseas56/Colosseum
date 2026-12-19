@@ -2,6 +2,7 @@
 #include "torrent/MangaTorrentIndexer.h"
 
 #include "engine/MangaTankobanLogic.h" // volumeId()
+#include "torrent/MangaVolumeFilePicker.h" // the accepted archive types
 #include "torrent/MangaVolumeIdentity.h" // the ONE shared volume-identity grammar
 
 #include <QFileInfo>
@@ -11,15 +12,12 @@
 namespace MangaTankoban {
 namespace {
 
-// Same accepted set as MangaVolumeFilePicker's gate (both are policy over the
-// shared grammar; neither owns the other).
-bool isComicArchive(const QString& name)
+// The download picker's own accepted set, so a volume verified here is one the
+// download can also find.
+bool isVolumeArchive(const QString& name)
 {
-    static const QSet<QString> exts{
-        QStringLiteral("cbz"), QStringLiteral("cbr"),
-        QStringLiteral("cb7"), QStringLiteral("cbt")
-    };
-    return exts.contains(QFileInfo(name).suffix().toLower());
+    return MangaVolumeFilePicker::isComicArchive(name)
+        || MangaVolumeFilePicker::isPlainArchive(name);
 }
 
 QString coverageKindText(MangaVolumeIdentity::CoverageKind kind)
@@ -110,7 +108,7 @@ bool MangaTorrentIndexer::indexCandidate(const SeriesSnapshot& series,
         f.fileIndex = mf.index;
         f.path = mf.path;
         f.size = mf.size;
-        f.archiveType = isComicArchive(mf.path)
+        f.archiveType = isVolumeArchive(mf.path)
                             ? QFileInfo(mf.path).suffix().toLower()
                             : QString();
         const MangaVolumeIdentity::VolumeCoverage cover =
@@ -148,7 +146,7 @@ bool MangaTorrentIndexer::indexCandidate(const SeriesSnapshot& series,
     };
     QHash<QString, QList<Hit>> perVolume; // canonical volume -> candidate hits
     for (const TorrentMetainfoFile& mf : meta.files) {
-        if (!isComicArchive(mf.path))
+        if (!isVolumeArchive(mf.path))
             continue;
         const MangaVolumeIdentity::VolumeCoverage cover =
             MangaVolumeIdentity::coverageForPath(mf.path);
@@ -202,7 +200,12 @@ bool MangaTorrentIndexer::indexCandidate(const SeriesSnapshot& series,
     // volume is ambiguous inside this torrent and NEITHER file maps.
     for (auto it = perVolume.constBegin(); it != perVolume.constEnd(); ++it) {
         const QString& canonical = it.key();
-        const QList<Hit>& hits = it.value();
+        QList<Hit> hits = it.value();
+        // Like the download picker: a zip beside a comic archive never ties it.
+        if (std::any_of(hits.cbegin(), hits.cend(), [](const Hit& h) {
+                return MangaVolumeFilePicker::isComicArchive(h.path); }))
+            hits.removeIf([](const Hit& h) {
+                return !MangaVolumeFilePicker::isComicArchive(h.path); });
         if (hits.size() > 1) {
             o.rejectedCount++;
             QStringList paths;

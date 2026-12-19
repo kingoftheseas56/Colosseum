@@ -38,6 +38,7 @@ struct VolumeRequestRow {
     QString state;  // awaiting_metadata / downloading / validating / completed / failed / cancelled
     QString coverUrl;
     QString pickedFilePath;
+    QString releaseTitle;  // the Nyaa title; helps name a file after a restart
 };
 
 class MangaVolumeRequestLedger {

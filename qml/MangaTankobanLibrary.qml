@@ -215,7 +215,7 @@ Item {
     }
 
     function _inFlight(state) {
-        return state === "resolving" || state === "ingesting" || state === "packing"
+        return state === "resolving" || state === "choosing" || state === "ingesting" || state === "packing"
             || state === "downloading"
     }
 
@@ -282,6 +282,7 @@ Item {
         if (root.localSourceFor(row)) return qsTr("My Source")
         var state = root.effectiveState(row)
         if (state === "failed") return "failed"
+        if (state === "choosing") return qsTr("pick a file")
         if (root._inFlight(state)) {
             var f = root.progressFraction(row)
             return (f >= 0 ? (Math.round(f * 100) + "% | ") : "") + "downloading"
@@ -392,7 +393,7 @@ Item {
     function downloadAction(row) {
         if (!row) return
         var state = root.effectiveState(row)
-        if (state === "ready" || root._inFlight(state)) return
+        if (state === "ready" || (state !== "choosing" && root._inFlight(state))) return
         root.chooseSource(String(row.id), "acquire")
     }
 
@@ -587,7 +588,7 @@ Item {
     readonly property bool currentDownloadEnabled: {
         if (!root.currentRow) return false
         var state = root.effectiveState(root.currentRow)
-        return state !== "ready" && !root._inFlight(state)
+        return state !== "ready" && (state === "choosing" || !root._inFlight(state))
     }
     readonly property real flowViewportHeight: flowViewport.height
     readonly property real maxScaledVolumeHeight: (root.bookHeight + root.captionHeight) * root.currentItemScale

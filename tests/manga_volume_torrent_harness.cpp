@@ -771,6 +771,60 @@ int main(int argc, char** argv)
         }
     }
 
+    // ── An unclear torrent asks; the answer downloads and survives a restart ──
+    {
+        QTemporaryDir dir;
+        const QString ledgerPath = dir.filePath(QStringLiteral("ledger.json"));
+        const QString hash = QString(40, QLatin1Char('e'));
+        const auto file = [](int index, const char* name) {
+            return QJsonObject{{"index", index}, {"name", name}, {"size", 10}};
+        };
+        const QJsonArray unclear{file(0, "Deluxe A.cbz"), file(1, "Deluxe B.cbz")};
+        VolumeRecord volume;
+        volume.id = QStringLiteral("ask:2"); volume.number = QStringLiteral("2");
+        volume.seriesId = QStringLiteral("ask");
+        MangaNyaaCandidate candidate;
+        candidate.infoHash = hash;
+        candidate.magnetUri = QStringLiteral("magnet:?xt=urn:btih:") + hash;
+        candidate.title = QStringLiteral("Series v01-02");
+        {
+            FakeEngine engine;
+            MangaVolumeTorrentDownloader d(&engine, ledgerPath, dir.filePath(QStringLiteral("dl")));
+            int failures = 0;
+            QVariantList offered;
+            QObject::connect(&d, &MangaVolumeTorrentDownloader::failed, &app,
+                             [&](const QString&, const QString&) { ++failures; });
+            QObject::connect(&d, &MangaVolumeTorrentDownloader::fileChoiceRequired, &app,
+                             [&](const QString&, const QVariantList& files) { offered = files; });
+            d.download(volume, candidate);
+            engine.emitMetadata(hash, unclear);
+            QCoreApplication::processEvents();
+            require(failures == 0 && offered.size() == 2, "an unclear torrent asks instead of failing");
+            require(d.statusOf(volume.id).value("state") == "choosing", "status says it is waiting");
+            require(engine.startedHashes.isEmpty(), "nothing downloads before the answer");
+            require(!d.chooseFile(volume.id, 7), "a file that was not offered is refused");
+        }
+        {
+            FakeEngine engine;
+            MangaVolumeTorrentDownloader d(&engine, ledgerPath, dir.filePath(QStringLiteral("dl")));
+            engine.emitMetadata(hash, unclear);
+            QCoreApplication::processEvents();
+            require(d.statusOf(volume.id).value("state") == "choosing", "the question survives a restart");
+            require(d.chooseFile(volume.id, 1), "an offered file is accepted");
+            require(engine.priorities == QVector<int>({0, 7}) && engine.startedHashes.size() == 1,
+                    "only the chosen file downloads");
+        }
+        {
+            FakeEngine engine;
+            MangaVolumeTorrentDownloader d(&engine, ledgerPath, dir.filePath(QStringLiteral("dl")));
+            engine.emitMetadata(hash, unclear);
+            require(d.statusOf(volume.id).value("state") == "downloading"
+                        && engine.priorities == QVector<int>({0, 7}),
+                    "the answer survives a restart");
+            require(d.cancel(volume.id), "cancel ends it");
+        }
+    }
+
     std::cout << "MANGA_VOLUME_TORRENT_OK\n";
     return 0;
 }

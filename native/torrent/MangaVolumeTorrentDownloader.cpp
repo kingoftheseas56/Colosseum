@@ -4,6 +4,7 @@
 #include "MangaVolumeFilePicker.h"
 
 #include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -124,6 +125,7 @@ void MangaVolumeTorrentDownloader::replayActive(const std::function<bool(const Q
             job = new Job;
             job->infoHash = row.infoHash;
             job->magnetUri = row.magnetUri;
+            job->releaseTitle = row.releaseTitle;
             job->saveDir = dir;
             m_jobs.insert(row.infoHash, job);
         } else if (identities(job->magnetUri) != identities(row.magnetUri)) {
@@ -138,6 +140,7 @@ void MangaVolumeTorrentDownloader::replayActive(const std::function<bool(const Q
         if (intent.expectIndex < 0 && !row.pickedFilePath.isEmpty()) {
             intent.expectIndex = row.pickedFileIndex;
             intent.expectPath = row.pickedFilePath;
+            intent.resumed = true;
         }
         job->intents.append(intent);
         m_hashByVolume.insert(row.volumeId, row.infoHash);
@@ -159,6 +162,7 @@ void MangaVolumeTorrentDownloader::attach(Job* job, bool replay)
         for (auto& intent : job->intents) {
             m_hashByVolume.remove(intent.volumeId);
             if (!replay) failIntent(intent, QStringLiteral("cannot open torrent or destination"));
+            else qWarning() << "[MangaVolumeTorrentDownloader] could not resume" << intent.volumeId << hash;
         }
         delete job;
         return;
@@ -196,6 +200,7 @@ void MangaVolumeTorrentDownloader::writeLedgerRow(Job* job, const VolumeRecord& 
     row.coverUrl        = volume.seriesCoverUrl;
     row.volumeNumber    = volume.number;
     row.savePath        = job->saveDir;
+    row.releaseTitle    = job->releaseTitle;
     row.pickedFileIndex = -1;
     row.expectedFileIndex = expectation.fileIndex;
     row.expectedFilePath  = expectation.filePath;
@@ -249,6 +254,7 @@ void MangaVolumeTorrentDownloader::download(const VolumeRecord& volume,
         job = new Job;
         job->infoHash  = hash;
         job->magnetUri = candidate.magnetUri;
+        job->releaseTitle = candidate.title;
         job->saveDir   = saveDirFor(hash);
         m_jobs.insert(hash, job);
 
@@ -278,6 +284,8 @@ void MangaVolumeTorrentDownloader::download(const VolumeRecord& volume,
         existing->lastProgressEmit = 0;
         existing->expectIndex      = expectation.fileIndex;
         existing->expectPath       = expectation.filePath;
+        existing->resumed          = false;
+        existing->choices.clear();
         m_hashByVolume.insert(volumeId, job->infoHash);
         writeLedgerRow(job, volume, QStringLiteral("awaiting_metadata"), expectation); // deliberate revive
         emit resolving(volumeId);
@@ -296,6 +304,7 @@ void MangaVolumeTorrentDownloader::download(const VolumeRecord& volume,
 void MangaVolumeTorrentDownloader::resolveJob(Job* job)
 {
     QVector<int> picked;
+    QList<QPair<QString, QVariantList>> asked;
     for (Intent& intent : job->intents) {
         if (intent.terminal)
             continue;
@@ -303,6 +312,8 @@ void MangaVolumeTorrentDownloader::resolveJob(Job* job)
             picked.append(intent.pickedIndex);
             continue;
         }
+        if (!intent.choices.isEmpty())
+            continue;                    // waiting for the user's pick
         // Arc 18 M6: an indexed intent re-resolves the canonical volume with the
         // live metadata and must land on EXACTLY the persisted file. A pick
         // failure, a different index, or a different path is an identity
@@ -311,8 +322,20 @@ void MangaVolumeTorrentDownloader::resolveJob(Job* job)
         if (intent.expectIndex >= 0) {
             QString expectedPath = intent.expectPath;
             expectedPath.replace(QLatin1Char('\\'), QLatin1Char('/'));
-            const MangaVolumeFilePicker::MangaVolumePick p =
-                MangaVolumeFilePicker::pick(intent.volumeNumber, job->files);
+            // A resumed download already chose its file, possibly with the user's
+            // help, so it only has to be the same file again.
+            MangaVolumeFilePicker::MangaVolumePick p;
+            if (intent.resumed) {
+                for (const auto& value : job->files) {
+                    const auto file = value.toObject();
+                    if (file.value("index").toInt(-1) != intent.expectIndex) continue;
+                    p.index = intent.expectIndex;
+                    p.path = file.value("name").toString();
+                    p.size = file.value("size").toInteger();
+                }
+            } else {
+                p = MangaVolumeFilePicker::pick(intent.volumeNumber, job->files);
+            }
             QString livePath = p.path;
             livePath.replace(QLatin1Char('\\'), QLatin1Char('/'));
             const bool confirmed =
@@ -331,8 +354,20 @@ void MangaVolumeTorrentDownloader::resolveJob(Job* job)
             intent.fileSize    = p.size;
         } else {
             const MangaVolumeFilePicker::MangaVolumePick p =
-                MangaVolumeFilePicker::pick(intent.volumeNumber, job->files);
+                MangaVolumeFilePicker::pick(intent.volumeNumber, job->files, job->releaseTitle);
             if (p.index < 0 || p.failure != MangaVolumeFilePicker::PickFailure::None) {
+                using MangaVolumeFilePicker::PickFailure;
+                if (p.failure == PickFailure::Ambiguous || p.failure == PickFailure::TargetMissing) {
+                    for (const auto& choice : MangaVolumeFilePicker::choices(intent.volumeNumber, job->files))
+                        intent.choices.append(QVariantMap{{"index", choice.index},
+                            {"name", QDir::fromNativeSeparators(choice.path)}, {"sizeBytes", choice.size}});
+                    if (!intent.choices.isEmpty()) {
+                        qInfo() << "[MangaVolumeTorrentDownloader]" << intent.volumeId << job->infoHash
+                                << "asking which of" << intent.choices.size() << "files it is";
+                        asked.append({intent.volumeId, intent.choices});
+                        continue;
+                    }
+                }
                 failIntent(intent, reasonFor(static_cast<int>(p.failure)));
                 continue;
             }
@@ -355,6 +390,14 @@ void MangaVolumeTorrentDownloader::resolveJob(Job* job)
         tearDown(job, /*deleteFiles=*/true);
         return;
     }
+    if (!asked.isEmpty())   // queued: an answer may re-enter this job
+        QMetaObject::invokeMethod(this, [this, asked] {
+            for (const auto& [volumeId, files] : asked)
+                if (statusOf(volumeId).value(QStringLiteral("state")) == QStringLiteral("choosing"))
+                    emit fileChoiceRequired(volumeId, files);
+        }, Qt::QueuedConnection);
+    if (picked.isEmpty())
+        return;   // every volume left is waiting for the user's pick
 
     const QVector<int> priorities =
         MangaVolumeFilePicker::unionPriorities(picked, job->files.size());
@@ -468,6 +511,30 @@ void MangaVolumeTorrentDownloader::onError(const QString& infoHash, const QStrin
     tearDown(job, /*deleteFiles=*/true);
 }
 
+bool MangaVolumeTorrentDownloader::chooseFile(const QString& volumeId, int fileIndex)
+{
+    Job* job = m_jobs.value(m_hashByVolume.value(volumeId));
+    Intent* intent = job ? intentFor(job, volumeId) : nullptr;
+    if (!intent || intent->terminal)
+        return false;
+    for (const auto& value : std::as_const(intent->choices)) {
+        const auto file = value.toMap();
+        if (file.value(QStringLiteral("index")).toInt() != fileIndex)
+            continue;
+        const QString name = file.value(QStringLiteral("name")).toString();
+        if (!safeFile(job->saveDir, name)) return false;
+        intent->pickedIndex = fileIndex;
+        intent->pickedName  = name;
+        intent->fileSize    = file.value(QStringLiteral("sizeBytes")).toLongLong();
+        intent->choices.clear();
+        m_ledger.markDownloading(volumeId, fileIndex, name);
+        qInfo() << "[MangaVolumeTorrentDownloader]" << volumeId << job->infoHash << "user picked" << name;
+        resolveJob(job);
+        return true;
+    }
+    return false;
+}
+
 bool MangaVolumeTorrentDownloader::cancel(const QString& volumeId)
 {
     const QString hash = m_hashByVolume.value(volumeId);
@@ -517,11 +584,16 @@ QVariantMap MangaVolumeTorrentDownloader::statusOf(const QString& volumeId) cons
             if (intent.volumeId != volumeId || intent.terminal)
                 continue;
             status[QStringLiteral("state")] =
+                !intent.choices.isEmpty() ? QStringLiteral("choosing") :
                 job->admission && !job->admission->running ? QStringLiteral("queued") :
                 (job->metadataKnown && intent.pickedIndex >= 0) ? QStringLiteral("downloading")
                                                                 : QStringLiteral("resolving");
             status[QStringLiteral("done")]  = static_cast<double>(intent.received);
             status[QStringLiteral("total")] = static_cast<double>(intent.fileSize);
+            if (!intent.choices.isEmpty()) {
+                status[QStringLiteral("files")] = intent.choices;
+                status[QStringLiteral("infoHash")] = job->infoHash;
+            }
             return status;
         }
     }

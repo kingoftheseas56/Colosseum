@@ -439,6 +439,18 @@ void MangaTankobanService::wireSignals()
             [this](const QString& volId) {
                 m_acq[volId] = QVariantMap{{QStringLiteral("state"), QStringLiteral("resolving")}};
             });
+    connect(m_transport, &MangaVolumeTorrentDownloader::fileChoiceRequired, this,
+            [this](const QString& volId, const QVariantList&) {
+                m_acq[volId] = m_transport->statusOf(volId);
+                emit progress(volId, 0, 0);   // every surface re-reads the state on this
+            });
+    // Every refusal and failure passes through this signal, so one line keeps
+    // the reason for all of them.
+    connect(this, &MangaTankobanService::failed, this, [this](const QString& volId, const QString& reason) {
+        const MangaNyaaCandidate chosen = m_chosen.value(volId);
+        qWarning().noquote() << "[MangaTankobanService] FAILED" << volId << chosen.infoHash
+                             << chosen.title << "-" << reason;
+    });
     connect(m_transport, &MangaVolumeTorrentDownloader::progress, this,
             [this](const QString& volId, double done, double total) {
                 m_acq[volId] = QVariantMap{{QStringLiteral("state"), QStringLiteral("downloading")},
@@ -795,6 +807,16 @@ void MangaTankobanService::downloadNyaaBatch(QStringList volumeIds, QString info
     }
 }
 
+void MangaTankobanService::chooseVolumeFile(QString volumeId, int fileIndex)
+{
+    if (statusOf(volumeId).value(QStringLiteral("state")) != QStringLiteral("choosing"))
+        return;
+    m_acq[volumeId] = QVariantMap{{QStringLiteral("state"), QStringLiteral("resolving")}};
+    if (!m_transport->chooseFile(volumeId, fileIndex))
+        m_acq[volumeId] = m_transport->statusOf(volumeId);
+    emit progress(volumeId, 0, 0);
+}
+
 void MangaTankobanService::compileWeebCentral(QString volumeId)
 {
     if (DownloadMediaPaths::moving()) {
@@ -909,7 +931,8 @@ QVariantMap MangaTankobanService::statusOf(QString volumeId) const
     // transport states are deliberately ignored so remove() truly clears to none.
     const QVariantMap t = m_transport->statusOf(volumeId);
     const QString ts = t.value(QStringLiteral("state")).toString();
-    if (ts == QStringLiteral("downloading") || ts == QStringLiteral("resolving"))
+    if (ts == QStringLiteral("downloading") || ts == QStringLiteral("resolving")
+        || ts == QStringLiteral("choosing"))
         return t;
     return QVariantMap{{QStringLiteral("state"), QStringLiteral("none")},
                        {QStringLiteral("done"), 0.0},
@@ -1217,6 +1240,7 @@ bool MangaTankobanService::isInFlight(const QString& volumeId) const
 {
     const QString s = m_acq.value(volumeId).value(QStringLiteral("state")).toString();
     return s == QStringLiteral("resolving") || s == QStringLiteral("downloading")
+        || s == QStringLiteral("choosing")
         || s == QStringLiteral("ingesting") || s == QStringLiteral("packing");
 }
 

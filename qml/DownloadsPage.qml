@@ -338,7 +338,8 @@ Item {
                 || state === "extracting"
                 // manga-volume acquisition states (MangaTankobanService) — a group entirely
                 // mid-pack or mid-ingest must still count as live, not "0 of N landed".
-                || state === "packing" || state === "ingesting";
+                || state === "packing" || state === "ingesting"
+                || state === "choosing"; // a volume waiting for its file to be picked
     }
 
     // ---- source-cooldown visibility (Task 11) ----
@@ -1143,6 +1144,8 @@ Item {
                                                         // from the swarm. Only Theatre genuinely picks among streams.
                                                         return wn + " · " + (w === "theatre" ? "resolving — finding the best stream"
                                                                                              : "resolving — reading the torrent");
+                                                    if (r0.state === "choosing")
+                                                        return qsTr("%1 · pick its file from the volume's sources").arg(wn);
                                                     if (r0.state === "extracting")
                                                         return wn + " · unpacking";
                                                     if (r0.state === "done")
@@ -1414,6 +1417,7 @@ Item {
                                                     : epRow.modelData.state === "resolving"
                                                         ? (grp.modelData.world === "theatre" ? "resolving — finding the best stream"
                                                                                              : "resolving — reading the torrent")
+                                                    : epRow.modelData.state === "choosing" ? qsTr("pick its file from the volume's sources")
                                                     : epRow.modelData.state === "queued" ? "queued — waits its turn"
                                                     : epRow.modelData.state === "paused" ? "paused — holds its place"
                                                     : epRow.modelData.state === "failed"

@@ -19,6 +19,10 @@ Item {
     // are derived from path/bytes below so both shapes render identically.
     property var files: []
     signal archiveChosen(int fileIndex)
+    // Optional: a question in place of the count, and a way to turn every file down.
+    property string title: ""
+    property bool declineAvailable: false
+    signal declined()
 
     Theme { id: t }
 
@@ -54,16 +58,29 @@ Item {
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
         height: 52
         Text {
+            objectName: "archivePickerTitle"
             anchors.left: parent.left; anchors.leftMargin: 26
+            anchors.right: headEnd.left; anchors.rightMargin: 12
+            elide: Text.ElideRight
             anchors.verticalCenter: parent.verticalCenter
-            text: picker.files.length + (picker.files.length === 1 ? " comic archive" : " comic archives")
+            text: picker.title.length ? picker.title : picker.files.length + (picker.files.length === 1 ? " comic archive" : " comic archives")
             color: t.ink; font.family: t.display; font.pixelSize: 16; font.weight: Font.DemiBold
         }
         Text {
+            id: headEnd
             anchors.right: parent.right; anchors.rightMargin: 26
             anchors.verticalCenter: parent.verticalCenter
-            text: "CHOOSE ONE"; color: t.gold; font.family: t.ui
-            font.pixelSize: 12; font.letterSpacing: 3
+            text: picker.declineAvailable ? qsTr("None of these") : "CHOOSE ONE"
+            color: t.gold; font.family: t.ui
+            font.pixelSize: picker.declineAvailable ? 13 : 12
+            font.letterSpacing: picker.declineAvailable ? 0 : 3
+            KeyboardAction {
+                objectName: "archivePickerDecline"
+                anchors.fill: parent; anchors.margins: -12
+                visible: picker.declineAvailable
+                accessibleName: qsTr("None of these files")
+                onTriggered: picker.declined()
+            }
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: t.edge }
     }
