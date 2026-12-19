@@ -47,6 +47,8 @@ struct FakeTorrent {
     QSet<qint64> pieces;
     QList<std::array<qint64, 3>> asked;
     int replaced = 0;
+    QList<QPair<qint64, qint64>> held;
+    int holds = 0, releases = 0;
     bool generous = true;      // deliver what is asked for
     bool announceOnly = false; // "have" a piece before its bytes are on disk
 
@@ -79,8 +81,21 @@ struct FakeTorrent {
                     QMutexLocker guard(&lock);
                     replaced += replace;
                     asked = ranges;
+                    for (const auto& r : ranges)
+                        for (qint64 p = r[0] / kPiece; p * kPiece < qMin<qint64>(r[0] + r[1], whole.size()); ++p)
+                            require(releases > 0 || pieces.contains(p)
+                                    || std::any_of(held.begin(), held.end(), [&](const auto& k) {
+                                           return k.first < (p + 1) * kPiece && k.first + k.second > p * kPiece; }),
+                                    "nothing is asked for while it is held back");
                     if (generous) for (const auto& r : ranges) deliver(r[0], r[1], !announceOnly);
-                }};
+                },
+                [this](const QList<QPair<qint64, qint64>>& keep) {
+                    QMutexLocker guard(&lock);
+                    require(releases == 0, "a released download is never held again");
+                    held = keep;
+                    ++holds;
+                },
+                [this] { QMutexLocker guard(&lock); ++releases; }};
     }
 };
 
@@ -141,6 +156,9 @@ int main(int argc, char** argv)
             require(waitFor([&] { return ready.contains(0); }), "page 1 arrives");
             require(count == kPages && stream.pages().size() == kPages, "the whole page list is known");
             require(fileBytes(ready[0]) == pageBytes(0), "page 1 is page 1, byte for byte");
+            require(torrent->holds > 0, "the rest waits for the opening pages");
+            { QMutexLocker guard(&torrent->lock); qint64 wanted = 0; for (const auto& k : torrent->held) wanted += k.second;
+              require(wanted > 0, "something is always wanted, or the torrent drops its seeds"); }
             require(waitFor([&] { return ready.contains(8); }), "eight pages ahead arrive");
             require(fileBytes(ready[8]) == pageBytes(8), "read-ahead page is right");
             require(!ready.contains(30), "pages far ahead were not asked for");
@@ -158,6 +176,7 @@ int main(int argc, char** argv)
 
             // The download ends: the rest comes from the finished volume.
             stream.releaseArchive();
+            require(torrent->releases == 1, "the reader letting go frees the download");
             QFile::remove(torrent->path);
             QVariantList local;
             for (int i = 0; i < kPages; ++i)
@@ -180,6 +199,13 @@ int main(int argc, char** argv)
         { QMutexLocker guard(&torrent->lock); torrent->announceOnly = false; torrent->deliver(0, torrent->whole.size()); }
         require(waitFor([&] { return ready; }) && !failed, "then the page opens");
     }
+    {   // Nobody here has the parts being asked for: the download must not wait for them.
+        auto torrent = fresh("e.cbz");
+        torrent->generous = false;
+        torrent->deliver(3 * kPiece, kPiece);
+        ArchivePageStream stream(torrent->source(), torrent->path, torrent->whole.size(), root.filePath("live-e"));
+        require(waitFor([&] { return torrent->releases == 1; }), "a stalled stream frees the download");
+    }
     {   // Finished before the page list was read.
         auto torrent = fresh("c.cbz");
         torrent->generous = false;
@@ -187,7 +213,9 @@ int main(int argc, char** argv)
         bool ready = false;
         QObject::connect(&stream, &ArchivePageStream::pageReady, [&](int p, const QString&) { ready |= p == 0; });
         require(!waitFor([&] { return ready; }, 500), "nothing arrived, nothing opens");
+        require(torrent->releases == 0, "still held");
         stream.releaseArchive();
+        require(torrent->releases == 1, "stopping early lets the download go");
         require(!stream.completeFrom({}), "an empty volume is refused");
         QVariantList local;
         for (int i = 0; i < kPages; ++i) local.append(QVariantMap{{"archive", whole}, {"entry", names[i]}});
@@ -200,6 +228,7 @@ int main(int argc, char** argv)
         int page = 0;
         QObject::connect(&stream, &ArchivePageStream::failed, [&](int p, const QString&) { page = p; });
         require(waitFor([&] { return page == -1; }), "says it can't be read early");
+        require(torrent->releases == 1, "and downloads normally");
     }
     std::cout << "ARCHIVE_PAGE_STREAM_OK\n";
     return 0;

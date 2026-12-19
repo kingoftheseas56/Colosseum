@@ -312,6 +312,10 @@ public:
     // pieceIdx, or library not built. Same Axis 1 territory as havePiece +
     // existing setFilePriorities — Agent 4B pre-offered HELP covers it.
     void setPiecePriority(const QString& infoHash, int pieceIdx, int priority);
+    // Until released, fetch only the pieces of this file that touch `keep` ({offset, length}).
+    // Pieces shared with another file are left alone. Cheap to repeat: it only sends changes.
+    void holdFilePieces(const QString& infoHash, int fileIndex,
+                        const QList<QPair<qint64, qint64>>& keep, bool hold);
 
     // Flush libtorrent's disk write cache for a specific torrent so all
     // downloaded pieces are immediately readable from disk via QFile.

@@ -9,7 +9,8 @@
 // The page order is CbzArchive::imageEntries' order: the finished volume uses the same
 // call, so page N here is page N once the download is done.
 //
-// All torrent and disk calls run on one worker thread; signals arrive on the owner's.
+// Pages are unpacked on one worker thread and the torrent is steered from another; signals
+// arrive on the owner's.
 
 #include <QFutureWatcher>
 #include <QHash>
@@ -18,12 +19,14 @@
 #include <QPair>
 #include <QSet>
 #include <QString>
+#include <QThread>
 #include <QThreadPool>
 #include <QTimer>
 #include <QVariantList>
 
 #include <array>
 #include <functional>
+#include <memory>
 
 namespace MangaTankoban {
 
@@ -32,6 +35,10 @@ struct ArchiveStreamSource {
     std::function<QList<QPair<qint64, qint64>>()> arrived;
     // {offset, length, ms from now}; `replace` drops earlier wishes first.
     std::function<void(const QList<std::array<qint64, 3>>&, bool replace)> want;
+    // Optional. Download only these {offset, length} parts until `release` (owner's thread).
+    // The others are called from two worker threads.
+    std::function<void(const QList<QPair<qint64, qint64>>&)> hold = {};
+    std::function<void()> release = {};
 };
 
 class ArchivePageStream final : public QObject {
@@ -63,6 +70,7 @@ signals:
 private:
     struct Page { QString entry, archive, file; qint64 begin = 0, length = 0; };
     struct Work;
+    class Window;
     struct Result {
         QString wish, error;
         qint64 listBegin = -1;
@@ -72,6 +80,7 @@ private:
     };
 
     void tick();
+    void endHold();
     void apply(const Result& result);
     static Result run(const Work& work);
 
@@ -86,6 +95,8 @@ private:
     qint64 m_listBegin = -1;      // where the page list starts, once known
     QString m_lastWish;
     bool m_refocused = true;
+    std::shared_ptr<Window> m_window;
+    std::unique_ptr<QThread> m_windowThread;   // set while only the window is downloading
     bool m_complete = false, m_stopped = false;
     QTimer m_timer;
     QThreadPool m_pool;

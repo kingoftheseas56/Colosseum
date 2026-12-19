@@ -1,7 +1,7 @@
 // Reading a manga volume while it downloads, through the REAL torrent engine and the real
 // service: bare magnet -> file list from a peer -> page 1 -> a jump -> the finished volume.
 // The only peer is a speed-limited seeder on this machine. Run by hand:
-//   manga_volume_stream_engine_harness [file.cbz] [MB/s]
+//   manga_volume_stream_engine_harness [file.cbz] [MB/s] [plain]     (plain: nobody reading)
 #include "engine/CbzArchive.h"
 #include "engine/MangaSynopsisEnricher.h"
 #include "engine/MangaTankobanService.h"
@@ -119,7 +119,10 @@ int main(int argc, char** argv)
         const int target = int(entries.size()) * 7 / 10;
         QString problem;
         double token = 0;
-        QObject::connect(&service, &MangaTankobanService::liveManifestReady, [&](const QString&, int n, double) { count = n; });
+        QObject::connect(&service, &MangaTankobanService::liveManifestReady, [&](const QString&, int n, double) {
+            count = n;
+            std::printf("  %.1fs page list\n", clock.elapsed() / 1000.);
+        });
         QObject::connect(&service, &MangaTankobanService::livePageReady, [&](const QString& id, int page, const QUrl& url, double) {
             pages[page] = url.toLocalFile();
             if (page == 0) page1 = clock.elapsed() / 1000.;
@@ -132,7 +135,10 @@ int main(int argc, char** argv)
         });
         QObject::connect(&service, &MangaTankobanService::liveFailed, [&](const QString&, int page, const QString& why, double) {
             problem = QString::number(page) + ' ' + why; });
-        QObject::connect(&service, &MangaTankobanService::finished, [&] { finished = true; });
+        QObject::connect(&service, &MangaTankobanService::finished, [&] {
+            finished = true;
+            std::printf("  %.1fs volume finished\n", clock.elapsed() / 1000.);
+        });
         QObject::connect(&service, &MangaTankobanService::failed, [&](const QString&, const QString& why) { problem = why; });
 
         VolumeRecord volume;
@@ -146,16 +152,52 @@ int main(int argc, char** argv)
         candidate.magnetUri = QStringLiteral("magnet:?xt=urn:btih:%1&tr=http%3A%2F%2F127.0.0.1%3A9%2Fannounce").arg(hash);
         clock.start();
         transport.download(volume, candidate);
-        token = service.startLive(volume.id, volume.seriesId);
-        require(token > 0, "a volume still finding its files can be read live");
+        const bool plain = argc > 3;
+        if (!plain) token = service.startLive(volume.id, volume.seriesId);
+        require(plain || token > 0, "a volume still finding its files can be read live");
         QTimer connectPeer;
         QObject::connect(&connectPeer, &QTimer::timeout, [&] {
             engine.addPeer(hash, QStringLiteral("127.0.0.1:%1").arg(seeder.listen_port())); });
         connectPeer.start(250);
-        while (clock.elapsed() < 240000 && problem.isEmpty() && !(finished && pages.size() == entries.size()))
+        // Where the time goes before page 1: finding the files, then each thing it waits for.
+        QTimer timeline;
+        qint64 arrivedBytes = -1;
+        QObject::connect(&timeline, &QTimer::timeout, [&] {
+            const auto partial = transport.partialArchive(volume.id);
+            if (page1 > 0 || partial.fileIndex < 0) return;
+            qint64 now = 0;
+            for (const auto& r : adapter.arrivedRanges(hash, partial.fileIndex)) now += r.second - r.first;
+            if (now != arrivedBytes)
+                std::printf("  %.1fs %.1f MB arrived\n", clock.elapsed() / 1000., now / 1e6);
+            arrivedBytes = now;
+        });
+        timeline.start(100);
+        // After that, one line whenever nothing has arrived for five seconds.
+        QTimer watch;
+        qint64 watched = -1, watchedAt = 0;
+        QObject::connect(&watch, &QTimer::timeout, [&] {
+            const auto partial = transport.partialArchive(volume.id);
+            if (partial.fileIndex < 0) return;
+            const auto ranges = adapter.arrivedRanges(hash, partial.fileIndex);
+            qint64 now = 0;
+            for (const auto& r : ranges) now += r.second - r.first;
+            if (now != watched) { watched = now; watchedAt = clock.elapsed(); return; }
+            if (clock.elapsed() - watchedAt < 5000) return;
+            watchedAt = clock.elapsed();
+            std::printf("  %.1fs STALLED at %.1f of %.1f MB, %d pages, %d peers, parts:", clock.elapsed() / 1000.,
+                        now / 1e6, partial.size / 1e6, int(pages.size()), int(engine.peersFor(hash).size()));
+            for (const auto& r : ranges) std::printf(" %.1f-%.1f", r.first / 1e6, r.second / 1e6);
+            for (const auto& row : engine.allStatuses())
+                std::printf(" state=%s down=%d", qPrintable(row.stateString), row.downloadRate);
+            std::puts("");
+        });
+        watch.start(500);
+        while (clock.elapsed() < 150000 && problem.isEmpty() && !(finished && (plain || pages.size() == entries.size())))
             app.processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents, 50);
         if (!problem.isEmpty()) std::printf("reported: %s\n", qPrintable(problem));
         require(problem.isEmpty(), "nothing failed");
+        if (plain) { engine.stop(); std::fflush(stdout); std::_Exit(finished ? 0 : 1); }
+        if (!finished) std::printf("not finished: %d of %d pages\n", int(pages.size()), int(entries.size()));
         require(opened && count == entries.size(), "opened with the whole page list");
         require(finished && pages.size() == entries.size(), "every page arrived and the volume finished");
         const double total = clock.elapsed() / 1000.;

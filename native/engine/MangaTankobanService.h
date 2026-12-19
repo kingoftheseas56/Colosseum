@@ -140,6 +140,8 @@ public:
     void wantSoon(const QString& infoHash, int fileIndex,
                   const QList<std::array<qint64, 3>>& ranges, bool replace) override;
     void readInOrder(const QString& infoHash, bool on) override;
+    void holdTo(const QString& infoHash, int fileIndex,
+                const QList<QPair<qint64, qint64>>& keep, bool hold) override;
 private:
     QHash<QString, QObject*> m_routes;
     TorrentEngine* m_engine = nullptr;

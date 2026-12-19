@@ -6,8 +6,11 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QMutex>
 #include <QSaveFile>
+#include <QThread>
 #include <QUrl>
+#include <QWaitCondition>
 #include <QtConcurrentRun>
 #include <QtEndian>
 
@@ -16,9 +19,16 @@
 namespace MangaTankoban {
 namespace {
 
-constexpr int kPollMs = 200;
+constexpr int kPollMs = 100;
 constexpr int kReadAhead = 8;
-constexpr int kMaxBadReads = 25;                 // ~5 s: long past any unwritten piece
+// Requests already sent can't be overtaken: with the whole file wanted, peers are asked for
+// about ten seconds of it at once and a jump waits behind that. So only a window ahead of the
+// reader is wanted, about this long at full speed and topped up every poll.
+constexpr int kWindowPollMs = 50;
+constexpr double kWindowSeconds = 2.5;
+constexpr qint64 kMinWindow = 4 * 1024 * 1024, kMaxWindow = 64 * 1024 * 1024;
+constexpr int kStalledMs = 5000;                 // peers lack the window's parts: want it all
+constexpr int kMaxBadReads = 50;                 // ~5 s: long past any unwritten piece
 constexpr qint64 kTail = 22 + 65535;             // end record + longest comment
 constexpr qint64 kHeaderSlack = 30 + 1024;       // local header, its name and extras
 
@@ -30,6 +40,97 @@ bool covers(const QList<QPair<qint64, qint64>>& ranges, qint64 begin, qint64 end
 
 } // namespace
 
+// Keeps a stretch ahead of the reader wanted. It has a thread of its own because it must never
+// run dry: a torrent that has everything it wants drops its seeds, and neither a slow disk nor
+// a busy GUI thread may cause that.
+class ArchivePageStream::Window {
+public:
+    Window(ArchiveStreamSource source, qint64 size) : m_source(std::move(source)), m_size(size) {}
+
+    // The reader is at `start`; `reading` {offset, length} is wanted whatever the window holds.
+    void move(qint64 start, const QList<QPair<qint64, qint64>>& reading)
+    {
+        QMutexLocker lock(&m_lock);
+        m_start = start;
+        m_reading = reading;
+        if (!m_stopped) fill(m_source.hold ? m_source.arrived() : QList<QPair<qint64, qint64>>{});
+    }
+    void stop()
+    {
+        QMutexLocker lock(&m_lock);
+        m_stopped = true;
+        m_wake.wakeAll();
+    }
+    // Runs until stop() (true), or until the peers turn out not to have what is wanted (false).
+    bool keepFilled()
+    {
+        QElapsedTimer rateClock, lastArrival;
+        rateClock.start();
+        lastArrival.start();
+        qint64 total = 0, rateFrom = 0;
+        QMutexLocker lock(&m_lock);
+        while (!m_stopped) {
+            const auto have = m_source.arrived();
+            qint64 now = 0;
+            for (const auto& range : have) now += range.second - range.first;
+            if (now > total) {
+                total = now;
+                lastArrival.start();
+            } else if (total > 0 && total < m_size && lastArrival.hasExpired(kStalledMs)) {
+                m_stopped = true;
+                return false;
+            }
+            if (const qint64 ms = rateClock.elapsed(); ms >= 1000) {
+                // The best speed seen: following a dip would shrink the window and keep it slow.
+                m_rate = qMax(m_rate, double(now - rateFrom) * 1000 / ms);
+                rateFrom = now;
+                rateClock.start();
+            }
+            fill(have);
+            m_wake.wait(&m_lock, kWindowPollMs);
+        }
+        return true;
+    }
+
+private:
+    void fill(const QList<QPair<qint64, qint64>>& have)
+    {
+        if (!m_source.hold) return;
+        const qint64 tail = qMax<qint64>(0, m_size - kTail);
+        auto keep = m_reading;
+        keep.append({tail, m_size - tail});
+        qint64 left = qBound(kMinWindow, qint64(m_rate * kWindowSeconds), kMaxWindow);
+        const auto want = [&](qint64 from, qint64 to) {
+            const qint64 gap = qMin(to - from, left);
+            if (gap <= 0) return;
+            keep.append({from, gap});
+            left -= gap;
+        };
+        // The next missing stretches from the reader on, then whatever was skipped before.
+        const auto stretch = [&](qint64 from, qint64 to) {
+            for (const auto& range : have) {
+                if (range.second <= from) continue;
+                want(from, qMin(range.first, to));
+                from = range.second;
+                if (from >= to) return;
+            }
+            want(from, to);
+        };
+        stretch(m_start, m_size);
+        stretch(0, m_start);
+        m_source.hold(keep);
+    }
+
+    ArchiveStreamSource m_source;
+    const qint64 m_size;
+    QMutex m_lock;
+    QWaitCondition m_wake;
+    QList<QPair<qint64, qint64>> m_reading;
+    qint64 m_start = 0;
+    double m_rate = 0;            // bytes per second
+    bool m_stopped = false;
+};
+
 struct ArchivePageStream::Work {
     ArchiveStreamSource source;
     QString archive, outDir, lastWish;
@@ -38,6 +139,7 @@ struct ArchivePageStream::Work {
     QList<int> missing;           // nearest to the reader first
     int focus = 0;
     bool complete = false, refocused = false;
+    std::shared_ptr<Window> window;
 };
 
 ArchivePageStream::ArchivePageStream(ArchiveStreamSource source, const QString& archivePath,
@@ -51,13 +153,22 @@ ArchivePageStream::ArchivePageStream(ArchiveStreamSource source, const QString& 
     connect(&m_watcher, &QFutureWatcher<Result>::finished, this, [this] {
         if (!m_stopped) apply(m_watcher.result());
     });
+    if (m_source.hold) {
+        m_window = std::make_shared<Window>(m_source, m_size);
+        m_windowThread.reset(QThread::create([this, window = m_window] {
+            if (!window->keepFilled())
+                QMetaObject::invokeMethod(this, &ArchivePageStream::endHold, Qt::QueuedConnection);
+        }));
+        m_windowThread->start();
+    } else {
+        m_window = std::make_shared<Window>(ArchiveStreamSource{}, m_size);
+    }
     m_timer.start(0);
 }
 
 ArchivePageStream::~ArchivePageStream()
 {
-    m_stopped = true;
-    m_pool.waitForDone();
+    releaseArchive();
     QDir(m_outDir).removeRecursively();
 }
 
@@ -98,6 +209,17 @@ void ArchivePageStream::releaseArchive()
     m_stopped = true;
     m_timer.stop();
     m_pool.waitForDone();
+    endHold();
+}
+
+// Lets the rest of the file download. Owner's thread.
+void ArchivePageStream::endHold()
+{
+    if (!m_windowThread) return;
+    m_window->stop();
+    m_windowThread->wait();
+    m_windowThread.reset();
+    if (m_source.release) m_source.release();
 }
 
 bool ArchivePageStream::completeFrom(const QVariantList& localPages)
@@ -131,6 +253,7 @@ void ArchivePageStream::tick()
     if (m_stopped || m_watcher.isRunning()) return;
     Work work{m_source, m_archive, m_outDir, m_lastWish, m_size, m_listBegin, m_pages, {}, m_focus,
               m_complete, std::exchange(m_refocused, false)};
+    work.window = m_window;
     for (int i = 0; i < m_files.size(); ++i)
         if (!m_files[i] && !m_failed.contains(i)) work.missing.append(i);
     if (!m_pages.isEmpty() && work.missing.isEmpty()) return;   // everything is here
@@ -182,6 +305,7 @@ ArchivePageStream::Result ArchivePageStream::run(const Work& work)
                 return out;
             }
             out.listBegin = begin;
+            work.window->move(0, {{out.listBegin, work.size - out.listBegin}});
         }
         // 2. The list itself (usually already inside the tail).
         if (!covers(have, out.listBegin, work.size)) {
@@ -226,6 +350,11 @@ ArchivePageStream::Result ArchivePageStream::run(const Work& work)
         if (wish.isEmpty())
             for (int i = work.focus; i < qMin<int>(pages.size(), work.focus + 1 + kReadAhead); ++i)
                 if (missing.contains(i) && !arrived(i)) wish.append(i);
+        // Before asking: a part that isn't wanted ignores its deadline.
+        QList<QPair<qint64, qint64>> reading{{out.listBegin, work.size - out.listBegin}};
+        for (int i = work.focus; i < qMin<int>(pages.size(), work.focus + 1 + kReadAhead); ++i)
+            reading.append({pages[i].begin, pages[i].length});
+        work.window->move(pages[qMin<int>(work.focus, pages.size() - 1)].begin, reading);
         QList<std::array<qint64, 3>> ranges;
         QString key;
         for (int i : std::as_const(wish)) {
@@ -261,6 +390,7 @@ void ArchivePageStream::apply(const Result& result)
     if (m_pages.isEmpty()) m_listBegin = result.listBegin;
     if (!result.error.isEmpty()) {
         m_stopped = true;
+        endHold();
         emit failed(-1, result.error);
         return;
     }

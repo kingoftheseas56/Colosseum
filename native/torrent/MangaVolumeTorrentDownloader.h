@@ -58,6 +58,8 @@ public:
     // {file offset, length, ms from now}. `replace` forgets earlier wishes first.
     virtual void wantSoon(const QString&, int, const QList<std::array<qint64, 3>>&, bool replace) { Q_UNUSED(replace); }
     virtual void readInOrder(const QString&, bool) {}
+    // Fetch only these {offset, length} parts of the file until released with hold = false.
+    virtual void holdTo(const QString&, int, const QList<QPair<qint64, qint64>>&, bool hold) { Q_UNUSED(hold); }
 signals:
     void metadataReady(const QString& infoHash, const QString& name, qint64 totalSize, const QJsonArray& files);
     void torrentProgress(const QString& infoHash, float fraction, int dl, int ul, int peers, int seeds);

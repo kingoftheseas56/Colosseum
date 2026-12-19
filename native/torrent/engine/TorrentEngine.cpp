@@ -2277,6 +2277,33 @@ void TorrentEngine::setPiecePriority(const QString& infoHash, int pieceIdx, int 
                               static_cast<lt::download_priority_t>(priority));
 }
 
+void TorrentEngine::holdFilePieces(const QString& infoHash, int fileIndex,
+                                   const QList<QPair<qint64, qint64>>& keep, bool hold)
+{
+    QMutexLocker lock(&m_mutex);
+    auto it = m_records.find(infoHash);
+    if (it == m_records.end() || !it->handle.is_valid()) return;
+    auto ti = it->handle.torrent_file();
+    if (!ti || fileIndex < 0 || fileIndex >= ti->num_files()) return;
+    const auto& files = ti->files();
+    const qint64 begin = files.file_offset(lt::file_index_t(fileIndex));
+    const qint64 end = begin + files.file_size(lt::file_index_t(fileIndex));
+    const qint64 length = ti->piece_length();
+    const auto now = it->handle.get_piece_priorities();
+    std::vector<std::pair<lt::piece_index_t, lt::download_priority_t>> changes;
+    for (qint64 piece = (begin + length - 1) / length; piece < qint64(now.size()); ++piece) {
+        const qint64 from = piece * length, to = qMin(from + length, qint64(ti->total_size()));
+        if (to > end) break;
+        const bool wanted = !hold || std::any_of(keep.begin(), keep.end(), [&](const auto& range) {
+            return begin + range.first < to && begin + range.first + range.second > from;
+        });
+        if (wanted != (now[size_t(piece)] != lt::dont_download))
+            changes.emplace_back(lt::piece_index_t(int(piece)),
+                                 wanted ? lt::default_priority : lt::dont_download);
+    }
+    if (!changes.empty()) it->handle.prioritize_pieces(changes);
+}
+
 // STREAM_ENGINE_REBUILD P3 — per-piece peer availability.
 // Walks handle.get_peer_info() counting peers whose bitfield has pieceIdx
 // set. Mirrors peersFor() at line 965 (same lock + snapshot shape). The
@@ -2467,6 +2494,7 @@ QJsonArray TorrentEngine::torrentFileProgress(const QString&, bool) const { retu
 bool TorrentEngine::haveContiguousBytes(const QString&, int, qint64, qint64) const { return false; }
 bool TorrentEngine::havePiece(const QString&, int) const { return false; }
 void TorrentEngine::setPiecePriority(const QString&, int, int) {}
+void TorrentEngine::holdFilePieces(const QString&, int, const QList<QPair<qint64, qint64>>&, bool) {}
 int TorrentEngine::peersWithPiece(const QString&, int) const { return -1; }
 TorrentEngine::PieceDiag TorrentEngine::pieceDiagnostic(const QString&, int) const { return {}; }
 TorrentEngine::MetadataFetchDiag TorrentEngine::metadataFetchDiagnostic(const QString&) const { return {}; }

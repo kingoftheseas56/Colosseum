@@ -300,9 +300,9 @@ QList<QPair<qint64, qint64>> MangaTorrentEngineAdapter::arrivedRanges(const QStr
                                                                        int fileIndex) const
 {
     if (!m_engine) return {};
-    const auto ranges = m_engine->fileByteRangesOfHavePieces(infoHash, fileIndex);
-    m_engine->flushCache(infoHash);   // so what arrived can be read from the file
-    return ranges;
+    // No flush: a part can be counted a moment before it is written, and the reader checks every
+    // page and tries again. Flushing on each poll made jumps wait for the disk.
+    return m_engine->fileByteRangesOfHavePieces(infoHash, fileIndex);
 }
 
 void MangaTorrentEngineAdapter::wantSoon(const QString& infoHash, int fileIndex,
@@ -322,6 +322,12 @@ void MangaTorrentEngineAdapter::wantSoon(const QString& infoHash, int fileIndex,
 void MangaTorrentEngineAdapter::readInOrder(const QString& infoHash, bool on)
 {
     if (m_engine) m_engine->setSequentialDownload(infoHash, on);
+}
+
+void MangaTorrentEngineAdapter::holdTo(const QString& infoHash, int fileIndex,
+                                       const QList<QPair<qint64, qint64>>& keep, bool hold)
+{
+    if (m_engine) m_engine->holdFilePieces(infoHash, fileIndex, keep, hold);
 }
 #endif // HAS_LIBTORRENT
 
@@ -998,7 +1004,7 @@ double MangaTankobanService::startLive(QString volumeId, QString)
     m_liveOver = false;
     if (!m_livePoll) {
         m_livePoll = new QTimer(this);
-        m_livePoll->setInterval(250);
+        m_livePoll->setInterval(50);
         connect(m_livePoll, &QTimer::timeout, this, &MangaTankobanService::pollLive);
     }
     m_livePoll->start();
@@ -1030,6 +1036,14 @@ void MangaTankobanService::pollLive()
         {[engine, archive] { return engine->arrivedRanges(archive.infoHash, archive.fileIndex); },
          [engine, archive](const QList<std::array<qint64, 3>>& ranges, bool replace) {
              engine->wantSoon(archive.infoHash, archive.fileIndex, ranges, replace);
+         },
+         [engine, archive](const QList<QPair<qint64, qint64>>& keep) {
+             engine->holdTo(archive.infoHash, archive.fileIndex, keep, true);
+         },
+         [this, engine, archive, volumeId = m_liveId] {
+             // Not for a volume that was cancelled meanwhile: that would want its file again.
+             if (m_transport->partialArchive(volumeId).fileIndex == archive.fileIndex)
+                 engine->holdTo(archive.infoHash, archive.fileIndex, {}, false);
          }},
         archive.path, archive.size,
         root + QStringLiteral("/%1-%2").arg(QCoreApplication::applicationPid()).arg(m_liveToken), this);
