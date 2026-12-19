@@ -8,6 +8,7 @@ Item {
 
     property var session
     property QtObject theme
+    property color trackInk: "white"
     // The streaming cache strip. The session reports how far the transport has actually buffered, in
     // seconds, and -1 when the question does not apply — a local file, or an origin that never
     // declared its length. -1 collapses this to 0 width, which is how the shipped player behaves for
@@ -70,7 +71,7 @@ Item {
         Rectangle { // track
             anchors.fill: parent
             radius: height / 2
-            color: Qt.rgba(1, 1, 1, 0.16)
+            color: Qt.alpha(root.trackInk, 0.16)
         }
         Rectangle { // buffered cache
             height: parent.height
