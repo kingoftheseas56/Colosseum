@@ -18,9 +18,13 @@ QSet<int> bookFiles(const QStringList& paths, const QVector<int>& priorities,
                     const QString& title, const QString& author)
 {
     static const QRegularExpression punctuation(QStringLiteral(R"([^\p{L}\p{M}\p{N}]+)"));
-    static const QRegularExpression ordinal(QStringLiteral(R"(^(?:(?:book|vol|volume) )?\d{1,3} )"));
+    static const QRegularExpression ordinal(QStringLiteral(R"(^(?:abk ?\d{1,3}(?: \d)?|(?:(?:book|vol|volume) )?\d{1,3}) )"));
     static const QRegularExpression track(QStringLiteral(
-        R"(^(?:(?:cd|disc|disk) \d+ )?(?:(?:ch|chapter|track|part|section) ?)?\d{1,4}$)"));
+        R"(^(?:(?:cd|disc|disk) \d+ )?(?:(?:ch|chapter|track|part|section|cd|disc|disk) ?)?\d{1,4}$)"));
+    // Folder extras that never name the book: "(X Series)", "[2010]", "Read by Y".
+    static const QRegularExpression extras(QStringLiteral(
+        R"([(\[][^)\]]*\b(?:series|\d{4})\b[^)\]]*[)\]]|[,\-\s]+(?:read|narrated) by .*$)"),
+        QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression disc(QStringLiteral(R"(^(?:disc|disk|cd) ?\d{1,3}$)"));
     const auto normalize = [](QString s) {
         return s.normalized(QString::NormalizationForm_KC).toCaseFolded().replace(punctuation, " ").trimmed();
@@ -36,8 +40,12 @@ QSet<int> bookFiles(const QStringList& paths, const QVector<int>& priorities,
         if (name.startsWith(writer + " ")) name.remove(0, writer.size()+1);
         return exact(name.remove(ordinal));
     };
+    const auto namedFolder = [&](QString folder) {
+        return named(normalize(folder)) || named(normalize(folder.remove(extras)));
+    };
     QSet<int> chosen;
     QString group;
+    bool unnumbered = false;
     for (int i=0; i<paths.size(); ++i) {
         if (!priorities[i]) continue;
         const QString& path = paths.at(i);
@@ -47,10 +55,12 @@ QSet<int> bookFiles(const QStringList& paths, const QVector<int>& priorities,
             folders.removeLast();
         QString identity;
         // A collection's root can itself be named after its first volume.
-        if (folders.size() >= 2 && named(normalize(folders.last()))) {
+        if (folders.size() >= 2 && namedFolder(folders.last())) {
             QString suffix = stem;
+            if (suffix.startsWith(writer + " ")) suffix.remove(0, writer.size()+1);
             if (suffix.startsWith(book + " ")) suffix.remove(0, book.size()+1);
-            if (!named(stem) && !track.match(suffix).hasMatch()) return {};
+            else if (suffix.endsWith(" " + book)) suffix.chop(book.size()+1);
+            if (!named(stem) && !track.match(suffix).hasMatch()) unnumbered = true;
             identity = folders.join('/') + '/';
         } else if (named(stem)) {
             identity = path;
@@ -61,6 +71,8 @@ QSet<int> bookFiles(const QStringList& paths, const QVector<int>& priorities,
         group = identity;
         chosen.insert(i);
     }
+    // A folder's only audio file is the book whatever it is called; several must be tracks.
+    if (unnumbered && chosen.size() != 1) return {};
     return chosen;
 }
 
@@ -259,17 +271,14 @@ void AudiobookTorrentTransport::admit(quint64 g,const QJsonArray& files) {
     for(int i=0;i<files.size();++i) {
         const auto row=files[i].toObject();QString path=row.value("name").toString();path.replace('\\','/');
         const qint64 size=row.value("size").toVariant().toLongLong();const auto parts=path.split('/');
-        // Padding files (".pad/<bytes>", BitTorrent v2/hybrid alignment) are never
-        // written to disk and may legitimately share a name; never select them.
-        static const QRegularExpression padding(QStringLiteral(R"(^\.pad/\d{1,19}$)"));
-        if(padding.match(path).hasMatch() && row.value("index").isDouble() && row.value("index").toDouble()==i
-           && row.value("size").isDouble() && size>=0) {
-            allPaths.append(path);continue;
-        }
+        // Padding files (".pad/<bytes>", BitTorrent v2/hybrid alignment, usually inside
+        // the torrent's own folder) are never written to disk and may share a name.
+        static const QRegularExpression padding(QStringLiteral(R"((?:^|/)\.pad/\d{1,19}$)"));
+        const bool pad=padding.match(path).hasMatch();
         if(!row.value("index").isDouble() || row.value("index").toDouble()!=i || !row.value("size").isDouble()
            || row.value("size").toDouble()!=double(size) || path.isEmpty() || path.size()>2048 || QDir::isAbsolutePath(path)
            || path.contains(':') || path.contains(QChar::Null) || parts.contains("..") || parts.contains(".") || parts.contains("")
-           || size<0 || paths.contains(path.toCaseFolded()) || !contained(root,path)) {
+           || size<0 || (!pad && paths.contains(path.toCaseFolded())) || !contained(root,path)) {
             end(g,"Audiobook file manifest contains an invalid storage path or index.");return;
         }
         paths.insert(path.toCaseFolded());allPaths.append(path);if(!audio(path))continue;

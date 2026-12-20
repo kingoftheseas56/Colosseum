@@ -212,6 +212,39 @@ private slots:
   QCOMPARE(engine.priorities,QList<QVector<int>>({{4,0,4,0}}));
   transport.cancel(1);
  }
+ void realCollectionGivesOneBook_data() {
+  QTest::addColumn<QString>("title");QTest::addColumn<QString>("folder");QTest::addColumn<int>("count");
+  QTest::newRow("slow-horses")<<"Slow Horses"<<"ABK01 Slow Horses"<<10;
+  QTest::newRow("dead-lions")<<"Dead Lions"<<"ABK02 Dead Lions"<<10;
+  QTest::newRow("spook-street")<<"Spook Street"<<"ABK04 Spook Street"<<17;
+  QTest::newRow("london-rules")<<"London Rules"<<"ABK05 London Rules"<<1;
+  QTest::newRow("slough-house")<<"Slough House"<<"ABK07 Slough House"<<1;
+  QTest::newRow("bad-actors")<<"Bad Actors"<<"ABK08 Bad Actors"<<15;
+  QTest::newRow("the-drop")<<"The Drop"<<"ABK5.5 The Drop"<<1;
+  QTest::newRow("secret-hours")<<"The Secret Hours"<<"The Secret Hours"<<13;
+ }
+ void realCollectionGivesOneBook() {
+  // The real 326-entry list of torrent d47299fb: 163 padding files in its own folder, some sharing a name.
+  QFETCH(QString,title);QFETCH(QString,folder);QFETCH(int,count);
+  QFile list(QFINDTESTDATA("slough_house_manifest.tsv"));QVERIFY(list.open(QIODevice::ReadOnly));
+  QJsonArray files;QStringList names;
+  while(!list.atEnd()) {
+   const auto row=QString::fromUtf8(list.readLine()).trimmed().split('\t');names.append(row[1]);
+   files.append(QJsonObject{{"index",int(files.size())},{"name",row[1]},{"size",row[0].toDouble()}});
+  }
+  QCOMPARE(files.size(),326);
+  QTemporaryDir root(evidence+"/collection-XXXXXX");FakeEngine engine;engine.manifests[A]=files;
+  AudiobookTorrentTransport transport(&engine,{1500,1500,5});
+  QSignalSpy failed(&transport,&AudiobookTorrentTransport::failed);
+  transport.start(1,A,root.path(),title,"Mick Herron");
+  QTRY_VERIFY_WITH_TIMEOUT(engine.payloadStarts==1 || failed.size()==1,1000);
+  QVERIFY2(failed.isEmpty(),failed.isEmpty()?"":qPrintable(failed[0][1].toString()));
+  int chosen=0;
+  for(int i=0;i<names.size();++i)if(engine.priorities[0][i]) {
+   ++chosen;QVERIFY2(names[i].section('\\',1,1).startsWith(folder),qPrintable(names[i]));
+  }
+  QCOMPARE(chosen,count);transport.cancel(1);
+ }
  void ambiguousPackDoesNotStart() {
   for(QString other: {"Pack/02 - Slow Horses.m4b","Pack/Slow Horses/other.mp3","Pack/02 - Dead Lions.m4b"}) {
    QTemporaryDir root(evidence+"/ambiguous-XXXXXX"); FakeEngine engine;
@@ -257,6 +290,8 @@ private slots:
   QTest::newRow("traversal")<<"../outside.mp3";QTest::newRow("absolute")<<"C:/outside.mp3";
   QTest::newRow("unc")<<"//server/outside.mp3";QTest::newRow("empty-segment")<<"Book//one.mp3";
   QTest::newRow("padding-traversal")<<".pad/../outside.mp3";
+  QTest::newRow("traversal-to-padding")<<"../.pad/12";QTest::newRow("absolute-padding")<<"C:/Book/.pad/12";
+  QTest::newRow("nested-traversal")<<"Book/../../.pad/12";
  }
  void paddingFilesAreSkipped() {
   // BitTorrent v2/hybrid padding: ".pad/<bytes>", never on disk, names may repeat.
@@ -406,6 +441,7 @@ private slots:
  void booksFromOneCollectionTakeTurns() {
   QTemporaryDir location;DownloadMediaPaths::install(location.path(), {}, {});
   FakeEngine engine;engine.manifests[A]={QJsonObject{{"index",0},{"name","Pack/One.m4b"},{"size",3}},QJsonObject{{"index",1},{"name","Pack/Two.m4b"},{"size",2}}};
+  engine.afterAdd=[&](const QString&,const QString&){engine.counts.clear();}; // a new folder starts empty
   QNetworkAccessManager nam;AudiobookDownloader books(&nam,nullptr);books.setTankorentEnabledCheck([]{return true;});
   books.setTorrentTransport(new AudiobookTorrentTransport(&engine,{5000,5000,5}));
   QSignalSpy done(&books,&AudiobookDownloader::finished),failed(&books,&AudiobookDownloader::failed);
