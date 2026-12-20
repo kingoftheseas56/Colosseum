@@ -3,8 +3,12 @@ name: Rehearse 1.8.0 on published desktop apps
 on:
   workflow_dispatch:
     inputs:
+      live:
+        description: Check discovery in the published 1.7.0 app after 1.8.0 goes live
+        type: boolean
+        default: false
       draft_release_id:
-        description: Private v1.8.0 draft with the signed manifests and exact packages
+        description: Exact 1.8.0 release ID
         required: false
         type: string
       source_sha:
@@ -24,19 +28,6 @@ on:
           - mac-linux
           - all
         default: all
-      windows_run_id:
-        description: For Windows only, receive an already qualified installer instead of a complete draft
-        required: false
-        type: string
-      windows_manifest_b64:
-        description: Base64 production-signed v1 manifest for a Windows-only rehearsal
-        required: false
-        type: string
-      windows_signature_b64:
-        description: Base64 detached signature for the Windows-only rehearsal manifest
-        required: false
-        type: string
-
 permissions:
   contents: read
 
@@ -76,31 +67,31 @@ jobs:
           DRAFT_RELEASE_ID: ${{ inputs.draft_release_id }}
           CANDIDATE_SOURCE: ${{ inputs.source_sha }}
           PACKAGE_FORMAT: ${{ matrix.format }}
-          WINDOWS_RUN_ID: ${{ inputs.windows_run_id }}
-          WINDOWS_MANIFEST_B64: ${{ inputs.windows_manifest_b64 }}
-          WINDOWS_SIGNATURE_B64: ${{ inputs.windows_signature_b64 }}
         run: |
           python tests/installer/rehearse_release_update.py receive \
             --stage "$RUNNER_TEMP/colosseum-upgrade" --format "$PACKAGE_FORMAT" \
             --draft-release-id "$DRAFT_RELEASE_ID" --source-sha "$CANDIDATE_SOURCE" \
-            --windows-run-id "$WINDOWS_RUN_ID"
+            ${{ inputs.live && '--live' || '' }}
+      - name: Install macOS native click helper
+        if: runner.os == 'macOS' && inputs.live
+        run: brew install cliclick
       - name: Install Linux desktop test prerequisites
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb xauth dbus-x11 curl ca-certificates \
+          sudo apt-get install -y --no-install-recommends xdotool xvfb xauth dbus-x11 curl ca-certificates \
             libgl1-mesa-dri libgl1 libegl1 libglx0 libopengl0 libdrm2 libgbm1 libvulkan1 \
             libva2 libva-drm2 libva-x11-2 libnss3 libnspr4 fontconfig fonts-dejavu-core pulseaudio pulseaudio-utils
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=colosseum_rehearsal
           pactl set-default-sink colosseum_rehearsal
-      - name: Open the update from the published app and complete installation
+      - name: Verify installed upgrade or live update discovery
         env:
           COLOSSEUM_REHEARSAL_UPDATER_ONLY: ${{ inputs.updater_only }}
           PACKAGE_FORMAT: ${{ matrix.format }}
         run: |
           harness=(python tests/installer/rehearse_release_update.py exercise \
-            --stage "$RUNNER_TEMP/colosseum-upgrade" --format "$PACKAGE_FORMAT")
+            --stage "$RUNNER_TEMP/colosseum-upgrade" --format "$PACKAGE_FORMAT" ${{ inputs.live && '--live' || '' }})
           if [[ "$PACKAGE_FORMAT" == "deb" || "$PACKAGE_FORMAT" == "appimage" ]]; then
             dbus-run-session -- xvfb-run -a -s '-screen 0 1920x1080x24' "${harness[@]}"
           else
@@ -114,6 +105,7 @@ jobs:
           retention-days: 14
           path: |
             ${{ runner.temp }}/colosseum-upgrade/*.log
+            ${{ runner.temp }}/colosseum-upgrade/live-discovery.json
             ${{ runner.temp }}/colosseum-upgrade/upgrade-receipt.json
             ${{ runner.temp }}/colosseum-upgrade/vinyl-playback-receipt.json
             ${{ runner.temp }}/colosseum-upgrade/vinyl-essentials.png

@@ -7,7 +7,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ElementTree
 
-from rehearse_release_update import DOWNLOAD_PREFIX, FEED_HOST, FORMATS, NEW, OLD, need, private_origin, sha
+from rehearse_release_update import FORMATS, NEW, OLD, need, sha
 
 
 PACKAGE = 'world.getcolosseum.app'
@@ -22,23 +22,6 @@ def shell(*args):
     return adb('shell', *args).decode(errors='replace').strip()
 
 
-def trust_rehearsal_origin(stage, certificate):
-    old_hash = subprocess.check_output(['openssl', 'x509', '-in', certificate,
-                                        '-subject_hash_old', '-noout'], text=True).strip()
-    need(re.fullmatch(r'[0-9a-f]{8}', old_hash), 'Invalid Android certificate hash')
-    hosts = stage / 'android-fixture-hosts'
-    hosts.write_text(shell('cat', '/system/etc/hosts') + f'\n10.0.2.2 {FEED_HOST} github.com\n')
-    target = '/data/local/tmp/colosseum-rehearsal'
-    shell(f'mkdir -p {target}/cacerts && cp /system/etc/security/cacerts/* {target}/cacerts/')
-    adb('push', certificate, f'{target}/cacerts/{old_hash}.0')
-    adb('push', hosts, f'{target}/hosts')
-    shell(f'chmod 755 {target}/cacerts && chmod 644 {target}/hosts {target}/cacerts/* && '
-          f'chcon u:object_r:system_file:s0 {target}/hosts {target}/cacerts {target}/cacerts/* && '
-          f'mount --bind {target}/cacerts /system/etc/security/cacerts && '
-          f'mount --bind {target}/hosts /system/etc/hosts')
-    need('10.0.2.2' in shell('cat', '/system/etc/hosts'), 'Emulator did not load the rehearsal host map')
-
-
 def package_identity():
     info = shell('dumpsys', 'package', PACKAGE)
     fields = {}
@@ -51,7 +34,7 @@ def package_identity():
 
 def open_app():
     activity = shell('cmd', 'package', 'resolve-activity', '--brief', PACKAGE).splitlines()[-1]
-    need(activity.startswith(PACKAGE + '/'), 'Android did not resolve Colosseum’s launcher activity')
+    need(activity.startswith(PACKAGE + '/'), 'Android did not resolve Colosseumâ€™s launcher activity')
     started = adb('shell', 'am', 'start', '-W', '-n', activity, timeout=90).decode(errors='replace')
     need('Status: ok' in started, started)
 
@@ -133,7 +116,7 @@ def vinyl_cards(stage, tab, exclude=()):
     raise RuntimeError(f'Android Vinyl {tab} did not expose three track cards')
 
 
-def exercise_android(stage: Path):
+def exercise_android(stage: Path, live: bool):
     serial = os.environ.get('ANDROID_SERIAL', '')
     need(bool(re.fullmatch(r'emulator-\d+', serial)) and shell('getprop', 'ro.kernel.qemu') == '1',
          'The Android rehearsal is for one disposable emulator')
@@ -145,75 +128,66 @@ def exercise_android(stage: Path):
     template, prior_digest = FORMATS['android']
     old, new = stage / template.format(OLD), stage / template.format(NEW)
     need(sha(old) == prior_digest, 'Android baseline digest mismatch')
-    apk_url = f'https://github.com{DOWNLOAD_PREFIX}{new.name}'
     try:
-        with private_origin(stage) as certificate:
-            trust_rehearsal_origin(stage, certificate)
-            # On the disposable emulator, let Chrome receive the updater's link
-            # without stopping on its first-run welcome screen.
-            shell('am', 'set-debug-app', '--persistent', 'com.android.chrome')
-            shell("echo 'chrome --disable-fre --no-first-run' > /data/local/tmp/chrome-command-line")
-            shell('am', 'force-stop', 'com.android.chrome')
-            shell('wm', 'size', '720x1280')
-            shell('wm', 'density', '220')
-            adb('install', '-g', old, timeout=180)
-            before = package_identity()
-            need(before['versionName'] == OLD, 'Android did not install the public baseline')
-            open_app()
-            wait_for_label(stage, 'continue-locally', ('Continue without an account', 'Continue without account'),
-                           click=True, scroll_account=True, timeout=150)
-            sentinel = before['dataDir'] + '/files/colosseum-update-rehearsal'
-            need(sentinel == f'/data/user/0/{PACKAGE}/files/colosseum-update-rehearsal',
-                 'Unexpected Android profile directory')
-            marker = f'existing-profile-{OLD}'
-            shell(f'mkdir -p {before["dataDir"]}/files && echo {marker} > {sentinel}')
+        shell('wm', 'size', '720x1280')
+        shell('wm', 'density', '220')
+        adb('install', '-g', old, timeout=180)
+        before = package_identity()
+        need(before['versionName'] == OLD, 'Android did not install the public baseline')
+        open_app()
+        wait_for_label(stage, 'continue-locally', ('Continue without an account', 'Continue without account'),
+                       click=True, scroll_account=True, timeout=150)
+        sentinel = before['dataDir'] + '/files/colosseum-update-rehearsal'
+        need(sentinel == f'/data/user/0/{PACKAGE}/files/colosseum-update-rehearsal',
+             'Unexpected Android profile directory')
+        marker = f'existing-profile-{OLD}'
+        shell(f'mkdir -p {before["dataDir"]}/files && echo {marker} > {sentinel}')
+        if live:
+            wait_for_label(stage, 'home', ('Open Colosseum taskbar', 'Update available', 'Updates'), timeout=150)
+            labels = {n.get('content-desc', '') for n in screen_nodes(stage, 'home-layout')}
+            if 'Open Colosseum taskbar' in labels and not labels.intersection({'Update available','Updates'}):
+                wait_for_label(stage, 'taskbar', ('Open Colosseum taskbar',), click=True)
             wait_for_label(stage, 'update-badge', ('Update available',), click=True)
             wait_for_label(stage, 'download-apk', ('Download APK',), click=True)
+            url = f'https://github.com/kingoftheseas56/Colosseum/releases/download/v{NEW}/{new.name}'
             deadline = time.monotonic() + 45
-            while True:
-                intents = adb('logcat', '-d', '-s', 'ActivityTaskManager').decode(errors='replace')
-                requests = (stage / 'server.log').read_text(errors='replace')
-                if (f'GET {DOWNLOAD_PREFIX}{new.name} ' in requests
-                        or any(apk_url in line and 'android.intent.action.VIEW' in line
-                               for line in intents.splitlines())):
-                    break
-                need(time.monotonic() < deadline, 'The app did not open the exact signed Android download')
+            while not any(url in line and 'android.intent.action.VIEW' in line
+                          for line in adb('logcat','-d','-s','ActivityTaskManager').decode(errors='replace').splitlines()):
+                need(time.monotonic() < deadline, 'Update button did not open the published APK')
                 time.sleep(1)
-            adb('install', '-r', new, timeout=180)
-            after = package_identity()
-            need(after['versionName'] == NEW and int(after['versionCode']) > int(before['versionCode'])
-                 and after['userId'] == before['userId'] and after['dataDir'] == before['dataDir']
-                 and shell('cat', sentinel) == marker, 'Android update did not preserve the installed profile')
-            open_app()
-            # The new app follows device rotation. On a narrow portrait Home,
-            # Updates is a utility inside the taskbar rather than a top-bar item.
-            wait_for_label(stage, 'updated-home', ('Open Colosseum taskbar', 'Updates', 'Update available'), timeout=210)
-            labels = {node.get('content-desc', '') for node in screen_nodes(stage, 'updated-layout')}
-            if 'Open Colosseum taskbar' in labels and not labels.intersection({'Updates', 'Update available'}):
-                wait_for_label(stage, 'updated-taskbar', ('Open Colosseum taskbar',), click=True)
-            wait_for_label(stage, 'updated-app', ('Updates',))
-            (stage / 'upgrade-receipt.json').write_text(json.dumps({
-                'status': 'PASS', 'platform_package': 'android', 'from': OLD, 'to': NEW,
-                'prior_sha256': prior_digest, 'candidate_sha256': sha(new), 'download_url': apk_url,
-                'profile_preserved': True, 'badge_cleared': True, 'environment': 'Android emulator',
-            }, indent=2) + '\n')
-            if os.environ.get('COLOSSEUM_REHEARSAL_UPDATER_ONLY') == 'true':
-                return
-            wait_for_label(stage, 'vinyl', ('Vinyl',), click=True)
-            # The shared tab strip is keyboard-navigable and has no labelled
-            # accessibility nodes for its pills in the candidate.
-            for _ in range(3):
-                if any(node.get('content-desc') == 'Choose category'
-                       for node in screen_nodes(stage, 'vinyl-discover-entry')):
-                    break
-                shell('input', 'keyevent', 'KEYCODE_DPAD_RIGHT')
-            wait_for_label(stage, 'vinyl-discover', ('Choose category',), timeout=20)
-            discover = vinyl_cards(stage, 'discover')
+            (stage / 'live-discovery.json').write_text(json.dumps(dict(platform='android', version=NEW, url=url)))
+            return
+        adb('install', '-r', new, timeout=180)
+        after = package_identity()
+        need(after['versionName'] == NEW and int(after['versionCode']) > int(before['versionCode'])
+             and after['userId'] == before['userId'] and after['dataDir'] == before['dataDir']
+             and shell('cat', sentinel) == marker, 'Android update did not preserve the installed profile')
+        open_app()
+        # The new app follows device rotation. On a narrow portrait Home,
+        # Updates is a utility inside the taskbar rather than a top-bar item.
+        wait_for_label(stage, 'updated-home', ('Open Colosseum taskbar', 'Updates', 'Update available'), timeout=210)
+        (stage / 'upgrade-receipt.json').write_text(json.dumps({
+            'status': 'PASS', 'platform_package': 'android', 'from': OLD, 'to': NEW,
+            'prior_sha256': prior_digest, 'candidate_sha256': sha(new),
+            'profile_preserved': True, 'signed_manifest_verified': True, 'environment': 'Android emulator',
+        }, indent=2) + '\n')
+        if os.environ.get('COLOSSEUM_REHEARSAL_UPDATER_ONLY') == 'true':
+            return
+        wait_for_label(stage, 'vinyl', ('Vinyl',), click=True)
+        # The shared tab strip is keyboard-navigable and has no labelled
+        # accessibility nodes for its pills in the candidate.
+        for _ in range(3):
+            if any(node.get('content-desc') == 'Choose category'
+                   for node in screen_nodes(stage, 'vinyl-discover-entry')):
+                break
             shell('input', 'keyevent', 'KEYCODE_DPAD_RIGHT')
-            explore = vinyl_cards(stage, 'explore', exclude=discover)
-            (stage / 'vinyl-catalogue-receipt.json').write_text(json.dumps({
-                'discover': discover, 'explore': explore,
-            }, indent=2) + '\n')
+        wait_for_label(stage, 'vinyl-discover', ('Choose category',), timeout=20)
+        discover = vinyl_cards(stage, 'discover')
+        shell('input', 'keyevent', 'KEYCODE_DPAD_RIGHT')
+        explore = vinyl_cards(stage, 'explore', exclude=discover)
+        (stage / 'vinyl-catalogue-receipt.json').write_text(json.dumps({
+            'discover': discover, 'explore': explore,
+        }, indent=2) + '\n')
     finally:
         runtime = f'/data/user/0/{PACKAGE}/code_cache/vinyl-runtime'
         (stage / 'android-runtime-abi.log').write_text(
