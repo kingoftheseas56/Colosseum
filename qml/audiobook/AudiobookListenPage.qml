@@ -124,11 +124,14 @@ Item {
     HouseWindowControls {
         objectName: "audiobookListenWindowControls"
         objectPrefix: "audiobookListenWindow"
+        quitIcon: Qt.resolvedUrl("../../assets/icons/reader2/close.svg")
+        quitLabel: qsTr("Close audiobook")
+        sessionControls: true
         androidHost: root.androidHost
         anchors.top: parent.top
         anchors.topMargin: 12
         anchors.right: parent.right
-        anchors.rightMargin: root.sideInset
+        anchors.rightMargin: root.sideInset + (root.androidHost && root.stackedActions ? 48 : 0)
         onMinimizeRequested: root.minimizeRequested()
         onFullscreenRequested: root.fullscreenRequested()
         onQuitRequested: root.quitRequested()

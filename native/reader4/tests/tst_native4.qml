@@ -9,6 +9,40 @@ Item {
     TestCase {
         name: "NativeEpub"
         when: windowShown
+        function test_sliderAndChapterEdges() {
+            const v=createTemporaryObject(reader,parent,{bookPath:Qt.resolvedUrl("passages.epub").toString()})
+            verify(v.openBook())
+            tryCompare(v,"indexed",true)
+            v.change({theme:"parchment",mode:1,curl:false})
+            tryCompare(v,"currentTheme","parchment")
+            waitForRendering(v)
+            const button=findChild(v,"reader4PageButton0")
+            verify(button.visible)
+            mouseClick(button)
+            compare(v.panel,"position")
+            const next=findChild(v,"reader4PageNext")
+            const prev=findChild(v,"reader4PagePrevious")
+            verify(next.height>=48 && prev.width>=48)
+            waitForRendering(next)
+            verify(next.contentItem.implicitWidth>=32 && prev.contentItem.implicitHeight>=32)
+            mouseClick(next)
+            verify(v.pageIndex>0 || v.chapterIndex>0)
+            mouseClick(prev)
+            compare(v.pageIndex,0)
+            compare(v.chapterIndex,0)
+            v.handleEscape()
+            v.change({mode:0})
+            tryCompare(v,"scrolling",true)
+            const view=v.pageView
+            view.contentY=Math.max(0,view.contentHeight-view.height)
+            verify(view.atYEnd)
+            mouseDrag(view,6,view.height*.7,0,-160,Qt.LeftButton,Qt.NoModifier,30)
+            tryCompare(v,"chapterIndex",1)
+            verify(view.atYBeginning)
+            mouseDrag(view,6,view.height*.3,0,160,Qt.LeftButton,Qt.NoModifier,30)
+            tryCompare(v,"chapterIndex",0)
+            verify(view.atYEnd)
+        }
         function test_controls() {
             const v=createTemporaryObject(reader,parent,{bookPath:Qt.resolvedUrl("passages.epub").toString()})
             verify(v.openBook())
@@ -205,6 +239,7 @@ Item {
             for(const mode of [2,1,0]) {
                 v.change({mode:mode,theme:mode===1?"glossy":"parchment"})
                 tryCompare(v,"currentTheme",mode===1?"glossy":"parchment")
+                tryCompare(v,"columns",mode===2?2:1)
                 waitForRendering(v)
                 compare(book.width,v.width)
                 compare(book.height,v.height)
@@ -240,6 +275,9 @@ Item {
             mouseClick(findChild(v,"reader4Themes"))
             compare(v.panel,"theme")
             waitForRendering(v)
+            for (let i=0;i<5;++i) verify(!findChild(v,"reader4Theme"+i))
+            verify(findChild(v,"reader4Theme5").visible)
+            for (const stock of v.stocks) verify(findChild(v,"reader4Theme"+stock[3]).visible)
             mouseClick(findChild(v,"reader4Themeparchment"))
             tryCompare(v,"currentTheme","parchment")
             v.handleEscape()
@@ -286,7 +324,8 @@ Item {
         }
         function test_themeAndResume() {
             const path = Qt.resolvedUrl("../../../tests/lanista-seeds/biblio-long-epub-v1/books/long-book.epub").toString()
-            let view = createTemporaryObject(reader, parent, {bookPath:path})
+            // Exercise saved numeric palettes from before the paper collection.
+            let view = createTemporaryObject(reader, parent, {bookPath:path, bookDefaults:{theme:0}})
             verify(view.openBook())
             let state
             view.updated.connect(function(data) { state = data })

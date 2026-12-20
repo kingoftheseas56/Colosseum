@@ -205,7 +205,7 @@ Window {
         && !yourFeriaLayer.active && !feriaLayer.open && !developerToolsLayer.active
     readonly property bool vinylSongPageOpen: win.vinylWorldFront
         && win.vinylWorld.page === "song" && win.vinylWorld.canEnterVinyl
-    readonly property bool vinylVideoFullscreen: !!win.vinylWorld && worldStack.current === "Vinyl"
+    readonly property bool vinylVideoFullscreen: !!win.vinylWorld && (songVisit.visible || worldStack.current === "Vinyl")
         && win.vinylWorld.videoFullscreen === true
     property var vinylVideoReturnWindowed: null
     onVinylVideoFullscreenChanged: {
@@ -266,16 +266,31 @@ Window {
         if (!item || !item.canEnterVinyl || item.session.ephemeralTrailer) return
         const hasPlayback = restoreSession === true ? item.session.playingIndex >= 0 : item.hudHasLoadedMedia
         if (!hasPlayback) return
-        if (win.guardNamedCollectionsNavigation(function() { win.openVinylNowPlaying(restoreSession) })) return
-        win.clearBrowsingPages(universeLayer.parkedForVinyl)
-        downloadsLayer.active = false
-        vaultLayer.active = false
-        extensionsLayer.active = false
-        updateLayer.active = false
-        historyStatsLayer.active = false
-        syncCenterLayer.active = false
-        win.openWorld("Vinyl")
-        win.vinylWorld.showSong()
+        if ((!win.vinylWorldFront || collectionsPanel.showing) && !songVisit.visible) {
+            songVisit.originLabel = downloadsLayer.active ? qsTr("Downloads")
+                : vaultLayer.active ? qsTr("Vault") : universeLayer.active ? qsTr("Universe")
+                : collectionsPanel.showing ? qsTr("Collections")
+                : searchLayer.active || worldSearchLayer.active ? qsTr("Search")
+                : extensionsLayer.active ? qsTr("Extensions") : updateLayer.active ? qsTr("Update")
+                : historyStatsLayer.active ? qsTr("History") : syncCenterLayer.active ? qsTr("Sync")
+                : seriesLayer.active ? seriesLayer.title : westernLayer.active ? westernLayer.title
+                : comicSeriesLayer.active ? comicSeriesLayer.title : win.currentSurface
+            songVisit.originLabel = songVisit.originLabel || qsTr("Back")
+            songVisit.open()
+            item.showSong(true)
+        } else item.showSong()
+    }
+    Popup {
+        id: songVisit
+        property string originLabel: ""
+        parent: Overlay.overlay
+        width: parent.width
+        height: parent.height
+        padding: 0
+        modal: true
+        focus: true
+        closePolicy: Popup.NoAutoClose
+        background: Rectangle { color: theme.vinylBackground }
     }
     function registerVinylSession() {
         if (!win.vinylEnabled || !win.vinylProfileActive) return
@@ -283,6 +298,7 @@ Window {
                                 target: { id: "vinyl-session" } })
     }
     function leaveVinylProfile() {
+        songVisit.close()
         win.closeUniverseTrailer(false)
         win.vinylProfileActive = false
         win.vinylShellGeneration++
@@ -1483,7 +1499,6 @@ Window {
         target: typeof NamedCollectionsProfileScope !== "undefined" ? NamedCollectionsProfileScope : null
         function onStoresAboutToChange() {
             essentialInstallDialog.close()
-            win.audiobookReaderArrival = null
             win.namedCollectionsProfileGeneration++
             win.clearDockPickReturns()
             win.resetNamedCollectionVisit()
@@ -1685,7 +1700,7 @@ Window {
             bookReaderLayer.item.requestEscape()
             return
         }
-        if (rec && rec.contentKind === "book") { win.closeBookReaderSession(); return }
+        if (win.isReaderWindow(rec)) { win.closeBookReaderSession(); return }
         if (bookReaderLayer.active) win.closeBookReader()
     }
     function requestUniverseEscape() {
@@ -1768,6 +1783,7 @@ Window {
             win.closeUniverseTrailer()
             return
         }
+        if (songVisit.visible) { win.vinylWorld.goBack(); return }
         if (win.activePortraitRowIndex?.dismissPortraitIndex()) return
         win.cancelCatalogueRoute();
         var action = ShellBackPolicy.actionFor(win.shellEscapeState())
@@ -4099,7 +4115,7 @@ Window {
     function routeDownloadItem(item) {
         if (item.world === "biblio" && Qt.platform.os === "android"
                 && !BiblioApi.readableDownloadedPath(item.path, true)) {
-            localLaunchToast.flash(qsTr("This device can only read EPUB editions."), false)
+            localLaunchToast.flash(qsTr("This device supports EPUB and PDF editions."), false)
             return
         }
         win.closeDownloadsPage(false)
@@ -5243,21 +5259,43 @@ Window {
         win.dockPickAudiobookReturn = null
         path = win.resolvedDownloadPath(path)
         setGuiStallContext("open", "Reader")
-        var b = book || ({})
+        const b = book || {}
+        const key = b.resume?.readAlongKey || ""
+        const title = b.title || "Book"
         return Sessions.openOrSwitch({
-            "appType": "biblio", "contentKind": "book", "title": b.title || "Book",
-            "target": { "path": path, "book": b, "id": path }
+            appType: "biblio", contentKind: key ? "readAlong" : "book",
+            title: key ? qsTr("Read Along") + " · " + title : title,
+            target: { path: path, book: b, recordingKey: key, id: key ? JSON.stringify([path,key]) : path }
         })
     }
 
-    property var audiobookReaderArrival: null
     property int ebookDownloadRevision: 0
 
-    function takeAudiobookArrival(path) {
-        if (!audiobookReaderArrival || audiobookReaderArrival.path !== path) return ""
-        const key = audiobookReaderArrival.recordingKey
-        audiobookReaderArrival = null
-        return key
+    function isReaderWindow(rec) {
+        return rec?.contentKind === "book" || rec?.contentKind === "readAlong"
+    }
+
+    property string parkedAudioOwner: ""
+    function openListenWindow(route, book, jump, direct) {
+        const key = route.recordingKey
+        const id = Sessions.openOrSwitch({
+            appType: "biblio", contentKind: "audiobook",
+            title: qsTr("Audiobook") + " · " + (book.title || route.title || key),
+            target: { id: key, recordingKey: key, route: route, book: book, direct: direct }
+        })
+        if (!id || Sessions.activeId !== id || !audiobookFlow.showingPlayer) return false
+        audiobookFlow.currentPage.listeningJump = jump || null
+        return true
+    }
+
+    function closeListenWindow() {
+        const id = Sessions.activeId
+        if (Sessions.get(id).contentKind !== "audiobook") return
+        const reader = audiobookFlow.returnSessionId
+        const vault = audiobookFlow.currentPage?.backToVault
+        win.closeSession(id)
+        if (reader && Sessions.get(reader).id) Sessions.switchTo(reader)
+        else if (vault) win.returnToVault("audiobook")
     }
 
     function openReadAlong(ebook, recordingKey, fromBook) {
@@ -5267,13 +5305,8 @@ Window {
         const current = fromBook ? null : audiobookFlow.currentPage
         const meta = Object.assign({}, ebook, { audiobookWorkId: current && current.route
                 ? current.route.workId || ebook.audiobookWorkId : ebook.audiobookWorkId })
-        audiobookReaderArrival = { path: path, recordingKey: recordingKey }
-        openBookSession(path, meta)
-        if (audiobookReaderArrival && bookReaderLayer.item && bookReaderLayer.bookPath === path) {
-            bookReaderLayer.bookMeta = meta
-            bookReaderLayer.item.bookMeta = meta
-            bookReaderLayer.item.openBook(path, takeAudiobookArrival(path))
-        }
+        meta.resume = Object.assign({}, meta.resume, {readAlongKey: recordingKey, readOnly: false})
+        return openBookSession(path, meta)
     }
 
     function openAudiobookBridge(bridge, recordingKey, jump, fromReader, cataloguePin) {
@@ -5288,7 +5321,7 @@ Window {
         } else audiobookFlow.openWork(bridge.workId, bridge.recordingId, null, cataloguePin)
         if (fromReader) {
             if (!alreadyOpen) audiobookFlow.returnSessionId = origin
-            minimizeBookReader()
+            if (!recordingKey) minimizeBookReader()
         }
     }
 
@@ -5313,7 +5346,7 @@ Window {
         }
         localLaunchState.openCount = localLaunchState.openCount + 1
         if (r.family === "comic")      win.openVaultComic(r.path, r.vaultId, r.title)
-        else if (r.family === "book")  win.openBookSession(r.path, { "id": r.vaultId, "title": r.title })
+        else if (r.family === "book")  win.openBookSession(r.path, { "id": r.vaultId, "title": r.title, "format": r.format || "" })
         else if (r.family === "video") {
             if (win.televisionMode && vaultLayer.open && !win.playerOpen
                     && FocusContainment.isWithin(win.activeFocusItem, vaultLayer.item))
@@ -5521,8 +5554,6 @@ Window {
         // The folder → Vault shelf gesture is Slice 10; until then, explain + offer the picker.
         localLaunchToast.flash("Folders open in the Vault (coming soon). For now, pick media files:", true)
     }
-    // (openAudiobookSession retired 2026-07-18 — the standalone audiobook player is gone;
-    // the READER is the one audiobook surface. AudiobookSession, the engine, lives on below.)
 
     // ---- window-verbs for the reader/player chrome (Windows-taskbar vocabulary, 2026-07-04) ----
     // minimize = capture the exact spot, drop the surface, KEEP the session in the taskbar,
@@ -5544,12 +5575,27 @@ Window {
             if (playerLayer.item) playerLayer.item.stop()
             win.warmPlayerSessionId = ""
         }
+        if (win.parkedAudioOwner === id) {
+            win.parkedAudioOwner = ""
+            if (audioSession.activePairKey === rec.target.recordingKey) audioSession.stop()
+        }
         Sessions.close(id)
+    }
+    // Park the open title: photograph its page, take it down, fold the photo into the dock.
+    function parkSession() { if (!win.foldIntoDock()) Sessions.switchTo("") }
+    function foldIntoDock() {
+        const id = Sessions.activeId
+        if (!dockFlight.available) return false
+        // A native video window sits outside this scene, so a photo would miss the picture.
+        const native = win.playerOpen && win.nativePlayerControlsActive
+        const frame = native && playerLayer.item?.dockFrame ? playerLayer.item.dockFrame() : ""
+        if (native && !frame) return false
+        return dockFlight.park(id, () => { if (Sessions.activeId === id) Sessions.switchTo("") }, frame)
     }
     function minimizePlayer() {
         if (win.smartPickPlayerPending) { win.closePlayer(); return }
         var rec = Sessions.get(Sessions.activeId)
-        if (rec && rec.contentKind === "movie") Sessions.switchTo("")
+        if (rec && rec.contentKind === "movie") win.parkSession()
         else win.closePlayer()                       // not session-run (legacy path): just drop it
     }
     function closePlayerSession() {
@@ -5575,7 +5621,7 @@ Window {
                 win.openComicSession(s.seriesTitle, s.seriesId, s.openChapterId, s.openEntryKind)
             }
         }
-        Sessions.switchTo("")
+        win.parkSession()
     }
     function closeComicReader() {
         var rec = Sessions.get(Sessions.activeId)
@@ -5624,7 +5670,7 @@ Window {
     }
     // Vault comic (standalone reader host) session verbs — mirror the comic reader verbs,
     // but the live surface is vaultComicLayer, not a series page.
-    function minimizeVaultComic() { Sessions.switchTo("") }
+    function minimizeVaultComic() { win.parkSession() }
     function closeVaultComic() {
         var rec = Sessions.get(Sessions.activeId)
         if (rec && rec.contentKind === "comic") win.closeSession(rec.id)
@@ -5636,24 +5682,23 @@ Window {
     // a park; the register-if-missing arm mirrors minimizeComicReader's defensive shape.
     function minimizeBookReader() {
         var rec = Sessions.get(Sessions.activeId)
-        if (!(rec && rec.contentKind === "book")) {
+        if (!win.isReaderWindow(rec)) {
             if (!bookReaderLayer.active || !bookReaderLayer.bookPath.length) { win.closeBookReader(); return }
             win.openBookSession(bookReaderLayer.bookPath, bookReaderLayer.bookMeta)
         }
-        Sessions.switchTo("")
+        if (!win.foldIntoDock()) Sessions.switchTo("")
     }
     function closeBookReaderSession() {
         var rec = Sessions.get(Sessions.activeId)
         const pick = win.dockPickAudiobookReturn
         win.dockPickAudiobookReturn = null
-        if (rec && rec.contentKind === "book") win.closeSession(rec.id)
+        if (win.isReaderWindow(rec)) win.closeSession(rec.id)
         else win.closeBookReader()
         if (pick && rec && rec.id === pick.sessionId && win.canReturnToDockPick(pick.intent)) {
             taskbar.restorePicker(pick.intent.state)
             if (win.televisionMode) shellLayerFocus.discard(bookReaderLayer)
         } else if (win.televisionMode) shellLayerFocus.restore(bookReaderLayer)
     }
-    // (minimizeAudiobook / closeAudiobookSession retired with the standalone player, 2026-07-18.)
 
     // dispatcher: build the active surface from a record (+ restore its saved state).
     // Player-specific half of session activation. This only runs with a READY Loader item.
@@ -5796,15 +5841,20 @@ Window {
                 else seriesLayer.item.openChapterId = savedComicId
             } else seriesLayer.active = true
             if (seriesLayer.item && seriesLayer.item.restoreState) seriesLayer.item.restoreState(st)  // Task 4
-        } else if (rec.contentKind === "book") {
+        } else if (rec.contentKind === "audiobook") {
+            win.parkedAudioOwner = ""
+            if (!audiobookFlow.showPlayer(t.route, t.book, null, t.direct, !!st.parked))
+                win.closeSession(rec.id)
+        } else if (win.isReaderWindow(rec)) {
+            win.parkedAudioOwner = ""
             if (win.televisionMode && !bookReaderLayer.active) shellLayerFocus.remember(bookReaderLayer)
             bookReaderLayer.bookPath = t.path
-            bookReaderLayer.bookMeta = t.book || ({})
+            bookReaderLayer.bookMeta = Object.assign({}, t.book, {parked: !!st.parked})
             // Fresh-reader contract (the old item.open(path, book) survived the swap here and
             // THREW when the layer was already live — Continue resume into an open reader died).
             if (bookReaderLayer.reuses(t.path)) {
                 bookReaderLayer.item.bookMeta = bookReaderLayer.bookMeta
-                bookReaderLayer.item.openBook(t.path, win.takeAudiobookArrival(t.path))
+                bookReaderLayer.item.openBook(t.path, bookReaderLayer.bookMeta.resume?.readAlongKey || "")
                 if (bookReaderLayer.bookMeta.openAudio) {
                     var audioPanelGeneration = win.vinylShellGeneration
                     var audioPanelSessionId = rec.id
@@ -5817,12 +5867,11 @@ Window {
             } else bookReaderLayer.active = true
             // book precision: the reader restores its own saved position on reopen (resume seam).
         }
-        // ('audiobook' sessions retired with the standalone player, 2026-07-18 — a stale
-        // taskbar record of that kind now activates to nothing and closes normally.)
     }
     // capture the live outgoing surface's state (called BEFORE teardown).
     function captureSession(rec) {
         if (!rec || !rec.id) return ({})
+        if (rec.contentKind === "audiobook" || rec.contentKind === "readAlong") return { parked: true }
         if (rec.contentKind === "music") return { page: win.vinylWorld ? win.vinylWorld.page : "library" }
         if (rec.contentKind === "movie" && playerLayer.item && playerLayer.item.captureState) return playerLayer.item.captureState()
         if (rec.contentKind === "comic") {
@@ -5831,7 +5880,7 @@ Window {
                     : (westernLayer.active ? westernLayer : seriesLayer)
             return (lay.item && lay.item.captureState) ? lay.item.captureState() : ({})
         }
-        if (rec.contentKind === "book"  && bookReaderLayer.item && bookReaderLayer.item.captureState) return bookReaderLayer.item.captureState()
+        if (win.isReaderWindow(rec) && bookReaderLayer.item && bookReaderLayer.item.captureState) return bookReaderLayer.item.captureState()
         return ({})
     }
     // tear the outgoing surface down. Player: stop media but KEEP the mpv host (use-after-free guard).
@@ -5869,8 +5918,20 @@ Window {
             else if (comicSeriesLayer.active) comicSeriesLayer.active = false
             else if (westernLayer.active) westernLayer.active = false
             else seriesLayer.active = false
-        } else if (rec.contentKind === "book")  {
-            bookReaderLayer.active = false
+        } else if (rec.contentKind === "audiobook" || win.isReaderWindow(rec)) {
+            // Disarm alignment callbacks before pausing the shared transport.
+            if (rec.contentKind === "readAlong" && bookReaderLayer.item)
+                bookReaderLayer.item.stopSync()
+            if (rec.target.recordingKey && audioSession.activePairKey === rec.target.recordingKey) {
+                if (Sessions.activeId === rec.id) audioSession.stop()
+                else {
+                    audioSession.suspendForAudioHandoff()
+                    win.parkedAudioOwner = rec.id
+                }
+            }
+            if (rec.contentKind === "audiobook") {
+                if (audiobookFlow.showingPlayer) audiobookFlow.leavePage(false)
+            } else bookReaderLayer.active = false
         }
     }
 
@@ -6536,7 +6597,12 @@ Window {
                 required property string mode
                 objectName: "worldLoader_" + mode
                 anchors.fill: parent
-                visible: worldStack.current === mode && !win.immersiveSurfaceOpen
+                readonly property bool visitingSong: mode === "Vinyl" && songVisit.visible
+                states: State {
+                    when: worldLoader.visitingSong
+                    ParentChange { target: worldLoader; parent: songVisit.contentItem }
+                }
+                visible: visitingSong || (worldStack.current === mode && !win.immersiveSurfaceOpen)
                 readonly property bool continuousVinylLoading: mode === "Vinyl" && !win.androidHost
                 // Reuse the local launch artwork only during a visible, cold world open.
                 // Build the scene ahead of the async page, keeping image decoding async.
@@ -6636,10 +6702,10 @@ Window {
                         // never lays out under the taskbar pill while the world is still loading.
                         initialProperties.shellHudHost = shellVinylHud
                         initialProperties.shellHudOutsideWorld = Qt.binding(function() {
-                            return !win.vinylWorldFront
+                            return !worldLoader.visitingSong && !win.vinylWorldFront
                         })
                         initialProperties.shellDockRight = Qt.binding(function() {
-                            return taskbar.visible ? taskbar.leftEdge + taskbar.closedWidth : 0
+                            return !worldLoader.visitingSong && taskbar.visible ? taskbar.leftEdge + taskbar.closedWidth : 0
                         })
                         initialProperties.shellDockBottomExtent = Qt.binding(function() {
                             return taskbar.visible ? taskbar.bottomGap + taskbar.closedSize : 0
@@ -6651,7 +6717,7 @@ Window {
                 onLoaded: {
                     if (item.lifecycleActive !== undefined)
                         item.lifecycleActive = Qt.binding(function() {
-                            return worldStack.current === mode && !win.immersiveSurfaceOpen
+                            return worldLoader.visitingSong || (worldStack.current === mode && !win.immersiveSurfaceOpen)
                         })
                     phoneShell.attachHostedItem(item)
                     item.medium = mode
@@ -6666,9 +6732,11 @@ Window {
                         })
                         win.vinylWorld = item
                         item.shellHudButton = taskbar["vinylHudButton"] || null
+                        item.songVisitLabel = Qt.binding(function() { return songVisit.visible ? songVisit.originLabel : "" })
+                        item.songVisitFinished.connect(function() { songVisit.close() })
                         item.shellHudSongRequested.connect(win.openVinylNowPlaying)
                         item.shellDockRight = Qt.binding(function() {
-                            return taskbar.visible ? taskbar.leftEdge + taskbar.closedWidth : 0
+                            return !worldLoader.visitingSong && taskbar.visible ? taskbar.leftEdge + taskbar.closedWidth : 0
                         })
                         item.shellDockBottomExtent = Qt.binding(function() {
                             return taskbar.visible ? taskbar.bottomGap + taskbar.closedSize : 0
@@ -6720,6 +6788,9 @@ Window {
                     if (item.collectionOpenRequested) item.collectionOpenRequested.connect(win.openCollectionEntry)
                     if (item.libraryResumeRequested) item.libraryResumeRequested.connect(win.resumeLibraryEntry)
                     if (item.libraryMarkWatchedRequested) item.libraryMarkWatchedRequested.connect(win.markLibraryWatched)
+                    if (item.readAlongSeeAllRequested) item.readAlongSeeAllRequested.connect(function() {
+                        win.openContinueSeeAll("readAlong")
+                    })
                     if (item.continueSeeAllRequested) item.continueSeeAllRequested.connect(function() {
                         win.openContinueSeeAll(mode === "Theatre" ? "video"
                                              : mode === "Biblio"  ? "book" : "tankoban")
@@ -7536,6 +7607,9 @@ Window {
                 downloadsLayer.item.forceActiveFocus()
         }
         onOpenExtensionsRequested: win.openExtensionsPage("biblio")
+        openPlayerWindow: (route, book, jump, direct) => win.openListenWindow(route, book, jump, direct)
+        onParkPlayer: if (Sessions.get(Sessions.activeId).contentKind === "audiobook") win.parkSession()
+        onClosePlayer: win.closeListenWindow()
         onReadAlongRequested: (ebook, key) => win.openReadAlong(ebook, key)
         onReturnToReaderRequested: (id) => { if (Sessions.get(id).id) Sessions.switchTo(id) }
         onReturnToVaultRequested: win.returnToVault("audiobook")
@@ -7613,7 +7687,6 @@ Window {
         onActiveChanged: {
             if (!active) {
                 win.dockPickAudiobookReturn = null
-                audiobookFlow.refreshPlayerRoute()
             }
         }
         onStatusChanged: if (status === Loader.Error) win.dockPickAudiobookReturn = null
@@ -7622,7 +7695,7 @@ Window {
         // Biblio PDFs read in the comic reader (Agent 1, 2026-12-16, Hemanth's call): fixed pages
         // with page fit, spreads and the filmstrip, instead of reader2's reflowing paper. Same
         // slot, same verbs, so sessions/minimize/Escape/TV focus are untouched.
-        readonly property bool pdfBook: /\.pdf([?#].*)?$/i.test(bookPath)
+        readonly property bool pdfBook: (bookPath.startsWith("content://") && bookMeta?.format === "pdf") || /\.pdf([?#].*)?$/i.test(bookPath)
         // A format switch reloads the slot, and onLoaded opens the book; the caller that set
         // bookPath must not open it a second time in the same turn.
         property string freshLoadPath: ""
@@ -7642,7 +7715,12 @@ Window {
             Qt.callLater(function() { bookReaderLayer.freshLoadPath = "" })
             item.audioSession = audioSession   // the ONE shared audiobook engine → read-along Audio tab
             item.bookMeta = bookReaderLayer.bookMeta   // catalog identity → the pairing self-heal
-            item.openBook(bookReaderLayer.bookPath, win.takeAudiobookArrival(bookReaderLayer.bookPath))
+            if (item.switchReaderWindow !== undefined) item.switchReaderWindow = function(key) {
+                const meta = Object.assign({}, bookReaderLayer.bookMeta)
+                meta.resume = Object.assign({}, meta.resume, {readOnly: !key, readAlongKey: key})
+                win.openBookSession(bookReaderLayer.bookPath, meta)
+            }
+            item.openBook(bookReaderLayer.bookPath, bookReaderLayer.bookMeta.resume?.readAlongKey || "")
             if (bookReaderLayer.bookMeta.openAudio)
                 Qt.callLater(function() {
                     if (bookReaderLayer.item) bookReaderLayer.item.openAudioPanel()
@@ -8849,11 +8927,30 @@ Window {
         onSwitchRequested: (id) => {
             const activate = () => {
                 developerToolsLayer.active = false
-                win.switchTaskbarSession(id)
+                if (id === Sessions.activeId || !dockFlight.raise(id, () => win.switchTaskbarSession(id)))
+                    win.switchTaskbarSession(id)
             }
             if (!win.guardNamedCollectionsNavigation(activate)) activate()
         }
         onCloseRequested: (id) => win.closeSession(id)
+        pagePicture: id => dockFlight.pictureUrl(id)
+        landingId: dockFlight.landingId
+        vinylTitle: vinylHasMedia ? win.vinylWorld.session.playingTrack.title : ""
+        onCloseVinylRequested: {
+            const music = taskbar.sessions.find(record => record.contentKind === "music")
+            if (music) win.closeSession(music.id)
+            else if (win.vinylWorld) win.vinylWorld.session.suspendPlayback("session-closed")
+            if (win.vinylWorld) win.vinylWorld.hudOpen = false
+        }
+        vinylCover: vinylHasMedia ? win.vinylWorld.session.artwork(win.vinylWorld.session.playingEdition.cover) : ""
+        // A parked audiobook keeps its place in the one audio engine, so it can play from the dock.
+        playableId: {
+            const rec = win.parkedAudioOwner ? Sessions.get(win.parkedAudioOwner) : null
+            return rec && rec.contentKind === "audiobook" && audioSession.ready
+                && audioSession.activePairKey === rec.target.recordingKey ? rec.id : ""
+        }
+        playableSounding: playableId.length > 0 && !audioSession.paused
+        onPlayToggleRequested: id => { if (id === playableId) audioSession.togglePlay() }
         onStartClicked: { /* Start menu is a later spec - placeholder */ }
         onOpenMediaClicked: {
             if (!win.localMediaAvailable) return
@@ -8919,6 +9016,24 @@ Window {
                 if (historyStatsLayer.active) win.closeHistoryStatsPage()
                 else win.openHistoryStatsPage()
             }
+        }
+    }
+
+    DockPageFlight {
+        id: dockFlight
+        anchors.fill: dockScene
+        z: 901     // over the dock it lands on
+        available: !win.androidHost && !win.televisionMode && !win.narrowPortrait
+        page: win.contentItem
+        landingItem: id => taskbar.titleArt(id)
+        coverFor: id => taskbar.describeSession(Sessions.get(id)).cover
+        reducedMotion: win.reducedMotion
+        surfaceReady: !bookReaderLayer.active || bookReaderLayer.item?.bookReady === true
+    }
+    Connections {
+        target: Sessions
+        function onChanged() {
+            dockFlight.keepOnly(Array.prototype.slice.call(Sessions.list()).map(record => record.id))
         }
     }
 

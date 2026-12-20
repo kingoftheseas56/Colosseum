@@ -2811,6 +2811,19 @@ Item {
         root.wakeChrome()
     }
 
+    // The film as it stands, for the dock. Native video never enters the Qt scene, so only mpv has it.
+    property int dockFrames: 0
+    function dockFrame() {
+        if (Qt.platform.os === "android" || typeof mpv.commandBlocking !== "function" || !(mpv.decodedWidth > 0))
+            return ""
+        // A few rotating names: the folder never grows, and a new picture always has a new address.
+        const file = StandardPaths.writableLocation(StandardPaths.TempLocation)
+                   + "/colosseum-dock-" + (root.dockFrames++ % 24) + ".jpg"
+        mpv.setProperty("screenshot-sw", "yes")
+        mpv.commandBlocking(["screenshot-to-file", decodeURIComponent(String(file)).replace(/^file:\/\/(?=\/)/, "")
+            .replace(/^\/(?=[A-Za-z]:)/, ""), "video"])
+        return file
+    }
     function captureFrameGrab() {
         if (!root.supportsPlayerCapability("frameCapture"))
             return

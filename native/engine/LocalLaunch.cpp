@@ -1,5 +1,6 @@
 #include "LocalLaunch.h"
 
+#include "BookFormat.h"
 #include "CbzArchive.h"
 #include "DownloadMediaPaths.h"
 #include "VaultIdentity.h"
@@ -101,11 +102,9 @@ bool LocalLaunch::validateVideo(const QString& path)
 
 bool LocalLaunch::validateBook(const QString& path)
 {
-    // Format dispatch lives in resources/reader2/paper_glue.js. The Android
-    // publication loader only accepts EPUB. Desktop has no DjVu decoder.
     const QString ext = QFileInfo(sourceFileName(path)).suffix().toLower();
 #ifdef Q_OS_ANDROID
-    return ext == QLatin1String("epub");
+    return BookFormat::supported(ext);
 #else
     return ext != QLatin1String("djvu");
 #endif
@@ -228,6 +227,8 @@ QVariantMap LocalLaunch::routeMap(const QString& path, const Route& r) const
     m[QStringLiteral("vaultId")]  = r.vaultId;
     m[QStringLiteral("detail")]   = r.detail;
     m[QStringLiteral("title")]    = cleanFileTitle(path);
+    if (r.family == Family::Book && r.accepted && path.startsWith(QLatin1String("content://")))
+        m[QStringLiteral("format")] = QFileInfo(sourceFileName(path)).suffix().toLower();
     if (r.family == Family::Audio && r.accepted)
         m[QStringLiteral("openUrl")] = path.startsWith(QLatin1String("content://"))
             ? QUrl(path) : QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath());

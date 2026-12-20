@@ -6,7 +6,7 @@ import "../../qml" as App
 Item {
     id: window
     width: 1280; height: 900; visible: true
-    App.Taskbar { id: bar; open: true; groups: [] }
+    App.Taskbar { id: bar; open: true; sessions: [] }
     TestCase {
         name: "FeriaTaskbarContext"
         when: windowShown

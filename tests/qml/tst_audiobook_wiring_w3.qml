@@ -122,7 +122,7 @@ TestCase {
         xhr.send()
         const source = xhr.responseText.replace(/\bReader2Bridge\b/g, "tc.bridge")
             .replace("ReaderPaper {", 'Item { objectName: "paperFixture"; signal paperEvent(string name, var p);'
-                + 'property bool glueUp: false; property bool readerDebug; property bool covered;'
+                + 'property bool running; property bool glueUp: false; property bool readerDebug; property bool covered;'
                 + 'property bool automationFocused: false; property var destinations: [];'
                 + 'function goTo(href) { destinations = destinations.concat([href]) } function scrub() {}')
         const shell = Qt.createQmlObject(source, surface.contentItem, Qt.resolvedUrl("../../qml/reader2/TestReaderW3.qml"))
@@ -278,6 +278,27 @@ TestCase {
         compare(flow.currentPage.route.recordingKey, key)
         compare(flow.session.calls, ["open:" + key])
         compare(flow.session.activePairKey, key)
+    }
+
+    function test_managedPlayerWindow() {
+        const flow = createTemporaryObject(flowComponent, surface.contentItem)
+        flow.downloads = createTemporaryObject(localComponent, tc, {rows:[row(first)]})
+        flow.session = createTemporaryObject(audioComponent, tc)
+        let parked = false, closed = false, target
+        flow.openPlayerWindow = function(route, book, jump, direct) {
+            target = {route:route,book:book}
+            return flow.showPlayer(route,book,jump,direct,false)
+        }
+        flow.parkPlayer.connect(function() { parked=true; flow.leavePage(false) })
+        flow.closePlayer.connect(function() { closed=true; flow.leavePage(false) })
+        verify(flow.openListen(first))
+        verify(flow.showingPlayer)
+        flow.currentPage.minimizeRequested()
+        verify(parked && !closed && !flow.active)
+        verify(flow.showPlayer(target.route,target.book,null,false,true))
+        compare(flow.currentPage.route.recordingKey,first)
+        flow.currentPage.quitRequested()
+        verify(closed && !flow.active)
     }
 
     function test_player_ownership_and_reverse_jump() {

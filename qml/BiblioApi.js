@@ -307,6 +307,37 @@ function titleKey(value) {
         .replace(/[’']/g, "").replace(/[\s:.,!?–—-]+/g, " ").trim();
 }
 
+// Progress returns newest first. Keep each edition's exact resume data and
+// only collapse copies in the catalogue presentation, independently by mode.
+function continueRows(entries) {
+    var rows = { book: [], readAlong: [] };
+    var groups = new Map();
+    for (var entry of entries) {
+        if (!entry || String(entry.id || "").startsWith("vault:")) continue;
+        var resume = entry.resume || {};
+        var book = resume.book || {};
+        var mode = resume.readAlongKey ? "readAlong" : "book";
+        var title = titleKey(book.title || entry.title);
+        var author = titleKey(book.author || entry.author);
+        var work = title && author ? [title, author] : [book.canonicalId || appleBookId(book) || entry.id];
+        var key = JSON.stringify([mode, work]);
+        var group = groups.get(key);
+        if (!group) {
+            group = Object.assign({}, entry, { continueCopyIds: [] });
+            groups.set(key, group);
+            rows[mode].push(group);
+        }
+        group.continueCopyIds.push(entry.id);
+    }
+    return rows;
+}
+
+function dismissCopies(progress, item) {
+    // Each dismissal refreshes the model. Capture the IDs before the first one.
+    var ids = item.continueCopyIds || [item.id];
+    for (var id of ids) progress.dismissContinue("book", id);
+}
+
 function exactBookMatches(books, title, author) {
     var wantedTitle = titleKey(title);
     var wantedAuthor = titleKey(author);
@@ -468,13 +499,13 @@ function loadAudiobookChart(done) {
 // can't open (no engine path exists for DJVU at all) score 0 and are hidden. LibGen shows
 // only the best-available tier.
 var LIBGEN_FORMAT_TIER = { epub: 3, mobi: 2, fb2: 2, azw3: 2, pdf: 1 };   // absent = not renderable → hidden
-function libgenFormatTier(fmt, epubOnly) {
+function libgenFormatTier(fmt, androidBookFormats) {
     var ext = String(fmt || '').toLowerCase().trim();
-    return epubOnly && ext !== 'epub' ? 0 : (LIBGEN_FORMAT_TIER[ext] || 0);
+    return androidBookFormats && ext !== 'epub' && ext !== 'pdf' ? 0 : (LIBGEN_FORMAT_TIER[ext] || 0);
 }
 
-function readableDownloadedPath(path, epubOnly) {
-    return !!path && (!epubOnly || /\.epub$/i.test(String(path)));
+function readableDownloadedPath(path, androidBookFormats) {
+    return !!path && (!androidBookFormats || /\.(epub|pdf)(?:[?#].*)?$/i.test(String(path)));
 }
 
 // Derived from the native inventories. Never join on a search hit, pairKey,
@@ -546,25 +577,25 @@ function copiesForSelection(groups, selection) {
             && e.editionTransport === selection.editionTransport)) || null
 }
 
-function downloadedEditionPath(book, books, torrents, epubOnly) {
+function downloadedEditionPath(book, books, torrents, androidBookFormats) {
     if (!book || !book.editionId) return '';
     var path = book.editionTransport === 'books' && books ? books.localBook(book.editionId)
         : book.editionTransport === 'torrent' && torrents ? torrents.localFile(book.editionId) : '';
-    return readableDownloadedPath(path, epubOnly) ? String(path) : '';
+    return readableDownloadedPath(path, androidBookFormats) ? String(path) : '';
 }
 // Keep only the highest-preference tier present (epub → mobi/fb2 → pdf), dropping the rest
 // and every non-renderable format. Returns [] when nothing is readable.
-function cascadeEditions(editions, epubOnly) {
+function cascadeEditions(editions, androidBookFormats) {
     var renderable = [];
     for (var i = 0; i < editions.length; i++)
-        if (libgenFormatTier(editions[i].format, epubOnly) > 0) renderable.push(editions[i]);
+        if (libgenFormatTier(editions[i].format, androidBookFormats) > 0) renderable.push(editions[i]);
     if (!renderable.length) return [];
     var top = 0;
     for (var j = 0; j < renderable.length; j++) {
-        var t = libgenFormatTier(renderable[j].format, epubOnly);
+        var t = libgenFormatTier(renderable[j].format, androidBookFormats);
         if (t > top) top = t;
     }
-    return renderable.filter(function (e) { return libgenFormatTier(e.format, epubOnly) === top; });
+    return renderable.filter(function (e) { return libgenFormatTier(e.format, androidBookFormats) === top; });
 }
 
 // search libgen for a book → its available editions (one row = one downloadable file)
@@ -581,7 +612,7 @@ function libgenSizeText(bytes) {
 // LibGen editions come from its Tankorent site file (sites/libgen.json): the
 // site's addresses and its results table live there, so a moved mirror is an
 // add-on update. `sites` is the TankorentSites service; returns a canceller.
-function searchLibgen(title, author, done, epubOnly, sites) {
+function searchLibgen(title, author, done, androidBookFormats, sites) {
     var term = (title || "") + (author ? " " + author : "");
     if (!term.trim() || !sites) { done([]); return { cancel: function() {} }; }
     var request = sites.search("libgen", term, "books", function(rows, error) {
@@ -604,9 +635,9 @@ function searchLibgen(title, author, done, epubOnly, sites) {
             });
         }
         // Cascade to the best-available renderable tier, then recommend the first of it.
-        var shown = cascadeEditions(out, epubOnly).slice(0, 12);
+        var shown = cascadeEditions(out, androidBookFormats).slice(0, 12);
         for (var k = 0; k < shown.length; k++) shown[k].best = (k === 0);
-        done(shown, !!epubOnly && shown.length === 0 && out.length > 0);
+        done(shown, !!androidBookFormats && shown.length === 0 && out.length > 0);
     });
     return { cancel: function() { sites.cancel(request); } };
 }

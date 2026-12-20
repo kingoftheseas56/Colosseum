@@ -154,6 +154,8 @@ TestCase {
         verify(activity.mapToItem(rail.contentItem, 0, 0).y > media.mapToItem(rail.contentItem, 0, 0).y)
         compare(media.accessibleName, "Open Media")
         compare(activity.accessibleName, "Your Colosseum")
+        tryVerify(() => media.width > 0 && media.height >= 44 && rail.height > 0 && picker.height > 0, 2500, "picker/rail/row " + [picker.width,picker.height,rail.width,rail.height,media.width,media.height, media.mapToItem(host.contentItem,0,0)])
+        verify(waitForRendering(media))
         mouseClick(media)
         tryCompare(files, "count", 1)
         verify(!picker.visible)

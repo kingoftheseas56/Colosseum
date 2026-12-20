@@ -61,17 +61,17 @@ Assert-Contains $biblioBook 'const rows = service.downloadedBooks()' `
     "the durable fallback must use the downloader index"
 Assert-Contains $biblioBook '!row.missing && BiblioApi.pairKey(row.title, row.author) === wanted' `
     "the durable fallback must match normalized title+author identity and skip missing rows"
-Assert-Contains $biblioBook 'BiblioApi.readableDownloadedPath(path, detail.epubOnly)' `
+Assert-Contains $biblioBook 'BiblioApi.readableDownloadedPath(path, detail.androidBookFormats)' `
     "the durable fallback must use a readable nonempty path"
 
 # (2) One physical EPUB = one Biblio session identity: the local path is the target id.
-Assert-Contains $main '"target": { "path": path, "book": b, "id": path }' `
+Assert-Contains $main 'target: { path: path, book: b, recordingKey: key, id: key ? JSON.stringify([path,key]) : path }' `
     "openBookSession must make the local path the session target id"
 
 # (3) Downloads Read must preserve title+author for pairing/taskbar identity.
 Assert-Contains $main 'win.openBookSession(item.path, { id: item.id || item.path, title: item.title || ""' `
     "Downloads Read must pass the local path and title through"
-Assert-Contains $main 'author: item.author || "", editionId: item.id || ""' `
+Assert-Contains $main 'author: item.author || "", editionId: item.editionId || item.id || ""' `
     "Downloads Read must pass author and the exact edition through"
 
 # (4) The boot-time self-heal (design target): a stale absolute path whose filename matches

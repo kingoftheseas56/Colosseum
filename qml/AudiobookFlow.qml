@@ -23,6 +23,12 @@ FocusScope {
     property var matcher: (typeof AudiobookRecordingMatcher !== "undefined") ? AudiobookRecordingMatcher : null
     property var abb: Releases.adapter(typeof TankorentSites !== "undefined" ? TankorentSites : null)
     property var session: null
+    // The host activates the window before loading media, so the outgoing
+    // window releases the shared engine before the next one starts.
+    property var openPlayerWindow: null
+    signal parkPlayer()
+    signal closePlayer()
+    readonly property bool showingPlayer: currentPage?.objectName === "audiobookListenPage"
     property var ebookLibrary: []
     property string returnSessionId: ""
     property Item backdrop: null
@@ -108,14 +114,7 @@ FocusScope {
         // The catalogue work supplies the book context. Its unrelated recording
         // facts must not replace the exact local source chosen by the listener.
         const context = Object.assign({}, work, { recordings: [] })
-        if (!session.openFor(route.recordingKey, FlowData.playerBook(route, context), false, route.files))
-            return false
-        if (direct) {
-            clear()
-            session.play()
-        }
-        routeStack.pushItem(playerPage, { route: route }, StackView.Immediate)
-        return true
+        return requestPlayer(route, FlowData.playerBook(route, context), null, direct)
     }
 
     function openReplacement(key, attempt, bookDetail) {
@@ -212,9 +211,27 @@ FocusScope {
         const owned = downloads.downloadedAudiobooks().find(row => row.recordingKey === recordingKey)
         const route = Object.assign({}, item || {}, owned || {}, { recordingKey: recordingKey })
         const work = !route.bundle && route.workId && catalog ? catalog.work(route.workId) : {}
-        if (!session.ready || session.activePairKey !== recordingKey || session.loadError)
-            session.openFor(recordingKey, FlowData.playerBook(route, work))
-        if (!session.ready || session.activePairKey !== recordingKey) return false
+        return requestPlayer(route, FlowData.playerBook(route, work), jump, false)
+    }
+
+    function requestPlayer(route, book, jump, direct) {
+        if (openPlayerWindow) return openPlayerWindow(route, book, jump, direct)
+        return showPlayer(route, book, jump, direct, false)
+    }
+
+    function showPlayer(route, book, jump, direct, parked) {
+        const recordingKey = route.recordingKey
+        if (!route.vaultFileId && (!downloads || !downloads.isDownloaded(recordingKey))) return false
+        if (route.vaultFileId) {
+            if (!session.openFor(recordingKey, book, parked, route.files)) return false
+        } else if (!session.ready || session.activePairKey !== recordingKey || session.loadError) {
+            session.openFor(recordingKey, book, parked)
+        }
+        if (session.activePairKey !== recordingKey || (!route.vaultFileId && !session.ready)) return false
+        if (direct) {
+            clear()
+            if (!parked) session.play()
+        }
         if (currentPage && currentPage.objectName === "audiobookListenPage") {
             if (currentPage.route.recordingKey !== recordingKey) currentPage.route = route
             currentPage.listeningJump = jump || null
@@ -259,17 +276,29 @@ FocusScope {
             page.chaptersOpen = false
             return
         }
+        if (showingPlayer && openPlayerWindow) { closePlayer(); return }
+        leavePage(true)
+    }
+
+    function leavePage(restore) {
+        const page = currentPage
         if (routeStack.depth > 1) routeStack.popCurrentItem(StackView.Immediate)
         else {
             const reader = returnSessionId
             const vaultCopy = page && (page.vaultFileId || (page.route && page.route.vaultFileId))
-            clear(flow.televisionMode && !reader && !vaultCopy)
+            clearStack(restore && flow.televisionMode && !reader && !vaultCopy)
+            if (!restore) return
             if (reader) returnToReaderRequested(reader)
             else if (vaultCopy) returnToVaultRequested()
         }
     }
 
     function clear(restoreOpener) {
+        if (showingPlayer && openPlayerWindow) parkPlayer()
+        clearStack(restoreOpener)
+    }
+
+    function clearStack(restoreOpener) {
         const restore = restoreOpener && flow.shellFocus && flow.shellFocus.openers.has(flow)
         if (currentPage && typeof currentPage.cancelSourceLookup === "function")
             currentPage.cancelSourceLookup()
@@ -735,9 +764,9 @@ FocusScope {
             StackView.onActivated: forceActiveFocus()
             onBookChanged: if (session && route && session.activePairKey === route.recordingKey) session.book = book
             onBackRequested: flow.back()
-            onMinimizeRequested: flow.minimizeRequested()
+            onMinimizeRequested: flow.parkPlayer()
             onFullscreenRequested: flow.fullscreenRequested()
-            onQuitRequested: flow.quitRequested()
+            onQuitRequested: flow.closePlayer()
             onReadAlongRequested: if (ebookAvailable) {
                 listeningJump = null
                 flow.readAlongRequested(ebook, route.recordingKey)

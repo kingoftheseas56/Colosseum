@@ -514,6 +514,7 @@ Item {
         && !searchOpen && !videoFullscreen
     readonly property Item detailTitleBar: detailView?.routeTitleBar ?? null
     readonly property string detailBackLabel: {
+        if (songVisitLabel && page === "song" && routeStack.length === songVisitDepth) return songVisitLabel;
         if (externalDetailReturnOnBack) return externalDetailLabel;
         const previous = openingAlbum ? pendingAlbumRoute : routeStack[routeStack.length - 1];
         if (!previous) return qsTr("Library");
@@ -524,7 +525,11 @@ Item {
         case "song": return qsTr("Now Playing");
         case "mix": return qsTr("Mix");
         case "feedback": return qsTr("Recommendations");
-        default: return qsTr("Vinyl");
+        default: {
+            if (page !== "song") return qsTr("Vinyl");
+            const tab = world?.tabModel.find(entry => entry.key === previous.worldState?.currentTab);
+            return tab ? tab.label : qsTr("Vinyl");
+        }
         }
     }
     readonly property bool detailPage: canEnterVinyl && !!detailView
@@ -1079,13 +1084,17 @@ Item {
                 root.acceptNamedCollectionResult(data, failure)
         }
     }
-    function showSong() {
+    property string songVisitLabel: ""
+    property int songVisitDepth: -1
+    signal songVisitFinished()
+    function showSong(fromShell) {
         if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
         if(session.playingIndex<0) return;
         pendingAlbumRoute = null;
         if(searchOpen && searchPage) searchSnapshot=searchPage.captureState();
         session.cancelBrowse();
-        if(page!=="song" || browsingSong || searchOpen) pushRoute();
+        if(fromShell === true || page!=="song" || browsingSong || searchOpen) pushRoute();
+        if(fromShell === true) songVisitDepth = routeStack.length;
         searchOpen=false;artistSearchOpen=false;
         browseSpinContext=null;browsingSong=false;page="song";
         Qt.callLater(root.parkFocus);
@@ -1696,6 +1705,11 @@ Item {
                 artist.sectionReturnFocus=state.artistCategoryReturnFocus;
             }
             restoringRoute=false;
+            if (songVisitLabel && routeStack.length < songVisitDepth) {
+                songVisitDepth = -1;
+                songVisitFinished();
+                return true;
+            }
             if (finishExternalDetailReturn()) return true
             const restoredStack = routeStack;
             Qt.callLater(function(){
@@ -2194,8 +2208,7 @@ Item {
             videoControlsVisible: !root.videoFullscreen || root.videoHudVisible
             onVideoFullscreenRequested: root.toggleVideoFullscreen()
             onVideoInteraction: if(root.videoDisplayed)root.revealVideoHud()
-            backLabel: root.externalDetailReturnOnBack && (!root.videoFullscreen || root.universeClipActive)
-                ? qsTr("Universe") : qsTr("Back")
+            backLabel: root.detailBackLabel
             albumOpenFailed: {
                 const key = albumRef.external ? albumRef.browseId : root.browsingSong ? browseSong.album.id : "";
                 return session.failedCatalogueOpenIds[key] === true;

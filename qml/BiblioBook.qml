@@ -82,7 +82,7 @@ Item {
     property string sourceMode: ""
     property string sourceFilter: "all"
     readonly property var providerOptions: sourceMode === "audio"
-        ? ["all", "Tankorent", "AudioBookBay"] : ["all", "Tankorent", "LibGen"]
+        ? ["all", "Tankorent", "AudioBookBay"] : ["all", "LibGen", "Tankorent"]
     readonly property int sourceCount: sourceMode === "audio" ? audioResults.length : torrents.length + editions.length
     readonly property var filteredAudio: sourceFilter === "all" ? audioResults
         : audioResults.filter(row => includesProvider(row.request ? "Tankorent" : "AudioBookBay"))
@@ -241,7 +241,7 @@ Item {
     property Item backdrop
     property bool androidHost: Qt.platform.os === "android"
         || !!(detail.Window.window && detail.Window.window.phonePreviewActive === true)
-    property bool epubOnly: Qt.platform.os === "android"
+    property bool androidBookFormats: Qt.platform.os === "android"
     property bool unsupportedEditions: false
     property bool unsupportedTorrents: false
     property var localReadCopies: []
@@ -708,7 +708,7 @@ Item {
             detail.edLoading = false
             detail.refreshLocal()
             detail._resolvePendingLookup(detail.pendingReadGeneration)
-        }, detail.epubOnly, typeof TankorentSites !== "undefined" ? TankorentSites : null)
+        }, detail.androidBookFormats, typeof TankorentSites !== "undefined" ? TankorentSites : null)
     }
 
     // ── torrents: live federated indexer search for this book (BookTorrents facade) ──
@@ -769,14 +769,14 @@ Item {
         return base + "." + ((ed && ed.format) ? ed.format : "epub")
     }
     function supportsEdition(row) {
-        return !detail.epubOnly || BiblioApi.libgenFormatTier(row.format, true) > 0
+        return !detail.androidBookFormats || BiblioApi.libgenFormatTier(row.format, true) > 0
     }
     function supportsTorrent(row) {
         // Unknown labels require the manifest; only the native picker can admit a file.
         const format = String(row.format || "").toLowerCase()
-        return !detail.epubOnly || row.pack || format === "epub" || format === "ebook" || !format
+        return !detail.androidBookFormats || row.pack || BiblioApi.libgenFormatTier(format, true) > 0 || format === "ebook" || !format
     }
-    function unsupportedBookMessage() { return qsTr("This device can only read EPUB editions.") }
+    function unsupportedBookMessage() { return qsTr("This device supports EPUB and PDF editions.") }
     function bestEdition() {
         const supported = detail.editions.filter(row => detail.supportsEdition(row))
         return supported.find(row => row.best) || supported[0] || null
@@ -1015,7 +1015,7 @@ Item {
         if (String(state.state || "") !== "done") return false
         var path = transport === "books" ? service.localBook(id) : service.localFile(id)
         if (!path) return false
-        if (!BiblioApi.readableDownloadedPath(path, detail.epubOnly)) {
+        if (!BiblioApi.readableDownloadedPath(path, detail.androidBookFormats)) {
             detail._failRead(transport, id, detail.unsupportedBookMessage())
             return false
         }
@@ -1084,7 +1084,7 @@ Item {
         if (detail._openReadChoice(fallbackChoices, gen)) return true
         detail._invalidateReadIntent()
         if (detail.unsupportedEditions || detail.unsupportedTorrents
-                || (detail.epubOnly && (detail.editions.length || detail.torrents.length))) {
+                || (detail.androidBookFormats && (detail.editions.length || detail.torrents.length))) {
             detail.readError = detail.unsupportedBookMessage()
             return false
         }
@@ -1361,7 +1361,7 @@ Item {
         const wanted = detail.book.pairKey || BiblioApi.pairKey(detail.book.title, detail.book.author)
         function add(transport, id, path, row) {
             id = String(id || "").toLowerCase()
-            if (!id || !BiblioApi.readableDownloadedPath(path, detail.epubOnly)
+            if (!id || !BiblioApi.readableDownloadedPath(path, detail.androidBookFormats)
                     || copies.some(copy => copy.path === String(path) || (copy.id === id && copy.transport === transport))) return
             const name = String(path).replace(/\\/g, "/").split("/").pop()
             copies.push({ transport: transport, id: id, path: String(path), label: name,
@@ -1406,7 +1406,7 @@ Item {
 
         if (detail.selectedEditionId) {
             const selected = { editionId: detail.selectedEditionId, editionTransport: detail.selectedEditionTransport }
-            const path = BiblioApi.downloadedEditionPath(selected, books, torrents, detail.epubOnly)
+            const path = BiblioApi.downloadedEditionPath(selected, books, torrents, detail.androidBookFormats)
             add(selected.editionTransport, selected.editionId, path)
             detail.localReadCopy = copies.find(copy => copy.id === detail.selectedEditionId
                 && copy.transport === detail.selectedEditionTransport) || null
@@ -2109,6 +2109,86 @@ Item {
                             width: parent.width
                         }
                         Item {
+                            id: editionList
+                            objectName: "biblioEbookResults"
+                            visible: detail.includesProvider("LibGen") && (detail.editions.length > 0 || !detail.torrents.length
+                                     || detail.unsupportedEditions || !detail.libgenEnabled)
+                            width: parent.width
+                            height: edCol.implicitHeight
+                            property int currentIndex: detail.editions.length > 0 ? 0 : -1
+                            focusPolicy: detail.editions.length > 0 ? Qt.TabFocus : Qt.NoFocus
+                            Keys.onPressed: (event) => editionKeys.handle(event)
+                            KeyboardCollectionController {
+                                id: editionKeys; view: editionList; orientation: "vertical"; count: detail.editions.length
+                                positionIndexFn: function(index) { var it=editionRepeater.itemAt(index); if(it) detail.ensureBookItemVisible(it) }
+                                onActivated: (index) => detail.activateEditionRow(detail.editions[index])
+                            }
+                            Column {
+                                id: edCol
+                                width: parent.width
+                                Item {                              // loading / empty state
+                                    visible: detail.libgenEnabled && (detail.edLoading || detail.editions.length === 0)
+                                    width: parent.width; height: 52
+                                    Text {
+                                        anchors.left: parent.left; anchors.leftMargin: 18
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: detail.edLoading ? qsTr("Searching LibGen…")
+                                            : detail.unsupportedEditions ? detail.unsupportedBookMessage() : qsTr("No editions found")
+                                        color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
+                                    }
+                                }
+                                BookAction {
+                                    quiet: true; symbol: "search"
+                                    objectName: "biblioSetUpLibGen"
+                                    visible: !!detail.booksRef && !detail.libgenEnabled
+                                    text: qsTr("Find editions")
+                                    onClicked: detail.enableLibgen()
+                                }
+
+                                Repeater {
+                                    id: editionRepeater
+                                    model: detail.editions
+                                    delegate: Item {
+                                        id: edRow
+                                        objectName: "biblioEdition_" + String(modelData.md5 || index)
+                                        required property var modelData
+                                        required property int index
+                                        width: parent.width; height: editionResult.implicitHeight
+                                        // Explicit edition rows are acquisition controls; Read lives at the hero.
+                                        readonly property var initialStatus: detail._status(detail.booksRef, String(modelData.md5 || ""))
+                                        property string dlState: String(initialStatus.state || "none") === "none"
+                                                                 ? "idle" : String(initialStatus.state || "idle")
+                                        property real dlPct: Number(initialStatus.total || 0) > 0
+                                                             ? Number(initialStatus.received || 0) / Number(initialStatus.total) : 0
+                                        Connections {
+                                            target: detail.booksRef
+                                            ignoreUnknownSignals: true
+                                            function onResolving(md5) { if (md5 === edRow.modelData.md5) edRow.dlState = detail.bookResolvingState(md5) }
+                                            function onProgress(md5, rcv, tot) { if (md5 === edRow.modelData.md5) { edRow.dlState = "downloading"; edRow.dlPct = tot > 0 ? rcv / tot : 0 } }
+                                            function onFinished(md5, path) { if (md5 === edRow.modelData.md5) { edRow.dlState = "done"; edRow.dlPct = 1 } }
+                                            function onFailed(md5, why) { if (md5 === edRow.modelData.md5) edRow.dlState = "failed" }
+                                            function onRemoved(md5) { if (md5 === edRow.modelData.md5) { edRow.dlState = "idle"; edRow.dlPct = 0 } }
+                                        }
+                                        BiblioSource {
+                                            id: editionResult
+                                            entry: edRow.modelData
+                                            rowIndex: edRow.index
+                                            list: editionList
+                                            providerName: entry.source || "LibGen"
+                                            formatLabel: detail.fmtLabel(entry)
+                                            status: edRow.dlState
+                                            progress: edRow.dlPct
+                                            selectedCopy: detail.selectedEditionTransport === "books" && detail.selectedEditionId === entry.md5
+                                            extra: [entry.year, entry.best ? qsTr("Best match") : ""]
+                                            onChosen: detail.activateEditionRow(entry)
+                                            onCancelled: { detail.booksRef?.cancelDownload(entry.md5); edRow.dlState = "idle"; edRow.dlPct = 0 }
+                                            onDeleted: if (detail.deleteSourceCopy("books", entry.md5)) { edRow.dlState = "idle"; edRow.dlPct = 0 }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Item {
                             id: torrentList
                             objectName: "biblioTorrentResults"
                             visible: detail.tankorentEnabled && detail.includesProvider("Tankorent")
@@ -2194,86 +2274,6 @@ Item {
                                     KeyboardAction {
                                         anchors.fill: parent; pointerEnabled: false; accessibleName: detail.torExpanded ? "See less torrents" : "See more torrents"
                                         onTriggered: detail.torExpanded = !detail.torExpanded
-                                    }
-                                }
-                            }
-                        }
-                        Item {
-                            id: editionList
-                            objectName: "biblioEbookResults"
-                            visible: detail.includesProvider("LibGen") && (detail.editions.length > 0 || !detail.torrents.length
-                                     || detail.unsupportedEditions || !detail.libgenEnabled)
-                            width: parent.width
-                            height: edCol.implicitHeight
-                            property int currentIndex: detail.editions.length > 0 ? 0 : -1
-                            focusPolicy: detail.editions.length > 0 ? Qt.TabFocus : Qt.NoFocus
-                            Keys.onPressed: (event) => editionKeys.handle(event)
-                            KeyboardCollectionController {
-                                id: editionKeys; view: editionList; orientation: "vertical"; count: detail.editions.length
-                                positionIndexFn: function(index) { var it=editionRepeater.itemAt(index); if(it) detail.ensureBookItemVisible(it) }
-                                onActivated: (index) => detail.activateEditionRow(detail.editions[index])
-                            }
-                            Column {
-                                id: edCol
-                                width: parent.width
-                                Item {                              // loading / empty state
-                                    visible: detail.libgenEnabled && (detail.edLoading || detail.editions.length === 0)
-                                    width: parent.width; height: 52
-                                    Text {
-                                        anchors.left: parent.left; anchors.leftMargin: 18
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: detail.edLoading ? qsTr("Searching LibGen…")
-                                            : detail.unsupportedEditions ? detail.unsupportedBookMessage() : qsTr("No editions found")
-                                        color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
-                                    }
-                                }
-                                BookAction {
-                                    quiet: true; symbol: "search"
-                                    objectName: "biblioSetUpLibGen"
-                                    visible: !!detail.booksRef && !detail.libgenEnabled
-                                    text: qsTr("Find editions")
-                                    onClicked: detail.enableLibgen()
-                                }
-
-                                Repeater {
-                                    id: editionRepeater
-                                    model: detail.editions
-                                    delegate: Item {
-                                        id: edRow
-                                        objectName: "biblioEdition_" + String(modelData.md5 || index)
-                                        required property var modelData
-                                        required property int index
-                                        width: parent.width; height: editionResult.implicitHeight
-                                        // Explicit edition rows are acquisition controls; Read lives at the hero.
-                                        readonly property var initialStatus: detail._status(detail.booksRef, String(modelData.md5 || ""))
-                                        property string dlState: String(initialStatus.state || "none") === "none"
-                                                                 ? "idle" : String(initialStatus.state || "idle")
-                                        property real dlPct: Number(initialStatus.total || 0) > 0
-                                                             ? Number(initialStatus.received || 0) / Number(initialStatus.total) : 0
-                                        Connections {
-                                            target: detail.booksRef
-                                            ignoreUnknownSignals: true
-                                            function onResolving(md5) { if (md5 === edRow.modelData.md5) edRow.dlState = detail.bookResolvingState(md5) }
-                                            function onProgress(md5, rcv, tot) { if (md5 === edRow.modelData.md5) { edRow.dlState = "downloading"; edRow.dlPct = tot > 0 ? rcv / tot : 0 } }
-                                            function onFinished(md5, path) { if (md5 === edRow.modelData.md5) { edRow.dlState = "done"; edRow.dlPct = 1 } }
-                                            function onFailed(md5, why) { if (md5 === edRow.modelData.md5) edRow.dlState = "failed" }
-                                            function onRemoved(md5) { if (md5 === edRow.modelData.md5) { edRow.dlState = "idle"; edRow.dlPct = 0 } }
-                                        }
-                                        BiblioSource {
-                                            id: editionResult
-                                            entry: edRow.modelData
-                                            rowIndex: edRow.index
-                                            list: editionList
-                                            providerName: entry.source || "LibGen"
-                                            formatLabel: detail.fmtLabel(entry)
-                                            status: edRow.dlState
-                                            progress: edRow.dlPct
-                                            selectedCopy: detail.selectedEditionTransport === "books" && detail.selectedEditionId === entry.md5
-                                            extra: [entry.year, entry.best ? qsTr("Best match") : ""]
-                                            onChosen: detail.activateEditionRow(entry)
-                                            onCancelled: { detail.booksRef?.cancelDownload(entry.md5); edRow.dlState = "idle"; edRow.dlPct = 0 }
-                                            onDeleted: if (detail.deleteSourceCopy("books", entry.md5)) { edRow.dlState = "idle"; edRow.dlPct = 0 }
-                                        }
                                     }
                                 }
                             }
