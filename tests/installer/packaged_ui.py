@@ -28,8 +28,28 @@ def ready_to_click(state):
     return state.get('visible') is True and state.get('enabled') is True
 
 
+def click_control(call, name, state):
+    try:
+        call('ui-click', {'target': name})
+        return
+    except RuntimeError as error:
+        if 'TARGET_OBSTRUCTED' not in str(error) or sys.platform not in ('linux', 'darwin'):
+            raise
+    # An actual native click still goes through every overlay and hit test.
+    rect = state['rect']
+    x, y = (round(rect[k] + rect[size] / 2) for k, size in [('x','width'), ('y','height')])
+    if sys.platform == 'linux':
+        window = subprocess.check_output(['xdotool', 'getwindowfocus'], text=True).strip()
+        title = subprocess.check_output(['xdotool', 'getwindowname', window], text=True).strip()
+        if 'colosseum' not in title.lower():
+            raise RuntimeError(f'Unexpected focused window: {title}')
+        subprocess.run(['xdotool', 'mousemove', '--window', window, str(x), str(y), 'click', '1'], check=True)
+    else:
+        window = next(w for w in call('get-state', {})['windows'] if w['visible'] and w['active'])
+        subprocess.run(['cliclick', f"c:{round(window['x']+x)},{round(window['y']+y)}"], check=True)
+
+
 def continue_local(call):
-    native_attempted = False
     choices = ('accountSignInContinueLocal', 'accountWelcomeContinueLocal')
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
@@ -38,42 +58,16 @@ def continue_local(call):
         for name in choices:
             state = query(call, name)
             if ready_to_click(state):
-                try:
-                    call('ui-click', {'target': name})
-                except RuntimeError as error:
-                    if 'TARGET_OBSTRUCTED' not in str(error):
-                        raise
-                    region = query(call, 'accountPageFrameScrollRegion').get('rect', {})
-                    if region and state.get('rect'):
-                        y = state['rect']['y'] + state['rect']['height'] / 2
-                        if y >= region['y'] + region['height'] or y < region['y']:
-                            call('ui-scroll', {'target': 'accountPageFrameScrollRegion',
-                                               'dy': -240 if y > region['y'] else 240})
-                        elif sys.platform == 'linux' and not native_attempted:
-                            # Check through X11 delivery as well as the named-item hit test.
-                            # smoke tests run on a dedicated Xvfb display with one app.
-                            window = subprocess.check_output(['xdotool', 'getwindowfocus'], text=True).strip()
-                            title = subprocess.check_output(['xdotool', 'getwindowname', window], text=True).strip()
-                            if 'colosseum' in title.lower():
-                                rect = state['rect']
-                                x = round(rect['x'] + rect['width'] / 2)
-                                subprocess.run(['xdotool', 'mousemove', '--window', window,
-                                                str(x), str(round(y)), 'click', '1'], check=True)
-                                native_attempted = True
-                                print('Sent X11 click to local-mode control', name, title, flush=True)
-                    if not native_attempted:
-                        print('Waiting for local-mode button:', name, state.get('rect'), region, flush=True)
-                    continue
+                click_control(call, name, state)
                 wait_for(call, 'accountHost', lambda state: not state.get('visible'))
                 return
         time.sleep(0.25)
-    route = call('qml-get', {'object': 'accountOnboardingSurface', 'props': ['routeName']})
-    raise RuntimeError(f'The onboarding screen did not offer local mode: {route["props"]}')
+    raise RuntimeError('The onboarding screen did not offer local mode')
 
 
 def open_vinyl(call):
     continue_local(call)
-    wait_for(call, 'modePill_Vinyl', ready_to_click)
-    call('ui-click', {'target': 'modePill_Vinyl'})
+    name = 'modePill_Vinyl'
+    click_control(call, name, wait_for(call, name, ready_to_click))
     wait_for(call, 'vinylRuntime', ready_to_click, timeout=90)
     return call('qml-get', {'object': 'vinylRuntime', 'props': ['page', 'activeTab']})['props']
