@@ -1037,8 +1037,8 @@ Item {
             anchors.fill: parent
             Rectangle {
                 anchors.fill: parent
-                // Both header levels share the actual wallpaper on provider routes.
-                visible: shell.viewState !== "host" || !shell.backdrop
+                // Keep the stage transparent on host routes so the retained browser deck underneath stays visible.
+                visible: shell.viewState !== "host"
                 gradient: Gradient {
                     GradientStop { position: 0; color: shell.dusk }
                     GradientStop { position: 1; color: shell.night }
@@ -1047,7 +1047,7 @@ Item {
             Rectangle {
                 anchors { left: parent.left; right: parent.right; top: parent.top }
                 height: hostView.y + hostView.chromeHeight
-                visible: shell.viewState === "host" && !!shell.backdrop && !shell.hostFullScreenActive
+                visible: false
                 color: shell.night
                 opacity: 0.38
             }
@@ -1091,7 +1091,6 @@ Item {
             PorticoDiscoveryHostView {
                 id: hostView
                 anchors.fill: parent
-                anchors.topMargin: shell.hostFullScreenActive ? 0 : (shell.sharedAccount ? 108 : 0)
                 controller: shell
                 visible: shell.viewState === "host"
             }
@@ -1117,7 +1116,7 @@ Item {
                 x: shell.marginX; y: 30
                 width: parent.width - 2 * shell.marginX
                 z: 80
-                visible: shell.sharedAccount && shell.viewState !== "account" && !shell.hostFullScreenActive
+                visible: shell.sharedAccount && shell.viewState !== "account" && shell.viewState !== "host"
                 onMediumSelected: (medium) => shell.mediumSelected(medium)
                 onHomeRequested: {
                     if (shell.viewState === "home") shell.homeRequested()

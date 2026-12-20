@@ -1,0 +1,175 @@
+// Execute the real Main.qml browser fullscreen sync and tab-switch teardown logic.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import test from 'node:test';
+
+const mainSource = readFileSync(new URL('../qml/Main.qml', import.meta.url), 'utf8');
+const feriaWorldSource = readFileSync(new URL('../qml/feria/FeriaWorld.qml', import.meta.url), 'utf8');
+const hostSource = readFileSync(new URL('../qml/feria/PorticoDiscoveryHostView.qml', import.meta.url), 'utf8');
+
+function extractFn(src, name) {
+    const start = src.indexOf('function ' + name + '(');
+    assert.notEqual(start, -1, 'missing function ' + name);
+    const open = src.indexOf('{', start);
+    let depth = 1, end = open + 1;
+    for (; depth && end < src.length; ++end) {
+        if (src[end] === '{') ++depth;
+        if (src[end] === '}') --depth;
+    }
+    assert.equal(depth, 0);
+    return src.slice(start, end);
+}
+
+function extractHandler(src, name) {
+    const start = src.indexOf(name + ': {');
+    assert.notEqual(start, -1, 'missing handler ' + name);
+    const open = src.indexOf('{', start);
+    let depth = 1, end = open + 1;
+    for (; depth && end < src.length; ++end) {
+        if (src[end] === '{') ++depth;
+        if (src[end] === '}') --depth;
+    }
+    assert.equal(depth, 0);
+    return src.slice(open + 1, end - 1);
+}
+
+function makeShell(initialWindowed) {
+    const toggles = [];
+    const ctx = {
+        phonePreviewActive: false,
+        vinylVideoFullscreen: false,
+        feriaBrowserFullscreen: false,
+        feriaBrowserReturnWindowed: null,
+        feriaBrowserTargetWindowed: null,
+        WindowMode: { shellWindowed: initialWindowed },
+        fullscreenTransition: { transitioning: false },
+        toggleFullscreenShell() {
+            toggles.push(this.WindowMode.shellWindowed ? 'enter-fs' : 'exit-fs');
+            this.fullscreenTransition.transitioning = true;
+            this.WindowMode.shellWindowed = !this.WindowMode.shellWindowed;
+            this.fullscreenTransition.transitioning = false;
+            this.syncFeriaBrowserWindowMode();
+        }
+    };
+    ctx.win = ctx;
+    runInNewContext(extractFn(mainSource, 'syncFeriaBrowserWindowMode'), ctx);
+    const onChangedBody = extractHandler(mainSource, 'onFeriaBrowserFullscreenChanged');
+    ctx.setBrowser = (active) => {
+        ctx.feriaBrowserFullscreen = active;
+        runInNewContext(onChangedBody, ctx);
+    };
+    ctx.toggles = toggles;
+    return ctx;
+}
+
+test('windowed start enters fullscreen once and restores windowed on leave', () => {
+    const s = makeShell(true);
+    s.setBrowser(true);
+    assert.equal(s.WindowMode.shellWindowed, false);
+    assert.equal(s.feriaBrowserReturnWindowed, true);
+    assert.equal(s.feriaBrowserTargetWindowed, null);
+    assert.deepEqual(s.toggles, ['enter-fs']);
+
+    s.setBrowser(false);
+    assert.equal(s.WindowMode.shellWindowed, true);
+    assert.equal(s.feriaBrowserReturnWindowed, null);
+    assert.equal(s.feriaBrowserTargetWindowed, null);
+    assert.deepEqual(s.toggles, ['enter-fs', 'exit-fs']);
+});
+
+test('already-fullscreen start does not toggle on enter or leave', () => {
+    const s = makeShell(false);
+    s.setBrowser(true);
+    assert.equal(s.WindowMode.shellWindowed, false);
+    assert.equal(s.feriaBrowserReturnWindowed, false);
+    assert.deepEqual(s.toggles, []);
+
+    s.setBrowser(false);
+    assert.equal(s.WindowMode.shellWindowed, false);
+    assert.equal(s.feriaBrowserReturnWindowed, null);
+    assert.deepEqual(s.toggles, []);
+});
+
+test('manual F11 while browsing is not fought by the sync helper', () => {
+    const s = makeShell(true);
+    s.setBrowser(true);
+    assert.equal(s.WindowMode.shellWindowed, false);
+    assert.equal(s.feriaBrowserTargetWindowed, null);
+
+    // Simulate user pressing F11 back to windowed while browsing.
+    s.WindowMode.shellWindowed = true;
+    s.syncFeriaBrowserWindowMode();
+    assert.equal(s.WindowMode.shellWindowed, true);
+    assert.deepEqual(s.toggles, ['enter-fs']);
+
+    // Leaving browser sees it is already back at the saved windowed state.
+    s.setBrowser(false);
+    assert.equal(s.WindowMode.shellWindowed, true);
+    assert.equal(s.feriaBrowserReturnWindowed, null);
+    assert.deepEqual(s.toggles, ['enter-fs']);
+});
+
+test('leaving browser into Vinyl video fullscreen yields ownership without exit flicker', () => {
+    const s = makeShell(true);
+    s.setBrowser(true);
+    assert.equal(s.WindowMode.shellWindowed, false);
+    s.vinylVideoFullscreen = true;
+    s.setBrowser(false);
+    assert.equal(s.WindowMode.shellWindowed, false);
+    assert.equal(s.feriaBrowserReturnWindowed, null);
+    assert.equal(s.feriaBrowserTargetWindowed, null);
+    assert.deepEqual(s.toggles, ['enter-fs']);
+});
+
+test('tab switch between two browser sessions keeps feriaLayer open', () => {
+    const teardown = extractFn(mainSource, 'teardownSession');
+    const makeTeardown = (incomingKind) => {
+        const ctx = {
+            feriaLayer: { open: true },
+            feriaSessionDeck: { entries: { a: {} }, restoreSession() {} },
+            Sessions: {
+                activeId: incomingKind ? 'b' : '',
+                get(id) { return id === 'b' ? { id: 'b', contentKind: incomingKind } : {}; }
+            }
+        };
+        runInNewContext(teardown, ctx);
+        ctx.teardownSession({ id: 'a', contentKind: 'browser' });
+        return ctx.feriaLayer.open;
+    };
+    assert.equal(makeTeardown('browser'), true, 'browser -> browser keeps feriaLayer open');
+    assert.equal(makeTeardown('movie'), false, 'browser -> player closes feriaLayer');
+    assert.equal(makeTeardown('book'), false, 'browser -> reader closes feriaLayer');
+    assert.equal(makeTeardown(''), false, 'browser -> minimize/close-last closes feriaLayer');
+});
+
+test('layer z-order, topbar hiding, full viewport, and sidebar slot contracts hold', () => {
+    const feriaZ = Number(mainSource.match(/id:\s*feriaLayer[\s\S]*?z:\s*([\d.]+)/)[1]);
+    const deckZ = Number(mainSource.match(/id:\s*feriaSessionDeck[\s\S]*?z:\s*([\d.]+)/)[1]);
+    assert.ok(deckZ < feriaZ, `feriaSessionDeck z (${deckZ}) must sit below feriaLayer z (${feriaZ})`);
+    assert.match(mainSource, /win\.syncFeriaBrowserWindowMode\(\)/);
+
+    assert.match(feriaWorldSource, /readonly property bool hostFullScreenActive:\s*viewState === "host" && hostView\.fullScreenActive/);
+    assert.match(feriaWorldSource, /objectName:\s*"feriaWorldTopBar"[\s\S]*?visible:\s*shell\.sharedAccount && shell\.viewState !== "account" && shell\.viewState !== "host"/);
+    assert.doesNotMatch(feriaWorldSource, /id:\s*hostView[\s\S]*?anchors\.topMargin:/);
+
+    assert.match(hostSource, /objectName:\s*"feriaSiteSidebarSlot"[\s\S]*?width:\s*0/);
+    assert.match(hostSource, /objectName:\s*"feriaTopEdgeReveal"[\s\S]*?blocking:\s*false/);
+    assert.match(hostSource, /id:\s*browserLoader[\s\S]*?anchors\.fill:\s*browserSlot/);
+    assert.match(hostSource, /readonly property bool toolbarPinned:\s*root\.optionsOpen \|\| navigationBar\.addressOpen/);
+});
+test('Feria hides the entire dock in browser fullscreen and restores it on Home', () => {
+    const taskbar = mainSource.split(/    Taskbar \{\r?\n        id: taskbar/)[1];
+    const expr = taskbar.match(/\n        visible: ([\s\S]*?)\r?\n        enabled: visible/)[1];
+    const ctx = { win: {}, universeLayer: {}, feriaLayer: { open: true, item: {} } };
+    const visible = () => runInNewContext('Boolean(' + expr + ')', ctx);
+    assert.equal(visible(), true);
+    ctx.win.feriaBrowserFullscreen = true;
+    assert.equal(visible(), false, 'corner hover must never reveal the dock');
+    ctx.feriaLayer.item.hostFullScreenActive = true;
+    assert.equal(visible(), false);
+    ctx.feriaLayer.item.hostFullScreenActive = false;
+    assert.equal(visible(), false, 'leaving video fullscreen stays in the browser');
+    ctx.win.feriaBrowserFullscreen = false;
+    assert.equal(visible(), true);
+});

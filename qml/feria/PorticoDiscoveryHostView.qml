@@ -22,7 +22,10 @@ Item {
         currentTitle: root.pageTitle
         currentUrl: root.currentUrl
         onNavigateRequested: (url) => root.navigate(url)
-        onFocusAddressRequested: navigationBar.focusAddress()
+        onFocusAddressRequested: {
+            root.revealToolbarForAction()
+            navigationBar.focusAddress()
+        }
         onDownloadsRequested: if (deck) deck.showDownloads()
         onPrintRequested: if (root.browserItem && root.browserItem.browserRequests) root.browserItem.browserRequests.printPage()
         onMessage: (text) => root.controller.setToast(text)
@@ -64,11 +67,12 @@ Item {
     FeriaFindBar {
         id: findPanel
         parent: root
+        z: 25
         tools: root.pageTools
         backdrop: root.controller.backdrop
         width: Math.min(382, Math.max(0, root.width - 24))
         x: Math.max(12, root.width - width - Math.min(24, root.controller.marginX))
-        y: (root.fullScreenActive ? 0 : strip.height) + 8
+        y: (root.toolbarShown ? strip.height : 0) + 8
     }
     Connections {
         target: root.pageTools
@@ -76,11 +80,35 @@ Item {
             if (root.pageTools.findOpen) { navigationBar.hideAddress(); root.optionsOpen = false }
         }
     }
+    property bool topEdgeRevealed: false
+    readonly property bool stripHasFocus: {
+        var item = root.Window.activeFocusItem
+        while (item) {
+            if (item === strip) return true
+            item = item.parent
+        }
+        return false
+    }
+    readonly property bool toolbarPinned: root.optionsOpen || navigationBar.addressOpen
+        || browserMenu.opened || root.stripHasFocus
+    readonly property bool toolbarShown: !root.fullScreenActive
+        && (root.topEdgeRevealed || root.toolbarPinned)
+    function revealToolbarForAction() {
+        if (!root.fullScreenActive) root.topEdgeRevealed = true
+    }
+    onFullScreenActiveChanged: {
+        if (fullScreenActive) {
+            topEdgeRevealed = false
+            optionsOpen = false
+            navigationBar.hideAddress()
+        }
+    }
     readonly property real chromeHeight: strip.height
     readonly property rect viewportRect: {
-        root.width; root.height; root.x; root.y; strip.height
-        var origin = browserLoader.mapToItem(null, 0, 0)
-        return Qt.rect(origin.x, origin.y, browserLoader.width, browserLoader.height)
+        root.width; root.height; root.x; root.y
+        browserSlot.x; browserSlot.y; browserSlot.width; browserSlot.height
+        var origin = browserSlot.mapToItem(null, 0, 0)
+        return Qt.rect(origin.x, origin.y, browserSlot.width, browserSlot.height)
     }
     function applyRetainedOptions() {
         if (!retained || !browserItem) return
@@ -123,6 +151,7 @@ Item {
     }
     function showOptions() {
         if (fullScreenActive) return
+        revealToolbarForAction()
         navigationBar.hideAddress()
         if (root.pageTools) root.pageTools.closeFind(false)
         optionsOpen = true
@@ -236,7 +265,10 @@ Item {
         errorText = ""
         loadSucceeded = false
         optionsOpen = false
+        topEdgeRevealed = false
         syncRetainedState()
+    } else {
+        topEdgeRevealed = false
     }
     component BrowserAction: AccountUi.AccountButton {
         implicitWidth: Math.max(42, contentItem.implicitWidth + 28)
@@ -254,7 +286,10 @@ Item {
     Shortcut {
         sequence: "Ctrl+L"
         enabled: root.visible && !root.fullScreenActive
-        onActivated: navigationBar.focusAddress()
+        onActivated: {
+            root.revealToolbarForAction()
+            navigationBar.focusAddress()
+        }
     }
     Shortcut {
         sequence: "Alt+Left"
@@ -420,13 +455,68 @@ Item {
             }
         }
     }
-    Rectangle { anchors.fill: parent; anchors.topMargin: strip.height; color: "#08090d"; visible: !root.retained }
+    Rectangle { anchors.fill: parent; color: "#08090d"; visible: !root.retained }
+    // Reserved host slot for future per-site sidebars. Width stays 0 today so sites keep the full viewport.
+    Item {
+        id: siteSidebarSlot
+        objectName: "feriaSiteSidebarSlot"
+        anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+        width: 0
+        visible: false
+    }
+    Item {
+        id: browserSlot
+        objectName: "feriaBrowserSlot"
+        anchors { left: parent.left; right: siteSidebarSlot.left; top: parent.top; bottom: parent.bottom }
+    }
+    // Generous top-edge hover reveal matching Taskbar's instant corner behavior (no dwell delay).
+    Item {
+        id: topEdgeZone
+        objectName: "feriaTopEdgeReveal"
+        anchors { left: parent.left; right: parent.right; top: parent.top }
+        height: root.toolbarShown ? strip.height : 12
+        z: 19
+        visible: root.visible && !root.fullScreenActive
+        HoverHandler {
+            id: topEdgeHover
+            blocking: false
+            onHoveredChanged: if (hovered && !root.fullScreenActive) root.topEdgeRevealed = true
+        }
+        Timer {
+            id: topRetractTimer
+            interval: 220
+            running: root.topEdgeRevealed && !topEdgeHover.hovered && !stripHover.hovered
+                && !root.toolbarPinned
+            onTriggered: root.topEdgeRevealed = false
+        }
+    }
     Item {
         id: strip
         objectName: "feriaAppBar"
-        anchors { left: parent.left; right: parent.right; top: parent.top }
-        visible: !root.fullScreenActive
-        height: root.fullScreenActive ? 0 : 52
+        anchors { left: parent.left; right: parent.right }
+        z: 20
+        height: 52
+        y: root.toolbarShown ? 0 : -height
+        visible: !root.fullScreenActive && (root.toolbarShown || y > -height)
+        enabled: root.toolbarShown
+        Behavior on y {
+            NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+        }
+        HoverHandler {
+            id: stripHover
+            blocking: false
+        }
+        Rectangle {
+            anchors.fill: parent
+            color: controller.night
+            opacity: 0.92
+            Rectangle {
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                height: 1
+                color: controller.ink
+                opacity: 0.10
+            }
+        }
         Colosseum.KeyboardSpatialNavigator { id: appNav; root:strip }
         Keys.onPressed: function(event) { appNav.handle(event) }
         RowLayout {
@@ -523,6 +613,7 @@ Item {
                     controller: root.retained ? sessionActions : root.controller
                     sessionControls: root.retained
                     sessionFullscreen: root.fullScreenActive
+                        || (typeof WindowMode !== "undefined" && !WindowMode.shellWindowed)
                     compactSessionTile: true
                     namePrefix: "feriaHost"
                 }
@@ -561,15 +652,22 @@ Item {
         function minimizeClicked() { root.controller.browserParkRequested(false) }
         function powerClicked() { root.controller.browserCloseRequested(root.controller.hostSessionId) }
         function fullscreenClicked() {
-            if (root.fullScreenActive) root.exitFullScreen()
-            else if (root.retained)
-                root.controller.browserDeck.toggleAppMax(root.controller.hostSessionId)
+            if (root.browserItem && root.browserItem.fullScreenActive === true) {
+                root.exitFullScreen()
+                return
+            }
+            if (root.retained && root.controller.browserDeck.activeEntry
+                && root.controller.browserDeck.activeEntry.immersive) {
+                root.controller.browserDeck.restoreSession(root.controller.hostSessionId)
+                return
+            }
+            root.controller.fullscreenClicked()
         }
     }
     Loader {
         id: browserLoader
         objectName: "feriaBrowserLoader"
-        anchors { left: parent.left; right: parent.right; top: strip.bottom; bottom: parent.bottom }
+        anchors.fill: browserSlot
         active: !root.retained && root.visible && controller.lifecycleActive && controller.hostUrl.length > 0 && FeriaBrowserPolicy.storageRoot.length > 0
         onActiveChanged: if (active) loadBrowser()
         function loadBrowser() {

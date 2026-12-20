@@ -223,6 +223,39 @@ Window {
         }
         if (!vinylVideoFullscreen) vinylVideoReturnWindowed = null
     }
+    readonly property bool feriaBrowserFullscreen: feriaLayer.open
+        && !!feriaLayer.item
+        && feriaLayer.item.viewState === "host"
+    property var feriaBrowserReturnWindowed: null
+    property var feriaBrowserTargetWindowed: null
+    onFeriaBrowserFullscreenChanged: {
+        if (feriaBrowserFullscreen) {
+            if (feriaBrowserReturnWindowed === null && typeof WindowMode !== "undefined")
+                feriaBrowserReturnWindowed = WindowMode.shellWindowed
+            feriaBrowserTargetWindowed = false
+        } else {
+            feriaBrowserTargetWindowed = feriaBrowserReturnWindowed
+        }
+        win.syncFeriaBrowserWindowMode()
+    }
+    function syncFeriaBrowserWindowMode() {
+        if (win.phonePreviewActive || typeof WindowMode === "undefined" || fullscreenTransition.transitioning)
+            return
+        if (!feriaBrowserFullscreen && win.vinylVideoFullscreen) {
+            feriaBrowserTargetWindowed = null
+            feriaBrowserReturnWindowed = null
+            return
+        }
+        var wanted = feriaBrowserTargetWindowed
+        if (wanted === null) return
+        if (WindowMode.shellWindowed !== wanted) {
+            win.toggleFullscreenShell()
+            return
+        }
+        feriaBrowserTargetWindowed = null
+        if (!feriaBrowserFullscreen)
+            feriaBrowserReturnWindowed = null
+    }
     property var pendingVinylResume: null
     property var pendingUniverseVinyl: null
     property var pendingVaultMusic: null
@@ -5898,7 +5931,9 @@ Window {
             if (outgoing && outgoing.browser && outgoing.browser.fullScreenActive)
                 outgoing.browser.runJavaScript(
                     "if(document.fullscreenElement) document.exitFullscreen()")
-            feriaLayer.open = false
+            var incoming = Sessions.get(Sessions.activeId)
+            if (!incoming || incoming.contentKind !== "browser")
+                feriaLayer.open = false
             return
         }
         if (rec.contentKind === "movie") {
@@ -8419,7 +8454,8 @@ Window {
             else source = ""
         }
         Component.onCompleted: if (active) Qt.callLater(loadBrowserDeck)
-        z: 58.5
+        // Sit just under feriaLayer (58) so the overlay toolbar renders and hovers over the live page.
+        z: 57.9
         readonly property rect viewport: feriaLayer.item ? feriaLayer.item.browserViewport
                                                         : Qt.rect(0, 160, win.width, win.height - 160)
         x: viewport.x; y: viewport.y; width: viewport.width; height: viewport.height
@@ -8918,6 +8954,7 @@ Window {
         onFeedbackClicked: win.openFeedback()
         visible: !win.immersiveSurfaceOpen
             && !win.vinylSongPageOpen
+            && !win.feriaBrowserFullscreen
             && !win.vinylVideoFullscreen
             && !universeLayer.endCreditsVisible
             && (!win.androidHost || win.desktopPresentation)
@@ -9538,7 +9575,10 @@ Window {
         // shield animates and holds a 250ms settle timer, so a get-state fired straight
         // after F11 reads the OLD window state and reports a phantom failure.
         objectName: "fullscreenTransition"
-        onTransitioningChanged: if (!transitioning) win.syncVinylVideoWindowMode()
+        onTransitioningChanged: if (!transitioning) {
+            win.syncVinylVideoWindowMode()
+            win.syncFeriaBrowserWindowMode()
+        }
         anchors.fill: parent
         onApplyRequested: WindowMode.toggleShellMode(win)
     }

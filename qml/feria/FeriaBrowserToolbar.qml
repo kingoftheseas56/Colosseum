@@ -22,6 +22,7 @@ Item {
     property bool browserReady: false
     property var accountStore: null
     property bool addressEdited: false
+    readonly property bool addressOpen: addressPanel.visible
     property var suggestionRows: []
     function clearSuggestions() {
         suggestionRows = []
