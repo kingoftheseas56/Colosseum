@@ -484,6 +484,14 @@ def package(receipt_path, output):
         shutil.copy2(binary, app / 'Contents/MacOS' / name)
     reader = Path(receipt['work']) / 'reader-pack'
     shutil.copytree(reader / 'notices', notices / 'Reader')
+    # Homebrew ICU loads its data relative to libicuuc. macdeployqt can miss
+    # that sibling after relocating libicuuc into the bundle.
+    frameworks = app / 'Contents/Frameworks'
+    frameworks.mkdir(exist_ok=True)
+    icu = Path(run('brew', '--prefix', 'icu4c').strip()) / 'lib'
+    for library in icu.glob('libicudata.*.dylib'):
+        if re.fullmatch(r'libicudata\.\d+\.dylib', library.name):
+            shutil.copy2(library, frameworks / library.name)
     deploy = qt / 'bin/macdeployqt'
     run(deploy, app, '-libpath=' + str(reader / 'ort/lib'), '-qmldir=' + str(source / 'qml'),
         '-executable=' + str(app / 'Contents/MacOS/ffmpeg'),
