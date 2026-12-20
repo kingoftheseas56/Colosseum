@@ -554,7 +554,7 @@ TestCase {
         audiobooks.recordings = [first]
         const item = page(extensions, promptHost.contentItem)
         const heading = findChild(item, "biblioYourCopies")
-        verify(!heading.visible)
+        tryVerify(() => heading.visible)
         torrents.state = "done"
         torrents.inventory = [{id:"b".repeat(40),title:"Offline fixture",author:"Author",path:"/fixture/torrent.epub"}]
         item.refreshLocal()
@@ -644,6 +644,7 @@ TestCase {
         compare(torrents.inventory.length, 0)
         compare(books.state, "done")
         tryVerify(() => item.localReadCopies.length === 1 && item.localPath === "/fixture/book.epub")
+        tryVerify(() => findChild(item, "biblioEdition_0")?.visible === true)
     }
 
     function test_ebook_torrent_action_installs_tankorent_then_searches() {

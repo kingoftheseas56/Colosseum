@@ -1897,7 +1897,7 @@ Item {
                 }
                 Text {
                     objectName: "biblioYourCopies"
-                    visible: detail.localReadCopies.length > 1 || detail.localRecordings.length > 1
+                    visible: detail.localReadCopies.length > 0 || detail.localRecordings.length > 0
                     text: qsTr("Your copies")
                     color: theme.ink
                     font.family: theme.display
@@ -1911,7 +1911,7 @@ Item {
                         required property int index
                         readonly property bool audio: index === 1
                         width: owned.width
-                        visible: modelData.length > 1
+                        visible: modelData.length > 0
                         spacing: 6
                         Text {
                             text: group.audio ? qsTr("Audiobooks") : qsTr("Books")
