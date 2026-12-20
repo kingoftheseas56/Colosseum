@@ -84,6 +84,10 @@ TestCase {
         function statusOf(id) { return { state: state } }
         property var inventory: []
         function downloadedBooks() { return inventory }
+        function removeCompletedBook(id) {
+            inventory = inventory.filter(row => row.id !== id); state = "none"
+            return { success: true }
+        }
         function downloadedFiles() { return [] }
         function isDownloaded(id) { return state === "done" }
         function localFile(id) { return state === "done" ? "/fixture/torrent.epub" : "" }
@@ -128,6 +132,12 @@ TestCase {
         property var recordings: []
         function activeDownloads() { return [] }
         function downloadedAudiobooks() { return recordings }
+        property string deleteError: ""
+        function deleteAudiobook(key) {
+            if (deleteError) return { success: false, message: deleteError }
+            recordings = recordings.filter(r => r.recordingKey !== key)
+            return { success: true }
+        }
         function recordingsForWork(key) { return recordings.filter(r => r.pairKey === key) }
         function setDefaultRecording(pair, key) {
             recordings = recordings.map(r => Object.assign({}, r, { preferred: r.recordingKey === key }))
@@ -592,6 +602,46 @@ TestCase {
         again.abRows = [{slug:"new", infoHash:"c".repeat(40)}]
         again.activateAudiobookRow(again.abRows[0])
         compare(audiobooks.downloads, 1)
+    }
+
+    function test_your_copies_delete_asks_once_and_removes_only_that_copy() {
+        const key = BiblioApi.pairKey("Offline fixture", "Author")
+        books.state = "done"
+        torrents.state = "done"
+        torrents.inventory = [{id:"b".repeat(40),title:"Offline fixture",author:"Author",path:"/fixture/torrent.epub"}]
+        audiobooks.deleteError = ""
+        audiobooks.recordings = ["a", "b", "c"].map(id => ({pairKey:key, recordingKey:key + "#src:" + id, local:true, narrators:[id]}))
+        const item = page(extensions, promptHost.contentItem)
+        item.width = 392
+        item.refreshLocal()
+        item.loadAudiobookSources()
+        tryVerify(() => !!findChild(item, "biblioDeleteRecording_2") && !!findChild(item, "biblioDeleteEdition_1"))
+        function tap(name) {
+            wait(50)
+            const button = findChild(item, name)
+            item.ensureBookItemVisible(button)
+            wait(50)
+            mouseClick(button, button.width / 2, button.height / 2)
+        }
+        const chosen = item.selectedRecording
+        tap("biblioDeleteRecording_1")
+        compare(audiobooks.recordings.length, 3)      // first tap only asks
+        compare(item.selectedRecording, chosen)       // and never picks the row
+        compare(findChild(item, "biblioRecording_1").info, "Tap again to delete")
+        tap("biblioDeleteRecording_1")
+        compare(audiobooks.recordings.map(r => r.narrators[0]), ["a", "c"])
+        tryCompare(item.localRecordings, "length", 2)
+
+        audiobooks.deleteError = "The download location is unavailable."
+        tap("biblioDeleteRecording_0"); tap("biblioDeleteRecording_0")
+        compare(audiobooks.recordings.length, 2)
+        compare(item.readError, audiobooks.deleteError)
+        audiobooks.deleteError = ""
+
+        tap("biblioDeleteEdition_1"); tap("biblioDeleteEdition_1")
+        compare(torrents.inventory.length, 0)
+        compare(books.state, "done")
+        tryVerify(() => item.localReadCopies.length === 1 && item.localPath === "/fixture/book.epub")
     }
 
     function test_ebook_torrent_action_installs_tankorent_then_searches() {

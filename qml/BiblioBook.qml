@@ -1275,8 +1275,8 @@ Item {
         detail.audiobooksRef.cancelDownload(detail.pairKey)
         abCol.syncStatus()
     }
-    function deleteAudiobookSource(row) {
-        const key = detail.pairKey + "#src:" + row.infoHash
+    function deleteAudiobookSource(row) { detail.deleteRecording(detail.pairKey + "#src:" + row.infoHash) }
+    function deleteRecording(key) {
         const result = detail.audiobooksRef?.deleteAudiobook(key)
         if (!result || result.success !== true) {
             detail.readError = result?.message || qsTr("This copy couldn’t be removed. Check storage.")
@@ -1932,7 +1932,9 @@ Item {
                                 readonly property string label: group.audio
                                     ? AudiobookFlowData.names(copy.narrators).join(", ") || qsTr("Recording %1").arg(index + 1)
                                     : qsTr("%1 edition").arg(copy.path.split(".").pop().toUpperCase())
+                                property bool deleteArmed: false
                                 readonly property string info: {
+                                    if (deleteArmed) return qsTr("Tap again to delete")
                                     if (group.audio) {
                                         const number = AudiobookFlowData.names(copy.narrators).length
                                             ? qsTr("Recording %1").arg(index + 1) : ""
@@ -1975,7 +1977,7 @@ Item {
                                     }
                                     Column {
                                         x: jacket.x + jacket.width + 14
-                                        width: parent.width - x - 48
+                                        width: parent.width - x - 92
                                         anchors.verticalCenter: parent.verticalCenter
                                         spacing: 4
                                         Text {
@@ -1997,9 +1999,42 @@ Item {
                                             elide: Text.ElideRight
                                         }
                                     }
-                                    CollectionsUi.CollectionIcon {
+                                    // Same two-tap Delete as the source rows.
+                                    AbstractButton {
+                                        id: deleteCopy
+                                        objectName: (group.audio ? "biblioDeleteRecording_" : "biblioDeleteEdition_") + choice.index
                                         anchors.right: parent.right
-                                        anchors.rightMargin: 16
+                                        anchors.rightMargin: 10
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 40; height: 40
+                                        hoverEnabled: true
+                                        focusPolicy: Qt.TabFocus
+                                        Accessible.name: choice.deleteArmed ? qsTr("Tap again to delete")
+                                            : qsTr("Delete %1").arg(choice.label)
+                                        onClicked: {
+                                            if (!choice.deleteArmed) { choice.deleteArmed = true; disarm.restart(); return }
+                                            choice.deleteArmed = false
+                                            if (group.audio) detail.deleteRecording(choice.copy.recordingKey)
+                                            else detail.deleteSourceCopy(choice.copy.transport, choice.copy.id)
+                                        }
+                                        Timer { id: disarm; interval: 3000; onTriggered: choice.deleteArmed = false }
+                                        background: Rectangle {
+                                            radius: width / 2
+                                            color: deleteCopy.hovered ? theme.glassTint : "transparent"
+                                            border.color: deleteCopy.visualFocus ? theme.gold : theme.edge
+                                        }
+                                        contentItem: Item {
+                                            MediaControlIcon {
+                                                anchors.centerIn: parent
+                                                width: 16; height: 16
+                                                symbol: "trash"
+                                                color: choice.deleteArmed ? theme.gold : deleteCopy.hovered ? theme.ink : theme.inkDim
+                                            }
+                                        }
+                                    }
+                                    CollectionsUi.CollectionIcon {
+                                        anchors.right: deleteCopy.left
+                                        anchors.rightMargin: 12
                                         anchors.verticalCenter: parent.verticalCenter
                                         visible: choice.chosen
                                         name: "check"
