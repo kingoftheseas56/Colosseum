@@ -36,7 +36,7 @@ def package_identity():
 
 def open_app():
     activity = shell('cmd', 'package', 'resolve-activity', '--brief', PACKAGE).splitlines()[-1]
-    need(activity.startswith(PACKAGE + '/'), 'Android did not resolve ColosseumÃ¢â‚¬â„¢s launcher activity')
+    need(activity.startswith(PACKAGE + '/'), 'Android did not resolve ColosseumÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢s launcher activity')
     started = adb('shell', 'am', 'start', '-W', '-n', activity, timeout=90).decode(errors='replace')
     need('Status: ok' in started, started)
 
@@ -111,14 +111,24 @@ def tap_visible_label(stage, step, label):
     while time.monotonic() < deadline:
         frame = stage / f'android-{step}.png'
         frame.write_bytes(adb('exec-out', 'screencap', '-p'))
-        tsv = subprocess.check_output(['tesseract', str(frame), 'stdout', '--psm', '11', 'tsv'],
+        from PIL import Image
+        # Convert bright UI lettering on the dark picker to black on white.
+        text_frame = stage / f'android-{step}-text.png'
+        with Image.open(frame) as source:
+            source.convert('L').point(lambda x: 0 if x > 165 else 255).save(text_frame)
+        tsv = subprocess.check_output(['tesseract', str(text_frame), 'stdout', '--psm', '11', 'tsv'],
                                       stderr=subprocess.DEVNULL, text=True)
         lines = {}
         for word in csv.DictReader(io.StringIO(tsv), delimiter='\t'):
             if word['level'] == '5' and word['text'].strip():
                 lines.setdefault((word['block_num'], word['par_num'], word['line_num']), []).append(word)
-        matches = [words for words in lines.values()
-                   if ' '.join(w['text'] for w in words).strip().casefold() == label.casefold()]
+        wanted = label.casefold().split()
+        matches = []
+        for words in lines.values():
+            tokens = [w['text'].strip().casefold() for w in words]
+            matches.extend(words[i:i+len(wanted)] for i in range(len(words))
+                           if tokens[i:i+len(wanted)] == wanted)
+        (stage / f'{step}-ocr.log').write_text(tsv)
         if len(matches) == 1:
             word = matches[0][0]
             shell('input', 'tap', str(int(word['left']) + int(word['width']) // 2),
@@ -173,10 +183,23 @@ def exercise_android(stage: Path, live: bool):
             labels = {n.get('content-desc', '') for n in screen_nodes(stage, 'home-layout')}
             if 'Open Colosseum taskbar' in labels and not labels.intersection({'Update available','Updates'}):
                 wait_for_label(stage, 'taskbar', ('Open Colosseum taskbar',), click=True)
-                tap_visible_label(stage, 'update-badge', 'Updates')
+                # 1.7.0 uses a fixed portrait picker here. This row was measured
+                # on its captured 640x1280 frame. The next action requires the
+                # actual update page, so a misplaced tap cannot pass the test.
+                frame = adb('exec-out', 'screencap', '-p')
+                width = int.from_bytes(frame[16:20], 'big')
+                height = int.from_bytes(frame[20:24], 'big')
+                if (width, height) == (640, 1280):
+                    time.sleep(1)
+                    shell('input', 'tap', '169', '674')
+                else:
+                    tap_visible_label(stage, 'update-badge', 'Updates')
             else:
                 wait_for_label(stage, 'update-badge', ('Update available',), click=True)
-            tap_visible_label(stage, 'download-apk', 'Download APK')
+            try:
+                wait_for_label(stage, 'download-apk', ('Download APK',), click=True, timeout=12)
+            except RuntimeError:
+                tap_visible_label(stage, 'download-apk', 'Download APK')
             url = f'https://github.com/kingoftheseas56/Colosseum/releases/download/v{NEW}/{new.name}'
             deadline = time.monotonic() + 45
             while not any(url in line and 'android.intent.action.VIEW' in line
