@@ -26,6 +26,8 @@
 
 namespace {
 constexpr int kProgressThrottleMs = 500;
+constexpr int kDiskCheckMs = 250;   // up to 15 s for a finished file to reach the disk
+constexpr int kDiskChecks = 60;
 }
 
 BookTorrentDownloader::BookTorrentDownloader(TorrentEngine* engine, QObject* parent)
@@ -203,6 +205,14 @@ void BookTorrentDownloader::onEngineFinished(const QString& infoHash)
         });
         return;
     }
+    // "Finished" means every piece is verified, not that the last bytes are on disk.
+    // Judging the file too early failed good books; ask for the write and look again.
+    const QString onDisk = dirFor(job->infoHash) + QStringLiteral("/") + job->fileName;
+    if (job->diskChecks < kDiskChecks && QFileInfo(onDisk).size() != job->totalBytes) {
+        if (job->diskChecks++ == 0) m_engine->flushCache(infoHash);
+        QTimer::singleShot(kDiskCheckMs, this, [this, hash = infoHash] { onEngineFinished(hash); });
+        return;
+    }
     job->admission.reset();
     finalizeJob(job);
 }
@@ -227,7 +237,10 @@ void BookTorrentDownloader::finalizeJob(Job* job)
         return;
     }
     const QString stagingDir = QFileInfo(dirFor(job->infoHash)).canonicalFilePath();
-    if (stagingDir.isEmpty() || !DownloadMediaPaths::destinationParentsSafe(stagingDir, onDisk)) {
+    // Compare inside the resolved folder: Android reaches app storage through a link
+    // (/data/user/0 -> /data/data), so the unresolved path never sits under it.
+    if (stagingDir.isEmpty()
+        || !DownloadMediaPaths::destinationParentsSafe(stagingDir, QDir(stagingDir).filePath(job->fileName))) {
         failJob(job, tr("The ebook torrent returned an invalid storage path."));
         return;
     }

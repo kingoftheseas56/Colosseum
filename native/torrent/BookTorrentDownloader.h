@@ -66,6 +66,7 @@ private:
         qint64  lastProgressEmit = 0;
         bool    picked = false;        // metadata resolved + priorities set
         bool    earlyFinishSeen = false; // a finish before the picked file existed
+        int     diskChecks = 0;         // looks at a finished file still being written
     };
 
     struct DeferredDownload {
