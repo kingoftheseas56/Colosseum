@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pin=855ab7e014d0afcb35342285df410ecc3c97fadf
+pin=39cd90cdb03b22e735a9e18e0675e72e9c7264b2
 if [[ -d .git ]]; then test "$(git rev-parse HEAD)" = "$pin"; fi
-cmake -S native -B arc93-build -G Ninja \
+(cd reader-pack && bash -e build.sh)
+install -Dm755 reader-pack/ort/lib/libonnxruntime.so.1 /app/lib/libonnxruntime.so.1
+cp -R reader-pack/notices /app/share/reader-licenses
+cmake -DCOLOSSEUM_READER_PACK="$PWD/reader-pack" -S native -B arc93-build -G Ninja \
   "-DFETCHCONTENT_SOURCE_DIR_COLOSSEUM_LEXBOR_SRC=$PWD/lexbor-src" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
   -DCOLOSSEUM_BUILD_PLAYER2=OFF -DCOLOSSEUM_PLAYER2_IN_APP=OFF \
   -DCOLOSSEUM_NO_ACCOUNT_EDITION=OFF -DCOLOSSEUM_UPDATE_TESTING=OFF \
@@ -13,6 +16,7 @@ cmake -S native -B arc93-build -G Ninja \
 cmake --build arc93-build --target colosseum_runtime_ready --parallel 2
 root=/app/share/colosseum
 mkdir -p "$root/usr/bin" "$root/proofs" /app/bin
+readelf -d arc93-build/colosseum | grep -F 'libonnxruntime.so.1'
 install -m755 arc93-build/colosseum arc93-build/colosseum-nuvio-host "$root/usr/bin/"
 install -m644 arc93-build/qml-build.manifest "$root/usr/bin/"
 mkdir -p "$root/usr/bin/scripts"

@@ -16,7 +16,7 @@ jobs:
           sparse-checkout: tools/flatpak-feasibility
       - uses: actions/checkout@v7
         with:
-          ref: 855ab7e014d0afcb35342285df410ecc3c97fadf
+          ref: 39cd90cdb03b22e735a9e18e0675e72e9c7264b2
           path: release-source
       - name: Prepare pinned Vinyl runtime
         run: python3 release-source/scripts/vinyl/unix-runtime.py prepare tools/flatpak-feasibility/vinyl-runtime
@@ -39,6 +39,19 @@ jobs:
           flatpak install --user --noninteractive -y flathub org.kde.Platform//6.11 org.kde.Sdk//6.11
           flatpak info --user org.kde.Sdk//6.11 | tee arc93-output/sdk-installed.txt
           flatpak run --command=sh org.kde.Sdk//6.11 -c 'qtpaths --qt-version || true; for pc in libsecret-1 libavcodec libavformat openssl mpv; do printf "%s: " "$pc"; pkg-config --modversion "$pc" || true; done; find /usr -name "Qt6Quick3DConfig.cmake" -o -name "Qt6QuickTimelineConfig.cmake"' | tee arc93-output/sdk-inventory.txt
+      - name: Stage verified Reader 4 sources and Read Along data for the offline SDK
+        run: |
+          sudo apt-get install -y python3-venv
+          here=release-source/native/reader4
+          pack="$RUNNER_TEMP/reader"
+          sed '/^venv\/bin\/meson setup/,$d' "$here/prepare-unix.sh" > "$here/stage.sh"
+          bash "$here/stage.sh" "$pack"
+          dest=tools/flatpak-feasibility/reader-pack
+          mkdir -p "$dest/ort"
+          cp -R "$pack"/{english.*,grain.png,*.txt,notices,cavaalign.onnx,pb} "$dest/"
+          cp -R "$pack"/ort/{include,lib,LICENSE,ThirdPartyNotices.txt} "$dest/ort/"
+          sed -n '/^venv\/bin\/meson setup/,$p' "$here/prepare-unix.sh" | sed 's|^venv/bin/meson|meson|' > "$dest/build.sh"
+          grep -q '^meson compile' "$dest/build.sh"
       - name: Build and export exact v1.8.0 source (candidate only)
         shell: bash
         run: |
