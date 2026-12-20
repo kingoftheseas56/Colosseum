@@ -148,7 +148,7 @@ Window {
             width: parent.width - 32
             wrapMode: Text.WordWrap
             color: "#fff2ee"
-            text: "A browser is still closing. Close the dependent page, then try quitting again."
+            text: "Feria is still closing a browser page. Wait a moment, then try quitting again."
         }
     }
 
@@ -8451,6 +8451,7 @@ Window {
         }
         onLoaded: {
             item.fullSizeSurface = feriaFullSizeSurface
+            item.applicationQuitPending = Qt.binding(function() { return win.applicationQuitPending })
             item.message.connect(function(id, text) {
                 if (Sessions.activeId === id && feriaLayer.item) feriaLayer.item.setToast(text)
             })

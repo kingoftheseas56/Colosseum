@@ -20,7 +20,7 @@ function fixture(available=true, loaded=true) {
     const deferred = [];
     const context = {
         applicationQuitPending:false, applicationQuitReady:false, applicationQuitError:'',
-        feriaAvailable:available, calls:[], exits:0,
+        guardNamedCollectionsNavigation:()=>false, feriaAvailable:available, calls:[], exits:0,
         console:{info(){},warn(){}},
         Qt:{callLater(fn){deferred.push(fn);}},
         feriaSessionDeck:{item:null}
@@ -75,7 +75,7 @@ test('shell uses lazy deck signals and routes all final quit calls through the g
     assert.match(source,/target:\s*feriaSessionDeck\.item[\s\S]*?function onQuiesced\(\)\s*\{\s*win\.completeApplicationQuit\(\)/);
     assert.match(source,/function onQuiescenceFailed\(reason\)\s*\{\s*win\.failApplicationQuit\(reason\)/);
     assert.match(source,/onClosing:\s*function\(event\)[\s\S]*?event\.accepted = false[\s\S]*?win\.requestApplicationQuit\(\)/);
-    assert.equal((source.match(/Qt\.quit\(\)/g)||[]).length,1);
+    assert.doesNotMatch(source.replace(body('completeApplicationQuit'), ''), /Qt\.quit\(\)/);
     assert.match(source,/setSource\("feria\/FeriaSessionDeck.qml"/);
     assert.doesNotMatch(source,/import "feria"/);
 });

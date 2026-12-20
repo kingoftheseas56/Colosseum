@@ -239,6 +239,21 @@ TestCase {
         compare(findChild(bar, "modePill_Theatre").active, false)
     }
 
+    function test_feria_requires_enabled_desktop_runtime() {
+        compare(findChild(bar, "modePill_Feria"), null)
+        testWindow.feriaComingSoon = false
+        const feria = findChild(bar, "modePill_Feria")
+        verify(feria !== null && feria.visible)
+        const face = focusableFace(feria)
+        face.forceActiveFocus(Qt.OtherFocusReason)
+        keyClick(Qt.Key_Return)
+        compare(mediumSpy.count, 1)
+        compare(mediumSpy.signalArguments[0][0], "Feria")
+        bar.androidHost = true
+        compare(findChild(bar, "modePill_Feria"), null)
+        bar.androidHost = false
+    }
+
     function test_desktop_picker_owns_moved_utilities() {
         bar.trackersEnabled = true
         bar.accountController = localAccount

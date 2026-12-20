@@ -78,6 +78,7 @@ Item {
     readonly property var runtime: policy ? policy.runtime : null
     property bool shuttingDown: false
     property bool quiescing: false
+    property bool applicationQuitPending: false
     property bool holdForCleanup: false
     property bool cleanupNotified: false
     property bool syncing: false
@@ -904,6 +905,22 @@ Item {
                 deck.disposeHost(entry)
                 if (browser) browser.prepareForClose(closeController.engineClosed)
                 else destroy()
+            }
+            // Only a whole-app quit may discard a retiring page that stopped
+            // answering scripts. Keep the profile alive until the view is gone.
+            Timer {
+                interval: 3000
+                running: deck.applicationQuitPending && deck.quiescing && entry.retiring
+                    && !entry.shutdownQueued && !!entry.browser && entry.browser.closingSession
+                    && !entry.browser.destructionNotified && entry.browser.pendingJavaScript > 0
+                onTriggered: {
+                    const view = entry.browser
+                    if (!view || !deck.applicationQuitPending || !deck.quiescing
+                            || !entry.retiring || !view.closingSession || view.destructionNotified
+                            || view.pendingJavaScript === 0) return
+                    console.info("[quit] Discarding unresponsive Feria page with outstanding scripts")
+                    view.discardStalledPageForQuit()
+                }
             }
             // Application exit: no drain is possible once the event loop is
             // leaving. Detach from disposable hosts, let the engine adapter

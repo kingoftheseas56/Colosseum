@@ -360,6 +360,19 @@ Item {
                 onClicked: { root.optionsOpen = false; root.controller.browserDeck.showDownloads() }
             }
             BrowserAction {
+                objectName: "feriaToggleVideoStats"
+                visible: root.browserItem && root.browserItem.videoStatsAvailable === true
+                    && !optionsPanel.siteControlsView
+                Layout.fillWidth: true
+                text: root.browserItem && root.browserItem.videoStatsEnabled
+                    ? qsTr("Hide Stats for Nerds (Ctrl+Shift+I)")
+                    : qsTr("Stats for Nerds (Ctrl+Shift+I)")
+                onClicked: {
+                    root.browserItem.videoStatsEnabled = !root.browserItem.videoStatsEnabled
+                    root.focusApp()
+                }
+            }
+            BrowserAction {
                 objectName: "feriaBrowserResetPermissions"
                 visible: root.retained && !optionsPanel.siteControlsView
                 Layout.fillWidth: true

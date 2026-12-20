@@ -231,6 +231,7 @@ Item {
     function openTitle(id) {
         preview.sessionId = ""
         bar.switchRequested(id)
+        fan.visible = false
         bar.open = false
         Qt.callLater(function() { startInput.forceActiveFocus(Qt.TabFocusReason) })
     }
@@ -1169,10 +1170,7 @@ Item {
                         fan.closeAndRestore()
                     }
                     function activateSession() {
-                        bar.switchRequested(fanRow.modelData.id)
-                        fan.visible = false
-                        bar.open = false
-                        Qt.callLater(function() { startInput.forceActiveFocus(Qt.TabFocusReason) })
+                        bar.openTitle(fanRow.modelData.id)
                     }
 
                     Text {

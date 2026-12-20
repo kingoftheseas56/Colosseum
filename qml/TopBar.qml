@@ -450,6 +450,13 @@ Item {
                     objectName: (bar.visible && bar.lifecycleActive && vinylPill.qualificationEnabled) ? "modePill_Vinyl" : ""
                 }
             }
+            PickerPill {
+                label: "Feria"
+                visible: !bar.androidHost && !!bar.Window.window
+                    && bar.Window.window.feriaComingSoon === false
+                objectName: visible ? "modePill_Feria" : ""
+                inputObjectName: visible ? "modePillFocus_Feria" : ""
+            }
         }
     }
 

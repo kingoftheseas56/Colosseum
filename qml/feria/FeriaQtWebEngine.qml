@@ -194,7 +194,7 @@ WebEngineView {
             notifySafeToDestroy()
         }
     }
-    function evaluateJavaScript(script, callback) {
+    function evaluateJavaScript(script, callback, worldId) {
         if (closingSession || adoptingWindowRequest || rendererLost) return false
         if (lifecycleState !== WebEngineView.LifecycleState.Active) return false
         var work = runtime.admitWork(browser, "script")
@@ -203,7 +203,9 @@ WebEngineView {
         var pending = Object.assign({}, javascriptTickets)
         pending[ticket.id] = ticket
         javascriptTickets = pending
-        runJavaScript(script, JavaScript.resultCallback(ticket))
+        var deliver = JavaScript.resultCallback(ticket)
+        if (worldId === undefined) runJavaScript(script, deliver)
+        else runJavaScript(script, worldId, deliver)
         return true
     }
     function prepareForClose(engineTerminal) {
@@ -221,6 +223,15 @@ WebEngineView {
         // before deferred parent/Loader destruction reaches the native view.
         focus = false
         documentCheck.stop(); cleanupPoll.stop()
+        notifySafeToDestroy()
+    }
+    function discardStalledPageForQuit() {
+        if (!closingSession || visible || destructionNotified || !pendingJavaScript) return
+        freezeTimer.stop()
+        lifecycleState = WebEngineView.LifecycleState.Discarded
+        // If Qt refuses, keep the callbacks intact for ordinary retirement.
+        if (lifecycleState !== WebEngineView.LifecycleState.Discarded) return
+        invalidateJavaScriptTickets()
         notifySafeToDestroy()
     }
     // Application exit only: there is no event loop left to drain into. With
@@ -244,6 +255,33 @@ WebEngineView {
     property string accountVisitToken: ""
     property string accountSessionId: ""
     property bool fullScreenActive: false
+    property bool videoStatsEnabled: false
+    readonly property bool videoStatsAvailable: visible && !suppressed && !activitySuspended
+        && !closingSession && !adoptingWindowRequest && !rendererLost && !clearingSession
+        && !!browser.Window.window && browser.Window.window.visibility !== Window.Minimized
+        && browser.Window.window.visibility !== Window.Hidden
+    function sampleVideoStats(script, run) {
+        const sent = Date.now()
+        return evaluateJavaScript(script, function(result) {
+            if (statsLoader.status === Loader.Ready)
+                statsLoader.item.receive(run, Date.now() - sent < 1500 ? result : null)
+        }, WebEngineScript.ApplicationWorld)
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+I"
+        autoRepeat: false
+        enabled: browser.videoStatsAvailable
+        onActivated: browser.videoStatsEnabled = !browser.videoStatsEnabled
+    }
+    Loader {
+        id: statsLoader
+        anchors.fill: browser
+        z: 1
+        active: browser.videoStatsEnabled && browser.videoStatsAvailable && browser.documentReady
+            && !browser.loading && !browser.replacementLoadPending && !browser.lifecycleBlocked
+            && browser.lifecycleState === WebEngineView.LifecycleState.Active
+        sourceComponent: FeriaVideoStats { view: browser }
+    }
     Shortcut {
         sequence:"Escape"
         context:Qt.WindowShortcut
@@ -649,4 +687,3 @@ WebEngineView {
         }
     }
 }
-
