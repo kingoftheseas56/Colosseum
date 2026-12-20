@@ -80,6 +80,11 @@ Get-CimInstance Win32_Process | Where-Object {
     $_.ExecutablePath -and $_.ExecutablePath.StartsWith($installRoot, [StringComparison]::OrdinalIgnoreCase)
 } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
+if ([version]$ExpectedVersion -ge [version]'1.8.1') {
+    & python "$PSScriptRoot/installed_reader.py" $installRoot
+    Require ($LASTEXITCODE -eq 0) 'Installed reader check failed'
+}
+
 $uninstaller = Join-Path $installRoot "uninstall.exe"
 $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
 Require ($uninstall.ExitCode -eq 0) "silent uninstall exit=$($uninstall.ExitCode)"
