@@ -28,6 +28,10 @@ git -C pb init -q
 git -C pb fetch --depth 1 https://github.com/plutoprint/plutobook.git "$revision"
 git -C pb archive "$revision" | tar -x -C pb
 git -C pb apply "$here/plutobook-0.21.patch"
+mkdir -p notices/PlutoBook notices/ONNX
+cp -R pb/LICENSE pb/CREDITS pb/licenses notices/PlutoBook/
+cp ort/LICENSE ort/ThirdPartyNotices.txt notices/ONNX/
+cp CavaAlign-LICENSE.txt WordNet-LICENSE.txt notices/
 venv/bin/meson setup build pb --buildtype=release --default-library=static --wrap-mode=nofallback \
     -Dcurl=disabled -Dturbojpeg=disabled -Dwebp=disabled -Dexamples=disabled -Dtests=disabled -Dtools=disabled
 venv/bin/meson compile -C build -j 3

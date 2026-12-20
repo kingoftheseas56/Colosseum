@@ -482,10 +482,14 @@ def package(receipt_path, output):
         binary = Path(run('brew', '--prefix', 'ffmpeg').strip()) / 'bin' / name
         run('lipo', binary, '-verify_arch', 'arm64')
         shutil.copy2(binary, app / 'Contents/MacOS' / name)
+    reader = Path(receipt['work']) / 'reader-pack'
+    shutil.copytree(reader / 'notices', notices / 'Reader')
     deploy = qt / 'bin/macdeployqt'
-    run(deploy, app, '-qmldir=' + str(source / 'qml'),
+    run(deploy, app, '-libpath=' + str(reader / 'ort/lib'), '-qmldir=' + str(source / 'qml'),
         '-executable=' + str(app / 'Contents/MacOS/ffmpeg'),
         '-executable=' + str(app / 'Contents/MacOS/ffprobe'), '-codesign=-', '-verbose=2')
+    if not any((app / 'Contents/Frameworks').glob('libonnxruntime*.dylib')):
+        raise RuntimeError('Read Along runtime missing from the app bundle')
     sql_policy = select_sqlite_driver(app)
     (output / 'sql-driver-policy.json').write_text(json.dumps(sql_policy, indent=2))
     files = macho_files(app)

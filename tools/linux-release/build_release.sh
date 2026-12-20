@@ -9,7 +9,8 @@ version="$($QT_ROOT_DIR/bin/qmake -query QT_VERSION)"
 [[ "$version" == 6.11.1 ]] || { echo "Expected Qt 6.11.1; got $version" >&2; exit 2; }
 prefix="$QT_ROOT_DIR;$MPVQT_PREFIX${CMAKE_PREFIX_PATH:+;$CMAKE_PREFIX_PATH}"
 python3 "$root/scripts/vinyl/unix-runtime.py" prepare "$build/vinyl-runtime"
-cmake -S "$root/native" -B "$build" -G Ninja \
+bash "$root/native/reader4/prepare-unix.sh" "$build/reader-pack"
+cmake -DCOLOSSEUM_READER_PACK="$build/reader-pack" -S "$root/native" -B "$build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
   -DCOLOSSEUM_BUILD_PLAYER2=OFF -DCOLOSSEUM_PLAYER2_IN_APP=OFF \
   -DCOLOSSEUM_NO_ACCOUNT_EDITION=OFF -DCOLOSSEUM_UPDATE_TESTING=OFF \

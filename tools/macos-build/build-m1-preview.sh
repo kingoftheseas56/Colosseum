@@ -143,7 +143,11 @@ if [[ -f "$repo/scripts/vinyl/unix-runtime.py" ]]; then
     python3 "$repo/scripts/vinyl/unix-runtime.py" prepare "$work/vinyl-runtime"
     vinyl_args=(-DCOLOSSEUM_VINYL_IN_APP=ON "-DCOLOSSEUM_VINYL_RUNTIME_DIR=$work/vinyl-runtime")
 fi
-cmake -S "$repo/native" -B "$work/app" -G Ninja \
+export PKG_CONFIG_PATH="$(brew --prefix icu4c)/lib/pkgconfig:$(brew --prefix expat)/lib/pkgconfig:$PKG_CONFIG_PATH"
+if [[ -f "$repo/native/reader4/prepare-unix.sh" ]]; then
+    bash "$repo/native/reader4/prepare-unix.sh" "$work/reader-pack"
+fi
+cmake -DCOLOSSEUM_READER_PACK="$work/reader-pack" -S "$repo/native" -B "$work/app" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_MACOSX_BUNDLE="$bundle_flag" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$deployment" \
     -DMACOSX_BUNDLE_GUI_IDENTIFIER=world.getcolosseum.Colosseum \

@@ -18,11 +18,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libicu-dev libfreetype-dev libharfbuzz-dev libcairo2-dev libexpat1-dev libfontconfig1-dev zlib1g-dev python3-venv ninja-build ffmpeg espeak-ng libgl1-mesa-dev libxkbcommon-dev
+          sudo apt-get install -y libicu-dev libfreetype-dev libharfbuzz-dev libcairo2-dev libexpat1-dev libfontconfig1-dev zlib1g-dev python3-venv ninja-build ffmpeg libgl1-mesa-dev libxkbcommon-dev
       - name: Install Apple Silicon dependencies
         if: runner.os == 'macOS'
         run: |
-          brew install pkgconf ninja cairo freetype fontconfig harfbuzz icu4c expat ffmpeg espeak-ng
+          brew install pkgconf ninja cairo freetype fontconfig harfbuzz icu4c expat ffmpeg
           echo "PKG_CONFIG_PATH=$(brew --prefix icu4c)/lib/pkgconfig:$(brew --prefix expat)/lib/pkgconfig" >> "$GITHUB_ENV"
       - run: bash native/reader4/prepare-unix.sh "$RUNNER_TEMP/reader-pack"
       - uses: jurplel/install-qt-action@48d3ad6db93f3627c8ee7a0454bc6f3744f7e730
@@ -31,20 +31,32 @@ jobs:
           modules: 'qtshadertools qtimageformats'
           aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b'
       - name: Compile production reader sources
+        id: compile
         run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            export PKG_CONFIG_PATH="$(brew --prefix icu4c)/lib/pkgconfig:$(brew --prefix expat)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          fi
           cmake -S tests/reader4_unix -B "$RUNNER_TEMP/check" -G Ninja -DCOLOSSEUM_READER_PACK="$RUNNER_TEMP/reader-pack"
           cmake --build "$RUNNER_TEMP/check" --parallel 3
       - name: Open and search an EPUB
         run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER_TEMP/check/colosseum" -input native/reader4/tests NativeEpub::test_passages
-      - name: Align speech with the same book
-        if: success() || failure()
+      - name: Align a recorded passage with its transcript
+        if: always() && steps.compile.outcome == 'success'
         run: |
-          book=native/reader4/tests/passages.epub
-          python3 - "$book" <<'PY' > "$RUNNER_TEMP/text"
-          import sys, zipfile, xml.etree.ElementTree as ET
-          with zipfile.ZipFile(sys.argv[1]) as book:
-              body = ET.fromstring(book.read("first.xhtml")).find("{*}body")
-              print(" ".join(body.itertext())[:1600])
+          fixture=https://huggingface.co/cava-reader/cavaalign-v1/resolve/8f8b0fafe5800d4d259feaf4af16eb7efd2a3d66/reference/en_en.testclean1089_134686.00
+          cd "$RUNNER_TEMP/check"
+          curl -fsSL --retry 3 "$fixture.wav" -o speech.wav
+          curl -fsSL --retry 3 "$fixture.txt" -o speech.txt
+          echo '66b405bf1c8c8ee2b4231174cf7b319421661338698441a6d54ff54a62fe9534  speech.wav' | shasum -a 256 -c -
+          echo '23f4d6cadeb602d94162abdbb5dfbe474f1f9b4c666673cebf88a29e349f8983  speech.txt' | shasum -a 256 -c -
+          python3 - "$GITHUB_WORKSPACE/native/reader4/tests/passages.epub" <<'PY'
+          import sys, zipfile, pathlib, html
+          text = html.escape(pathlib.Path("speech.txt").read_text())
+          with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile("speech.epub", "w") as out:
+              for name in src.namelist():
+                  data = src.read(name)
+                  if name == "first.xhtml":
+                      data = data.split(b"<body>")[0] + f"<body><p>{text}</p></body></html>".encode()
+                  out.writestr(name, data)
           PY
-          espeak-ng -v en-us -f "$RUNNER_TEMP/text" -w "$RUNNER_TEMP/speech.wav"
-          "$RUNNER_TEMP/check/colosseum" --narration "$book" "$RUNNER_TEMP/speech.wav"
+          ./colosseum --narration "$PWD/speech.epub" "$PWD/speech.wav"
