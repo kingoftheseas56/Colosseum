@@ -1,6 +1,6 @@
 @echo off
 setlocal
-rem Optional native Reader4 module for the Windows Developer executable.
+rem Native Reader4 module for Windows.
 rem Inputs: patched PlutoBook 0.21 static build root, matching Qt SDK, fontconfig directory.
 if "%~3"=="" exit /b 2
 if not defined VSCMD_VER call "%ProgramFiles%\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
@@ -10,7 +10,7 @@ set "FONTS=%~f3"
 set "PATH=%Q%\bin;%PATH%"
 set "HERE=%~dp0"
 set "OUT=%HERE%..\build-msvc"
-if not exist "%OUT%\colosseum-developer.exe" exit /b 2
+if not exist "%OUT%" mkdir "%OUT%" || exit /b 1
 cd /d "%OUT%" || exit /b 1
 if not exist Reader4 mkdir Reader4
 moc -I"%Q%\include" -I"%Q%\include\QtQml" -I"%Q%\include\QtCore" "%HERE%ReaderPlugin.cpp" -o ReaderPlugin.moc || exit /b 1

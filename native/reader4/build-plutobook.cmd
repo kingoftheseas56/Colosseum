@@ -5,7 +5,7 @@ if "%~1"=="" exit /b 2
 git -C "%~f1" apply --reverse --check "%~dp0plutobook-0.21.patch" || exit /b 1
 rem First run downloads and compiles cairo/freetype/harfbuzz/icu/expat/fontconfig: slow.
 rem Later runs only recompile what changed.
-call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
+if not defined VSCMD_VER call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 rem GNU patch (from Git for Windows) applies PlutoBook's subproject fixes; git apply chokes on them.
 set "PATH=%PATH%;%ProgramFiles%\Git\usr\bin"
 rem Plain cl: meson would otherwise wrap it in sccache, whose server port is blocked here.

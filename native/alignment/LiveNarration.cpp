@@ -274,6 +274,8 @@ struct Corpus {
 QString decoder() {
 #ifdef Q_OS_WIN
     if (QFileInfo::exists(pack()+"ffmpeg.exe")) return pack()+"ffmpeg.exe";
+    const auto bundled = QCoreApplication::applicationDirPath() + "/stream_server/ffmpeg.exe";
+    if (QFileInfo::exists(bundled)) return bundled;
 #else
     const auto bundled = QCoreApplication::applicationDirPath() + "/ffmpeg";
     if (QFileInfo(bundled).isExecutable()) return bundled;

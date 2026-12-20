@@ -111,6 +111,10 @@ jobs:
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
+      - name: Build Reader 4 and prepare Read Along
+        if: hashFiles('native/reader4/prepare-windows.ps1') != ''
+        shell: pwsh
+        run: ./native/reader4/prepare-windows.ps1 -WorkDir "$env:RUNNER_TEMP/r4" -Qt $env:QT_ROOT_DIR
       - name: Install native dependencies
         shell: pwsh
         run: |
