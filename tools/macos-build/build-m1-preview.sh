@@ -67,7 +67,7 @@ else
     "$py" -m aqt list-qt mac desktop --arch 6.11.1
     "$py" -m aqt list-qt mac desktop --modules 6.11.1 clang_64
     "$py" -m aqt install-qt mac desktop 6.11.1 clang_64 -O "$work/qt" \
-        -m qtwebengine qtwebchannel qtwebsockets qtpositioning qtserialport qtimageformats qtquick3d qtquicktimeline qtshadertools
+        -m qtpdf qtwebengine qtwebchannel qtwebsockets qtpositioning qtserialport qtimageformats qtquick3d qtquicktimeline qtshadertools
     qtbase="$work/qt/6.11.1/macos"
 fi
 [[ -x "$qtbase/bin/qmake" ]] || fail "Official Qt SDK qmake missing under $qtbase"

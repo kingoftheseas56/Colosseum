@@ -47,7 +47,7 @@ for (const prefix of ['vault:', 'vault-file:']) {
     const entry = {kind:'book',id:book.id,title:book.title,resume:{path:'/tmp/local.epub',book}};
     assert.deepEqual(details(entry),
         [{appType:'biblio',contentKind:'book',title:'Local book',
-            target:{path:'/tmp/local.epub',book:{...entry,author:'',cover:''},id:'/tmp/local.epub'}}],
+            target:{path:'/tmp/local.epub',book:{...entry,author:'',cover:''},recordingKey:'',id:'/tmp/local.epub'}}],
         'Loose local book Details must preserve the known path through its existing reader');
     count++;
 }

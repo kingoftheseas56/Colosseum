@@ -111,12 +111,12 @@ console.log("PASS " + checked + " production Main.qml Continue routing checks");
 
 const extensionsStart = main.indexOf("    function openStreamExtensionSetup() {");
 const pendingStart = main.indexOf("    function openPendingExtensionConfiguration() {", extensionsStart);
-const closeStart = main.indexOf("    function closeExtensionsPage() {", pendingStart);
+const closeStart = main.indexOf("    function closeExtensionsPage(", pendingStart);
 const updateStart = main.indexOf("    // ---- Update page:", closeStart);
 assert(extensionsStart >= 0 && pendingStart > extensionsStart && closeStart > pendingStart
        && updateStart > closeStart,
        "current production Extensions navigation functions found");
-const extensionsSource = main.slice(extensionsStart, updateStart);
+const extensionsSource = main.slice(extensionsStart, updateStart).replace(/^    property bool .*$/gm, "");
 
 let extensionChecks = 0;
 function checkExtension(condition, message) {
@@ -134,6 +134,7 @@ function makeExtensionsRouter({loaded = true, guard = () => false} = {}) {
         takeKeyboardFocus() {}
     } : null;
     const ctx = {
+        shellLayerFocus: {remember() {}, restore() {}, discard() {}}, developerToolsLayer: {active:false},
         pendingExtensionConfiguration: "",
         pendingStreamExtensionSetup: false,
         pendingPlaySourcesBrowse: false,
@@ -326,7 +327,7 @@ for (const legacy of [false, true]) {
         malId: "13", seriesIdOverride: "mal:13:color", sourceSearchTitle: "One Piece Colored",
         sourceSearchAliases: ["One Piece Digital Colored Comics"], sourceRequiredMarkers: ["colored"],
         legacyWeebCentral: legacy};
-    const ctx = {seriesLayer: layer, win: {
+    const ctx = {seriesLayer: layer, win: {returnFromTvEmbeddedReader(){return false},
         returnDockComicDetail: () => false,
         closeComicReader() { calls.push("close"); layer.item = null; },
         openSeries(...args) { calls.push({route: "series", args}); },

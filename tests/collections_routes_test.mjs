@@ -72,6 +72,7 @@ function shell() {
     const calls = [], messages = [];
     assert(declaredMainIds.has('audiobookFlow'), 'Audiobook flow must have an actual QML owner');
     const context = {
+        shellLayerFocus:{openers:new Map(), capture(){return null}, remember(){}, restore(){}, discard(){}},
         namedCollectionsNavigation:null, namedCollectionsRouteBypass:false, namedCollectionsReturn:null,
         namedCollectionsOpening:null, namedCollectionsVaultPending:null, bookReturnSnapshot:null,
         namedCollectionsProfileGeneration:1, vinylCollectionOpenStates:{},
