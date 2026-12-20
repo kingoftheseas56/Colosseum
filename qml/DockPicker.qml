@@ -5,6 +5,7 @@ import QtQuick.Effects
 FocusScope {
     id: picker
     objectName: "dockPicker"
+    clip: true
     property var picks: ({})
     property var utilityShortcuts: []
     property bool reducedMotion: false
@@ -259,13 +260,14 @@ FocusScope {
 
     FocusScope {
         id: railArea
-        parent: picker.narrowPortrait ? deckPane : picker
-        x: picker.inset
-        y: picker.narrowPortrait ? picker.inset - (deckPane.pagePosition + 1) * deckPane.height : picker.inset
-        width: picker.narrowPortrait ? picker.width - 2 * x : picker.railWidth - x
-        height: picker.narrowPortrait ? deckPane.height - 2 * picker.inset - pageDots.height : picker.height - 2 * y
+        parent: picker
+        z: 1
+        x: picker.inset - (picker.narrowPortrait ? slides.position * picker.width : 0)
+        y: picker.narrowPortrait ? picker.inset - (deckPane.pagePosition + 1) * picker.height : picker.inset
+        width: picker.narrowPortrait ? picker.width - 2 * picker.inset : picker.railWidth - x
+        height: picker.narrowPortrait ? picker.height - 2 * picker.inset - pageDots.height : picker.height - 2 * y
         visible: !picker.narrowPortrait || deckPane.pagePosition < 0
-        enabled: !picker.narrowPortrait || (picker.deckPage === picker.firstPage && !pageMotion.running)
+        enabled: !picker.narrowPortrait || (picker.deckPage === picker.firstPage && !picker.showingMap && !pageMotion.running)
 
         PageGesture {
             anchors.fill: parent
@@ -297,11 +299,15 @@ FocusScope {
             interactive: contentHeight > height
             onDragEnded: if (picker.narrowPortrait) picker.pageSwipe(-verticalOvershoot)
 
-            Grid {
+            FontMetrics { id: shortcutMetrics; font.family: theme.ui; font.pixelSize: 14 }
+            Item {
                 id: shortcutGrid
                 y: picker.narrowPortrait ? 0 : railHeading.height + spacing
-                columns: 1
-                spacing: Math.min(10, picker.height * .018)
+                width: shortcutRail.width
+                readonly property real spacing: Math.min(10, picker.height * .018)
+                readonly property real rowHeight: picker.narrowPortrait ? Math.max(48, 2 * shortcutMetrics.lineSpacing + 8)
+                    : Math.max(34, Math.min(52, (shortcutRail.height - railHeading.height) / Math.max(1, shortcuts.count) - spacing))
+                implicitHeight: shortcuts.count * rowHeight + Math.max(0, shortcuts.count - 1) * spacing
                 Repeater {
                     id: shortcuts
                     model: [
@@ -317,8 +323,8 @@ FocusScope {
                         required property var modelData
                         readonly property alias action: input
                         width: shortcutRail.width
-                        height: picker.narrowPortrait ? Math.max(44, shortcutLabel.implicitHeight + 12) : Math.max(34, Math.min(52, (shortcutRail.height - railHeading.height) /
-                            Math.max(1, shortcuts.count) - shortcutGrid.spacing))
+                        height: shortcutGrid.rowHeight
+                        y: index * (height + shortcutGrid.spacing)
                         readonly property var tile: theme.trayTiles[modelData.key] || null
                         Rectangle {   // row highlight, behind the coloured tile
                             visible: shortcut.tile !== null
@@ -364,7 +370,6 @@ FocusScope {
                         }
                         Text {
                             id: shortcutLabel
-                            // Phones size the row from this label, so its x must not read the row height.
                             x: picker.narrowPortrait ? 53 : Math.min(43, shortcut.height) + 10
                             width: Math.max(0, shortcut.width - x)
                             anchors.verticalCenter: parent.verticalCenter
@@ -526,12 +531,8 @@ FocusScope {
                 width: picker.narrowPortrait ? dotSize * count : dotSize
                 height: picker.narrowPortrait ? dotSize : dotSize * count
                 z: 1
-                anchors.right: picker.narrowPortrait ? undefined : parent.right
-                anchors.rightMargin: 2
-                anchors.verticalCenter: picker.narrowPortrait ? undefined : parent.verticalCenter
-                anchors.bottom: picker.narrowPortrait ? parent.bottom : undefined
-                anchors.bottomMargin: 3
-                anchors.horizontalCenter: picker.narrowPortrait ? parent.horizontalCenter : undefined
+                x: picker.narrowPortrait ? (deckPane.width - width) / 2 : deckPane.width - width - 2
+                y: picker.narrowPortrait ? deckPane.height - height - 3 : (deckPane.height - height) / 2
                 Repeater {
                     model: pageDots.count
                     delegate: Item {

@@ -4115,7 +4115,7 @@ Window {
     function routeDownloadItem(item) {
         if (item.world === "biblio" && Qt.platform.os === "android"
                 && !BiblioApi.readableDownloadedPath(item.path, true)) {
-            localLaunchToast.flash(qsTr("This device can only read EPUB editions."), false)
+            localLaunchToast.flash(qsTr("This device supports EPUB and PDF editions."), false)
             return
         }
         win.closeDownloadsPage(false)
@@ -5346,7 +5346,7 @@ Window {
         }
         localLaunchState.openCount = localLaunchState.openCount + 1
         if (r.family === "comic")      win.openVaultComic(r.path, r.vaultId, r.title)
-        else if (r.family === "book")  win.openBookSession(r.path, { "id": r.vaultId, "title": r.title })
+        else if (r.family === "book")  win.openBookSession(r.path, { "id": r.vaultId, "title": r.title, "format": r.format || "" })
         else if (r.family === "video") {
             if (win.televisionMode && vaultLayer.open && !win.playerOpen
                     && FocusContainment.isWithin(win.activeFocusItem, vaultLayer.item))
@@ -7695,7 +7695,7 @@ Window {
         // Biblio PDFs read in the comic reader (Agent 1, 2026-12-16, Hemanth's call): fixed pages
         // with page fit, spreads and the filmstrip, instead of reader2's reflowing paper. Same
         // slot, same verbs, so sessions/minimize/Escape/TV focus are untouched.
-        readonly property bool pdfBook: /\.pdf([?#].*)?$/i.test(bookPath)
+        readonly property bool pdfBook: (bookPath.startsWith("content://") && bookMeta?.format === "pdf") || /\.pdf([?#].*)?$/i.test(bookPath)
         // A format switch reloads the slot, and onLoaded opens the book; the caller that set
         // bookPath must not open it a second time in the same turn.
         property string freshLoadPath: ""

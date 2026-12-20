@@ -241,7 +241,7 @@ Item {
     property Item backdrop
     property bool androidHost: Qt.platform.os === "android"
         || !!(detail.Window.window && detail.Window.window.phonePreviewActive === true)
-    property bool epubOnly: Qt.platform.os === "android"
+    property bool androidBookFormats: Qt.platform.os === "android"
     property bool unsupportedEditions: false
     property bool unsupportedTorrents: false
     property var localReadCopies: []
@@ -708,7 +708,7 @@ Item {
             detail.edLoading = false
             detail.refreshLocal()
             detail._resolvePendingLookup(detail.pendingReadGeneration)
-        }, detail.epubOnly, typeof TankorentSites !== "undefined" ? TankorentSites : null)
+        }, detail.androidBookFormats, typeof TankorentSites !== "undefined" ? TankorentSites : null)
     }
 
     // ── torrents: live federated indexer search for this book (BookTorrents facade) ──
@@ -769,14 +769,14 @@ Item {
         return base + "." + ((ed && ed.format) ? ed.format : "epub")
     }
     function supportsEdition(row) {
-        return !detail.epubOnly || BiblioApi.libgenFormatTier(row.format, true) > 0
+        return !detail.androidBookFormats || BiblioApi.libgenFormatTier(row.format, true) > 0
     }
     function supportsTorrent(row) {
         // Unknown labels require the manifest; only the native picker can admit a file.
         const format = String(row.format || "").toLowerCase()
-        return !detail.epubOnly || row.pack || format === "epub" || format === "ebook" || !format
+        return !detail.androidBookFormats || row.pack || BiblioApi.libgenFormatTier(format, true) > 0 || format === "ebook" || !format
     }
-    function unsupportedBookMessage() { return qsTr("This device can only read EPUB editions.") }
+    function unsupportedBookMessage() { return qsTr("This device supports EPUB and PDF editions.") }
     function bestEdition() {
         const supported = detail.editions.filter(row => detail.supportsEdition(row))
         return supported.find(row => row.best) || supported[0] || null
@@ -1015,7 +1015,7 @@ Item {
         if (String(state.state || "") !== "done") return false
         var path = transport === "books" ? service.localBook(id) : service.localFile(id)
         if (!path) return false
-        if (!BiblioApi.readableDownloadedPath(path, detail.epubOnly)) {
+        if (!BiblioApi.readableDownloadedPath(path, detail.androidBookFormats)) {
             detail._failRead(transport, id, detail.unsupportedBookMessage())
             return false
         }
@@ -1084,7 +1084,7 @@ Item {
         if (detail._openReadChoice(fallbackChoices, gen)) return true
         detail._invalidateReadIntent()
         if (detail.unsupportedEditions || detail.unsupportedTorrents
-                || (detail.epubOnly && (detail.editions.length || detail.torrents.length))) {
+                || (detail.androidBookFormats && (detail.editions.length || detail.torrents.length))) {
             detail.readError = detail.unsupportedBookMessage()
             return false
         }
@@ -1361,7 +1361,7 @@ Item {
         const wanted = detail.book.pairKey || BiblioApi.pairKey(detail.book.title, detail.book.author)
         function add(transport, id, path, row) {
             id = String(id || "").toLowerCase()
-            if (!id || !BiblioApi.readableDownloadedPath(path, detail.epubOnly)
+            if (!id || !BiblioApi.readableDownloadedPath(path, detail.androidBookFormats)
                     || copies.some(copy => copy.path === String(path) || (copy.id === id && copy.transport === transport))) return
             const name = String(path).replace(/\\/g, "/").split("/").pop()
             copies.push({ transport: transport, id: id, path: String(path), label: name,
@@ -1406,7 +1406,7 @@ Item {
 
         if (detail.selectedEditionId) {
             const selected = { editionId: detail.selectedEditionId, editionTransport: detail.selectedEditionTransport }
-            const path = BiblioApi.downloadedEditionPath(selected, books, torrents, detail.epubOnly)
+            const path = BiblioApi.downloadedEditionPath(selected, books, torrents, detail.androidBookFormats)
             add(selected.editionTransport, selected.editionId, path)
             detail.localReadCopy = copies.find(copy => copy.id === detail.selectedEditionId
                 && copy.transport === detail.selectedEditionTransport) || null

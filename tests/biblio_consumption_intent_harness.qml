@@ -208,9 +208,9 @@ Window {
     function runChecks() {
         try {
             page = makePage()
-            ck(!page.androidHost && !page.epubOnly, "desktop starts with desktop presentation and formats")
+            ck(!page.androidHost && !page.androidBookFormats, "desktop starts with desktop presentation and formats")
             phonePreviewActive = true
-            ck(page.androidHost && !page.epubOnly && page.supportsEdition(ed2) && page.supportsTorrent(tor2),
+            ck(page.androidHost && !page.androidBookFormats && page.supportsEdition(ed2) && page.supportsTorrent(tor2),
                "phone preview changes presentation and keeps desktop PDF support")
             ck(page.selectedEditionTransport === "", "phone preview does not set an edition transport")
             phonePreviewActive = false
@@ -482,13 +482,24 @@ Window {
 
             // Android refuses a known unsupported acquisition and checks the completion path.
             resetPageState()
-            page.epubOnly = true
-            page.editions = [ed2]
+            page.androidBookFormats = true
+            ck(page.supportsEdition(ed2) && page.supportsTorrent(tor2), "Android admits PDF editions")
             page.torrents = [tor2]
+            torrents.setState(hash2, "none", "", 0, 0)
+            page.readBook()
+            torrents.finish(hash2, "C:/arc19/book.pdf")
+            ck(openedCount === 1, "PDF-only torrent result opens on Android")
+            resetPageState()
+            torrents.setState(hash2, "none", "", 0, 0)
+            books.setState(ed2.md5, "none", "", 0, 0)
+            const unsupportedEdition = Object.assign({}, ed2, {format:"mobi"})
+            const unsupportedTorrent = Object.assign({}, tor2, {format:"mobi"})
+            page.editions = [unsupportedEdition]
+            page.torrents = [unsupportedTorrent]
             bookCalls = books.downloadCalls
             torrentCalls = torrents.downloadCalls
-            page.downloadEdition(ed2)
-            page.downloadTorrent(tor2)
+            page.downloadEdition(unsupportedEdition)
+            page.downloadTorrent(unsupportedTorrent)
             page.readBook()
             ck(books.downloadCalls === bookCalls && torrents.downloadCalls === torrentCalls
                  && openedCount === 0 && page.readError.indexOf("EPUB") >= 0,
@@ -498,10 +509,10 @@ Window {
             books.setState(ed1.md5, "none", "", 0, 0)
             page.readBook()
             ck(page.pendingReadAcquisitionId === ed1.md5, "Android must rank only readable editions")
-            books.finish(ed1.md5, "C:/arc19/mislabeled.pdf")
+            books.finish(ed1.md5, "C:/arc19/mislabeled.mobi")
             ck(openedCount === 0 && page.readError.indexOf("EPUB") >= 0,
                "Android must refuse to open an unsupported completion")
-            page.epubOnly = false
+            page.androidBookFormats = false
             resetPageState()
             // Book-context identity is part of the completion guard, not just the acquisition id.
             resetPageState()
