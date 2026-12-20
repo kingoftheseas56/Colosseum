@@ -33,8 +33,21 @@ def continue_local(call):
         if not query(call, 'accountHost').get('visible'):
             return
         for name in choices:
-            if ready_to_click(query(call, name)):
-                call('ui-click', {'target': name})
+            state = query(call, name)
+            if ready_to_click(state):
+                try:
+                    call('ui-click', {'target': name})
+                except RuntimeError as error:
+                    if 'TARGET_OBSTRUCTED' not in str(error):
+                        raise
+                    region = query(call, 'accountPageFrameScrollRegion').get('rect', {})
+                    if region and state.get('rect'):
+                        y = state['rect']['y'] + state['rect']['height'] / 2
+                        if y >= region['y'] + region['height'] or y < region['y']:
+                            call('ui-scroll', {'target': 'accountPageFrameScrollRegion',
+                                               'dy': -240 if y > region['y'] else 240})
+                    print('Waiting for local-mode button:', name, state.get('rect'), region, flush=True)
+                    continue
                 wait_for(call, 'accountHost', lambda state: not state.get('visible'))
                 return
         time.sleep(0.25)
