@@ -6,7 +6,7 @@
 <p align="center"><strong>One media app for all art.</strong></p>
 
 <p align="center">
-  <img alt="Version 1.7.0" src="https://img.shields.io/badge/Version-1.7.0-B8872C?style=flat-square&amp;labelColor=3A3023" />
+  <img alt="Version 1.8.0" src="https://img.shields.io/badge/Version-1.8.0-B8872C?style=flat-square&amp;labelColor=3A3023" />
   <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-B86C49?style=flat-square&amp;labelColor=3A2D27" />
   <img alt="Qt" src="https://img.shields.io/badge/Framework-Qt-287F65?style=flat-square&amp;labelColor=253B36" />
   <img alt="QML" src="https://img.shields.io/badge/Interface-QML-287D9F?style=flat-square&amp;labelColor=273C49" />
@@ -20,34 +20,35 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kingoftheseas56/Colosseum/releases/download/v1.7.0/Colosseum-1.7.0-setup.exe"><img src="assets/icons/readme-download-windows.svg" alt="Download Colosseum for Windows" width="154" /></a>
-  <a href="https://github.com/kingoftheseas56/Colosseum/releases/download/v1.7.0/Colosseum-1.7.0-linux-amd64.deb"><img src="assets/icons/readme-download-linux.svg" alt="Download Colosseum for Linux" width="154" /></a>
-  <a href="https://github.com/kingoftheseas56/Colosseum/releases/download/v1.7.0/Colosseum-Android-1.7.0-arm64-v8a.apk"><img src="assets/icons/readme-download-android.svg" alt="Download Colosseum for Android" width="154" /></a>
+  <a href="https://github.com/kingoftheseas56/Colosseum/releases/download/v1.8.0/Colosseum-1.8.0-setup.exe"><img src="assets/icons/readme-download-windows.svg" alt="Download Colosseum for Windows" width="154" /></a>
+  <a href="https://github.com/kingoftheseas56/Colosseum/releases/download/v1.8.0/Colosseum-1.8.0-linux-amd64.deb"><img src="assets/icons/readme-download-linux.svg" alt="Download Colosseum for Linux" width="154" /></a>
+  <a href="https://github.com/kingoftheseas56/Colosseum/releases/download/v1.8.0/Colosseum-Android-1.8.0-arm64-v8a.apk"><img src="assets/icons/readme-download-android.svg" alt="Download Colosseum for Android" width="154" /></a>
 </p>
 
 <p align="center">
   <a href="https://getcolosseum.world/"><img src="assets/icons/readme-website.svg" alt="Colosseum website" width="154" /></a>
-  <a href="https://getcolosseum.world/demos/home.html"><img src="assets/icons/readme-previews.svg" alt="Interactive Colosseum previews" width="154" /></a>
+  <a href="https://getcolosseum.world/#showcase"><img src="assets/icons/readme-previews.svg" alt="Interactive Colosseum previews" width="154" /></a>
 </p>
 
-## Get Colosseum 1.7.0
+## Get Colosseum 1.8.0
 
 | Platform | Download |
 | --- | --- |
-| **Windows 10/11 (x64)** | [Setup EXE](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.7.0/Colosseum-1.7.0-setup.exe) |
-| **Android 9+ (ARM64)** | [APK](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.7.0/Colosseum-Android-1.7.0-arm64-v8a.apk) |
-| **Ubuntu 24.04 or Debian 13 (amd64)** | [DEB](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.7.0/Colosseum-1.7.0-linux-amd64.deb) |
-| **Linux x86-64 with glibc 2.39+** | [AppImage](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.7.0/Colosseum-1.7.0-x86_64.AppImage) |
-| **Apple Silicon, macOS 26.1+** | [Preview DMG](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.7.0/Colosseum-1.7.0-macOS-arm64.dmg) |
+| **Windows 10/11 (x64)** | [Setup EXE](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.8.0/Colosseum-1.8.0-setup.exe) |
+| **Android 9+ (ARM64)** | [APK](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.8.0/Colosseum-Android-1.8.0-arm64-v8a.apk) |
+| **Ubuntu 24.04 or Debian 13 (amd64)** | [DEB](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.8.0/Colosseum-1.8.0-linux-amd64.deb) |
+| **Linux x86-64 with glibc 2.39+** | [AppImage](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.8.0/Colosseum-1.8.0-x86_64.AppImage) |
+| **Apple Silicon, macOS 26.1+** | [Preview DMG](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.8.0/Colosseum-1.8.0-macOS-arm64.dmg) |
+| **Linux x86-64 (Flatpak preview)** | [Flatpak bundle](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.8.0/Colosseum-1.8.0-x86_64-preview.flatpak) |
 
-[Release notes, all downloads, and SHA-256 checksums](https://github.com/kingoftheseas56/Colosseum/releases/tag/v1.7.0)
+[Release notes, all downloads, and SHA-256 checksums](https://github.com/kingoftheseas56/Colosseum/releases/tag/v1.8.0)
 
 **Android.** Download the APK and open it to update your existing installation.
 
 **macOS preview.** The DMG is ad-hoc signed and has no notarization. Open it and drag Colosseum to Applications.
 
 <p align="center">
-  <a href="https://getcolosseum.world/demos/home.html">
+  <a href="https://getcolosseum.world/#showcase">
     <img src=".github/readme-showcase/01-home.webp" alt="Colosseum Home website preview with a One Piece spotlight and Continue row" width="100%" />
   </a>
   <br />
@@ -92,6 +93,12 @@ All these wildly different mediums, their rich catalogues, sources, readers, and
     </td>
   </tr>
 </table>
+
+## What's new in 1.8.0
+
+Read EPUBs in Reader 4 on desktop and Android, or pair a book with its audiobook and follow the narration word by word with Read Along. Tap a word to hear that passage.
+
+Downloads groups episodes by show and songs by album. Direct downloads resume after interruptions, and Vinyl plays downloaded albums from your local copy. You can also browse, read and control playback with a TV remote.
 
 ## What's new in 1.7.0
 
