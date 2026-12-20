@@ -55,7 +55,7 @@ Item {
     readonly property int leftEdge: Math.max(18, Math.min(80, parent.width * 0.045))
     readonly property int bottomGap: 16
     readonly property int closedSize: 64
-    readonly property real contentBottomInset: visible ? height - dock.y : 0
+    readonly property real contentBottomInset: visible ? Math.max(0, height - dock.y) : 0
     readonly property Item dockFace: dock
     readonly property bool tvMode: bar.Window.window?.televisionMode === true
     readonly property bool portraitDock: Window.window?.narrowPortrait === true
@@ -124,6 +124,35 @@ Item {
     signal historyStatsClicked()
     property bool historyStatsActive: false // Your Colosseum (history / highlights / stats) is the front surface
     property bool feriaContext: false
+    property bool feriaBrowserActive: false
+    readonly property bool retractDock: feriaBrowserActive && !dockExpanded && !edgeZone.revealed
+    // A passive corner leaves website clicks and the rest of the seek bar alone.
+    Item {
+        id: edgeZone
+        visible: bar.feriaBrowserActive
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        width: revealed ? dock.x + dock.width : bar.leftEdge + bar.closedSize
+        height: revealed ? bar.closedSize + bar.bottomGap : 8
+        property bool revealed: false
+        onVisibleChanged: if (!visible) revealed = false
+        HoverHandler {
+            id: edgeHover
+            blocking: false
+            onHoveredChanged: if (hovered && !bar.dockExpanded) edgeZone.revealed = true
+        }
+        Timer {
+            interval: 220
+            running: edgeZone.revealed && !edgeHover.hovered && !dockHover.hovered
+                && !preview.hovered && !fan.visible && !collectionsDeck.fanned
+            onTriggered: edgeZone.revealed = false
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+Space"
+        enabled: bar.visible && bar.feriaBrowserActive
+        onActivated: startInput.triggered()
+    }
     readonly property string activityLabel: feriaContext ? "Your Feria" : "Your Colosseum"
 
     property bool openingMedia: false
@@ -365,7 +394,12 @@ Item {
         z: 2
         objectName: "taskbarDock"
         x: bar.leftEdge
-        y: parent.height - height - bar.bottomGap
+        property real slideOffset: bar.retractDock ? height + bar.bottomGap : 0
+        y: parent.height - height - bar.bottomGap + slideOffset
+        Behavior on slideOffset {
+            enabled: bar.visible && !bar.pickerReducedMotion
+            NumberAnimation { duration: 100; easing.type: Easing.OutCubic }
+        }
         width: bar.pickerShown ? bar.pickerWidth
              : bar.legacyExpanded ? Math.min(bar.pickerWidth, 1720)
              : Math.min(bar.pickerWidth, bar.closedWidth)

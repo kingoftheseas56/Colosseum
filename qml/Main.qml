@@ -9009,6 +9009,7 @@ Window {
         onExtensionsClicked: !extensionsLayer.active ? win.openExtensionsPage() : win.closeExtensionsPage()
         historyStatsActive: historyStatsLayer.active || yourFeriaLayer.active
         feriaContext: feriaLayer.open
+        feriaBrowserActive: feriaLayer.open && !!feriaSessionDeck.item?.displayed && !yourFeriaLayer.active
         onHistoryStatsClicked: {
             if (feriaLayer.open) {
                 if (yourFeriaLayer.active) win.closeYourFeriaPage()
