@@ -126,14 +126,14 @@ Item {
     property bool feriaContext: false
     property bool feriaBrowserActive: false
     readonly property bool retractDock: feriaBrowserActive && !dockExpanded && !edgeZone.revealed
-    // A passive corner leaves website clicks and the rest of the seek bar alone.
+    // Enter over the launcher buttons, then follow the full dock to any open window.
     Item {
         id: edgeZone
         visible: bar.feriaBrowserActive
         anchors.left: parent.left
         anchors.bottom: parent.bottom
-        width: revealed ? dock.x + dock.width : bar.leftEdge + bar.closedSize
-        height: revealed ? bar.closedSize + bar.bottomGap : 8
+        width: revealed ? dock.x + dock.width : Math.min(bar.width / 3, bar.leftEdge + bar.appsWidth)
+        height: bar.closedSize + bar.bottomGap
         property bool revealed: false
         onVisibleChanged: if (!visible) revealed = false
         HoverHandler {
