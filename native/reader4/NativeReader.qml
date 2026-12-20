@@ -371,7 +371,7 @@ Pane {
     }
 
     property url assets: mobile ? "assets:/colosseum-runtime/assets/" : Qt.resolvedUrl("../../../assets/")
-    readonly property url leatherSource: mobile ? "qrc:/Reader4/leather.webp"
+    readonly property url leatherSource: (mobile || Qt.platform.os === "osx" || Qt.platform.os === "linux") ? "qrc:/Reader4/leather.webp"
                                                 : assets+"universes/hall/sherlock-holmes/leather.webp"
     readonly property bool narrow: width<680
     readonly property bool tiny: width<485

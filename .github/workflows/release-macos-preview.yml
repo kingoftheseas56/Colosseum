@@ -74,7 +74,7 @@ jobs:
       - name: Install native build dependencies
         run: |
           set -euo pipefail
-          brew install cmake ninja pkgconf clang-format libtorrent-rasterbar boost openssl@3 mpv ffmpeg libarchive python \
+          brew install cairo freetype fontconfig harfbuzz icu4c expat cliclick cmake ninja pkgconf clang-format libtorrent-rasterbar boost openssl@3 mpv ffmpeg libarchive python \
             2>&1 | tee "$PREVIEW_OUTPUT/dependency-install.log"
           df -h | tee -a "$PREVIEW_OUTPUT/dependency-install.log"
       - name: Packaging helper regressions
@@ -111,6 +111,7 @@ jobs:
           set -euo pipefail
           # Archive already exists if the GUI session is unavailable or startup
           # fails. Runtime evidence remains separate from build/deployment gates.
+          git show "$GITHUB_SHA:tests/installer/packaged_ui.py" > tests/installer/packaged_ui.py
           python3 tools/macos-build/package-preview.py smoke --output "$PREVIEW_OUTPUT" \
             2>&1 | tee "$PREVIEW_OUTPUT/runtime-smoke.log"
       - name: Package signed release DMG and qualify its mounted copy

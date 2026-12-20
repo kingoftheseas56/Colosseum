@@ -20,6 +20,8 @@ const QByteArray alphabet("_aienoutsrmkldghybpwcvjzf'qx?");
 QString pack() {
 #if defined(COLOSSEUM_READALONG_PROBE)
     return QStringLiteral("./readalong/");
+#elif defined(COLOSSEUM_UNIX_READER)
+    return QStringLiteral(":/readalong/");
 #elif defined(Q_OS_ANDROID)
     return QStringLiteral("assets:/readalong/");
 #else
@@ -32,7 +34,7 @@ struct Cue { int word, from, to; };
 struct Slice { QVector<Cue> cues; QString error; bool end = false; };
 using Frame = std::array<float, 29>;
 struct Model {
-#ifndef Q_OS_ANDROID
+#ifdef Q_OS_WIN
     QLibrary lib{pack() + "onnxruntime.dll"};
 #endif
     const OrtApi *api = nullptr;
@@ -52,7 +54,7 @@ struct Model {
         if (!modelFile.open(QFile::ReadOnly) || !digest.addData(&modelFile) ||
             digest.result().toHex()!="79b0aeafd305ba663a399251e61b3f98be608f16edefa40b73b6e67eddc548be")
             throw QStringLiteral("Install the original CavaAlign v1 model to sync this book.");
-#ifdef Q_OS_ANDROID
+#ifndef Q_OS_WIN
         auto base=&OrtGetApiBase;
 #else
         auto base = reinterpret_cast<decltype(&OrtGetApiBase)>(lib.resolve("OrtGetApiBase"));
@@ -69,7 +71,7 @@ struct Model {
         check(api->DisableCpuMemArena(opt));
         check(api->DisableMemPattern(opt));
         check(api->AddSessionConfigEntry(opt, "session.intra_op.allow_spinning", "0"));
-#ifdef Q_OS_ANDROID
+#ifndef Q_OS_WIN
         if (!modelFile.seek(0)) throw QStringLiteral("Cannot reopen CavaAlign.");
         const auto bytes=modelFile.readAll();
         check(api->CreateSessionFromArray(env,bytes.constData(),bytes.size(),opt,&session));
@@ -270,7 +272,12 @@ struct Corpus {
 
 #ifndef Q_OS_ANDROID
 QString decoder() {
+#ifdef Q_OS_WIN
     if (QFileInfo::exists(pack()+"ffmpeg.exe")) return pack()+"ffmpeg.exe";
+#else
+    const auto bundled = QCoreApplication::applicationDirPath() + "/ffmpeg";
+    if (QFileInfo(bundled).isExecutable()) return bundled;
+#endif
     return QStandardPaths::findExecutable("ffmpeg");
 }
 #endif
@@ -469,6 +476,8 @@ LiveNarration::~LiveNarration() { if (m_state) m_state->cancel(); m_pool.waitFor
 bool LiveNarration::available() const {
 #ifdef Q_OS_ANDROID
     return QFileInfo::exists(pack()+"cavaalign.onnx");
+#elif defined(COLOSSEUM_UNIX_READER)
+    return QFileInfo::exists(pack()+"cavaalign.onnx") && !decoder().isEmpty();
 #else
     return QFileInfo::exists(pack()+"cavaalign.onnx") && QFileInfo::exists(pack()+"onnxruntime.dll")
         && !decoder().isEmpty();

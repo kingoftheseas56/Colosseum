@@ -1556,6 +1556,9 @@ int main(int argc, char *argv[]) {
 #ifdef COLOSSEUM_CAVAALIGN
     auto *narration = new LiveNarration(&backendServices);
     engine.rootContext()->setContextProperty(QStringLiteral("ReadAlong"), narration);
+#ifdef COLOSSEUM_UNIX_READER
+    engine.rootContext()->setContextProperty(QStringLiteral("BuiltinReader4"), true);
+#endif
 #ifdef COLOSSEUM_DEVELOPER_EDITION
     installPlutoPaper(engine, narration);
 #endif
