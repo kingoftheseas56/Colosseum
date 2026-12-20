@@ -98,7 +98,7 @@ All these wildly different mediums, their rich catalogues, sources, readers, and
 
 Read EPUBs in Reader 4 on desktop and Android, or pair a book with its audiobook and follow the narration word by word with Read Along. Tap a word to hear that passage.
 
-Downloads groups episodes by show and songs by album. Direct downloads resume after interruptions, and Vinyl plays downloaded albums from your local copy. You can also browse, read and control playback with a TV remote.
+Downloads groups episodes by show and songs by album. Direct downloads resume after interruptions.
 
 ## What's new in 1.7.0
 
