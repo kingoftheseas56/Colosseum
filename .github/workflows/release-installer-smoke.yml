@@ -229,6 +229,12 @@ jobs:
           $build = Join-Path $env:GITHUB_WORKSPACE "native\build-msvc"
           & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --qmldir "$env:GITHUB_WORKSPACE\qml" "$build\colosseum.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Reader 4 is loaded by QML on demand, outside the executable's import table.
+          $readerPlugin = "$build\Reader4\ReaderPlugin.dll"
+          if (Test-Path -LiteralPath $readerPlugin) {
+            & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --dir $build $readerPlugin
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           Copy-Item "$env:QT_ROOT_DIR\plugins\imageformats\qwebp.dll" "$build\imageformats\qwebp.dll" -Force
           $mpvqt = Get-ChildItem $env:MPVQT_ROOT -Recurse -Filter "MpvQt.dll" | Select-Object -First 1
           if (-not $mpvqt) { throw "MpvQt.dll missing after install" }

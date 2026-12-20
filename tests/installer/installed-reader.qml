@@ -47,8 +47,9 @@ Window {
     }
 
     Component.onCompleted: {
-        if (!ReadAlong.available || !shell.nativeModule) {
-            console.error("Missing Windows reader runtime")
+        if (!ReadAlong.available || !shell.nativeModule
+                || shell.nativeModule.status === Component.Error) {
+            console.error("Missing Windows reader runtime", shell.nativeModule?.errorString())
             Qt.exit(2)
             return
         }

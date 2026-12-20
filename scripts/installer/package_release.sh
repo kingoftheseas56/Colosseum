@@ -171,7 +171,7 @@ python "$REPO/scripts/installer/prune_windows_build.py" "$RUNTIME"
 [ -f "$STAGE/native/build-msvc/colosseum-nuvio-host.exe" ] \
   || { echo "Nuvio host missing after runtime pruning"; exit 1; }
 
-for asset in Reader4/{ReaderPlugin.dll,qmldir,NativeReader.qml,PaperBook.qml,icu/icudt78l.dat,fontconfig/fonts.conf,english.dict,english.idx,english.ifo,paper.frag.qsb,contents.frag.qsb,leather.frag.qsb,grain.png} readalong/{cavaalign.onnx,onnxruntime.dll}; do
+for asset in Qt6Xml.dll Reader4/{ReaderPlugin.dll,qmldir,NativeReader.qml,PaperBook.qml,icu/icudt78l.dat,fontconfig/fonts.conf,english.dict,english.idx,english.ifo,paper.frag.qsb,contents.frag.qsb,leather.frag.qsb,grain.png} readalong/{cavaalign.onnx,onnxruntime.dll}; do
   [ -s "$RUNTIME/$asset" ] || { echo "Missing Windows reader runtime: $asset"; exit 1; }
 done
 rm -f "$RUNTIME/readalong/onnxruntime_c_api.h" "$RUNTIME/ReaderPlugin.moc"

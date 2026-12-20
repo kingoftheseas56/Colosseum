@@ -35,7 +35,7 @@ def prepare(directory, source):
 
 def check(root, directory):
     runtime = root / "native/build-msvc"
-    for asset in ("Reader4/ReaderPlugin.dll", "readalong/cavaalign.onnx",
+    for asset in ("Qt6Xml.dll", "Reader4/ReaderPlugin.dll", "readalong/cavaalign.onnx",
                   "readalong/onnxruntime.dll", "stream_server/ffmpeg.exe"):
         if not (runtime / asset).is_file():
             raise FileNotFoundError(asset)
@@ -59,6 +59,7 @@ def check(root, directory):
     messages = log.read_text(encoding="utf-8", errors="replace")
     if result.returncode or not all(marker in messages for marker in
                                     ("INSTALLED_READER4_OK", "INSTALLED_READALONG_OK")):
+        sys.stdout.reconfigure(errors="backslashreplace")
         print(messages[-5000:])
         raise RuntimeError(f"Installed reader verification failed ({result.returncode})")
     for line in messages.splitlines():
