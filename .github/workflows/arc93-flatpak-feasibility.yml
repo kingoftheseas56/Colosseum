@@ -14,6 +14,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           sparse-checkout: tools/flatpak-feasibility
+      - uses: actions/checkout@v7
+        with:
+          ref: 855ab7e014d0afcb35342285df410ecc3c97fadf
+          path: release-source
+      - name: Prepare pinned Vinyl runtime
+        run: python3 release-source/scripts/vinyl/unix-runtime.py prepare tools/flatpak-feasibility/vinyl-runtime
       - name: Install tools and inventory SDK
         shell: bash
         run: |
@@ -33,15 +39,15 @@ jobs:
           flatpak install --user --noninteractive -y flathub org.kde.Platform//6.11 org.kde.Sdk//6.11
           flatpak info --user org.kde.Sdk//6.11 | tee arc93-output/sdk-installed.txt
           flatpak run --command=sh org.kde.Sdk//6.11 -c 'qtpaths --qt-version || true; for pc in libsecret-1 libavcodec libavformat openssl mpv; do printf "%s: " "$pc"; pkg-config --modversion "$pc" || true; done; find /usr -name "Qt6Quick3DConfig.cmake" -o -name "Qt6QuickTimelineConfig.cmake"' | tee arc93-output/sdk-inventory.txt
-      - name: Build and export exact v1.5.0 source (candidate only)
+      - name: Build and export exact v1.8.0 source (candidate only)
         shell: bash
         run: |
           set -euo pipefail
           flatpak-builder --user --install-deps-from=flathub --force-clean --jobs=2 --repo="$RUNNER_TEMP/arc93-repo" "$RUNNER_TEMP/arc93-build" tools/flatpak-feasibility/io.github.kingoftheseas56.Colosseum.json 2>&1 | tee arc93-output/build.log
           flatpak info --user io.qt.qtwebengine.BaseApp//6.11 > arc93-output/webengine-installed.txt || true
-          flatpak build-bundle "$RUNNER_TEMP/arc93-repo" arc93-output/Colosseum-1.5.0-arc93-a-x86_64.flatpak io.github.kingoftheseas56.Colosseum arc93-a
+          flatpak build-bundle "$RUNNER_TEMP/arc93-repo" arc93-output/Colosseum-1.8.0-arc93-a-x86_64.flatpak io.github.kingoftheseas56.Colosseum arc93-a
           sha256sum arc93-output/*.flatpak | tee arc93-output/SHA256SUMS
-          flatpak install --user --noninteractive -y arc93-output/Colosseum-1.5.0-arc93-a-x86_64.flatpak
+          flatpak install --user --noninteractive -y arc93-output/Colosseum-1.8.0-arc93-a-x86_64.flatpak
       - name: Installed Home, WebEngine, profile and Player 1 qualification
         shell: bash
         run: |
@@ -49,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Colosseum-1.5.0-arc93-A-feasibility
+          name: Colosseum-1.8.0-arc93-A-feasibility
           path: arc93-output/
           retention-days: 7
           if-no-files-found: error

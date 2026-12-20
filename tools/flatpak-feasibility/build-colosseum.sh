@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pin=0f6c3c9c2d799b1ac2889806a238fa6bea3a41ce
+pin=855ab7e014d0afcb35342285df410ecc3c97fadf
 if [[ -d .git ]]; then test "$(git rev-parse HEAD)" = "$pin"; fi
 cmake -S native -B arc93-build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
   -DCOLOSSEUM_BUILD_PLAYER2=OFF -DCOLOSSEUM_PLAYER2_IN_APP=OFF \
   -DCOLOSSEUM_NO_ACCOUNT_EDITION=OFF -DCOLOSSEUM_UPDATE_TESTING=OFF \
-  -DCOLOSSEUM_FERIA_IN_APP=OFF -DCOLOSSEUM_VINYL_IN_APP=OFF \
+  -DCOLOSSEUM_FERIA_IN_APP=OFF -DCOLOSSEUM_VINYL_IN_APP=ON "-DCOLOSSEUM_VINYL_RUNTIME_DIR=$PWD/vinyl-runtime" \
   -DCOLOSSEUM_ENABLE_VINYL_QUALIFICATION=OFF -DCOLOSSEUM_ENABLE_VINYL_TEST_FIXTURES=OFF \
   -DCOLOSSEUM_CONTENT_API_URL=https://colosseum-content-api.colosseum-watchparty-relay.workers.dev \
   -DCMAKE_PREFIX_PATH=/app
@@ -15,7 +15,10 @@ root=/app/share/colosseum
 mkdir -p "$root/usr/bin" "$root/proofs" /app/bin
 install -m755 arc93-build/colosseum arc93-build/colosseum-nuvio-host "$root/usr/bin/"
 install -m644 arc93-build/qml-build.manifest "$root/usr/bin/"
-cp -a qml assets resources data "$root/"
+mkdir -p "$root/usr/bin/scripts"
+cp -a vinyl-runtime "$root/usr/bin/scripts/vinyl"
+python3 scripts/vinyl/unix-runtime.py verify "$root/usr/bin/scripts/vinyl"
+cp -a qml assets resources data extensions "$root/"
 python3 scripts/stage_api_content.py --stage "$root" --apply | tee "$root/content-stage.json"
 for tool in ffmpeg ffprobe; do
   if command -v "$tool" >/dev/null; then ln -s "$(command -v "$tool")" "$root/usr/bin/$tool"; else echo "MISSING_RUNTIME_TOOL=$tool"; fi

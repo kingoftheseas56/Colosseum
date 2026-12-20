@@ -10,7 +10,7 @@ flatpak info --user --show-permissions "$ref" > "$out/permissions.txt"
 flatpak run --command=sh "$ref" -c 'set -e; cat /app/share/colosseum/SOURCE-COMMIT; ldd /app/share/colosseum/usr/bin/colosseum; ldd /app/share/colosseum/usr/bin/colosseum-nuvio-host; for t in ffmpeg ffprobe; do p="/app/share/colosseum/usr/bin/$t"; test -x "$p" || { echo "MISSING_RUNTIME_TOOL=$p"; exit 1; }; ldd "$p"; done; find /app/lib -type f -name "*.so" -print -exec ldd {} \;; ls -ld /usr/lib/qml/QtQuick3D /app/lib/qml/QtQuick3D 2>/dev/null || true' > "$out/installed-closure.txt"
 if grep -q 'not found' "$out/installed-closure.txt"; then exit 1; fi
 flatpak run "$ref" --version | tee "$out/version.txt"
-grep -Fx 'Colosseum 1.5.0' "$out/version.txt"
+grep -Fx 'Colosseum 1.8.0' "$out/version.txt"
 printf '%s\n' '<!doctype html><h1 id="proof">Colosseum WebEngine qualification 130</h1>' > "$proof/index.html"
 python3 -m http.server 18793 --bind 127.0.0.1 --directory "$proof" > "$out/http.log" 2>&1 &
 server=$!
