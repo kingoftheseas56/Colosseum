@@ -24,13 +24,13 @@ from packaged_ui import continue_local, open_vinyl, query, ready_to_click, wait_
 
 
 REPO = 'kingoftheseas56/Colosseum'
-OLD, NEW = '1.6.4', '1.7.0'
+OLD, NEW = '1.7.0', '1.8.0'
 FORMATS = {
-    'android': ('Colosseum-Android-{}-arm64-v8a.apk', '09cf8066b01b1f8f393b7aebbb463b0b5df8d769b06e79b89616de91e475126e'),
-    'windows': ('Colosseum-{}-setup.exe', 'b7e1012134ba2bb41d6c980bd3e81c4eae340740f8f255cf1b7c133f4a8cebcc'),
-    'macos': ('Colosseum-{}-macOS-arm64.dmg', 'a6ecd2f45dd02236b98b20769c62acb7c00fb537e96cb38a76bca2ea8a181f9f'),
-    'deb': ('Colosseum-{}-linux-amd64.deb', '934e291f9025e2e633bdfeb7bf54cc0a074738f15b9e58d7d6ecf239f4d1c817'),
-    'appimage': ('Colosseum-{}-x86_64.AppImage', 'bdc99fea1469bb1692344a416a991d43d03d3e83e424d1a789bd7eee0ea73819'),
+    'android': ('Colosseum-Android-{}-arm64-v8a.apk', 'ae3ed07cd392b60a6c51520ec231f66bc75f3d488e5cb03b998d7f1a96c328de'),
+    'windows': ('Colosseum-{}-setup.exe', '9593bf5927b0bd180edb824ffc8a9093d2c7a87ce7b495bf1763e49a0d004848'),
+    'macos': ('Colosseum-{}-macOS-arm64.dmg', 'dc20afd5e53753c4e256b0f87eb8e04b3cd61fff25f2a2ac2d69fd6dc9c52b80'),
+    'deb': ('Colosseum-{}-linux-amd64.deb', '50978ca991ed4680cf185b60a1fcf35e1e388ef70b87f29d4cd5e12b4033b1c9'),
+    'appimage': ('Colosseum-{}-x86_64.AppImage', '4175acf4d7321b324f2dc2e90d869971914c00d2e00b468b597dc8be1849a3ca'),
 }
 MANIFESTS = [f'colosseum-update-v{schema}.json{extension}'
              for schema in (1, 2) for extension in ('', '.sig')]
