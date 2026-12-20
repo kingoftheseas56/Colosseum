@@ -45,6 +45,9 @@ jobs:
           python tests/installer/rehearse_release_update.py receive
           --stage "$RUNNER_TEMP/colosseum-upgrade" --format android
           --draft-release-id "$DRAFT_RELEASE_ID" --source-sha "$SOURCE_SHA" ${{ inputs.live && '--live' || '' }}
+      - name: Install visible-label recognition for the live phone check
+        if: inputs.live
+        run: sudo apt-get install -y tesseract-ocr
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

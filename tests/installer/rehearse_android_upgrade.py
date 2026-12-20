@@ -1,4 +1,6 @@
 """Exercise the published Android updater against the signed release draft."""
+import csv
+import io
 import json
 import os
 from pathlib import Path
@@ -34,7 +36,7 @@ def package_identity():
 
 def open_app():
     activity = shell('cmd', 'package', 'resolve-activity', '--brief', PACKAGE).splitlines()[-1]
-    need(activity.startswith(PACKAGE + '/'), 'Android did not resolve Colosseumâ€™s launcher activity')
+    need(activity.startswith(PACKAGE + '/'), 'Android did not resolve ColosseumÃ¢â‚¬â„¢s launcher activity')
     started = adb('shell', 'am', 'start', '-W', '-n', activity, timeout=90).decode(errors='replace')
     need('Status: ok' in started, started)
 
@@ -102,6 +104,30 @@ def wait_for_label(stage, step, labels, *, click=False, timeout=90, scroll_accou
     raise RuntimeError(f'Android screen did not contain {step}')
 
 
+def tap_visible_label(stage, step, label):
+    # Qt can paint the portrait picker before Android exposes its accessibility tree.
+    # Match a whole visible line and tap its actual coordinates in the captured frame.
+    deadline = time.monotonic() + 100
+    while time.monotonic() < deadline:
+        frame = stage / f'android-{step}.png'
+        frame.write_bytes(adb('exec-out', 'screencap', '-p'))
+        tsv = subprocess.check_output(['tesseract', str(frame), 'stdout', '--psm', '11', 'tsv'],
+                                      stderr=subprocess.DEVNULL, text=True)
+        lines = {}
+        for word in csv.DictReader(io.StringIO(tsv), delimiter='\t'):
+            if word['level'] == '5' and word['text'].strip():
+                lines.setdefault((word['block_num'], word['par_num'], word['line_num']), []).append(word)
+        matches = [words for words in lines.values()
+                   if ' '.join(w['text'] for w in words).strip().casefold() == label.casefold()]
+        if len(matches) == 1:
+            word = matches[0][0]
+            shell('input', 'tap', str(int(word['left']) + int(word['width']) // 2),
+                  str(int(word['top']) + int(word['height']) // 2))
+            return
+        time.sleep(1)
+    raise RuntimeError(f'Could not locate visible {label!r} in {step}')
+
+
 def vinyl_cards(stage, tab, exclude=()):
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
@@ -147,8 +173,10 @@ def exercise_android(stage: Path, live: bool):
             labels = {n.get('content-desc', '') for n in screen_nodes(stage, 'home-layout')}
             if 'Open Colosseum taskbar' in labels and not labels.intersection({'Update available','Updates'}):
                 wait_for_label(stage, 'taskbar', ('Open Colosseum taskbar',), click=True)
-            wait_for_label(stage, 'update-badge', ('Update available',), click=True)
-            wait_for_label(stage, 'download-apk', ('Download APK',), click=True)
+                tap_visible_label(stage, 'update-badge', 'Updates')
+            else:
+                wait_for_label(stage, 'update-badge', ('Update available',), click=True)
+            tap_visible_label(stage, 'download-apk', 'Download APK')
             url = f'https://github.com/kingoftheseas56/Colosseum/releases/download/v{NEW}/{new.name}'
             deadline = time.monotonic() + 45
             while not any(url in line and 'android.intent.action.VIEW' in line
