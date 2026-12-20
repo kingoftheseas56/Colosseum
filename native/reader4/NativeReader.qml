@@ -450,7 +450,7 @@ Pane {
                         color:"#fff5dc";font.family:"Georgia";font.pixelSize:17
                     }
                     LabelText {
-                        text:(indexed?Math.floor(fraction*100)+"%":"â€¦")+" â–¾"
+                        text:(indexed?Math.floor(fraction*100)+"%":"…")+" ▾"
                         font.pixelSize:13;color:gold;font.weight:Font.DemiBold;height:22
                     }
                 }
@@ -601,7 +601,7 @@ Pane {
                     visible:visiblePage+index<reader.pageCount
                     width:Math.min(leaf,Math.max(112,implicitWidth));height:44
                     topPadding:14;bottomPadding:0
-                    text:"Page "+(visiblePage+index+1)+"  â–¾"
+                    text:"Page "+(visiblePage+index+1)+"  ▾"
                     textInk:hovered || chosen?win.accent:win.ink
                     font.family:glossy?"Segoe UI":"Georgia";font.pixelSize:15;font.weight:Font.DemiBold
                     hint:"Page slider   Ctrl+G";Accessible.name:"Open page slider, page "+(visiblePage+index+1)
@@ -748,7 +748,7 @@ Pane {
         ReaderButton {
             required property int index
             z:2;visible:!material;x:index?win.width-35:1;y:view.y+view.height/2-30
-            width:34;height:60;text:index?"â€º":"â€¹";font.pixelSize:28
+            width:34;height:60;text:index?"›":"‹";font.pixelSize:28
             hint:index?"Next page":"Previous page";onClicked:win.step(index?1:-1)
             contentItem:Text {text:parent.text;color:ink;opacity:.62;font:parent.font;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter}
             background:Rectangle {radius:8;color:ink;opacity:parent.hovered?.1:0}
@@ -867,7 +867,7 @@ Pane {
                     anchors.right:closeWord.left;height:34;text:"WORDNET  3.0"
                     font.pixelSize:11;font.letterSpacing:1.4;color:accent
                 }
-                ReaderButton {id:closeWord;anchors.right:parent.right;width:32;text:"Ã—";font.pixelSize:19;hint:"Close";onClicked:win.clearSelection()}
+                ReaderButton {id:closeWord;anchors.right:parent.right;width:32;text:"×";font.pixelSize:19;hint:"Close";onClicked:win.clearSelection()}
             }
             Rectangle {visible:pop.dictionary;width:parent.width;height:1;color:Qt.alpha(primary,.26)}
             LabelText {
@@ -879,7 +879,7 @@ Pane {
                 objectName:"reader4LookupStatus"
                 visible:pop.dictionary && !pop.meanings.length
                 width:parent.width;leftPadding:4;height:28
-                text:waiting?"Looking upâ€¦":result||"No entry in the offline dictionary."
+                text:waiting?"Looking up…":result||"No entry in the offline dictionary."
                 textFormat:Text.PlainText
             }
             ListView {
@@ -930,7 +930,7 @@ Pane {
                     }
                 }
                 ReaderButton {visible:editing;text:"Delete";onClicked:win.paint(-1)}
-                ReaderButton {visible:!editing;text:pop.dictionary?"Look up â†—":"Web â†—";hint:"Search web";onClicked:if(reader.search(term,pop.dictionary)) clearSelection()}
+                ReaderButton {visible:!editing;text:pop.dictionary?"Look up ↗":"Web ↗";hint:"Search web";onClicked:if(reader.search(term,pop.dictionary)) clearSelection()}
                 ReaderButton {text:"Copy";onClicked:{reader.copySelection(firstSelected,end);clearSelection()}}
                 ReaderButton {text:editing?"Edit note":"Add note";onClicked:{
                     const a=Math.min(firstSelected,end),b=Math.max(firstSelected,end)
@@ -979,14 +979,14 @@ Pane {
                     onAccepted:{lookupDelay.stop();refreshResults();if(results.count)jumpTo(results.model[0])}
                     Timer {id:lookupDelay;interval:150;onTriggered:if(panel==="find")refreshResults()}
                 }
-                ReaderButton {anchors.right:parent.right;text:"Ã—";font.pixelSize:19;hint:"Close";onClicked:panel=""}
+                ReaderButton {anchors.right:parent.right;text:"×";font.pixelSize:19;hint:"Close";onClicked:panel=""}
             }
             Rectangle {width:parent.width;height:1;color:primary;opacity:.28}
             LabelText {
                 visible:passageSlip.searching || !results.count
                 width:parent.width;color:secondary
                 text:!passageSlip.searching?"Bookmark a page or highlight a passage to save it here."
-                    :!indexed?"Indexing bookâ€¦":!query.text.trim()?"Enter a word or phrase"
+                    :!indexed?"Indexing book…":!query.text.trim()?"Enter a word or phrase"
                     :results.count>500?"Showing the first 500 matches":results.count+" matches"
                 wrapMode:Text.Wrap
             }
@@ -1012,7 +1012,7 @@ Pane {
                     LabelText {
                         x:13;y:4;height:28;width:parent.width-(modelData.kind?107:20)
                         color:accent;font.pixelSize:12;font.letterSpacing:.6;textFormat:Text.PlainText
-                        text:((modelData.kind==="bookmarks"?"Bookmark  Â·  ":modelData.note?"Note  Â·  ":modelData.kind?"Highlight  Â·  ":"")+
+                        text:((modelData.kind==="bookmarks"?"Bookmark  ·  ":modelData.note?"Note  ·  ":modelData.kind?"Highlight  ·  ":"")+
                             passageSlip.heading(modelData.chapter)).toUpperCase()
                     }
                     LabelText {
@@ -1025,7 +1025,7 @@ Pane {
                         visible:!!resultRow.modelData.kind
                         anchors.right:parent.right
                         ReaderButton {text:"Edit";hint:"Edit note";onClicked:openNote(resultRow.modelData)}
-                        ReaderButton {text:"Ã—";hint:"Remove";onClicked:reader.editEntry(resultRow.modelData,true)}
+                        ReaderButton {text:"×";hint:"Remove";onClicked:reader.editEntry(resultRow.modelData,true)}
                     }
                 }
             }
@@ -1045,7 +1045,7 @@ Pane {
                     id:noteField;objectName:"reader4Note"
                     wrapMode:TextEdit.Wrap;textFormat:TextEdit.PlainText
                     readOnly:panel==="footnote";selectByMouse:true
-                    placeholderText:readOnly?"":panel==="css"?"p { text-indent: 1em }":"Write a noteâ€¦"
+                    placeholderText:readOnly?"":panel==="css"?"p { text-indent: 1em }":"Write a note…"
                 }
             }
             Row {
@@ -1074,7 +1074,7 @@ Pane {
     LabelText {
         visible:openError.running;z:9
         anchors.right:parent.right;anchors.rightMargin:16;y:panelY
-        text:"Couldnâ€™t open the EPUB in the default app."
+        text:"Couldn’t open the EPUB in the default app."
         padding:10
         Rectangle {anchors.fill:parent;color:surface;z:-1;radius:4}
     }
@@ -1192,7 +1192,7 @@ Pane {
             objectName:"reader4CloseContents"
             x:parent.width-drawer.inset-width-10;y:drawer.inset+10
             width:38;height:38;hint:"Return to reading";Accessible.name:hint
-            contentItem:LabelText {text:"Ã—";font.pixelSize:25;color:drawer.foil;horizontalAlignment:Text.AlignHCenter}
+            contentItem:LabelText {text:"×";font.pixelSize:25;color:drawer.foil;horizontalAlignment:Text.AlignHCenter}
             background:Rectangle {color:parent.hovered || parent.visualFocus?"#24f0cf91":"transparent";radius:19}
             onClicked:win.panel=""
         }
@@ -1246,7 +1246,7 @@ Pane {
                 }
                 ReaderButton {visible:tocRow.modelData.parentRow;x:25+tocRow.modelData.depth*16;anchors.verticalCenter:parent.verticalCenter
                     background:Rectangle {color:parent.hovered?"#24f0cf91":"transparent"}
-                    contentItem:LabelText {color:drawer.foil;horizontalAlignment:Text.AlignHCenter;text:tocView.collapsed[tocRow.modelData.key]?"â€º":"âŒ„"}
+                    contentItem:LabelText {color:drawer.foil;horizontalAlignment:Text.AlignHCenter;text:tocView.collapsed[tocRow.modelData.key]?"›":"⌄"}
                     onClicked:{let k=tocRow.modelData.key;tocView.collapsed[k]=!tocView.collapsed[k];tocView.refresh()}}
             }
         }
@@ -1360,7 +1360,7 @@ Pane {
             panel==="ruler"?["Ruler","Height","Position","Dimming"]:["Defaults"]
         readonly property string option:choices[setting] || choices[0]
         readonly property var limits:({
-            "Weight":["weight",0,900,100,""],"Line spacing":["line",1,2.4,.1,"Ã—"],
+            "Weight":["weight",0,900,100,""],"Line spacing":["line",1,2.4,.1,"×"],
             "Word spacing":["word",0,10,1,""],"Paragraphs":["para",0,10,1,""],
             "Page width":["measure",30,100,1,"%"],"Height":["band",48,200,1," px"],
             "Position":["bandY",0,100,1,"%"],"Dimming":["dim",0,100,1,"%"]
@@ -1399,7 +1399,7 @@ Pane {
                         background:Rectangle {color:parent.index===faces.highlightedIndex?tint:surface}
                     }
                 }
-                PrintButton {width:37;text:"Aâˆ’";hint:"Smaller text";onClicked:change({size:Math.max(12,prefs.size-1)})}
+                PrintButton {width:37;text:"A−";hint:"Smaller text";onClicked:change({size:Math.max(12,prefs.size-1)})}
                 LabelText {width:41;height:36;font.bold:true;color:controlInk;text:prefs.size+" px";horizontalAlignment:Text.AlignHCenter}
                 PrintButton {width:37;text:"A+";objectName:"reader4Larger";hint:"Larger text";onClicked:change({size:Math.min(40,prefs.size+1)})}
             }
@@ -1482,7 +1482,7 @@ Pane {
                 win.change(reset)
             }
         }
-        PrintButton {id:done;anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;text:"âœ“";hint:"Done";width:34;font.pixelSize:21;onClicked:panel=""}
+        PrintButton {id:done;anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;text:"✓";hint:"Done";width:34;font.pixelSize:21;onClicked:panel=""}
     }
     component Options:Row {
         id:opts
@@ -1532,12 +1532,12 @@ Pane {
                 id:settingsBody;width:parent.width-6;spacing:10
                 Row {
                     width:parent.width
-                    PrintButton {id:paperBack;visible:themePrefs || editor.visible;text:"â€¹";hint:"Back";onClicked:{themePrefs=false;editor.visible=false}}
+                    PrintButton {id:paperBack;visible:themePrefs || editor.visible;text:"‹";hint:"Back";onClicked:{themePrefs=false;editor.visible=false}}
                     LabelText {
                         width:parent.width-paperClose.width-(paperBack.visible?paperBack.width:paperSettings.width)
                         height:34;font.bold:true;color:controlInk;font.family:"Georgia";font.pixelSize:19;text:themePrefs?"Paper settings":editor.visible?"Custom paper":"Paper"}
                     PrintButton {id:paperSettings;visible:!themePrefs && !editor.visible;text:"Settings";onClicked:themePrefs=true}
-                    PrintButton {id:paperClose;text:"Ã—";font.pixelSize:19;hint:"Close";onClicked:panel=""}
+                    PrintButton {id:paperClose;text:"×";font.pixelSize:19;hint:"Close";onClicked:panel=""}
                 }
                 Column {
                     visible:themePrefs;width:parent.width;spacing:8

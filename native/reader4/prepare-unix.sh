@@ -16,8 +16,9 @@ model=https://huggingface.co/cava-reader/cavaalign-v1/resolve/8f8b0fafe5800d4d25
 fetch "$model/cavaalign.onnx" cavaalign.onnx 79b0aeafd305ba663a399251e61b3f98be608f16edefa40b73b6e67eddc548be
 fetch "$model/LICENSE" CavaAlign-LICENSE.txt d8a6cc31abc16b6748c7a21f21611f5a1ec33f67d22ca23d7da1c19b95496bee
 fetch "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-$arch-1.23.2.tgz" ort.tar.gz "$digest"
-mkdir -p ort
-tar -xzf ort.tar.gz --strip-components=1 -C ort
+# The Darwin tarball prefixes its top-level directory with ./.
+tar -xzf ort.tar.gz
+ln -sfn "onnxruntime-$arch-1.23.2" ort
 python3 -m venv venv
 venv/bin/python -m pip install meson numpy pillow
 venv/bin/python "$here/grain.py" grain.png
