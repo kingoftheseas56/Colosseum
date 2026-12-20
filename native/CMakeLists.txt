@@ -1171,6 +1171,8 @@ if(ANDROID)
     target_link_libraries(colosseum PRIVATE "$<TARGET_FILE:Qt6::Quick3D>")
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/android.cmake")
     include("${CMAKE_CURRENT_SOURCE_DIR}/reader4/android.cmake")
+elseif((APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux") AND COLOSSEUM_READER_PACK)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/reader4/unix.cmake")
 endif()
 file(GLOB_RECURSE TANKOYOMI_RESOURCE_FILES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/../extensions/tankoyomi/*")

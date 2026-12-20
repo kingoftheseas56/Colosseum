@@ -1,0 +1,50 @@
+name: Native EPUB and Read Along
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  reader:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libicu-dev libfreetype-dev libharfbuzz-dev libcairo2-dev libexpat1-dev libfontconfig1-dev zlib1g-dev python3-venv ninja-build ffmpeg espeak-ng libgl1-mesa-dev libxkbcommon-dev
+      - name: Install Apple Silicon dependencies
+        if: runner.os == 'macOS'
+        run: |
+          brew install pkgconf ninja cairo freetype fontconfig harfbuzz icu4c expat ffmpeg espeak-ng
+          echo "PKG_CONFIG_PATH=$(brew --prefix icu4c)/lib/pkgconfig:$(brew --prefix expat)/lib/pkgconfig" >> "$GITHUB_ENV"
+      - run: bash native/reader4/prepare-unix.sh "$RUNNER_TEMP/reader-pack"
+      - uses: jurplel/install-qt-action@48d3ad6db93f3627c8ee7a0454bc6f3744f7e730
+        with:
+          version: '6.11.1'
+          modules: 'qtshadertools qtimageformats'
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b'
+      - name: Compile production reader sources
+        run: |
+          cmake -S tests/reader4_unix -B "$RUNNER_TEMP/check" -G Ninja -DCOLOSSEUM_READER_PACK="$RUNNER_TEMP/reader-pack"
+          cmake --build "$RUNNER_TEMP/check" --parallel 3
+      - name: Open and search an EPUB
+        run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER_TEMP/check/colosseum" -input native/reader4/tests NativeEpub::test_passages
+      - name: Align speech with the same book
+        if: success() || failure()
+        run: |
+          book=native/reader4/tests/passages.epub
+          python3 - "$book" <<'PY' > "$RUNNER_TEMP/text"
+          import sys, zipfile, xml.etree.ElementTree as ET
+          with zipfile.ZipFile(sys.argv[1]) as book:
+              body = ET.fromstring(book.read("first.xhtml")).find("{*}body")
+              print(" ".join(body.itertext())[:1600])
+          PY
+          espeak-ng -v en-us -f "$RUNNER_TEMP/text" -w "$RUNNER_TEMP/speech.wav"
+          "$RUNNER_TEMP/check/colosseum" --narration "$book" "$RUNNER_TEMP/speech.wav"

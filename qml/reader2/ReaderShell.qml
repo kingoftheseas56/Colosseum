@@ -1438,7 +1438,8 @@ FocusScope {
     Component.onDestruction: { shell.exitNarration(); shell.flushProgressSave() }
 
     // Windows loads a plugin. Android registers the same type in the application.
-    readonly property var nativeModule: (Qt.platform.os === "windows" || Qt.platform.os === "android") && !tvReader
+    readonly property var nativeModule: (Qt.platform.os === "windows" || Qt.platform.os === "android"
+        || typeof BuiltinReader4 !== "undefined") && !tvReader
         ? Qt.createComponent("Reader4", "NativeReader", Component.PreferSynchronous, shell) : null
     readonly property bool nativeAvailable: nativeModule?.status === Component.Ready
         && (/[.]epub$/i.test(bookPath) || (Qt.platform.os === "android" && bookPath.startsWith("content://")))

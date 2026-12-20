@@ -1,9 +1,11 @@
 #include "epub/EpubBook.h"
 #include "PublicationIndex.h"
 #include <QClipboard>
-#ifdef Q_OS_ANDROID
+#if defined(Q_OS_ANDROID) || defined(COLOSSEUM_UNIX_READER)
 #include <QStandardPaths>
+#ifdef Q_OS_ANDROID
 #include <QJniObject>
+#endif
 #include <QSaveFile>
 #endif
 #include <QBuffer>
@@ -213,11 +215,15 @@ static QList<QRectF> rangeRects(const QList<WordBox> &words, int a, int b)
 
 namespace {
 QString moduleDir;
-#ifdef Q_OS_ANDROID
+#if defined(Q_OS_ANDROID) || defined(COLOSSEUM_UNIX_READER)
 // ICU, fontconfig and StarDict require real files, not Android asset URLs.
 bool copyAsset(const QString &name)
 {
+#ifdef Q_OS_ANDROID
     QFile src("assets:/reader4/" + name);
+#else
+    QFile src(":/reader4/" + name);
+#endif
     const QString path = moduleDir + "/" + name;
     if (!src.open(QIODevice::ReadOnly)) return false;
     if (QFileInfo(path).size() == src.size()) return true;
@@ -230,6 +236,8 @@ bool copyAsset(const QString &name)
     return out.commit();
 }
 
+#endif
+#ifdef Q_OS_ANDROID
 bool initAndroidReader()
 {
     moduleDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
@@ -347,7 +355,8 @@ public:
         static std::once_flag once;
         static QString error;
         std::call_once(once,[&]{
-#ifdef Q_OS_ANDROID
+#if defined(Q_OS_ANDROID) || defined(COLOSSEUM_UNIX_READER)
+            if (!QDir().mkpath(path)) { error = "Dictionary unavailable"; return; }
             for (const auto name : {"english.idx","english.ifo","english.dict"}) {
                 if (!copyAsset(QString::fromLatin1(name))) {
                     error = "Dictionary unavailable";
@@ -786,13 +795,16 @@ bool Reader::open(const QString &path, const QVariantMap &initial)
     return true;
 }
 
-#ifdef Q_OS_ANDROID
-static void registerAndroidReader()
+#if defined(Q_OS_ANDROID) || defined(COLOSSEUM_UNIX_READER)
+static void registerBuiltinReader()
 {
+#ifdef COLOSSEUM_UNIX_READER
+    moduleDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/reader4-v1";
+#endif
     qmlRegisterType<Reader>("Reader4",1,0,"EpubEngine");
     qmlRegisterType(QUrl("qrc:/Reader4/NativeReader.qml"),"Reader4",1,0,"NativeReader");
 }
-Q_COREAPP_STARTUP_FUNCTION(registerAndroidReader)
+Q_COREAPP_STARTUP_FUNCTION(registerBuiltinReader)
 #else
 class ReaderPlugin : public QQmlExtensionPlugin {
     Q_OBJECT
