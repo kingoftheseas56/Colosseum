@@ -246,8 +246,12 @@ foreach(_reader_asset IN LISTS _reader_assets)
                    "${COLOSSEUM_ANDROID_PACKAGE_DIR}/assets/reader2/${_reader_asset}" COPYONLY)
 endforeach()
 
-# Private device builds opt in with a verified local model and Android runtime.
+# The production APK must include both the native reader and local narration.
 set(COLOSSEUM_ANDROID_READALONG_DIR "" CACHE PATH "Prepared CavaAlign Android pack")
+if(COLOSSEUM_ANDROID_APPLICATION_ID STREQUAL "world.getcolosseum.app" AND CMAKE_BUILD_TYPE STREQUAL "Release"
+        AND (NOT COLOSSEUM_PLUTOBOOK_BUILD OR NOT COLOSSEUM_ANDROID_READALONG_DIR))
+    message(FATAL_ERROR "Production Android requires COLOSSEUM_PLUTOBOOK_BUILD and COLOSSEUM_ANDROID_READALONG_DIR.")
+endif()
 if(COLOSSEUM_ANDROID_READALONG_DIR)
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/android_readalong.cmake")
 endif()

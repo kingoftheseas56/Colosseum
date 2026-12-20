@@ -31,6 +31,12 @@ git -C $pb config core.autocrlf false
 git -C $pb fetch --depth 1 https://github.com/plutoprint/plutobook.git $revision
 git -C $pb checkout --detach $revision
 git -C $pb apply "$PSScriptRoot/plutobook-0.21.patch"
+# MSVC uses the external icudt78l.dat copied by build.cmd. The ICU wrap
+# only defines a linkable icu-data library on other toolchains.
+$meson = Get-Content "$pb/meson.build" -Raw
+$dep = "plutobook_deps += dependency('icu-data').as_link_whole()"
+if (!$meson.Contains($dep)) { throw 'Unexpected PlutoBook ICU configuration' }
+$meson.Replace($dep, 'message(''External ICU data'')') | Set-Content "$pb/meson.build" -NoNewline -Encoding utf8NoBOM
 & "$PSScriptRoot/build-plutobook.cmd" $pb
 Copy-Item "$pb/LICENSE","$pb/CREDITS","$pb/licenses" "$notices/PlutoBook" -Recurse
 $fc = 'subprojects/fontconfig-2.18.3'
