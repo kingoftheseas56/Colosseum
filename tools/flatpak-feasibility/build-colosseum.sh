@@ -16,7 +16,7 @@ mkdir -p "$root/usr/bin" "$root/proofs" /app/bin
 install -m755 arc93-build/colosseum arc93-build/colosseum-nuvio-host "$root/usr/bin/"
 install -m644 arc93-build/qml-build.manifest "$root/usr/bin/"
 mkdir -p "$root/usr/bin/scripts"
-cp -a vinyl-runtime "$root/usr/bin/scripts/vinyl"
+cp -a arc93-build/scripts/vinyl "$root/usr/bin/scripts/vinyl"
 python3 scripts/vinyl/unix-runtime.py verify "$root/usr/bin/scripts/vinyl"
 cp -a qml assets resources data extensions "$root/"
 python3 scripts/stage_api_content.py --stage "$root" --apply | tee "$root/content-stage.json"
