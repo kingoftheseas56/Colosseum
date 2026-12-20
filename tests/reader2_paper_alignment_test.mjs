@@ -228,7 +228,8 @@ const fullCue = { spineHref: CH, sentence: { start: 0, end: 20 }, word: { start:
         check(L.readAlongStyle(saved).motion === motion, 'restore motion ' + motion)
     }
     check(L.readAlongStyle({readAlong:{motion:'unknown'}}).motion === 'Ink', 'safe motion fallback')
-    check(page.theme.bg === '#ffffff' && page.theme.fg === '#000000' && page.font.startsWith('Literata')
+    check(page.stock === 'glossy' && page.theme.bg === '#f5f6fa' && page.theme.fg === '#233049'
+        && page.font.startsWith('Literata')
         && page.sizePx === 28 && page.lineHeight === 1.73 && page.wordSpacing === .24
         && page.columns === 'single' && !page.customCss, 'isolated desktop Read Along preset')
     check(!L.appearanceToPaper(ordinary).cinema && L.appearanceToPaper(ordinary).wordSpacing === .6,
