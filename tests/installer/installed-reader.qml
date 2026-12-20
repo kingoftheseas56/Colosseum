@@ -69,6 +69,13 @@ Window {
                 reader.jumpTo(hits[1])
                 if (reader.chapterIndex !== 1 || reader.pageIndex < 1) { Qt.exit(4); return }
                 console.warn("INSTALLED_READER4_OK", reader.chapterIndex, reader.pageIndex)
+                // Hosted Windows runners can lack an audio endpoint. Keep mpv's timed playback.
+                const audio = test.child(player, "vinylHandoffAudiobookPlayer")
+                if (!audio || audio.setPropertyBlocking("options/ao", "null") < 0) {
+                    console.error("Could not configure timed test audio output")
+                    Qt.exit(6)
+                    return
+                }
                 test.stage = 1
                 player.mute = true
                 player.openFor(test.key, {title:"Recorded speech"}, false, [test.folder + "speech.wav"])
