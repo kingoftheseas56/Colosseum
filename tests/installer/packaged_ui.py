@@ -1,6 +1,8 @@
 """Named interactions shared by the smoke tests for installed desktop packages."""
 
 import time
+import sys
+import subprocess
 
 
 def query(call, name):
@@ -27,6 +29,7 @@ def ready_to_click(state):
 
 
 def continue_local(call):
+    native_attempted = False
     choices = ('accountSignInContinueLocal', 'accountWelcomeContinueLocal')
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
@@ -46,7 +49,20 @@ def continue_local(call):
                         if y >= region['y'] + region['height'] or y < region['y']:
                             call('ui-scroll', {'target': 'accountPageFrameScrollRegion',
                                                'dy': -240 if y > region['y'] else 240})
-                    print('Waiting for local-mode button:', name, state.get('rect'), region, flush=True)
+                        elif sys.platform == 'linux' and not native_attempted:
+                            # Check through X11 delivery as well as the named-item hit test.
+                            # smoke tests run on a dedicated Xvfb display with one app.
+                            window = subprocess.check_output(['xdotool', 'getwindowfocus'], text=True).strip()
+                            title = subprocess.check_output(['xdotool', 'getwindowname', window], text=True).strip()
+                            if 'colosseum' in title.lower():
+                                rect = state['rect']
+                                x = round(rect['x'] + rect['width'] / 2)
+                                subprocess.run(['xdotool', 'mousemove', '--window', window,
+                                                str(x), str(round(y)), 'click', '1'], check=True)
+                                native_attempted = True
+                                print('Sent X11 click to local-mode control', name, title, flush=True)
+                    if not native_attempted:
+                        print('Waiting for local-mode button:', name, state.get('rect'), region, flush=True)
                     continue
                 wait_for(call, 'accountHost', lambda state: not state.get('visible'))
                 return
