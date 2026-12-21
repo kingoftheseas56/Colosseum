@@ -40,6 +40,5 @@ explicit fixtures, pass `VINYL_REAL_MEDIA`, `VINYL_IDENTITY_VIDEO` and
 use null audio/video output: their passes establish engine behavior, not audible
 device output or an actual-app listening journey.
 
-Original reviewed hashes and findings are recorded in
-`docs/reviews/2026-10-20-vinyl-backend-coverage.json` and its companion review.
-The M0R receiving receipt records the repaired source hashes and fresh results.
+The original backend review, source hashes, and M0R results are kept in the
+maintainer archive. Use the inventory commands above to verify the current checkout.

@@ -14,7 +14,7 @@
 
 **Evidence baseline:** inspected repository revision `c059c6238ed8bd2b226a7606fd4a9f2cb039de73`, plus the four pending desktop-availability changes on `codex/vinyl-production-flow`. The subsequent complete backend source review covered 178 authored code/test/fixture/build files across 32 source units and 246 unique files including contracts and retained evidence. No backend test reruns or external provider qualification occurred in that review.
 
-**Revision after the complete backend review:** this is primarily an adoption roadmap. The existing algorithms, state machines, codecs and composed journeys should be reused. Start with the repairs and native host boundary below before extending the existing QML session into another parallel backend. See the [review and source findings](../reviews/2026-10-20-vinyl-backend-review.md) and [coverage/hashes](../reviews/2026-10-20-vinyl-backend-coverage.json).
+**Revision after the complete backend review:** this is primarily an adoption roadmap. The existing algorithms, state machines, codecs and composed journeys should be reused. Start with the repairs and native host boundary below before extending the existing QML session into another parallel backend. See the review and source findings (archived) and coverage/hashes (archived).
 
 **Recovered visual reference:** Arc 62 `qa/artist-native-windows-qualify-20261015/screenshots/A-albums-1280x720.png` and matching `trees/A/qml/vinyl/ArtistPreview.qml` / `VinylArtistPage.qml`, with that snapshot's matching artwork. Hemanth recognized the captures and running page in this conversation. This establishes the design reference, not acceptance of its remaining rough edges or historical code defects.
 
@@ -47,9 +47,9 @@
 | Frontend reference | Recognized native artist capture and its matching `trees/A` snapshot | The reference has matching artwork assets. It differs from current production QML. It is a design reference with historical runtime defects, not a safe wholesale replacement for newer app code. |
 | Advanced features | BC/BD/BE/BF/BG backend artifacts and existing QML presentation | Substantial reusable components exist. Their presence is not evidence of live provider integration or working app controls. |
 
-Fresh results cover M0 availability, M0R backend receiving, M0F native adoption and M1 tagged local import. M1 passed seven focused targets and two actual-app journeys (Illmatic FLAC and native PCM regression), each with three normal-exit phases. See [M1 receiving](../reviews/2026-10-20-vinyl-m1-receiving.md) for exact hashes and limits. Human ear audibility, physical Windows picker selection, online sources, main-branch landing and release are separate checks.
+Fresh results cover M0 availability, M0R backend receiving, M0F native adoption and M1 tagged local import. M1 passed seven focused targets and two actual-app journeys (Illmatic FLAC and native PCM regression), each with three normal-exit phases. See M1 receiving (archived) for exact hashes and limits. Human ear audibility, physical Windows picker selection, online sources, main-branch landing and release are separate checks.
 
-M2 additionally passed nine focused targets and eight final actual-app phases: real catalogue/cached restart, helper-unavailable Illmatic listening, and native queue/history regression. See [M2 receiving](../reviews/2026-10-21-vinyl-m2-receiving.md). This qualifies catalogue browsing and Artist queue admission, not remote audio decoding or installed release packaging.
+M2 additionally passed nine focused targets and eight final actual-app phases: real catalogue/cached restart, helper-unavailable Illmatic listening, and native queue/history regression. See M2 receiving (archived). This qualifies catalogue browsing and Artist queue admission, not remote audio decoding or installed release packaging.
 
 ## Reuse map: authored backend to product owner
 
@@ -128,7 +128,7 @@ All entries are relative to the existing Arc 62 `backend/` artifact area. Build-
 - [x] Run the required real CUE seek-time case without weakening its invariant, then run the retained composed/reference checks plus new regressions. Assert required real-test registration; an absent fixture must not reduce the qualifying set silently.
 - [x] Freeze hashes after passing exact-source receiving evidence. The new adopted baseline supersedes the retained W4-I 36/37 receipt; it does not retroactively seal the old Arc artifacts.
 
-**Status (2026-10-20): M0R accepted.** The promoted baseline clean-built on Windows Qt 6.11.1/MSVC, passed all 47 harnesses plus 40 repeated real-engine runs and six inventory-guard cases, and has a pinned 151-file source/control manifest. Independent review found no Critical/Important findings and one protected standalone artwork nil-UUID validation inconsistency deferred to M0F. The historical CUE timing failure did not reproduce; deterministic startup/sequence/queued-seek regressions did and are repaired. See `docs/reviews/2026-10-20-vinyl-m0r-receiving.md` (the source manifest has been archived separately). This qualifies the backend baseline, not the live facade or actual-app journey.
+**Status (2026-10-20): M0R accepted.** The promoted baseline clean-built on Windows Qt 6.11.1/MSVC, passed all 47 harnesses plus 40 repeated real-engine runs and six inventory-guard cases, and has a pinned 151-file source/control manifest. Independent review found no Critical/Important findings and one protected standalone artwork nil-UUID validation inconsistency deferred to M0F. The historical CUE timing failure did not reproduce; deterministic startup/sequence/queued-seek regressions did and are repaired. The M0R receiving record and source manifest are archived. This qualifies the backend baseline, not the live facade or actual-app journey.
 
 **Exit gate:** the repaired adopted source builds, focused counterexamples pass, required W4 journeys actually execute, and the artifact/evidence inventory is reproducible. These checks still do not replace actual-app qualification or audible output.
 
@@ -147,13 +147,13 @@ All entries are relative to the existing Arc 62 `backend/` artifact area. Build-
 - [x] Align the standalone artwork nil-UUID validator with BA0 while receiving the facade; keep canonical-ID checks at every exposed entry. The composed adapter already rejects nil IDs.
 - [x] Move one complete existing local play/queue/replace/checkpoint/restart journey onto the adopted path, with before/after compatibility tests and actual-app proof.
 
-**Status (2026-10-20): M0F accepted on the development branch.** Backend 48/48, app native targets 3/3 and native-source QML bridge 13/13 pass. The normal full app completed three phases with exit 0: local import/save/play/replacement/repeat/seek, paused cold restore/resume/privacy/clear, and another restart retaining the cleared queue and earlier history. Decoder/output reported PCM through WASAPI. The dedicated pause notification repair restores Activity accumulation without duplicate history ownership. See [M0F receiving](../reviews/2026-10-20-vinyl-m0f-receiving.md) for exact-source/runtime evidence and limits. Full Artist/catalogue, acquisition, BA5 playlists and tagged-file usability remain their named milestones.
+**Status (2026-10-20): M0F accepted on the development branch.** Backend 48/48, app native targets 3/3 and native-source QML bridge 13/13 pass. The normal full app completed three phases with exit 0: local import/save/play/replacement/repeat/seek, paused cold restore/resume/privacy/clear, and another restart retaining the cleared queue and earlier history. Decoder/output reported PCM through WASAPI. The dedicated pause notification repair restores Activity accumulation without duplicate history ownership. See M0F receiving (archived) for exact-source/runtime evidence and limits. Full Artist/catalogue, acquisition, BA5 playlists and tagged-file usability remain their named milestones.
 
 **Exit gate:** one app session/player/state authority, preserved local and existing behavior, profile-safe asynchronous work, and a demonstrable full-app journey through the adopted backend. M1 then extends ingestion/usability on this foundation rather than growing a competing implementation.
 
 ### M1 — Make the local listening journey genuinely usable
 
-**Status:** implementation and automated actual-app receiving accepted; the physical Windows picker interaction in the exit gate remains unverified. See [receiving report](../reviews/2026-10-20-vinyl-m1-receiving.md).
+**Status:** implementation and automated actual-app receiving accepted; the physical Windows picker interaction in the exit gate remains unverified. See receiving report (archived).
 
 **Outcome:** an ordinary folder/selection of tagged music becomes a meaningful library and plays through the app without a hand-authored manifest.
 
@@ -175,7 +175,7 @@ All entries are relative to the existing Arc 62 `backend/` artifact area. Build-
 
 ### M2 — Connect online catalogue, identity and the real Artist service
 
-**Status:** Windows development-app catalogue/Artist receiving accepted. YouTube Music remains primary; MusicBrainz is optional enrichment. See [implementation and decisions](2026-10-20-vinyl-m2-implementation.md) and [receiving report](../reviews/2026-10-21-vinyl-m2-receiving.md).
+**Status:** Windows development-app catalogue/Artist receiving accepted. YouTube Music remains primary; MusicBrainz is optional enrichment. See [implementation and decisions](2026-10-20-vinyl-m2-implementation.md) and receiving report (archived).
 
 **Outcome:** provider-neutral search and artist browsing expose real artists, albums, editions, singles, videos and live releases in the existing pages.
 
@@ -188,7 +188,7 @@ All entries are relative to the existing Arc 62 `backend/` artifact area. Build-
 - [x] Add runtime search, album, Artist, complete release/video continuations and identity requests, preserving latest-request/profile fences and independent cancellation. Reuse helper error envelopes and MusicBrainz rate limiting/backoff; expose deliberate failure states through the existing QObject callback.
 - [x] Bind artist saves to Collection with a stable provider key and external identity metadata. Bind Play/Shuffle to real release admission through the existing session; local playback continued while all canonical group pages loaded. Artist-wide sequencing remains later work.
 - [x] Receive loading/empty/error/cached/offline states and artwork fallbacks. Global search and inline video shelves without continuations remain explicitly limited/partial.
-- [x] Connect actual artist photographs through the existing image manager and artwork resolver; receive four-photo rotation and cached restart. Remove the exposed image-selection option and prototype description, and redesign artist search with cover rows and keyboard navigation. See [artwork and UI receiving](../reviews/2026-10-21-vinyl-m2-artwork-receiving.md).
+- [x] Connect actual artist photographs through the existing image manager and artwork resolver; receive four-photo rotation and cached restart. Remove the exposed image-selection option and prototype description, and redesign artist search with cover rows and keyboard navigation. See artwork and UI receiving (archived).
 - [x] Add an app-owned, hash-pinned Windows runtime preparation/staging contract and test ordinary app-relative launch. Clean-machine installer/distribution qualification remains M8; no PATH Python fallback is the production contract.
 
 **Checks:** provider tests in `tests/vinyl-live/test_provider.py`, artist model-replacement/page/live-artist tests, promoted typed client/bridge tests, then a real catalogue browse in the full app with provider errors and pagination exercised.
@@ -214,7 +214,7 @@ All entries are relative to the existing Arc 62 `backend/` artifact area. Build-
 
 **Exit gate:** demonstrated torrent playback and a separately demonstrated YouTube fallback in the normal app, with cancellation, seek/EOF and clean shutdown. Passing a local-file test cannot close the online transport gate.
 
-**2026-10-21 receiving:** this online exit gate passed for individual audio files: Nas N.Y. State of Mind through Tankorent, and Eminem Stan (feat. Dido) through real YouTube after no exact torrent match. Both retained canonical identity, decoded to WASAPI, sought, paused/resumed, advanced at EOF and shut down their owned runtimes. All six focused targets passed. The app is left open on Illmatic. See [M3 receiving](../reviews/2026-10-21-vinyl-m3-receiving.md). The unchecked extended/CUE requirements above remain work; this does not declare the entire source stack or release complete.
+**2026-10-21 receiving:** this online exit gate passed for individual audio files: Nas N.Y. State of Mind through Tankorent, and Eminem Stan (feat. Dido) through real YouTube after no exact torrent match. Both retained canonical identity, decoded to WASAPI, sought, paused/resumed, advanced at EOF and shut down their owned runtimes. All six focused targets passed. The app is left open on Illmatic. See M3 receiving (archived). The unchecked extended/CUE requirements above remain work; this does not declare the entire source stack or release complete.
 
 ### M4 — Complete personal library, playlists and listening state
 

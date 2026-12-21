@@ -15488,12 +15488,6 @@
       "context": [
         {
           "scope": "repo",
-          "path": "docs/reviews/2026-10-20-vinyl-m0f-receiving.md",
-          "role": "reference",
-          "authority": "supporting"
-        },
-        {
-          "scope": "repo",
           "path": "docs/colosseum-test-verification.md",
           "role": "reference",
           "authority": "supporting"
@@ -15765,12 +15759,6 @@
         {
           "scope": "repo",
           "path": "docs/superpowers/plans/2026-11-27-vinyl-lean-catalogue-plan.md",
-          "role": "reference",
-          "authority": "supporting"
-        },
-        {
-          "scope": "repo",
-          "path": "docs/reviews/2026-10-21-vinyl-m2-receiving.md",
           "role": "reference",
           "authority": "supporting"
         }
@@ -16123,14 +16111,7 @@
         "Source enablement uses colosseum.well.indexers; track fallback prepares YouTube via separate lane. Download lane requests YouTube explicitly.",
         "No dedicated album torrent native CTest identified; QML downloads checks and shared torrent/source contracts do not directly qualify its ledger lifecycle."
       ],
-      "context": [
-        {
-          "scope": "repo",
-          "path": "docs/reviews/2026-10-24-vinyl-torrent-reliability.md",
-          "role": "reference",
-          "authority": "supporting"
-        }
-      ],
+      "context": [],
       "lanista_scenarios": []
     },
     {
@@ -16478,12 +16459,6 @@
       "context": [
         {
           "scope": "repo",
-          "path": "docs/reviews/2026-10-23-vinyl-qualified-history.md",
-          "role": "reference",
-          "authority": "supporting"
-        },
-        {
-          "scope": "repo",
           "path": "docs/superpowers/plans/2026-11-09-vinyl-v1-home-REPORT.md",
           "role": "reference",
           "authority": "supporting"
@@ -16793,19 +16768,7 @@
       "context": [
         {
           "scope": "repo",
-          "path": "docs/reviews/2026-10-20-vinyl-backend-review.md",
-          "role": "reference",
-          "authority": "supporting"
-        },
-        {
-          "scope": "repo",
-          "path": "docs/reviews/2026-10-20-vinyl-m0r-receiving.md",
-          "role": "reference",
-          "authority": "supporting"
-        },
-        {
-          "scope": "repo",
-          "path": "docs/reviews/2026-10-20-vinyl-m0f-receiving.md",
+          "path": "tests/vinyl-backend/README.md",
           "role": "reference",
           "authority": "supporting"
         }

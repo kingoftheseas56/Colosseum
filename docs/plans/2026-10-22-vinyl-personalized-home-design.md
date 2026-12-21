@@ -14,7 +14,7 @@ Use the existing QML direction, primary YouTube Music catalogue, native stores, 
 - Arc 62 `research/home-discover/HEMANTH-RECOMMENDATION.md`: first-Home artist selection, per profile, optional, Done/Skip, no minimum and later editing.
 - Arc 62 `recommendations/MUSIC-RECOMMENDATION-BRAIN.md`: independent candidate generators, inspectable ranking, exploration, feedback, privacy and deterministic first proof.
 - Arc Q3/Q4 findings: regional coverage is uneven; absence of population evidence is not dislike or musical insignificance. Historical measurements are not fresh provider qualification.
-- [Troi/Music Assistant study](../reviews/2026-10-22-vinyl-recommendation-reference-study.md).
+- Troi/Music Assistant study (archived).
 
 ## Architecture decision
 

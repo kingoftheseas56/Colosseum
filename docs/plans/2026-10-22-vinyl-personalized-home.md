@@ -8,7 +8,7 @@
 
 **Tech Stack:** C++17, Qt 6.11.1/QML, existing Python provider process, QSettings/profile stores, current native player and test bridge. No new recommendation runtime or database.
 
-**Spec:** [Personalized Home design](2026-10-22-vinyl-personalized-home-design.md). [Reference study and existing-code map](../reviews/2026-10-22-vinyl-recommendation-reference-study.md).
+**Spec:** [Personalized Home design](2026-10-22-vinyl-personalized-home-design.md). Reference study and existing-code map (archived).
 
 ## Global Constraints
 
@@ -57,7 +57,7 @@ Commands below are **planned verification**, not results. `$BuildDir` is the exe
 - [x] Register/build `vinyl_taste_selections_test` and native-bridge `colosseum.qml.vinyl_artist_onboarding_native`; run `ctest --test-dir $BuildDir -R 'colosseum\.(qttest\.vinyl_taste_selections|qml\.vinyl_artist_onboarding_native)$' --output-on-failure`. Both must pass; run a fresh Main profile through remote search -> choose -> Done -> restart and separately Skip -> restart.
 - [x] Review explicit diff; commit `Add profile artist onboarding to Vinyl Home`. Root accepts native state/storage; Luna may implement QML after method names are fixed.
 
-**Received 2026-10-22:** [First-Home onboarding record](../reviews/2026-10-22-vinyl-artist-onboarding.md). 13 focused suites and actual Main search/Done/restart/Edit-Cancel/Skip-restart passed. The existing generic catalogue facade already forwards the categorized artist operation; no extra facade implementation was needed. Tasks 2 onward remain open.
+**Received 2026-10-22:** First-Home onboarding record (archived). 13 focused suites and actual Main search/Done/restart/Edit-Cancel/Skip-restart passed. The existing generic catalogue facade already forwards the categorized artist operation; no extra facade implementation was needed. Tasks 2 onward remain open.
 
 ### Task 2: Provider-aware recommendation identities without false MBIDs
 
@@ -71,7 +71,7 @@ Commands below are **planned verification**, not results. `$BuildDir` is the exe
 - [x] Build `vinyl_recommendation_contracts_test` linked to the existing backend; register/run `ctest --test-dir $BuildDir -R 'colosseum\.vinyl_recommendation_contracts$' --output-on-failure`. Register the affected existing BE contract tests with this target or separate focused tests so canonical regressions are actually executed, not merely compiled.
 - [x] Commit `Support typed provider identities in Vinyl recommendations`. Root owns this task; it is not a simple mass-replacement job.
 
-**Received 2026-10-22:** [Identity contracts receiving record](../reviews/2026-10-22-vinyl-recommendation-identities.md). 20 focused suites passed, including all five existing BE contract mains and native feedback-port validation. Feedback v1/v2 canonical readers remain; typed recording playability is explicit, and album candidate/exposure eligibility agrees. Live enrichment/mapping qualification remains Task 3.
+**Received 2026-10-22:** Identity contracts receiving record (archived). 20 focused suites passed, including all five existing BE contract mains and native feedback-port validation. Feedback v1/v2 canonical readers remain; typed recording playability is explicit, and album candidate/exposure eligibility agrees. Live enrichment/mapping qualification remains Task 3.
 
 ### Task 3: Bounded catalogue enrichment and candidate transports
 
@@ -86,7 +86,7 @@ Commands below are **planned verification**, not results. `$BuildDir` is the exe
 - [x] Record a bounded live capability matrix for Nas, Ilaiyaraaja and S. P. Balasubrahmanyam, plus two same-name artist candidates and one provider-only fixture: exact returned IDs, source status, seed-related count, latency and mapping outcome. Obtain canonical IDs from verified mappings, not guesses. Public failure keeps the optional lane disabled and must be reported; own-artist YouTube shelves must still work. This gate qualifies transport/cross-market coverage, not subjective ranking quality.
 - [x] Commit `Add bounded Vinyl recommendation evidence transports`. Root owns identity/transport decisions; Luna may add bounded fixture coverage.
 
-**Received 2026-10-22:** [Candidate transport receiving record](../reviews/2026-10-22-vinyl-recommendation-candidates.md). Real YouTube candidates and candidate-to-album tracklists passed for Nas/Ilaiyaraaja/SPB; same-name identities remain separate. Optional canonical mappings remain unverified for these selected seeds; ListenBrainz's independent canonical route passed. 14 new Python checks, 50 existing Python checks and 20 focused CTest suites passed (optional live skips recorded). Automatic composition/ranking/Home presentation remains Task 4 onward.
+**Received 2026-10-22:** Candidate transport receiving record (archived). Real YouTube candidates and candidate-to-album tracklists passed for Nas/Ilaiyaraaja/SPB; same-name identities remain separate. Optional canonical mappings remain unverified for these selected seeds; ListenBrainz's independent canonical route passed. 14 new Python checks, 50 existing Python checks and 20 focused CTest suites passed (optional live skips recorded). Automatic composition/ranking/Home presentation remains Task 4 onward.
 
 ### Task 4: Native candidate orchestration and deterministic first-day ranking
 
@@ -100,7 +100,7 @@ Commands below are **planned verification**, not results. `$BuildDir` is the exe
 - [x] Build `vinyl_recommendation_service_test`; run `ctest --test-dir $BuildDir -R 'colosseum\.vinyl_recommendation_(contracts|service)$' --output-on-failure`. Record source/config/fixture hashes and explicit evaluation time for reproducibility.
 - [x] Commit `Rank Vinyl Home candidates from explicit artist tastes`. Root owns orchestration/ranking acceptance.
 
-**Received 2026-10-22:** [Personalized ranking receiving record](../reviews/2026-10-22-vinyl-personalized-ranking.md). Native composition/ranking and minimum existing-QML binding/routes passed 22 focused suites and actual Main journeys. Qualified history/exposure and full later-task closure remain open.
+**Received 2026-10-22:** Personalized ranking receiving record (archived). Native composition/ranking and minimum existing-QML binding/routes passed 22 focused suites and actual Main journeys. Qualified history/exposure and full later-task closure remain open.
 
 ### Task 5: Qualified history, feedback, suppression and exposure
 
@@ -115,7 +115,7 @@ Commands below are **planned verification**, not results. `$BuildDir` is the exe
 - [x] Run focused recommendation tests plus existing feedback snapshot and affected Activity/History tests. Register `colosseum.vinyl_recommendation_history` for the new projection; build its target and run `ctest --test-dir $BuildDir -R 'colosseum\.(vinyl_recommendation_(contracts|service|history)|qttest\.vinyl_feedback_snapshot)$' --output-on-failure`. Record additional exact Activity tests selected by the schema diff.
 - [x] Commit `Connect retained listening evidence to Vinyl recommendations`. Root owns this task; Activity format/privacy changes require direct receiving review.
 
-**Received 2026-10-23:** [Qualified history and feedback receiving record](../reviews/2026-10-23-vinyl-qualified-history.md). 32 focused suites and actual Main listening/seek/feedback/suppression recovery/history-off/clear/restart passed. Minimum feedback/exposure QML is included; full Tasks 6/7 presentation and receiving remain open.
+**Received 2026-10-23:** Qualified history and feedback receiving record (archived). 32 focused suites and actual Main listening/seek/feedback/suppression recovery/history-off/clear/restart passed. Minimum feedback/exposure QML is included; full Tasks 6/7 presentation and receiving remain open.
 
 ### Task 6: Finish Home presentation, routes and cold/offline states
 
@@ -129,11 +129,11 @@ Commands below are **planned verification**, not results. `$BuildDir` is the exe
 - [x] Build `vinyl_native_session_bridge` and runtime-ready target; run `ctest --test-dir $BuildDir -R 'colosseum\.qml\.vinyl_(home|artist_onboarding|personalized_home|playback_queue|player_seek)_native$' --output-on-failure`. Inspect representative rendered captures; semantic model tests do not prove layout.
 - [x] Commit `Finish personalized Vinyl Home with existing QML`. Luna xhigh can own the bounded QML work against the frozen service interface; root reviews actions/privacy and visual result.
 
-**Received 2026-10-23:** [Home presentation receiving record](../reviews/2026-10-23-vinyl-home-presentation.md). 20 focused suites and actual Main qualified-listening/restart/routes/privacy/public catalogue/cache/no-cache journeys passed. Luna xhigh owned bounded QML work. Geometry/rendered and semantic-navigation evidence are recorded separately from physical input. Task 7's consolidated matrix and timing qualification remain open.
+**Received 2026-10-23:** Home presentation receiving record (archived). 20 focused suites and actual Main qualified-listening/restart/routes/privacy/public catalogue/cache/no-cache journeys passed. Luna xhigh owned bounded QML work. Geometry/rendered and semantic-navigation evidence are recorded separately from physical input. Task 7's consolidated matrix and timing qualification remain open.
 
 ### Task 7: Actual-app receiving journey and roadmap closure
 
-**Files:** Create `tests/vinyl-live/PersonalizedHomeFlow.qml` and its scoped runner using the existing live-flow runner conventions. Update `docs/plans/2026-10-21-vinyl-functionality-checklist.md`; add a dated receiving record under `docs/reviews/`.
+**Files:** Create `tests/vinyl-live/PersonalizedHomeFlow.qml` and its scoped runner using the existing live-flow runner conventions. Update `docs/plans/2026-10-21-vinyl-functionality-checklist.md`; archive a dated receiving record with the maintainer evidence.
 
 **Interfaces:** Real production Main, service, provider and native stores/player; separate disposable profiles for two disjoint taste sets, one Skip case and one history-disabled case. Fixture transport runs are separately labeled. No synthetic catalogue response may qualify a live source.
 
@@ -145,7 +145,7 @@ Commands below are **planned verification**, not results. `$BuildDir` is the exe
 - [x] Close only proven H3/H4/H7/H8 and relevant catalogue gates; leave unresolved source/data-quality/subjective acceptance items open with concrete evidence. Keep Tankorent success and intermittent remote seek gates from slice 6 unchanged.
 - [x] Commit/push accepted files, verify remote branch SHA and leave a responsive app open on the completed Home. Report branch versus main integration accurately. This is the point to resume Tankorent work after user acceptance of the recommendation/Home result.
 
-**Received 2026-10-23:** [Final personalized Home qualification](../reviews/2026-10-23-vinyl-home-qualification.md). Includes two receiving fixes with native RED/GREEN coverage, 20 focused suites, 14 provider tests and actual Main taste/navigation/local-player/restart/privacy/cache/no-cache journeys. Provider-only fixture coverage, process-local offline injection, physical-input limitations, measured deadline overhead and the first failed three-taste sample are explicitly recorded. Broader remote playback and source-quality gates remain open in the functionality checklist.
+**Received 2026-10-23:** Final personalized Home qualification (archived). Includes two receiving fixes with native RED/GREEN coverage, 20 focused suites, 14 provider tests and actual Main taste/navigation/local-player/restart/privacy/cache/no-cache journeys. Provider-only fixture coverage, process-local offline injection, physical-input limitations, measured deadline overhead and the first failed three-taste sample are explicitly recorded. Broader remote playback and source-quality gates remain open in the functionality checklist.
 
 ## Plan self-review
 
