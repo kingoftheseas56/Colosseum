@@ -56,4 +56,4 @@ Runtime tests also exposed Qt 6 generic invocation argument mixing, a remaining 
 - This closes the requested individual-file torrent and separately demonstrated real YouTube playback gate. Whole-album images requiring CUE offsets remain unsupported and safely fall back; authored CUE/span integration is still outstanding in the roadmap.
 - Public expiry/retry stress, exhaustive provider availability, installed packaging, main-branch landing and release are not established by these two representative journeys.
 - The decoder and Windows output device were witnessed; this is not a human-ear audibility claim. A pre-existing `universeHallLayer` startup warning remains outside this slice.
-- Runtime payloads, profiles, downloaded cache, logs and screenshots remain local. Exact raw source/evidence hashes are in the adjacent M3 source manifest.
+- Runtime payloads, profiles, downloaded cache, logs and screenshots remain local. Exact raw source/evidence hashes are in the archived M3 source manifest.

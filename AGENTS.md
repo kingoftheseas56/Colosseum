@@ -16,10 +16,6 @@ python harness.py context-for-task "describe the change" --path qml/Main.qml --s
 - Supported agent clients block the first edit until the task has been consulted. A broken or unavailable Harness warns and lets work continue; Colosseum itself never depends on it.
 - `python harness.py doctor` diagnoses setup. Client setup and trust: `tools/colosseum-harness/CLIENTS.md`.
 
-## Cloud and native work
-
-Use native Codex IDE-to-Cloud delegation for suitable real implementation, investigation, review and Linux-compatible checks. Review the returned diff and use Colosseum Commander, when available, to run required local checks on the target host. Follow the [cloud-to-native handoff](tools/colosseum-harness/CLIENTS.md#cloud-to-native-handoff).
-
 ## Authority
 - Follow the current task and repository contribution requirements first.
 - Use repository files, current source, and documented decisions as shared evidence. Consult relevant documentation, issues, pull requests, or Git history when earlier decisions materially affect the task; do not require private memory integrations.
@@ -72,7 +68,7 @@ Use native Codex IDE-to-Cloud delegation for suitable real implementation, inves
 - Test build graph: `tests/CMakeLists.txt`.
 - Preserve the current QML application UI direction; do not introduce a parallel web UI unless the task explicitly requires it.
 - Prefer C++ for durable backend/business machinery and QML for presentation and interaction, while respecting current ownership where migration has not occurred.
-- Reuse house QML for every new or reworked page (Hemanth, 2026-11-17: "always reuse, repurpose and rework established and existing QML"). Use the existing page shell, grid (`CataloguePosterGrid`), tile (`CataloguePosterCard`), filter/dropdown (`DiscoverPicker`) and scroll bar (`HouseScrollBar`) instead of hand-rolled equivalents. When one lacks something, add a small generic opt-in property whose default leaves every other world unchanged; never fork a parallel component.
+- Reuse house QML for every new or reworked page. Use the existing page shell, grid (`CataloguePosterGrid`), tile (`CataloguePosterCard`), filter/dropdown (`DiscoverPicker`) and scroll bar (`HouseScrollBar`) instead of hand-rolled equivalents. When one lacks something, add a small generic opt-in property whose default leaves every other world unchanged; never fork a parallel component.
 
 ## UI design
 - Reuse established Colosseum QML controls for visible actions. When a stock Qt Quick Control supplies the interaction, give its visible surface Colosseum styling for typography, shape, spacing, and interaction states.
@@ -80,7 +76,7 @@ Use native Codex IDE-to-Cloud delegation for suitable real implementation, inves
 - Check the rendered control on its actual page, at the supported widths the change affects. For a toggle, check both labels and verify that focus and activation work in both states.
 
 ## Read only when relevant
-- Native Universes and Dots QML assignments: `docs/UNIVERSE_PAGE_LAW.md`.
+- Universe page conventions: `docs/UNIVERSE_PAGE_LAW.md`.
 - Windows build/setup: `docs/build/windows.md`.
 - Repository terminology: `docs/terminology.md`.
 - Verification references: `docs/README.md`.
@@ -90,25 +86,9 @@ Use native Codex IDE-to-Cloud delegation for suitable real implementation, inves
 ## Working-tree safety
 - Preserve unrelated modified, staged, and untracked work.
 - Commit only changes belonging to the current task, using a branch or fork authorized for the work.
-- Always push task commits to `origin` on the authorized working branch unless Hemanth explicitly asks to keep them local or not push. This is standing authorization. When GitHub requires checks for `master`, push a task branch and use a pull request into `master`. Never force-push.
+- Push task commits to `origin` on the authorized working branch when publication is authorized. When GitHub requires checks for `master`, push a task branch and use a pull request into `master`. Never force-push.
 - Do not reset, clean, stash, rewrite history, or discard unrelated changes to simplify a task.
 - Do not commit credentials, tokens, machine-specific paths, local databases, caches, logs, screenshots, or build output unless they are intentional repository artifacts.
-
-## Sharing master with other agents
-Several agents (Codex and Claude) often work in this same checkout on `master` at once. That is normal and safe when
-each touches different files; do not stop, warn, or ask for a worktree because another agent is editing elsewhere
-(Hemanth, 2026-12-02). Another agent's uncommitted files are simply "unrelated work": leave them alone.
-- Commit by path, only your files: `git commit -m "..." -- path/a.qml path/b.js`. Never `git add -A`, `git add .`,
-  `git commit -a`, or a bare `git commit` after staging: the index is shared and would sweep up another agent's work.
-- Get others' commits without stashing with `git pull --no-rebase --no-edit origin master`. Direct pushes to `master` apply only while the branch permits them.
-  (A merge works with other agents' uncommitted files in place; rebase and `--autostash` would move them.)
-- Never `stash`, `reset`, `checkout -- <file>`, `restore`, `clean`, or switch branches in this checkout; each of those
-  rewrites files another agent may be editing.
-- If your own file shows edits you did not make, another agent owns that file right now: pick a different file or wait,
-  and tell Hemanth if you are blocked.
-- Builds and test runs read the whole tree, so a failure in a file you did not touch is someone else's work in progress,
-  not yours to fix. Rerun once their commit lands.
-- New worktrees, branches or build folders still need Hemanth's explicit yes.
 
 ## Verification
 - Do not require manual acceptance testing when automated or agent-runtime checks adequately verify the requested outcome. Offer a short, relevant human-test checklist when useful.
@@ -121,7 +101,7 @@ each touches different files; do not stop, warn, or ask for a worktree because a
 - State exactly what was verified and any material gap.
 
 ## Proof before "done"
-Before telling Hemanth a code change is done, show him the Harness proof report (Hemanth, 2026-12-06).
+For code changes, report the evidence from the Harness proof report.
 - Consult with `--record-run` (see Start with the Harness), edit, then `python harness.py verify --run-id RUN_ID --run`.
 - Then run `python harness.py completion --run-id RUN_ID --proof`. MCP clients call `colosseum_completion` with `run_id` and `proof: true`.
 - Put its **Proven** and **Not proven** lines in your report as returned, in plain words. Never describe more as working than the report proves. A `PARTIAL`, `NOT RUN`, `STALE` or `FAILED` check stays exactly that.

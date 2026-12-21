@@ -21,7 +21,7 @@ for provenance. Shared implementations compile once into
 test-support archive. This target is not linked into the live app yet.
 
 The promoted source and test-control files use UTF-8/LF with scoped Git
-attributes. The accompanying M0R source manifest pins the exact repaired bytes.
+attributes. The archived M0R source manifest pins the exact repaired bytes.
 
 ## Repairs
 
@@ -113,5 +113,5 @@ exposed by the native facade; the current recording-only port rejects ambiguity.
 ## Reproduce
 
 Use `tests/vinyl-backend/README.md` for the portable configure/build/test and
-inventory commands. The final source manifest, fresh combined results and
+inventory commands. The archived source manifest, fresh combined results and
 receiving receipt must stay together when handing this baseline to M0F.
