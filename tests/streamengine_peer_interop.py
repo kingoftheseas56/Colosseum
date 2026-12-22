@@ -31,7 +31,7 @@ def announce(tracker, peer_port):
         tracker.sendto(reply, addr)
 
 
-def check(binary, encrypted, root, tracker):
+def check(server_url, encrypted, utp, root, tracker):
     data = os.urandom(512 * 1024 + 73)
     (root / "fixture.bin").write_bytes(data)
     piece = 65536
@@ -41,6 +41,7 @@ def check(binary, encrypted, root, tracker):
     policy = lt.enc_policy.forced if encrypted else lt.enc_policy.disabled
     session = lt.session({"listen_interfaces": "127.0.0.1:0", "enable_dht": False,
                           "enable_lsd": False, "enable_upnp": False, "enable_natpmp": False,
+                          "enable_incoming_tcp": not utp, "enable_incoming_utp": utp,
                           "in_enc_policy": int(policy), "allowed_enc_level": int(lt.enc_level.rc4)})
     params = lt.add_torrent_params()
     params.ti = torrent
@@ -52,27 +53,36 @@ def check(binary, encrypted, root, tracker):
             raise TimeoutError("test seeder failed to start")
         time.sleep(0.05)
     threading.Thread(target=announce, args=(tracker, session.listen_port()), daemon=True).start()
-    trackers = root / "trackers.txt"
-    trackers.write_text(f"udp://127.0.0.1:{tracker.getsockname()[1]}/announce\n")
-    with subprocess.Popen([binary, "--port", "0", "--trackers", str(trackers)],
-                          stdout=subprocess.PIPE, text=True) as server:
-        try:
-            base = server.stdout.readline().strip().split()[-1] + "/" + str(torrent.info_hash())
-            with urllib.request.urlopen(base + "/create", timeout=35) as response:
-                assert json.load(response)["files"][0]["length"] == len(data)
-            peer, = handle.get_peer_info()
-            assert bool(peer.flags & lt.peer_info.rc4_encrypted) == encrypted
-            for start, end in [(13001, 201234), (410003, len(data)-1), (0, len(data)-1)]:
-                request = urllib.request.Request(base + "/0", headers={"Range": f"bytes={start}-{end}"})
-                with urllib.request.urlopen(request, timeout=15) as response:
-                    assert response.read() == data[start:end+1]
-            print("PASS", "encrypted-only" if encrypted else "plaintext-only", flush=True)
-        finally:
-            server.terminate()
+    base = server_url + "/" + str(torrent.info_hash())
+    tracker_url = f"udp://127.0.0.1:{tracker.getsockname()[1]}/announce"
+    magnet = json.dumps(f"magnet:?xt=urn:btih:{torrent.info_hash()}&tr={tracker_url}").encode()
+    started = time.monotonic()
+    with urllib.request.urlopen(base + "/create", data=magnet, timeout=35) as response:
+        assert json.load(response)["files"][0]["length"] == len(data)
+    elapsed = time.monotonic() - started
+    peer, = handle.get_peer_info()
+    # peer_info.hpp defines utp_socket as bit 17. Some Python builds omit the name.
+    assert bool(peer.flags & getattr(lt.peer_info, "utp_socket", 1 << 17)) == utp
+    assert bool(peer.flags & lt.peer_info.rc4_encrypted) == encrypted
+    for start, end in [(13001, 201234), (410003, len(data)-1), (0, len(data)-1)]:
+        request = urllib.request.Request(base + "/0", headers={"Range": f"bytes={start}-{end}"})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            assert response.read() == data[start:end+1]
+    with urllib.request.urlopen(base + "/remove", timeout=5) as response:
+        assert response.status == 200
+    print("PASS", "uTP" if utp else "TCP", "encrypted-only" if encrypted else "plaintext-only",
+          f"metadata in {elapsed:.2f}s", flush=True)
 
 
 if __name__ == "__main__":
-    for mode in (False, True):
-        with tempfile.TemporaryDirectory() as folder, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
-            udp.bind(("127.0.0.1", 0))
-            check(sys.argv[1], mode, Path(folder), udp)
+    # Reuse the server across removals to exercise the shared uTP port.
+    with subprocess.Popen([sys.argv[1], "--port", "0", "--trackers", os.devnull],
+                          stdout=subprocess.PIPE, text=True) as server:
+        try:
+            url = server.stdout.readline().strip().split()[-1]
+            for utp, encrypted in [(False, False), (False, True), (True, False), (True, True)]:
+                with tempfile.TemporaryDirectory() as folder, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+                    udp.bind(("127.0.0.1", 0))
+                    check(url, encrypted, utp, Path(folder), udp)
+        finally:
+            server.terminate()

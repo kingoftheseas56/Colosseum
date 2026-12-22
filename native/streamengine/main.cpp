@@ -1,7 +1,7 @@
 // Small torrent streaming engine: Stremio's request rules (torrent-stream as shipped in server.js 4.21.1),
 // talking to peers directly. One thread, one event loop, no locks. StreamServer runs it instead of the
 // Stremio runtime when COLOSSEUM_STREAM_ENGINE=small.
-// Not here yet: uploads, uTP peers, IPv6.
+// Not here yet: uploads, IPv6.
 //
 // usage: colosseum-stream --port N [--trackers FILE] [--cache DIR] [--cache-size BYTES]
 #include <boost/asio.hpp>
@@ -55,6 +55,8 @@ constexpr i64 MAX_METADATA = 16 << 20;
 constexpr i64 BIG_PIECE = 512 << 10;      // above this, play blocks before their piece is complete (Stremio's threshold)
 constexpr i64 HEAD_AFTER = 8 << 20;       // the part of a piece before the jump waits for this much past it
 constexpr int CLAIMED_PORT = 6881;        // sent to trackers; nothing listens there
+
+#include "peer_socket.hpp"
 
 static int g_connections = 55;
 static std::vector<string> g_trackers = {  // the list Stremio ships
@@ -318,7 +320,7 @@ using PieceP = std::shared_ptr<PieceBuffer>;
 struct Request { int piece, offset, length, block; size_t slot; PieceP buf; };
 constexpr auto NEVER = Clock::time_point::max();
 
-// BitTorrent Message Stream Encryption (MSE) for outgoing TCP connections.
+// BitTorrent Message Stream Encryption (MSE) for outgoing connections.
 // The legacy RC4 stream is protocol obfuscation. Piece hashes still check the data.
 struct PeerCipher {
     RC4_KEY incoming{}, outgoing{};
@@ -333,7 +335,7 @@ struct PeerCipher {
         apply(key, discard.data(), discard.size());
     }
 
-    awaitable<void> handshake(tcp::socket &socket, const string &ih, const string &hello,
+    awaitable<void> handshake(PeerSocket &socket, const string &ih, const string &hello,
                               std::array<char, 68> &reply) {
         const auto until = Clock::now() + HANDSHAKE_TIMEOUT;
         auto timed = [&] { return asio::cancel_at(until, asio::use_awaitable); };
@@ -412,7 +414,7 @@ struct PeerCipher {
 struct Wire : std::enable_shared_from_this<Wire> {
     Engine &eng;                              // every coroutine using a wire also holds the engine
     tcp::endpoint addr;
-    tcp::socket s;
+    PeerSocket s;
     std::unique_ptr<PeerCipher> cipher;
     bool peerChoking = true, amInterested = false, haveAll = false, closed = false, writing = false, hasPieces = false;
     std::vector<Request> requests;
@@ -426,7 +428,7 @@ struct Wire : std::enable_shared_from_this<Wire> {
     i64 metadataSize = 0;
     std::map<int, string> metaParts;
 
-    Wire(Engine &e, tcp::endpoint a, tcp::socket so) : eng(e), addr(a), s(std::move(so)) {}
+    Wire(Engine &e, tcp::endpoint a, PeerSocket so) : eng(e), addr(a), s(std::move(so)) {}
     void send(int id, string_view payload = {});
     void interested() { if (!amInterested) { amInterested = true; send(2); } }
     void uninterested() { if (amInterested) { amInterested = false; send(3); } }
@@ -460,7 +462,11 @@ struct Engine : std::enable_shared_from_this<Engine> {
     bool closed = false, ready = false, scheduled = false;
     // swarm
     std::deque<tcp::endpoint> queue;
-    struct PeerState { int retries = 0; bool encrypted = false; };
+    struct PeerState {
+        int retries = 0;
+        bool encrypted = false, utp = false;
+        bool tried[2][2]{};  // indexed by transport and encryption
+    };
     std::map<tcp::endpoint, PeerState> known;
     int connecting = 0;
     std::vector<WireP> wires;
@@ -503,20 +509,23 @@ struct Engine : std::enable_shared_from_this<Engine> {
         }
     }
     awaitable<void> connect(EngineP self, tcp::endpoint a) {
-        tcp::socket s(ex);
+        PeerSocket s(ex);
         string why;
         std::array<char, 68> hs{};
         std::unique_ptr<PeerCipher> cipher;
-        auto [e1] = co_await s.async_connect(a, asio::cancel_after(CONNECT_TIMEOUT, quiet));
-        if (e1) why = e1 == asio::error::operation_aborted ? "connect timeout" : "refused";
-        else {
-            boost::system::error_code ig;
-            s.set_option(tcp::no_delay(true), ig);
+        auto &peer = known.at(a);
+        peer.tried[peer.utp][peer.encrypted] = true;
+        try {
+            co_await s.connect(a, peer.utp);
+        } catch (const boost::system::system_error &) {
+            why = peer.utp ? "uTP connect failed" : "TCP connect failed";
+            peer.utp = !peer.utp;
+        }
+        if (why.empty() && !closed) {
             string reserved(8, 0);
             reserved[5] = 0x10;                // extension protocol
             reserved[7] = 0x04;                // fast extension
             const string h = "\x13" "BitTorrent protocol" + reserved + ih + PEER_ID;
-            auto &peer = known.at(a);
             try {
                 if (peer.encrypted) {
                     cipher = std::make_unique<PeerCipher>();
@@ -528,12 +537,14 @@ struct Engine : std::enable_shared_from_this<Engine> {
                 if (std::memcmp(hs.data(), h.data(), 20) || std::memcmp(hs.data() + 28, ih.data(), 20)) why = "wrong hash";
             } catch (const std::exception &) {
                 why = peer.encrypted ? "MSE handshake failed" : "plain handshake failed";
-                peer.encrypted = !peer.encrypted;  // try the other transport on the next scheduled retry
+                if (peer.encrypted) peer.utp = !peer.utp;
+                peer.encrypted = !peer.encrypted;
             }
         }
         --connecting;
         if (closed) co_return;
         if (!why.empty()) { retry(a, why); co_return; }
+        s.connected();
         auto w = std::make_shared<Wire>(*this, a, std::move(s));
         w->cipher = std::move(cipher);
         wires.push_back(w);
@@ -550,8 +561,13 @@ struct Engine : std::enable_shared_from_this<Engine> {
     }
     void retry(const tcp::endpoint &a, const string &why) {
         ++gone[why];
-        int &n = known[a].retries;
-        if (n < 3 && !closed && !banned.count(a)) spawn(requeue(shared_from_this(), a, RECONNECT_WAIT[n++]));
+        auto &peer = known.at(a);
+        if (peer.retries < 3 && !closed && !banned.count(a)) {
+            // Back off on repeated attempts, but try a fresh mode without the reconnect penalty.
+            const int wait = RECONNECT_WAIT[peer.retries++];
+            if (peer.tried[peer.utp][peer.encrypted]) spawn(requeue(shared_from_this(), a, wait));
+            else queue.push_back(a);
+        }
         drain();
     }
 
