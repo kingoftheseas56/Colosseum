@@ -119,9 +119,10 @@ type RefreshResult struct {
 }
 
 type AuthenticatedSession struct {
-	SessionID string
-	Account   Account
-	Device    Device
+	AccessExpiresAt time.Time `json:"-"`
+	SessionID       string
+	Account         Account
+	Device          Device
 }
 
 type RecoverPasswordInput struct {

@@ -553,6 +553,9 @@ func (h *Handler) listApprovals(w http.ResponseWriter, r *http.Request) {
 			h.writeAccountError(w, err)
 			return
 		}
+		if len(requests) == 0 && deferEmptyPoll(r) {
+			return
+		}
 		if len(requests) > 0 || wait == 0 || time.Now().After(deadline) {
 			encoded := make([]map[string]any, 0, len(requests))
 			for _, request := range requests {

@@ -78,6 +78,9 @@ func (h *Handler) pullSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if len(result.Entries) == 0 && !result.HasMore && deferEmptyPoll(r) {
+		return
+	}
 	writeJSON(w, http.StatusOK, result)
 }
 

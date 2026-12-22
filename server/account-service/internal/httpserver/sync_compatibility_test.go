@@ -11,12 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kingoftheseas56/Colosseum-Account-Service/internal/account"
 	"github.com/kingoftheseas56/Colosseum-Account-Service/internal/database"
 	"github.com/kingoftheseas56/Colosseum-Account-Service/internal/testsupport/testdb"
 )
 
-func TestNuvioSyncHTTPCompatibility(t *testing.T) {
+func newPollingFixture(t *testing.T) (*pgxpool.Pool, http.Handler, account.IssuedSession) {
+	t.Helper()
 	pool := testdb.Open(t)
 	testdb.ResetPublicSchema(t, pool)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -63,11 +65,16 @@ func TestNuvioSyncHTTPCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(pool, service, time.Second, nil)
+	return pool, New(pool, service, time.Second, nil), created.Session
+}
+
+func TestNuvioSyncHTTPCompatibility(t *testing.T) {
+	t.Setenv("SINGLE_INSTANCE_IDLE_POLLS", "true")
+	_, handler, session := newPollingFixture(t)
 	request := func(t *testing.T, method, path, feature string, body []byte) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, path, bytes.NewReader(body))
-		r.Header.Set("Authorization", "Bearer "+created.Session.AccessToken)
+		r.Header.Set("Authorization", "Bearer "+session.AccessToken)
 		if body != nil {
 			r.Header.Set("Content-Type", "application/json")
 		}
@@ -81,14 +88,17 @@ func TestNuvioSyncHTTPCompatibility(t *testing.T) {
 		}
 		return response
 	}
+	// Populate the empty cursor before pushing. Both clients must see the
+	// committed write on their very next pull.
+	request(t, http.MethodGet, "/v1/sync/pull?after=0", "nuvio", nil)
 	historyKey := "history/" + base64.RawURLEncoding.EncodeToString([]byte("episode")) + "/" + base64.RawURLEncoding.EncodeToString([]byte("tt0100:1:1"))
 	historyPayload := json.RawMessage(`{"kind":"episode","id":"tt0100:1:1","firstActivityAt":1000,"lastActivityAt":4000,"source":"nuvio","displayId":"tmdb:1396_s1e1","displayTitle":"Pilot","latestKnownAt":3000}`)
 	timestamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
 	body, err := json.Marshal(syncPushRequest{Mutations: []account.SyncMutationInput{
-		{MutationID: "88000000-0000-4000-8000-000000000001", DeviceID: created.Session.Device.ID,
+		{MutationID: "88000000-0000-4000-8000-000000000001", DeviceID: session.Device.ID,
 			Category: "full_history", RecordKey: historyKey, SchemaVersion: 1, Operation: "put",
 			HLCPhysicalMS: timestamp, HLCCounter: "0", Payload: historyPayload},
-		{MutationID: "88000000-0000-4000-8000-000000000002", DeviceID: created.Session.Device.ID,
+		{MutationID: "88000000-0000-4000-8000-000000000002", DeviceID: session.Device.ID,
 			Category: "stremio_link", RecordKey: "preferences/main-sync-provider", SchemaVersion: 1, Operation: "put",
 			HLCPhysicalMS: timestamp, HLCCounter: "1", Payload: json.RawMessage(`{"mainSyncProvider":"nuvio"}`)},
 	}})
@@ -213,11 +223,11 @@ func TestNuvioSyncHTTPCompatibility(t *testing.T) {
 		return result
 	}
 	legacy := push([]account.SyncMutationInput{
-		{MutationID: "88000000-0000-4000-8000-000000000003", DeviceID: created.Session.Device.ID,
+		{MutationID: "88000000-0000-4000-8000-000000000003", DeviceID: session.Device.ID,
 			Category: "full_history", RecordKey: historyKey, SchemaVersion: 1, Operation: "put",
 			HLCPhysicalMS: timestamp, HLCCounter: "2",
 			Payload: json.RawMessage(`{"kind":"episode","id":"tt0100:1:1","firstActivityAt":1000,"lastActivityAt":5000}`)},
-		{MutationID: "88000000-0000-4000-8000-000000000004", DeviceID: created.Session.Device.ID,
+		{MutationID: "88000000-0000-4000-8000-000000000004", DeviceID: session.Device.ID,
 			Category: "stremio_link", RecordKey: "preferences/main-sync-provider", SchemaVersion: 1, Operation: "delete",
 			HLCPhysicalMS: timestamp, HLCCounter: "3"},
 	})
@@ -252,7 +262,7 @@ func TestNuvioSyncHTTPCompatibility(t *testing.T) {
 		}
 	}
 	choice := push([]account.SyncMutationInput{
-		{MutationID: "88000000-0000-4000-8000-000000000005", DeviceID: created.Session.Device.ID,
+		{MutationID: "88000000-0000-4000-8000-000000000005", DeviceID: session.Device.ID,
 			Category: "stremio_link", RecordKey: "preferences/main-sync-provider", SchemaVersion: 1, Operation: "put",
 			HLCPhysicalMS: timestamp, HLCCounter: "4", Payload: json.RawMessage(`{"mainSyncProvider":"stremio"}`)},
 	})

@@ -142,6 +142,17 @@ exit status. A failed transaction must leave no partial migration receipt.
 Rollback means deploying a schema-compatible image or completing a forward
 compatibility migration; the service must not perform automatic down-migrations.
 
+## Idle approval and sync reads
+
+Set `SINGLE_INSTANCE_IDLE_POLLS=true` only when one service process owns
+all account writes. Disable it before adding replicas or external writers.
+An empty long approval poll or sync pull can be reused for the same bearer
+and URL until access expiry. The process stores only digests and expiration
+times. Mutating requests clear these entries and wake waiting approvals.
+A direct database change or another process cannot notify this process.
+Restart after emergency out-of-band revocations. Omit the setting to use
+database checks on every request. `idle_hit` marks reused empty results.
+
 ## Scale-to-zero maintenance
 
 Each minute the service checks local pool statistics. Startup and subsequent

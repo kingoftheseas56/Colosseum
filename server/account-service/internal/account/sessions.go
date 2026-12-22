@@ -21,6 +21,7 @@ func (s *Service) AuthenticateAccessToken(ctx context.Context, token string) (Au
 	row := s.pool.QueryRow(ctx, `
         SELECT
             s.id::text,
+            s.access_expires_at,
             a.id::text,
             a.canonical_username,
             a.display_username,
@@ -55,6 +56,7 @@ func (s *Service) AuthenticateAccessToken(ctx context.Context, token string) (Au
 	var deviceRevoked sql.NullTime
 	err := row.Scan(
 		&auth.SessionID,
+		&auth.AccessExpiresAt,
 		&auth.Account.ID,
 		&auth.Account.CanonicalUsername,
 		&auth.Account.DisplayUsername,

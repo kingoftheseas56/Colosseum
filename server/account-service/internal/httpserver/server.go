@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -127,7 +128,11 @@ func NewWithProviders(
 	protected.HandleFunc("POST /v1/profile/attachments/{attachmentID}/commit", handler.commitProfileAttachment)
 
 	mux.Handle("/v1/", handler.requireAuthFallback(protected))
-	return securityHeaders(handler.requestDiagnostics(mux))
+	var routes http.Handler = mux
+	if os.Getenv("SINGLE_INSTANCE_IDLE_POLLS") == "true" {
+		routes = newIdlePolls().wrap(mux)
+	}
+	return securityHeaders(handler.requestDiagnostics(routes))
 }
 
 func (h *Handler) requireAuthFallback(protected http.Handler) http.Handler {
@@ -159,6 +164,7 @@ func (h *Handler) ready(w http.ResponseWriter, r *http.Request) {
 }
 
 type diagnosticsResponseWriter struct {
+	idleHit bool
 	http.ResponseWriter
 	status int
 }
@@ -205,6 +211,9 @@ func (h *Handler) requestDiagnostics(next http.Handler) http.Handler {
 			"operation", requestOperation(r),
 			"status", status,
 			"latency_ms", time.Since(started).Milliseconds(),
+		}
+		if response.idleHit {
+			attrs = append(attrs, "idle_hit", true)
 		}
 		if errorClass != "" {
 			attrs = append(attrs, "error_class", errorClass)
