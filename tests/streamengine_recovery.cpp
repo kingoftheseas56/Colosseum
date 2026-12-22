@@ -73,7 +73,6 @@ static void seeks(asio::io_context &io) {
     e->npieces = 16;
     e->total = e->npieces * e->plen;
     e->pieces.resize(16);
-    e->critical.resize(16);
     e->store.resize(16);
     e->reservations.resize(16);
     e->have.resize(16);
@@ -83,17 +82,37 @@ static void seeks(asio::io_context &io) {
     e->readers.push_back(reader);
     auto w = std::make_shared<Wire>(*e, tcp::endpoint{}, std::make_shared<PeerSocket>(io.get_executor()));
     w->writing = true; // capture reservations without a real socket write
-    for (int i = 1; i <= 8; ++i) require(e->onRequest(w, i, false, true), "speculation rejected");
-    require(!e->onRequest(w, 9, false, true), "speculation over budget");
-    require(e->onRequest(w, 0, false, true), "blocked current piece");
+    e->prime({"clip", 1024, e->plen + 42});
+    require(e->opening.first == 1 && e->opening.headEnd == 1 && e->opening.tailStart == 1 &&
+            e->opening.last == 1, "short file prefetch escaped file");
+    e->prime({"episode", e->total - 1024, 512});
+    require(e->opening.headEnd == 1 && e->opening.tailStart == 15, "unaligned opening ranges");
+    w->hasPieces = true;
+    w->peerChoking = false;
+    w->pieces.resize(16, 1);
+    e->wires.push_back(w);
+    e->adaptive();
+    require(w->requests.size() == 1 && w->requests.front().piece == 1, "unmeasured peer probe");
+    w->downloaded = BLOCK;
+    e->adaptive();
+    require(e->assembling.count(0) && e->assembling.count(15), "head and tail not requested together");
+    e->opening = {};
+    e->wires.clear();
+    w->requests.clear();
+    for (int i : {0, 1, 15}) e->forget(i);
+    e->assembling.clear();
+    for (int i = 1; i <= 8; ++i) require(e->onRequest(w, i), "speculation rejected");
+    require(!e->onRequest(w, 9), "speculation over budget");
+    require(e->onRequest(w, 0), "blocked current piece");
     string data(BLOCK, 'x');
     e->pieces[0]->put(0, data, w->addr);
     Request stale = w->requests.back();
+    w->requests.pop_back(); // simulate delivery after eviction
     reader->cur = 12;
     e->discardObsolete();
     require(stale.buf.expired() && e->assembling.empty(), "obsolete payload retained");
     reader->cur = 0;
-    require(e->onRequest(w, 0, false, true), "could not revisit");
+    require(e->onRequest(w, 0), "could not revisit");
     string_view bytes(data);
     e->requestDone(w, stale, &bytes);
     require(e->reservations[0][0] == w && e->pieces[0]->data.empty(), "stale block touched replacement");
