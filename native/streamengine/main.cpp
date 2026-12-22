@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -44,7 +45,6 @@ using i64 = std::int64_t;
 constexpr auto quiet = asio::as_tuple(asio::use_awaitable);   // errors come back as values
 
 constexpr int BLOCK = 16384;
-constexpr double SPEED_THRESHOLD = 3 * BLOCK;
 constexpr auto REQUEST_TIMEOUT = 4s;      // Stremio's opts.timeout
 constexpr auto CONNECT_TIMEOUT = 3s;
 constexpr auto HANDSHAKE_TIMEOUT = 20s;
@@ -53,7 +53,6 @@ constexpr int RECONNECT_WAIT[] = {1, 5, 15};
 constexpr std::uint32_t MAX_MESSAGE = 2 << 20;
 constexpr i64 MAX_METADATA = 16 << 20;
 constexpr i64 BIG_PIECE = 512 << 10;      // above this, play blocks before their piece is complete (Stremio's threshold)
-constexpr i64 HEAD_AFTER = 8 << 20;       // the part of a piece before the jump waits for this much past it
 constexpr int CLAIMED_PORT = 6881;        // sent to trackers; nothing listens there
 
 #include "peer_socket.hpp"
@@ -216,9 +215,10 @@ struct PieceBuffer {
     std::vector<tcp::endpoint> from;          // who sent each block
     explicit PieceBuffer(int len) : length(len), parts((len + BLOCK - 1) / BLOCK), missing(len), state(size_t(parts), 0), from(size_t(parts)) {}
     int size(int i) const { return std::min(BLOCK, length - i * BLOCK); }
-    int reserve(bool head) {                  // head: also the blocks before `first`
-        for (int i = first; i < parts; ++i) if (!state[size_t(i)]) { state[size_t(i)] = 1; return i; }
-        for (int i = 0; head && i < first; ++i) if (!state[size_t(i)]) { state[size_t(i)] = 1; return i; }
+    int reserve(const auto &allowed) {
+        for (int i = first; i < parts; ++i) if (!state[size_t(i)] && allowed(i)) { state[size_t(i)] = 1; return i; }
+        for (int i = 0; i < first; ++i)
+            if (!state[size_t(i)] && allowed(i)) { state[size_t(i)] = 1; return i; }
         return -1;
     }
     void cancel(int i) { if (state[size_t(i)] == 1) state[size_t(i)] = 0; }
@@ -318,7 +318,7 @@ struct Wire;
 using EngineP = std::shared_ptr<Engine>;
 using WireP = std::shared_ptr<Wire>;
 using PieceP = std::shared_ptr<PieceBuffer>;
-struct Request { int piece, offset, length, block; size_t slot; std::weak_ptr<PieceBuffer> buf; };
+struct Request { int piece, offset, length, block; size_t slot; std::weak_ptr<PieceBuffer> buf; Clock::time_point sent{}; };
 constexpr auto NEVER = Clock::time_point::max();
 
 // BitTorrent Message Stream Encryption (MSE) for outgoing connections.
@@ -425,6 +425,12 @@ struct Wire : std::enable_shared_from_this<Wire> {
     string rawBits, out;
     std::set<int> haves;
     Clock::time_point deadline = NEVER, chokeCheck = NEVER;
+    Clock::time_point progress{}, restUntil{};
+    int depth = 6;
+    int timely = 0;
+    Clock::time_point newerReply{}, sampleStart{};
+    int samples = 0;
+    Clock::duration turnaround{};
     int utMetadata = 0;
     i64 metadataSize = 0;
     std::map<int, string> metaParts;
@@ -436,6 +442,12 @@ struct Wire : std::enable_shared_from_this<Wire> {
     void request(Request r) {
         string p;
         wr32(p, std::uint32_t(r.piece)); wr32(p, std::uint32_t(r.offset)); wr32(p, std::uint32_t(r.length));
+        r.sent = Clock::now();
+        if (requests.empty()) {
+            sampleStart = progress = r.sent;
+            samples = 0;
+            turnaround = {};
+        }
         requests.push_back(std::move(r));
         if (deadline == NEVER) deadline = Clock::now() + REQUEST_TIMEOUT;
         send(6, p);
@@ -487,7 +499,26 @@ struct Engine : std::enable_shared_from_this<Engine> {
     std::vector<char> have;
     std::vector<Blob> store;                  // pieces still in memory: not yet written, or no working drive
     std::vector<ReaderP> readers;
-    std::vector<char> critical;
+    struct Opening {
+        int first = -1, headEnd = -1, tailStart = -1, last = -1;
+        Clock::time_point began{}, until{};
+        unsigned turn = 0, tailTurn = 0;
+        bool contains(int i) const {
+            return (first <= i && i <= headEnd) || (tailStart <= i && i <= last);
+        }
+        bool urgent(int i) const {
+            return contains(i) && (i <= first + 1 || i >= last - 1);
+        }
+    } opening;
+    void prime(const File &f) {
+        if (f.length <= 0) return;
+        auto now = Clock::now();
+        const i64 end = f.offset + f.length;
+        const int first = int(f.offset / plen), last = int((end - 1) / plen);
+        if (now < opening.until && opening.first == first && opening.last == last) return;
+        opening = {first, int((std::min(end, f.offset + (i64(8) << 20)) - 1) / plen),
+                   int(std::max(f.offset, end - (i64(2) << 20)) / plen), last, now, now + 30s};
+    }
     std::vector<SelP> selection;
     std::set<EventP> waiters;
     static constexpr i64 PARTIAL_BUDGET = 64ll << 20;
@@ -566,7 +597,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
         if (hs[25] & 0x10) w->send(20, string(1, 0) + "d1:md11:ut_metadatai1ee1:v15:Colosseum 0.0.1e");
         if (hs[27] & 0x04) w->send(15);        // have none
         if (ready) w->buildPieces(npieces);
-        if (!selection.empty()) w->interested();
+        if (!selection.empty() || (Clock::now() < opening.until && !readers.empty())) w->interested();
         w->chokeCheck = Clock::now() + 5s;
         co_await w->run(self);
     }
@@ -633,7 +664,6 @@ struct Engine : std::enable_shared_from_this<Engine> {
         reservations.resize(size_t(npieces));
         store.resize(size_t(npieces));
         have.resize(size_t(npieces));
-        critical.resize(size_t(npieces));
         std::vector<Cache::Key> wrong;
         for (auto it = g_cache.entries.lower_bound({ih, 0}); it != g_cache.entries.end() && it->first.first == ih; ++it) {
             const int i = it->first.second;
@@ -654,7 +684,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
     awaitable<void> timers(EngineP self) {
         auto used = Clock::now();
         while (!closed) {
-            co_await sleepFor(100ms);
+            co_await sleepFor(!readers.empty() ? 25ms : 100ms);
             const auto now = Clock::now();
             if (!readers.empty() || !waiters.empty()) used = now;
             else if (now - used > IDLE_TIMEOUT) { retire(); co_return; }
@@ -667,6 +697,11 @@ struct Engine : std::enable_shared_from_this<Engine> {
                     else w->chokeCheck = now + 5s;
                 }
             }
+            if (opening.first >= 0 && now >= opening.until) {
+                opening = {};
+                interest(); tick();
+            }
+            if (!readers.empty()) tick();
         }
     }
 
@@ -687,12 +722,13 @@ struct Engine : std::enable_shared_from_this<Engine> {
     }
     int reach(const Selection &s) const { return std::min(s.to, s.reader->cur + window()); }
     bool wantedSoon(int i) const {
+        if (opening.contains(i) && Clock::now() < opening.until) return true;
         const int w = window();
         return std::any_of(readers.begin(), readers.end(), [&](auto &r) { return i >= r->cur && i <= std::min(r->last, r->cur + w); });
     }
     void forget(int i) {                       // the piece is gone from the cache
         const size_t u = size_t(i);
-        have[u] = 0; critical[u] = 0; store[u].reset();
+        have[u] = 0; store[u].reset();
         pieces[u] = std::make_shared<PieceBuffer>(pieceLen(i));
     }
     void select(int from, int to, int priority, EventP notify, ReaderP reader) {
@@ -704,7 +740,10 @@ struct Engine : std::enable_shared_from_this<Engine> {
         refresh();
     }
     void refresh() { gc(); interest(); tick(); }
-    void interest() { for (auto &w : wires) selection.empty() ? w->uninterested() : w->interested(); }
+    void interest() {
+        const bool active = !selection.empty() || (!readers.empty() && Clock::now() < opening.until);
+        for (auto &w : wires) active ? w->interested() : w->uninterested();
+    }
     void gc() {                                // move past finished pieces; drop finished selections
         for (size_t i = 0; i < selection.size();) {
             auto s = selection[i];
@@ -733,17 +772,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
         discardObsolete();
         waitingForDisk = g_cache.open && g_cache.pending > Cache::MAX_PENDING;
         if (waitingForDisk) return;
-        auto ws = wires;
-        for (auto &w : ws) {
-            if (w->peerChoking || !w->hasPieces || w->closed) continue;
-            if (w->downloaded) { if (!selectFor(w, false)) selectFor(w, true); }
-            else if (w->requests.empty()) {    // untested peer: one request, from the end of the selections
-                bool done = false;
-                for (auto s = selection.rbegin(); s != selection.rend() && !done; ++s)
-                    for (int j = reach(**s); j >= std::max((*s)->reader->cur, (*s)->from + (*s)->offset) && !done; --j)
-                        done = w->pieces[size_t(j)] && onRequest(w, j, false, true);
-            }
-        }
+        adaptive();
     }
     int requestsNumber() const {               // one budget: many blocks each for few peers, few each for many
         int un = 0;
@@ -751,73 +780,188 @@ struct Engine : std::enable_shared_from_this<Engine> {
         const double nr = 1 - std::clamp((un - 1) / 29.0, 0.0, 1.0);
         return int(std::lround(45 * nr * nr * nr * nr + 5));
     }
-    bool selectFor(const WireP &w, bool hotswapping) {
-        const int mx = requestsNumber();
-        if (int(w->requests.size()) >= mx) return true;
-        // Slow peers leave a piece alone when faster peers holding it would finish it first.
-        const double sp = w->speed(), mine = sp > 0 ? sp : 1, secs = mx * double(BLOCK) / mine;
-        const bool fast = mine > SPEED_THRESHOLD;
-        std::vector<std::pair<const Wire *, double>> faster;
-        if (!fast) for (auto &o : wires) {
-            const double os = o->speed();
-            if (os >= SPEED_THRESHOLD && os > mine && o->hasPieces) faster.push_back({o.get(), os});
-        }
-        int tries = 10;
-        size_t ptr = 0;
-        auto rank = [&](int i) {
-            if (fast || !tries) return true;
-            double missing = double(pieces[size_t(i)]->missing);
-            for (; ptr < faster.size(); ++ptr) {
-                if (!faster[ptr].first->pieces[size_t(i)]) continue;
-                missing -= faster[ptr].second * secs;
-                if (missing <= 0) { --tries; return false; }
-            }
-            return true;
-        };
-        for (size_t i = 0; i < selection.size(); ++i) {
-            auto s = selection[i];
-            const int end = reach(*s), later = std::max(1, int(HEAD_AFTER / plen));
-            std::deque<int> heads;             // pieces whose first part was put off
-            for (int at = std::max(s->reader->cur, s->from + s->offset); at <= end || !heads.empty();) {
-                const bool head = !heads.empty() && (at > end || at - heads.front() > later);
-                const int j = head ? heads.front() : at++;
-                if (head) heads.pop_front();
-                if (!pieces[size_t(j)] || !w->pieces[size_t(j)] || !rank(j)) continue;
-                if (!head && pieces[size_t(j)]->first) heads.push_back(j);
-                while (int(w->requests.size()) < mx && onRequest(w, j, critical[size_t(j)] || hotswapping, head)) {}
-                if (int(w->requests.size()) < mx) continue;
-                if (s->priority) {             // take turns between equal readers
-                    size_t last = i;
-                    for (size_t k = i; k < selection.size() && selection[k]->priority; ++k) last = k;
-                    std::rotate(selection.begin() + i64(i), selection.begin() + i64(i) + 1, selection.begin() + i64(last) + 1);
-                }
+    static auto pendingBlock(const WireP &w, int piece, int block) {
+        return std::find_if(w->requests.begin(), w->requests.end(), [&](const Request &q) {
+            return q.piece == piece && q.block == block;
+        });
+    }
+    bool blockHeld(int piece, int block, const PieceP &p) const {
+        const auto &r = reservations[size_t(piece)];
+        for (const auto &w : wires) {
+            const auto q = pendingBlock(w, piece, block);
+            if (q != w->requests.end() && q->buf.lock() == p && q->slot < r.size() && r[q->slot] == w)
                 return true;
-            }
         }
         return false;
     }
-    bool hotswap(const WireP &w, int index) {  // take blocks back from the slowest peer working on this piece
-        const double sp = w->speed();
-        if (sp < BLOCK) return false;
-        auto &r = reservations[size_t(index)];
-        WireP slow;
-        double slowest = std::numeric_limits<double>::infinity();
-        for (auto &o : r) {
-            if (!o || o == w) continue;
-            const double os = o->speed();
-            if (os >= SPEED_THRESHOLD || 2 * os > sp || os > slowest) continue;
-            slow = o; slowest = os;
-        }
-        if (!slow) return false;
-        for (auto &o : r) if (o == slow) o.reset();
-        for (auto &q : slow->requests) {
-            if (q.piece == index && q.buf.lock() == pieces[size_t(index)])
-                pieces[size_t(index)]->cancel(q.block);
-        }
-        ++swaps;
-        return true;
+    static bool canHedge(const WireP &w, int piece, int limit) {
+        return !w->closed && !w->peerChoking && w->hasPieces && w->pieces[size_t(piece)] &&
+            int(w->requests.size()) < limit;
     }
-    bool onRequest(const WireP &w, int index, bool hot, bool head) {
+    void issue(const WireP &w, int piece, int block, const PieceP &p) {
+        auto &r = reservations[size_t(piece)];
+        size_t k = 0;
+        while (k < r.size() && r[k]) ++k;
+        if (k == r.size()) r.push_back(w); else r[k] = w;
+        assembling.insert(piece);
+        w->request({piece, block * BLOCK, p->size(block), block, k, p});
+    }
+    static double eta(const WireP &w, int extra = 0) {
+        const double rate = w->speed();
+        if (rate <= 0) return std::numeric_limits<double>::infinity();
+        i64 bytes = extra;
+        for (const auto &q : w->requests) bytes += q.length;
+        return double(bytes) / rate;
+    }
+    void adaptive() {
+        const auto now = Clock::now();
+        const bool openingNow = now < opening.until && !readers.empty();
+        const int cap = openingNow ? std::max(12, requestsNumber()) : requestsNumber();
+        auto eligible = [](const WireP &w) {
+            return !w->closed && !w->peerChoking && w->hasPieces;
+        };
+        // Silence only counts while the peer owes us a block. Keep slow peers
+        // available for rare pieces and automatically retry them after a pause.
+        for (auto &w : wires) {
+            if (!eligible(w) || w->requests.empty() || now - w->progress < (openingNow ? 375ms : 100ms)) continue;
+            if (w->restUntil <= now) {
+                w->restUntil = now + 4s;
+                w->timely = 0;
+            }
+        }
+        auto alternate = [&](int i, const WireP &skip) {
+            return std::any_of(wires.begin(), wires.end(), [&](const WireP &w) {
+                return w != skip && eligible(w) && w->pieces[size_t(i)] && w->restUntil <= now;
+            });
+        };
+        // Look at actual outstanding requests. A peer can be healthy overall
+        // while a single missing reply still holds up a verified piece.
+        for (auto &src : wires) {
+            if (!eligible(src)) continue;
+            for (const auto &q : src->requests) {
+                // Age alone is misleading behind a busy queue. Race on silence,
+                // a later request overtaking this one, or a long absolute timeout.
+                const bool quiet = src->restUntil > now;
+                if (now - q.sent < (quiet ? 75ms : 165ms)) continue;
+                if (!quiet && src->newerReply <= q.sent && now - q.sent < 450ms) continue;
+                const auto p = q.buf.lock();
+                const int i = q.piece;
+                if (!p || p != pieces[size_t(i)] || p->state[size_t(q.block)] != 1) continue;
+                if (!(openingNow && opening.urgent(i)) && std::none_of(readers.begin(), readers.end(), [&](auto &r) {
+                    return i >= r->cur && i <= r->last && i - r->cur <= 2;
+                })) continue;
+                WireP best;
+                double cost = 0;
+                bool raced = false;
+                WireP expired;
+                for (const auto &w : wires) {
+                    if (w == src) continue;
+                    auto other = pendingBlock(w, i, q.block);
+                    if (other != w->requests.end()) {
+                        if (other->buf.lock() == p) {
+                            if (openingNow && quiet && w->restUntil > now &&
+                                now - other->sent >= 900ms && other->sent < q.sent)
+                                expired = w;
+                            else { raced = true; break; }
+                        }
+                        continue;
+                    }
+                    if (w->restUntil > now || !canHedge(w, i, std::min(cap, w->depth + 2))) continue;
+                    if (openingNow && !w->downloaded && !w->requests.empty()) continue;
+                    const double e = eta(w, q.length);
+                    if (!best || e < cost) { cost = e; best = w; }
+                }
+                if (!raced && best) {
+                    if (expired) {
+                        if (!best->downloaded) continue;
+                        cancelCopy(expired,i,q.block,p);
+                    }
+                    issue(best, i, q.block, p);
+                    ++swaps;
+                }
+            }
+        }
+        // Give each eligible peer one block before another round. Service
+        // faster wires as replies arrive. Keep ordinary depth below the ceiling
+        // to leave room for urgent requests.
+        for (int pass = 0; pass < cap; ++pass) {
+            bool progress = false;
+            for (auto &w : wires) {
+                if (!eligible(w)) continue;
+                const int depth = openingNow && !w->downloaded ? 1 : std::min(cap,w->depth);
+                if (int(w->requests.size()) >= depth) continue;
+                if (openingNow) {
+                    // First probe an unmeasured peer outside the blocking piece.
+                    // Keep both ends alive as the player closes and reopens ranges.
+                    auto take = [&](int i) {
+                        if (i < 0 || i >= npieces || !pieces[size_t(i)] || !w->pieces[size_t(i)]) return false;
+                        if (w->restUntil > now && alternate(i,w)) return false;
+                        return onRequest(w, i);
+                    };
+                    auto &o = opening;
+                    bool sent = false;
+                    // Probe untested peers on useful but non-blocking head data.
+                    if (!w->downloaded && o.headEnd > o.first && now - o.began < 3s)
+                        sent = take(o.headEnd);
+                    auto tail = [&] {
+                        const int n = std::min(2, o.last-o.tailStart+1);
+                        for (int j = 0; j < n; ++j) {
+                            const int piece = o.last - int(o.tailTurn++ % n);
+                            if (take(piece)) return true;
+                        }
+                        return false;
+                    };
+                    // Give the final two pieces alternating turns, in parallel
+                    // with the head. Never put speculative work ahead of a seek.
+                    const bool starting = readers.size() == 1 && readers.front()->cur == o.first;
+                    if (!sent && starting && (++o.turn % 2 == 0)) sent = tail();
+                    for (const auto &r : readers)
+                        if (!sent && r->cur <= r->last) sent = take(r->cur);
+                    if (!sent) sent = take(o.first);
+                    if (!sent) sent = tail();
+                    for (int i = o.last-2; !sent && i >= o.tailStart; --i) sent = take(i);
+                    for (int i = o.first+1; !sent && i <= o.headEnd; ++i) sent = take(i);
+                    if (sent) { progress = true; continue; }
+                }
+                for (size_t j = 0; j < selection.size(); ++j) {
+                    auto &s = selection[j];
+                    const int end = reach(*s);
+                    bool issued = false;
+                    for (int i = std::max(s->reader->cur, s->from + s->offset); i <= end; ++i) {
+                        if (!pieces[size_t(i)] || !w->pieces[size_t(i)]) continue;
+                        if (w->restUntil > now && alternate(i,w)) continue;
+                        if (onRequest(w, i)) { issued = true; break; }
+                    }
+                    if (!issued) continue;
+                    progress = true;
+                    if (s->priority) {
+                        size_t last = j;
+                        while (last + 1 < selection.size() && selection[last+1]->priority) ++last;
+                        std::rotate(selection.begin()+j, selection.begin()+j+1, selection.begin()+last+1);
+                    }
+                    break;
+                }
+            }
+            if (!progress) break;
+        }
+    }
+    void cancelCopy(const WireP &peer, int i, int b, const PieceP &p) {
+        auto q = pendingBlock(peer, i, b);
+        if (q == peer->requests.end() || q->buf.lock() != p) return;
+        auto &slots = reservations[size_t(i)];
+        if (q->slot < slots.size() && slots[q->slot] == peer) slots[q->slot].reset();
+        string cancel;
+        wr32(cancel, std::uint32_t(q->piece));
+        wr32(cancel, std::uint32_t(q->offset));
+        wr32(cancel, std::uint32_t(q->length));
+        peer->requests.erase(q);
+        if (peer->requests.empty()) peer->deadline = NEVER;
+        peer->send(8, cancel);
+    }
+    void cancelSibling(const Request &won, const PieceP &p) {
+        for (auto &peer : wires) cancelCopy(peer,won.piece,won.block,p);
+    }
+    bool onRequest(const WireP &w, int index) {
         auto p = pieces[size_t(index)];
         if (!p) return false;
         // Reserve before requesting. A reader must be able to finish its current
@@ -825,15 +969,12 @@ struct Engine : std::enable_shared_from_this<Engine> {
         if (!assembling.count(index) && i64(assembling.size() + 1) * plen > PARTIAL_BUDGET &&
             std::none_of(readers.begin(), readers.end(), [index](const auto &r) { return r->cur == index; }))
             return false;
-        int b = p->reserve(head);
-        if (b < 0 && hot && hotswap(w, index)) b = p->reserve(head);
+        const auto allowed = [&](int b) {
+            return pendingBlock(w, index, b) == w->requests.end();
+        };
+        int b = p->reserve(allowed);
         if (b < 0) return false;
-        auto &r = reservations[size_t(index)];
-        size_t k = 0;
-        while (k < r.size() && r[k]) ++k;
-        if (k == r.size()) r.push_back(w); else r[k] = w;
-        assembling.insert(index);
-        w->request({index, b * BLOCK, p->size(b), b, k, p});
+        issue(w, index, b, p);
         return true;
     }
     void requestDone(const WireP &w, const Request &q, const string_view *data) {   // data is null when it failed
@@ -841,9 +982,14 @@ struct Engine : std::enable_shared_from_this<Engine> {
         if (auto buf = q.buf.lock(); buf && buf == pieces[size_t(q.piece)]) {
             auto &r = reservations[size_t(q.piece)];
             if (q.slot < r.size() && r[q.slot] == w) r[q.slot].reset();
-            if (!data) buf->cancel(q.block);
-            else if (buf->put(q.block, *data, w->addr)) pieceDone(q.piece, *buf);
-            else if (plen > BIG_PIECE) for (auto &x : readers) if (x->cur == q.piece) x->ev->fire();
+            if (!data) {
+                if (!blockHeld(q.piece, q.block, buf))
+                    buf->cancel(q.block);
+            } else if (buf->state[size_t(q.block)] != 2) {
+                cancelSibling(q, buf);
+                if (buf->put(q.block, *data, w->addr)) pieceDone(q.piece, *buf);
+                else if (plen > BIG_PIECE) for (auto &x : readers) if (x->cur == q.piece) x->ev->fire();
+            }
         }
         tick();
     }
@@ -852,7 +998,6 @@ struct Engine : std::enable_shared_from_this<Engine> {
         const size_t u = size_t(i);
         reservations[u].clear();
         if (string_view(hashes).substr(u * 20, 20) != sha1(b.data)) {
-            critical[u] = 0;
             pieces[u] = std::make_shared<PieceBuffer>(pieceLen(i));
             for (auto &a : b.from) trusted.erase(a);   // any of them could be the liar; they can earn it back
             ++gone["bad piece"];
@@ -946,10 +1091,10 @@ struct Engine : std::enable_shared_from_this<Engine> {
 
     // --- reading: pieces in order ---
     awaitable<void> read(File f, i64 start, i64 end, std::shared_ptr<tcp::socket> out, std::shared_ptr<bool> playerGone, EventP ev) {
+        if (start == 0) prime(f);
         const i64 off = start + f.offset;
         int piece = int(off / plen);
         const int last = int((end + f.offset) / plen);
-        const int crit = std::max(1, int(std::min(1048576.0 / double(plen), 4.0)));
         i64 skip = off - piece * plen, missing = end - start + 1;
         auto me = std::make_shared<Reader>(Reader{piece, last, int(skip / BLOCK), ev});
         readers.push_back(me);
@@ -972,7 +1117,6 @@ struct Engine : std::enable_shared_from_this<Engine> {
                 aim(piece);
                 if (std::none_of(selection.begin(), selection.end(), [&](auto &s) { return s->from + s->offset <= piece && piece <= s->to; }))
                     select(piece, last, 1, ev, me);
-                for (int k = 0; k < crit && piece + k < npieces; ++k) critical[size_t(piece + k)] = 1;
                 refresh();
                 ev->set = false;               // nothing can arrive between here and the wait: one thread
                 co_await ev->wait(24h);
@@ -997,6 +1141,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
         waiters.erase(ev);
         std::erase(readers, me);
         --g_cache.readers;
+        if (!closed) interest();
         discardObsolete();
         g_cache.trim();
         if (std::erase_if(selection, [&](auto &s) { return s->notify == ev; }) && !closed) refresh();
@@ -1395,6 +1540,26 @@ void Wire::message(string_view m) {
         if (!q) break;
         const i64 n = i64(blk.size());
         deadline = requests.empty() ? NEVER : Clock::now() + REQUEST_TIMEOUT;
+        {
+            const auto now = Clock::now();
+            const auto gap = now - progress;
+            newerReply = std::max(newerReply, q->sent);
+            // Estimate requests in flight across a batch, not from one burst.
+            // Only grow on sustained high occupancy and long turnaround.
+            turnaround += now - q->sent;
+            if (++samples >= 12) {
+                const auto elapsed = now - sampleStart;
+                if (elapsed > 0ms && turnaround > (depth - 1) * elapsed &&
+                    turnaround / samples > 50ms && restUntil <= now)
+                    depth = std::min(40, depth + 2);
+                samples = 0;
+                turnaround = {};
+                sampleStart = now;
+            }
+            if (gap < 40ms && ++timely >= 4) restUntil = {};
+            if (gap >= 40ms) timely = 0;
+            progress = now;
+        }
         downloaded += n; speed.add(n); eng.speed.add(n); eng.downloaded += n;
         eng.requestDone(self, *q, &blk);
         break;
