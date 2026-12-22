@@ -84,11 +84,12 @@ public:
 
 // libtorrent's stream stores copyable callbacks and has no Asio cancellation slot.
 // Keep its deadline active through the complete peer handshake.
-class PeerSocket {
+class PeerSocket : public std::enable_shared_from_this<PeerSocket> {
     using Error = boost::system::error_code;
     tcp::socket socket;
     std::shared_ptr<libtorrent::aux::utp_stream> utp;
     asio::steady_timer deadline;
+    bool stopped = false;
 
     template<class Handler>
     static auto copyable(Handler handler) {
@@ -105,8 +106,9 @@ public:
     void timeout(Clock::duration duration) {
         if (!utp) return;
         deadline.expires_after(duration);
-        deadline.async_wait([stream = utp](Error ec) {
-            if (!ec) stream->close();
+        deadline.async_wait([weak = weak_from_this()](Error ec) {
+            if (ec) return;
+            if (auto self = weak.lock()) self->close();
         });
     }
 
@@ -124,14 +126,22 @@ public:
                 auto op = std::make_shared<decltype(handler)>(std::move(handler));
                 utp->async_connect(endpoint, [op](Error ec) { (*op)(ec); });
             }, asio::use_awaitable);
+        if (stopped) throw boost::system::system_error(asio::error::operation_aborted);
         timeout(HANDSHAKE_TIMEOUT);
     }
 
-    void connected() { deadline.cancel(); }
-    void close(Error &ec) {
+    bool connected() {
         deadline.cancel();
-        if (utp) utp->close();
-        else socket.close(ec);
+        return !stopped;
+    }
+    void close() {
+        stopped = true;
+        deadline.cancel();
+        // uTP close only sends FIN. Destruction cancels outstanding handlers
+        // and clears the library's references to the caller's buffers.
+        utp.reset();
+        Error ignored;
+        socket.close(ignored);
     }
     template<class Buffers, class Handler>
     void async_read_some(const Buffers &buffers, Handler handler) {

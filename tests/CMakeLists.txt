@@ -5055,6 +5055,12 @@ target_compile_definitions(tst_stream_server_failfast PRIVATE
 add_dependencies(tst_stream_server_failfast fake_stremio_runtime)
 if(TARGET colosseum-stream)
     add_dependencies(tst_stream_server_failfast colosseum-stream)
+
+    add_executable(tst_streamengine_recovery streamengine_recovery.cpp)
+    target_link_libraries(tst_streamengine_recovery PRIVATE colosseum_libtorrent)
+    target_compile_definitions(tst_streamengine_recovery PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+    add_test(NAME colosseum.streamengine.recovery COMMAND tst_streamengine_recovery)
+    set_tests_properties(colosseum.streamengine.recovery PROPERTIES LABELS "unit;player" TIMEOUT 20)
 endif()
 set_target_properties(tst_stream_server_failfast PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
