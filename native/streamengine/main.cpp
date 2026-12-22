@@ -290,6 +290,7 @@ struct Cache {
     bool holds(const string &ih) const { auto it = entries.lower_bound({ih, 0}); return it != entries.end() && it->first.first == ih; }
     void removeFile(const Key &k);
     void trim();
+    void finishWrite(i64 bytes);
     void failed(const string &why);
     awaitable<void> ensureOpen();
     static bool write(const fs::path &file, const string &data) {
@@ -317,7 +318,7 @@ struct Wire;
 using EngineP = std::shared_ptr<Engine>;
 using WireP = std::shared_ptr<Wire>;
 using PieceP = std::shared_ptr<PieceBuffer>;
-struct Request { int piece, offset, length, block; size_t slot; PieceP buf; };
+struct Request { int piece, offset, length, block; size_t slot; std::weak_ptr<PieceBuffer> buf; };
 constexpr auto NEVER = Clock::time_point::max();
 
 // BitTorrent Message Stream Encryption (MSE) for outgoing connections.
@@ -414,7 +415,7 @@ struct PeerCipher {
 struct Wire : std::enable_shared_from_this<Wire> {
     Engine &eng;                              // every coroutine using a wire also holds the engine
     tcp::endpoint addr;
-    PeerSocket s;
+    std::shared_ptr<PeerSocket> s;
     std::unique_ptr<PeerCipher> cipher;
     bool peerChoking = true, amInterested = false, haveAll = false, closed = false, writing = false, hasPieces = false;
     std::vector<Request> requests;
@@ -428,7 +429,7 @@ struct Wire : std::enable_shared_from_this<Wire> {
     i64 metadataSize = 0;
     std::map<int, string> metaParts;
 
-    Wire(Engine &e, tcp::endpoint a, PeerSocket so) : eng(e), addr(a), s(std::move(so)) {}
+    Wire(Engine &e, tcp::endpoint a, std::shared_ptr<PeerSocket> so) : eng(e), addr(a), s(std::move(so)) {}
     void send(int id, string_view payload = {});
     void interested() { if (!amInterested) { amInterested = true; send(2); } }
     void uninterested() { if (amInterested) { amInterested = false; send(3); } }
@@ -464,11 +465,13 @@ struct Engine : std::enable_shared_from_this<Engine> {
     std::deque<tcp::endpoint> queue;
     struct PeerState {
         int retries = 0;
+        Clock::time_point eligible = NEVER;
         bool encrypted = false, utp = false;
         bool tried[2][2]{};  // indexed by transport and encryption
     };
     std::map<tcp::endpoint, PeerState> known;
-    int connecting = 0;
+    std::set<std::shared_ptr<PeerSocket>> connecting;
+    bool waitingForDisk = false;
     std::vector<WireP> wires;
     Speed speed;
     i64 downloaded = 0;
@@ -487,7 +490,14 @@ struct Engine : std::enable_shared_from_this<Engine> {
     std::vector<char> critical;
     std::vector<SelP> selection;
     std::set<EventP> waiters;
-    std::map<int, std::vector<PieceBuffer>> failed;   // corrupt copies, kept until a good one shows who lied
+    static constexpr i64 PARTIAL_BUDGET = 64ll << 20;
+    std::set<int> assembling;
+    struct FailedPiece {
+        int index;
+        std::vector<tcp::endpoint> from;
+        string digests;
+    };
+    std::deque<FailedPiece> failed;
     std::set<tcp::endpoint> banned, trusted;          // trusted: sent part of a piece that checked out
 
     Engine(asio::any_io_executor e, string h) : ex(e), ih(std::move(h)) {}
@@ -496,20 +506,25 @@ struct Engine : std::enable_shared_from_this<Engine> {
 
     // --- swarm ---
     void add(const tcp::endpoint &a) {
-        if (!a.port() || a.address().is_unspecified() || !known.try_emplace(a).second) return;
+        if (closed || !a.port() || a.address().is_unspecified() || banned.count(a)) return;
+        auto [it, fresh] = known.try_emplace(a);
+        if (!fresh && Clock::now() < it->second.eligible) return;
+        it->second = PeerState{};
         queue.push_back(a);
         drain();
     }
     void drain() {
-        while (!closed && !queue.empty() && int(wires.size()) + connecting < g_connections) {
+        while (!closed && !queue.empty() && int(wires.size() + connecting.size()) < g_connections) {
             auto a = queue.front();
             queue.pop_front();
-            ++connecting;
-            spawn(connect(shared_from_this(), a));
+            auto socket = std::make_shared<PeerSocket>(ex);
+            connecting.insert(socket);
+            spawn(connect(shared_from_this(), a, std::move(socket)));
         }
     }
-    awaitable<void> connect(EngineP self, tcp::endpoint a) {
-        PeerSocket s(ex);
+    awaitable<void> connect(EngineP self, tcp::endpoint a, std::shared_ptr<PeerSocket> socket) {
+        if (closed) { connecting.erase(socket); co_return; }
+        auto &s = *socket;
         string why;
         std::array<char, 68> hs{};
         std::unique_ptr<PeerCipher> cipher;
@@ -541,11 +556,11 @@ struct Engine : std::enable_shared_from_this<Engine> {
                 peer.encrypted = !peer.encrypted;
             }
         }
-        --connecting;
+        connecting.erase(socket);
         if (closed) co_return;
         if (!why.empty()) { retry(a, why); co_return; }
-        s.connected();
-        auto w = std::make_shared<Wire>(*this, a, std::move(s));
+        if (!s.connected()) { retry(a, "handshake timeout"); co_return; }
+        auto w = std::make_shared<Wire>(*this, a, std::move(socket));
         w->cipher = std::move(cipher);
         wires.push_back(w);
         if (hs[25] & 0x10) w->send(20, string(1, 0) + "d1:md11:ut_metadatai1ee1:v15:Colosseum 0.0.1e");
@@ -567,6 +582,9 @@ struct Engine : std::enable_shared_from_this<Engine> {
             const int wait = RECONNECT_WAIT[peer.retries++];
             if (peer.tried[peer.utp][peer.encrypted]) spawn(requeue(shared_from_this(), a, wait));
             else queue.push_back(a);
+        } else if (!closed && !banned.count(a)) {
+            // Allow rediscovery before the next 40-second tracker refresh.
+            peer.eligible = Clock::now() + 15s;
         }
         drain();
     }
@@ -587,6 +605,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
         w.metaParts.clear();
         if (sha1(raw) != ih) return;
         onMetadata(raw);
+        known.at(w.addr).retries = 0;
         if (g_cache.open) asio::post(g_cache.disk, [file = g_cache.dir(ih) / "info", raw] { Cache::write(file, raw); });
     }
     void onMetadata(const string &raw) {
@@ -652,7 +671,20 @@ struct Engine : std::enable_shared_from_this<Engine> {
     }
 
     // --- selections ---
-    int window() const { return int(std::min<i64>(npieces, std::max<i64>(g_cache.ahead() / plen, 5))); }   // pieces to fetch past a reader
+    int window() const {
+        // Count the current piece against the byte allowance too.
+        return int(std::clamp<i64>(g_cache.ahead() / plen - 1, 0, npieces));
+    }
+    void discardObsolete() {
+        for (auto it = assembling.begin(); it != assembling.end();) {
+            const int i = *it;
+            if (wantedSoon(i)) { ++it; continue; }
+            // Late replies hold only a weak reference to the old assembly.
+            reservations[size_t(i)].clear();
+            if (!have[size_t(i)]) forget(i);
+            it = assembling.erase(it);
+        }
+    }
     int reach(const Selection &s) const { return std::min(s.to, s.reader->cur + window()); }
     bool wantedSoon(int i) const {
         const int w = window();
@@ -697,7 +729,10 @@ struct Engine : std::enable_shared_from_this<Engine> {
     }
     void update() {
         scheduled = false;
-        if (closed || (g_cache.open && g_cache.pending > Cache::MAX_PENDING)) return;   // the drive is behind; writes finishing tick again
+        if (closed) return;
+        discardObsolete();
+        waitingForDisk = g_cache.open && g_cache.pending > Cache::MAX_PENDING;
+        if (waitingForDisk) return;
         auto ws = wires;
         for (auto &w : ws) {
             if (w->peerChoking || !w->hasPieces || w->closed) continue;
@@ -705,7 +740,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
             else if (w->requests.empty()) {    // untested peer: one request, from the end of the selections
                 bool done = false;
                 for (auto s = selection.rbegin(); s != selection.rend() && !done; ++s)
-                    for (int j = reach(**s); j >= (*s)->from + (*s)->offset && !done; --j)
+                    for (int j = reach(**s); j >= std::max((*s)->reader->cur, (*s)->from + (*s)->offset) && !done; --j)
                         done = w->pieces[size_t(j)] && onRequest(w, j, false, true);
             }
         }
@@ -743,7 +778,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
             auto s = selection[i];
             const int end = reach(*s), later = std::max(1, int(HEAD_AFTER / plen));
             std::deque<int> heads;             // pieces whose first part was put off
-            for (int at = s->from + s->offset; at <= end || !heads.empty();) {
+            for (int at = std::max(s->reader->cur, s->from + s->offset); at <= end || !heads.empty();) {
                 const bool head = !heads.empty() && (at > end || at - heads.front() > later);
                 const int j = head ? heads.front() : at++;
                 if (head) heads.pop_front();
@@ -775,13 +810,21 @@ struct Engine : std::enable_shared_from_this<Engine> {
         }
         if (!slow) return false;
         for (auto &o : r) if (o == slow) o.reset();
-        for (auto &q : slow->requests) if (q.piece == index) pieces[size_t(index)]->cancel(q.block);
+        for (auto &q : slow->requests) {
+            if (q.piece == index && q.buf.lock() == pieces[size_t(index)])
+                pieces[size_t(index)]->cancel(q.block);
+        }
         ++swaps;
         return true;
     }
     bool onRequest(const WireP &w, int index, bool hot, bool head) {
         auto p = pieces[size_t(index)];
         if (!p) return false;
+        // Reserve before requesting. A reader must be able to finish its current
+        // piece even when one piece alone exceeds the speculative budget.
+        if (!assembling.count(index) && i64(assembling.size() + 1) * plen > PARTIAL_BUDGET &&
+            std::none_of(readers.begin(), readers.end(), [index](const auto &r) { return r->cur == index; }))
+            return false;
         int b = p->reserve(head);
         if (b < 0 && hot && hotswap(w, index)) b = p->reserve(head);
         if (b < 0) return false;
@@ -789,21 +832,23 @@ struct Engine : std::enable_shared_from_this<Engine> {
         size_t k = 0;
         while (k < r.size() && r[k]) ++k;
         if (k == r.size()) r.push_back(w); else r[k] = w;
+        assembling.insert(index);
         w->request({index, b * BLOCK, p->size(b), b, k, p});
         return true;
     }
     void requestDone(const WireP &w, const Request &q, const string_view *data) {   // data is null when it failed
-        auto &r = reservations[size_t(q.piece)];
-        if (q.slot < r.size() && r[q.slot] == w) r[q.slot].reset();
         if (closed) return;
-        if (q.buf == pieces[size_t(q.piece)]) {
-            if (!data) q.buf->cancel(q.block);
-            else if (q.buf->put(q.block, *data, w->addr)) pieceDone(q.piece, *q.buf);
+        if (auto buf = q.buf.lock(); buf && buf == pieces[size_t(q.piece)]) {
+            auto &r = reservations[size_t(q.piece)];
+            if (q.slot < r.size() && r[q.slot] == w) r[q.slot].reset();
+            if (!data) buf->cancel(q.block);
+            else if (buf->put(q.block, *data, w->addr)) pieceDone(q.piece, *buf);
             else if (plen > BIG_PIECE) for (auto &x : readers) if (x->cur == q.piece) x->ev->fire();
         }
         tick();
     }
     void pieceDone(int i, PieceBuffer &b) {
+        assembling.erase(i);
         const size_t u = size_t(i);
         reservations[u].clear();
         if (string_view(hashes).substr(u * 20, 20) != sha1(b.data)) {
@@ -811,11 +856,19 @@ struct Engine : std::enable_shared_from_this<Engine> {
             pieces[u] = std::make_shared<PieceBuffer>(pieceLen(i));
             for (auto &a : b.from) trusted.erase(a);   // any of them could be the liar; they can earn it back
             ++gone["bad piece"];
-            if (failed[i].size() < 4) failed[i].push_back(std::move(b));
+            // Keep attribution without retaining entire corrupt payloads.
+            if (failed.size() == 4) failed.pop_front();
+            auto &bad = failed.emplace_back(FailedPiece{i, std::move(b.from), {}});
+            bad.digests.reserve(size_t(b.parts) * 20);
+            for (int k = 0; k < b.parts; ++k)
+                bad.digests += sha1(string_view(b.data).substr(size_t(k) * BLOCK, b.size(k)));
             return;
         }
         blame(i, b);
-        for (auto &a : b.from) if (!banned.count(a)) trusted.insert(a);
+        for (const auto &a : b.from) if (!banned.count(a)) {
+            trusted.insert(a);
+            known.at(a).retries = 0;
+        }
         store[u] = std::make_shared<string>(std::move(b.data));
         have[u] = 1;
         pieces[u].reset();
@@ -830,16 +883,19 @@ struct Engine : std::enable_shared_from_this<Engine> {
     }
 
     void blame(int i, const PieceBuffer &good) {
-        auto it = failed.find(i);
-        if (it == failed.end()) return;
-        for (auto &bad : it->second) for (int k = 0; k < bad.parts; ++k) {
-            const size_t at = size_t(k) * BLOCK, n = size_t(bad.size(k));
-            if (!std::memcmp(&bad.data[at], &good.data[at], n) || !banned.insert(bad.from[size_t(k)]).second) continue;
-            std::cerr << "piece " << i << " block " << k << ": wrong data from " << bad.from[size_t(k)] << ", banned" << std::endl;
-            auto ws = wires;
-            for (auto &w : ws) if (w->addr == bad.from[size_t(k)]) w->destroy("sent bad data");
+        for (auto &bad : failed) {
+            if (bad.index != i) continue;
+            for (int k = 0; k < good.parts; ++k) {
+                const auto block = string_view(good.data).substr(size_t(k) * BLOCK, good.size(k));
+                const auto &addr = bad.from[size_t(k)];
+                if (string_view(bad.digests).substr(size_t(k) * 20, 20) == sha1(block) ||
+                    !banned.insert(addr).second) continue;
+                std::cerr << "piece " << i << " block " << k << ": wrong data from " << addr << ", banned" << std::endl;
+                auto ws = wires;
+                for (auto &w : ws) if (w->addr == addr) w->destroy("sent bad data");
+            }
         }
-        failed.erase(i);
+        std::erase_if(failed, [i](const auto &bad) { return bad.index == i; });
     }
 
     awaitable<void> save(EngineP self, int i, Blob data) {
@@ -847,7 +903,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
         g_cache.pending += n;
         const auto root = g_cache.root, file = g_cache.dir(ih) / std::to_string(i);
         const i64 left = co_await g_cache.onDisk([root, file, data] { return Cache::write(file, *data) ? std::max<i64>(Cache::freeSpace(root), 0) : i64(-1); });
-        g_cache.pending -= n;
+        g_cache.finishWrite(n);
         if (left < 0) g_cache.failed("write failed");
         else {
             if (store[size_t(i)] == data && g_cache.open) store[size_t(i)].reset();
@@ -941,6 +997,8 @@ struct Engine : std::enable_shared_from_this<Engine> {
         waiters.erase(ev);
         std::erase(readers, me);
         --g_cache.readers;
+        discardObsolete();
+        g_cache.trim();
         if (std::erase_if(selection, [&](auto &s) { return s->notify == ev; }) && !closed) refresh();
     }
 
@@ -965,9 +1023,13 @@ struct Engine : std::enable_shared_from_this<Engine> {
     }
     void close() {
         closed = true;
+        for (auto &socket : connecting) socket->close();
         auto ws = wires;
         for (auto &w : ws) w->destroy("removed");
         queue.clear();
+        assembling.clear();
+        pieces.clear();
+        failed.clear();
         for (auto &r : reservations) r.clear();
         for (auto &p : store) p.reset();       // a reader or a disk write holds its own reference to its piece
         if (!g_cache.open) for (int i = 0; i < npieces; ++i) g_cache.erase({ih, i});
@@ -1163,6 +1225,15 @@ void Cache::removeFile(const Key &k) {
         if (last) { fs::remove(d / "info", e); fs::remove(d, e); }
     });
 }
+void Cache::finishWrite(i64 bytes) {
+    const bool congested = pending > MAX_PENDING;
+    pending -= bytes;
+    if (congested && pending <= MAX_PENDING) {
+        for (auto &[hash, engine] : g_engines)
+            if (engine->waitingForDisk) engine->tick();
+    }
+}
+
 void Cache::trim() {
     for (auto it = order.begin(); it != order.end() && total > limit();) {
         const Key k = (it++)->second;
@@ -1229,6 +1300,7 @@ awaitable<void> Cache::ensureOpen() {
             if (f.key.second >= g->second->npieces || f.size != g->second->pieceLen(f.key.second)) continue;
             g->second->have[size_t(f.key.second)] = 1;
             g->second->pieces[size_t(f.key.second)].reset();
+            g->second->assembling.erase(f.key.second);
         }
         insert(f.key, f.size);
     }
@@ -1261,7 +1333,7 @@ awaitable<void> Wire::flush(EngineP keep) {
         cur.swap(out);
         out.clear();
         if (cipher) PeerCipher::apply(cipher->outgoing, cur.data(), cur.size());
-        auto [e, n] = co_await asio::async_write(s, asio::buffer(cur), quiet);
+        auto [e, n] = co_await asio::async_write(*s, asio::buffer(cur), quiet);
         if (e) { destroy("write failed"); co_return; }
     }
     writing = false;
@@ -1293,8 +1365,7 @@ void Wire::destroy(const string &why) {
     if (closed) return;
     closed = true;
     auto self = shared_from_this();
-    boost::system::error_code e;
-    s.close(e);
+    s->close();
     failAll();
     std::erase(eng.wires, self);
     eng.tick();
@@ -1361,14 +1432,14 @@ awaitable<void> Wire::run(EngineP keep) {
     std::array<char, 4> h;
     string m;
     while (!closed) {
-        auto [e, n] = co_await asio::async_read(s, asio::buffer(h), quiet);
+        auto [e, n] = co_await asio::async_read(*s, asio::buffer(h), quiet);
         if (e) { destroy("peer closed"); co_return; }
         if (cipher) PeerCipher::apply(cipher->incoming, h.data(), h.size());
         const auto len = rd32(h.data());
         if (!len) continue;
         if (len > MAX_MESSAGE) { destroy("oversized message"); co_return; }
         m.resize(len);
-        auto [e2, n2] = co_await asio::async_read(s, asio::buffer(m), quiet);
+        auto [e2, n2] = co_await asio::async_read(*s, asio::buffer(m), quiet);
         if (e2) { destroy("peer closed"); co_return; }
         if (closed) co_return;
         if (cipher) PeerCipher::apply(cipher->incoming, m.data(), m.size());
@@ -1554,5 +1625,6 @@ int main(int argc, char **argv) {
         std::cout << "EngineFS server started at http://127.0.0.1:" << acc.local_endpoint().port() << std::endl;
         asio::co_spawn(io, acceptLoop(acc), asio::detached);
         io.run();
+        return 0;
     } catch (const std::exception &x) { std::cerr << "fatal: " << x.what() << std::endl; return 1; }
 }
