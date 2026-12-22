@@ -1044,6 +1044,14 @@ if(WIN32)
         endif()
     endif()
     add_dependencies(colosseum colosseum-update)
+
+    # Colosseum's own torrent stream engine, used instead of the Stremio runtime when
+    # COLOSSEUM_STREAM_ENGINE=small. It takes Boost and OpenSSL from the libtorrent target
+    # but uses no libtorrent code.
+    add_executable(colosseum-stream streamengine/main.cpp)
+    target_link_libraries(colosseum-stream PRIVATE colosseum_libtorrent)
+    target_compile_definitions(colosseum-stream PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+    add_dependencies(colosseum colosseum-stream)
 endif()
 
 # Vault engine: built on every platform (Android reads real folder paths after All files access).

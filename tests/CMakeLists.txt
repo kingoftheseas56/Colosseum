@@ -5053,6 +5053,9 @@ target_link_libraries(tst_stream_server_failfast PRIVATE Qt6::Core Qt6::Network 
 target_compile_definitions(tst_stream_server_failfast PRIVATE
     COLOSSEUM_STREAM_START_TIMEOUT_MS=500)
 add_dependencies(tst_stream_server_failfast fake_stremio_runtime)
+if(TARGET colosseum-stream)
+    add_dependencies(tst_stream_server_failfast colosseum-stream)
+endif()
 set_target_properties(tst_stream_server_failfast PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
 if(WIN32)

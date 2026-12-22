@@ -2,12 +2,17 @@
 
 #include <QFile>
 #include <QHostAddress>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QCoreApplication>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTest>
+
+#include <memory>
 
 namespace {
 
@@ -88,6 +93,7 @@ private slots:
     void hungChildTimesOutAndCanRetry();
     void ownedChildWithDeadListenerRestartsPendingPlay();
     void readyChildShutdownIsNotReportedAsStartupFailure();
+    void smallEngineRunsWithoutAdoptingStremio();
 };
 
 void tst_stream_server_failfast::hungChildTimesOutAndCanRetry()
@@ -229,6 +235,37 @@ void tst_stream_server_failfast::failedStartReportsAndCanRetry()
     QTRY_COMPARE_WITH_TIMEOUT(errorSpy.count(), 2, 6000);
     QVERIFY(stream.engineUnavailable());
     QVERIFY(!stream.starting());
+}
+
+void tst_stream_server_failfast::smallEngineRunsWithoutAdoptingStremio()
+{
+#if !defined(Q_OS_WIN)
+    QSKIP("The small stream engine is built on Windows only");
+#else
+    QTcpServer stremioService;
+    QVERIFY(stremioService.listen(QHostAddress::LocalHost, 0));
+    ScopedEnvironment engine("COLOSSEUM_STREAM_ENGINE", QByteArrayLiteral("small"));
+    StreamServer stream(stremioService.serverPort(), nullptr);
+    QSignalSpy errorSpy(&stream, &StreamServer::streamError);
+
+    stream.warmUp();
+    QTRY_VERIFY_WITH_TIMEOUT(stream.ready(), 3000);
+    QVERIFY(!stremioService.hasPendingConnections());
+    QCOMPARE(errorSpy.count(), 0);
+
+    // The same settings call Stremio gets, answered by the real engine.
+    const QString hash = QStringLiteral("0123456789abcdef0123456789abcdef01234567");
+    QUrl settings(stream.streamUrl(hash, 0));
+    QVERIFY(settings.port() != stremioService.serverPort());
+    settings.setPath(QStringLiteral("/settings"));
+    QNetworkAccessManager network;
+    QNetworkRequest request(settings);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    std::unique_ptr<QNetworkReply> reply(network.post(request, QByteArray("{\"btMaxConnections\":200}")));
+    QTRY_VERIFY_WITH_TIMEOUT(reply->isFinished(), 3000);
+    QCOMPARE(reply->error(), QNetworkReply::NoError);
+    QVERIFY(reply->readAll().contains("\"btMaxConnections\":200"));
+#endif
 }
 
 QTEST_MAIN(tst_stream_server_failfast)
