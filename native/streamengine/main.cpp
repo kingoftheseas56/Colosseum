@@ -1,0 +1,1433 @@
+// Small torrent streaming engine: Stremio's request rules (torrent-stream as shipped in server.js 4.21.1),
+// talking to peers directly. One thread, one event loop, no locks. StreamServer runs it instead of the
+// Stremio runtime when COLOSSEUM_STREAM_ENGINE=small.
+// Not here yet: uploads, encrypted/uTP peers, IPv6.
+//
+// usage: colosseum-stream --port N [--trackers FILE] [--cache DIR] [--cache-size BYTES]
+#include <boost/asio.hpp>
+#include <boost/asio/ssl.hpp>
+#include <openssl/evp.h>
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <map>
+#include <memory>
+#include <optional>
+#include <random>
+#include <regex>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace asio = boost::asio;
+using asio::awaitable;
+using tcp = asio::ip::tcp;
+using udp = asio::ip::udp;
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+namespace fs = std::filesystem;
+using std::string;
+using std::string_view;
+using i64 = std::int64_t;
+constexpr auto quiet = asio::as_tuple(asio::use_awaitable);   // errors come back as values
+
+constexpr int BLOCK = 16384;
+constexpr double SPEED_THRESHOLD = 3 * BLOCK;
+constexpr auto REQUEST_TIMEOUT = 4s;      // Stremio's opts.timeout
+constexpr auto CONNECT_TIMEOUT = 3s;
+constexpr auto HANDSHAKE_TIMEOUT = 20s;
+constexpr auto IDLE_TIMEOUT = 120s;       // Stremio's ENGINE_TIMEOUT: a torrent nobody reads is let go
+constexpr int RECONNECT_WAIT[] = {1, 5, 15};
+constexpr std::uint32_t MAX_MESSAGE = 2 << 20;
+constexpr i64 MAX_METADATA = 16 << 20;
+constexpr i64 BIG_PIECE = 512 << 10;      // above this, play blocks before their piece is complete (Stremio's threshold)
+constexpr i64 HEAD_AFTER = 8 << 20;       // the part of a piece before the jump waits for this much past it
+constexpr int CLAIMED_PORT = 6881;        // sent to trackers; nothing listens there
+
+static int g_connections = 55;
+static std::vector<string> g_trackers = {  // the list Stremio ships
+    "udp://tracker.opentrackr.org:1337/announce",
+    "udp://open.demonii.com:1337/announce",
+    "udp://open.stealth.si:80/announce",
+    "https://torrent.tracker.durukanbal.com:443/announce",
+    "udp://wepzone.net:6969/announce",
+    "udp://tracker.wepzone.net:6969/announce",
+    "udp://tracker.torrent.eu.org:451/announce",
+    "udp://tracker.theoks.net:6969/announce",
+    "udp://tracker.t-1.org:6969/announce",
+    "udp://tracker.darkness.services:6969/announce",
+    "udp://tracker-udp.gbitt.info:80/announce",
+    "udp://t.overflow.biz:6969/announce",
+    "udp://open.dstud.io:6969/announce",
+    "udp://explodie.org:6969/announce",
+    "udp://exodus.desync.com:6969/announce",
+    "udp://bittorrent-tracker.e-n-c-r-y-p-t.net:1337/announce",
+    "https://tracker.zhuqiy.com:443/announce",
+    "https://tracker.pmman.tech:443/announce",
+    "https://tracker.moeblog.cn:443/announce",
+    "https://tracker.bt4g.com:443/announce",
+};
+static std::map<string, std::vector<string>> g_extraTrackers;   // from magnets, by info hash
+static std::mt19937_64 g_rng{std::random_device{}()};
+static string randomBytes(int n) { string s(size_t(n), 0); for (auto &c : s) c = char(g_rng()); return s; }
+static const string PEER_ID = "-PS0002-" + randomBytes(12);
+
+// ---------- bytes ----------
+static std::uint32_t rd32(const char *p) {
+    auto u = reinterpret_cast<const unsigned char *>(p);
+    return std::uint32_t(u[0]) << 24 | std::uint32_t(u[1]) << 16 | std::uint32_t(u[2]) << 8 | u[3];
+}
+static std::uint16_t rd16(const char *p) {
+    auto u = reinterpret_cast<const unsigned char *>(p);
+    return std::uint16_t(u[0] << 8 | u[1]);
+}
+static void wr32(string &s, std::uint32_t v) { for (int k = 24; k >= 0; k -= 8) s += char(v >> k); }
+static void wr64(string &s, std::uint64_t v) { wr32(s, std::uint32_t(v >> 32)); wr32(s, std::uint32_t(v)); }
+static string sha1(string_view d) {
+    string out(20, 0);
+    unsigned n = 20;
+    EVP_Digest(d.data(), d.size(), reinterpret_cast<unsigned char *>(out.data()), &n, EVP_sha1(), nullptr);
+    return out;
+}
+static string hex(string_view b) {
+    string s;
+    for (unsigned char c : b) { s += "0123456789abcdef"[c >> 4]; s += "0123456789abcdef"[c & 15]; }
+    return s;
+}
+static string json(string_view v) {
+    string s = "\"";
+    for (unsigned char c : v) {
+        if (c == '"' || c == '\\') { s += '\\'; s += char(c); }
+        else if (c < 32) { char b[8]; std::snprintf(b, sizeof b, "\\u%04x", c); s += b; }
+        else s += char(c);
+    }
+    return s + '"';
+}
+
+// ---------- bencode (input is untrusted: every failure throws) ----------
+struct Ben {
+    enum Kind { None, Int, Str, List, Dict } kind = None;
+    i64 num = 0;
+    string str;
+    std::vector<Ben> list;
+    std::map<string, Ben> dict;
+    const Ben &operator[](const string &k) const {
+        static const Ben none;
+        auto it = dict.find(k);
+        return it == dict.end() ? none : it->second;
+    }
+};
+static Ben bdecode(string_view b, size_t &i, int depth = 0) {
+    auto need = [&](bool ok) { if (!ok) throw std::runtime_error("bencode"); };
+    need(depth <= 32 && i < b.size());
+    auto number = [&](char stop) {
+        need(i < b.size());
+        const bool neg = b[i] == '-';
+        if (neg) ++i;
+        i64 v = 0;
+        int digits = 0;
+        for (; i < b.size() && b[i] != stop; ++i, ++digits) {
+            need(b[i] >= '0' && b[i] <= '9' && digits < 18);
+            v = v * 10 + (b[i] - '0');
+        }
+        need(i < b.size() && digits);
+        ++i;
+        return neg ? -v : v;
+    };
+    auto text = [&] {
+        need(b[i] >= '0' && b[i] <= '9');
+        const i64 n = number(':');
+        need(n <= i64(b.size() - i));
+        string s(b.substr(i, size_t(n)));
+        i += size_t(n);
+        return s;
+    };
+    Ben v;
+    if (b[i] == 'i') { ++i; v.kind = Ben::Int; v.num = number('e'); }
+    else if (b[i] == 'l') {
+        ++i; v.kind = Ben::List;
+        while (i < b.size() && b[i] != 'e') v.list.push_back(bdecode(b, i, depth + 1));
+        need(i < b.size()); ++i;
+    } else if (b[i] == 'd') {
+        ++i; v.kind = Ben::Dict;
+        while (i < b.size() && b[i] != 'e') { string k = text(); v.dict[k] = bdecode(b, i, depth + 1); }
+        need(i < b.size()); ++i;
+    } else { v.kind = Ben::Str; v.str = text(); }
+    return v;
+}
+
+// ---------- speedometer (5 s window; before it fills, the running total, as Stremio's does) ----------
+struct Speed {
+    Clock::time_point t0 = Clock::now();
+    std::array<std::pair<i64, i64>, 5> b{};   // {second, bytes}
+    static i64 sec() { return std::chrono::duration_cast<std::chrono::seconds>(Clock::now().time_since_epoch()).count(); }
+    void add(i64 n) {
+        const i64 s = sec();
+        auto &x = b[size_t(s % 5)];
+        if (x.first != s) x = {s, 0};
+        x.second += n;
+    }
+    double operator()() const {
+        const i64 s = sec();
+        i64 tot = 0;
+        for (auto &x : b) if (x.first > s - 5) tot += x.second;
+        return Clock::now() - t0 < 5s ? double(tot) : double(tot) / 5.0;
+    }
+};
+
+// ---------- wakeup for one waiting coroutine ----------
+struct Event {
+    asio::steady_timer t;
+    bool set = false;
+    explicit Event(asio::any_io_executor ex) : t(ex) {}
+    void fire() { set = true; t.cancel(); }
+    awaitable<void> wait(Clock::duration limit) {
+        if (!set) { t.expires_after(limit); co_await t.async_wait(quiet); }
+        set = false;
+    }
+};
+using EventP = std::shared_ptr<Event>;
+static awaitable<void> sleepFor(Clock::duration d) {
+    asio::steady_timer t(co_await asio::this_coro::executor, d);
+    co_await t.async_wait(quiet);
+}
+
+// ---------- a piece being assembled ----------
+struct PieceBuffer {
+    int length, parts, buffered = 0;
+    int first = 0;                            // where the player landed: blocks before this can wait
+    i64 missing;
+    std::vector<char> state;                  // 0 free, 1 reserved, 2 set
+    string data;
+    std::vector<tcp::endpoint> from;          // who sent each block
+    explicit PieceBuffer(int len) : length(len), parts((len + BLOCK - 1) / BLOCK), missing(len), state(size_t(parts), 0), from(size_t(parts)) {}
+    int size(int i) const { return std::min(BLOCK, length - i * BLOCK); }
+    int reserve(bool head) {                  // head: also the blocks before `first`
+        for (int i = first; i < parts; ++i) if (!state[size_t(i)]) { state[size_t(i)] = 1; return i; }
+        for (int i = 0; head && i < first; ++i) if (!state[size_t(i)]) { state[size_t(i)] = 1; return i; }
+        return -1;
+    }
+    void cancel(int i) { if (state[size_t(i)] == 1) state[size_t(i)] = 0; }
+    bool put(int i, string_view d, const tcp::endpoint &who) {
+        if (state[size_t(i)] != 2) {
+            if (data.empty()) data.resize(size_t(length));
+            std::memcpy(&data[size_t(i) * BLOCK], d.data(), d.size());
+            state[size_t(i)] = 2; from[size_t(i)] = who; ++buffered; missing -= i64(d.size());
+        }
+        return buffered == parts;
+    }
+};
+
+// ---------- disk cache: DIR/<infohash>/<piece number>, plus DIR/<infohash>/info ----------
+// One size limit for every torrent; least recently used pieces go first, never the stretch a reader is about to
+// play. Files are only trusted after their hash is checked on the way back in. If the drive fails or disappears,
+// pieces stay in memory under a small limit instead, and the next torrent opened tries the drive again.
+using Blob = std::shared_ptr<string>;
+struct Cache {
+    static constexpr i64 SMALLEST = 256ll << 20, KEEP_FREE = 500ll << 20, MAX_PENDING = 64ll << 20;
+    using Key = std::pair<string, int>;       // infohash, piece
+    struct Entry { i64 size; std::uint64_t used; };
+    asio::thread_pool disk{1};                // one thread, so writes, reads and deletes stay in order
+    fs::path root;
+    bool open = false;
+    i64 wanted = 2ll << 30;                   // the cacheSize setting; negative is unlimited
+    i64 total = 0, pending = 0, budget = std::numeric_limits<i64>::max();   // budget: what the drive has room for
+    std::uint64_t clock = 0;
+    int readers = 0;
+    std::map<Key, Entry> entries;
+    std::map<std::uint64_t, Key> order;       // oldest first
+
+    template <class F> auto onDisk(F f) -> awaitable<decltype(f())> {   // run f on the disk thread, resume here
+        co_return co_await asio::co_spawn(disk, [f = std::move(f)]() mutable -> awaitable<decltype(f())> { co_return f(); }, asio::use_awaitable);
+    }
+    fs::path dir(const string &ih) const { return root / hex(ih); }
+    i64 limit() const {
+        if (!open) return SMALLEST;
+        const i64 w = wanted < 0 ? std::numeric_limits<i64>::max() : std::max(wanted, SMALLEST);
+        return std::max(std::min(w, budget), SMALLEST / 4);
+    }
+    i64 ahead() const { return std::min(limit() / 2, 8ll << 30) / std::max(readers, 1); }   // read-ahead per reader
+    void measured(i64 freeBytes) { if (freeBytes >= 0) budget = total - pending + freeBytes - KEEP_FREE; }
+    static i64 freeSpace(const fs::path &at) {
+        std::error_code e;
+        const auto sp = fs::space(at, e);
+        return e ? -1 : i64(sp.available);
+    }
+    void touch(const Key &k) {
+        auto it = entries.find(k);
+        if (it == entries.end()) return;
+        order.erase(it->second.used);
+        it->second.used = ++clock;
+        order[clock] = k;
+    }
+    void insert(const Key &k, i64 size) {
+        erase(k);
+        entries[k] = {size, ++clock};
+        order[clock] = k;
+        total += size;
+    }
+    void erase(const Key &k) {
+        auto it = entries.find(k);
+        if (it == entries.end()) return;
+        order.erase(it->second.used);
+        total -= it->second.size;
+        entries.erase(it);
+    }
+    bool holds(const string &ih) const { auto it = entries.lower_bound({ih, 0}); return it != entries.end() && it->first.first == ih; }
+    void removeFile(const Key &k);
+    void trim();
+    void failed(const string &why);
+    awaitable<void> ensureOpen();
+    static bool write(const fs::path &file, const string &data) {
+        std::error_code e;
+        fs::create_directories(file.parent_path(), e);
+        std::ofstream f(file, std::ios::binary | std::ios::trunc);
+        f.write(data.data(), std::streamsize(data.size()));
+        f.close();
+        return !f.fail();
+    }
+    static Blob read(const fs::path &file, i64 most) {
+        std::error_code e;
+        const auto n = fs::file_size(file, e);
+        if (e || i64(n) > most) return nullptr;
+        auto b = std::make_shared<string>(size_t(n), char(0));
+        std::ifstream f(file, std::ios::binary);
+        f.read(b->data(), std::streamsize(n));
+        return f && f.gcount() == std::streamsize(n) ? b : nullptr;
+    }
+};
+static Cache g_cache;
+
+struct Engine;
+struct Wire;
+using EngineP = std::shared_ptr<Engine>;
+using WireP = std::shared_ptr<Wire>;
+using PieceP = std::shared_ptr<PieceBuffer>;
+struct Request { int piece, offset, length, block; size_t slot; PieceP buf; };
+constexpr auto NEVER = Clock::time_point::max();
+
+// ---------- one peer connection ----------
+struct Wire : std::enable_shared_from_this<Wire> {
+    Engine &eng;                              // every coroutine using a wire also holds the engine
+    tcp::endpoint addr;
+    tcp::socket s;
+    bool peerChoking = true, amInterested = false, haveAll = false, closed = false, writing = false, hasPieces = false;
+    std::vector<Request> requests;
+    i64 downloaded = 0;
+    Speed speed;
+    std::vector<char> pieces;
+    string rawBits, out;
+    std::set<int> haves;
+    Clock::time_point deadline = NEVER, chokeCheck = NEVER;
+    int utMetadata = 0;
+    i64 metadataSize = 0;
+    std::map<int, string> metaParts;
+
+    Wire(Engine &e, tcp::endpoint a, tcp::socket so) : eng(e), addr(a), s(std::move(so)) {}
+    void send(int id, string_view payload = {});
+    void interested() { if (!amInterested) { amInterested = true; send(2); } }
+    void uninterested() { if (amInterested) { amInterested = false; send(3); } }
+    void request(Request r) {
+        string p;
+        wr32(p, std::uint32_t(r.piece)); wr32(p, std::uint32_t(r.offset)); wr32(p, std::uint32_t(r.length));
+        requests.push_back(std::move(r));
+        if (deadline == NEVER) deadline = Clock::now() + REQUEST_TIMEOUT;
+        send(6, p);
+    }
+    std::optional<Request> take(int piece, int offset, int length);
+    void failAll();
+    void buildPieces(int n);
+    void destroy(const string &why);
+    void message(string_view m);
+    void extended(string_view p);
+    awaitable<void> run(EngineP keep);
+    awaitable<void> flush(EngineP keep);
+};
+
+struct Reader { int cur = 0, last = 0, block = 0; EventP ev; };     // the piece (and block) a player is on, and the last piece it asked for
+using ReaderP = std::shared_ptr<Reader>;
+struct Selection { int from = 0, to = 0, offset = 0, priority = 0; EventP notify; ReaderP reader; };
+using SelP = std::shared_ptr<Selection>;
+struct File { string path; i64 length = 0, offset = 0; };
+
+// ---------- engine: swarm, piece rules, readers ----------
+struct Engine : std::enable_shared_from_this<Engine> {
+    asio::any_io_executor ex;
+    string ih;
+    bool closed = false, ready = false, scheduled = false;
+    // swarm
+    std::deque<tcp::endpoint> queue;
+    std::map<tcp::endpoint, int> known;
+    int connecting = 0;
+    std::vector<WireP> wires;
+    Speed speed;
+    i64 downloaded = 0;
+    std::map<string, int> gone;
+    int dhtFound = 0, swaps = 0;
+    // torrent
+    string name, hashes;
+    std::vector<File> files;
+    i64 plen = 0, total = 0;
+    int npieces = 0;
+    std::vector<PieceP> pieces;               // null while we have the piece
+    std::vector<std::vector<WireP>> reservations;
+    std::vector<char> have;
+    std::vector<Blob> store;                  // pieces still in memory: not yet written, or no working drive
+    std::vector<ReaderP> readers;
+    std::vector<char> critical;
+    std::vector<SelP> selection;
+    std::set<EventP> waiters;
+    std::map<int, std::vector<PieceBuffer>> failed;   // corrupt copies, kept until a good one shows who lied
+    std::set<tcp::endpoint> banned, trusted;          // trusted: sent part of a piece that checked out
+
+    Engine(asio::any_io_executor e, string h) : ex(e), ih(std::move(h)) {}
+    void start();
+    void spawn(awaitable<void> a) { asio::co_spawn(ex, std::move(a), asio::detached); }
+
+    // --- swarm ---
+    void add(const tcp::endpoint &a) {
+        if (!a.port() || a.address().is_unspecified() || !known.emplace(a, 0).second) return;
+        queue.push_back(a);
+        drain();
+    }
+    void drain() {
+        while (!closed && !queue.empty() && int(wires.size()) + connecting < g_connections) {
+            auto a = queue.front();
+            queue.pop_front();
+            ++connecting;
+            spawn(connect(shared_from_this(), a));
+        }
+    }
+    awaitable<void> connect(EngineP self, tcp::endpoint a) {
+        tcp::socket s(ex);
+        string why;
+        std::array<char, 68> hs{};
+        auto [e1] = co_await s.async_connect(a, asio::cancel_after(CONNECT_TIMEOUT, quiet));
+        if (e1) why = e1 == asio::error::operation_aborted ? "connect timeout" : "refused";
+        else {
+            boost::system::error_code ig;
+            s.set_option(tcp::no_delay(true), ig);
+            string reserved(8, 0);
+            reserved[5] = 0x10;                // extension protocol
+            reserved[7] = 0x04;                // fast extension
+            const string h = "\x13" "BitTorrent protocol" + reserved + ih + PEER_ID;
+            co_await asio::async_write(s, asio::buffer(h), quiet);
+            auto [e2, n] = co_await asio::async_read(s, asio::buffer(hs), asio::cancel_after(HANDSHAKE_TIMEOUT, quiet));
+            if (e2) why = e2 == asio::error::operation_aborted ? "handshake timeout" : "handshake dropped";
+            else if (hs[0] != 19 || std::memcmp(hs.data() + 28, ih.data(), 20)) why = "wrong hash";
+        }
+        --connecting;
+        if (closed) co_return;
+        if (!why.empty()) { retry(a, why); co_return; }
+        auto w = std::make_shared<Wire>(*this, a, std::move(s));
+        wires.push_back(w);
+        if (hs[25] & 0x10) w->send(20, string(1, 0) + "d1:md11:ut_metadatai1ee1:v15:Colosseum 0.0.1e");
+        if (hs[27] & 0x04) w->send(15);        // have none
+        if (ready) w->buildPieces(npieces);
+        if (!selection.empty()) w->interested();
+        w->chokeCheck = Clock::now() + 5s;
+        co_await w->run(self);
+    }
+    static awaitable<void> requeue(EngineP self, tcp::endpoint a, int wait) {
+        co_await sleepFor(std::chrono::seconds(wait));
+        if (!self->closed) { self->queue.push_back(a); self->drain(); }
+    }
+    void retry(const tcp::endpoint &a, const string &why) {
+        ++gone[why];
+        int &n = known[a];
+        if (n < 3 && !closed && !banned.count(a)) spawn(requeue(shared_from_this(), a, RECONNECT_WAIT[n++]));
+        drain();
+    }
+
+    // --- metadata ---
+    void wantMetadata(Wire &w) {
+        if (ready || w.utMetadata <= 0 || w.utMetadata > 255 || w.metadataSize <= 0 || w.metadataSize > MAX_METADATA) return;
+        for (int i = 0; i64(i) * BLOCK < w.metadataSize; ++i)
+            w.send(20, string(1, char(w.utMetadata)) + "d8:msg_typei0e5:piecei" + std::to_string(i) + "ee");
+    }
+    void metadataPiece(Wire &w, i64 i, string_view d) {
+        const i64 n = (w.metadataSize + BLOCK - 1) / BLOCK;
+        if (ready || w.metadataSize > MAX_METADATA || i < 0 || i >= n || d.size() > size_t(BLOCK)) return;
+        w.metaParts[int(i)] = string(d);
+        if (i64(w.metaParts.size()) < n) return;
+        string raw;
+        for (auto &p : w.metaParts) raw += p.second;
+        w.metaParts.clear();
+        if (sha1(raw) != ih) return;
+        onMetadata(raw);
+        if (g_cache.open) asio::post(g_cache.disk, [file = g_cache.dir(ih) / "info", raw] { Cache::write(file, raw); });
+    }
+    void onMetadata(const string &raw) {
+        size_t at = 0;
+        const Ben info = bdecode(raw, at);
+        std::vector<File> fs;
+        i64 off = 0;
+        auto addFile = [&](string n, i64 len) {
+            if (len < 0 || len > (i64(1) << 45)) throw std::runtime_error("file length");
+            fs.push_back({std::move(n), len, off});
+            off += len;
+        };
+        if (info["files"].kind == Ben::List) {
+            for (auto &f : info["files"].list) {
+                string p = info["name"].str;     // paths start with the torrent's own folder, as Stremio's do
+                for (auto &x : f["path"].list) p += '/' + x.str;
+                addFile(p, f["length"].num);
+            }
+        } else addFile(info["name"].str, info["length"].num);
+        const i64 pl = info["piece length"].num;
+        const string &h = info["pieces"].str;
+        if (pl <= 0 || pl > (1 << 28) || off <= 0 || h.size() % 20 || i64(h.size() / 20) != (off + pl - 1) / pl) throw std::runtime_error("bad torrent");
+        name = info["name"].str; files = std::move(fs); total = off; plen = pl; hashes = h; npieces = int(h.size() / 20);
+        for (int i = 0; i < npieces; ++i) pieces.push_back(std::make_shared<PieceBuffer>(pieceLen(i)));
+        reservations.resize(size_t(npieces));
+        store.resize(size_t(npieces));
+        have.resize(size_t(npieces));
+        critical.resize(size_t(npieces));
+        std::vector<Cache::Key> wrong;
+        for (auto it = g_cache.entries.lower_bound({ih, 0}); it != g_cache.entries.end() && it->first.first == ih; ++it) {
+            const int i = it->first.second;
+            if (i >= npieces || it->second.size != pieceLen(i)) { wrong.push_back(it->first); continue; }
+            have[size_t(i)] = 1;
+            pieces[size_t(i)].reset();
+        }
+        for (auto &k : wrong) { g_cache.erase(k); g_cache.removeFile(k); }
+        ready = true;
+        for (auto &w : wires) w->buildPieces(npieces);
+        wake();
+        tick();
+    }
+    int pieceLen(int i) const { return int(i < npieces - 1 ? plen : total - plen * (npieces - 1)); }
+    void wake() { auto ws = waiters; for (auto &w : ws) w->fire(); }
+
+    void retire();
+    awaitable<void> timers(EngineP self) {
+        auto used = Clock::now();
+        while (!closed) {
+            co_await sleepFor(100ms);
+            const auto now = Clock::now();
+            if (!readers.empty() || !waiters.empty()) used = now;
+            else if (now - used > IDLE_TIMEOUT) { retire(); co_return; }
+            auto ws = wires;
+            for (auto &w : ws) {
+                if (w->closed) continue;
+                if (now > w->deadline) { w->destroy("request timeout"); continue; }
+                if (w->peerChoking && now > w->chokeCheck) {
+                    if (int(queue.size()) > 2 * (g_connections - int(wires.size())) && w->amInterested) w->destroy("choke timeout");
+                    else w->chokeCheck = now + 5s;
+                }
+            }
+        }
+    }
+
+    // --- selections ---
+    int window() const { return int(std::min<i64>(npieces, std::max<i64>(g_cache.ahead() / plen, 5))); }   // pieces to fetch past a reader
+    int reach(const Selection &s) const { return std::min(s.to, s.reader->cur + window()); }
+    bool wantedSoon(int i) const {
+        const int w = window();
+        return std::any_of(readers.begin(), readers.end(), [&](auto &r) { return i >= r->cur && i <= std::min(r->last, r->cur + w); });
+    }
+    void forget(int i) {                       // the piece is gone from the cache
+        const size_t u = size_t(i);
+        have[u] = 0; critical[u] = 0; store[u].reset();
+        pieces[u] = std::make_shared<PieceBuffer>(pieceLen(i));
+    }
+    void select(int from, int to, int priority, EventP notify, ReaderP reader) {
+        auto s = std::make_shared<Selection>();
+        s->reader = std::move(reader);
+        s->from = from; s->to = to; s->priority = priority; s->notify = std::move(notify);
+        selection.push_back(s);
+        std::stable_sort(selection.begin(), selection.end(), [](auto &a, auto &b) { return a->priority > b->priority; });
+        refresh();
+    }
+    void refresh() { gc(); interest(); tick(); }
+    void interest() { for (auto &w : wires) selection.empty() ? w->uninterested() : w->interested(); }
+    void gc() {                                // move past finished pieces; drop finished selections
+        for (size_t i = 0; i < selection.size();) {
+            auto s = selection[i];
+            const int old = s->offset;
+            while (!pieces[size_t(s->from + s->offset)] && s->from + s->offset < s->to) ++s->offset;
+            if (old != s->offset) s->notify->fire();
+            if (s->to == s->from + s->offset && !pieces[size_t(s->to)]) {
+                selection.erase(selection.begin() + i64(i));
+                s->notify->fire();
+                interest();
+                continue;
+            }
+            ++i;
+        }
+    }
+
+    // --- requesting ---
+    void tick() {
+        if (scheduled || !ready || closed) return;
+        scheduled = true;
+        asio::post(ex, [self = shared_from_this()] { self->update(); });
+    }
+    void update() {
+        scheduled = false;
+        if (closed || (g_cache.open && g_cache.pending > Cache::MAX_PENDING)) return;   // the drive is behind; writes finishing tick again
+        auto ws = wires;
+        for (auto &w : ws) {
+            if (w->peerChoking || !w->hasPieces || w->closed) continue;
+            if (w->downloaded) { if (!selectFor(w, false)) selectFor(w, true); }
+            else if (w->requests.empty()) {    // untested peer: one request, from the end of the selections
+                bool done = false;
+                for (auto s = selection.rbegin(); s != selection.rend() && !done; ++s)
+                    for (int j = reach(**s); j >= (*s)->from + (*s)->offset && !done; --j)
+                        done = w->pieces[size_t(j)] && onRequest(w, j, false, true);
+            }
+        }
+    }
+    int requestsNumber() const {               // one budget: many blocks each for few peers, few each for many
+        int un = 0;
+        for (auto &w : wires) un += !w->peerChoking;
+        const double nr = 1 - std::clamp((un - 1) / 29.0, 0.0, 1.0);
+        return int(std::lround(45 * nr * nr * nr * nr + 5));
+    }
+    bool selectFor(const WireP &w, bool hotswapping) {
+        const int mx = requestsNumber();
+        if (int(w->requests.size()) >= mx) return true;
+        // Slow peers leave a piece alone when faster peers holding it would finish it first.
+        const double sp = w->speed(), mine = sp > 0 ? sp : 1, secs = mx * double(BLOCK) / mine;
+        const bool fast = mine > SPEED_THRESHOLD;
+        std::vector<std::pair<const Wire *, double>> faster;
+        if (!fast) for (auto &o : wires) {
+            const double os = o->speed();
+            if (os >= SPEED_THRESHOLD && os > mine && o->hasPieces) faster.push_back({o.get(), os});
+        }
+        int tries = 10;
+        size_t ptr = 0;
+        auto rank = [&](int i) {
+            if (fast || !tries) return true;
+            double missing = double(pieces[size_t(i)]->missing);
+            for (; ptr < faster.size(); ++ptr) {
+                if (!faster[ptr].first->pieces[size_t(i)]) continue;
+                missing -= faster[ptr].second * secs;
+                if (missing <= 0) { --tries; return false; }
+            }
+            return true;
+        };
+        for (size_t i = 0; i < selection.size(); ++i) {
+            auto s = selection[i];
+            const int end = reach(*s), later = std::max(1, int(HEAD_AFTER / plen));
+            std::deque<int> heads;             // pieces whose first part was put off
+            for (int at = s->from + s->offset; at <= end || !heads.empty();) {
+                const bool head = !heads.empty() && (at > end || at - heads.front() > later);
+                const int j = head ? heads.front() : at++;
+                if (head) heads.pop_front();
+                if (!pieces[size_t(j)] || !w->pieces[size_t(j)] || !rank(j)) continue;
+                if (!head && pieces[size_t(j)]->first) heads.push_back(j);
+                while (int(w->requests.size()) < mx && onRequest(w, j, critical[size_t(j)] || hotswapping, head)) {}
+                if (int(w->requests.size()) < mx) continue;
+                if (s->priority) {             // take turns between equal readers
+                    size_t last = i;
+                    for (size_t k = i; k < selection.size() && selection[k]->priority; ++k) last = k;
+                    std::rotate(selection.begin() + i64(i), selection.begin() + i64(i) + 1, selection.begin() + i64(last) + 1);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+    bool hotswap(const WireP &w, int index) {  // take blocks back from the slowest peer working on this piece
+        const double sp = w->speed();
+        if (sp < BLOCK) return false;
+        auto &r = reservations[size_t(index)];
+        WireP slow;
+        double slowest = std::numeric_limits<double>::infinity();
+        for (auto &o : r) {
+            if (!o || o == w) continue;
+            const double os = o->speed();
+            if (os >= SPEED_THRESHOLD || 2 * os > sp || os > slowest) continue;
+            slow = o; slowest = os;
+        }
+        if (!slow) return false;
+        for (auto &o : r) if (o == slow) o.reset();
+        for (auto &q : slow->requests) if (q.piece == index) pieces[size_t(index)]->cancel(q.block);
+        ++swaps;
+        return true;
+    }
+    bool onRequest(const WireP &w, int index, bool hot, bool head) {
+        auto p = pieces[size_t(index)];
+        if (!p) return false;
+        int b = p->reserve(head);
+        if (b < 0 && hot && hotswap(w, index)) b = p->reserve(head);
+        if (b < 0) return false;
+        auto &r = reservations[size_t(index)];
+        size_t k = 0;
+        while (k < r.size() && r[k]) ++k;
+        if (k == r.size()) r.push_back(w); else r[k] = w;
+        w->request({index, b * BLOCK, p->size(b), b, k, p});
+        return true;
+    }
+    void requestDone(const WireP &w, const Request &q, const string_view *data) {   // data is null when it failed
+        auto &r = reservations[size_t(q.piece)];
+        if (q.slot < r.size() && r[q.slot] == w) r[q.slot].reset();
+        if (closed) return;
+        if (q.buf == pieces[size_t(q.piece)]) {
+            if (!data) q.buf->cancel(q.block);
+            else if (q.buf->put(q.block, *data, w->addr)) pieceDone(q.piece, *q.buf);
+            else if (plen > BIG_PIECE) for (auto &x : readers) if (x->cur == q.piece) x->ev->fire();
+        }
+        tick();
+    }
+    void pieceDone(int i, PieceBuffer &b) {
+        const size_t u = size_t(i);
+        reservations[u].clear();
+        if (string_view(hashes).substr(u * 20, 20) != sha1(b.data)) {
+            critical[u] = 0;
+            pieces[u] = std::make_shared<PieceBuffer>(pieceLen(i));
+            for (auto &a : b.from) trusted.erase(a);   // any of them could be the liar; they can earn it back
+            ++gone["bad piece"];
+            if (failed[i].size() < 4) failed[i].push_back(std::move(b));
+            return;
+        }
+        blame(i, b);
+        for (auto &a : b.from) if (!banned.count(a)) trusted.insert(a);
+        store[u] = std::make_shared<string>(std::move(b.data));
+        have[u] = 1;
+        pieces[u].reset();
+        g_cache.insert({ih, i}, i64(store[u]->size()));
+        if (g_cache.open) spawn(save(shared_from_this(), i, store[u]));
+        g_cache.trim();
+        string p;
+        wr32(p, std::uint32_t(i));
+        for (auto &w : wires) w->send(4, p);
+        gc();
+        wake();
+    }
+
+    void blame(int i, const PieceBuffer &good) {
+        auto it = failed.find(i);
+        if (it == failed.end()) return;
+        for (auto &bad : it->second) for (int k = 0; k < bad.parts; ++k) {
+            const size_t at = size_t(k) * BLOCK, n = size_t(bad.size(k));
+            if (!std::memcmp(&bad.data[at], &good.data[at], n) || !banned.insert(bad.from[size_t(k)]).second) continue;
+            std::cerr << "piece " << i << " block " << k << ": wrong data from " << bad.from[size_t(k)] << ", banned" << std::endl;
+            auto ws = wires;
+            for (auto &w : ws) if (w->addr == bad.from[size_t(k)]) w->destroy("sent bad data");
+        }
+        failed.erase(i);
+    }
+
+    awaitable<void> save(EngineP self, int i, Blob data) {
+        const i64 n = i64(data->size());
+        g_cache.pending += n;
+        const auto root = g_cache.root, file = g_cache.dir(ih) / std::to_string(i);
+        const i64 left = co_await g_cache.onDisk([root, file, data] { return Cache::write(file, *data) ? std::max<i64>(Cache::freeSpace(root), 0) : i64(-1); });
+        g_cache.pending -= n;
+        if (left < 0) g_cache.failed("write failed");
+        else {
+            if (store[size_t(i)] == data && g_cache.open) store[size_t(i)].reset();
+            g_cache.measured(left);
+            g_cache.trim();
+        }
+        if (closed && !g_cache.open) g_cache.erase({ih, i});
+        tick();
+    }
+    awaitable<Blob> load(int i) {              // null when the file is missing or damaged
+        const auto root = g_cache.root, file = g_cache.dir(ih) / std::to_string(i);
+        const string want = hashes.substr(size_t(i) * 20, 20);
+        const i64 len = pieceLen(i);
+        auto [b, alive] = co_await g_cache.onDisk([root, file, want, len] {
+            auto d = Cache::read(file, len);
+            if (d && sha1(*d) != want) d.reset();
+            std::error_code e;
+            if (d) fs::last_write_time(file, fs::file_time_type::clock::now(), e);   // so a restart knows what was used last
+            return std::pair<Blob, bool>(d, d || fs::exists(root, e));
+        });
+        if (!alive) g_cache.failed("drive is gone");
+        co_return b;
+    }
+
+    // In big pieces, blocks from peers that have proved honest play as they arrive; the rest wait for the whole
+    // piece to check out. (Stremio plays them all unchecked.) Returns what can be played from `skip` on.
+    string early(int piece, i64 skip) {
+        const auto &p = pieces[size_t(piece)];
+        if (plen <= BIG_PIECE || !p) return {};
+        i64 to = skip;
+        for (int b = int(skip / BLOCK); b < p->parts && p->state[size_t(b)] == 2 && trusted.count(p->from[size_t(b)]); ++b) to = i64(b) * BLOCK + p->size(b);
+        return to > skip ? p->data.substr(size_t(skip), size_t(to - skip)) : string();
+    }
+    void aim(int piece) {                      // fetch from where the players are, not from the start of the piece
+        if (plen <= BIG_PIECE || !pieces[size_t(piece)]) return;
+        int b = std::numeric_limits<int>::max();
+        for (auto &x : readers) if (x->cur == piece) b = std::min(b, x->block);
+        pieces[size_t(piece)]->first = b;
+    }
+
+    // --- reading: pieces in order ---
+    awaitable<void> read(File f, i64 start, i64 end, std::shared_ptr<tcp::socket> out, std::shared_ptr<bool> playerGone, EventP ev) {
+        const i64 off = start + f.offset;
+        int piece = int(off / plen);
+        const int last = int((end + f.offset) / plen);
+        const int crit = std::max(1, int(std::min(1048576.0 / double(plen), 4.0)));
+        i64 skip = off - piece * plen, missing = end - start + 1;
+        auto me = std::make_shared<Reader>(Reader{piece, last, int(skip / BLOCK), ev});
+        readers.push_back(me);
+        ++g_cache.readers;
+        waiters.insert(ev);
+        aim(piece);
+        select(piece, last, 1, ev, me);
+        while (missing > 0 && !*playerGone && !closed) {
+            me->cur = piece;
+            me->block = int(skip / BLOCK);
+            if (!have[size_t(piece)]) {
+                if (string b = early(piece, skip); !b.empty()) {
+                    if (i64(b.size()) > missing) b.resize(size_t(missing));
+                    auto [e, wrote] = co_await asio::async_write(*out, asio::buffer(b), quiet);
+                    if (e) break;
+                    skip += i64(b.size()); missing -= i64(b.size());
+                    if (skip == pieceLen(piece)) { skip = 0; ++piece; tick(); }
+                    continue;
+                }
+                aim(piece);
+                if (std::none_of(selection.begin(), selection.end(), [&](auto &s) { return s->from + s->offset <= piece && piece <= s->to; }))
+                    select(piece, last, 1, ev, me);
+                for (int k = 0; k < crit && piece + k < npieces; ++k) critical[size_t(piece + k)] = 1;
+                refresh();
+                ev->set = false;               // nothing can arrive between here and the wait: one thread
+                co_await ev->wait(24h);
+                continue;
+            }
+            auto hold = store[size_t(piece)];
+            if (!hold) {
+                hold = co_await load(piece);
+                if (*playerGone || closed) break;
+                if (!hold) {                   // fetch it again
+                    if (have[size_t(piece)] && !store[size_t(piece)]) { g_cache.erase({ih, piece}); forget(piece); }
+                    continue;
+                }
+            }
+            g_cache.touch({ih, piece});
+            tick();                            // the reader moved, so the window did too
+            const i64 n = std::min(missing, i64(hold->size()) - skip);
+            auto [e, wrote] = co_await asio::async_write(*out, asio::buffer(hold->data() + skip, size_t(n)), quiet);
+            if (e) break;
+            skip = 0; missing -= n; ++piece;
+        }
+        waiters.erase(ev);
+        std::erase(readers, me);
+        --g_cache.readers;
+        if (std::erase_if(selection, [&](auto &s) { return s->notify == ev; }) && !closed) refresh();
+    }
+
+    string stats(int idx) const {
+        int un = 0;
+        for (auto &w : wires) un += !w->peerChoking;
+        string why;
+        for (auto &g : gone) why += (why.empty() ? "" : ",") + json(g.first) + ":" + std::to_string(g.second);
+        string s = "{\"peers\":" + std::to_string(wires.size()) + ",\"unchoked\":" + std::to_string(un) + ",\"queued\":" + std::to_string(queue.size()) +
+            ",\"downloaded\":" + std::to_string(downloaded) + ",\"downloadSpeed\":" + std::to_string(speed()) + ",\"hotswaps\":" + std::to_string(swaps) +
+            ",\"dht_found\":" + std::to_string(dhtFound) + ",\"known\":" + std::to_string(known.size()) +
+            ",\"cacheUsed\":" + std::to_string(g_cache.total) + ",\"cacheLimit\":" + std::to_string(g_cache.limit()) + ",\"cacheOnDisk\":" + (g_cache.open ? "true" : "false") +
+            ",\"closed_why\":{" + why + "}";
+        if (ready && idx >= 0 && idx < int(files.size()) && files[size_t(idx)].length > 0) {
+            auto &f = files[size_t(idx)];
+            const int a = int(f.offset / plen), z = int((f.offset + f.length - 1) / plen);
+            int got = 0;
+            for (int i = a; i <= z; ++i) got += have[size_t(i)];
+            s += ",\"streamLen\":" + std::to_string(f.length) + ",\"streamProgress\":" + std::to_string(double(got) / (z - a + 1));
+        }
+        return s + "}";
+    }
+    void close() {
+        closed = true;
+        auto ws = wires;
+        for (auto &w : ws) w->destroy("removed");
+        queue.clear();
+        for (auto &r : reservations) r.clear();
+        for (auto &p : store) p.reset();       // a reader or a disk write holds its own reference to its piece
+        if (!g_cache.open) for (int i = 0; i < npieces; ++i) g_cache.erase({ih, i});
+        wake();
+    }
+
+    // --- finding peers ---
+    void compact(string_view b) {
+        for (size_t i = 0; i + 6 <= b.size(); i += 6) add({asio::ip::address_v4(rd32(&b[i])), rd16(&b[i + 4])});
+    }
+    static awaitable<size_t> askTracker(udp::socket &s, udp::endpoint to, string pkt, std::uint32_t tid, std::array<char, 4096> &buf) {
+        for (int k = 0; k < 2; ++k) {
+            co_await s.async_send_to(asio::buffer(pkt), to, quiet);
+            udp::endpoint from;
+            auto [e, n] = co_await s.async_receive_from(asio::buffer(buf), from, asio::cancel_after(3s, quiet));
+            if (!e && from == to && n >= 16 && rd32(&buf[4]) == tid) co_return n;
+        }
+        co_return 0;
+    }
+    awaitable<void> announceUdp(EngineP self, string host, string port) {
+        udp::resolver res(ex);
+        auto [er, eps] = co_await res.async_resolve(udp::v4(), host, port, asio::cancel_after(5s, quiet));
+        if (er || eps.empty()) co_return;
+        udp::socket s(ex, udp::v4());
+        const udp::endpoint to = *eps.begin();
+        std::array<char, 4096> buf;
+        auto tid = std::uint32_t(g_rng());
+        string p;
+        wr64(p, 0x41727101980ull); wr32(p, 0); wr32(p, tid);
+        if (!co_await askTracker(s, to, p, tid, buf) || rd32(&buf[0]) != 0) co_return;
+        string q(&buf[8], 8);
+        tid = std::uint32_t(g_rng());
+        wr32(q, 1); wr32(q, tid); q += ih + PEER_ID;
+        wr64(q, 0); wr64(q, 1ull << 30); wr64(q, 0);
+        wr32(q, 2); wr32(q, 0); wr32(q, tid); wr32(q, 200);
+        q += char(CLAIMED_PORT >> 8); q += char(CLAIMED_PORT & 255);
+        const size_t n = co_await askTracker(s, to, q, tid, buf);
+        if (n >= 26 && rd32(&buf[0]) == 1 && !closed) compact({&buf[20], n - 20});
+    }
+    awaitable<void> announceHttps(EngineP self, string host, string port, string path) {
+        // Certificates are not checked: a tracker only suggests addresses, and every piece is hash-checked.
+        asio::ssl::context ctx(asio::ssl::context::tls_client);
+        asio::ssl::stream<tcp::socket> s(ex, ctx);
+        tcp::resolver res(ex);
+        auto [er, eps] = co_await res.async_resolve(tcp::v4(), host, port, asio::cancel_after(5s, quiet));
+        if (er) co_return;
+        auto [ec, ep] = co_await asio::async_connect(s.next_layer(), eps, asio::cancel_after(5s, quiet));
+        if (ec) co_return;
+        SSL_set_tlsext_host_name(s.native_handle(), host.c_str());
+        auto [eh] = co_await s.async_handshake(asio::ssl::stream_base::client, asio::cancel_after(5s, quiet));
+        if (eh) co_return;
+        auto esc = [](string_view b) {
+            string o;
+            for (unsigned char c : b) { o += '%'; o += "0123456789ABCDEF"[c >> 4]; o += "0123456789ABCDEF"[c & 15]; }
+            return o;
+        };
+        const string rq = "GET " + path + "?info_hash=" + esc(ih) + "&peer_id=" + esc(PEER_ID) + "&port=" + std::to_string(CLAIMED_PORT) +
+            "&uploaded=0&downloaded=0&left=1073741824&compact=1&numwant=200&event=started HTTP/1.0\r\nHost: " + host + "\r\n\r\n";
+        co_await asio::async_write(s, asio::buffer(rq), quiet);
+        string body;
+        co_await asio::async_read(s, asio::dynamic_buffer(body, 1 << 20), asio::cancel_after(8s, quiet));
+        const auto at = body.find("\r\n\r\n");
+        if (at == string::npos || closed) co_return;
+        try {
+            size_t i = at + 4;
+            const Ben d = bdecode(body, i);
+            auto &ps = d["peers"];
+            if (ps.kind == Ben::Str) compact(ps.str);
+            else for (auto &x : ps.list) {
+                boost::system::error_code e;
+                auto a = asio::ip::make_address_v4(x["ip"].str, e);
+                if (!e) add({a, std::uint16_t(x["port"].num)});
+            }
+        } catch (const std::exception &) {}
+    }
+
+    using NodeId = std::array<unsigned char, 20>;
+    struct Lookup {
+        udp::socket s;
+        Event round;
+        std::map<udp::endpoint, NodeId> cand;  // distance to the torrent
+        std::set<udp::endpoint> asked;
+        std::map<string, udp::endpoint> wait;
+        bool over = false;
+        explicit Lookup(asio::any_io_executor e) : s(e, udp::endpoint(udp::v4(), 0)), round(e) {}
+    };
+    static awaitable<void> dhtListen(EngineP self, std::shared_ptr<Lookup> L) {
+        std::array<char, 4096> b;
+        udp::endpoint from;
+        while (!L->over && !self->closed) {
+            auto [e, n] = co_await L->s.async_receive_from(asio::buffer(b), from, quiet);
+            if (L->over || e == asio::error::operation_aborted) co_return;
+            if (e) continue;                   // "port unreachable" from one node; keep listening
+            try {
+                size_t i = 0;
+                const Ben m = bdecode({b.data(), n}, i);
+                auto w = L->wait.find(m["t"].str);
+                if (w == L->wait.end() || w->second != from) continue;
+                L->wait.erase(w);
+                auto &r = m["r"];
+                for (auto &v : r["values"].list) if (v.str.size() == 6) { self->compact(v.str); ++self->dhtFound; }
+                const string &ns = r["nodes"].str;
+                for (size_t k = 0; k + 26 <= ns.size(); k += 26) {
+                    const udp::endpoint a(asio::ip::address_v4(rd32(&ns[k + 20])), rd16(&ns[k + 24]));
+                    NodeId d;
+                    for (size_t j = 0; j < 20; ++j) d[j] = static_cast<unsigned char>(ns[k + j] ^ self->ih[j]);
+                    if (a.port() && !L->asked.count(a)) L->cand[a] = d;
+                }
+            } catch (const std::exception &) {}
+            if (L->wait.empty()) L->round.fire();
+        }
+    }
+    awaitable<void> dhtLookup(EngineP self) {  // BEP 5 get_peers, read-only (BEP 43)
+        static const std::pair<const char *, const char *> routers[] = {{"router.bittorrent.com", "6881"}, {"dht.transmissionbt.com", "6881"},
+                                                                        {"router.utorrent.com", "6881"}, {"dht.libtorrent.org", "25401"}};
+        auto L = std::make_shared<Lookup>(ex);
+        const string me = randomBytes(20);
+        udp::resolver res(ex);
+        NodeId farthest;
+        farthest.fill(255);
+        for (auto &r : routers) {
+            auto [e, eps] = co_await res.async_resolve(udp::v4(), r.first, r.second, asio::cancel_after(3s, quiet));
+            if (!e) for (auto &x : eps) L->cand[x.endpoint()] = farthest;
+        }
+        spawn(dhtListen(self, L));
+        for (int rounds = 0; !closed && rounds < 40; ++rounds) {
+            std::vector<std::pair<NodeId, udp::endpoint>> near_;
+            for (auto &c : L->cand) near_.push_back({c.second, c.first});
+            std::sort(near_.begin(), near_.end());
+            const auto closest = near_.begin() + i64(std::min<size_t>(8, near_.size()));
+            if (rounds > 6 && std::all_of(near_.begin(), closest, [&](auto &x) { return L->asked.count(x.second) > 0; })) break;
+            int sent = 0;
+            L->wait.clear();
+            L->round.set = false;
+            for (auto &x : near_) {
+                if (sent == 16) break;
+                if (!L->asked.insert(x.second).second) continue;
+                const string t = randomBytes(2);
+                L->wait[t] = x.second;
+                ++sent;
+                const string q = "d1:ad2:id20:" + me + "9:info_hash20:" + ih + "e1:q9:get_peers2:roi1e1:t2:" + t + "1:y1:qe";
+                boost::system::error_code e;
+                L->s.send_to(asio::buffer(q), x.second, 0, e);
+            }
+            if (!sent) break;
+            co_await L->round.wait(2s);
+        }
+        L->over = true;
+        boost::system::error_code e;
+        L->s.close(e);
+    }
+    awaitable<void> restore() {                // anything kept from last time
+        co_await g_cache.ensureOpen();
+        if (!g_cache.open) co_return;
+        const auto raw = co_await g_cache.onDisk([file = g_cache.dir(ih) / "info"] { return Cache::read(file, MAX_METADATA); });
+        if (!raw || closed || sha1(*raw) != ih) co_return;
+        try { onMetadata(*raw); } catch (const std::exception &) {}
+    }
+    void announce(const string &url) {
+        static const std::regex re(R"((udp|https)://([^:/]+):(\d+)(/.*)?)");
+        std::smatch m;
+        if (!std::regex_match(url, m, re)) return;
+        if (m[1] == "udp") spawn(announceUdp(shared_from_this(), m[2], m[3]));
+        else spawn(announceHttps(shared_from_this(), m[2], m[3], m[4]));
+    }
+    awaitable<void> search(EngineP self) {
+        co_await restore();
+        while (!closed) {
+            spawn(dhtLookup(self));
+            for (auto &u : g_trackers) announce(u);
+            for (auto &u : g_extraTrackers[ih]) announce(u);
+            // Short sleeps, so a removed engine is freed promptly.
+            for (int k = 0; k < 40 && !closed; ++k) co_await sleepFor(1s);
+            for (int k = 0; k < 90 && !closed && queue.size() >= 40; ++k) co_await sleepFor(1s);
+        }
+    }
+};
+
+static std::map<string, EngineP> g_engines;
+
+void Engine::retire() {
+    close();
+    g_engines.erase(ih);                       // pieces on disk stay for next time
+}
+
+// ---------- disk cache, the parts that know about engines ----------
+void Cache::removeFile(const Key &k) {
+    if (!open) return;
+    const bool last = !holds(k.first) && !g_engines.count(k.first);
+    asio::post(disk, [d = dir(k.first), i = k.second, last] {
+        std::error_code e;
+        fs::remove(d / std::to_string(i), e);
+        if (last) { fs::remove(d / "info", e); fs::remove(d, e); }
+    });
+}
+void Cache::trim() {
+    for (auto it = order.begin(); it != order.end() && total > limit();) {
+        const Key k = (it++)->second;
+        auto g = g_engines.find(k.first);
+        const bool live = g != g_engines.end() && g->second->ready;
+        if (live && g->second->wantedSoon(k.second)) continue;
+        erase(k);
+        if (live) g->second->forget(k.second);
+        removeFile(k);
+    }
+}
+void Cache::failed(const string &why) {
+    if (!open) return;
+    open = false;
+    std::cerr << "cache: " << why << ", keeping pieces in memory" << std::endl;
+    std::vector<Key> gone;
+    for (auto &x : entries) {
+        auto g = g_engines.find(x.first.first);
+        if (g == g_engines.end() || !g->second->ready || !g->second->store[size_t(x.first.second)]) gone.push_back(x.first);
+    }
+    for (auto &k : gone) {
+        erase(k);
+        auto g = g_engines.find(k.first);
+        if (g != g_engines.end() && g->second->ready) g->second->forget(k.second);
+    }
+    trim();
+    for (auto &g : g_engines) if (g.second->ready) { g.second->wake(); g.second->refresh(); }
+}
+awaitable<void> Cache::ensureOpen() {
+    if (open || root.empty()) co_return;
+    struct Found { fs::file_time_type at; Key key; i64 size; };
+    struct Scan { bool ok = false; i64 left = -1; std::vector<Found> found; };
+    Scan sc = co_await onDisk([root = root] {
+        Scan sc;
+        std::error_code e;
+        fs::create_directories(root, e);
+        if (!write(root / "probe", "ok")) return sc;
+        fs::remove(root / "probe", e);
+        for (auto &d : fs::directory_iterator(root, e)) {
+            const string h = d.path().filename().string();
+            if (h.size() != 40 || h.find_first_not_of("0123456789abcdef") != string::npos || !d.is_directory(e)) continue;
+            string ih;
+            for (size_t i = 0; i < 40; i += 2) ih += char(std::stoi(h.substr(i, 2), nullptr, 16));
+            for (auto &f : fs::directory_iterator(d.path(), e)) {
+                const string name = f.path().filename().string();
+                if (name.empty() || name.size() > 8 || name.find_first_not_of("0123456789") != string::npos) continue;
+                std::error_code bad;
+                const auto size = f.file_size(bad);
+                const auto at = f.last_write_time(bad);
+                if (!bad) sc.found.push_back({at, {ih, std::stoi(name)}, i64(size)});
+            }
+        }
+        std::sort(sc.found.begin(), sc.found.end(), [](auto &a, auto &b) { return a.at < b.at; });
+        sc.left = freeSpace(root);
+        sc.ok = true;
+        return sc;
+    });
+    if (!sc.ok || open) co_return;             // or another torrent opened it meanwhile
+    open = true;
+    for (auto &f : sc.found) {
+        auto g = g_engines.find(f.key.first);
+        if (entries.count(f.key)) continue;
+        if (g != g_engines.end() && g->second->ready) {   // running from memory since the drive failed: take the file back
+            if (f.key.second >= g->second->npieces || f.size != g->second->pieceLen(f.key.second)) continue;
+            g->second->have[size_t(f.key.second)] = 1;
+            g->second->pieces[size_t(f.key.second)].reset();
+        }
+        insert(f.key, f.size);
+    }
+    for (auto &g : g_engines) if (g.second->ready) {
+        for (int i = 0; i < g.second->npieces; ++i) if (g.second->store[size_t(i)]) g.second->spawn(g.second->save(g.second, i, g.second->store[size_t(i)]));
+        g.second->refresh();
+        g.second->wake();
+    }
+    measured(sc.left);
+    trim();
+}
+
+void Engine::start() {
+    spawn(search(shared_from_this()));
+    spawn(timers(shared_from_this()));
+}
+
+// ---------- wire ----------
+void Wire::send(int id, string_view p) {
+    if (closed) return;
+    wr32(out, std::uint32_t(p.size() + 1));
+    out += char(id);
+    out += p;
+    if (!writing) { writing = true; eng.spawn(flush(eng.shared_from_this())); }
+}
+awaitable<void> Wire::flush(EngineP keep) {
+    auto self = shared_from_this();
+    string cur;
+    while (!closed && !out.empty()) {
+        cur.swap(out);
+        out.clear();
+        auto [e, n] = co_await asio::async_write(s, asio::buffer(cur), quiet);
+        if (e) { destroy("write failed"); co_return; }
+    }
+    writing = false;
+}
+std::optional<Request> Wire::take(int piece, int offset, int length) {
+    for (auto it = requests.begin(); it != requests.end(); ++it) {
+        if (it->piece != piece || it->offset != offset || it->length != length) continue;
+        Request q = *it;
+        requests.erase(it);
+        return q;
+    }
+    return std::nullopt;
+}
+void Wire::failAll() {
+    auto rq = std::move(requests);
+    requests.clear();
+    deadline = NEVER;
+    auto self = shared_from_this();
+    for (auto &q : rq) eng.requestDone(self, q, nullptr);
+}
+void Wire::buildPieces(int n) {
+    pieces.assign(size_t(n), haveAll ? 1 : 0);
+    hasPieces = true;
+    for (int i = 0; i < n && size_t(i >> 3) < rawBits.size(); ++i)
+        if (static_cast<unsigned char>(rawBits[size_t(i >> 3)]) >> (7 - (i & 7)) & 1) pieces[size_t(i)] = 1;
+    for (int i : haves) if (i < n) pieces[size_t(i)] = 1;
+}
+void Wire::destroy(const string &why) {
+    if (closed) return;
+    closed = true;
+    auto self = shared_from_this();
+    boost::system::error_code e;
+    s.close(e);
+    failAll();
+    std::erase(eng.wires, self);
+    eng.tick();
+    eng.retry(addr, why);
+}
+void Wire::message(string_view m) {
+    const int id = static_cast<unsigned char>(m[0]);
+    const string_view p = m.substr(1);
+    auto self = shared_from_this();
+    switch (id) {
+    case 0: peerChoking = true; failAll(); chokeCheck = Clock::now() + 5s; break;
+    case 1: peerChoking = false; chokeCheck = NEVER; eng.tick(); break;
+    case 4: {                                  // have
+        if (p.size() != 4) break;
+        const std::uint32_t i = rd32(p.data());
+        if (hasPieces) { if (i < pieces.size()) pieces[i] = 1; }
+        else if (i < (1u << 24) && haves.size() < 100000) haves.insert(int(i));
+        eng.tick();
+        break;
+    }
+    case 5: rawBits = p; if (eng.ready) buildPieces(eng.npieces); eng.tick(); break;
+    case 14: haveAll = true; if (eng.ready) buildPieces(eng.npieces); eng.tick(); break;
+    case 7: {                                  // block; one we did not ask for is dropped
+        if (p.size() <= 8) break;
+        const string_view blk = p.substr(8);
+        auto q = take(int(rd32(p.data())), int(rd32(p.data() + 4)), int(blk.size()));
+        if (!q) break;
+        const i64 n = i64(blk.size());
+        deadline = requests.empty() ? NEVER : Clock::now() + REQUEST_TIMEOUT;
+        downloaded += n; speed.add(n); eng.speed.add(n); eng.downloaded += n;
+        eng.requestDone(self, *q, &blk);
+        break;
+    }
+    case 16: {                                 // rejected
+        if (p.size() != 12) break;
+        auto q = take(int(rd32(p.data())), int(rd32(p.data() + 4)), int(rd32(p.data() + 8)));
+        if (!q) break;
+        if (requests.empty()) deadline = NEVER;
+        eng.requestDone(self, *q, nullptr);
+        break;
+    }
+    case 20: if (!p.empty()) extended(p); break;
+    }
+}
+void Wire::extended(string_view p) {
+    const int id = static_cast<unsigned char>(p[0]);
+    const string_view b = p.substr(1);
+    size_t at = 0;
+    if (id == 0) {
+        const Ben d = bdecode(b, at);
+        utMetadata = int(d["m"]["ut_metadata"].num);
+        metadataSize = d["metadata_size"].num;
+        eng.wantMetadata(*this);
+    } else if (id == 1) {
+        const Ben d = bdecode(b, at);
+        if (d["msg_type"].kind != Ben::Int) return;
+        if (d["msg_type"].num == 1) eng.metadataPiece(*this, d["piece"].num, b.substr(at));
+        else if (d["msg_type"].num == 0 && utMetadata > 0)   // we have nothing to give
+            send(20, string(1, char(utMetadata)) + "d8:msg_typei2e5:piecei" + std::to_string(d["piece"].num) + "ee");
+    }
+}
+awaitable<void> Wire::run(EngineP keep) {
+    auto self = shared_from_this();
+    std::array<char, 4> h;
+    string m;
+    while (!closed) {
+        auto [e, n] = co_await asio::async_read(s, asio::buffer(h), quiet);
+        if (e) { destroy("peer closed"); co_return; }
+        const auto len = rd32(h.data());
+        if (!len) continue;
+        if (len > MAX_MESSAGE) { destroy("oversized message"); co_return; }
+        m.resize(len);
+        auto [e2, n2] = co_await asio::async_read(s, asio::buffer(m), quiet);
+        if (e2) { destroy("peer closed"); co_return; }
+        if (closed) co_return;
+        try { message(m); }
+        catch (const std::exception &x) { destroy(string("bad message: ") + x.what()); co_return; }
+    }
+}
+
+// ---------- HTTP (the routes Theatre uses) ----------
+static awaitable<void> watchPlayer(std::shared_ptr<tcp::socket> s, std::shared_ptr<bool> gone, EventP ev) {
+    char c;
+    co_await s->async_read_some(asio::buffer(&c, 1), quiet);
+    *gone = true;                              // the player hung up: stop the read
+    boost::system::error_code e;
+    s->close(e);
+    ev->fire();
+}
+
+// Trackers named by the magnet in {"torrent":"magnet:?..."}.
+static std::vector<string> magnetTrackers(const string &body) {
+    static const std::regex tr(R"re([?&]tr=([^&"\\]{1,500}))re");
+    std::vector<string> out;
+    if (body.find("\"magnet:?") == string::npos) return out;
+    for (std::sregex_iterator it(body.begin(), body.end(), tr), end; it != end && out.size() < 50; ++it) {
+        const string enc = (*it)[1];
+        string u;
+        for (size_t i = 0; i < enc.size(); ++i) {
+            if (enc[i] == '%' && i + 2 < enc.size() && std::isxdigit(static_cast<unsigned char>(enc[i + 1])) && std::isxdigit(static_cast<unsigned char>(enc[i + 2]))) {
+                u += char(std::stoi(enc.substr(i + 1, 2), nullptr, 16));
+                i += 2;
+            } else u += enc[i];
+        }
+        if (u.find_first_of("\r\n ") == string::npos) out.push_back(u);
+    }
+    return out;
+}
+
+static awaitable<void> serve(tcp::socket sock) {
+    auto ex = co_await asio::this_coro::executor;
+    auto s = std::make_shared<tcp::socket>(std::move(sock));
+    static const auto ci = std::regex::icase;
+    string in;
+    auto [e, hn] = co_await asio::async_read_until(*s, asio::dynamic_buffer(in, 1 << 20), "\r\n\r\n", asio::cancel_after(30s, quiet));
+    if (e) co_return;
+    const string head = in.substr(0, hn);
+    string body = in.substr(hn);
+    auto header = [&](const char *name) {
+        std::smatch m;
+        return std::regex_search(head, m, std::regex(string("\r\n") + name + ":[ \t]*([^\r\n]*)", ci)) ? m[1].str() : string();
+    };
+    auto count = [](const string &t) {         // -1 when it is not a plain number
+        return t.empty() || t.size() > 15 || t.find_first_not_of("0123456789") != string::npos ? i64(-1) : i64(std::stoll(t));
+    };
+    auto reply = [s](int code, string b) -> awaitable<void> {
+        const string h = "HTTP/1.1 " + std::to_string(code) + " X\r\nContent-Type: application/json\r\nContent-Length: " + std::to_string(b.size()) +
+            "\r\nConnection: close\r\n\r\n" + b;
+        co_await asio::async_write(*s, asio::buffer(h), quiet);
+    };
+    const size_t want = size_t(std::clamp<i64>(count(header("Content-Length")), 0, 1 << 20));
+    if (const size_t had = body.size(); had < want) {
+        body.resize(want);
+        auto [eb, bn] = co_await asio::async_read(*s, asio::buffer(&body[had], want - had), asio::cancel_after(30s, quiet));
+        if (eb) co_return;
+    }
+    static const std::regex line(R"(^(\w+) ([^ ?]*)(\?[^ ]*)? )");
+    std::smatch m;
+    if (!std::regex_search(head, m, line)) co_return;
+    const string method = m[1], path = m[2];
+    if (path == "/settings") {
+        static const std::regex conns(R"re("btMaxConnections"\s*:\s*(\d{1,4})\b)re");
+        std::smatch v;
+        if (method == "POST" && std::regex_search(body, v, conns)) g_connections = std::max(1, std::stoi(v[1]));
+        static const std::regex size(R"re("cacheSize"\s*:\s*(null|\d{1,15})\b)re");   // null is unlimited
+        if (method == "POST" && std::regex_search(body, v, size)) { g_cache.wanted = v[1] == "null" ? -1 : std::stoll(v[1]); g_cache.trim(); }
+        co_await reply(200, "{\"values\":{\"btMaxConnections\":" + std::to_string(g_connections) + ",\"cacheSize\":" +
+            (g_cache.wanted < 0 ? string("null") : std::to_string(g_cache.wanted)) + "},\"success\":true}");
+        co_return;
+    }
+    static const std::regex route(R"(^/([0-9a-fA-F]{40})/(create|remove|\d{1,6})(/stats\.json)?$)");
+    if (!std::regex_match(path, m, route)) { co_await reply(404, "{}"); co_return; }
+    string ih;
+    for (size_t i = 0; i < 40; i += 2) ih += char(std::stoi(m[1].str().substr(i, 2), nullptr, 16));
+    const string what = m[2];
+    const bool wantStats = m[3].matched;
+    if (what == "remove") {
+        auto it = g_engines.find(ih);
+        if (it != g_engines.end()) { it->second->close(); g_engines.erase(it); }
+        co_await reply(200, "{}");
+        co_return;
+    }
+    if (wantStats) {                           // answers at once, even while the file list is still loading
+        auto it = g_engines.find(ih);
+        const string st = it == g_engines.end() ? string("null") : it->second->stats(int(count(what)));
+        co_await reply(200, st);
+        co_return;
+    }
+    if (what == "create") for (auto &u : magnetTrackers(body)) {
+        auto &known = g_extraTrackers[ih];
+        if (std::find(known.begin(), known.end(), u) != known.end() || std::find(g_trackers.begin(), g_trackers.end(), u) != g_trackers.end()) continue;
+        known.push_back(u);
+        auto it = g_engines.find(ih);
+        if (it != g_engines.end()) it->second->announce(u);   // a new torrent announces when it starts
+    }
+    auto &slot = g_engines[ih];
+    if (!slot) { slot = std::make_shared<Engine>(ex, ih); slot->start(); }
+    const EngineP eng = slot;
+    auto ev = std::make_shared<Event>(ex);
+    const auto until = Clock::now() + 120s;
+    eng->waiters.insert(ev);
+    while (!eng->ready && !eng->closed && Clock::now() < until) co_await ev->wait(until - Clock::now());
+    eng->waiters.erase(ev);
+    if (!eng->ready || eng->closed) { co_await reply(504, "{}"); co_return; }
+    if (what == "create") {
+        string fs;
+        for (auto &f : eng->files) fs += (fs.empty() ? "" : ",") + string("{\"name\":") + json(f.path.substr(f.path.rfind('/') + 1)) + ",\"path\":" + json(f.path) +
+            ",\"length\":" + std::to_string(f.length) + ",\"offset\":" + std::to_string(f.offset) + "}";
+        co_await reply(200, "{\"infoHash\":\"" + hex(ih) + "\",\"name\":" + json(eng->name) + ",\"files\":[" + fs + "]}");
+        co_return;
+    }
+    const int idx = std::stoi(what);
+    if (idx >= int(eng->files.size()) || !eng->files[size_t(idx)].length) { co_await reply(404, "{}"); co_return; }
+    const File f = eng->files[size_t(idx)];
+    static const std::regex ranges(R"(bytes=(\d*)-(\d*))", ci);
+    const string rg = header("Range");
+    std::smatch r;
+    const bool part = std::regex_match(rg, r, ranges) && (r[1].length() || r[2].length());
+    i64 a = 0, z = f.length - 1;
+    if (part) {
+        const i64 x = count(r[1]), y = count(r[2]);
+        if (x < 0) a = std::max<i64>(0, f.length - std::max<i64>(y, 0));   // "-N": the last N bytes
+        else { a = x; if (y >= 0) z = std::min(z, y); }
+    }
+    string h;
+    if (a > z) {
+        h = "HTTP/1.1 416 X\r\nContent-Range: bytes */" + std::to_string(f.length) + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        co_await asio::async_write(*s, asio::buffer(h), quiet);
+        co_return;
+    }
+    h = string(part ? "HTTP/1.1 206 Partial Content" : "HTTP/1.1 200 OK") + "\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nContent-Length: " +
+        std::to_string(z - a + 1) + "\r\nConnection: close\r\n";
+    if (part) h += "Content-Range: bytes " + std::to_string(a) + "-" + std::to_string(z) + "/" + std::to_string(f.length) + "\r\n";
+    h += "\r\n";
+    co_await asio::async_write(*s, asio::buffer(h), quiet);
+    if (method == "HEAD") co_return;
+    auto gone = std::make_shared<bool>(false);
+    eng->spawn(watchPlayer(s, gone, ev));
+    co_await eng->read(f, a, z, s, gone, ev);
+    boost::system::error_code ig;
+    s->shutdown(tcp::socket::shutdown_send, ig);   // the watcher closes it once the player does
+}
+
+static awaitable<void> acceptLoop(tcp::acceptor &acc) {
+    for (;;) {
+        auto [e, s] = co_await acc.async_accept(quiet);
+        if (e) continue;
+        asio::co_spawn(acc.get_executor(), serve(std::move(s)), [](std::exception_ptr p) {
+            if (!p) return;
+            try { std::rethrow_exception(p); }
+            catch (const std::exception &x) { std::cerr << "request failed: " << x.what() << std::endl; }
+        });
+    }
+}
+
+int main(int argc, char **argv) {
+    int port = 0;
+    for (int i = 1; i + 1 < argc; i += 2) {
+        const string k = argv[i];
+        if (k == "--port") port = std::atoi(argv[i + 1]);
+        if (k == "--cache") g_cache.root = argv[i + 1];
+        if (k == "--cache-size") g_cache.wanted = std::atoll(argv[i + 1]);
+        if (k == "--trackers") {
+            g_trackers.clear();
+            std::ifstream f(argv[i + 1]);
+            for (string l; std::getline(f, l);) {
+                while (!l.empty() && std::isspace(static_cast<unsigned char>(l.back()))) l.pop_back();
+                if (!l.empty()) g_trackers.push_back(l);
+            }
+        }
+    }
+    try {
+        asio::io_context io(1);
+        tcp::acceptor acc(io, tcp::endpoint(asio::ip::address_v4::loopback(), static_cast<unsigned short>(port)), false);
+        std::cout << "EngineFS server started at http://127.0.0.1:" << acc.local_endpoint().port() << std::endl;
+        asio::co_spawn(io, acceptLoop(acc), asio::detached);
+        io.run();
+    } catch (const std::exception &x) { std::cerr << "fatal: " << x.what() << std::endl; return 1; }
+}

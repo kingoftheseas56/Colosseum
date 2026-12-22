@@ -40,6 +40,24 @@ QString runtimeExecutableName()
 #endif
 }
 
+// COLOSSEUM_STREAM_ENGINE=small runs Colosseum's own engine (native/streamengine)
+// instead of the Stremio runtime. It answers the same routes and prints the same
+// startup line, so everything after launch is shared.
+bool useSmallEngine()
+{
+    return qEnvironmentVariable("COLOSSEUM_STREAM_ENGINE") == QStringLiteral("small");
+}
+
+QString smallEnginePath()
+{
+#if defined(Q_OS_WIN)
+    const QString name = QStringLiteral("colosseum-stream.exe");
+#else
+    const QString name = QStringLiteral("colosseum-stream");
+#endif
+    return QDir(QCoreApplication::applicationDirPath()).filePath(name);
+}
+
 QString engineUnavailableMessage()
 {
 #if defined(Q_OS_LINUX)
@@ -530,6 +548,11 @@ void StreamServer::ensureStarted()
     m_starting = true;
     Q_EMIT startingChanged();
 
+    if (useSmallEngine()) {
+        launchChild();                     // adopting a running Stremio Service would defeat the choice
+        return;
+    }
+
     // Adopt-first: when the OFFICIAL Stremio Service is running it already owns
     // :11470 — a child launch just dies on the port clash (the exact silent
     // failure that stalled season downloads, diagnosed 2026-07-05). Probe, and
@@ -555,8 +578,9 @@ void StreamServer::ensureStarted()
 
 void StreamServer::launchChild()
 {
-    const QString dir = findRuntimeDir();
-    if (dir.isEmpty()) {
+    const bool small = useSmallEngine();
+    const QString dir = small ? QFileInfo(smallEnginePath()).absolutePath() : findRuntimeDir();
+    if (dir.isEmpty() || (small && !QFileInfo::exists(smallEnginePath()))) {
         m_starting = false;
         Q_EMIT startingChanged();
         markEngineUnavailable(engineUnavailableMessage());
@@ -580,8 +604,8 @@ void StreamServer::launchChild()
     }
     const int childPort = portReservation.serverPort();
     portReservation.close();
-    const QString runtimeScript = prepareRuntimeScript(dir, cacheDir, childPort);
-    if (runtimeScript.isEmpty()) {
+    const QString runtimeScript = small ? QString() : prepareRuntimeScript(dir, cacheDir, childPort);
+    if (!small && runtimeScript.isEmpty()) {
         qWarning("[stream] could not prepare the runtime script for a dynamic local port");
         m_starting = false;
         Q_EMIT startingChanged();
@@ -598,9 +622,17 @@ void StreamServer::launchChild()
     m_stdoutBuf.clear();
     m_proc = new QProcess(this);
     m_proc->setProcessEnvironment(penv);
-    m_proc->setWorkingDirectory(dir);
-    m_proc->setProgram(QDir(dir).filePath(runtimeExecutableName()));
-    m_proc->setArguments({QDir::toNativeSeparators(runtimeScript)});
+    if (small) {
+        // A relative cache folder keeps non-ASCII user names off the command line.
+        m_proc->setWorkingDirectory(cacheDir);
+        m_proc->setProgram(smallEnginePath());
+        m_proc->setArguments({QStringLiteral("--port"), QString::number(childPort),
+                              QStringLiteral("--cache"), QStringLiteral("small-engine")});
+    } else {
+        m_proc->setWorkingDirectory(dir);
+        m_proc->setProgram(QDir(dir).filePath(runtimeExecutableName()));
+        m_proc->setArguments({QDir::toNativeSeparators(runtimeScript)});
+    }
     m_proc->setProcessChannelMode(QProcess::MergedChannels);
 
     connect(m_proc, &QProcess::readyReadStandardOutput, this, &StreamServer::onStdout);
@@ -655,7 +687,7 @@ void StreamServer::launchChild()
         process->kill();
     });
 
-    qInfo("[stream] launching %s", qUtf8Printable(dir));
+    qInfo("[stream] launching %s", qUtf8Printable(m_proc->program()));
     m_proc->start();
 }
 
