@@ -129,8 +129,10 @@ recorded, every checksum must match, and the required columns, types, validated
 keys, foreign-key delete actions, and checks must exist. A missing, future,
 drifted, or still-baseline-only schema returns HTTP 503.
 
-Monitor both endpoints with the provider's current HTTP monitor and a 20-second
-client timeout. Alert on readiness failure. The 20-second monitor timeout is an
+Use /healthz for recurring provider probes (Render Health Check Path).
+Startup checks the schema before listening. Verify /readyz after deployment
+and during diagnostics with a 20-second client timeout. Alert on failure.
+Frequent /readyz probes keep an idle database awake. The 20-second monitor timeout is an
 operator setting; the service keeps a shorter internal database deadline so a
 slow provider cannot tie up request workers.
 
@@ -142,8 +144,9 @@ compatibility migration; the service must not perform automatic down-migrations.
 
 ## Scale-to-zero maintenance
 
-The service keeps a small in-process cleanup ticker as a best-effort fallback;
-it calls the same bounded maintenance pass as the standalone command. It is
+Each minute the service checks local pool statistics. Startup and subsequent
+database use allow a bounded cleanup pass. Idle ticks skip SQL, so pending
+work can wait until traffic resumes. This best-effort fallback is
 not a durable schedule when instances scale to zero. Configure the chosen
 provider's external job/scheduler to invoke the bounded maintenance binary:
 

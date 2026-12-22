@@ -167,7 +167,9 @@ func run(logger *slog.Logger) error {
 	cleanupDone := make(chan struct{})
 	go func() {
 		defer close(cleanupDone)
-		runMaintenance(rootCtx, logger, maintenance)
+		runMaintenance(rootCtx, logger, maintenance, func() int64 {
+			return pool.Stat().AcquireCount()
+		})
 	}()
 
 	microsoft, err := httpserver.NewMicrosoftIdentity(rootCtx,
@@ -189,8 +191,7 @@ func run(logger *slog.Logger) error {
 			microsoft,
 			cfg.ReadinessTimeout,
 			logger,
-			// Readiness is probed every few seconds; cache the expensive
-			// catalog validation (see CachedSchemaChecker).
+			// Bound catalog work during repeated readiness diagnostics.
 			httpserver.NewCachedSchemaChecker(
 				database.PoolSchemaChecker{Pool: pool},
 				httpserver.DefaultSchemaSuccessTTL,
@@ -246,7 +247,11 @@ func runMaintenance(
 	ctx context.Context,
 	logger *slog.Logger,
 	maintenance maintenanceRunner,
+	acquireCount func() int64,
 ) {
+	// The startup connection allows one initial pass. Reading pool statistics
+	// is local, so idle ticks never open a connection or wake Postgres.
+	var lastCount int64
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 
@@ -255,7 +260,13 @@ func runMaintenance(
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if acquireCount() == lastCount {
+				continue
+			}
 			runMaintenancePass(ctx, logger, maintenance)
+			// Exclude the pass's own acquisitions so cleanup cannot keep
+			// scheduling itself. Activity during this pass is coalesced.
+			lastCount = acquireCount()
 		}
 	}
 }

@@ -204,7 +204,8 @@ pruning after the read-only schema compatibility gate. Immutable Activity
 retention/compaction remains a later native/protocol slice.
 
 `/healthz` checks process health. `/readyz` checks database connectivity and
-the exact supported schema. Monitor both with a 20-second client timeout and
+the exact supported schema. Use `/healthz` for recurring probes and `/readyz` after
+deployment or during diagnostics. Use a 20-second client timeout and
 retain the request ID plus provider job/image/schema receipts for diagnosis.
 Structured HTTP logs contain fixed operation/error labels and latency; they do
 not contain tokens, passwords, account payloads, DSNs, raw database errors, or
