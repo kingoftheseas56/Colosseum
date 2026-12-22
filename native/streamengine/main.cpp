@@ -1,12 +1,14 @@
 // Small torrent streaming engine: Stremio's request rules (torrent-stream as shipped in server.js 4.21.1),
 // talking to peers directly. One thread, one event loop, no locks. StreamServer runs it instead of the
 // Stremio runtime when COLOSSEUM_STREAM_ENGINE=small.
-// Not here yet: uploads, encrypted/uTP peers, IPv6.
+// Not here yet: uploads, uTP peers, IPv6.
 //
 // usage: colosseum-stream --port N [--trackers FILE] [--cache DIR] [--cache-size BYTES]
 #include <boost/asio.hpp>
 #include <boost/asio/ssl.hpp>
 #include <openssl/evp.h>
+#include <openssl/bn.h>
+#include <openssl/rc4.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -316,11 +318,102 @@ using PieceP = std::shared_ptr<PieceBuffer>;
 struct Request { int piece, offset, length, block; size_t slot; PieceP buf; };
 constexpr auto NEVER = Clock::time_point::max();
 
+// BitTorrent Message Stream Encryption (MSE) for outgoing TCP connections.
+// The legacy RC4 stream is protocol obfuscation. Piece hashes still check the data.
+struct PeerCipher {
+    RC4_KEY incoming{}, outgoing{};
+
+    static void apply(RC4_KEY &key, char *data, size_t size) {
+        auto bytes = reinterpret_cast<unsigned char *>(data);
+        RC4(&key, size, bytes, bytes);
+    }
+    static void init(RC4_KEY &key, const string &digest) {
+        RC4_set_key(&key, int(digest.size()), reinterpret_cast<const unsigned char *>(digest.data()));
+        std::array<char, 1024> discard{};
+        apply(key, discard.data(), discard.size());
+    }
+
+    awaitable<void> handshake(tcp::socket &socket, const string &ih, const string &hello,
+                              std::array<char, 68> &reply) {
+        const auto until = Clock::now() + HANDSHAKE_TIMEOUT;
+        auto timed = [&] { return asio::cancel_at(until, asio::use_awaitable); };
+        // Fixed 768-bit group and big-endian field widths specified by MSE.
+        constexpr char prime[] =
+            "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74"
+            "020BBEA63B139B22514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F1437"
+            "4FE1356D6D51C245E485B576625E7EC6F44C42E9A63A36210000000000090563";
+        using Number = std::unique_ptr<BIGNUM, decltype(&BN_clear_free)>;
+        Number modulus(BN_new(), BN_clear_free), exponent(BN_new(), BN_clear_free);
+        Number base(BN_new(), BN_clear_free), value(BN_new(), BN_clear_free);
+        std::unique_ptr<BN_CTX, decltype(&BN_CTX_free)> ctx(BN_CTX_new(), BN_CTX_free);
+        BIGNUM *p = modulus.get();
+        if (!ctx || !p || !exponent || !base || !value || BN_hex2bn(&p, prime) != 192 ||
+            !BN_set_word(base.get(), 2) || !BN_priv_rand(exponent.get(), 256, BN_RAND_TOP_ONE, BN_RAND_BOTTOM_ANY))
+            throw std::runtime_error("MSE initialization");
+        auto power = [&] {
+            string bytes(96, 0);
+            if (!BN_mod_exp_mont_consttime(value.get(), base.get(), exponent.get(), p, ctx.get(), nullptr) ||
+                BN_bn2binpad(value.get(), reinterpret_cast<unsigned char *>(bytes.data()), 96) != 96)
+                throw std::runtime_error("MSE key exchange");
+            return bytes;
+        };
+        string offer = power();
+        co_await asio::async_write(socket, asio::buffer(offer), timed());
+        std::array<unsigned char, 96> remote{};
+        co_await asio::async_read(socket, asio::buffer(remote), timed());
+        if (!BN_bin2bn(remote.data(), int(remote.size()), base.get()) ||
+            !BN_copy(value.get(), p) || !BN_sub_word(value.get(), 1) ||
+            BN_cmp(base.get(), BN_value_one()) <= 0 || BN_cmp(base.get(), value.get()) >= 0)
+            throw std::runtime_error("MSE invalid public key");
+        const string secret = power();
+        init(outgoing, sha1("keyA" + secret + ih));
+        init(incoming, sha1("keyB" + secret + ih));
+        string request = sha1("req1" + secret) + sha1("req2" + ih);
+        const string mask = sha1("req3" + secret);
+        for (size_t i = 0; i < mask.size(); ++i) request[20 + i] ^= mask[i];
+        string payload(8, 0);                    // verification constant
+        wr32(payload, 2);                        // RC4
+        payload.append(3, 0);                    // no PadC, initial payload length high byte
+        payload += char(hello.size());
+        payload += hello;
+        apply(outgoing, payload.data(), payload.size());
+        request += payload;
+        co_await asio::async_write(socket, asio::buffer(request), timed());
+
+        // Find the encrypted verification constant after 0..512 bytes of PadB.
+        // Read at most one handshake per step so we never consume a peer message.
+        string marker(8, 0), response;
+        apply(incoming, marker.data(), marker.size());
+        auto fill = [&](size_t size) -> awaitable<void> {
+            size_t have = response.size();
+            if (have >= size) co_return;
+            response.resize(size);
+            co_await asio::async_read(socket, asio::buffer(response.data() + have, size - have), timed());
+        };
+        size_t pos;
+        while ((pos = response.find(marker)) == string::npos) {
+            if (response.size() >= 512 + marker.size()) throw std::runtime_error("MSE missing marker");
+            co_await fill(response.size() + reply.size());
+        }
+        if (pos > 512) throw std::runtime_error("MSE excessive padding");
+        pos += marker.size();
+        co_await fill(pos + 6);
+        apply(incoming, response.data() + pos, 6);
+        const auto pad = rd16(response.data() + pos + 4);
+        if (rd32(response.data() + pos) != 2 || pad > 512) throw std::runtime_error("MSE invalid selection");
+        pos += 6;
+        co_await fill(pos + pad + reply.size());
+        apply(incoming, response.data() + pos, pad + reply.size());
+        std::memcpy(reply.data(), response.data() + pos + pad, reply.size());
+    }
+};
+
 // ---------- one peer connection ----------
 struct Wire : std::enable_shared_from_this<Wire> {
     Engine &eng;                              // every coroutine using a wire also holds the engine
     tcp::endpoint addr;
     tcp::socket s;
+    std::unique_ptr<PeerCipher> cipher;
     bool peerChoking = true, amInterested = false, haveAll = false, closed = false, writing = false, hasPieces = false;
     std::vector<Request> requests;
     i64 downloaded = 0;
@@ -367,7 +460,8 @@ struct Engine : std::enable_shared_from_this<Engine> {
     bool closed = false, ready = false, scheduled = false;
     // swarm
     std::deque<tcp::endpoint> queue;
-    std::map<tcp::endpoint, int> known;
+    struct PeerState { int retries = 0; bool encrypted = false; };
+    std::map<tcp::endpoint, PeerState> known;
     int connecting = 0;
     std::vector<WireP> wires;
     Speed speed;
@@ -396,7 +490,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
 
     // --- swarm ---
     void add(const tcp::endpoint &a) {
-        if (!a.port() || a.address().is_unspecified() || !known.emplace(a, 0).second) return;
+        if (!a.port() || a.address().is_unspecified() || !known.try_emplace(a).second) return;
         queue.push_back(a);
         drain();
     }
@@ -412,6 +506,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
         tcp::socket s(ex);
         string why;
         std::array<char, 68> hs{};
+        std::unique_ptr<PeerCipher> cipher;
         auto [e1] = co_await s.async_connect(a, asio::cancel_after(CONNECT_TIMEOUT, quiet));
         if (e1) why = e1 == asio::error::operation_aborted ? "connect timeout" : "refused";
         else {
@@ -421,15 +516,26 @@ struct Engine : std::enable_shared_from_this<Engine> {
             reserved[5] = 0x10;                // extension protocol
             reserved[7] = 0x04;                // fast extension
             const string h = "\x13" "BitTorrent protocol" + reserved + ih + PEER_ID;
-            co_await asio::async_write(s, asio::buffer(h), quiet);
-            auto [e2, n] = co_await asio::async_read(s, asio::buffer(hs), asio::cancel_after(HANDSHAKE_TIMEOUT, quiet));
-            if (e2) why = e2 == asio::error::operation_aborted ? "handshake timeout" : "handshake dropped";
-            else if (hs[0] != 19 || std::memcmp(hs.data() + 28, ih.data(), 20)) why = "wrong hash";
+            auto &peer = known.at(a);
+            try {
+                if (peer.encrypted) {
+                    cipher = std::make_unique<PeerCipher>();
+                    co_await cipher->handshake(s, ih, h, hs);
+                } else {
+                    co_await asio::async_write(s, asio::buffer(h), asio::cancel_after(HANDSHAKE_TIMEOUT, asio::use_awaitable));
+                    co_await asio::async_read(s, asio::buffer(hs), asio::cancel_after(HANDSHAKE_TIMEOUT, asio::use_awaitable));
+                }
+                if (std::memcmp(hs.data(), h.data(), 20) || std::memcmp(hs.data() + 28, ih.data(), 20)) why = "wrong hash";
+            } catch (const std::exception &) {
+                why = peer.encrypted ? "MSE handshake failed" : "plain handshake failed";
+                peer.encrypted = !peer.encrypted;  // try the other transport on the next scheduled retry
+            }
         }
         --connecting;
         if (closed) co_return;
         if (!why.empty()) { retry(a, why); co_return; }
         auto w = std::make_shared<Wire>(*this, a, std::move(s));
+        w->cipher = std::move(cipher);
         wires.push_back(w);
         if (hs[25] & 0x10) w->send(20, string(1, 0) + "d1:md11:ut_metadatai1ee1:v15:Colosseum 0.0.1e");
         if (hs[27] & 0x04) w->send(15);        // have none
@@ -444,7 +550,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
     }
     void retry(const tcp::endpoint &a, const string &why) {
         ++gone[why];
-        int &n = known[a];
+        int &n = known[a].retries;
         if (n < 3 && !closed && !banned.count(a)) spawn(requeue(shared_from_this(), a, RECONNECT_WAIT[n++]));
         drain();
     }
@@ -1138,6 +1244,7 @@ awaitable<void> Wire::flush(EngineP keep) {
     while (!closed && !out.empty()) {
         cur.swap(out);
         out.clear();
+        if (cipher) PeerCipher::apply(cipher->outgoing, cur.data(), cur.size());
         auto [e, n] = co_await asio::async_write(s, asio::buffer(cur), quiet);
         if (e) { destroy("write failed"); co_return; }
     }
@@ -1240,6 +1347,7 @@ awaitable<void> Wire::run(EngineP keep) {
     while (!closed) {
         auto [e, n] = co_await asio::async_read(s, asio::buffer(h), quiet);
         if (e) { destroy("peer closed"); co_return; }
+        if (cipher) PeerCipher::apply(cipher->incoming, h.data(), h.size());
         const auto len = rd32(h.data());
         if (!len) continue;
         if (len > MAX_MESSAGE) { destroy("oversized message"); co_return; }
@@ -1247,6 +1355,7 @@ awaitable<void> Wire::run(EngineP keep) {
         auto [e2, n2] = co_await asio::async_read(s, asio::buffer(m), quiet);
         if (e2) { destroy("peer closed"); co_return; }
         if (closed) co_return;
+        if (cipher) PeerCipher::apply(cipher->incoming, m.data(), m.size());
         try { message(m); }
         catch (const std::exception &x) { destroy(string("bad message: ") + x.what()); co_return; }
     }
