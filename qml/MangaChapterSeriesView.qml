@@ -89,6 +89,8 @@ Item {
     property var chapterTitles: ({})
     property bool cinematicAvailable: false
     signal cinematicRequested(string chapterId, string chapterLabel)
+    property bool cinematicPicked: false        // chosen beside Download; chapters then open in the player
+    readonly property bool cinematicMode: cinematicPicked && cinematicAvailable
     property int volumeCount: 0
     property real savedProgress: 0
     property int savedPage: 0
@@ -119,7 +121,8 @@ Item {
             if (next[c.id]) delete next[c.id]
             else next[c.id] = c
             selected = next
-        } else readChapterRequested(String(c.id), label(c))
+        } else if (cinematicMode) cinematicRequested(String(c.id), label(c))
+        else readChapterRequested(String(c.id), label(c))
     }
     function clearSelection() { selecting = false; selected = ({}) }
     function batch() {
@@ -130,7 +133,7 @@ Item {
         }
         clearSelection()
     }
-    onSeriesIdChanged: { removalDialog.close(); clearSelection(); query = ""; scroll.positionViewAtBeginning() }
+    onSeriesIdChanged: { cinematicPicked = false; removalDialog.close(); clearSelection(); query = ""; scroll.positionViewAtBeginning() }
     onChaptersChanged: clearSelection()
     onVisibleChanged: if (!visible) { removalDialog.close(); clearSelection() }
     onReadLiveChanged: clearSelection()
@@ -193,13 +196,9 @@ Item {
                 primaryLabel: root.continueChapterReady ? root.continueChapterLabel
                     : root.sourceEnabled && root.sorted.length ? qsTr("Read Chapter %1").arg(root.sorted[0].number ?? "1") : ""
                 onPrimaryRequested: {
-                    if (root.continueChapterReady) root.continueChapterRequested()
+                    if (root.continueChapterReady && root.cinematicMode) root.cinematicRequested(root.continueChapterId, "")
+                    else if (root.continueChapterReady) root.continueChapterRequested()
                     else if (root.sorted.length) root.openRow(root.sorted[0])
-                }
-                cinematicAvailable: root.cinematicAvailable
-                onCinematicRequested: {
-                    if (root.continueChapterReady) root.cinematicRequested(root.continueChapterId, "")
-                    else if (root.sorted.length) root.cinematicRequested(String(root.sorted[0].id), root.label(root.sorted[0]))
                 }
                 tankobanMode: false
                 allowTankobanMode: root.allowTankobanMode
@@ -314,7 +313,10 @@ Item {
                     MangaChapterReadMode {
                         visible: root.readModeAvailable && root.chapters.length > 0
                         readLive: root.readLive
-                        onModeRequested: live => root.readModeRequested(live)
+                        onModeRequested: live => { root.cinematicPicked = false; root.readModeRequested(live) }
+                        cinematicOffered: root.cinematicAvailable
+                        cinematic: root.cinematicMode
+                        onCinematicModeRequested: { root.readModeRequested(false); root.cinematicPicked = true }
                     }
                     Tool {
                         visible: root.vaultFilesAvailable; label: qsTr("Files")

@@ -77,6 +77,26 @@ Item {
         view.readChapterRequested.connect(function(id) { opened = id })
         view.openRow(view.filtered[0])
         check(opened === "ch-1001", "filtered chapter retains provider identity")
+        view.readModeAvailable = true
+        check(!findNamed(view, "mangaChapterCinematicMode"), "no Cinematic choice without its models")
+        view.cinematicAvailable = true
+        const mode = findNamed(view, "mangaChapterReadMode")
+        let played = "", continued = 0
+        view.cinematicRequested.connect(function(id) { played = id })
+        view.continueChapterRequested.connect(function() { continued++ })
+        check(!findNamed(view, "mangaCinematicReading"), "one Cinematic control in this view")
+        findNamed(mode, "mangaChapterCinematicMode").triggered()
+        check(mode.cinematic && !mode.readLive, "Cinematic is the selected way to open")
+        opened = ""
+        view.openRow(view.filtered[0])
+        check(played === "ch-1001" && opened === "", "a chapter plays in the cinematic player")
+        view.continueChapterId = "ch-6"; view.continueChapterReady = true
+        findNamed(view, "mangaChapterContinueKeyboardAction").triggered()
+        check(played === "ch-6" && continued === 0, "Continue follows the Cinematic choice")
+        findNamed(mode, "mangaChapterDownloadMode").triggered()
+        view.openRow(view.filtered[0])
+        findNamed(view, "mangaChapterContinueKeyboardAction").triggered()
+        check(opened === "ch-1001" && continued === 1 && !mode.cinematic, "Download returns to the manga reader")
         view.selectedChapterLanguage = "fr"
         check(view.title(view.chapters[5]) === "Chapter 6", "English enrichment does not replace other languages")
         console.log("MANGA_CHAPTER_VIEW_OK")

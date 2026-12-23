@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.impl
 
 Rectangle {
     id: control
@@ -6,6 +7,10 @@ Rectangle {
 
     property bool readLive: false
     signal modeRequested(bool live)
+    // Opt-in third way to open a chapter; it replaces the other two while selected.
+    property bool cinematicOffered: false
+    property bool cinematic: false
+    signal cinematicModeRequested()
 
     implicitWidth: segments.implicitWidth + 8
     implicitHeight: 44
@@ -27,12 +32,15 @@ Rectangle {
             model: [
                 { live: true, title: qsTr("Read Live"), glyph: "▶", name: "mangaChapterReadLiveMode" },
                 { live: false, title: qsTr("Download"), glyph: "↓", name: "mangaChapterDownloadMode" }
-            ]
+            ].concat(control.cinematicOffered
+                ? [{ cinematic: true, live: false, title: qsTr("Cinematic"), glyph: "", name: "mangaChapterCinematicMode" }] : [])
 
             Rectangle {
                 id: segment
                 required property var modelData
-                readonly property bool selected: control.readLive === modelData.live
+                readonly property bool forCinematic: modelData.cinematic === true
+                readonly property bool selected: control.cinematicOffered && control.cinematic ? forCinematic
+                    : !forCinematic && control.readLive === modelData.live
 
                 width: Math.max(112, caption.implicitWidth + 28)
                 height: control.height - 8
@@ -46,7 +54,15 @@ Rectangle {
                     id: caption
                     anchors.centerIn: parent
                     spacing: 7
+                    IconImage {
+                        visible: segment.forCinematic
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 16; height: 16; sourceSize: Qt.size(32, 32)
+                        source: segment.forCinematic ? "../assets/icons/cinematic-reading.svg" : ""
+                        color: segment.selected ? "#241703" : theme.gold
+                    }
                     Text {
+                        visible: !segment.forCinematic
                         anchors.verticalCenter: parent.verticalCenter
                         text: segment.modelData.glyph
                         color: segment.selected ? "#241703" : theme.gold
@@ -69,7 +85,9 @@ Rectangle {
                     objectName: segment.modelData.name
                     anchors.fill: parent
                     accessibleName: segment.modelData.title
-                    accessibleDescription: segment.modelData.live
+                    accessibleDescription: segment.forCinematic
+                        ? qsTr("Watch the chapter play panel by panel")
+                        : segment.modelData.live
                         ? qsTr("Open a chapter as its pages arrive")
                         : qsTr("Download the chapter before opening it")
                     focusRadius: segment.radius
@@ -78,7 +96,8 @@ Rectangle {
                     Accessible.role: Accessible.RadioButton
                     Accessible.checkable: true
                     Accessible.checked: segment.selected
-                    onTriggered: control.modeRequested(segment.modelData.live)
+                    onTriggered: segment.forCinematic ? control.cinematicModeRequested()
+                        : control.modeRequested(segment.modelData.live)
                 }
             }
         }
