@@ -1,6 +1,6 @@
 {
   "name": "vinyl-v1-slice1-shell-restart",
-  "comment": "Second launch for the profile created by vinyl_v1_shell.json. Run lanista session run tests/lanista_scenarios/vinyl_v1_shell_restart.json --tag vinylv1-slice1-shell --drive after the first scenario used the same exact tag. Keep COLOSSEUM_VINYL_TEST_FIXTURES=1, omit --seed, and do not reset or replace the tagged AppData. The session runner gives this process a new pipe/session id while retaining the tagged profile and cache roots; it closes through its graceful WM_CLOSE path after the final ping.",
+  "comment": "Second launch for the profile created by vinyl_v1_shell.json. Run lanista session run tests/lanista_scenarios/vinyl_v1_shell_restart.json --tag vinylv1-slice1-shell --drive after the first scenario used the same exact tag with --keep-profile. Keep COLOSSEUM_VINYL_TEST_FIXTURES=1, omit --seed, and do not reset or replace the tagged AppData. The session runner gives this process a new pipe/session id while retaining the tagged profile and cache roots; it closes through its graceful WM_CLOSE path after the final ping.",
   "steps": [
     {
       "cmd": "ping",

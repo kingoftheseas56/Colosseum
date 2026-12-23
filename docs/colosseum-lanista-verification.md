@@ -283,6 +283,10 @@ other Task 2/3/5 command (`native/devtools/LanistaServer.cpp:cmdWindowSetState`)
   users resolve their path after the tag is applied. The earlier "does NOT move
   CacheLocation" caution below is retired; the session controller still asserts it per run
   rather than trusting the rule.
+- **The run deletes the profile it created (2026-12-23).** The app log is copied to the session
+  dir as `colosseum.log` first. `--keep-profile` keeps it, for example when a second launch
+  continues from the first. A profile that already existed is never deleted. The MCP
+  `session_start` has the same option as `keepProfile`.
 - `--seed <dir>` copies a fixture tree into the tagged AppData root pre-launch. Registry-backed
   QSettings are NOT seedable this way — only file-backed stores.
 - Interactive `session start`/`stop` (a session outliving one command) does NOT exist —

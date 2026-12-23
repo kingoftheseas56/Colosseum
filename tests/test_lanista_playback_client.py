@@ -1,6 +1,7 @@
 """Focused client checks with a fake process and an actual Lanista-shaped reply."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -111,6 +112,51 @@ class LanistaPlaybackClientTest(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "configured for a different checkout"):
             playback._runtime_env(self.exe, qml)
+
+
+@unittest.skipUnless(os.name == "nt", "test profiles use the Windows AppData layout")
+class ProfileCleanupTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, APPDATA=str(self.root / "Roaming"),
+                                     LOCALAPPDATA=str(self.root / "Local")))
+
+    def make_profile(self, tag):
+        roots = playback.profile_roots(tag)
+        for root in roots:
+            (root / "cache").mkdir(parents=True)
+            (root / "cache" / "file").touch()
+        return roots
+
+    def test_removes_only_the_named_profile_and_never_follows_a_junction(self):
+        ours, saved = self.make_profile("run"), self.make_profile("run-saved")
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "library.json").touch()
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(ours[0] / "link"), str(outside)],
+                       check=True, capture_output=True)
+        playback.remove_profile("run")
+        self.assertFalse(any(root.exists() for root in ours))
+        self.assertTrue(all((root / "cache" / "file").exists() for root in saved))
+        self.assertTrue((outside / "library.json").exists())
+
+    def test_refuses_a_tag_that_is_a_path(self):
+        for tag in ("x/../../Colosseum", "x\\..\\Colosseum"):
+            with self.assertRaises(ValueError):
+                playback.remove_profile(tag)
+
+    def test_leaving_the_context_removes_the_profile_unless_kept(self):
+        for keep in (False, True):
+            exe = self.root / "colosseum"
+            exe.touch()
+            (self.root / "lanista").touch()
+            player = playback.LanistaPlayback(exe=exe, lanista=self.root / "lanista",
+                                              media_root=self.root, keep_profile=keep)
+            player._process = Mock(poll=Mock(return_value=0))
+            player._tag = f"playback-{keep}"
+            roots = self.make_profile(player._tag)
+            player.__exit__(None, None, None)
+            self.assertEqual([root.exists() for root in roots], [keep, keep])
 
 
 if __name__ == "__main__":

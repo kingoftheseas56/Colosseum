@@ -26,7 +26,7 @@ The client launches and stops its own test instance with Theatre Player 1 and a 
 
 ## Use the Python API
 
-Run from the repository root with the same build. Each context starts its own process. The client checks the configured CMake source directory before combining a build with source QML. Rebuild after native changes. Test data and cache remain under the unique test profile after exit.
+Run from the repository root with the same build. Each context starts its own process. The client checks the configured CMake source directory before combining a build with source QML. Rebuild after native changes. The client deletes its test profile when the app stops. Pass `keep_profile=True` to `LanistaPlayback` to inspect it afterwards.
 
 ```python
 from native.tools.lanista_playback import LanistaPlayback
@@ -163,7 +163,7 @@ These checks exercise local flows, including rejection of bad targets. Passing a
 
 ## Exercise positive command paths
 
-These Windows checks extend the four suites above. Use the same generated clip for Continue. Run sequentially in a developer checkout with Python 3.11 and FFmpeg available. Keep assertions enabled. Each test launches a separate tagged local profile and leaves the profile available for inspection.
+These Windows checks extend the four suites above. Use the same generated clip for Continue. Run sequentially in a developer checkout with Python 3.11 and FFmpeg available. Keep assertions enabled. Each test launches a separate tagged local profile and deletes it afterwards.
 
 ```powershell
 python -B tests/lanista_positive_shell.py --video $clip

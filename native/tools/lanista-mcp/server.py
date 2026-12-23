@@ -122,6 +122,18 @@ def _kill_and_wait(proc, timeout=5):
         pass
 
 
+def _finish_profile(session):
+    """Save the app log with the session, then delete the profile it created."""
+    if session.pop("ownsProfile", False):
+        log = os.path.join(session["dir"], "colosseum.log")
+        try:
+            shutil.copyfile(os.path.join(session["appDataRoot"], "logs", "colosseum.log"), log)
+            session["logPath"] = log
+        except OSError:
+            pass  # warnings() still has the process's own stderr log
+        playback.remove_profile(session["tag"])
+
+
 def _new_session_id():
     return (datetime.now().strftime("%Y%m%d-%H%M%S") + "-"
             + uuid.uuid4().hex[:8])
@@ -282,6 +294,17 @@ def tool_session_start(args):
     api = drive and not tag_arg and not force_pipe
     session_id = "playback-" + uuid.uuid4().hex if api else _new_session_id()
     tag = tag_arg or session_id
+    try:
+        # A profile that was already there is someone's saved profile, never ours to delete.
+        owns_profile = not (args.get("keepProfile", False)
+                            or any(root.exists() for root in playback.profile_roots(tag)))
+    except ValueError as exc:
+        return _err(str(exc), code="INVALID_REQUEST")
+
+    def discard(process):
+        _kill_and_wait(process)
+        if owns_profile:
+            playback.remove_profile(tag)
     pipe = force_pipe if force_pipe else "ColosseumLanista-{}".format(session_id)
 
     # 2. the daily-app safety line — BEFORE anything is spawned or touched.
@@ -357,19 +380,20 @@ def tool_session_start(args):
         if reply and reply.get("type") == "reply":
             reported_pid = int(reply.get("pid", -1))
             if reported_pid != proc.pid:
-                _kill_and_wait(proc)
+                discard(proc)
                 stdout_f.close(); stderr_f.close()
                 return _err("pipe answered with a foreign pid ({} != {}) — a stranger "
                              "owns this pipe name".format(reported_pid, proc.pid))
             ready_at = datetime.now().isoformat()
             break
         if proc.poll() is not None:
+            discard(proc)
             stdout_f.close(); stderr_f.close()
             return _err("app exited before ready (code {}) — see {}".format(
                 proc.returncode, stderr_path))
         time.sleep(0.25)
     if ready_at is None:
-        _kill_and_wait(proc)
+        discard(proc)
         stdout_f.close(); stderr_f.close()
         return _err("bridge never became ready within {} ms".format(READY_TIMEOUT_MS))
 
@@ -387,7 +411,7 @@ def tool_session_start(args):
         check_marker = marker + "-forced-mismatch"
     if check_marker not in app_data_root or check_marker not in cache_root:
         killed_pid = proc.pid
-        _kill_and_wait(proc)
+        discard(proc)
         stdout_f.close(); stderr_f.close()
         return _err("ISOLATION FAILED — appDataRoot={} cacheRoot={} (expected marker "
                      "{}) — session self-killed (pid {})".format(
@@ -413,7 +437,7 @@ def tool_session_start(args):
     SESSION = {"active": True, "apiIdentity": identity, "id": session_id, "pipe": pipe, "tag": tag,
                "pid": proc.pid, "proc": proc, "dir": session_dir,
                "appDataRoot": app_data_root, "cacheRoot": cache_root,
-               "drive": drive, "seedName": seed_name,
+               "drive": drive, "seedName": seed_name, "ownsProfile": owns_profile,
                "stdout_f": stdout_f, "stderr_f": stderr_f,
                "stdoutPath": stdout_path, "stderrPath": stderr_path,
                "manifest_path": os.path.join(session_dir, "session.json")}
@@ -430,6 +454,7 @@ def _require_active_session():
     proc = SESSION.get("proc")
     if proc is not None and proc.poll() is not None:
         SESSION["active"] = False
+        _finish_profile(SESSION)
         return _err("session process already exited (code {}) — call session_start "
                      "to begin a new one".format(proc.returncode), code="SESSION_DEAD")
     return None
@@ -467,6 +492,7 @@ def tool_session_stop(_args):
     })
     _write_json(SESSION["manifest_path"], manifest)
     _clear_active_pointer()
+    _finish_profile(SESSION)
 
     try:
         SESSION["stdout_f"].close()
@@ -772,7 +798,8 @@ def tool_warnings(_args):
     if LAST_SESSION is None:
         return _err("no session has been started yet in this adapter process — "
                      "warnings() reads a session's own logs", code="NO_SESSION")
-    log_colosseum = os.path.join(LAST_SESSION["appDataRoot"], "logs", "colosseum.log")
+    log_colosseum = LAST_SESSION.get("logPath") or os.path.join(
+        LAST_SESSION["appDataRoot"], "logs", "colosseum.log")
     log_stderr = LAST_SESSION["stderrPath"]
     log_arg = ",".join([log_colosseum, log_stderr])
     args = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
@@ -854,6 +881,8 @@ TOOLS = [
                                       "description": "a folder under tests/lanista-seeds/, e.g. vault-stale-index-v1"},
                          "tag": {"type": "string",
                                  "description": "COLOSSEUM_APPDATA_TAG override; defaults to the generated session id"},
+                         "keepProfile": {"type": "boolean",
+                                         "description": "keep the profile this session creates; otherwise session_stop deletes it. A profile that already existed is always kept"},
                          "drive": {"type": "boolean",
                                    "description": "sets COLOSSEUM_LANISTA_DRIVE=1 so act() can click/type/scroll"}}}},
     {"name": "session_stop",

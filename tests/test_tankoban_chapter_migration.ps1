@@ -62,7 +62,7 @@ Remove-Item -LiteralPath $appDataRoot -Recurse -Force -ErrorAction SilentlyConti
 Push-Location $root
 try {
     $output = & $lanista --verbose session run $scenario --exe $appExe --qml "qml/Main.qml" `
-        --tag $tag --drive --seed $seedDir --ready-ms 60000 2>&1 | Out-String
+        --tag $tag --drive --keep-profile --seed $seedDir --ready-ms 60000 2>&1 | Out-String
     $code = $LASTEXITCODE
 }
 finally {
@@ -208,5 +208,8 @@ if ($failures.Count -gt 0) {
     exit 1
 }
 
+foreach ($profileRoot in $appDataRoot, (Join-Path $env:LOCALAPPDATA "Brotherhood\Colosseum-dltest-$tag")) {
+    Remove-Item -LiteralPath $profileRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
 Write-Host "TANKOBAN_CHAPTER_MIGRATION_OK"
 exit 0

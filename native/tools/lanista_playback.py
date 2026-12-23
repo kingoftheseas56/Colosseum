@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import time
@@ -54,6 +55,32 @@ def _runtime_env(executable, qml=None):
     return env
 
 
+def profile_roots(tag):
+    """Return the Windows folders that hold a tagged test profile."""
+    if os.name != "nt":
+        return []
+    if "/" in tag or "\\" in tag:
+        raise ValueError(f"tag must be a plain name: {tag}")
+    return [Path(os.environ[key]) / "Brotherhood" / f"Colosseum-dltest-{tag}"
+            for key in ("APPDATA", "LOCALAPPDATA")]
+
+
+def remove_profile(tag):
+    """Delete a finished run's profile. The caller must own it and have stopped the app."""
+    for root in profile_roots(tag):
+        # Helper processes can hold files for a moment after the app exits.
+        deadline = time.monotonic() + 8
+        while root.exists():
+            try:
+                # The prefix allows cached paths longer than 260 characters.
+                shutil.rmtree("\\\\?\\" + str(root))
+            except OSError as error:
+                if time.monotonic() >= deadline:
+                    print(f"profile left behind: {root} ({error})", file=sys.stderr)
+                    break
+                time.sleep(0.2)
+
+
 def _request(lanista, pipe, command, *, env, **payload):
     args = [str(lanista), "--pipe", pipe, "--timeout", "15000", command]
     args.extend(f"{key}={value}" for key, value in payload.items())
@@ -86,8 +113,11 @@ def _seek_seconds(value):
 class LanistaPlayback:
     """Launch and control one isolated desktop Colosseum process in a with block."""
 
-    def __init__(self, *, media_root, exe=None, lanista=None, qml=None, profile=None):
+    def __init__(self, *, media_root, exe=None, lanista=None, qml=None, profile=None,
+                 keep_profile=False):
         self._profile = profile
+        self._keep_profile = keep_profile
+        self._tag = None
         if exe is None:
             exe = _default_build() / ("colosseum-developer.exe" if os.name == "nt" else "colosseum")
             qml = qml or REPO / "qml" / "Main.qml"
@@ -109,6 +139,7 @@ class LanistaPlayback:
         tag = f"playback-{uuid.uuid4().hex}"
         if self._profile is not None:
             self._profile.prepare(tag)
+        self._tag = tag
         self.pipe = f"ColosseumLanista-{tag}"
         env = _runtime_env(self.exe, self.qml)
         for key in ("COLOSSEUM_LANISTA_WRITE", "COLOSSEUM_LANISTA_SELFTEST", "COLOSSEUM_LIVEPP_RUNTIME"):
@@ -161,6 +192,8 @@ class LanistaPlayback:
 
         if process is not None and self._profile is not None:
             self._profile.cleanup()
+        elif process is not None and not self._keep_profile:
+            remove_profile(self._tag)
 
     def _wait_for_ping(self):
         # A cold disk can take more than two 15-second pings. Retry only

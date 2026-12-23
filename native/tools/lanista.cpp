@@ -40,6 +40,7 @@
 #include <QStandardPaths>
 #include <QThread>
 #include <QUuid>
+#include <filesystem>
 #include <iostream>
 
 #include "tools/LanistaCapture.h"
@@ -226,6 +227,7 @@ struct SessionSpec {
     QStringList appArgs;         // optional arguments appended after the QML path
     bool drive = false;          // COLOSSEUM_LANISTA_DRIVE=1
     bool selftest = false;       // COLOSSEUM_LANISTA_SELFTEST=1 in this disposable child only
+    bool keepProfile = false;    // leave the tagged profile behind after the run
     int readyMs = 30000;         // ping-until-ready deadline
     int captureWidth = 1280;
     int captureHeight = 720;
@@ -272,6 +274,7 @@ struct Session {
     QProcess proc;
     QJsonObject manifest;
     QString error;               // non-empty => start failed
+    QStringList ownedProfile;    // profile folders this run creates, so may delete
     QElapsedTimer lifecycleClock;
     QJsonArray timingMilestones;
 
@@ -311,6 +314,11 @@ static void startSession(Session& s)
         s.error = QStringLiteral("exe not found: ") + s.spec.exe;
         return;
     }
+    // The tag names a folder that stopSession deletes, so it must not be a path.
+    if (s.spec.tag.contains(QLatin1Char('/')) || s.spec.tag.contains(QLatin1Char('\\'))) {
+        s.error = QStringLiteral("tag must be a plain name: ") + s.spec.tag;
+        return;
+    }
 
     // Optional fixture seed. The tagged AppData root is deterministic on Windows
     // (Roaming/<Org>/<AppName>); computed ONLY for seeding — isolation is still
@@ -323,6 +331,13 @@ static void startSession(Session& s)
     appDataParent.cdUp();
     const QString expectedAppData =
         appDataParent.filePath(QStringLiteral("Brotherhood/Colosseum-dltest-") + s.spec.tag);
+    const QString expectedLocalData =
+        QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/Brotherhood/Colosseum-dltest-") + s.spec.tag;
+    // A profile that was already there is someone's saved profile, never ours to delete.
+    if (!s.spec.keepProfile && !QFileInfo::exists(expectedAppData)
+        && !QFileInfo::exists(expectedLocalData))
+        s.ownedProfile = {expectedAppData, expectedLocalData};
     if (!s.spec.seedDir.isEmpty()) {
         if (!QDir(s.spec.seedDir).exists()) {
             s.error = QStringLiteral("seed dir not found: ") + s.spec.seedDir;
@@ -453,6 +468,31 @@ static void startSession(Session& s)
     s.writeManifest();
 }
 
+// Delete the profile this run created. Its log joins the session evidence first.
+static void removeOwnedProfile(const Session& s)
+{
+    if (s.ownedProfile.isEmpty()) return;
+    QFile::copy(s.ownedProfile.first() + QStringLiteral("/logs/colosseum.log"),
+                s.dir + QStringLiteral("/colosseum.log"));
+    for (const QString& root : s.ownedProfile) {
+        QString native = QDir::toNativeSeparators(root);
+#ifdef Q_OS_WIN
+        native.prepend(QStringLiteral("\\\\?\\"));   // cached paths can pass 260 characters
+#endif
+        // Helper processes can hold files for a moment after the app exits.
+        std::error_code failure;
+        for (int attempt = 0; attempt < 40; ++attempt) {
+            // Unlike QDir::removeRecursively, this never follows a Windows junction.
+            std::filesystem::remove_all(std::filesystem::path(native.toStdU16String()), failure);
+            if (!failure) break;
+            QThread::msleep(200);
+        }
+        if (failure)
+            std::cerr << "profile left behind: " << root.toStdString() << " ("
+                      << failure.message() << ")\n";
+    }
+}
+
 // Graceful-first stop: closeAllWindows via the process's own WM_CLOSE path
 // (QProcess::terminate posts it on Windows), bounded wait, then kill. The
 // manifest records which one it took — a kill is evidence, not housekeeping.
@@ -480,6 +520,7 @@ static void stopSession(Session& s)
         s.timingMilestones.append(lanista::timingMilestone(
             QStringLiteral("exited"), s.lifecycleClock.elapsed()));
     s.writeManifest();
+    removeOwnedProfile(s);
 }
 
 // Grab a target through the bridge; returns the PNG path or empty.
@@ -881,10 +922,12 @@ static void printUsage(std::ostream& os)
        << "  lanista brief <arcName> [--from <runDir>]\n"
        << "  lanista session run <scenario.json> [--exe <path>] [--qml <path>] [--tag <t>] [--timings]\n"
        << "                      [--drive] [--selftest] [--seed <dir>] [--ready-ms <n>] [--keep-going]\n"
+       << "                      [--keep-profile]\n"
        << "                      [--capture-width <px>] [--capture-height <px>]\n"
        << "                      [--capture-out <dir>]\n"
        << "     (launches a DISPOSABLE tagged app on a unique pipe, proves isolation,\n"
-       << "      runs the scenario, stops the app, writes artifacts/lanista-sessions/<id>/)\n"
+       << "      runs the scenario, stops the app, writes artifacts/lanista-sessions/<id>/,\n"
+       << "      then deletes the profile it created unless --keep-profile is given)\n"
        << "\n"
        << "exit codes:\n"
        << "  0  pass (green)\n"
@@ -925,12 +968,13 @@ int main(int argc, char** argv)
     if (verb == QStringLiteral("session")) {
         if (args.isEmpty() || args.takeFirst() != QStringLiteral("run")) {
             std::cerr << "session run <scenario.json> [--exe <path>] [--qml <path>] "
-                         "[--tag <t>] [--drive] [--selftest] [--seed <dir>] [--ready-ms <n>] [--keep-going] "
+                         "[--tag <t>] [--drive] [--selftest] [--seed <dir>] [--ready-ms <n>] [--keep-going] [--keep-profile] "
                          "[--capture-width <px>] [--capture-height <px>] [--capture-out <dir>]\n";
             return 2;
         }
         SessionSpec spec;
         const bool keep = args.removeAll(QStringLiteral("--keep-going")) > 0;
+        spec.keepProfile = args.removeAll(QStringLiteral("--keep-profile")) > 0;
         spec.drive = args.removeAll(QStringLiteral("--drive")) > 0;
         spec.selftest = args.removeAll(QStringLiteral("--selftest")) > 0;
         auto takeOpt = [&args](const QString& flag) -> QString {
