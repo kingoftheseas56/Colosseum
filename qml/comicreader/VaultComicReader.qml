@@ -46,6 +46,9 @@ Item {
         anchors.fill: parent
         focus: true
 
+        // Open Media uses the filename as its display title. The series folder
+        // identifies the curated passage without changing the Vault progress key.
+        guidedArchiveMatch: /(?:^|\/)chainsaw man\/chapter 0*1\.cbz$/i.test(root.archivePath.replace(/\\/g, "/"))
         seriesTitle: root.title
         seriesId: root.vaultId          // progress namespaces to the content id (resume is Slice 9)
         chapters: [ { "id": root.archivePath, "number": 1, "name": root.title } ]

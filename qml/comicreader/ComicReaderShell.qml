@@ -71,6 +71,7 @@ Item {
     // Document mode (Biblio PDFs, 2026-12-16): the same reader with its manga/comic-only controls
     // hidden — reading order (always left to right), double-page coupling, chapter arrows, Reset
     // series. Hemanth's approved list. Off for every comic and manga lane.
+    property bool   guidedArchiveMatch: false
     property bool   documentMode: false
     // Who owns this reading in stats: comic lanes are "tankoban"; a Biblio PDF hands in its Biblio
     // identity ({kind, titleKey, itemKey, syncable}) so its reading counts as the same Biblio book.
@@ -1936,8 +1937,8 @@ Item {
         currentPage: reader.currentPage
         rtl: reader.rtl
         guidedPassageAvailable: !reader.documentMode && !reader.modalOpen && reader.pageCount === 58
-                && reader.seriesTitle.trim().toLowerCase() === "chainsaw man"
-                && (Number(reader.chapters[reader.curIndex]?.number) === 1 || /^chapter 1$/i.test(reader.curLabel))
+                && (reader.guidedArchiveMatch || (reader.seriesTitle.trim().toLowerCase() === "chainsaw man"
+                    && (Number(reader.chapters[reader.curIndex]?.number) === 1 || /^chapter 1$/i.test(reader.curLabel))))
         onPassageFinished: reader.pageNext()
         gutterStrength: reader.gutterStrength      // settings sheet -> live spine shadow
         onUnitShown: function (highestPage) {
