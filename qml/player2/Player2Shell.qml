@@ -680,7 +680,7 @@ Item {
                 // only for a nonempty URL exposed the button on local playback).
                 canDownload: shell.hostServices
                              && String(shell.hostServices.currentPlaybackUrl || "").length > 0
-                             && String(shell.hostServices.mediaLocalPath || "").length === 0
+                             && String(shell.hostServices.currentPlaybackUrl || "").indexOf("file:") !== 0
                 downloadKind: shell.downloadKind
                 downloadActionLabel: shell.downloadActionLabel()
                 onFullscreenRequested: shell.fullscreenRequested()

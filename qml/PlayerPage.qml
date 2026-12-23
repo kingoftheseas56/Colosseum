@@ -253,6 +253,13 @@ Item {
     property string mediaResumeHash: ""   // resume payload: re-open this torrent...
     property int    mediaResumeFileIdx: 0 //   ...at this file index
     property string mediaLocalPath: ""    // downloaded-file playback: resume by path, not torrent
+    // A file on disk has nothing to download. Compared with the playing URL because a source
+    // switch to a stream leaves mediaLocalPath set; an arriving .part is left as it was.
+    readonly property bool playingLocalFile: arrivingStreamUrl === ""
+        && (currentPlaybackUrl.indexOf("file:") === 0
+            || (currentPlaybackUrl.length > 0 && currentPlaybackUrl === mediaLocalPath))
+    onPlayingLocalFileChanged: if (playingLocalFile && downloadButton.keyboardFace.activeFocus) root.forceActiveFocus()
+
     property real   pendingSeekSec: -1    // seek here once the file opens (resume / session restore)
     // Same-item recovery survives mpv clearing time-pos before an error/reload.
     property real recoveryPositionSec: -1
@@ -5793,7 +5800,7 @@ Item {
                             { "label": "Jump to live edge", "kind": "liveEdge", "when": (typeof Live !== "undefined" && Live.isLive) },
                             { "label": "Episodes & sources", "kind": "browser", "when": root.barTiny && root.mediaId.indexOf("iptv:") !== 0 },
                             { "label": "Pick another stream", "kind": "stream", "when": root.barSnug && root.streamCandidates.length > 1 },
-                            { "label": "Download", "kind": "download", "when": root.barSnug && root.currentCastUrl().length > 0 },
+                            { "label": "Download", "kind": "download", "when": root.barSnug && !root.playingLocalFile && root.currentCastUrl().length > 0 },
                             { "label": "Audio tracks", "kind": "audio", "when": root.barTiny },
                             { "label": "Speed", "kind": "speed", "when": root.barTiny },
                             { "label": "Aspect ratio", "kind": "fill", "when": root.barSnug && root.videoTransformAvailable },
@@ -7076,8 +7083,9 @@ Item {
                     }
 
                     RoundButton {
+                        id: downloadButton
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: root.currentCastUrl().length > 0 && !root.barSnug
+                        visible: !root.playingLocalFile && root.currentCastUrl().length > 0 && !root.barSnug
                         size: 48
                         icon: root.downloadIcon()
                         active: typeof Download !== "undefined" && Download.status.kind !== "idle"
