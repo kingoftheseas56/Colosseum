@@ -63,9 +63,12 @@ Item {
     property string lastDispatchedQuery: ""
     property var historyStore: typeof SearchHistory !== "undefined" ? SearchHistory : null
     property var searchDispatcher: WorldSearch.searchFor
+    property bool showExplicit: false   // gates explicit titles from extensions
     readonly property var nativeCatalogues: ({
         malCatalog: (typeof MalCatalog !== "undefined") ? MalCatalog : null,
-        imdbCatalog: (typeof ImdbCatalog !== "undefined") ? ImdbCatalog : null
+        imdbCatalog: (typeof ImdbCatalog !== "undefined") ? ImdbCatalog : null,
+        extensions: surf.searchMode === "Theatre" && typeof Extensions !== "undefined" ? Extensions.installed() : [],
+        showExplicit: surf.showExplicit
     })
     property string searchError: searchProvider ? searchProvider.error : ""
     property string browseError: ""

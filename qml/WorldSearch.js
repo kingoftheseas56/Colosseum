@@ -1,10 +1,12 @@
 // WorldSearch.js — live search adapters for the non-Biblio worlds. Each returns a uniform result
 // shape the generic SearchSurface renders: { cover, title, subtitle, data }. `data` is what the host
 // routes to the world's detail (manga → a title string for MangaSeries; theatre → the Cinemeta meta).
-//   • Theatre → Cinemeta (the Theatre world's own source)
+//   • Theatre → the IMDb catalogue or Cinemeta, plus every installed extension that offers search
 //   • Tankoban → AniList GraphQL (manga) + the local SQLite catalogue (comics)
 .pragma library
 .import "CatalogDelivery.js" as CatalogDelivery
+.import "AddonClient.js" as AddonClient
+.import "ExplicitContentPolicy.js" as ExplicitPolicy
 
 var REQUEST_TIMEOUT_MS = 15000;
 
@@ -193,6 +195,86 @@ function searchTheatre(query, done) {
         finish();
     }));
     return cancel;
+}
+
+// ── Theatre: installed extensions' own search, merged into the house results ──
+function mapExtensionResult(meta, catalogType) {
+    var copy = {};
+    for (var k in meta) copy[k] = meta[k];
+    copy.id = String(meta.id || meta.imdb_id || "");
+    copy.type = /movie/i.test(meta.type || catalogType) ? "movie" : "series";
+    if (!copy.releaseInfo && copy.year) copy.releaseInfo = String(copy.year);
+    // Anime extensions put their own score in imdbRating; only an IMDb title may be labelled IMDb.
+    if (!/^tt\d/.test(copy.id) || !(Number(copy.imdbRating) > 0)) delete copy.imdbRating;
+    var row = mapTheatre(copy);
+    row.votes = undefined;   // an extension's popularity is not on the house's vote scale
+    if (!/^tt\d/.test(copy.id)) {   // Metahub only has art for IMDb ids
+        row.cover = meta.poster || "";
+        row.backdrop = meta.background || "";
+    }
+    return row;
+}
+function sameTheatreTitle(a, b) {
+    if (a.data.id === b.data.id) return true;
+    var imdbA = /^tt\d/.test(a.data.id) ? a.data.id : a.data.imdb_id;
+    var imdbB = /^tt\d/.test(b.data.id) ? b.data.id : b.data.imdb_id;
+    if (imdbA && imdbB) return imdbA === imdbB;
+    var year = parseInt(a.data.releaseInfo, 10);
+    return a.group === b.group && year > 0 && year === parseInt(b.data.releaseInfo, 10)
+        && normTitle(a.title).length > 0 && normTitle(a.title) === normTitle(b.title);
+}
+// House rows keep their order. A new title goes below the last row that matches the query as well
+// as it does, so an obscure special never lands above a well-known film.
+function mergeExtensionRows(query, houseRows, extensionRows) {
+    var merged = houseRows.slice();
+    extensionRows.forEach(function(row) {
+        if (merged.some(function(other) { return sameTheatreTitle(other, row); })) return;
+        var score = scoreTitle(query, row.title);
+        var at = merged.length;
+        while (at > 0 && scoreTitle(query, merged[at - 1].title) < score) at--;
+        merged.splice(at, 0, row);
+    });
+    return merged;
+}
+// startHouse(done) begins the house search and returns its cancel. House results show at once;
+// an extension's answer repaints only when it adds a title. While the house has nothing, an
+// empty answer waits for the extensions so "No matches" never flashes first.
+function searchWithExtensions(query, extensions, showExplicit, startHouse, done) {
+    var q = String(query || "").trim();
+    var specs = q.length < 2 || !extensions || !extensions.length ? [] : AddonClient.searchCatalogSpecs(extensions);
+    if (!specs.length) return startHouse(done);
+    var house = null, houseError = "", lanes = [], pending = specs.length;
+    var shown = -1, cancelled = false, cancels = [];
+    function publish(force) {
+        if (cancelled || !house) return;
+        var rows = mergeExtensionRows(q, house, [].concat.apply([], lanes));
+        if (!rows.length && pending > 0) return;
+        if (!force && rows.length === shown) return;
+        shown = rows.length;
+        done(rows, houseError);
+    }
+    cancels.push(startHouse(function(rows, error) {
+        house = rows || [];
+        houseError = error || "";
+        publish(true);
+    }));
+    specs.forEach(function(spec, index) {
+        lanes.push([]);
+        var url = AddonClient.catalogUrl(spec.transportUrl, spec.type, spec.catalogId, [["search", q]], 0);
+        cancels.push(AddonClient.fetchCatalogUrl(url, function(metas) {
+            if (cancelled) return;
+            pending--;
+            lanes[index] = metas.filter(function(meta) {
+                return meta && (meta.name || meta.title) && ExplicitPolicy.visible("theatre", meta, showExplicit);
+            })
+                .slice(0, 20).map(function(meta) { return mapExtensionResult(meta, spec.type); })
+                .filter(function(row) {
+                    return AddonClient.canOpenTitle(extensions, row.data.type, row.data.id);
+                });
+            publish(false);
+        }));
+    });
+    return function() { cancelled = true; cancels.forEach(function(cancel) { if (cancel) cancel(); }); };
 }
 
 // ── Tankoban: AniList manga search ──
@@ -401,7 +483,19 @@ function searchNativeTankoban(query, done, comics, mal) {
 }
 function searchFor(mode, query, done, catalogEngine, owners) {
     owners = owners || {};
-    if (mode === "Theatre" && CatalogDelivery.available(owners.imdbCatalog)
+    if (mode === "Theatre")
+        return searchWithExtensions(query, owners.extensions, owners.showExplicit === true, function(houseDone) {
+            return searchTheatreHouse(query, houseDone, owners);
+        }, done);
+    if (mode === "Tankoban" && CatalogDelivery.available(owners.malCatalog)
+            && typeof owners.malCatalog.searchState === "function")
+        return searchNativeTankoban(query, done, catalogEngine, owners.malCatalog);
+    if (mode === "Tankoban") return searchTankoban(query, done, catalogEngine);
+    done([], "");
+    return noopCancel;
+}
+function searchTheatreHouse(query, done, owners) {
+    if (CatalogDelivery.available(owners.imdbCatalog)
             && typeof owners.imdbCatalog.searchState === "function") {
         var q = String(query || "").trim();
         if (q.length < 2) { done([], ""); return noopCancel; }
@@ -410,13 +504,7 @@ function searchFor(mode, query, done, catalogEngine, owners) {
             function() { return imdb.searchState(q, 40); },
             function(rows) { return pickTheatreTopMatch(q, mapNativeTheatre(rows)); }, done);
     }
-    if (mode === "Tankoban" && CatalogDelivery.available(owners.malCatalog)
-            && typeof owners.malCatalog.searchState === "function")
-        return searchNativeTankoban(query, done, catalogEngine, owners.malCatalog);
-    if (mode === "Theatre") return searchTheatre(query, done);
-    if (mode === "Tankoban") return searchTankoban(query, done, catalogEngine);
-    done([], "");
-    return noopCancel;
+    return searchTheatre(query, done);
 }
 
 // ── Browse-a-genre (Harbor's empty-state "Try a genre" → inline grid) ──

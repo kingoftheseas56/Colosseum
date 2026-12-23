@@ -7823,6 +7823,7 @@ Window {
             item.backdrop = wall
             item.searchMode = worldSearchLayer.searchMode
             item.placeholder = worldSearchLayer.placeholder
+            item.showExplicit = Qt.binding(() => contentPreferences.showExplicit)
             item.unifiedLayout = true
             item.bottomInset = Qt.binding(() => win.androidHost ? win.browseBottomInset : taskbar.closedSize + taskbar.bottomGap + 12)
             item.backRequested.connect(win.closeWorldSearch)

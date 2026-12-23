@@ -681,6 +681,36 @@ function catalogSpecs(installedList, contentType) {
     return out;
 }
 
+// Every catalogue an installed extension offers for text search, in installed order:
+// [{transportUrl, type, catalogId}]. Core rows are skipped (the house search covers Cinemeta),
+// as is any catalogue that also requires something besides the words typed.
+function searchCatalogSpecs(installedList) {
+    var out = [];
+    (installedList || []).forEach(function(e) {
+        if (!e || e.enabled !== true || e.core === true) return;
+        ((e.manifest && e.manifest.catalogs) || []).forEach(function(c) {
+            if (!c || !c.id || !/movie|series|anime/i.test(c.type || "")) return;
+            var extras = c.extra || [];
+            var searchable = extras.some(function(x) { return x && x.name === "search"; })
+                || (c.extraSupported || []).indexOf("search") >= 0;
+            var needsMore = extras.some(function(x) {
+                return x && x.isRequired && x.name !== "search" && x.name !== "skip";
+            });
+            if (searchable && !needsMore)
+                out.push({ transportUrl: String(e.transportUrl), type: String(c.type), catalogId: String(c.id) });
+        });
+    });
+    return out;
+}
+
+// Can the detail page load this title? Mirrors TheatreApi.loadMeta's routes.
+function canOpenTitle(installedList, type, id) {
+    if (/^(tt\d|(mal|kitsu|anilist|anidb):)/.test(id)) return true;
+    return (installedList || []).some(function(e) {
+        return e && e.enabled === true && e.core !== true && accepts(e.manifest, "meta", type, id);
+    });
+}
+
 // One catalog fetch → its meta previews (the standard {metas:[…]} shape).
 function fetchCatalog(spec, done) {
     return _get(spec.url, FAST_TIMEOUT_MS, function(json) {
