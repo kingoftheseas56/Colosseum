@@ -403,6 +403,7 @@ Item {
                         }
                         Label {
                             anchors.right: parent.right
+                            anchors.rightMargin: mobile ? 0 : 20   // clear of the scroll bar
                             text: String(results.length - 1)
                             font.pixelSize: 13
                             color: win.muted

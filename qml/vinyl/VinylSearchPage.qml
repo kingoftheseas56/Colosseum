@@ -199,6 +199,11 @@ SearchSurface {
         return String(text || "").normalize("NFKC").toLowerCase().replace(/’/g, "'").trim().replace(/\s+/g, " ");
     }
 
+    // "Starboy (feat. Daft Punk)" is the song people mean by "starboy".
+    function songKey(title) {
+        return searchKey(String(title || "").replace(/\s*[(\[](feat\.?|ft\.?|featuring|with)\s[^)\]]*[)\]]/gi, ""));
+    }
+
     function creditedArtists(song, artistRows) {
         const record = song.data.record || {};
         const names = record.artists || [];
@@ -255,7 +260,15 @@ SearchSurface {
             if (page.artistPicker) return null;
             const needle = page.searchKey(currentQuery);
             const songs = catalogueGroups.find(group => group.key === "songs");
-            return songs && needle ? songs.items.find(row => page.searchKey(row.title) === needle) || null : null;
+            if (!songs || !needle) return null;
+            // A name can be both an artist and a song. The first page of songs tells which one
+            // was meant: "eminem" is mostly songs by Eminem, "rabbit run" is songs called that.
+            const firstSongs = songs.items.slice(0, 20);
+            const titled = firstSongs.filter(row => page.songKey(row.title) === needle);
+            const artists = catalogueGroups.find(group => group.key === "artists").items
+                .filter(row => page.searchKey(row.title) === needle).map(row => row.data.artistId || row.data.id);
+            const credited = firstSongs.filter(row => (row.data.record?.artistIds || []).some(id => artists.includes(id)));
+            return credited.length > titled.length ? null : titled[0] || null;
         }
         readonly property var groups: catalogueGroups.map(function(group) {
             if (group.key !== "artists" || !matchedSong) return group;

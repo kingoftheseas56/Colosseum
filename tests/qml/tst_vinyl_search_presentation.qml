@@ -282,6 +282,37 @@ TestCase {
         compare(updated.items.length, 1);
         compare(updated.items[0].cover, artwork);
     }
+    function test_artistNameBeatsAnotherArtistsSongOfThatName() {
+        const eminem = "ytm:artist:UCedvOgsKFzcK3hA5taf3KoQ";
+        const namesake = {id: "namesake", artists: ["Haftbefehl", "Samra"],
+                          artistIds: ["ytm:artist:UCaiRsZQqpIjeAkCJ0R2j6ow", "ytm:artist:UCoMrxpI2gIrOB5P7FAoQ6Jw"]};
+        const show = {id: "show", artists: ["Eminem"], artistIds: [eminem]};
+        sessionStub.catalogueQuery = "eminem";
+        sessionStub.cataloguePages = ({
+            artists: {items: [{id: eminem, title: "Eminem", kind: "artists"},
+                              {id: "ytm:artist:UCbbbbbbbbbbbbbbbbbbbbbb", title: "50 Cent", kind: "artists"}]},
+            songs: {items: [
+                {id: "without-me", kind: "songs", title: "Without Me", albumId: show.id},
+                {id: "namesake-song", kind: "songs", title: "Eminem", albumId: namesake.id},
+                {id: "superman", kind: "songs", title: "Superman (feat. Dina Rae)", albumId: show.id}
+            ], records: [show, namesake]}
+        });
+        const page = createTemporaryObject(vinylFactory, test, {initialState: {query: "eminem", catalogue: {}}});
+        tryCompare(page, "resultCount", 5);
+        compare(page.topResult.data.id, eminem);
+        compare(page.unifiedResults[1].title, "50 Cent");
+        page.resultFilter = 1;
+        compare(page.unifiedResults.map(row => row.title), ["Eminem", "50 Cent"]);
+    }
+    function test_featuredCreditDoesNotHideTheSong() {
+        sessionStub.catalogueQuery = "starboy";
+        sessionStub.cataloguePages = ({songs: {items: [
+            {id: "weeknd", kind: "songs", title: "Starboy (feat. Daft Punk)"},
+            {id: "cover", kind: "songs", title: "Starboy"}], records: []}});
+        const page = createTemporaryObject(vinylFactory, test, {initialState: {query: "starboy", catalogue: {}}});
+        tryCompare(page, "resultCount", 2);
+        compare(page.topResult.data.id, "weeknd");
+    }
     function test_unifiedEntriesFiltersAndArtwork() {
         const album = {id:"album", kind:"albums", title:"Album title", year:2022, artists:["A", "B"]};
         const single = {id:"single", kind:"albums", title:"Single title", albumId:"single-record"};
