@@ -142,6 +142,25 @@ class ClientHookTests(unittest.TestCase):
         self.payload["tool_input"] = {"file_path": "Main.qml"}
         self.assertEqual(HOOK.file_paths(self.payload, self.root), ["qml/Main.qml"])
 
+    def test_inside_only_still_gates_edits_in_the_repository(self):
+        seen = []
+        def runner(args, **kwargs):
+            seen.append(args)
+            return subprocess.CompletedProcess(args, 0, json.dumps({"allowed": False, "reason": "no"}), "")
+        result, _ = HOOK.evaluate("claude", self.payload, self.root, runner, inside_only=True)
+        self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("qml/Main.qml", seen[0])
+
+    def test_inside_only_leaves_work_outside_the_repository_alone(self):
+        def runner(args, **kwargs):
+            raise AssertionError("gate must not be asked")
+        outside = str(self.root.parent / "memory/note.md")
+        for tool, values in (("Edit", {"file_path": outside}), ("Write", {"file_path": outside}),
+                             ("Bash", {"command": "git status"})):
+            self.payload.update(tool_name=tool, tool_input=values, cwd=str(self.root.parent))
+            self.assertEqual(HOOK.evaluate("claude", self.payload, self.root, runner, inside_only=True),
+                             ({}, ""), tool)
+
     def test_direct_consultation_shell_bootstraps(self):
         self.payload["tool_name"] = "Bash"
         self.payload["tool_input"] = {"command":

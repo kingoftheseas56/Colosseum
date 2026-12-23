@@ -166,10 +166,14 @@ def startup(client: str, message: str) -> dict:
                                   "additionalContext": message}}
 
 
-def evaluate(client: str, payload: dict, root: Path, runner=subprocess.run) -> tuple[dict, str]:
+def evaluate(client: str, payload: dict, root: Path, runner=subprocess.run,
+             inside_only: bool = False) -> tuple[dict, str]:
     event = str(payload.get("hook_event_name", ""))
     is_start = event.lower() == "sessionstart"
     try:
+        # A session rooted above this repository must not gate its other work.
+        if inside_only and not is_start and not file_paths(payload, root):
+            return decision(client, True), ""
         if not is_start and os.name == "nt" and payload.get("tool_name") in SHELL_TOOLS:
             values = tool_input(payload)
             command = values.get("command", values.get("cmd"))
@@ -218,6 +222,8 @@ def evaluate(client: str, payload: dict, root: Path, runner=subprocess.run) -> t
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", required=True, choices=CLIENTS)
+    parser.add_argument("--edits-inside-only", action="store_true",
+                        help="Gate only file edits inside this repository; for a parent folder's hooks.")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     try:
@@ -227,7 +233,7 @@ def main() -> int:
         payload = json.loads(raw)
         if not isinstance(payload, dict):
             raise ValueError("hook input is not an object")
-        result, warning = evaluate(args.client, payload, root)
+        result, warning = evaluate(args.client, payload, root, inside_only=args.edits_inside_only)
     except (ValueError, OSError) as exc:
         warning = f"Harness guard input unavailable ({type(exc).__name__}); continuing without edit enforcement."
         result = decision(args.client, True, warning)
