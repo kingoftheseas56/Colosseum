@@ -68,6 +68,9 @@ Item {
     property bool rtl: false
     property real gutterStrength: 0.35       // presets 0 / 0.22 / 0.35 / 0.55
 
+    property bool guidedPassageAvailable: false
+    signal passageFinished()
+
     // ---- zoom/pan (surface-owned; pan resets on a unit change, zoom persists across turns) ----
     property int zoomPercent: 100            // self-managed, clamped to [100,260]
     property real panX: 0
@@ -501,6 +504,24 @@ Item {
             id: pairPages
             anchors.fill: parent
             visible: root.unitPaints
+
+            Loader {
+                id: passage
+                readonly property Image pageImage: root.unit.rightIndex === 46 ? rightImg : leftImg
+                active: root.active && root.guidedPassageAvailable && root.unitPaints
+                        && (root.unit.rightIndex === 46 || root.unit.leftIndex === 46)
+                        && pageImage.status === Image.Ready && pageImage.ownVisible
+                anchors.centerIn: pageImage
+                width: pageImage.paintedWidth
+                height: pageImage.paintedHeight
+                z: 2
+                sourceComponent: Component {
+                    ComicReaderGuidedPassage {
+                        pageImage: passage.pageImage
+                        onFinished: root.passageFinished()
+                    }
+                }
+            }
 
             // rightIndex page (also the single/spread image, full width)
             Image {

@@ -1935,6 +1935,10 @@ Item {
         core: reader.core
         currentPage: reader.currentPage
         rtl: reader.rtl
+        guidedPassageAvailable: !reader.documentMode && !reader.modalOpen && reader.pageCount === 58
+                && reader.seriesTitle.trim().toLowerCase() === "chainsaw man"
+                && (Number(reader.chapters[reader.curIndex]?.number) === 1 || /^chapter 1$/i.test(reader.curLabel))
+        onPassageFinished: reader.pageNext()
         gutterStrength: reader.gutterStrength      // settings sheet -> live spine shadow
         onUnitShown: function (highestPage) {
             reader._updateLiveFocus()
