@@ -179,12 +179,53 @@ static awaitable<void> cancelRead(asio::io_context &io) {
     std::cout << "PASS connected uTP read cancellation\n";
 }
 
+// A book of three chapters: the next ones are fetched behind the one being read, and kept until the list changes.
+static void nextFiles(asio::io_context &io) {
+    auto e = std::make_shared<Engine>(io.get_executor(), "book");
+    e->plen = BLOCK;
+    e->npieces = 6;
+    e->total = e->npieces * e->plen;
+    e->pieces.resize(6);
+    e->store.resize(6);
+    e->reservations.resize(6);
+    e->have.resize(6);
+    for (int i = 0; i < 6; ++i) e->forget(i);
+    auto w = std::make_shared<Wire>(*e, tcp::endpoint{}, std::make_shared<PeerSocket>(io.get_executor()));
+    w->writing = true;
+    w->hasPieces = true;
+    w->peerChoking = false;
+    w->pieces.resize(6, 1);
+    w->downloaded = BLOCK;
+    w->depth = 1;
+    e->wires.push_back(w);
+    auto reader = std::make_shared<Reader>(Reader{0, 1, 0, nullptr});
+    e->readers.push_back(reader);
+    e->select(0, 1, 1, std::make_shared<Event>(io.get_executor()), reader);
+    e->upNext({{"2.mp3", 2 * BLOCK, 2 * BLOCK}, {"3.mp3", 2 * BLOCK, 4 * BLOCK}});
+    w->requests.clear();
+    for (int i = 0; i < 6; ++i) e->forget(i);
+    e->assembling.clear();
+    w->depth = 6;
+    e->adaptive();
+    std::vector<int> asked;
+    for (auto &q : w->requests) asked.push_back(q.piece);
+    require(asked == std::vector<int>({0, 1, 2, 3, 4, 5}), "next files out of order");
+    e->readers.clear();
+    std::erase_if(e->selection, [](auto &s) { return s->priority; });
+    e->discardObsolete();
+    require(e->listening && !e->wantedSoon(0) && e->wantedSoon(2) && e->wantedSoon(5), "next files dropped between chapters");
+    e->upNext({});
+    require(!e->listening && e->selection.empty() && !e->wantedSoon(2) && e->assembling.empty(), "list not cleared");
+    std::cout << "PASS next files wait behind the current one\n";
+}
+
 int main() {
     asio::io_context io(1);
     diskPressure(io);
     io.restart();
     recovery(io);
     seeks(io);
+    nextFiles(io);
     if (!HAS_UTP) return 0;   // the rest is about uTP connections
     auto result = asio::co_spawn(io, silentConnect(io), asio::use_future);
     auto reading = asio::co_spawn(io, cancelRead(io), asio::use_future);

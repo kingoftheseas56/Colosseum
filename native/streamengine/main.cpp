@@ -49,6 +49,7 @@ constexpr auto REQUEST_TIMEOUT = 4s;      // Stremio's opts.timeout
 constexpr auto CONNECT_TIMEOUT = 3s;
 constexpr auto HANDSHAKE_TIMEOUT = 20s;
 constexpr auto IDLE_TIMEOUT = 120s;       // Stremio's ENGINE_TIMEOUT: a torrent nobody reads is let go
+constexpr auto LISTEN_TIMEOUT = 2h;       // the same while a book or album has files queued: a chapter plays long after it arrived
 constexpr int RECONNECT_WAIT[] = {1, 5, 15};
 constexpr std::uint32_t MAX_MESSAGE = 2 << 20;
 constexpr i64 MAX_METADATA = 16 << 20;
@@ -545,6 +546,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
     std::vector<char> have;
     std::vector<Blob> store;                  // pieces still in memory: not yet written, or no working drive
     std::vector<ReaderP> readers;
+    bool listening = false;                    // the player told us which files come next
     struct Opening {
         int first = -1, headEnd = -1, tailStart = -1, last = -1;
         Clock::time_point began{}, until{};
@@ -741,7 +743,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
             co_await sleepFor(!readers.empty() ? 25ms : 100ms);
             const auto now = Clock::now();
             if (!readers.empty() || !waiters.empty()) used = now;
-            else if (now - used > IDLE_TIMEOUT) { retire(); co_return; }
+            else if (now - used > (listening ? asio::steady_timer::duration(LISTEN_TIMEOUT) : IDLE_TIMEOUT)) { retire(); co_return; }
             auto ws = wires;
             for (auto &w : ws) {
                 if (w->closed) continue;
@@ -755,7 +757,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
                 opening = {};
                 interest(); tick();
             }
-            if (!readers.empty()) tick();
+            if (!readers.empty() || !selection.empty()) tick();
             if (!log.file.empty() && (!readers.empty() || !ready) && now - log.sampled >= 1s) {
                 log.sampled = now;
                 log.add("sample", sample());
@@ -792,6 +794,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
     int reach(const Selection &s) const { return std::min(s.to, s.reader->cur + window()); }
     bool wantedSoon(int i) const {
         if (opening.contains(i) && Clock::now() < opening.until) return true;
+        if (std::any_of(selection.begin(), selection.end(), [i](auto &s) { return !s->priority && i >= s->from && i <= s->to; })) return true;
         const int w = window();
         return std::any_of(readers.begin(), readers.end(), [&](auto &r) { return i >= r->cur && i <= std::min(r->last, r->cur + w); });
     }
@@ -808,9 +811,24 @@ struct Engine : std::enable_shared_from_this<Engine> {
         std::stable_sort(selection.begin(), selection.end(), [](auto &a, auto &b) { return a->priority > b->priority; });
         refresh();
     }
+    // The files the player will want after this one, in order. They wait behind anything being read.
+    void upNext(const std::vector<File> &files) {
+        listening = !files.empty();
+        std::erase_if(selection, [](auto &s) { return !s->priority; });
+        i64 room = g_cache.ahead() / 2;
+        for (auto &f : files) {
+            if (f.length <= 0) continue;
+            if (room <= 0) break;
+            const int from = int(f.offset / plen), to = int((f.offset + std::min(f.length, room) - 1) / plen);
+            room -= f.length;
+            select(from, to, 0, std::make_shared<Event>(ex), std::make_shared<Reader>(Reader{from, to, 0, nullptr}));
+        }
+        discardObsolete();
+        refresh();
+    }
     void refresh() { gc(); interest(); tick(); }
     void interest() {
-        const bool active = !selection.empty() || (!readers.empty() && Clock::now() < opening.until);
+        const bool active = listening || !selection.empty() || (!readers.empty() && Clock::now() < opening.until);
         for (auto &w : wires) active ? w->interested() : w->uninterested();
     }
     void gc() {                                // move past finished pieces; drop finished selections
@@ -1247,7 +1265,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
             if (!have[size_t(piece)]) {
                 if (stuck == NEVER) stuck = Clock::now();
                 aim(piece);
-                if (std::none_of(selection.begin(), selection.end(), [&](auto &s) { return s->from + s->offset <= piece && piece <= s->to; }))
+                if (std::none_of(selection.begin(), selection.end(), [&](auto &s) { return s->priority && s->from + s->offset <= piece && piece <= s->to; }))
                     select(piece, last, 1, ev, me);
                 refresh();
                 ev->set = false;               // nothing can arrive between here and the wait: one thread
@@ -1825,7 +1843,7 @@ static awaitable<void> serve(tcp::socket sock) {
             (g_cache.wanted < 0 ? string("null") : std::to_string(g_cache.wanted)) + "},\"success\":true}");
         co_return;
     }
-    static const std::regex route(R"(^/([0-9a-fA-F]{40})/(create|remove|\d{1,6})(/stats\.json)?$)");
+    static const std::regex route(R"(^/([0-9a-fA-F]{40})/(create|remove|next|\d{1,6})(/stats\.json)?$)");
     if (!std::regex_match(path, m, route)) { co_await reply(404, "{}"); co_return; }
     string ih;
     for (size_t i = 0; i < 40; i += 2) ih += char(std::stoi(m[1].str().substr(i, 2), nullptr, 16));
@@ -1850,6 +1868,7 @@ static awaitable<void> serve(tcp::socket sock) {
         auto it = g_engines.find(ih);
         if (it != g_engines.end()) it->second->announce(u);   // a new torrent announces when it starts
     }
+    if (what == "next" && !g_engines.count(ih)) { co_await reply(404, "{}"); co_return; }   // never wakes a torrent
     auto &slot = g_engines[ih];
     if (!slot) { slot = std::make_shared<Engine>(ex, ih); slot->start(); }
     const EngineP eng = slot;
@@ -1864,6 +1883,18 @@ static awaitable<void> serve(tcp::socket sock) {
         for (auto &f : eng->files) fs += (fs.empty() ? "" : ",") + string("{\"name\":") + json(f.path.substr(f.path.rfind('/') + 1)) + ",\"path\":" + json(f.path) +
             ",\"length\":" + std::to_string(f.length) + ",\"offset\":" + std::to_string(f.offset) + "}";
         co_await reply(200, "{\"infoHash\":\"" + hex(ih) + "\",\"name\":" + json(eng->name) + ",\"files\":[" + fs + "]}");
+        co_return;
+    }
+    if (what == "next") {                      // {"files":[4,5]}: what plays after the current file; [] when the player stops
+        static const std::regex list(R"re("files"\s*:\s*\[([\d\s,]*)\])re"), number(R"(\d{1,6})");
+        std::smatch v;
+        if (method != "POST" || !std::regex_search(body, v, list)) { co_await reply(400, "{}"); co_return; }
+        const string ids = v[1];
+        std::vector<File> files;
+        for (std::sregex_iterator it(ids.begin(), ids.end(), number), end; it != end; ++it)
+            if (const size_t i = std::stoul(it->str()); i < eng->files.size()) files.push_back(eng->files[i]);
+        eng->upNext(files);
+        co_await reply(200, "{}");
         co_return;
     }
     const int idx = std::stoi(what);
