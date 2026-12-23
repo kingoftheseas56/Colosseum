@@ -271,6 +271,7 @@ private slots:
 
     void microsoftRequestsUseCanonicalDevicePlatform();
 #ifdef Q_OS_WIN
+    void googleAvailabilityRecoversAfterOutage();
     void googleBrowserShowsCompletedAccountResult_data();
     void googleBrowserShowsCompletedAccountResult();
     void captureGoogleUrl(const QUrl &url) { m_googleUrl = url; }
@@ -308,6 +309,40 @@ void tst_account_onboarding::initTestCase() {
 }
 
 #ifdef Q_OS_WIN
+void tst_account_onboarding::googleAvailabilityRecoversAfterOutage() {
+    ScopedEnvironmentVariable restore("COLOSSEUM_APPDATA_TAG");
+    ControllerFixture fixture;
+    DelayedAccountTransport transport;
+    AccountClient client(&transport);
+    AccountController controller(
+        &client, &fixture.credentials, fixture.deviceIdentity.get(),
+        fixture.bootstrap.get(), &fixture.secretSink);
+    controller.setAutomaticPollingEnabled(false);
+    controller.refreshGoogleAvailability();
+    controller.refreshGoogleAvailability();
+    QCOMPARE(transport.sendCount(), 1);
+    QCOMPARE(controller.googleAvailabilityState(), QStringLiteral("checking"));
+    transport.complete(okReply(503, {}));
+    QTRY_COMPARE(controller.googleAvailabilityState(), QStringLiteral("retry"));
+    QVERIFY(!controller.googleContinueAvailable());
+    controller.refreshGoogleAvailability();
+    transport.complete(okReply(200, {{QStringLiteral("available"), true}}));
+    QTRY_COMPARE(controller.googleAvailabilityState(), QStringLiteral("retry"));
+    controller.refreshGoogleAvailability();
+    transport.complete(okReply(200, {{QStringLiteral("available"), false}}));
+    QTRY_COMPARE(controller.googleAvailabilityState(), QStringLiteral("disabled"));
+    controller.refreshGoogleAvailability();
+    transport.complete(okReply(200, {
+        {QStringLiteral("available"), true},
+        {QStringLiteral("continue_available"), true},
+        {QStringLiteral("supports_unselected_username"), true}
+    }));
+    QTRY_VERIFY(controller.googleContinueAvailable());
+    QCOMPARE(controller.googleAvailabilityState(), QStringLiteral("ready"));
+    controller.refreshGoogleAvailability();
+    QCOMPARE(transport.sendCount(), 4);
+}
+
 void tst_account_onboarding::googleBrowserShowsCompletedAccountResult_data() {
     QTest::addColumn<int>("statusCode");
     QTest::addColumn<QByteArray>("heading");

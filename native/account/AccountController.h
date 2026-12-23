@@ -27,6 +27,7 @@ class AccountController final : public QObject {
 
     Q_PROPERTY(QString mode READ mode NOTIFY modeChanged)
     Q_PROPERTY(bool googleContinueAvailable READ googleContinueAvailable NOTIFY googleContinueAvailableChanged)
+    Q_PROPERTY(QString googleAvailabilityState READ googleAvailabilityState NOTIFY googleAvailabilityStateChanged)
     Q_PROPERTY(bool googlePasswordRequired READ googlePasswordRequired NOTIFY googlePasswordRequiredChanged)
     Q_PROPERTY(bool microsoftAvailable READ microsoftAvailable NOTIFY microsoftAvailableChanged)
     Q_PROPERTY(bool microsoftPasswordRequired READ microsoftPasswordRequired NOTIFY microsoftPasswordRequiredChanged)
@@ -142,6 +143,7 @@ public:
     QString lastErrorMessage() const;
     bool busy() const;
     bool googleContinueAvailable() const { return m_googleContinueAvailable; }
+    QString googleAvailabilityState() const;
     bool googlePasswordRequired() const { return m_googlePasswordRequired; }
     bool microsoftAvailable() const { return m_microsoftAvailable; }
     bool microsoftPasswordRequired() const { return m_microsoftPasswordRequired; }
@@ -231,6 +233,7 @@ public:
 signals:
     void modeChanged();
     void googleContinueAvailableChanged();
+    void googleAvailabilityStateChanged();
     void googlePasswordRequiredChanged();
     void microsoftAvailableChanged();
     void microsoftPasswordRequiredChanged();
@@ -440,7 +443,7 @@ private:
     bool m_googleAvailable = false;
     bool m_googleContinueAvailable = false;
     bool m_googlePasswordRequired = false;
-    bool m_googleAvailabilityPending = false;
+    QString m_googleAvailabilityState = QStringLiteral("idle");
     QString m_googlePurpose;
     QString m_googleNewPassword;
     quint64 m_googleFinishRequestId = 0;

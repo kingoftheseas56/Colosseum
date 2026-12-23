@@ -10,10 +10,6 @@ AccountPageFrame {
     property var controller: null
     property string validationMessage: ""
 
-    Component.onCompleted: {
-        if (controller && typeof controller.refreshGoogleAvailability === "function")
-            controller.refreshGoogleAvailability()
-    }
     centeredCredentials: true
     panelWidth: 388
 
@@ -127,7 +123,7 @@ AccountPageFrame {
         width: parent.width
         displayFamily: root.credentialFont
         signingUp: false
-        googleAvailable: !!root.controller && root.controller.googleContinueAvailable === true
+        controller: root.controller
         googleObjectName: "accountSignInGoogle"
         busy: !!root.controller && root.controller.busy === true
         onGoogleRequested: {

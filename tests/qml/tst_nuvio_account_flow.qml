@@ -146,6 +146,12 @@ TestCase {
         property bool onboardingRequired: true
         property bool accountFeaturesAvailable: true
         property bool googleContinueAvailable: true
+        property string googleAvailabilityState: "ready"
+        property int availabilityChecks: 0
+        function refreshGoogleAvailability() {
+            ++availabilityChecks
+            googleAvailabilityState = "checking"
+        }
         property bool busy: false
         property int googleContinues: 0
         property int continued: 0
@@ -516,7 +522,21 @@ TestCase {
         compare(findChild(onboarding, "accountSignInMicrosoft"), null)
 
         onboardingController.googleContinueAvailable = false
-        verify(!signInGoogle.visible)
+        onboardingController.googleAvailabilityState = "retry"
+        verify(signInGoogle.visible)
+        verify(signInGoogle.detail.length > 0)
+        tryCompare(onboardingController, "availabilityChecks", 1, 5000)
+        verify(signInGoogle.visible)
+        verify(!signInGoogle.enabled)
+        compare(onboardingController.googleContinues, 0)
+        onboardingController.googleAvailabilityState = "retry"
+        signInGoogle.chosen()
+        compare(onboardingController.availabilityChecks, 2)
+        compare(onboardingController.googleContinues, 0)
+        onboardingController.googleAvailabilityState = "disabled"
+        verify(signInGoogle.visible)
+        verify(!signInGoogle.enabled)
+        onboardingController.googleAvailabilityState = "ready"
         onboardingController.googleContinueAvailable = true
         verify(signInGoogle.visible)
         signInGoogle.chosen()
@@ -577,6 +597,13 @@ TestCase {
         verifyAuthFace(findChild(createPage, "accountCreateContinueLocal").contentItem,
                        createActionFont.name, Font.Medium)
 
+        onboardingController.googleContinueAvailable = false
+        onboardingController.googleAvailabilityState = "retry"
+        verify(createGoogle.visible)
+        tryCompare(onboardingController, "availabilityChecks", 3, 5000)
+        compare(onboardingController.googleContinues, 1)
+        onboardingController.googleAvailabilityState = "ready"
+        onboardingController.googleContinueAvailable = true
         createGoogle.chosen()
         compare(onboardingController.googleContinues, 2)
         findChild(onboarding, "accountCreateSignIn").clicked()

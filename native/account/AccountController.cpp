@@ -581,12 +581,18 @@ void AccountController::returnToSignIn() {
     setMode(Mode::SignedOut);
 }
 
+QString AccountController::googleAvailabilityState() const {
+    return accountFeaturesAvailable() && GoogleSignIn::supported()
+        ? m_googleAvailabilityState : QStringLiteral("unsupported");
+}
+
 void AccountController::refreshGoogleAvailability() {
     if (!accountFeaturesAvailable() || !GoogleSignIn::supported() || m_googleContinueAvailable ||
-        m_googleAvailabilityPending)
+        m_googleAvailabilityState == QLatin1String("checking"))
         return;
-    m_googleAvailabilityPending = true;
+    m_googleAvailabilityState = QStringLiteral("checking");
     track(m_client->googleAvailability(devicePlatform()));
+    emit googleAvailabilityStateChanged();
 }
 
 void AccountController::continueWithGoogle() {
@@ -1174,7 +1180,10 @@ quint64 AccountController::track(quint64 requestId) {
 void AccountController::advanceGeneration() {
     clearGoogleRequest();
     clearMicrosoftRequest();
-    m_googleAvailabilityPending = false;
+    if (m_googleAvailabilityState == QLatin1String("checking")) {
+        m_googleAvailabilityState = QStringLiteral("retry");
+        emit googleAvailabilityStateChanged();
+    }
     m_microsoftAvailabilityPending = false;
     ++m_generation;
     m_requestGenerations.clear();
@@ -1254,16 +1263,22 @@ void AccountController::handleCompleted(
 
     switch (operation) {
     case AccountOperation::GoogleAvailability: {
-        m_googleAvailabilityPending = false;
-        m_googleAvailable = isSuccess(reply) &&
-            reply.body.value(QStringLiteral("available")).toBool();
-        const bool canContinue = m_googleAvailable &&
-            reply.body.value(QStringLiteral("continue_available")).toBool() &&
-            reply.body.value(QStringLiteral("supports_unselected_username")).toBool();
+        const auto available = reply.body.value(QStringLiteral("available"));
+        const auto enabled = reply.body.value(QStringLiteral("continue_available"));
+        const auto supported = reply.body.value(QStringLiteral("supports_unselected_username"));
+        m_googleAvailable = isSuccess(reply) && available.toBool();
+        const bool canContinue = m_googleAvailable && enabled.toBool() && supported.toBool();
+        // An explicit refusal is authoritative. A failed or incomplete reply
+        // cannot establish whether the provider is enabled.
+        const bool disabled = isSuccess(reply) && (available == QJsonValue(false)
+            || enabled == QJsonValue(false) || supported == QJsonValue(false));
+        m_googleAvailabilityState = canContinue ? QStringLiteral("ready")
+            : disabled ? QStringLiteral("disabled") : QStringLiteral("retry");
         if (m_googleContinueAvailable != canContinue) {
             m_googleContinueAvailable = canContinue;
             emit googleContinueAvailableChanged();
         }
+        emit googleAvailabilityStateChanged();
         return;
     }
 
