@@ -265,6 +265,22 @@ TestCase {
         p.playing = true
         verify(!p.choosing && p.sample === null)
     }
+    function test_bubbles_wait_empty() {
+        const p = createTemporaryObject(player, test)
+        const cut = y => ({ box: [100, y, 200, 100], words: [[20, 20, 60, 20]], paper: "", ink: "", bubble: true })
+        engine.opened(spreads)
+        engine.pageReady(0, [{ box: [0, 0, 600, 900], lines: [100, 300, 500].map(y => ({ words: [[0, 300]], trails: false, cut: cut(y) })) }])
+        p.opening = 0; p.playing = true
+        const empty = () => { let n = 0; const look = i => { if (!i.visible) return; if (i.objectName === "cinematicHush") ++n; for (const c of i.children) look(c) }; look(p); return n }
+        p.go(0); tryCompare(p, "pull", 0, 3000)
+        const at = p.timeline.beats.findIndex(b => b.key === "0:0:0")
+        p.go(at); compare(empty(), 3)
+        p.go(at + 1); compare(empty(), 2)
+        p.go(at + 2); compare(empty(), 1)
+        p.go(at); compare(empty(), 3, "going back empties them again")
+        p.playing = false
+        tryVerify(() => empty() === 0, 3000, "a paused page can be read")
+    }
     function test_keyboard() {
         const p = start()
         p.forceActiveFocus()

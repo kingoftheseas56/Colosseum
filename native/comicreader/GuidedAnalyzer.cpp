@@ -13,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <numeric>
+#include <queue>
 #include <set>
 
 namespace comicreader {
@@ -430,9 +431,8 @@ std::vector<Box> orderPanels(std::vector<Box> a, bool wide = false) {
 // Speech across the whole page, by white gutters first and joined balloons second.
 class Router {
 public:
-    Router(const QImage &rgb, const Plane &im, const std::vector<Box> &boxes, const std::vector<Box> &balloons)
-        : m_boxes(boxes) {
-        Q_UNUSED(rgb)
+    Router(const Plane &im, const std::vector<Box> &boxes, const std::vector<Box> &balloons, std::vector<int> panels)
+        : m_boxes(boxes), m_panel(std::move(panels)) {
         W = 720; H = nearest(720. * im.h / im.w);
         const auto small = resample(im.px.data(), im.w, im.w, im.h, 1, W, H, Filter::Area);
         m_white = Plane(W, H);
@@ -447,6 +447,7 @@ public:
                 if (c < cost) { cost = c; best = &b; }
             }
             m_bubbles.push_back(*best);
+            m_held.push_back(best != &t);
             // A closed white inside is a second cue for joined speech balloons.
             std::vector<int> count(cc.stat.size(), 0);
             int l = nearest(t[0] * W), y = nearest(t[1] * H), r = nearest(t[2] * W), b = nearest(t[3] * H);
@@ -506,6 +507,8 @@ private:
             const Box &A = m_bubbles[a], &B = m_bubbles[b];
             const double gx = std::max(A[0], B[0]) - std::min(A[2], B[2]), gy = std::max(A[1], B[1]) - std::min(A[3], B[3]);
             const bool same = m_fill[a] >= 0 && m_fill[a] == m_fill[b];
+            // A title beside a balloon is not part of it, nor is a balloon that brushes one in another panel.
+            if (!same && !(m_held[a] && m_held[b] && m_panel[a] == m_panel[b])) continue;
             if (std::max(gx, gy) > (same ? .022 : .007) || (!same && std::min(gx, gy) > -.025)) continue;
             auto ga = holder(a), gb = holder(b);
             if (ga != gb) { ga->insert(gb->begin(), gb->end()); groups.erase(gb); }
@@ -535,6 +538,8 @@ private:
     const std::vector<Box> &m_boxes;
     std::vector<Box> m_bubbles;
     std::vector<int> m_fill;
+    std::vector<bool> m_held;
+    std::vector<int> m_panel;
 };
 
 // "I WAS..." is finished by the balloon that opens "...HERE", even when another lies between them.
@@ -585,33 +590,180 @@ void settleRows(std::vector<int> &ids, const std::vector<Box> &regs) {
 
 // The page's closed white shapes, shared by every bubble on it.
 struct Paper { double k, u; Blobs cc; };
-Paper paperOf(const Plane &im) {
+Paper paperOf(const Plane &im, const std::vector<Item> &spoken) {
     Paper p;
     p.k = im.h / 900.; p.u = p.k / 2.333;
     Plane white = im;
     for (uchar &v : white.px) v = v > 200;
+    // A word as wide as its balloon would split the white in two, so words count as paper.
+    for (const Item &w : spoken)
+        for (int y = std::max(0, w.y + 1); y < std::min(im.h, w.y + w.h - 1); ++y)
+            for (int x = std::max(0, w.x + 1); x < std::min(im.w, w.x + w.w - 1); ++x) white.at(x, y) = 1;
     // Wear the white back a little so it cannot leak through pinholes in the drawn outline.
     p.cc = blobs(spread(white, nearest(2 * p.u), true));
     return p;
 }
 
-GuidedCut cutOut(const QImage &rgb, const Plane &im, const Paper &page, const std::vector<Box> &regs, int r, const std::vector<Item> &words) {
-    const int W = im.w, H = im.h; const double u = page.u;
-    auto px = [&](const Box &b) { return std::array{int(b[0] * W), int(b[1] * H), int(b[2] * W), int(b[3] * H)}; };
-    auto tally = [&](const Box &b) {
-        std::vector<int> n(page.cc.stat.size(), 0); const auto q = px(b);
+using Edges = std::array<int, 4>;
+Edges edgesOf(const Plane &im, const Box &b) { return {int(b[0] * im.w), int(b[1] * im.h), int(b[2] * im.w), int(b[3] * im.h)}; }
+double away(const Edges &a, double x, double y) {
+    return std::hypot(std::max({a[0] - x, x - a[2], 0.}), std::max({a[1] - y, y - a[3], 0.}));
+}
+
+// The closed white shape a block of lettering sits in. `mates` are the other blocks inside the same shape.
+struct Inside { bool balloon = false; int c = 0; Blob s{}; std::vector<int> mates; };
+Inside insideOf(const Plane &im, const Paper &page, const std::vector<Box> &regs, int r) {
+    const double u = page.u;
+    auto tally = [&](const Edges &q) {
+        std::vector<int> n(page.cc.stat.size(), 0);
         for (int y = q[1]; y < q[3]; ++y) for (int x = q[0]; x < q[2]; ++x) ++n[page.cc.at(x, y)];
         n[0] = 0;
         return n;
     };
-    const auto [l, t, x, b] = px(regs[r]);
-    const auto count = tally(regs[r]);
-    const int c = int(std::max_element(count.begin(), count.end()) - count.begin());
-    const double area = double(x - l) * (b - t), side = std::max(x - l, b - t);
-    const Blob s = page.cc.stat[c];
-    bool balloon = c && count[c] > .2 * area && s.area < 5.5 * area && s.w < 3.2 * (x - l) + 40 * u && s.h < 3.2 * (b - t) + 40 * u;
-    if (c && !balloon && count[c] > .4 * area)   // a short line in a tall balloon: insist on a solid shape, not a gutter
-        balloon = s.area < 4.5 * side * side && std::max(s.w, s.h) < 3.6 * side + 40 * u && s.area > .55 * s.w * s.h;
+    const Edges e = edgesOf(im, regs[r]);
+    const auto count = tally(e);
+    Inside in;
+    in.c = int(std::max_element(count.begin(), count.end()) - count.begin());
+    if (!in.c) return in;
+    in.s = page.cc.stat[in.c];
+    for (int q = 0; q < int(regs.size()); ++q) if (q != r && tally(edgesOf(im, regs[q]))[in.c] > 200) in.mates.push_back(q);
+    auto fits = [&](const Edges &a, double area) {
+        const int w = a[2] - a[0], h = a[3] - a[1]; const double side = std::max(w, h); const Blob &s = in.s;
+        if (count[in.c] > .2 * (e[2] - e[0]) * (e[3] - e[1]) && s.area < 5.5 * area && s.w < 3.2 * w + 40 * u && s.h < 3.2 * h + 40 * u) return true;
+        // A short line in a tall balloon: insist on a solid shape, not a gutter.
+        return count[in.c] > .4 * (e[2] - e[0]) * (e[3] - e[1]) && s.area < 4.5 * side * side && std::max(s.w, s.h) < 3.6 * side + 40 * u && s.area > .55 * s.w * s.h;
+    };
+    in.balloon = fits(e, double(e[2] - e[0]) * (e[3] - e[1]));
+    if (!in.balloon && !in.mates.empty() && in.s.area < .14 * im.w * im.h) {   // joined balloons are as big as all their lettering
+        Edges all = e; double area = double(e[2] - e[0]) * (e[3] - e[1]);
+        for (int q : in.mates) {
+            const Edges o = edgesOf(im, regs[q]);
+            all = {std::min(all[0], o[0]), std::min(all[1], o[1]), std::max(all[2], o[2]), std::max(all[3], o[3])};
+            area += double(o[2] - o[0]) * (o[3] - o[1]);
+        }
+        in.balloon = fits(all, area);
+    }
+    return in;
+}
+
+// Everything drawn inside a balloon is lettering. Give back what the word finder passed over: trailing dots
+// go to their word, the rest become words of their own. `em` is the usual height of a word here.
+void gatherStrays(const Plane &im, const Paper &page, const Inside &in, const std::vector<Box> &regs, int r, double em, std::vector<Item> &words) {
+    const Edges e = edgesOf(im, regs[r]);
+    const int g = nearest(.8 * em), pad = nearest(2 * page.u);
+    const int l = std::max(0, e[0] - g), t = std::max(0, e[1] - g);
+    Plane ink = crop(im, l, t, std::min(im.w, e[2] + g), std::min(im.h, e[3] + g));
+    for (uchar &p : ink.px) p = p < 145;
+    for (const Item &w : words)
+        for (int y = std::max(0, w.y - pad - t); y < std::min(ink.h, w.y + w.h + pad - t); ++y)
+            for (int x = std::max(0, w.x - pad - l); x < std::min(ink.w, w.x + w.w + pad - l); ++x) ink.at(x, y) = 0;
+    const Blobs cc = blobs(ink);
+    std::vector<Item> loose;
+    for (size_t i = 1; i < cc.stat.size(); ++i) {
+        const Blob &s = cc.stat[i];
+        const int x = l + s.x + s.w / 2, y = t + s.y + s.h / 2;
+        // In the middle of the lettering a big mark is still lettering; around it only letter-sized ones are.
+        const bool amid = l + s.x > e[0] - .3 * em && t + s.y > e[1] - .3 * em && l + s.x + s.w < e[2] + .3 * em && t + s.y + s.h < e[3] + .3 * em;
+        if (s.area < 3 || s.h > (amid ? 7 : 1.7) * em || s.w > (amid ? 9 : 5) * em || !s.x || !s.y || s.x + s.w == ink.w || s.y + s.h == ink.h) continue;
+        if (std::any_of(in.mates.begin(), in.mates.end(), [&](int q) { return away(edgesOf(im, regs[q]), x, y) < away(e, x, y); })) continue;
+        // Inside means the balloon's own white lies on every side.
+        auto white = [&](int dx, int dy) {
+            for (int k = 1; k < (dx ? 10 : 4) * em; ++k) {
+                const int a = x + k * dx, b = y + k * dy;
+                if (a < 0 || b < 0 || a >= im.w || b >= im.h) return false;
+                if (page.cc.at(a, b) == in.c) return true;
+            }
+            return false;
+        };
+        if (white(1, 0) + white(-1, 0) + white(0, 1) + white(0, -1) >= (amid ? 3 : 4)) loose.push_back({l + s.x, t + s.y, s.w, s.h, s.h < .45 * em && s.w < .6 * em ? "." : QString()});
+    }
+    auto join = [](Item &a, const Item &b) {
+        const int right = std::max(a.x + a.w, b.x + b.w), bottom = std::max(a.y + a.h, b.y + b.h);
+        a.x = std::min(a.x, b.x); a.y = std::min(a.y, b.y); a.w = right - a.x; a.h = bottom - a.y;
+    };
+    auto middle = [](const Item &i) { return i.y + i.h / 2.; };
+    auto gap = [](const Item &a, const Item &b) { return std::max(a.x, b.x) - std::min(a.x + a.w, b.x + b.w); };
+    std::vector<int> before(words.size(), 0), after(words.size(), 0);
+    for (bool moved = true; moved;) {
+        moved = false;
+        for (size_t k = 0; k < loose.size() && !moved; ++k) for (size_t i = 0; i < words.size(); ++i) {
+            const Item &d = loose[k]; Item &w = words[i];
+            if (middle(d) < w.y - .25 * em || middle(d) > w.y + w.h + .25 * em || gap(d, w) > .5 * em) continue;
+            if (d.text == ".") ++(d.x > w.x + w.w / 2 ? after : before)[i];
+            join(w, d); loose.erase(loose.begin() + k); moved = true;
+            break;
+        }
+    }
+    for (size_t i = 0; i < words.size(); ++i) {
+        if (words[i].text.isEmpty()) continue;
+        if (before[i] > 1 && !words[i].text.startsWith("..")) words[i].text.prepend("...");
+        if (after[i] > 1 && !words[i].text.endsWith("..")) words[i].text.append("...");
+    }
+    std::sort(loose.begin(), loose.end(), [](const Item &a, const Item &b) { return a.x < b.x; });
+    std::vector<Item> fresh;
+    for (const Item &d : loose) {
+        auto it = std::find_if(fresh.begin(), fresh.end(), [&](const Item &f) { return std::abs(middle(f) - middle(d)) < .5 * em && gap(f, d) < .7 * em; });
+        if (it == fresh.end()) { fresh.push_back(d); continue; }
+        it->text = d.text.isEmpty() || it->text.isEmpty() ? QString() : it->text + d.text;
+        join(*it, d);
+    }
+    for (const Item &f : fresh)
+        words.insert(std::find_if(words.begin(), words.end(), [&](const Item &w) {
+            return middle(w) > middle(f) + .5 * em || (std::abs(middle(w) - middle(f)) <= .5 * em && w.x > f.x); }), f);
+}
+
+// Joined balloons part at their necks: each block of lettering floods outward, widest places first.
+void partAtNecks(Plane &m, int X, int Y, const Edges &mine, const std::vector<Edges> &others) {
+    std::vector<int> depth(m.px.size(), 0), label(m.px.size(), 0);
+    auto at = [&](int x, int y) { return x < 0 || y < 0 || x >= m.w || y >= m.h ? 0 : depth[size_t(y) * m.w + x]; };
+    for (int y = 0; y < m.h; ++y) for (int x = 0; x < m.w; ++x) if (m.at(x, y))
+        depth[size_t(y) * m.w + x] = std::min({at(x - 1, y) + 3, at(x, y - 1) + 3, at(x - 1, y - 1) + 4, at(x + 1, y - 1) + 4});
+    for (int y = m.h - 1; y >= 0; --y) for (int x = m.w - 1; x >= 0; --x) if (m.at(x, y)) {
+        int &d = depth[size_t(y) * m.w + x];
+        d = std::min({d, at(x + 1, y) + 3, at(x, y + 1) + 3, at(x + 1, y + 1) + 4, at(x - 1, y + 1) + 4});
+    }
+    std::priority_queue<std::pair<int, int>> next;
+    auto claim = [&](int x, int y, int who) {
+        if (x < 0 || y < 0 || x >= m.w || y >= m.h) return;
+        const int p = y * m.w + x;
+        if (label[p] || !m.px[p]) return;
+        label[p] = who; next.push({depth[p], p});
+    };
+    auto seed = [&](const Edges &e, int who) { for (int y = e[1]; y < e[3]; ++y) for (int x = e[0]; x < e[2]; ++x) claim(x - X, y - Y, who); };
+    seed(mine, 1);
+    for (const Edges &o : others) seed(o, 2);
+    while (!next.empty()) {
+        const int p = next.top().second, x = p % m.w, y = p / m.w; next.pop();
+        claim(x - 1, y, label[p]); claim(x + 1, y, label[p]); claim(x, y - 1, label[p]); claim(x, y + 1, label[p]);
+    }
+    for (size_t p = 0; p < m.px.size(); ++p) m.px[p] = label[p] == 1;
+}
+
+// The biggest piece, filled: whatever the outside cannot reach is inside.
+void solidify(Plane &m) {
+    const Blobs pieces = blobs(m);
+    int main = 0;
+    for (size_t i = 1; i < pieces.stat.size(); ++i) if (!main || pieces.stat[i].area > pieces.stat[main].area) main = int(i);
+    Plane out(m.w, m.h); std::vector<int> stack;
+    auto visit = [&](int x, int y) {
+        if (x < 0 || y < 0 || x >= m.w || y >= m.h || out.at(x, y) || pieces.at(x, y) == main) return;
+        out.at(x, y) = 1; stack.push_back(y * m.w + x);
+    };
+    for (int x = 0; x < m.w; ++x) { visit(x, 0); visit(x, m.h - 1); }
+    for (int y = 0; y < m.h; ++y) { visit(0, y); visit(m.w - 1, y); }
+    while (!stack.empty()) {
+        const int p = stack.back(); stack.pop_back();
+        visit(p % m.w - 1, p / m.w); visit(p % m.w + 1, p / m.w); visit(p % m.w, p / m.w - 1); visit(p % m.w, p / m.w + 1);
+    }
+    for (size_t i = 0; i < m.px.size(); ++i) m.px[i] = !out.px[i];
+}
+
+GuidedCut cutOut(const QImage &rgb, const Plane &im, const Paper &page, const Inside &in, const std::vector<Box> &regs, int r, const std::vector<Item> &words) {
+    const int W = im.w, H = im.h; const double u = page.u;
+    const Edges mine = edgesOf(im, regs[r]);
+    const auto [l, t, x, b] = mine;
+    const bool balloon = in.balloon;
+    const Blob s = in.s;
     const int grow = nearest((balloon ? 6 : 4) * u), edge = grow + 4;
     // Work in a window around the shape: the balloon, or the lettering itself.
     int X = l, Y = t, R = x, B = b;
@@ -620,34 +772,17 @@ GuidedCut cutOut(const QImage &rgb, const Plane &im, const Paper &page, const st
     X = std::max(0, X - edge); Y = std::max(0, Y - edge); R = std::min(W, R + edge); B = std::min(H, B + edge);
     Plane m(R - X, B - Y);
     if (balloon) {
-        // Joined balloons share one inside: each point belongs to its nearest block of lettering.
-        std::vector<std::array<int, 4>> others;
-        for (int q = 0; q < int(regs.size()); ++q) if (q != r && tally(regs[q])[c] > 200) others.push_back(px(regs[q]));
-        const std::array<int, 4> mine{l, t, x, b};
-        auto away = [](const std::array<int, 4> &a, int px_, int py) {
-            return std::hypot(std::max({a[0] - px_, px_ - a[2], 0}), std::max({a[1] - py, py - a[3], 0}));
-        };
-        for (int y = 0; y < m.h; ++y) for (int q = 0; q < m.w; ++q)
-            m.at(q, y) = page.cc.at(X + q, Y + y) == c && std::all_of(others.begin(), others.end(), [&](const auto &o) { return away(mine, X + q, Y + y) <= away(o, X + q, Y + y); });
+        for (int y = 0; y < m.h; ++y) for (int q = 0; q < m.w; ++q) m.at(q, y) = page.cc.at(X + q, Y + y) == in.c;
+        if (!in.mates.empty()) {
+            solidify(m);
+            std::vector<Edges> others;
+            for (int q : in.mates) others.push_back(edgesOf(im, regs[q]));
+            partAtNecks(m, X, Y, mine, others);
+        }
         for (const Item &w : words)   // lettering that touches the outline must not be nibbled away
             for (int y = std::max(0, w.y - Y); y < std::min(m.h, w.y + w.h - Y); ++y)
                 for (int q = std::max(0, w.x - X); q < std::min(m.w, w.x + w.w - X); ++q) m.at(q, y) = 1;
-        const Blobs pieces = blobs(m);
-        int main = 0;
-        for (size_t i = 1; i < pieces.stat.size(); ++i) if (!main || pieces.stat[i].area > pieces.stat[main].area) main = int(i);
-        // Keep the biggest piece and fill it: whatever the outside cannot reach is inside.
-        Plane out(m.w, m.h); std::vector<int> stack;
-        auto visit = [&](int px_, int py) {
-            if (px_ < 0 || py < 0 || px_ >= m.w || py >= m.h || out.at(px_, py) || pieces.at(px_, py) == main) return;
-            out.at(px_, py) = 1; stack.push_back(py * m.w + px_);
-        };
-        for (int q = 0; q < m.w; ++q) { visit(q, 0); visit(q, m.h - 1); }
-        for (int y = 0; y < m.h; ++y) { visit(0, y); visit(m.w - 1, y); }
-        while (!stack.empty()) {
-            const int p = stack.back(); stack.pop_back();
-            visit(p % m.w - 1, p / m.w); visit(p % m.w + 1, p / m.w); visit(p % m.w, p / m.w - 1); visit(p % m.w, p / m.w + 1);
-        }
-        for (size_t i = 0; i < m.px.size(); ++i) m.px[i] = !out.px[i];
+        solidify(m);
     } else {
         // No balloon: lettering over the art lifts by itself, wrapped in its own white outline.
         int L, T, kept = 0; const Plane only = outlined(im, regs[r], L, T);
@@ -673,6 +808,7 @@ GuidedCut cutOut(const QImage &rgb, const Plane &im, const Paper &page, const st
     };
     GuidedCut cut;
     cut.ragged = balloon && spiked(m, f);
+    cut.bubble = balloon;
     cut.box = QRectF(double(ox) / W, double(oy) / H, double(f.w) / W, double(f.h) / H);
     cut.paper = QImage(f.w, f.h, QImage::Format_ARGB32); cut.ink = QImage(f.w, f.h, QImage::Format_ARGB32);
     cut.ink.fill(Qt::transparent);
@@ -681,6 +817,19 @@ GuidedCut cutOut(const QImage &rgb, const Plane &im, const Paper &page, const st
         auto *d = reinterpret_cast<QRgb *>(cut.paper.scanLine(y));
         for (int q = 0; q < f.w; ++q, src += 3) d[q] = qRgba(src[0], src[1], src[2], nearest(255 * soft(q, y)));
     }
+    // Emptied, a bubble shows its own paper, which is not always white.
+    QRgb blank = qRgb(255, 255, 255);
+    if (balloon) {
+        std::array<std::array<int, 256>, 3> seen{}; int n = 0;
+        for (int y = 0; y < f.h; ++y) for (int q = 0; q < f.w; ++q) if (page.cc.at(ox + q, oy + y) == in.c) {
+            const uchar *c = rgb.constScanLine(oy + y) + 3 * (ox + q);
+            for (int k = 0; k < 3; ++k) ++seen[k][c[k]];
+            ++n;
+        }
+        auto middle = [&](int k) { int v = 0; for (int sum = 0; v < 255 && (sum += seen[k][v]) * 2 <= n;) ++v; return v; };
+        if (n) blank = qRgb(middle(0), middle(1), middle(2));
+    }
+    const int light = std::max(1, qGray(blank));
     const int pad = nearest(2 * u);
     for (const Item &w : words) {
         const int x0 = std::max(0, w.x - ox - pad), y0 = std::max(0, w.y - oy - pad);
@@ -688,8 +837,8 @@ GuidedCut cutOut(const QImage &rgb, const Plane &im, const Paper &page, const st
         for (int y = y0; y < y1; ++y) {
             auto *paper = reinterpret_cast<QRgb *>(cut.paper.scanLine(y)), *ink = reinterpret_cast<QRgb *>(cut.ink.scanLine(y));
             for (int q = x0; q < x1; ++q) {
-                ink[q] = qRgba(0, 0, 0, 255 - im.at(ox + q, oy + y));
-                paper[q] = qRgba(255, 255, 255, qAlpha(paper[q]));
+                ink[q] = qRgba(0, 0, 0, std::clamp(nearest(255. * (light - im.at(ox + q, oy + y)) / light), 0, 255));
+                paper[q] = qRgba(qRed(blank), qGreen(blank), qBlue(blank), qAlpha(paper[q]));
             }
         }
         cut.words.push_back(QRectF(double(x0) / f.w, double(y0) / f.h, double(x1 - x0) / f.w, double(y1 - y0) / f.h));
@@ -817,13 +966,15 @@ struct GuidedAnalyzer::Models {
         }
         return found;
     }
-    void findLettering(const QImage &rgb, std::vector<Box> &regions, std::vector<Box> &balloons) {
+    void findLettering(const QImage &rgb, std::vector<Box> &regions, std::vector<Box> &balloons, std::set<Box> &loose) {
         auto image = square(rgb, 640, false);
         const auto out = run(bubbles, {"images", "orig_target_sizes"}, image, {1, 3, 640, 640}, {"labels", "boxes", "scores"});
         for (size_t q = 0; q < out[2].f.size(); ++q) {
             if (out[2].f[q] < .5f) continue;
             Box b; for (int k = 0; k < 4; ++k) b[k] = out[1].f[q * 4 + k] / 1000.;
-            if (keep(b)) (out[0].i[q] == 1 || out[0].i[q] == 2 ? regions : balloons).push_back(b);
+            if (!keep(b)) continue;
+            (out[0].i[q] == 1 || out[0].i[q] == 2 ? regions : balloons).push_back(b);
+            if (out[0].i[q] == 2) loose.insert(b);   // over the art, in no balloon
         }
     }
     // Drawn sound effects: looks at the page and then closer at each panel, as it was examined, and gives
@@ -914,8 +1065,10 @@ bool GuidedAnalyzer::available(const QString &pack, const QString &runtime) {
 void GuidedAnalyzer::pace(QVector<GuidedWord> &words) {
     static const QRegularExpression silent("\\W"), trails("\\.\\.|\u2026"), stops("[.!?][\"']?$"), rests("[,;:]$");
     int t = 0, pause = 0;
+    // A bubble with nothing but dots in it is a silence, as long as its dots.
+    const bool hush = std::none_of(words.begin(), words.end(), [](const GuidedWord &w) { return !QString(w.text).remove(silent).isEmpty(); });
     for (GuidedWord &w : words) {
-        const int n = int(QString(w.text).remove(silent).size());
+        const int n = hush ? int(w.text.size()) : int(QString(w.text).remove(silent).size());
         t += pause;
         w.from = t;
         if (n) t += 51 + 48 * n;
@@ -930,8 +1083,8 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening) {
         if (source.isNull()) throw QStringLiteral("The page has no picture.");
         QImage rgb = source.convertToFormat(QImage::Format_RGB888);
         auto panels = m->findPanels(rgb);
-        std::vector<Box> regions, balloons;
-        m->findLettering(rgb, regions, balloons);
+        std::vector<Box> regions, balloons; std::set<Box> loose;
+        m->findLettering(rgb, regions, balloons, loose);
         if (std::max(rgb.width(), rgb.height()) > 2100)
             rgb = rgb.scaled(2100, 2100, Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB888);
         const Plane im = grey(rgb);
@@ -950,6 +1103,13 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening) {
             page.back = texts ? texts >= 3 && !spoken && drawn <= 3 : !drawn;
         }
         if (panels.empty()) panels.push_back({0, 0, 1, 1});
+        // A balloon with only "!!" or "..." in it has no lettering the model would call text: look anyway.
+        for (const Box &b : balloons)
+            if (std::none_of(regions.begin(), regions.end(), [&](const Box &r) { return mid(r, 0) > b[0] && mid(r, 0) < b[2] && mid(r, 1) > b[1] && mid(r, 1) < b[3]; })) {
+                const double x = .15 * (b[2] - b[0]), y = .15 * (b[3] - b[1]);
+                regions.push_back({b[0] + x, b[1] + y, b[2] - x, b[3] - y});
+            }
+        std::stable_sort(regions.begin(), regions.end(), [](const Box &a, const Box &b) { return a[1] < b[1]; });
         const bool card = opening && page.front;
         if (card) regions.clear();
         const auto loud = card ? std::vector<double>(panels.size(), 0) : m->loudness(im, panels);
@@ -963,8 +1123,32 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening) {
         for (size_t k = 0; k < rows.size(); ++k)
             for (Item &w : assign(im, rows[k], text[k])) { spoken[owner[k]] += w.text + ' '; found[owner[k]].push_back(std::move(w)); }
 
+        // Whatever else is drawn in a balloon is lettering too, read or not.
+        std::vector<Item> talk;
+        for (int g = 0; g < n; ++g)
+            if (std::any_of(balloons.begin(), balloons.end(), [&](const Box &b) {
+                    return mid(regions[g], 0) > b[0] && mid(regions[g], 0) < b[2] && mid(regions[g], 1) > b[1] && mid(regions[g], 1) < b[3]; }))
+                talk.insert(talk.end(), found[g].begin(), found[g].end());
+        const Paper paper = n ? paperOf(im, talk) : Paper{};
+        std::vector<Inside> insides;
+        std::vector<double> heights;
+        for (const auto &f : found) for (const Item &w : f) heights.push_back(w.h);
+        const double em = heights.empty() ? H * .0125 : median(heights);
+        for (int g = 0; g < n; ++g) {
+            insides.push_back(insideOf(im, paper, regions, g));
+            if (loose.count(regions[g])) insides[g].balloon = false;
+            if (!insides[g].balloon) continue;
+            std::vector<double> own;
+            for (const Item &w : found[g]) own.push_back(w.h);
+            gatherStrays(im, paper, insides[g], regions, g, own.empty() ? em : median(own), found[g]);
+            spoken[g].clear();
+            for (const Item &w : found[g]) spoken[g] += w.text + ' ';
+        }
+
         std::vector<int> path;
-        if (n) for (int g : Router(rgb, im, regions, balloons).route()) if (!found[g].empty()) path.push_back(g);
+        std::vector<int> home;
+        for (const Box &r : regions) home.push_back(bestPanel(panels, r));
+        if (n) for (int g : Router(im, regions, balloons, home).route()) if (!found[g].empty()) path.push_back(g);
         joinTrailing(path, regions, spoken);
         std::vector<std::vector<int>> stops(panels.size());
         for (int g : path) stops[bestPanel(panels, regions[g])].push_back(g);
@@ -1011,17 +1195,18 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening) {
             found[g] = got;
         }
 
-        const Paper paper = n ? paperOf(im) : Paper{};
         auto rect = [](const Box &b) { return QRectF(b[0], b[1], b[2] - b[0], b[3] - b[1]); };
         for (size_t p = 0; p < panels.size(); ++p) {
             GuidedPanel panel{rect(panels[p]), {}, loud[p]};
             for (int g : stops[p]) {
                 GuidedLine line; line.box = rect(regions[g]);
+                // An unread word in a balloon is still spoken, for about as long as it is wide.
+                if (insides[g].balloon) for (Item &w : found[g]) if (w.text.isEmpty()) w.text = QString(std::clamp(nearest(w.w / (.62 * std::max(1, w.h))), 1, 14), 'x');
                 std::erase_if(found[g], [](const Item &w) { return w.text.isEmpty(); });
-                if (letters(found[g])) {
+                if (letters(found[g]) || (insides[g].balloon && !found[g].empty())) {
                     for (const Item &w : found[g]) line.words.push_back({QRectF(w.x, w.y, w.w, w.h), w.text});
                     pace(line.words);
-                    line.cut = cutOut(rgb, im, paper, regions, g, found[g]);
+                    line.cut = cutOut(rgb, im, paper, insides[g], regions, g, found[g]);
                     // White artwork can be spiked too: only a shape the bubble model also found is a bubble.
                     line.cut.ragged = line.cut.ragged && std::any_of(balloons.begin(), balloons.end(), [&](const Box &b) {
                         const QRectF found = rect(b), both = found & line.cut.box;
@@ -1031,6 +1216,9 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening) {
                 }
                 panel.lines.push_back(std::move(line));
             }
+            // Lettering nobody could read is no reason to stop between two people talking.
+            if (std::any_of(panel.lines.begin(), panel.lines.end(), [](const GuidedLine &l) { return !l.words.isEmpty(); }))
+                panel.lines.removeIf([](const GuidedLine &l) { return l.words.isEmpty(); });
             page.panels.push_back(std::move(panel));
         }
     } catch (const QString &message) {

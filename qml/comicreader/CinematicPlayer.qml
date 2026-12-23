@@ -321,6 +321,27 @@ FocusScope {
         height: 900
         PageArt { id: one; at: art.lead ? art.first : -1 }
         PageArt { id: two; at: art.last > art.first ? art.last : -1 }
+        // A bubble is empty until somebody speaks it, on the leaf still turning in as well. A paused page
+        // is there to be read, so it shows everything.
+        readonly property var lines: lead ? Timeline.speeches(root.timeline, root.pages, first) : []
+        readonly property var unsaid: lead && !root.sample ? Timeline.unsaid(root.timeline, root.pages, first, root.index) : []
+        Repeater {
+            model: art.lines.length
+            Image {
+                objectName: "cinematicHush"
+                required property int index
+                readonly property var b: art.lines[index] || null
+                readonly property var cut: b ? b.line.cut : null
+                asynchronous: true
+                mipmap: true
+                source: cut ? cut.paper : ""
+                x: cut ? Timeline.pageX(root.pages, b.page) + cut.box[0] : 0
+                y: cut ? cut.box[1] : 0
+                width: cut ? cut.box[2] : 0; height: cut ? cut.box[3] : 0
+                opacity: 1 - root.pull
+                visible: !!art.unsaid[index] && opacity > 0
+            }
+        }
     }
 
     // The glass looks through to all of this, so it is one item.
@@ -506,13 +527,7 @@ FocusScope {
             }
 
             // Speech bubbles rise off the page along their own drawn outline.
-            readonly property var speeches: {
-                const t = root.timeline, out = []
-                if (!root.sheet) return out
-                for (let i = t.first[root.spread]; i < t.beats.length && root.pages[t.beats[i].page].start === root.spread; ++i)
-                    if (t.beats[i].line && t.beats[i].line.cut) out.push(t.beats[i])
-                return out
-            }
+            readonly property var speeches: root.sheet ? Timeline.speeches(root.timeline, root.pages, root.spread) : []
             Repeater {
                 model: world.speeches.length
                 Item {
@@ -556,12 +571,15 @@ FocusScope {
                     readonly property real spoken: shown ? root.sampled - 300 : speaking && !root.sample ? root.elapsed - b.travel : -1000
                     readonly property int word: Timeline.wordAt(spans, spoken)
                     readonly property real loud: b ? Timeline.loudness(cut.words, Timeline.usual(root.analysed[b.page]), cut.ragged === true) : 0
-                    // Words not said yet: Blank leaves them out, Voice and Brush only pencil them in. The whole line
-                    // is there while the bubble rises and sinks, and on a paused page.
+                    // Lettering over the art has nothing to be emptied, so its words are never hidden.
+                    readonly property string motion: cut.bubble === false && /^(Blank|Voice|Brush)$/.test(root.motion) ? "Breath" : root.motion
+                    // Words not said yet: Blank leaves them out, Voice and Brush only pencil them in, the others show
+                    // them. A bubble rises empty, and only then gets them; a paused page shows the whole line.
                     readonly property bool said: !shown && !(speaking && !root.sample)
-                    readonly property real whole: said ? 1 : shown ? 0 : Math.max(root.pull, spoken < 0 ? 1 - lift : 0)
-                    readonly property real faint: Math.max(whole, root.motion === "Blank" ? 0 : .17)
-                    readonly property var jolt: root.bubbles && !said ? Timeline.jolt(root.motion, spans, word, spoken, loud) : ({ scale: 0, x: 0, y: 0 })
+                    readonly property real whole: said ? 1 : shown ? 0 : cut.bubble === false ? 1 : root.pull
+                    readonly property real faint: Math.max(whole, motion === "Blank" ? 0 : .17 * filled)
+                    readonly property real filled: said || shown ? 1 : Timeline.clamp(spoken / 120 + 1, 0, 1)
+                    readonly property var jolt: root.bubbles && !said ? Timeline.jolt(motion, spans, word, spoken, loud) : ({ scale: 0, x: 0, y: 0 })
                     Image { id: lettering; source: balloon.cut.ink; asynchronous: true; mipmap: true; visible: false }
                     Repeater {
                         model: lettering.status === Image.Ready ? balloon.cut.words.length : 0
@@ -570,7 +588,7 @@ FocusScope {
                             required property int index
                             readonly property var spot: balloon.cut.words[index] || [0, 0, 1, 1]
                             readonly property real pad: spot[3] * .1
-                            readonly property var act: Timeline.lettering(balloon.said ? "" : root.motion, balloon.spans, index, balloon.spoken, balloon.loud)
+                            readonly property var act: Timeline.lettering(balloon.said ? "" : balloon.motion, balloon.spans, index, balloon.spoken, balloon.loud)
                             property var source: lettering
                             property real heavy: act.heavy
                             property real flow: act.flow
@@ -584,7 +602,7 @@ FocusScope {
                             y: spot[1] - pad + act.y * spot[3]
                             scale: act.scale
                             rotation: act.turn
-                            opacity: Math.max(balloon.faint, act.shown)
+                            opacity: Math.max(balloon.faint, act.shown * balloon.filled)
                             visible: opacity > 0
                         }
                     }

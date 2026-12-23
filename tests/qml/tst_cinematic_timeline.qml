@@ -20,6 +20,17 @@ TestCase {
         compare(t.beats[5].travel, 200)
         verify(t.beats[2].turn && t.beats[8].turn && !t.beats[11].turn)
     }
+    // A bubble is empty until its own turn has passed; lettering over the art never is.
+    function test_unsaid() {
+        const loose = speech(200); loose.cut.bubble = false
+        const t = T.build(pages, { 1: [{ box: [0, 0, 600, 300], lines: [speech(20), loose, speech(260)] }] })
+        const at = t.beats.findIndex(b => b.key === "1:0:0"), left = i => T.unsaid(t, pages, 1, i).map(b => b ? b.key : "-").join(" ")
+        compare(T.speeches(t, pages, 1).length, 3)
+        compare(left(0), "1:0:0 - 1:0:2", "a page not reached yet")
+        compare(left(at), "1:0:0 - 1:0:2", "the one being said rises over its empty self")
+        compare(left(at + 1), "- - 1:0:2")
+        compare(left(at + 3), "- - -")
+    }
     // The camera behaves like one: no jumps, longer moves take longer, and it never stops dead on a panel.
     function test_camera_moves() {
         const six = [0, 1, 2, 3, 4, 5].map(i => ({ box: [i % 2 ? 0 : 300, 300 * (i >> 1), 300, 300], lines: [speech(300 * (i >> 1) + 20), speech(300 * (i >> 1) + 200)] }))

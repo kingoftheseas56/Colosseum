@@ -124,6 +124,23 @@ function spots(t, pages, spread) {
     return out
 }
 
+// Every line of a spread that can rise off the page, in reading order; and, in the same places, only those
+// still to be said when beat `index` begins. The one being said counts: its bubble rises over the empty one.
+function speeches(t, pages, spread) {
+    var out = []
+    for (var i = t.first[spread]; i < t.beats.length && pages[t.beats[i].page].start === spread; ++i)
+        if (t.beats[i].line && t.beats[i].line.cut) out.push(t.beats[i])
+    return out
+}
+function unsaid(t, pages, spread, index) {
+    var out = []
+    for (var i = t.first[spread]; i < t.beats.length && pages[t.beats[i].page].start === spread; ++i) {
+        var line = t.beats[i].line
+        if (line && line.cut) out.push(i >= index && line.cut.bubble !== false ? t.beats[i] : null)
+    }
+    return out
+}
+
 // The place under a point on the sheet, or the nearest one; the smaller where two overlap.
 function spotAt(spots, x, y) {
     var best = -1, near = Infinity, small = Infinity

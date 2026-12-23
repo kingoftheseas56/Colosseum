@@ -26,6 +26,7 @@ struct GuidedCut {
     QImage paper, ink;
     QVector<QRectF> words;
     bool ragged = false;   // the outline is spiked, the way a shout is drawn
+    bool bubble = false;   // a balloon, which can be emptied; otherwise lettering over the art
 };
 
 struct GuidedLine {

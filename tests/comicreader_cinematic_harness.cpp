@@ -54,7 +54,7 @@ int main(int argc, char **argv) {
             told &= panel.contains("loud");
             for (const QVariant &l : panel.value("lines").toList()) {
                 const QVariantMap cut = l.toMap().value("cut").toMap();
-                told &= cut.isEmpty() || cut.contains("ragged");
+                told &= cut.isEmpty() || (cut.contains("ragged") && cut.contains("bubble"));
             }
         }
         expect(told, "every panel says how loud it is, every bubble whether it is spiked");
