@@ -56,6 +56,7 @@ Item {
     signal closeRequested()
     property bool cinematicAvailable: false
     signal cinematicRequested()
+    signal cinematicVolumeRequested(string volumeId)
     signal primaryRequested()
     signal readVolumeRequested(string volumeId)
     signal sourcesRequested(var context)
@@ -88,6 +89,8 @@ Item {
         downloadedVolumeRows: root.downloadedVolumeRows
         onVaultFilesRequested: root.vaultFilesRequested()
         onReadVolumeRequested: volumeId => root.readVolumeRequested(volumeId)
+        cinematicAvailable: root.cinematicAvailable
+        onCinematicVolumeRequested: volumeId => root.cinematicVolumeRequested(volumeId)
         onSourcesRequested: context => root.sourcesRequested(context)
         onBatchRequested: (numbers, label) => root.batchRequested(numbers, label)
 

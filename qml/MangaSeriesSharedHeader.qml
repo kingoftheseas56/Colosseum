@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.impl
 import QtQuick.Effects
 import QtQuick.Window
 import "vinyl" as Vinyl
@@ -138,11 +139,14 @@ Item {
     }
 
     component Action: KeyboardAction {
+        id: action
         property string label
+        property url picture                    // a symbol instead of the words, which then show on hover
+        readonly property bool pictured: String(picture).length > 0
         property bool highlighted: false
         accessibleName: label
         height: 42
-        width: Math.min(root.width - root.contentMargin * 2, caption.implicitWidth + 26)
+        width: pictured ? 42 : Math.min(root.width - root.contentMargin * 2, caption.implicitWidth + 26)
         Rectangle {
             anchors.fill: parent
             radius: 10
@@ -151,6 +155,7 @@ Item {
         }
         Text {
             id: caption
+            visible: !action.pictured
             anchors.centerIn: parent
             width: Math.min(implicitWidth, parent.width - 16)
             text: parent.label
@@ -158,6 +163,16 @@ Item {
             font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
             elide: Text.ElideRight
         }
+        IconImage {
+            visible: action.pictured
+            anchors.centerIn: parent
+            width: 19; height: 19; sourceSize: Qt.size(38, 38)
+            source: action.picture
+            color: action.highlighted ? "#191407" : theme.ink
+        }
+        ToolTip.visible: action.pictured && hovered
+        ToolTip.delay: 600
+        ToolTip.text: accessibleName
     }
     Item {
         id: hero
@@ -288,23 +303,16 @@ Item {
                 Action {
                     objectName: "mangaCinematicReading"
                     visible: root.cinematicAvailable && primary.visible
-                    width: 42
-                    accessibleName: qsTr("Cinematic Reading")
+                    label: qsTr("Cinematic Reading")
+                    picture: "../assets/icons/cinematic-reading.svg"
                     onTriggered: root.cinematicRequested()
-                    Image {
-                        anchors.centerIn: parent
-                        width: 19; height: 19; sourceSize: Qt.size(38, 38)
-                        source: "../assets/icons/cinematic-reading.svg"
-                    }
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 600
-                    ToolTip.text: accessibleName
                 }
                 Action {
                     id: libraryButton
                     objectName: "mangaSeriesLibraryButton"
                     visible: root.libraryAvailable
                     label: root.librarySaved ? qsTr("In Library") : qsTr("+ Library")
+                    picture: root.librarySaved ? "../assets/icons/lucide/bookmark-check.svg" : "../assets/icons/lucide/bookmark-plus.svg"
                     onTriggered: root.toggleLibrary()
                 }
                 CollectionsUi.AddToCollectionsButton {
@@ -315,6 +323,7 @@ Item {
                 Action {
                     visible: !!root.synopsis
                     label: qsTr("About")
+                    picture: "../assets/icons/lucide/info.svg"
                     onTriggered: about.open()
                 }
                 Action {
@@ -322,6 +331,7 @@ Item {
                     visible: root.downloadedAvailable
                     highlighted: root.seeDownloaded
                     label: root.seeDownloaded ? qsTr("Showing downloaded") : qsTr("See downloaded")
+                    picture: "../assets/icons/lucide/folder-open.svg"
                     onTriggered: root.seeDownloadedToggled()
                 }
             }

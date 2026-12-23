@@ -16,6 +16,8 @@ FocusScope {
     property string readLabel: qsTr("Read")
     property string downloadLabel: qsTr("Download")
     property bool downloadEnabled: false
+    property bool downloaded: false
+    property bool cinematicAvailable: false
     property bool continuing: false
     property bool selecting: false
     property bool selected: false
@@ -27,6 +29,7 @@ FocusScope {
 
     signal primaryRequested()
     signal downloadRequested()
+    signal cinematicRequested()
     signal summaryToggled()
 
     readonly property real laneWidth: Math.max(0, width - 2 * sideGutter)
@@ -192,46 +195,42 @@ FocusScope {
         }
     }
 
-    Item {
+    Row {
         id: actions
-        width: lane.compact ? lane.laneWidth - 2 * lane.inset : 152
-        height: lane.compact || lane.selecting ? readButton.height : readButton.height + 9 + downloadButton.height
         x: lane.laneWidth - width - lane.inset
         y: lane.compact ? lane.height - height - 20 : Math.round((lane.height - height) / 2)
+        spacing: 8
 
-        VaultLibraryButton {
+        RoundIconButton {
             id: readButton
             objectName: "tankobanVolumePrimary_" + lane.volumeToken
-            width: lane.compact && !lane.selecting ? (parent.width - 8) / 2 : parent.width
-            height: 40
-            text: lane.selecting ? (lane.selected ? qsTr("Selected") : qsTr("Select")) : lane.readLabel
-            accessibleName: qsTr("%1, volume %2").arg(text).arg(lane.volumeToken)
-            primary: lane.selecting ? lane.selected : lane.continuing
-            centerContent: true
-            iconPath: lane.selecting || primary ? "" : "../assets/icons/comic-book.svg"
-            iconSize: 17
-            onClicked: lane.primaryRequested()
-            Keys.onReturnPressed: click()
-            Keys.onEnterPressed: click()
+            implicitHeight: 42; rest: "#8013141a"
+            label: qsTr("%1, volume %2").arg(lane.selecting ? (lane.selected ? qsTr("Selected") : qsTr("Select")) : lane.readLabel).arg(lane.volumeToken)
+            marked: lane.selecting ? lane.selected : lane.continuing
+            symbol: lane.selecting ? "check" : ""
+            iconSource: "../assets/icons/comic-book.svg"
+            ink: lane.selecting ? Qt.rgba(1, 1, 1, .3) : theme.ink
+            onTriggered: lane.primaryRequested()
         }
-        VaultLibraryButton {
-            id: downloadButton
+        RoundIconButton {
             objectName: "tankobanVolumeDownload_" + lane.volumeToken
             visible: !lane.selecting
-            width: readButton.width
-            height: readButton.height
-            x: lane.compact ? readButton.width + 8 : 0
-            y: lane.compact ? 0 : readButton.height + 9
-            text: lane.downloadLabel
-            accessibleName: qsTr("%1, volume %2").arg(text).arg(lane.volumeToken)
-            centerContent: true
+            implicitHeight: 42; rest: "#8013141a"
+            label: qsTr("%1, volume %2").arg(lane.downloadLabel).arg(lane.volumeToken)
             enabled: lane.downloadEnabled
-            opacity: enabled ? 1.0 : 0.8
-            iconPath: lane.downloadEnabled ? "../assets/icons/download.svg" : ""
-            iconSize: 15
-            onClicked: lane.downloadRequested()
-            Keys.onReturnPressed: if (enabled) click()
-            Keys.onEnterPressed: if (enabled) click()
+            opacity: enabled || lane.downloaded ? 1 : 0.45
+            symbol: lane.downloaded ? "check" : ""
+            iconSource: "../assets/icons/lucide/download.svg"
+            ink: lane.downloaded ? theme.gold : theme.ink
+            onTriggered: lane.downloadRequested()
+        }
+        RoundIconButton {
+            objectName: "tankobanVolumeCinematic_" + lane.volumeToken
+            visible: !lane.selecting && lane.cinematicAvailable
+            implicitHeight: 42; rest: "#8013141a"
+            label: qsTr("Cinematic Reading, volume %1").arg(lane.volumeToken)
+            iconSource: "../assets/icons/cinematic-reading.svg"
+            onTriggered: lane.cinematicRequested()
         }
     }
     }

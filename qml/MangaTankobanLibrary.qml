@@ -106,6 +106,8 @@ Item {
 
     signal batchRequested(var numbers, string label)
     signal readVolumeRequested(string volumeId)
+    property bool cinematicAvailable: false
+    signal cinematicVolumeRequested(string volumeId)
     signal sourcesRequested(var context)
 
     Theme { id: theme }
@@ -654,7 +656,10 @@ Item {
         highlightFollowsCurrentItem: false
         cacheBuffer: 200
         bottomMargin: root.selecting && root.selectedNumbers.length > 0 ? 68 : 16
-        model: !root.volumeLaneMode ? [] : root._oldestFirst ? root.volumeRows : root.volumeRows.slice().reverse()
+        // Counted, not handed the rows: a ListView given a new array starts again from the top, and
+        // the shelf republishes its rows for every summary that arrives.
+        readonly property var rows: !root.volumeLaneMode ? [] : root._oldestFirst ? root.volumeRows : root.volumeRows.slice().reverse()
+        model: rows.length
         header: root.volumeLaneMode ? catalogueHead : null
         readonly property bool compact: width < 680
         readonly property real sideInset: compact ? 0 : Math.min(60, Math.round(width * 0.0448))
@@ -686,14 +691,13 @@ Item {
 
         delegate: MangaVolumeLane {
             id: volumeLane
-            required property var modelData
-            readonly property var row: modelData
+            required property int index
+            readonly property var row: catalogue.rows[index] || ({})
             readonly property var metadata: root.volumeMetadata[volumeToken] || ({})
             readonly property string volumeId: String(row.id)
             readonly property string acquisitionState: root.effectiveState(row)
             readonly property bool localSource: !!root.localSourceFor(row)
             readonly property bool willRead: volumeId === root.pendingReadVolumeId && root._inFlight(acquisitionState)
-            readonly property bool downloaded: acquisitionState === "ready"
             readonly property string wikiSourceUrl: String(metadata.sourceUrl || "")
             width: catalogue.width
             sideGutter: catalogue.sideInset
@@ -721,8 +725,14 @@ Item {
             downloadLabel: downloaded ? qsTr("Downloaded") : acquisitionState === "choosing" ? qsTr("Pick a file")
                 : root._inFlight(acquisitionState) ? qsTr("Downloading") : qsTr("Download")
             downloadEnabled: !downloaded && (acquisitionState === "choosing" || !root._inFlight(acquisitionState))
-            statusText: root._inFlight(acquisitionState) && root.progressFraction(row) >= 0
-                ? qsTr("%1% downloaded").arg(Math.round(root.progressFraction(row) * 100)) : ""
+            downloaded: acquisitionState === "ready"
+            cinematicAvailable: root.cinematicAvailable && !localSource
+            // The buttons are symbols, so whatever only their words used to say is said here.
+            statusText: [localSource ? qsTr("My Source") : acquisitionState === "failed" ? qsTr("Download failed") : "",
+                willRead ? qsTr("Opens when ready") : "",
+                acquisitionState === "choosing" ? qsTr("Pick a file") : !root._inFlight(acquisitionState) ? ""
+                    : root.progressFraction(row) >= 0 ? qsTr("%1% downloaded").arg(Math.round(root.progressFraction(row) * 100))
+                    : qsTr("Downloading")].filter(Boolean).join("  ·  ")
             selecting: root.selecting
             selected: selecting && root.selectedNumbers.includes(root.selectionToken(row.number))
             expanded: volumeId === root._expandedSummaryId
@@ -736,6 +746,7 @@ Item {
                 else root.primaryAction(row)
             }
             onDownloadRequested: root.downloadAction(row)
+            onCinematicRequested: { root.focusAtNumber(row.number, false); root.cinematicVolumeRequested(volumeId) }
             onSummaryToggled: root._expandedSummaryId = expanded ? "" : volumeId
             Component.onCompleted: root._liveLanes++
             Component.onDestruction: root._liveLanes--

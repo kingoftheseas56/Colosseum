@@ -651,6 +651,7 @@ Item {
     function readCinematic(chapterId, label) {
         page.cinematicNext = true
         if (page.chapterMode) page._readChapter(chapterId, label || String(page.savedChapterEntry.sub || ""), false, false)   // always from a download
+        else if (chapterId) page._readVolume(chapterId)
         else page.readPrimary()
         page.cinematicNext = false
     }
@@ -1497,6 +1498,7 @@ Item {
         onPrimaryRequested: page.readPrimary()
         cinematicAvailable: page.cinematicAvailable
         onCinematicRequested: page.readCinematic("", "")
+        onCinematicVolumeRequested: (volumeId) => page.readCinematic(volumeId, "")
         onReadVolumeRequested: (volumeId) => page._readVolume(volumeId)
         onSourcesRequested: (ctx) => page._openSources(ctx)
         onBatchRequested: (numbers, label) => page._requestBatch(numbers, label)

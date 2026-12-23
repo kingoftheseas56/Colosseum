@@ -441,12 +441,16 @@ FocusScope {
         onTapped: root.toggle()
     }
 
-    // ---- the player's controls: symbols in ink, each on its own piece of paper ----
+    // ---- the player's controls ----
+    // Pages are black and white, so gold leads and the rest is dark with a light rim: neither can pass
+    // for a speech bubble or sink into the inks.
     Item {
         id: hud
         objectName: "cinematicControls"
         anchors.fill: parent
         property real awake: 0
+        readonly property color ground: "#17181d"
+        readonly property color rim: "#8cf4efe4"
         property point pointer: Qt.point(-1, -1)
         readonly property bool held: line.hovered || line.pressed || over.count > 0
         readonly property bool shown: root.opening <= 0 && root.loaded && (root.ended || !root.playing || awake > 0)
@@ -461,6 +465,7 @@ FocusScope {
             property string kind: ""
             property url picture: ""
             property real glyph: 23
+            property bool lead: false
             focusOnPointer: false
             focusRadius: width / 2
             width: 48; height: 48
@@ -470,13 +475,14 @@ FocusScope {
             onVisibleChanged: if (!visible && hovered) over.count = 0
             Rectangle {
                 anchors.fill: parent; radius: width / 2
-                color: symbol.hovered ? Qt.darker(root.paper, 1.09) : root.paper
+                color: symbol.lead ? (symbol.hovered ? Qt.lighter(theme.gold, 1.1) : theme.gold) : symbol.hovered ? "#34353f" : hud.ground
+                border.width: symbol.lead ? 0 : 1.5; border.color: hud.rim
                 Behavior on color { ColorAnimation { duration: 140 } }
             }
             Loader {
                 anchors.fill: parent
                 active: symbol.kind.length > 0
-                sourceComponent: House.PlayerIcon { kind: symbol.kind; ink: root.ink; iconSize: symbol.glyph }
+                sourceComponent: House.PlayerIcon { kind: symbol.kind; ink: symbol.lead ? root.ink : root.paper; iconSize: symbol.glyph }
             }
             Image {
                 anchors.centerIn: parent
@@ -516,7 +522,7 @@ FocusScope {
             objectName: "cinematicPlay"
             visible: !root.ended
             anchors.centerIn: parent
-            width: 120; height: 120; glyph: 74
+            width: 120; height: 120; glyph: 74; lead: true
             picture: root.playing ? "../../assets/icons/cinematic-pause.svg" : "../../assets/icons/cinematic-play.svg"
             accessibleName: root.playing ? qsTr("Pause") : qsTr("Play")
             onTriggered: root.toggle()
@@ -534,7 +540,7 @@ FocusScope {
             objectName: "cinematicNextChapter"
             visible: root.ended
             anchors.centerIn: parent
-            width: 140; height: 140; glyph: 58; kind: "nextEpisode"; accessibleName: qsTr("Next chapter")
+            width: 140; height: 140; glyph: 58; lead: true; kind: "nextEpisode"; accessibleName: qsTr("Next chapter")
             onTriggered: root.playNext()
             Canvas {
                 id: ring
@@ -565,16 +571,16 @@ FocusScope {
                 anchors.centerIn: parent
                 visible: root.rate !== 1
                 text: root.rate + "×"
-                color: root.ink; font.family: theme.ui; font.pixelSize: 15; font.weight: Font.Bold
+                color: root.paper; font.family: theme.ui; font.pixelSize: 15; font.weight: Font.Bold
             }
         }
 
         component Clock: Text {
             visible: !root.ended
             anchors.bottom: parent.bottom; anchors.bottomMargin: 38
-            color: root.ink
+            color: root.paper
             font.family: theme.ui; font.pixelSize: 14; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 })
-            Rectangle { z: -1; anchors.centerIn: parent; width: parent.width + 18; height: 26; radius: 13; color: root.paper }
+            Rectangle { z: -1; anchors.centerIn: parent; width: parent.width + 18; height: 26; radius: 13; color: hud.ground; border.width: 1; border.color: hud.rim }
         }
         Clock { x: 32; text: Timeline.clock(root.now) }
         Clock { anchors.right: parent.right; anchors.rightMargin: 32; text: "−" + Timeline.clock(root.timeline.total - root.now) }
@@ -597,10 +603,10 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 height: line.hovered || line.pressed ? 8 : 4
                 radius: height / 2
-                color: root.ink
+                color: theme.gold
             }
-            Track { x: -4; width: parent.width + 8; height: 16; color: root.paper }
-            Track { width: parent.width; opacity: .24 }
+            Track { x: -4; width: parent.width + 8; height: 16; color: hud.ground; border.width: 1; border.color: hud.rim }
+            Track { width: parent.width; color: root.paper; opacity: .3 }
             Track { width: root.timeline.total ? parent.width * root.now / root.timeline.total : 0 }
             MouseArea {
                 id: area
