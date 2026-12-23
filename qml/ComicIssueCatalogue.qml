@@ -35,7 +35,7 @@ Column {
         retryable = true
     }
     function loadSeries(id, request) {
-        League.series(id, function(detail, meta) {
+        League.issueCatalogue(id, function(detail, meta) {
             if (request !== catalogue.generation) return
             if (!meta.ok || !detail) { catalogue.failed(); return }
             catalogue.issues = detail.issues.slice().reverse()

@@ -144,6 +144,23 @@ QtObject {
                 t.ok(meta.ok && !meta.partial && result.issueCount === 3, "series: partial results can be retried", fails);
             });
 
+            served[Locg.seriesUrl("107700")] = t.issueBatch([6, 5, 4, 3, 2, 1], 0);
+            served[Locg.seriesUrl("107699")] = "null";
+            Locg.issueCatalogue("locg:107700", function(result, meta) {
+                t.ok(meta.partial && result.issueCount === 6, "publisher outage offers retry", fails);
+            });
+            served[Locg.seriesUrl("107699")] = t.issueBatch(Array.from({length: 66}, (_, i) => 72 - i), 0);
+            ["107700", "locg:107699"].forEach(function(key) {
+                var merged = null;
+                Locg.issueCatalogue(key, function(result, meta) { merged = result; });
+                t.ok(merged && merged.issueCount === 72 && merged.issues.every(function(row, i) {
+                    return row.id === "locg:" + (72 - i);
+                }), "both publisher entries span #72 to #1: " + key, fails);
+            });
+            Locg.series("107700", function(result) {
+                t.ok(result.issueCount === 6, "raw publisher catalogue stays independent", fails);
+            });
+
             served[Locg.releasesUrl()] = Fx.get("releases.json");
             var top = null;
             Locg.topInComics(function(list, meta) { top = list; });

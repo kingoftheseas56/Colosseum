@@ -309,6 +309,39 @@ function seriesFirstBatch(locgId, done) {
     });
 }
 
+// League splits some continuously numbered runs at a publisher transfer.
+// Only join verified IDs for the issue list. Preserve each publisher's
+// original series identity for collections, editions and source matching.
+var continuedRuns = [
+    ["107700", "107699"] // The Boys: WildStorm #1–6, Dynamite #7–72
+];
+function issueCatalogue(locgId, done) {
+    var key = String(locgId).replace(/^locg:/, "");
+    var run = continuedRuns.find(function(ids) { return ids.indexOf(key) !== -1; });
+    if (!run) { series(locgId, done); return; }
+    var parts = [], remaining = run.length, partial = false;
+    run.forEach(function(id, index) {
+        series(id, function(detail, meta) {
+            if (meta.partial || !detail || !detail.issues.length) partial = true;
+            if (detail && detail.issues.length) parts[index] = detail;
+            if (--remaining) return;
+            var available = parts.filter(Boolean);
+            if (!available.length) { done(null, _meta(false)); return; }
+            var issues = [], seen = {};
+            available.slice().reverse().forEach(function(part) {
+                part.issues.forEach(function(issue) {
+                    if (!seen[issue.id]) issues.push(issue);
+                    seen[issue.id] = true;
+                });
+            });
+            done({ issues: issues, issueCount: issues.length,
+                   startYear: available[0].startYear, title: available[0].title,
+                   publisher: available.map(function(p) { return p.publisher; }).filter(Boolean).join(" / ") },
+                 { ok: true, partial: partial, blocked: false });
+        });
+    });
+}
+
 function series(locgId, done) {
     var url = seriesUrl(locgId);
     if (_cache[url]) { done(_cache[url], _meta(true)); return; }
@@ -322,8 +355,8 @@ function series(locgId, done) {
         delete _seriesWaiters[url];
         var meta = _meta(detail !== null);
         if (partial && detail) meta.partial = true;
-        if (partial) delete _seriesFirstCache[url];
-        else if (detail) _cache[url] = detail;
+        if (partial || !detail || !detail.issueCount) delete _seriesFirstCache[url];
+        else _cache[url] = detail;
         waiters.forEach(function(waiter) { waiter(detail, meta); });
     }
 
