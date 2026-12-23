@@ -412,7 +412,11 @@ Item {
             if (String(row.id || "") !== id) continue
             return String(row.name || row.label || ("Chapter " + (row.number || "")))
         }
-        return "Chapter"
+        // The online list may not be here yet; a download knows its own name.
+        const downloads = page.downloadsRef
+        const kept = downloads && typeof downloads.downloadedChapters === "function"
+            ? (downloads.downloadedChapters() || []).find(row => String(row.id) === id) : null
+        return String((kept || ({})).label || "Chapter")
     }
 
     function _chapterLanguageAvailable(code) {
@@ -607,7 +611,8 @@ Item {
         page.openChapterLabel = ""
         page.openEntryKind = "manga"
         page._chooseReader(id)
-        page.openChapterLabel = String(label || page._chapterLabelById(id))
+        // Older Continue entries may have been saved as a bare "Chapter".
+        page.openChapterLabel = label && label !== "Chapter" ? String(label) : page._chapterLabelById(id)
         page._readerAtLast = atLast === true
         page.openChapterId = id
     }
@@ -1689,6 +1694,7 @@ Item {
                 const rows = chapters || []
                 return rows.find(row => String(row.id) === page.openChapterId) || ({})
             }
+            readonly property var number: entry.number ?? (/^(?:chapter|ch\.?)\s*(\d+(?:\.\d+)?)/i.exec(page.openChapterLabel) || [])[1]
             // "Chapter 5: Name" splits into its two lines; otherwise the catalogue may know the name.
             readonly property var named: /^(.*?\d[\d.]*)\s*[:\u2013\u2014-]\s*(.+)$/.exec(page.openChapterLabel)
             focus: true
@@ -1699,13 +1705,13 @@ Item {
             seriesCover: page.cover
             volumeCover: (page.openEntryKind === "tankoban"
                 ? readingRoom.library.coverFor(page._volumeRow(page.openChapterId))
-                : Vol.chapterCover(page.mangaMetadata.volumes, page.volumeCovers, entry.number, store.localPages(page.openChapterId))) || page.cover
+                : Vol.chapterCover(page.mangaMetadata.volumes, page.volumeCovers, number, store.localPages(page.openChapterId))) || page.cover
             entryKind: page.openEntryKind
             chapters: page.openEntryKind === "tankoban" ? page.tankobanReaderEntries : page.chapterRows
             chapterLabel: page.openChapterLabel
             chapterHeading: named ? named[1] : page.openChapterLabel
             chapterTitle: named ? named[2]
-                : page.openEntryKind === "manga" ? String((page.mangaMetadata.chapters || ({}))[String(entry.number)] || "") : ""
+                : page.openEntryKind === "manga" ? String((page.mangaMetadata.chapters || ({}))[String(number)] || "") : ""
             chapterId: page.openChapterId
             onBackRequested: page.readerBackRequested()
             onMinimizeRequested: page.readerMinimizeRequested()

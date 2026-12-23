@@ -208,6 +208,7 @@ Item {
         signal removed(string chapterId)
         function statusOf(chapterId) { return states[String(chapterId)] || ({ "state": "none" }) }
         function downloadChapter(chapterId, seriesId, title, label) {}
+        function downloadedChapters() { return [{ "id": "qualified:chapter-47", "label": "Chapter 47" }] }
     }
     FakeContinueProgress { id: fakeContinueProgress }
     FakeContinueDownloads { id: fakeContinueDownloads }
@@ -1083,6 +1084,9 @@ Item {
                 ck(chapterButton && chapterButton.visible
                    && (variant === 1 || chapterButton.label === view.savedChapterCtaLabel),
                    "arc74-c saved downloaded chapter CTA visible " + buttonName)
+                ck(variant === 1 || view._chapterLabelById("qualified:chapter-47") === "Chapter 47"
+                   && view._chapterLabelById("qualified:chapter-48") === "Chapter",
+                   "a downloaded chapter must know its name before the online list loads")
                 var resumed = null
                 view.resumeSavedRequested.connect(function(record) { resumed = record })
                 ck(view.resumeSavedChapter(), "arc74-c resume dispatch succeeds")
