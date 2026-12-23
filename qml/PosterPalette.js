@@ -30,16 +30,20 @@ function toHex(L, C, H) {
 }
 function apart(a, b) { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d }
 
-// Dark yellow and lime read as olive mud. Lean them to amber or green.
+// Hemanth can't stand orange, so it softens to a dusty rose. Every other hue
+// keeps its strength. Dark yellow and lime read as olive mud: lean them to gold or green.
+function orange(h) { return h >= 36 && h < 80 }
 function flattering(h) {
-    if (h > 68 && h < 112) return 68
+    if (orange(h)) return 12
+    if (h >= 80 && h < 112) return 94
     if (h >= 112 && h < 140) return 140
     return h
 }
 function glow(h, c, lift) {
+    if (orange(h)) return toHex(0.41 + lift, 0.055, flattering(h))
     h = flattering(h)
-    const warm = h >= 45 && h <= 90
-    return toHex((warm ? 0.58 : 0.45) + lift, warm ? Math.min(0.135, Math.max(0.105, c)) : Math.min(0.16, Math.max(0.08, c)), h)
+    const gold = h === 94
+    return toHex((gold ? 0.62 : 0.45) + lift, Math.min(gold ? 0.125 : 0.16, Math.max(0.08, c)), h)
 }
 
 // Returns three colours, left to right as they sit on the poster.

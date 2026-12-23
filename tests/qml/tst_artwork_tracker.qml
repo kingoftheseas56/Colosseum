@@ -93,6 +93,8 @@ TestCase {
         tryCompare(light, "opacity", 0)
     }
     function test_pointer_and_focus() {
+        // The cover only counts as artwork once it has loaded.
+        tryCompare(album, "ambientArtwork", a)
         mouseMove(album, 65, 60)
         tryCompare(shell, "shown", a)
         mouseClick(album, 65, 60)

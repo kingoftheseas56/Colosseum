@@ -11,7 +11,7 @@ Item {
     property string shown: ""
     property bool allowed: true
     // The Home shelf's manga and comics tints are available even on a cold offline launch.
-    property var colors: ["#532f49", "#162236", "#6a4a32"]
+    property var colors: ["#532f49", "#162236", "#5a3a46"]
     property var known: ({})
     // On Universe pages the existing painting is the resting state.
     property bool universeLighting: false

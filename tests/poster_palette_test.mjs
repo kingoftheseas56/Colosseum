@@ -13,8 +13,15 @@ const lch = hex => toLch(...[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
 const near = (h, want) => Math.min(Math.abs(h - want), 360 - Math.abs(h - want)) < 30
 
 const split = poster(x => x < 16 ? [240, 120, 20] : [20, 90, 220]).map(lch)
-assert.ok(near(split[0].h, 55) && near(split[2].h, 262), "orange and blue both survive, on their own sides")
-assert.ok(split[0].c > 0.08 && split[2].c > 0.08, "neither turns to mud")
+assert.ok(near(split[0].h, 12) && split[0].c < 0.08, "orange softens to a dusty rose")
+assert.ok(near(split[2].h, 262) && split[2].c > 0.08, "blue beside it keeps its strength")
+
+// Hemanth: orange turns his stomach. No poster may put it in the glow.
+for (let r = 0; r <= 255; r += 51) for (let g = 0; g <= 255; g += 51) for (let b = 0; b <= 255; b += 51)
+    for (const hex of poster(() => [r, g, b])) {
+        const c = lch(hex)
+        assert.ok(!(c.c > 0.04 && c.h > 38 && c.h < 78), `[${r},${g},${b}] glows orange ${hex}`)
+    }
 
 const mono = poster((x, y) => [y * 5, y * 5, y * 5]).map(lch)
 assert.ok(mono.every(c => c.c < 0.03), "black and white stays neutral")
