@@ -1203,6 +1203,29 @@ if(WIN32 AND EXISTS "${CMAKE_CURRENT_BINARY_DIR}/readalong/onnxruntime_c_api.h")
     target_include_directories(readalong_check PRIVATE . alignment)
     target_link_libraries(readalong_check PRIVATE Qt6::Core Qt6::Concurrent)
 endif()
+# Cinematic Reading (qml/comicreader/CinematicPlayer.qml). The page models are an optional desktop pack:
+# cinematic/ beside the app, filled by scripts/prepare_cinematic.ps1. The ONNX runtime is Read Along's.
+find_path(COLOSSEUM_ONNX_HEADER onnxruntime_c_api.h NO_DEFAULT_PATH
+    PATHS "${CMAKE_CURRENT_BINARY_DIR}/readalong" "${CMAKE_CURRENT_BINARY_DIR}/cinematic")
+if(WIN32 AND COLOSSEUM_ONNX_HEADER)
+    target_sources(colosseum PRIVATE
+        comicreader/CinematicReader.cpp comicreader/CinematicReader.h
+        comicreader/GuidedAnalyzer.cpp comicreader/GuidedAnalyzer.h)
+    set_property(SOURCE main.cpp APPEND PROPERTY COMPILE_DEFINITIONS COLOSSEUM_CINEMATIC)
+    set_property(SOURCE comicreader/GuidedAnalyzer.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${COLOSSEUM_ONNX_HEADER}")
+    add_executable(comicreader_guided_harness EXCLUDE_FROM_ALL
+        ../tests/comicreader_guided_harness.cpp comicreader/GuidedAnalyzer.cpp comicreader/GuidedAnalyzer.h)
+    target_include_directories(comicreader_guided_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(comicreader_guided_harness PRIVATE Qt6::Core Qt6::Gui)
+    add_executable(comicreader_cinematic_harness EXCLUDE_FROM_ALL
+        ../tests/comicreader_cinematic_harness.cpp
+        comicreader/CinematicReader.cpp comicreader/CinematicReader.h
+        comicreader/GuidedAnalyzer.cpp comicreader/GuidedAnalyzer.h
+        comicreader/ComicReaderPairing.cpp comicreader/ComicReaderTypes.cpp
+        engine/CbzArchive.cpp third_party/miniz/miniz.c)
+    target_include_directories(comicreader_cinematic_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(comicreader_cinematic_harness PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick)
+endif()
 if(NOT ANDROID)
     # MediaAdmissionProbe.cpp uses the raw <mpv/client.h> C API only on desktop.
     target_include_directories(colosseum PRIVATE ${Libmpv_INCLUDE_DIRS})

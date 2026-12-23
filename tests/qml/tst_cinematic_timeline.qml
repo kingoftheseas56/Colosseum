@@ -1,0 +1,51 @@
+import QtQuick
+import QtTest
+import "../../qml/comicreader/CinematicTimeline.js" as T
+
+TestCase {
+    name: "CinematicTimeline"
+    // Cover alone, a facing pair, then a drawn double page.
+    readonly property var pages: [
+        { w: 600, start: 0, end: 0, x: 0 }, { w: 600, start: 1, end: 2, x: 600 },
+        { w: 600, start: 1, end: 2, x: 0 }, { w: 1200, start: 3, end: 3, x: 0 }]
+    function speech(y) { return { words: [[0, 200], [300, 700]], trails: false, cut: { box: [100, y, 80, 60], words: [] } } }
+    readonly property var panels: [{ box: [0, 0, 600, 300], lines: [speech(20), speech(200)] }, { box: [0, 300, 600, 600], lines: [] }]
+    function keys(t) { return t.beats.map(b => b.key).join(" ") }
+
+    function test_order_and_pace() {
+        const t = T.build(pages, { 1: panels })
+        compare(keys(t), "0:open 0:wait 0:close 1:open 1:0:0 1:0:1 1:1:0 2:wait 2:close 3:open 3:wait 3:close")
+        const b = t.beats[4]
+        compare(b.duration, 540 + 700 + 320)
+        compare(t.beats[5].travel, 200)
+        verify(t.beats[2].turn && t.beats[8].turn && !t.beats[11].turn)
+        compare(T.beatAt(t, t.at[5] + 1), 5)
+        compare(T.beatAt(t, 1e9), t.beats.length - 1)
+    }
+    function test_analysis_arrives_while_reading() {
+        const before = T.build(pages, { 1: panels })
+        const after = T.build(pages, { 0: panels, 1: panels, 2: panels })
+        compare(after.beats[T.relocate(after, before.beats[5])].key, "1:0:1")
+        compare(after.beats[T.relocate(after, before.beats[1])].key, "0:0:0")
+        compare(after.beats[T.relocate(after, before.beats[7])].key, "2:0:0")
+    }
+    function test_failed_page_is_shown_whole() {
+        compare(keys(T.build(pages, { 0: [] })).slice(0, 21), "0:open 0:page 0:close")
+    }
+    function test_paper_always_fills_the_view() {
+        const views = [[1280, 720], [1920, 1080], [2560, 1080], [1024, 768], [900, 1200]]
+        const t = T.build(pages, { 0: panels, 1: panels, 2: panels, 3: [{ box: [0, 0, 1200, 900], lines: [speech(800)] }] })
+        for (const [w, h] of views) for (const b of t.beats) {
+            const [x, y, s] = T.pose(pages, b, w, h), sheet = T.sheetWidth(pages[b.page], pages)
+            verify(w / s >= sheet - .01 ? Math.abs(x - sheet / 2) < .01 : x - w / 2 / s > -.01 && x + w / 2 / s < sheet + .01)
+            verify(h / s >= 899.99 ? Math.abs(y - 450) < .01 : y - h / 2 / s > -.01 && y + h / 2 / s < 900.01)
+        }
+    }
+    function test_tall_panel_follows_speech() {
+        const tall = y => ({ page: 1, panel: [0, 0, 600, 900], whole: false, line: speech(y) })
+        const top = T.pose(pages, tall(40), 1280, 720), low = T.pose(pages, tall(800), 1280, 720)
+        verify(top[2] > .8 * 1.4)
+        verify(low[1] > top[1] + 100)
+    }
+    function test_clock() { compare(T.clock(65999), "1:05"); compare(T.clock(3661000), "1:01:01") }
+}

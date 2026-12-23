@@ -1,0 +1,947 @@
+#include "comicreader/GuidedAnalyzer.h"
+
+#include <onnxruntime_c_api.h>
+
+#include <QFile>
+#include <QFileInfo>
+#include <QLibrary>
+#include <QRegularExpression>
+#include <QScopeGuard>
+#include <QStringList>
+#include <QThread>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <numeric>
+#include <set>
+
+namespace comicreader {
+namespace {
+
+using Box = std::array<double, 4>;   // left, top, right, bottom
+double mid(const Box &b, int k) { return (b[k] + b[k + 2]) / 2; }
+int nearest(double v) { return int(std::nearbyint(v)); }
+
+double median(std::vector<double> v) {
+    std::sort(v.begin(), v.end());
+    const size_t n = v.size();
+    return n % 2 ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
+}
+
+// ---- pixels ------------------------------------------------------------------------------------
+
+struct Plane {
+    int w = 0, h = 0;
+    std::vector<uchar> px;
+    Plane() = default;
+    Plane(int width, int height, uchar fill = 0) : w(width), h(height), px(size_t(width) * height, fill) {}
+    uchar &at(int x, int y) { return px[size_t(y) * w + x]; }
+    uchar at(int x, int y) const { return px[size_t(y) * w + x]; }
+};
+
+Plane grey(const QImage &rgb) {
+    Plane p(rgb.width(), rgb.height());
+    for (int y = 0; y < p.h; ++y) {
+        const uchar *s = rgb.constScanLine(y);
+        for (int x = 0; x < p.w; ++x, s += 3)
+            p.at(x, y) = uchar(nearest(.299 * s[0] + .587 * s[1] + .114 * s[2]));
+    }
+    return p;
+}
+
+Plane crop(const Plane &p, int l, int t, int r, int b) {
+    Plane c(r - l, b - t);
+    for (int y = t; y < b; ++y)
+        std::copy_n(&p.px[size_t(y) * p.w + l], c.w, &c.px[size_t(y - t) * c.w]);
+    return c;
+}
+
+// Smooth filters while shrinking, so thin gutters survive; Point samples between two pixels.
+enum class Filter { Area, Smooth, Point };
+struct Taps { int first; std::vector<float> weight; };
+std::vector<Taps> taps(int from, int to, Filter f) {
+    std::vector<Taps> out(to);
+    const double scale = double(from) / to;
+    for (int i = 0; i < to; ++i) {
+        const double centre = (i + .5) * scale;
+        const double reach = f == Filter::Area ? scale / 2 : f == Filter::Smooth ? std::max(1., scale) : 1;
+        const int a = std::max(0, int(std::floor(centre - reach)));
+        const int b = std::min(from, int(std::ceil(centre + reach)));
+        double sum = 0;
+        out[i].first = a;
+        for (int k = a; k < b; ++k) {
+            const double w = f == Filter::Area
+                ? std::max(0., std::min(k + 1., centre + reach) - std::max(double(k), centre - reach))
+                : std::max(0., 1 - std::abs(k + .5 - centre) / reach);
+            out[i].weight.push_back(float(w));
+            sum += w;
+        }
+        for (float &w : out[i].weight) w = float(w / sum);
+    }
+    return out;
+}
+// Interleaved channels in, interleaved floats out.
+std::vector<float> resample(const uchar *src, int stride, int w, int h, int channels, int W, int H, Filter f) {
+    const auto across = taps(w, W, f), down = taps(h, H, f);
+    std::vector<float> rows(size_t(W) * h * channels), out(size_t(W) * H * channels, 0.f);
+    for (int y = 0; y < h; ++y) {
+        const uchar *s = src + qsizetype(y) * stride;
+        float *d = &rows[size_t(y) * W * channels];
+        for (int x = 0; x < W; ++x)
+            for (int c = 0; c < channels; ++c) {
+                float v = 0;
+                for (size_t k = 0; k < across[x].weight.size(); ++k)
+                    v += across[x].weight[k] * s[(across[x].first + k) * channels + c];
+                *d++ = v;
+            }
+    }
+    for (int y = 0; y < H; ++y) {
+        float *d = &out[size_t(y) * W * channels];
+        for (size_t k = 0; k < down[y].weight.size(); ++k) {
+            const float *s = &rows[size_t(down[y].first + k) * W * channels], g = down[y].weight[k];
+            for (int i = 0; i < W * channels; ++i) d[i] += g * s[i];
+        }
+    }
+    return out;
+}
+
+struct Blob { int x = 0, y = 0, w = 0, h = 0, area = 0; };
+struct Blobs {
+    int w = 0, h = 0;
+    std::vector<int> id;         // 0 is background
+    std::vector<Blob> stat;      // index 0 unused
+    int at(int x, int y) const { return id[size_t(y) * w + x]; }
+};
+Blobs blobs(const Plane &mask) {   // eight-connected
+    Blobs out;
+    out.w = mask.w; out.h = mask.h;
+    out.id.assign(mask.px.size(), 0);
+    out.stat.resize(1);
+    std::vector<int> stack;
+    for (int start = 0; start < int(mask.px.size()); ++start) {
+        if (!mask.px[start] || out.id[start]) continue;
+        const int label = int(out.stat.size());
+        int l = mask.w, t = mask.h, r = 0, b = 0, n = 0;
+        stack.assign(1, start);
+        out.id[start] = label;
+        while (!stack.empty()) {
+            const int p = stack.back();
+            stack.pop_back();
+            const int x = p % mask.w, y = p / mask.w;
+            l = std::min(l, x); r = std::max(r, x); t = std::min(t, y); b = std::max(b, y); ++n;
+            for (int v = std::max(0, y - 1); v <= std::min(mask.h - 1, y + 1); ++v)
+                for (int u = std::max(0, x - 1); u <= std::min(mask.w - 1, x + 1); ++u) {
+                    const int q = v * mask.w + u;
+                    if (mask.px[q] && !out.id[q]) { out.id[q] = label; stack.push_back(q); }
+                }
+        }
+        out.stat.push_back({l, t, r - l + 1, b - t + 1, n});
+    }
+    return out;
+}
+
+// Grow (or, with `shrink`, wear away) a 0/1 mask by a disc, or by a square.
+Plane spread(const Plane &m, int radius, bool shrink, bool square = false) {
+    Plane out(m.w, m.h, shrink ? 1 : 0);
+    const uchar hit = shrink ? 0 : 1;
+    for (int dy = -radius; dy <= radius; ++dy) {
+        const int dx = square || !radius ? radius : nearest(std::sqrt(double(radius * radius - dy * dy)));
+        for (int y = std::max(0, -dy); y < std::min(m.h, m.h - dy); ++y) {
+            // One pass per row: how far back was the last pixel that reaches this one?
+            const uchar *s = &m.px[size_t(y + dy) * m.w];
+            uchar *d = &out.px[size_t(y) * m.w];
+            int last = -1000000;
+            for (int x = 0; x < std::min(m.w, dx); ++x) if (s[x] == hit) last = x;
+            for (int x = 0; x < m.w; ++x) {
+                if (x + dx < m.w && s[x + dx] == hit) last = x + dx;
+                if (x - last <= dx) d[x] = hit;
+            }
+        }
+    }
+    return out;
+}
+
+double brightShare(const Plane &p) {
+    return double(std::count_if(p.px.begin(), p.px.end(), [](uchar v) { return v; })) / std::max<size_t>(1, p.px.size());
+}
+
+// ---- lettering ---------------------------------------------------------------------------------
+
+struct Item { int x, y, w, h; QString text; };
+struct Row { int l, t, r, b; std::vector<Item> items; };
+struct Peak { QString ch; float score; double x; };
+
+bool joins(const Row &r, const Item &i) {
+    return std::abs(i.y + i.h / 2. - (r.t + r.b) / 2.) < .55 * i.h;
+}
+std::vector<Row> rowsOf(const std::vector<Item> &words) {
+    std::vector<Row> rows;
+    for (const Item &i : words) {
+        if (!rows.empty() && joins(rows.back(), i)) {
+            Row &r = rows.back();
+            r.t = std::min(r.t, i.y); r.r = std::max(r.r, i.x + i.w); r.b = std::max(r.b, i.y + i.h);
+            r.items.push_back(i);
+        } else rows.push_back({i.x, i.y, i.x + i.w, i.y + i.h, {i}});
+    }
+    return rows;
+}
+
+// Find the words of one block of lettering from the drawing itself: glyphs, then lines, then gaps.
+std::vector<Item> findWords(const Plane &im, const Box &box) {
+    const int x = nearest(box[0] * im.w), y = nearest(box[1] * im.h);
+    const int u = nearest(box[2] * im.w), v = nearest(box[3] * im.h);
+    const int l = std::max(0, x - 12), t = std::max(0, y - 12);
+    Plane mask = crop(im, l, t, std::min(im.w, u + 12), std::min(im.h, v + 12));
+    if (mask.px.empty()) return {};
+    for (uchar &p : mask.px) p = p < 145;
+    if (brightShare(mask) > .5) for (uchar &p : mask.px) p = !p;   // white lettering on black
+    const Blobs cc = blobs(mask);
+    struct G { double x, y, w, h; };
+    std::vector<G> parts;
+    auto inside = [&](const Blob &s) {
+        return x - 2 < l + s.x + s.w / 2. && l + s.x + s.w / 2. < u + 2 && y - 2 < t + s.y + s.h / 2. && t + s.y + s.h / 2. < v + 2;
+    };
+    auto whole = [&](const Blob &s) { return s.x > 0 && s.y > 0 && s.x + s.w < mask.w && s.y + s.h < mask.h; };
+    for (size_t i = 1; i < cc.stat.size(); ++i) {
+        const Blob &s = cc.stat[i];
+        if (whole(s) && s.area >= 5 && s.h >= 2 && inside(s) && s.h < 85 && s.w < std::max(80, 4 * s.h))
+            parts.push_back({double(s.x + l), double(s.y + t), double(s.w), double(s.h)});
+    }
+    std::vector<double> heights;
+    for (const G &g : parts) if (g.h >= 10 && g.w <= 4 * g.h && g.w >= 2) heights.push_back(g.h);
+    if (heights.empty()) return {};
+    const double em = median(heights);
+    // Letters touching across two lines: cut them at the thinnest ink between the lines.
+    for (size_t i = 1; i < cc.stat.size(); ++i) {
+        const Blob &s = cc.stat[i];
+        if (!(1.55 * em <= s.h && s.h <= 4.45 * em && .35 * em <= s.w && s.w <= 8 * em) || !whole(s) || !inside(s)) continue;
+        std::vector<double> mass(s.h, 0);
+        for (int b = 0; b < s.h; ++b)
+            for (int a = 0; a < s.w; ++a) mass[b] += cc.at(s.x + a, s.y + b) == int(i);
+        const int count = std::max(2, nearest(s.h / (1.06 * em)));
+        std::vector<int> cuts{0};
+        for (int j = 1; j < count; ++j) {
+            const double nominal = double(s.h) * j / count;
+            int cut = -1; double best = 0;
+            for (int k = std::max(1, nearest(nominal - .19 * em)); k <= std::min(s.h - 1, nearest(nominal + .19 * em)); ++k) {
+                const double c = mass[k - 1] + mass[k] + .4 * std::abs(k - nominal);
+                if (cut < 0 || c < best) { cut = k; best = c; }
+            }
+            if (cut < 0 || std::min(mass[cut - 1], mass[cut]) > std::max(4., .38 * median(mass))) break;
+            cuts.push_back(cut);
+        }
+        if (int(cuts.size()) != count) continue;
+        cuts.push_back(s.h);
+        for (int c = 0; c < count; ++c) {
+            int first = -1, last = -1, total = 0;
+            for (int a = 0; a < s.w; ++a) {
+                int n = 0;
+                for (int b = cuts[c]; b < cuts[c + 1]; ++b) n += cc.at(s.x + a, s.y + b) == int(i);
+                total += n;
+                if (n >= 2) { if (first < 0) first = a; last = a; }
+            }
+            if (first >= 0 && total >= .07 * em * em)
+                parts.push_back({double(l + s.x + first), double(t + s.y + cuts[c]), double(last - first + 1), double(cuts[c + 1] - cuts[c])});
+        }
+    }
+    std::stable_sort(parts.begin(), parts.end(), [](const G &a, const G &b) { return a.y + a.h / 2 < b.y + b.h / 2; });
+    std::vector<std::vector<double>> lines;
+    for (const G &g : parts) {
+        if (g.h < .57 * em || g.h > 1.45 * em) continue;
+        const double cy = g.y + g.h / 2;
+        if (lines.empty() || cy - median(lines.back()) > .53 * em) lines.emplace_back();
+        lines.back().push_back(cy);
+    }
+    std::vector<Item> found;
+    for (const auto &line : lines) {
+        const double cy = median(line);
+        std::vector<Box> glyphs, spans;
+        for (const G &g : parts)
+            if (std::abs(g.y + g.h / 2 - cy) < .56 * em && g.h <= 1.45 * em && g.w <= 4 * em)
+                glyphs.push_back({g.x, g.y, g.x + g.w, g.y + g.h});
+        std::sort(glyphs.begin(), glyphs.end());
+        for (const Box &g : glyphs) {
+            if (spans.empty() || g[0] - spans.back()[2] >= .285 * em) { spans.push_back(g); continue; }
+            Box &s = spans.back();
+            s[1] = std::min(s[1], g[1]); s[2] = std::max(s[2], g[2]); s[3] = std::max(s[3], g[3]);
+        }
+        std::erase_if(spans, [&](const Box &s) { return s[3] - s[1] <= .6 * em; });
+        if (spans.size() == 1 && std::abs(spans[0][0] + spans[0][2] - x - u) > .6 * (u - x)) continue;
+        for (const Box &s : spans) found.push_back({int(s[0]), int(s[1]), int(s[2] - s[0]), int(s[3] - s[1]), {}});
+    }
+    return found;
+}
+
+int letters(const std::vector<Item> &words) {
+    int n = 0;
+    for (const Item &w : words) for (QChar c : w.text) n += c.isLetter();
+    return n;
+}
+bool unread(const std::vector<Item> &words) {
+    const auto blank = std::count_if(words.begin(), words.end(), [](const Item &w) { return w.text.isEmpty(); });
+    return words.empty() || blank >= .4 * words.size();
+}
+
+// Give each drawn word its text. A lost or extra space is settled by where the ink is thin.
+std::vector<Item> assign(const Plane &im, const Row &row, const std::vector<Peak> &ps) {
+    std::vector<Item> blank = row.items;
+    for (Item &i : blank) i.text.clear();
+    QString text; double score = 0;
+    std::vector<std::pair<int, QString>> parts;   // index of the first character, then the word
+    for (size_t k = 0; k < ps.size(); ++k) {
+        const bool space = ps[k].ch.trimmed().isEmpty();
+        if (!space) {
+            if (!k || ps[k - 1].ch.trimmed().isEmpty()) parts.push_back({int(k), {}});
+            parts.back().second += ps[k].ch;
+        }
+        text += ps[k].ch; score += ps[k].score;
+    }
+    score /= std::max<size_t>(1, ps.size());
+    const bool number = text.size() < 4 && !text.isEmpty() && std::all_of(text.begin(), text.end(), [](QChar c) { return c.isNumber(); });
+    if (parts.empty() || score < .82 || number) return blank;
+    if (parts.size() == blank.size()) {
+        for (size_t k = 0; k < blank.size(); ++k) blank[k].text = parts[k].second;
+        return blank;
+    }
+    if (parts.size() < blank.size() || score < .86) return blank;
+    Plane ink = crop(im, row.l, row.t, std::min(im.w, row.r), std::min(im.h, row.b));
+    for (uchar &p : ink.px) p = p < 150;
+    if (brightShare(ink) > .5) for (uchar &p : ink.px) p = !p;
+    std::vector<double> density(ink.w, 0);
+    for (int y = 0; y < ink.h; ++y) for (int x = 0; x < ink.w; ++x) density[x] += double(ink.at(x, y)) / ink.h;
+    std::vector<int> cuts{0};
+    const int width = row.r - row.l, radius = std::max(3, int((row.b - row.t) * .5));
+    for (size_t p = 1; p < parts.size(); ++p) {
+        const double guess = ps[parts[p].first - 1].x * (width + 8) - 4;
+        int cut = -1; double best = 0;
+        for (int x = std::max(cuts.back() + 3, nearest(guess) - radius); x < std::min(width - 2, nearest(guess) + radius + 1); ++x) {
+            const double c = density[x] + density[x - 1] + .13 * std::abs(x - guess) / radius;
+            if (cut < 0 || c < best) { cut = x; best = c; }
+        }
+        if (cut < 0) return blank;
+        cuts.push_back(cut);
+    }
+    cuts.push_back(ink.w);
+    std::vector<Item> out;
+    for (size_t p = 0; p < parts.size(); ++p) {
+        int l = ink.w, t = ink.h, r = -1, b = -1, n = 0;
+        for (int y = 0; y < ink.h; ++y) for (int x = cuts[p]; x < cuts[p + 1]; ++x) if (ink.at(x, y)) {
+            l = std::min(l, x); r = std::max(r, x); t = std::min(t, y); b = std::max(b, y); ++n;
+        }
+        if (n < 3) return blank;
+        out.push_back({row.l + l, row.t + t, r - l + 1, b - t + 1, parts[p].second});
+    }
+    return out;
+}
+
+// Lettering drawn over the art: keep only dark shapes wrapped in a white outline.
+Plane outlined(const Plane &im, const Box &box, int &l, int &t) {
+    l = std::max(0, nearest(box[0] * im.w) - 12); t = std::max(0, nearest(box[1] * im.h) - 12);
+    const Plane c = crop(im, l, t, std::min(im.w, nearest(box[2] * im.w) + 12), std::min(im.h, nearest(box[3] * im.h) + 12));
+    Plane dark = c, out(c.w, c.h, 255);
+    for (uchar &p : dark.px) p = p < 145;
+    const Blobs cc = blobs(dark);
+    for (size_t i = 1; i < cc.stat.size(); ++i) {
+        const Blob &s = cc.stat[i];
+        if (s.h >= 85 || s.w >= 120 || s.area < 5 || !s.x || !s.y || s.x + s.w == c.w || s.y + s.h == c.h) continue;
+        const int X = std::max(0, s.x - 4), Y = std::max(0, s.y - 4);
+        Plane m(std::min(c.w, s.x + s.w + 4) - X, std::min(c.h, s.y + s.h + 4) - Y);
+        for (int y = 0; y < m.h; ++y) for (int x = 0; x < m.w; ++x) m.at(x, y) = cc.at(X + x, Y + y) == int(i);
+        const Plane near_ = spread(m, 1, false, true), far_ = spread(near_, 1, false, true);
+        int ring = 0, white = 0;
+        for (int y = 0; y < m.h; ++y) for (int x = 0; x < m.w; ++x)
+            if (far_.at(x, y) && !near_.at(x, y)) { ++ring; white += c.at(X + x, Y + y) > 190; }
+        if (!ring || white <= .8 * ring) continue;
+        for (int y = 0; y < m.h; ++y) for (int x = 0; x < m.w; ++x)
+            if (near_.at(x, y)) out.at(X + x, Y + y) = c.at(X + x, Y + y);
+    }
+    return out;
+}
+
+// ---- reading order -----------------------------------------------------------------------------
+
+// Panels: cut along whole gutters, right side first; a tangle starts from its top right corner.
+std::vector<Box> orderPanels(std::vector<Box> a, bool wide = false) {
+    if (a.size() < 2) return a;
+    for (int d : wide ? std::array{0, 1} : std::array{1, 0}) {
+        auto s = a;
+        std::stable_sort(s.begin(), s.end(), [d](const Box &p, const Box &q) { return p[d] < q[d]; });
+        double gap = -1e9, reach = s[0][d + 2]; size_t at = 0;
+        for (size_t j = 1; j < s.size(); ++j) {
+            if (s[j][d] - reach >= gap) { gap = s[j][d] - reach; at = j; }
+            reach = std::max(reach, s[j][d + 2]);
+        }
+        if (gap < -.018) continue;
+        auto low = orderPanels({s.begin(), s.begin() + at}), high = orderPanels({s.begin() + at, s.end()});
+        if (!d) std::swap(low, high);
+        low.insert(low.end(), high.begin(), high.end());
+        return low;
+    }
+    double top = 1e9;
+    for (const Box &b : a) top = std::min(top, b[1]);
+    int first = -1;
+    for (int i = 0; i < int(a.size()); ++i)
+        if (a[i][1] < top + .085 && (first < 0 || a[i][2] > a[first][2])) first = i;
+    const Box lead = a[first];
+    a.erase(a.begin() + first);
+    a = orderPanels(a);
+    a.insert(a.begin(), lead);
+    return a;
+}
+
+// Speech across the whole page, by white gutters first and joined balloons second.
+class Router {
+public:
+    Router(const QImage &rgb, const Plane &im, const std::vector<Box> &boxes, const std::vector<Box> &balloons)
+        : m_boxes(boxes) {
+        Q_UNUSED(rgb)
+        W = 720; H = nearest(720. * im.h / im.w);
+        const auto small = resample(im.px.data(), im.w, im.w, im.h, 1, W, H, Filter::Area);
+        m_white = Plane(W, H);
+        for (size_t i = 0; i < small.size(); ++i) m_white.px[i] = nearest(small[i]) > 218;
+        const Blobs cc = blobs(spread(m_white, 1, true, true));
+        for (const Box &t : boxes) {
+            const Box *best = &t; double cost = 1e9;
+            for (const Box &b : balloons) {
+                if (mid(t, 0) < b[0] || mid(t, 0) > b[2] || mid(t, 1) < b[1] || mid(t, 1) > b[3]) continue;
+                double c = 0;
+                for (int k = 0; k < 4; ++k) c += std::abs(t[k] - b[k]);
+                if (c < cost) { cost = c; best = &b; }
+            }
+            m_bubbles.push_back(*best);
+            // A closed white inside is a second cue for joined speech balloons.
+            std::vector<int> count(cc.stat.size(), 0);
+            int l = nearest(t[0] * W), y = nearest(t[1] * H), r = nearest(t[2] * W), b = nearest(t[3] * H);
+            for (int v = y; v < b; ++v) for (int u = l; u < r; ++u) ++count[cc.at(u, v)];
+            int j = 0;
+            for (size_t k = 1; k < count.size(); ++k) if (!j || count[k] > count[j]) j = int(k);
+            m_fill.push_back(j && count[j] > .12 * (r - l) * (b - y) && cc.stat[j].area < W * H * .14 ? j : -1);
+        }
+    }
+    std::vector<int> route() const {
+        std::vector<int> ids(m_boxes.size());
+        std::iota(ids.begin(), ids.end(), 0);
+        return divide(ids, {0, 0, W, H});
+    }
+private:
+    std::vector<int> divide(const std::vector<int> &ids, std::array<int, 4> rect) const {
+        if (ids.size() < 2) return ids;
+        const bool page = rect == std::array{0, 0, W, H} && W > H;
+        for (int axis : page ? std::array{0, 1} : std::array{1, 0}) {
+            const int size = axis ? H : W, start = rect[axis], length = rect[axis + 2] - start;
+            const int other = rect[3 - axis] - rect[1 - axis];
+            int widest = 0, cut = 0; std::vector<int> before;
+            for (int a = -1, k = 0; k <= length; ++k) {
+                int lit = 0;
+                if (k < length) for (int o = 0; o < other; ++o)
+                    lit += axis ? m_white.at(rect[0] + o, start + k) : m_white.at(start + k, rect[1] + o);
+                const bool open = k < length && lit > .98 * other;
+                if (open && a < 0) a = k;
+                if (open || a < 0) continue;
+                const int from = a, middle = start + (from + k) / 2; const double q = double(middle) / size;
+                a = -1;
+                if (k - from < 4 || k - from < widest) continue;
+                if (std::any_of(ids.begin(), ids.end(), [&](int j) { return m_boxes[j][axis] + .006 < q && q < m_boxes[j][axis + 2] - .006; })) continue;
+                std::vector<int> low;
+                for (int j : ids) if (mid(m_boxes[j], axis) < q) low.push_back(j);
+                if (low.empty() || low.size() == ids.size()) continue;
+                widest = k - from; cut = middle; before = low;
+            }
+            if (!widest) continue;
+            std::vector<int> after;
+            for (int j : ids) if (std::find(before.begin(), before.end(), j) == before.end()) after.push_back(j);
+            auto left = rect, right = rect;
+            left[axis + 2] = right[axis] = cut;
+            auto first = divide(before, left), second = divide(after, right);
+            if (!axis) std::swap(first, second);
+            first.insert(first.end(), second.begin(), second.end());
+            return first;
+        }
+        return within(ids);
+    }
+    std::vector<int> within(const std::vector<int> &ids) const {
+        std::vector<std::set<int>> groups;
+        for (int j : ids) groups.push_back({j});
+        auto holder = [&](int j) { return std::find_if(groups.begin(), groups.end(), [j](const auto &g) { return g.count(j); }); };
+        for (int a : ids) for (int b : ids) {
+            if (b <= a) continue;
+            const Box &A = m_bubbles[a], &B = m_bubbles[b];
+            const double gx = std::max(A[0], B[0]) - std::min(A[2], B[2]), gy = std::max(A[1], B[1]) - std::min(A[3], B[3]);
+            const bool same = m_fill[a] >= 0 && m_fill[a] == m_fill[b];
+            if (std::max(gx, gy) > (same ? .022 : .007) || (!same && std::min(gx, gy) > -.025)) continue;
+            auto ga = holder(a), gb = holder(b);
+            if (ga != gb) { ga->insert(gb->begin(), gb->end()); groups.erase(gb); }
+        }
+        auto top = [&](const std::set<int> &g) { double y = 1e9; for (int j : g) y = std::min(y, m_boxes[j][1]); return y; };
+        auto right = [&](const std::set<int> &g) { double x = -1; for (int j : g) x = std::max(x, m_boxes[j][2]); return x; };
+        std::vector<int> answer;
+        while (!groups.empty()) {
+            double y = 1e9;
+            for (const auto &g : groups) y = std::min(y, top(g));
+            size_t pick = groups.size();
+            for (size_t i = 0; i < groups.size(); ++i)
+                if (top(groups[i]) <= y + .068 && (pick == groups.size() || right(groups[i]) > right(groups[pick]))) pick = i;
+            auto g = groups[pick];
+            groups.erase(groups.begin() + pick);
+            while (!g.empty()) {
+                const double line = top(g); int next = -1;
+                for (int j : g) if (m_boxes[j][1] < line + .055 && (next < 0 || mid(m_boxes[j], 0) > mid(m_boxes[next], 0))) next = j;
+                answer.push_back(next);
+                g.erase(next);
+            }
+        }
+        return answer;
+    }
+    int W, H;
+    Plane m_white;
+    const std::vector<Box> &m_boxes;
+    std::vector<Box> m_bubbles;
+    std::vector<int> m_fill;
+};
+
+// "I WAS..." is finished by the balloon that opens "...HERE", even when another lies between them.
+void joinTrailing(std::vector<int> &seq, const std::vector<Box> &regions, const QStringList &text) {
+    static const QRegularExpression ends("\\.{2,}$"), resumes("^\\.{2,}\\s*[A-Za-z]");
+    for (int j = 0; j + 1 < int(seq.size()); ++j) {
+        const int g = seq[j];
+        if (!text[g].trimmed().contains(ends) || text[seq[j + 1]].trimmed().startsWith("..")) continue;
+        const Box &a = regions[g];
+        for (int k = j + 2; k < std::min(int(seq.size()), j + 6); ++k) {
+            const Box &b = regions[seq[k]];
+            const double drop = b[1] - a[3];
+            if (!text[seq[k]].trimmed().contains(resumes) || drop <= -.03 || drop >= .27 || std::abs(b[0] + b[2] - a[0] - a[2]) >= .18) continue;
+            std::rotate(seq.begin() + j + 1, seq.begin() + k, seq.begin() + k + 1);
+            break;
+        }
+    }
+}
+
+double belongs(const Box &p, const Box &r) {
+    const double overlap = std::max(0., std::min(p[2], r[2]) - std::max(p[0], r[0])) * std::max(0., std::min(p[3], r[3]) - std::max(p[1], r[1]));
+    return overlap / ((r[2] - r[0]) * (r[3] - r[1])) - .05 * (std::pow(p[0] + p[2] - r[0] - r[2], 2) + std::pow(p[1] + p[3] - r[1] - r[3], 2));
+}
+int bestPanel(const std::vector<Box> &panels, const Box &region) {
+    int best = 0;
+    for (int p = 1; p < int(panels.size()); ++p) if (belongs(panels[p], region) > belongs(panels[best], region)) best = p;
+    return best;
+}
+
+// Side-by-side speech inside one panel reads right to left; a vertical run stays together.
+void settleRows(std::vector<int> &ids, const std::vector<Box> &regs) {
+    auto stacked = [](const Box &a, const Box &b) {
+        return std::min(a[2], b[2]) - std::max(a[0], b[0]) > .5 * std::min(a[2] - a[0], b[2] - b[0]) && std::max(a[1], b[1]) - std::min(a[3], b[3]) < .03;
+    };
+    for (int end = int(ids.size()) - 1; end > 0; --end)
+        for (int k = 0; k < end; ++k) {
+            const Box &a = regs[ids[k]], &b = regs[ids[k + 1]];
+            if (a[2] > b[0]) continue;
+            if (std::min(a[3], b[3]) - std::max(a[1], b[1]) < .7 * std::min(a[3] - a[1], b[3] - b[1])) continue;
+            if (std::abs(mid(a, 1) - mid(b, 1)) > .35 * std::max(a[3] - a[1], b[3] - b[1])) continue;
+            if (k && stacked(regs[ids[k - 1]], a)) continue;
+            if (k + 2 < int(ids.size()) && stacked(b, regs[ids[k + 2]])) continue;
+            std::swap(ids[k], ids[k + 1]);
+        }
+}
+
+// ---- bubbles -----------------------------------------------------------------------------------
+
+// The page's closed white shapes, shared by every bubble on it.
+struct Paper { double k, u; Blobs cc; };
+Paper paperOf(const Plane &im) {
+    Paper p;
+    p.k = im.h / 900.; p.u = p.k / 2.333;
+    Plane white = im;
+    for (uchar &v : white.px) v = v > 200;
+    // Wear the white back a little so it cannot leak through pinholes in the drawn outline.
+    p.cc = blobs(spread(white, nearest(2 * p.u), true));
+    return p;
+}
+
+GuidedCut cutOut(const QImage &rgb, const Plane &im, const Paper &page, const std::vector<Box> &regs, int r, const std::vector<Item> &words) {
+    const int W = im.w, H = im.h; const double u = page.u;
+    auto px = [&](const Box &b) { return std::array{int(b[0] * W), int(b[1] * H), int(b[2] * W), int(b[3] * H)}; };
+    auto tally = [&](const Box &b) {
+        std::vector<int> n(page.cc.stat.size(), 0); const auto q = px(b);
+        for (int y = q[1]; y < q[3]; ++y) for (int x = q[0]; x < q[2]; ++x) ++n[page.cc.at(x, y)];
+        n[0] = 0;
+        return n;
+    };
+    const auto [l, t, x, b] = px(regs[r]);
+    const auto count = tally(regs[r]);
+    const int c = int(std::max_element(count.begin(), count.end()) - count.begin());
+    const double area = double(x - l) * (b - t), side = std::max(x - l, b - t);
+    const Blob s = page.cc.stat[c];
+    bool balloon = c && count[c] > .2 * area && s.area < 5.5 * area && s.w < 3.2 * (x - l) + 40 * u && s.h < 3.2 * (b - t) + 40 * u;
+    if (c && !balloon && count[c] > .4 * area)   // a short line in a tall balloon: insist on a solid shape, not a gutter
+        balloon = s.area < 4.5 * side * side && std::max(s.w, s.h) < 3.6 * side + 40 * u && s.area > .55 * s.w * s.h;
+    const int grow = nearest((balloon ? 6 : 4) * u), edge = grow + 4;
+    // Work in a window around the shape: the balloon, or the lettering itself.
+    int X = l, Y = t, R = x, B = b;
+    if (balloon) { X = std::min(X, s.x); Y = std::min(Y, s.y); R = std::max(R, s.x + s.w); B = std::max(B, s.y + s.h); }
+    for (const Item &w : words) { X = std::min(X, w.x - 4); Y = std::min(Y, w.y - 4); R = std::max(R, w.x + w.w + 4); B = std::max(B, w.y + w.h + 4); }
+    X = std::max(0, X - edge); Y = std::max(0, Y - edge); R = std::min(W, R + edge); B = std::min(H, B + edge);
+    Plane m(R - X, B - Y);
+    if (balloon) {
+        // Joined balloons share one inside: each point belongs to its nearest block of lettering.
+        std::vector<std::array<int, 4>> others;
+        for (int q = 0; q < int(regs.size()); ++q) if (q != r && tally(regs[q])[c] > 200) others.push_back(px(regs[q]));
+        const std::array<int, 4> mine{l, t, x, b};
+        auto away = [](const std::array<int, 4> &a, int px_, int py) {
+            return std::hypot(std::max({a[0] - px_, px_ - a[2], 0}), std::max({a[1] - py, py - a[3], 0}));
+        };
+        for (int y = 0; y < m.h; ++y) for (int q = 0; q < m.w; ++q)
+            m.at(q, y) = page.cc.at(X + q, Y + y) == c && std::all_of(others.begin(), others.end(), [&](const auto &o) { return away(mine, X + q, Y + y) <= away(o, X + q, Y + y); });
+        for (const Item &w : words)   // lettering that touches the outline must not be nibbled away
+            for (int y = std::max(0, w.y - Y); y < std::min(m.h, w.y + w.h - Y); ++y)
+                for (int q = std::max(0, w.x - X); q < std::min(m.w, w.x + w.w - X); ++q) m.at(q, y) = 1;
+        const Blobs pieces = blobs(m);
+        int main = 0;
+        for (size_t i = 1; i < pieces.stat.size(); ++i) if (!main || pieces.stat[i].area > pieces.stat[main].area) main = int(i);
+        // Keep the biggest piece and fill it: whatever the outside cannot reach is inside.
+        Plane out(m.w, m.h); std::vector<int> stack;
+        auto visit = [&](int px_, int py) {
+            if (px_ < 0 || py < 0 || px_ >= m.w || py >= m.h || out.at(px_, py) || pieces.at(px_, py) == main) return;
+            out.at(px_, py) = 1; stack.push_back(py * m.w + px_);
+        };
+        for (int q = 0; q < m.w; ++q) { visit(q, 0); visit(q, m.h - 1); }
+        for (int y = 0; y < m.h; ++y) { visit(0, y); visit(m.w - 1, y); }
+        while (!stack.empty()) {
+            const int p = stack.back(); stack.pop_back();
+            visit(p % m.w - 1, p / m.w); visit(p % m.w + 1, p / m.w); visit(p % m.w, p / m.w - 1); visit(p % m.w, p / m.w + 1);
+        }
+        for (size_t i = 0; i < m.px.size(); ++i) m.px[i] = !out.px[i];
+    } else {
+        // No balloon: lettering over the art lifts by itself, wrapped in its own white outline.
+        int L, T, kept = 0; const Plane only = outlined(im, regs[r], L, T);
+        for (const Item &w : words)
+            for (int y = std::max(T, w.y - 4); y < std::min(T + only.h, w.y + w.h + 4); ++y)
+                for (int q = std::max(L, w.x - 4); q < std::min(L + only.w, w.x + w.w + 4); ++q)
+                    if (only.at(q - L, y - T) < 145 && q >= X && q < R && y >= Y && y < B && !m.at(q - X, y - Y)) { m.at(q - X, y - Y) = 1; ++kept; }
+        if (kept < 60) return {};
+    }
+    m = spread(m, grow, false);
+    Blob f{m.w, m.h, 0, 0, 0};
+    int right = 0, bottom = 0;
+    for (int y = 0; y < m.h; ++y) for (int q = 0; q < m.w; ++q) if (m.at(q, y)) { f.x = std::min(f.x, q); f.y = std::min(f.y, y); right = std::max(right, q + 1); bottom = std::max(bottom, y + 1); }
+    f.w = right - f.x; f.h = bottom - f.y;
+    const int ox = X + f.x, oy = Y + f.y;
+    // Soften the cut edge.
+    const float g[] = {.0702f, .2396f, .3804f, .2396f, .0702f};
+    auto soft = [&](int q, int y) {
+        float v = 0;
+        for (int dy = -2; dy <= 2; ++dy) for (int dx = -2; dx <= 2; ++dx)
+            v += g[dx + 2] * g[dy + 2] * m.at(f.x + std::clamp(q + dx, 0, f.w - 1), f.y + std::clamp(y + dy, 0, f.h - 1));
+        return std::min(1.f, v);
+    };
+    GuidedCut cut;
+    cut.box = QRectF(double(ox) / W, double(oy) / H, double(f.w) / W, double(f.h) / H);
+    cut.paper = QImage(f.w, f.h, QImage::Format_ARGB32); cut.ink = QImage(f.w, f.h, QImage::Format_ARGB32);
+    cut.ink.fill(Qt::transparent);
+    for (int y = 0; y < f.h; ++y) {
+        const uchar *src = rgb.constScanLine(oy + y) + 3 * ox;
+        auto *d = reinterpret_cast<QRgb *>(cut.paper.scanLine(y));
+        for (int q = 0; q < f.w; ++q, src += 3) d[q] = qRgba(src[0], src[1], src[2], nearest(255 * soft(q, y)));
+    }
+    const int pad = nearest(2 * u);
+    for (const Item &w : words) {
+        const int x0 = std::max(0, w.x - ox - pad), y0 = std::max(0, w.y - oy - pad);
+        const int x1 = std::min(f.w, w.x - ox + w.w + pad), y1 = std::min(f.h, w.y - oy + w.h + pad);
+        for (int y = y0; y < y1; ++y) {
+            auto *paper = reinterpret_cast<QRgb *>(cut.paper.scanLine(y)), *ink = reinterpret_cast<QRgb *>(cut.ink.scanLine(y));
+            for (int q = x0; q < x1; ++q) {
+                ink[q] = qRgba(0, 0, 0, 255 - im.at(ox + q, oy + y));
+                paper[q] = qRgba(255, 255, 255, qAlpha(paper[q]));
+            }
+        }
+        cut.words.push_back(QRectF(double(x0) / f.w, double(y0) / f.h, double(x1 - x0) / f.w, double(y1 - y0) / f.h));
+    }
+    return cut;
+}
+
+} // namespace
+
+// ---- models ------------------------------------------------------------------------------------
+
+struct GuidedAnalyzer::Models {
+    QLibrary lib;
+    const OrtApi *api = nullptr;
+    OrtEnv *env = nullptr;
+    OrtMemoryInfo *memory = nullptr;
+    OrtSession *panels = nullptr, *bubbles = nullptr, *words = nullptr;
+    QStringList alphabet;
+
+    void check(OrtStatus *s) {
+        if (!s) return;
+        const QString message = QString::fromUtf8(api->GetErrorMessage(s));
+        api->ReleaseStatus(s);
+        throw message;
+    }
+    void load(const QString &pack, const QString &runtime) {
+        lib.setFileName(runtime);
+        auto base = reinterpret_cast<decltype(&OrtGetApiBase)>(lib.resolve("OrtGetApiBase"));
+        const OrtApi *found = base ? base()->GetApi(ORT_API_VERSION) : nullptr;
+        if (!found) throw QStringLiteral("The local ONNX runtime is missing or incompatible.");
+        QFile list(pack + "/words.txt");
+        if (!list.open(QFile::ReadOnly)) throw QStringLiteral("The word list is missing.");
+        alphabet = QStringList{QString()} + QString::fromUtf8(list.readAll()).remove('\r').split('\n');
+        if (alphabet.last().isEmpty()) alphabet.removeLast();
+        alphabet << QStringLiteral(" ");
+        api = found;
+        check(api->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "Guided", &env));
+        check(api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &memory));
+        // Leave half the machine to the reader and everything else.
+        const int threads = std::clamp(QThread::idealThreadCount() / 2, 1, 4);
+        auto open = [&](const char *name, OrtSession **out) {
+            OrtSessionOptions *opt = nullptr;
+            check(api->CreateSessionOptions(&opt));
+            auto cleanup = qScopeGuard([&] { api->ReleaseSessionOptions(opt); });
+            check(api->SetIntraOpNumThreads(opt, threads));
+            check(api->SetInterOpNumThreads(opt, 1));
+            check(api->AddSessionConfigEntry(opt, "session.intra_op.allow_spinning", "0"));
+            const QString path = pack + '/' + name;
+#ifdef Q_OS_WIN
+            check(api->CreateSession(env, path.toStdWString().c_str(), opt, out));
+#else
+            check(api->CreateSession(env, QFile::encodeName(path).constData(), opt, out));
+#endif
+        };
+        open("panels.onnx", &panels);
+        open("bubbles.onnx", &bubbles);
+        open("words.onnx", &words);
+    }
+    ~Models() {
+        if (!api) return;
+        for (auto *s : {panels, bubbles, words}) if (s) api->ReleaseSession(s);
+        if (memory) api->ReleaseMemoryInfo(memory);
+        if (env) api->ReleaseEnv(env);
+    }
+
+    struct Output { std::vector<int64_t> shape; std::vector<float> f; std::vector<int64_t> i; };
+    // One float image in, plus the page size the bubble model asks for; every output copied out.
+    std::vector<Output> run(OrtSession *session, std::vector<const char *> names, std::vector<float> &image,
+                            const std::vector<int64_t> &shape, std::vector<const char *> results) {
+        OrtValue *in[2]{}; std::vector<OrtValue *> out(results.size(), nullptr);
+        auto cleanup = qScopeGuard([&] {
+            for (auto *v : in) if (v) api->ReleaseValue(v);
+            for (auto *v : out) if (v) api->ReleaseValue(v);
+        });
+        check(api->CreateTensorWithDataAsOrtValue(memory, image.data(), image.size() * sizeof(float), shape.data(), shape.size(),
+                                                  ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &in[0]));
+        int64_t size[] = {1000, 1000}, pair[] = {1, 2};
+        if (names.size() > 1)
+            check(api->CreateTensorWithDataAsOrtValue(memory, size, sizeof(size), pair, 2, ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, &in[1]));
+        check(api->Run(session, nullptr, names.data(), in, names.size(), results.data(), results.size(), out.data()));
+        std::vector<Output> answer(out.size());
+        for (size_t k = 0; k < out.size(); ++k) {
+            OrtTensorTypeAndShapeInfo *info = nullptr;
+            check(api->GetTensorTypeAndShape(out[k], &info));
+            auto release = qScopeGuard([&] { api->ReleaseTensorTypeAndShapeInfo(info); });
+            size_t dims = 0, n = 0; ONNXTensorElementDataType type;
+            check(api->GetDimensionsCount(info, &dims));
+            answer[k].shape.resize(dims);
+            check(api->GetDimensions(info, answer[k].shape.data(), dims));
+            check(api->GetTensorShapeElementCount(info, &n));
+            check(api->GetTensorElementType(info, &type));
+            void *raw = nullptr;
+            check(api->GetTensorMutableData(out[k], &raw));
+            if (type == ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64) answer[k].i.assign(static_cast<int64_t *>(raw), static_cast<int64_t *>(raw) + n);
+            else answer[k].f.assign(static_cast<float *>(raw), static_cast<float *>(raw) + n);
+        }
+        return answer;
+    }
+
+    std::vector<float> square(const QImage &rgb, int side, bool normal) {
+        auto hwc = resample(rgb.constBits(), int(rgb.bytesPerLine()), rgb.width(), rgb.height(), 3, side, side, Filter::Smooth);
+        const float mean[] = {.485f, .456f, .406f}, dev[] = {.229f, .224f, .225f};
+        std::vector<float> chw(hwc.size());
+        const size_t n = size_t(side) * side;
+        for (size_t i = 0; i < n; ++i) for (int c = 0; c < 3; ++c) {
+            const float v = float(nearest(hwc[i * 3 + c])) / 255;
+            chw[c * n + i] = normal ? (v - mean[c]) / dev[c] : v;
+        }
+        return chw;
+    }
+    static bool keep(Box &b) {
+        for (double &v : b) v = std::clamp(v, 0., 1.);
+        return b[2] > b[0] && b[3] > b[1];
+    }
+    std::vector<Box> findPanels(const QImage &rgb) {
+        auto image = square(rgb, 576, true);
+        const auto out = run(panels, {"input"}, image, {1, 3, 576, 576}, {"dets", "labels"});
+        std::vector<Box> found; const int classes = int(out[1].shape[2]);
+        for (int q = 0; q < out[0].shape[1]; ++q) {
+            const float *d = &out[0].f[q * 4];
+            if (1 / (1 + std::exp(-out[1].f[q * classes + 1])) < .4f) continue;
+            Box b{d[0] - d[2] / 2., d[1] - d[3] / 2., d[0] + d[2] / 2., d[1] + d[3] / 2.};
+            if (keep(b)) found.push_back(b);
+        }
+        return found;
+    }
+    void findLettering(const QImage &rgb, std::vector<Box> &regions, std::vector<Box> &balloons) {
+        auto image = square(rgb, 640, false);
+        const auto out = run(bubbles, {"images", "orig_target_sizes"}, image, {1, 3, 640, 640}, {"labels", "boxes", "scores"});
+        for (size_t q = 0; q < out[2].f.size(); ++q) {
+            if (out[2].f[q] < .5f) continue;
+            Box b; for (int k = 0; k < 4; ++k) b[k] = out[1].f[q * 4 + k] / 1000.;
+            if (keep(b)) (out[0].i[q] == 1 || out[0].i[q] == 2 ? regions : balloons).push_back(b);
+        }
+    }
+    // Read each row of lettering. Rows of similar length share a run.
+    std::vector<std::vector<Peak>> read(const QImage &rgb, const std::vector<Row> &rows) {
+        struct Strip { int w; std::vector<float> px; };
+        std::vector<Strip> strips;
+        for (const Row &r : rows) {
+            const int l = std::max(0, r.l - 4), t = std::max(0, r.t - 3);
+            const int w = std::min(rgb.width(), r.r + 4) - l, h = std::min(rgb.height(), r.b + 3) - t;
+            const int W = std::clamp(nearest(48. * w / h), 24, 480);
+            strips.push_back({W, resample(rgb.constScanLine(t) + 3 * l, int(rgb.bytesPerLine()), w, h, 3, W, 48, Filter::Point)});
+        }
+        std::vector<int> order(strips.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return strips[a].w < strips[b].w; });
+        std::vector<std::vector<Peak>> text(strips.size());
+        for (size_t z = 0; z < order.size(); z += 8) {
+            const int n = int(std::min<size_t>(8, order.size() - z)), width = std::max(64, strips[order[z + n - 1]].w);
+            std::vector<float> batch(size_t(n) * 3 * 48 * width, 0.f);
+            for (int k = 0; k < n; ++k) {
+                const Strip &s = strips[order[z + k]];
+                for (int c = 0; c < 3; ++c) for (int y = 0; y < 48; ++y) for (int x = 0; x < s.w; ++x)
+                    batch[((size_t(k) * 3 + c) * 48 + y) * width + x] = s.px[(size_t(y) * s.w + x) * 3 + 2 - c] / 127.5f - 1;   // BGR
+            }
+            const auto out = run(words, {"x"}, batch, {n, 3, 48, width}, {"fetch_name_0"});
+            const int steps = int(out[0].shape[1]), classes = int(out[0].shape[2]);
+            for (int k = 0; k < n; ++k) {
+                int previous = 0;
+                for (int p = 0; p < steps; ++p) {
+                    const float *f = &out[0].f[(size_t(k) * steps + p) * classes];
+                    const int c = int(std::max_element(f, f + classes) - f);
+                    if (c && c != previous && c < alphabet.size())
+                        text[order[z + k]].push_back({alphabet[c], f[c], (p + .5) * width / steps / strips[order[z + k]].w});
+                    previous = c;
+                }
+            }
+        }
+        return text;
+    }
+};
+
+GuidedAnalyzer::GuidedAnalyzer(const QString &pack, const QString &runtime) : m(std::make_unique<Models>()) { m->load(pack, runtime); }
+GuidedAnalyzer::~GuidedAnalyzer() = default;
+
+bool GuidedAnalyzer::available(const QString &pack, const QString &runtime) {
+    for (const char *f : {"/panels.onnx", "/bubbles.onnx", "/words.onnx", "/words.txt"})
+        if (!QFileInfo::exists(pack + f)) return false;
+    return QFileInfo::exists(runtime);
+}
+
+void GuidedAnalyzer::pace(QVector<GuidedWord> &words) {
+    static const QRegularExpression silent("\\W"), trails("\\.\\.|\u2026"), stops("[.!?][\"']?$"), rests("[,;:]$");
+    int t = 0, pause = 0;
+    for (GuidedWord &w : words) {
+        const int n = int(QString(w.text).remove(silent).size());
+        t += pause;
+        w.from = t;
+        if (n) t += 51 + 48 * n;
+        w.to = t;
+        pause = w.text.contains(trails) ? 239 : w.text.contains(stops) ? 551 : w.text.contains(rests) ? 357 : 0;
+    }
+}
+
+GuidedPage GuidedAnalyzer::analyze(const QImage &source) {
+    GuidedPage page;
+    try {
+        if (source.isNull()) throw QStringLiteral("The page has no picture.");
+        QImage rgb = source.convertToFormat(QImage::Format_RGB888);
+        auto panels = m->findPanels(rgb);
+        std::vector<Box> regions, balloons;
+        m->findLettering(rgb, regions, balloons);
+        if (std::max(rgb.width(), rgb.height()) > 2100)
+            rgb = rgb.scaled(2100, 2100, Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB888);
+        const Plane im = grey(rgb);
+        const int W = im.w, H = im.h;
+        page.size = rgb.size();
+        std::stable_sort(regions.begin(), regions.end(), [](const Box &a, const Box &b) { return a[1] < b[1]; });
+        panels = orderPanels(panels, W > H);
+        if (panels.empty()) panels.push_back({0, 0, 1, 1});
+
+        const int n = int(regions.size());
+        std::vector<std::vector<Item>> found(n);
+        std::vector<Row> rows; std::vector<int> owner;
+        for (int g = 0; g < n; ++g) for (Row &r : rowsOf(findWords(im, regions[g]))) { rows.push_back(std::move(r)); owner.push_back(g); }
+        const auto text = m->read(rgb, rows);
+        QStringList spoken(n);
+        for (size_t k = 0; k < rows.size(); ++k)
+            for (Item &w : assign(im, rows[k], text[k])) { spoken[owner[k]] += w.text + ' '; found[owner[k]].push_back(std::move(w)); }
+
+        std::vector<int> path;
+        if (n) for (int g : Router(rgb, im, regions, balloons).route()) if (!found[g].empty()) path.push_back(g);
+        joinTrailing(path, regions, spoken);
+        std::vector<std::vector<int>> stops(panels.size());
+        for (int g : path) stops[bestPanel(panels, regions[g])].push_back(g);
+        for (auto &ids : stops) settleRows(ids, regions);
+
+        // Second chance for lettering the first read could not make out: usually words over the art.
+        for (int g = 0; g < n; ++g) {
+            if (!unread(found[g])) continue;
+            int l, t; const Plane only = outlined(im, regions[g], l, t);
+            Plane clean(W, H, 255);
+            for (int y = 0; y < only.h; ++y) std::copy_n(&only.px[size_t(y) * only.w], only.w, &clean.px[size_t(t + y) * W + l]);
+            const auto again = rowsOf(findWords(clean, regions[g]));
+            if (again.empty()) continue;
+            QImage sheet(W, H, QImage::Format_RGB888);
+            for (int y = 0; y < H; ++y) { uchar *d = sheet.scanLine(y); for (int x = 0; x < W; ++x) for (int c = 0; c < 3; ++c) *d++ = clean.at(x, y); }
+            const auto peaks = m->read(sheet, again);
+            std::vector<Item> got;
+            for (size_t k = 0; k < again.size(); ++k) {
+                double score = 0;
+                for (const Peak &p : peaks[k]) score += p.score;
+                if (peaks[k].empty() || score / peaks[k].size() < .6) continue;
+                auto words = assign(clean, again[k], peaks[k]);
+                if (std::any_of(words.begin(), words.end(), [](const Item &w) { return w.text.isEmpty(); })) {
+                    // The text lost a space but the drawing still shows it: trust the drawn gap.
+                    words = again[k].items;
+                    for (const Peak &p : peaks[k]) {
+                        const double x = again[k].l - 4 + p.x * (again[k].r - again[k].l + 8);
+                        auto away = [x](const Item &w) { return std::max({w.x - x, x - w.x - w.w, 0.}); };
+                        std::min_element(words.begin(), words.end(), [&](const Item &a, const Item &b) { return away(a) < away(b); })->text += p.ch;
+                    }
+                    for (Item &w : words) w.text = w.text.trimmed();
+                    std::erase_if(words, [](const Item &w) { return w.text.isEmpty(); });
+                }
+                got.insert(got.end(), words.begin(), words.end());
+            }
+            // Scattered single letters are a drawn sound, not a sentence.
+            const int letterCount = letters(got);
+            if (letterCount < 4 || letterCount < 2 * int(got.size()) || unread(got) || letterCount <= letters(found[g])) continue;
+            if (found[g].empty()) {
+                auto &here = stops[bestPanel(panels, regions[g])];
+                if (!here.empty()) continue;   // no safe place for it in a panel that already speaks
+                here.push_back(g);
+            }
+            found[g] = got;
+        }
+
+        const Paper paper = n ? paperOf(im) : Paper{};
+        auto rect = [](const Box &b) { return QRectF(b[0], b[1], b[2] - b[0], b[3] - b[1]); };
+        for (size_t p = 0; p < panels.size(); ++p) {
+            GuidedPanel panel{rect(panels[p]), {}};
+            for (int g : stops[p]) {
+                GuidedLine line; line.box = rect(regions[g]);
+                std::erase_if(found[g], [](const Item &w) { return w.text.isEmpty(); });
+                if (letters(found[g])) {
+                    for (const Item &w : found[g]) line.words.push_back({QRectF(w.x, w.y, w.w, w.h), w.text});
+                    pace(line.words);
+                    line.cut = cutOut(rgb, im, paper, regions, g, found[g]);
+                }
+                panel.lines.push_back(std::move(line));
+            }
+            page.panels.push_back(std::move(panel));
+        }
+    } catch (const QString &message) {
+        page.panels.clear();
+        page.error = message;
+    }
+    return page;
+}
+
+} // namespace comicreader

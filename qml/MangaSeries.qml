@@ -15,6 +15,7 @@
 // Opened from a Top-10 manga tile.
 
 import QtQuick
+import "comicreader"
 import QtQuick.Window
 Item {
     id: page
@@ -598,6 +599,7 @@ Item {
         page.openChapterId = ""
         page.openChapterLabel = ""
         page.openEntryKind = "manga"
+        page._chooseReader(id)
         page.openChapterLabel = String(label || page._chapterLabelById(id))
         page._readerAtLast = atLast === true
         page.openChapterId = id
@@ -605,6 +607,7 @@ Item {
 
     function openSavedChapter(chapterId) {
         var id = String(chapterId || "")
+        page._claimCinematic(id)
         page._clearPendingChapterRead()
         const state = id.length && page.downloadsRef
             ? String((page.downloadsRef.statusOf(id) || ({})).state || "none") : "none"
@@ -619,6 +622,41 @@ Item {
         }
     }
 
+    // ---- Cinematic Reading: the same chapters and volumes in a player of their own ----
+    // openChapterId names what is open either way, so Back, Escape, minimize and close work as they
+    // do for the manga reader; `cinematic` says which of the two is showing it.
+    property bool cinematic: false
+    property bool cinematicNext: false          // the next read asked for belongs to the player
+    property string _cinematicTarget: ""        // held while that read downloads
+    readonly property bool cinematicAvailable: typeof CinematicReader !== "undefined" && CinematicReader.available
+        && !page.isManhwa && !page.fromVault && page.malMatches.length < 2
+        && (page.chapterMode ? page.selectedChapterLanguage === "en" : page.primaryAction !== "search")
+    function _claimCinematic(id) {
+        page._cinematicTarget = page.cinematicNext ? id : ""
+        page.cinematicNext = false
+    }
+    function _chooseReader(id) {
+        page.cinematic = page._cinematicTarget === id
+        page._cinematicTarget = ""
+        // The hidden reader may still hold an older chapter; it must not save over this one.
+        if (page.cinematic) readerLayer._suspendRecord = true
+    }
+    function readCinematic(chapterId, label) {
+        page.cinematicNext = true
+        if (page.chapterMode) page._readChapter(chapterId, label || String(page.savedChapterEntry.sub || ""), false, false)   // always from a download
+        else page.readPrimary()
+        page.cinematicNext = false
+    }
+    function _cinematicCross(id) {
+        const here = page.openEntryKind === "tankoban" ? page._volumeState(id) === "ready"
+            : String((page.downloadsRef.statusOf(id) || ({})).state || "") === "done"
+        if (!here) page.openChapterId = ""      // back to the list while it downloads
+        page.cinematicNext = true
+        if (page.openEntryKind === "tankoban") page._readVolume(id)
+        else page._readChapter(id, page._chapterLabelById(id), false, false)
+        page.cinematicNext = false
+    }
+
     function _selectChapterReadMode(live) {
         if (live && !page.chapterCanReadLive) return
         page.chapterReadLive = live
@@ -631,6 +669,7 @@ Item {
     function _readChapter(chapterId, label, atLast, readLive) {
         var id = String(chapterId || "")
         if (!id.length || !page.downloadsRef) return
+        page._claimCinematic(id)
         var st = page.downloadsRef.statusOf(id) || ({})
         page._clearPendingChapterRead()
         if (String(st.state || "none") === "done") {
@@ -901,6 +940,7 @@ Item {
     function _readVolume(volumeId) {
         var id = String(volumeId || "")
         if (!id.length) return
+        page._claimCinematic(id)
         const local = readingRoom.library.localSourceFor(page._volumeRow(id))
         if (local) {
             page._invalidateReadIntent()
@@ -971,6 +1011,7 @@ Item {
             if (String(ents[i].id) === id) { lbl = ents[i].name; break }
         page.openEntryKind = "tankoban"                       // set BEFORE the id (store/model bind on it)
         page.openChapterLabel = lbl.length ? lbl : ("Vol. " + id)
+        page._chooseReader(id)
         page.openChapterId = id
     }
     // The reader hit a NOT-ready volume (crossed off the end, or the download button):
@@ -990,6 +1031,7 @@ Item {
         const id = String(volumeId || "")
         if (!id.length) return
         page._enterTankobanMode()
+        page._claimCinematic(id)
         const state = page._volumeState(id)
         if (state === "ready") {
             page._invalidateReadIntent()
@@ -1432,6 +1474,8 @@ Item {
         onFullscreenRequested: page.fullscreenRequested()
         onCloseRequested: { page._invalidateReadIntent(); page.closeRequested() }
         onPrimaryRequested: page.readPrimary()
+        cinematicAvailable: page.cinematicAvailable
+        onCinematicRequested: page.readCinematic("", "")
         onReadVolumeRequested: (volumeId) => page._readVolume(volumeId)
         onSourcesRequested: (ctx) => page._openSources(ctx)
         onBatchRequested: (numbers, label) => page._requestBatch(numbers, label)
@@ -1502,6 +1546,8 @@ Item {
         onChapterDefaultLanguageRequested: page._useDefaultChapterLanguage()
         onLanguageSettingsRequested: page.languageSettingsRequested()
         onContinueChapterRequested: page.resumeSavedChapter()
+        cinematicAvailable: page.cinematicAvailable
+        onCinematicRequested: (chapterId, chapterLabel) => page.readCinematic(chapterId, chapterLabel)
         onReadChapterRequested: (chapterId, chapterLabel) => {
             if (page.fromVault) vaultSources.selectChapter(chapterId, chapterLabel)
             else page._readChapter(chapterId, chapterLabel)
@@ -1557,6 +1603,7 @@ Item {
     property string openChapterId: ""
     property string openChapterLabel: ""
     onOpenChapterIdChanged: {
+        if (!page.openChapterId.length) page.cinematic = false
         if (!page.openChapterId.length && page._usingLiveReader && !page.pendingReadChapterId.length)
             page._clearPendingChapterRead()
     }
@@ -1564,12 +1611,13 @@ Item {
     // overlay/chrome close, while the visible Back control keeps raising readerBackRequested.
     readonly property alias lanistaReader: readerLayer
     function requestReaderEscape() {
-        if (readerLayer.visible) readerLayer.closeTop()
+        if (page.cinematic) page.readerBackRequested()
+        else if (readerLayer.visible) readerLayer.closeTop()
     }
     MangaReader {
         id: readerLayer
         anchors.fill: parent; z: 60
-        visible: page.openChapterId.length > 0
+        visible: page.openChapterId.length > 0 && !page.cinematic
         backdrop: page.backdrop
         seriesTitle: page.seriesTitle
         seriesId: page.seriesId
@@ -1586,7 +1634,7 @@ Item {
         // chapters prop only ever needs the tankoban entries; [] covers the defensive
         // "manga" branch without an undefined chaptersModel reference.
         chapters: page.openEntryKind === "tankoban" ? page.tankobanReaderEntries : page.chapterRows
-        chapterId: page.openChapterId
+        chapterId: page.cinematic ? "" : page.openChapterId
         chapterLabel: page.openChapterLabel
         openAtLast: page._readerAtLast
         liveReadingEnabled: page.chapterMode && (page.chapterReadLive || page._usingLiveReader)
@@ -1607,6 +1655,36 @@ Item {
         onMinimizeRequested: page.readerMinimizeRequested()
         onFullscreenRequested: page.readerFullscreenRequested()
         onCloseRequested: page.readerCloseRequested()
+    }
+    Loader {
+        anchors.fill: parent; z: 60
+        active: page.cinematic && page.openChapterId.length > 0
+        focus: active
+        sourceComponent: CinematicPlayer {
+            readonly property var entry: {
+                const rows = chapters || []
+                return rows.find(row => String(row.id) === page.openChapterId) || ({})
+            }
+            // "Chapter 5: Name" splits into its two lines; otherwise the catalogue may know the name.
+            readonly property var named: /^(.*?\d[\d.]*)\s*[:\u2013\u2014-]\s*(.+)$/.exec(page.openChapterLabel)
+            focus: true
+            store: page.openEntryKind === "tankoban" ? page.tankobanVolumesRef : page.downloadsRef
+            progress: page.progressRef
+            seriesTitle: page.seriesTitle
+            seriesId: page.seriesId
+            seriesCover: page.cover
+            entryKind: page.openEntryKind
+            chapters: page.openEntryKind === "tankoban" ? page.tankobanReaderEntries : page.chapterRows
+            chapterLabel: page.openChapterLabel
+            chapterHeading: named ? named[1] : page.openChapterLabel
+            chapterTitle: named ? named[2]
+                : page.openEntryKind === "manga" ? String((page.mangaMetadata.chapters || ({}))[String(entry.number)] || "") : ""
+            chapterId: page.openChapterId
+            onBackRequested: page.readerBackRequested()
+            onMinimizeRequested: page.readerMinimizeRequested()
+            onFullscreenRequested: page.readerFullscreenRequested()
+            onNextRequested: (id) => page._cinematicCross(id)
+        }
     }
 
     // ---- full-screen "Choose source" picker: opened from a volume row (or the reader

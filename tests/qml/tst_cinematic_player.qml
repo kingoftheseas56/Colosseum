@@ -1,0 +1,100 @@
+import QtQuick
+import QtTest
+import "../../qml/comicreader"
+
+// The player against a stand-in engine: resuming, saving and handing over to the next chapter.
+TestCase {
+    id: test
+    name: "CinematicPlayer"
+    when: windowShown
+    width: 1280; height: 720; visible: true
+
+    QtObject {
+        id: engine
+        property int ticket: 0
+        property var closed: []
+        property int focus: -1
+        signal opened(var pages)
+        signal pageReady(int page, var panels)
+        function open(pages, at) { focus = at; return ++ticket }
+        function setFocus(page) { focus = page }
+        function close(which) { closed = closed.concat([which]) }
+    }
+    QtObject { id: files; function localPages(id) { return id === "gone" ? [] : [{}, {}, {}, {}] } }
+    QtObject {
+        id: history
+        property var last: null
+        property var kept: ({})
+        function get(kind, id) { return kept }
+        function record(entry) { last = entry }
+    }
+    Component {
+        id: player
+        CinematicPlayer {
+            anchors.fill: parent
+            core: engine; store: files; progress: history
+            seriesTitle: "Demon Slayer"; seriesId: "mal:1"; chapterLabel: "Chapter 1"; chapterId: "c1"
+            chapters: [{ id: "c2", number: 2 }, { id: "c1", number: 1 }]
+        }
+    }
+    SignalSpy { id: next; signalName: "nextRequested" }
+    readonly property var spreads: [{ src: "", w: 600, start: 0, end: 0, x: 0 }, { src: "", w: 600, start: 1, end: 1, x: 0 },
+        { src: "", w: 600, start: 2, end: 3, x: 600 }, { src: "", w: 600, start: 2, end: 3, x: 0 }]
+    readonly property var panels: [{ box: [0, 0, 600, 450], lines: [{ words: [[0, 300]], trails: false }] }, { box: [0, 450, 600, 450], lines: [] }]
+
+    function init() { history.last = null; history.kept = ({}); engine.closed = [] }
+    function start() {
+        const p = createTemporaryObject(player, test)
+        engine.opened(spreads)
+        for (let i = 0; i < 4; ++i) engine.pageReady(i, panels)
+        p.opening = 0
+        p.playing = false
+        return p
+    }
+    function test_opens_where_the_chapter_was_left() {
+        history.kept = { resume: { chapterId: "c1", page: 4, maxSeen: 4 } }
+        const p = start()
+        compare(p.spread, 2)
+        history.kept = { resume: { chapterId: "c1", page: 4, finished: true } }
+        compare(start().spread, 0)
+        history.kept = { resume: { chapterId: "c2", page: 4 } }
+        compare(start().spread, 0)
+    }
+    function test_steps_by_line() {
+        const p = start()
+        p.go(0)
+        p.step(1); compare(p.beat.key, "0:0:0")
+        p.step(1); compare(p.beat.key, "0:1:0")
+        p.step(1); compare(p.beat.key, "1:0:0")
+        p.step(-1); compare(p.beat.key, "0:1:0")
+    }
+    function test_next_chapter_saves_the_old_one_under_its_own_name() {
+        const p = start(), ticket = engine.ticket
+        p.go(p.timeline.first[1])
+        p.chapterLabel = "Chapter 2"
+        p.chapterId = "c2"
+        compare(history.last.resume.chapterId, "c1")
+        compare(history.last.sub, "Chapter 1")
+        compare(history.last.resume.page, 2)
+        compare(engine.closed, [ticket])
+        compare(engine.ticket, ticket + 1)
+        verify(!p.loaded)
+    }
+    function test_end_rolls_into_the_next_chapter() {
+        const p = start()
+        next.target = p; next.clear()
+        p.seek(p.timeline.total - 1)
+        p.advance()
+        verify(p.ended)
+        verify(history.last.resume.finished)
+        p.ending = 20
+        tryCompare(next, "count", 1)
+        compare(next.signalArguments[0][0], "c2")
+    }
+    function test_keyboard() {
+        const p = start()
+        p.forceActiveFocus()
+        keyClick(Qt.Key_Space); verify(p.playing)
+        keyClick(Qt.Key_Space); verify(!p.playing)
+    }
+}

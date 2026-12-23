@@ -1,0 +1,84 @@
+// Cinematic Reading's engine: spread layout, look-ahead, remembered results and the page images.
+//   comicreader_cinematic_harness <pack> <runtime> <page>...   (four or more single pages)
+#include "comicreader/CinematicReader.h"
+
+#include <QDir>
+#include <QElapsedTimer>
+#include <QGuiApplication>
+#include <QQuickImageProvider>
+#include <QTemporaryDir>
+#include <QUrl>
+#include <cstdio>
+
+using namespace comicreader;
+
+static int failures = 0;
+static void expect(bool ok, const char *what) {
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", what);
+    std::fflush(stdout);
+    failures += !ok;
+}
+template <typename Done> static bool until(Done done, int ms) {
+    QElapsedTimer clock;
+    clock.start();
+    while (!done() && clock.elapsed() < ms) QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+    return done();
+}
+
+int main(int argc, char **argv) {
+    QGuiApplication app(argc, argv);
+    const QStringList args = app.arguments().mid(1);
+    if (args.size() < 6) return 2;
+    const QString pack = args[0], runtime = args[1];
+    QVariantList pages;
+    for (const QString &file : args.mid(2)) pages.append(QVariantMap{{"url", QUrl::fromLocalFile(QDir::current().absoluteFilePath(file)).toString()}});
+
+    QTemporaryDir cache;
+    expect(!CinematicReader("missing", "missing", cache.path()).available(), "unavailable without the models");
+    qint64 first = 0;
+    for (int round = 0; round < 2; ++round) {
+        CinematicReader reader(pack, runtime, cache.path());
+        QVariantList spreads;
+        QHash<int, QVariantList> ready;
+        QObject::connect(&reader, &CinematicReader::opened, &app, [&](const QVariantList &s) { spreads = s; });
+        QObject::connect(&reader, &CinematicReader::pageReady, &app, [&](int p, const QVariantList &panels) { ready.insert(p, panels); });
+        QElapsedTimer clock;
+        clock.start();
+        const int ticket = reader.open(pages, 0);
+        expect(until([&] { return !spreads.isEmpty(); }, 20000) && spreads.size() == pages.size(), "every page is laid out");
+        expect(until([&] { return ready.size() == qMin(9, int(pages.size())); }, 240000), "pages are analysed ahead");
+        if (!round) {
+            first = clock.elapsed();
+            int panels = 0, cuts = 0;
+            bool files = true;
+            for (const QVariantList &page : ready) for (const QVariant &p : page) {
+                ++panels;
+                for (const QVariant &l : p.toMap().value("lines").toList()) {
+                    const QVariantMap cut = l.toMap().value("cut").toMap();
+                    if (cut.isEmpty()) continue;
+                    ++cuts;
+                    for (const char *k : {"paper", "ink"}) files &= QFile::exists(QUrl(cut.value(k).toString()).toLocalFile());
+                }
+            }
+            std::printf("%d panels, %d bubbles, %lld ms\n", panels, cuts, first);
+            expect(panels > 0 && cuts > 0 && files, "panels and bubble pictures are there");
+            expect(spreads.value(0).toMap().value("end").toInt() == 0, "the cover stands alone");
+            const QVariantMap right = spreads.value(2).toMap(), left = spreads.value(3).toMap();
+            expect(right.value("end").toInt() == 3 && right.value("x") == left.value("w") && left.value("x").toDouble() == 0,
+                   "pages 3 and 4 face each other, the first one read on the right");
+        } else {
+            std::printf("again in %lld ms\n", clock.elapsed());
+            expect(clock.elapsed() < first / 4, "a second visit uses the remembered results");
+        }
+        std::unique_ptr<QQuickImageProvider> provider(reader.createProvider());
+        const QString id = spreads.value(0).toMap().value("src").toString().section("cinematic/", 1);
+        QSize size;
+        expect(!provider->requestImage(id, &size, {}).isNull(), "a page's picture is served");
+        expect(provider->requestImage(id, &size, QSize(0, 316)).height() == 316, "a thumbnail is served small");
+        reader.close(ticket - 1);
+        expect(!provider->requestImage(id, &size, {}).isNull(), "an older ticket cannot close this chapter");
+        reader.close(ticket);
+        expect(provider->requestImage(id, &size, {}).isNull(), "a closed chapter's pictures are not served");
+    }
+    return failures;
+}

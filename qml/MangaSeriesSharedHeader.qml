@@ -22,6 +22,8 @@ Item {
     property int volumeCount: 0
     property int chapterCount: 0
     signal primaryRequested()
+    property bool cinematicAvailable: false
+    signal cinematicRequested()
     readonly property alias keyboardPrimary: primary
     height: chrome.height + hero.height + switchArea.height
     property bool tankobanMode: true
@@ -268,6 +270,21 @@ Item {
                     visible: !!root.primaryLabel
                     label: root.primaryLabel; highlighted: true
                     onTriggered: root.primaryRequested()
+                }
+                Action {
+                    objectName: "mangaCinematicReading"
+                    visible: root.cinematicAvailable && primary.visible
+                    width: 42
+                    accessibleName: qsTr("Cinematic Reading")
+                    onTriggered: root.cinematicRequested()
+                    Image {
+                        anchors.centerIn: parent
+                        width: 19; height: 19; sourceSize: Qt.size(38, 38)
+                        source: "../assets/icons/cinematic-reading.svg"
+                    }
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: accessibleName
                 }
                 Action {
                     id: libraryButton

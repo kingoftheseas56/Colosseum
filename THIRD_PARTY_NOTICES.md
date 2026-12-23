@@ -67,6 +67,19 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+### Cinematic Reading page models
+
+Cinematic Reading runs three models on the device. All three are licensed under the
+[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+
+- `panels.onnx`: [forkger/manga-panel-rfdetr](https://huggingface.co/forkger/manga-panel-rfdetr), built on
+  Roboflow's RF-DETR. Modified: converted to 8-bit weights.
+  Its notice (`native/comicreader/cinematic-NOTICE.txt`) must accompany it and ships as `cinematic/NOTICE.txt`.
+- `bubbles.onnx`: `detector-v4-s_int8.onnx` from
+  [ogkalu/comic-text-and-bubble-detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector). Unmodified.
+- `words.onnx` and `words.txt`: `en_PP-OCRv5_mobile_rec` and its character list from
+  [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR). Modified: converted to ONNX with 16-bit weights.
+
 ### Other principal components
 
 | Component | Licensing boundary |

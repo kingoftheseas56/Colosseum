@@ -5290,11 +5290,14 @@ Window {
     // entryKind "tankoban" marks a VOLUME read (the same manga series, Tankoban Mode
     // ON); anything else is a chapter read. It rides the target so restore/resume
     // rebuilds the right surface.
-    function openComicSession(title, seriesId, chapterId, entryKind) {
+    function openComicSession(title, seriesId, chapterId, entryKind, cinematic) {
+        const target = { "title": title || "", "seriesId": seriesId || "", "chapterId": chapterId || "",
+                         "entryKind": entryKind || "" }
+        if (cinematic === true) target.cinematic = true
         Sessions.openOrSwitch({
-            "appType": "tankoban", "contentKind": "comic", "title": title || "Comic",
-            "target": { "title": title || "", "seriesId": seriesId || "", "chapterId": chapterId || "",
-                        "entryKind": entryKind || "" }
+            "appType": "tankoban", "contentKind": "comic",
+            "title": (cinematic === true ? qsTr("Cinematic Reading") + " · " : "") + (title || "Comic"),
+            "target": target
         })
     }
     function openBookSession(path, book) {
@@ -5649,7 +5652,8 @@ Window {
     }
     function minimizeComicReader() {
         var rec = Sessions.get(Sessions.activeId)
-        if (!(rec && rec.contentKind === "comic")) {
+        const cinematic = seriesLayer.active && !!seriesLayer.item && seriesLayer.item.cinematic === true
+        if (!(rec && rec.contentKind === "comic") || cinematic) {
             // reading began from a browse (no session yet) — register it from the live reader.
             // Check every comic lane (LOCG-catalogue / western / manga) — the reader chrome is shared.
             var x = comicSeriesLayer.active ? comicSeriesLayer.item : null
@@ -5661,7 +5665,7 @@ Window {
             } else {
                 var s = seriesLayer.item
                 if (!s || !s.openChapterId) { win.closeSeries(false); return }
-                win.openComicSession(s.seriesTitle, s.seriesId, s.openChapterId, s.openEntryKind)
+                win.openComicSession(s.seriesTitle, s.seriesId, s.openChapterId, s.openEntryKind, cinematic)
             }
         }
         win.parkSession()
@@ -5698,6 +5702,10 @@ Window {
         if (win.returnDockComicDetail(seriesLayer) || win.returnFromTvEmbeddedReader(seriesLayer)) return
         var page = seriesLayer.item
         if (!page || !page.openChapterId) { win.closeComicReader(); return }
+        if (page.cinematic === true && Sessions.get(Sessions.activeId)?.contentKind !== "comic") {
+            page.openChapterId = ""     // the manga page is right underneath
+            return
+        }
         var title = page.seriesTitle
         var legacy = seriesLayer.legacyWeebCentral
         var profile = {
@@ -5855,6 +5863,11 @@ Window {
             if (seriesLayer.dockPickReturn && (!seriesLayer.item || seriesLayer.item.seriesId !== t.seriesId))
                 seriesLayer.dockPickReturn = null
             var savedComicId = (st.chapterId || t.chapterId || "")
+            seriesLayer.resumeCinematic = t.cinematic === true
+            if (seriesLayer.active && seriesLayer.item && seriesLayer.item.cinematicNext !== undefined) {
+                seriesLayer.item.cinematicNext = seriesLayer.resumeCinematic
+                seriesLayer.resumeCinematic = false
+            }
             if (t.entryKind === "tankoban") {
                 // a VOLUME session: restore the series with Tankoban Mode ON, then open the
                 // saved volume through the shared reader (never the chapter path).
@@ -7127,6 +7140,7 @@ Window {
         property string resumeSeriesId: ""    // Continue resume: jump straight to this chapter…
         property string resumeChapterId: ""   //   …in this series (set seriesId BEFORE the chapter)
         property string resumeVolumeId: ""    // Tankoban resume: open this VOLUME (Mode ON) instead
+        property bool resumeCinematic: false  // …in the Cinematic Reading player
         property string requestedVolumeNumber: "" // temporary arc-volume landing; chapter catalogue follows
         property bool legacyWeebCentral: false
         property var exactCollectionReference: null
@@ -7146,6 +7160,8 @@ Window {
             if (item.vaultMangaGroupKey !== undefined) item.vaultMangaGroupKey = seriesLayer.vaultMangaGroupKey
             item.seriesTitle = seriesLayer.title
             if (seriesLayer.resumeSeriesId) item.seriesId = seriesLayer.resumeSeriesId
+            if (item.cinematicNext !== undefined) item.cinematicNext = seriesLayer.resumeCinematic
+            seriesLayer.resumeCinematic = false
             if (seriesLayer.resumeChapterId) {
                 if (typeof item.openSavedChapter === "function") item.openSavedChapter(seriesLayer.resumeChapterId)
                 else item.openChapterId = seriesLayer.resumeChapterId

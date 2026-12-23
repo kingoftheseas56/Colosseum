@@ -176,6 +176,9 @@ void installPlutoPaper(QQmlEngine &, LiveNarration *);
 #include "anime/AnimeOrderService.h"
 #include "reader2/Reader2Bridge.h"
 #include "comicreader/ComicReaderCore.h"
+#ifdef COLOSSEUM_CINEMATIC
+#include "comicreader/CinematicReader.h"
+#endif
 #include "comicreader/ComicReaderProvider.h"
 #include "engine/ComicCoverProvider.h"
 #include "engine/VaultBookCoverProvider.h"
@@ -1229,6 +1232,22 @@ int main(int argc, char *argv[]) {
     auto *comicReaderCore = new comicreader::ComicReaderCore(&backendServices);
     engine.rootContext()->setContextProperty(QStringLiteral("ComicReaderCore"), comicReaderCore);
     engine.addImageProvider(QStringLiteral("comicreader"), comicReaderCore->createProvider());
+
+#ifdef COLOSSEUM_CINEMATIC
+    // Cinematic Reading: analyses manga pages on this device and serves them to CinematicPlayer.qml.
+    // Without its model pack `CinematicReader.available` is false and the manga page offers no button.
+    {
+        const QString beside = QCoreApplication::applicationDirPath();
+        QString runtime = beside + QStringLiteral("/readalong/onnxruntime.dll");
+        if (!QFileInfo::exists(runtime)) runtime = beside + QStringLiteral("/cinematic/onnxruntime.dll");
+        auto *cinematic = new comicreader::CinematicReader(
+            beside + QStringLiteral("/cinematic"), runtime,
+            QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/cinematic"),
+            &backendServices);
+        engine.rootContext()->setContextProperty(QStringLiteral("CinematicReader"), cinematic);
+        engine.addImageProvider(QStringLiteral("cinematic"), cinematic->createProvider());
+    }
+#endif
 
     // image://comiccover/ (2026-08-06 CBZ-in-place arc, Task 3): a fully
     // stateless cover-thumbnail provider for archive-shaped comic rows, which

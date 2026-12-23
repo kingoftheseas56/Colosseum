@@ -87,6 +87,8 @@ Item {
 
     property var titleNavigator: null
     property var chapterTitles: ({})
+    property bool cinematicAvailable: false
+    signal cinematicRequested(string chapterId, string chapterLabel)
     property int volumeCount: 0
     property real savedProgress: 0
     property int savedPage: 0
@@ -193,6 +195,11 @@ Item {
                 onPrimaryRequested: {
                     if (root.continueChapterReady) root.continueChapterRequested()
                     else if (root.sorted.length) root.openRow(root.sorted[0])
+                }
+                cinematicAvailable: root.cinematicAvailable
+                onCinematicRequested: {
+                    if (root.continueChapterReady) root.cinematicRequested(root.continueChapterId, "")
+                    else if (root.sorted.length) root.cinematicRequested(String(root.sorted[0].id), root.label(root.sorted[0]))
                 }
                 tankobanMode: false
                 allowTankobanMode: root.allowTankobanMode

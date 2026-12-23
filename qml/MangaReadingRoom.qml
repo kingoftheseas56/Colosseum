@@ -54,6 +54,8 @@ Item {
     signal minimizeRequested()
     signal fullscreenRequested()
     signal closeRequested()
+    property bool cinematicAvailable: false
+    signal cinematicRequested()
     signal primaryRequested()
     signal readVolumeRequested(string volumeId)
     signal sourcesRequested(var context)
@@ -113,6 +115,8 @@ Item {
                 onFullscreenRequested: root.fullscreenRequested()
                 onCloseRequested: root.closeRequested()
                 onPrimaryRequested: root.primaryRequested()
+                cinematicAvailable: root.cinematicAvailable
+                onCinematicRequested: root.cinematicRequested()
                 onChapterRequested: root.chapterModeRequested()
                 onSeeDownloadedToggled: root.seeDownloadedToggled()
             }

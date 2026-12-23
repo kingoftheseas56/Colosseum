@@ -1,0 +1,12 @@
+Manga Panel Detector (RF-DETR-Medium)
+Copyright 2026 forkger
+https://huggingface.co/forkger/manga-panel-rfdetr
+
+This model was trained on the Manga109-s dataset.
+http://www.manga109.org/
+
+It is a fine-tune of RF-DETR by Roboflow, licensed under the Apache License 2.0.
+https://github.com/roboflow/rf-detr
+
+Anyone who redistributes this model, in any of its formats or converted to another
+format, must keep this NOTICE with it.
