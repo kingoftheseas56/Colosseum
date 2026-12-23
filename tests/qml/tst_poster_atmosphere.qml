@@ -45,6 +45,10 @@ TestCase {
         compare(lamp.status, Image.Ready)
         tryCompare(ambient, "shown", String(cover))
     }
+    function test_resting_glow_has_every_colour() {
+        verify(ambient.resting.length > 0)
+        for (const c of ambient.resting) verify(/^#[0-9a-f]{6}$/.test(c), "missing colour: " + c)
+    }
     function test_changes_its_mind_midway() {
         const a = Qt.resolvedUrl("../../assets/wallpaper/colosseum-folds-thumb.jpg")
         const b = Qt.resolvedUrl("../../assets/wallpaper/colosseum-silk-thumb.jpg")

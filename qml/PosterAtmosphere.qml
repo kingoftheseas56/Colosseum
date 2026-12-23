@@ -13,7 +13,7 @@ Item {
     // The Home shelf's manga and comics tints are available even on a cold offline launch.
     property var colors: resting
     readonly property var resting: Array.from({ length: Palette.columns * Palette.rows },
-        (_, i) => ["#532f49", "#3a2a42", "#162236", "#33304a", "#5a3a46"][i % Palette.columns])
+        (_, i) => ["#532f49", "#3a2a42", "#162236", "#33304a", "#5a3a46"][Math.floor(i % Palette.columns * 5 / Palette.columns)])
     property var known: ({})
     // On Universe pages the existing painting is the resting state.
     property bool universeLighting: false
