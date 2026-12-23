@@ -260,7 +260,7 @@ struct Cache {
         const i64 w = wanted < 0 ? std::numeric_limits<i64>::max() : std::max(wanted, SMALLEST);
         return std::max(std::min(w, budget), SMALLEST / 4);
     }
-    i64 ahead() const { return std::min(limit() / 2, 8ll << 30) / std::max(readers, 1); }   // read-ahead per reader
+    i64 ahead() const { return std::min<i64>(limit() / 2, 8ll << 30) / std::max(readers, 1); }   // read-ahead per reader
     void measured(i64 freeBytes) { if (freeBytes >= 0) budget = total - pending + freeBytes - KEEP_FREE; }
     static i64 freeSpace(const fs::path &at) {
         std::error_code e;

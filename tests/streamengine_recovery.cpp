@@ -185,6 +185,7 @@ int main() {
     io.restart();
     recovery(io);
     seeks(io);
+    if (!HAS_UTP) return 0;   // the rest is about uTP connections
     auto result = asio::co_spawn(io, silentConnect(io), asio::use_future);
     auto reading = asio::co_spawn(io, cancelRead(io), asio::use_future);
     io.run_for(5s);
