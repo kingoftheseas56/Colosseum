@@ -198,6 +198,23 @@ TestCase {
         mouseClick(p, 20, 400)
         verify(p.playing)
     }
+    function test_symbols_say_their_name() {
+        const p = start(), tip = findChild(p, "cinematicTip")
+        settled(p)
+        p.choosing = true
+        wait(500)
+        for (const [name, says] of [["MotionMagnetic", "Magnetic"], ["Motion", "Still"], ["PageTurn", "Turning pages"], ["Speed", "Reading speed"], ["Back", "Back"]]) {
+            const b = findChild(p, "cinematic" + name)
+            mouseMove(b, 27, 27)
+            tryCompare(tip, "opacity", 1, 2000)
+            compare(tip.last.tip, says)
+            const at = tip.mapToItem(p, 0, 0), spot = b.mapToItem(p, 0, 0)
+            verify(at.x >= 0 && at.y >= 0 && at.x + tip.width <= p.width && at.y + tip.height <= p.height, name)
+            verify(at.x + tip.width <= spot.x || at.y >= spot.y + b.height, name + " is not covered")
+        }
+        mouseMove(p, 640, 360)
+        tryCompare(tip, "visible", false)
+    }
     function test_pages_turn_while_paused() {
         const p = start(), book = findChild(p, "cinematicBook")
         settled(p)

@@ -696,6 +696,8 @@ FocusScope {
             property real glyph: 22
             property color fill: "transparent"      // lit, when it says something is on
             readonly property bool lit: fill.a > 0
+            property string tip: accessibleName
+            onHoveredChanged: if (hovered) label.over = symbol; else if (label.over === symbol) label.over = null
             focusOnPointer: false
             focusRadius: width / 2
             width: 54; height: 54
@@ -773,6 +775,7 @@ FocusScope {
                         objectName: "cinematicMotion" + modelData
                         kind: modelData || "type"
                         accessibleName: modelData ? qsTr("Word motion: %1").arg(modelData) : qsTr("Word motion: still")
+                        tip: modelData || qsTr("Still")
                         fill: root.motion === modelData ? theme.gold : "transparent"
                         onTriggered: root.motion = modelData
                     }
@@ -800,6 +803,35 @@ FocusScope {
                     kind: "pageTurn"; on: root.pageTurn; accessibleName: qsTr("Turning pages")
                     onTriggered: root.pageTurn = !root.pageTurn
                 }
+            }
+        }
+
+        // What the symbol under the mouse is called: below the top row, otherwise beside its glass.
+        Rectangle {
+            id: label
+            objectName: "cinematicTip"
+            property Item over: null
+            property Item last: null
+            onOverChanged: if (over) { last = over; if (!opacity) wake.restart() } else wake.stop()
+            readonly property Item pane: { let i = last; while (i && !(i instanceof CinematicGlass)) i = i.parent; return i }
+            readonly property bool under: !!pane && pane.y < hud.height / 3 && last.height < 100
+            readonly property point at: last && pane ? last.mapToItem(hud, 0, 0) : Qt.point(0, 0)
+            property bool awake: false
+            Timer { id: wake; interval: 450; onTriggered: label.awake = true }
+            opacity: over && awake && root.paused ? 1 : 0
+            onOpacityChanged: if (!opacity) awake = false
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 140 } }
+            width: name.implicitWidth + 26; height: 34; radius: 17
+            x: !pane ? 0 : under ? Timeline.clamp(at.x + last.width / 2 - width / 2, 26, hud.width - width - 26) : pane.x - width - 10
+            y: !pane ? 0 : under ? pane.y + pane.height + 10 : at.y + (last.height - height) / 2
+            color: "#e614151a"
+            border { width: 1; color: "#30ffffff" }
+            Text {
+                id: name
+                anchors.centerIn: parent
+                text: label.last ? label.last.tip : ""
+                color: theme.ink; font.family: theme.ui; font.pixelSize: 14; font.weight: Font.DemiBold
             }
         }
 
