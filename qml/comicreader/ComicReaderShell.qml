@@ -374,9 +374,39 @@ Item {
         activeOverlay = next
         restoreCursorAndChrome()
     }
+    readonly property bool gutterChapter: !documentMode && reader.pageCount === 58
+                && (reader.guidedArchiveMatch || (reader.seriesTitle.trim().toLowerCase() === "chainsaw man"
+                    && (Number(reader.chapters[reader.curIndex]?.number) === 1 || /^chapter 1$/i.test(reader.curLabel))))
+    property bool gutterTrialOpen: false
+
+    function openGutterTrial() {
+        if (!gutterChapter || modalOpen) return
+        goToPageIndex(56)
+        gutterTrialOpen = true
+    }
+    Shortcut {
+        sequence: "Shift+T"
+        enabled: reader.visible && reader.gutterChapter && !reader.modalOpen
+        onActivated: reader.openGutterTrial()
+    }
+    Loader {
+        id: gutterTrial
+        anchors.fill: parent
+        z: 1500
+        active: reader.gutterTrialOpen && reader.visible && reader.gutterChapter
+        sourceComponent: Component {
+            ComicReaderGutterTrial {
+                core: reader.core
+                onClosed: { reader.gutterTrialOpen = false; reader.forceActiveFocus() }
+            }
+        }
+    }
+    onGutterChapterChanged: if (!gutterChapter) gutterTrialOpen = false
+
     // Escape, resolved ONE layer at a time. "never unexpectedly leave the book" is the rule that
     // matters most: Back is the only reader-to-library action, and Escape is not a second one.
     function closeTop() {
+        if (gutterTrialOpen) { gutterTrialOpen = false; reader.forceActiveFocus(); return }
         var wasVisible = chromeVisible
         _cursorIdle = false                      // the pointer always comes back, whatever we close
         cursorIdleTimer.restart()
@@ -409,7 +439,7 @@ Item {
     // the only temporary surface that keeps keys of its own, so ComicReaderInput carries a
     // `loupeOpen` door above the modal gate for the two the approved design names (L to close it,
     // +/- to magnify the lens). Everything else stays gated exactly as it is under the others.
-    readonly property bool modalOpen: settingsSheet.opened || pagesOverlay.open || imagePopover.open
+    readonly property bool modalOpen: gutterTrialOpen || settingsSheet.opened || pagesOverlay.open || imagePopover.open
                                       || layoutPopover.open || loupe.open || contextChooserOpen
 
     // The current entry's slot in `chapters` (newest-first). Public and readonly on the old reader
@@ -1518,6 +1548,7 @@ Item {
     }
 
     onVisibleChanged: {
+        if (!visible) gutterTrialOpen = false
         if (!_ready) return
         // Arriving and leaving are both "the pointer is fresh" moments, and they get the SAME
         // treatment — one meaning, no asymmetry to get wrong. Leaving especially: never hand the
@@ -1936,9 +1967,7 @@ Item {
         core: reader.core
         currentPage: reader.currentPage
         rtl: reader.rtl
-        guidedPassageAvailable: !reader.documentMode && !reader.modalOpen && reader.pageCount === 58
-                && (reader.guidedArchiveMatch || (reader.seriesTitle.trim().toLowerCase() === "chainsaw man"
-                    && (Number(reader.chapters[reader.curIndex]?.number) === 1 || /^chapter 1$/i.test(reader.curLabel))))
+        guidedPassageAvailable: reader.gutterChapter && !reader.modalOpen
         onPassageFinished: reader.pageNext()
         gutterStrength: reader.gutterStrength      // settings sheet -> live spine shadow
         onUnitShown: function (highestPage) {
