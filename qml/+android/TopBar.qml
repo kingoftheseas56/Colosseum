@@ -177,6 +177,8 @@ Item {
         bar.ampm = h < 12 ? "AM" : "PM"
         bar.date = Qt.formatDate(now, "dddd, MMMM d")
     }
+    // The timer's first tick lands after the first frame; never paint the placeholder.
+    Component.onCompleted: bar.refreshClock()
     Timer {
         interval: 1000; running: bar.lifecycleActive; repeat: true; triggeredOnStart: true
         onTriggered: bar.refreshClock()

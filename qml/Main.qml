@@ -6713,9 +6713,14 @@ Window {
                         "lifecycleActive": worldStack.current === mode && !win.immersiveSurfaceOpen
                     }
                     // Vinyl's local catalogue does not expose the WorldPage filter.
-                    if (mode !== "Vinyl")
+                    if (mode !== "Vinyl") {
                         initialProperties.showExplicitContent = contentPreferences.showExplicit
-                    else {
+                        // A half-built page draws over the opening art with placeholder rows.
+                        // Opacity, not visible: the page's own logic reads visible while it builds.
+                        initialProperties.opacity = Qt.binding(function() {
+                            return worldLoader.status === Loader.Ready ? 1 : 0
+                        })
+                    } else {
                         initialProperties.backdrop = wall
                         initialProperties.blackBrowseBackdrop = Qt.binding(function() { return vinylWall.useAtmosphere ? wall : vinylWall })
                         initialProperties.wallpaperImage = vinylWallImage

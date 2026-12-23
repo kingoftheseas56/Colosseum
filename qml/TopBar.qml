@@ -242,6 +242,8 @@ Item {
         bar.date = Qt.formatDate(now, "dddd, MMMM d")
         bar.compactDate = Qt.formatDate(now, "MMM d")
     }
+    // The timer's first tick lands after the first frame; never paint the placeholder.
+    Component.onCompleted: bar.refreshClock()
     Timer {
         interval: 1000; running: bar.lifecycleActive; repeat: true; triggeredOnStart: true
         onTriggered: bar.refreshClock()
