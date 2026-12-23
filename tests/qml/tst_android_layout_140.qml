@@ -185,40 +185,29 @@ TestCase {
         const room = createTemporaryObject(mangaRoomComponent, host.contentItem,
             {width: host.width, height: host.height - host.browseBottomInset})
         verify(room)
-        const shelfMetrics = findChild(room.library, "mangaShelfLayout")
-        verify(shelfMetrics)
-        shelfMetrics.presentationScale = data.width > 840 ? 0.830357 : 1.5
-        wait(50)
-        compare(room.library.volumeRows.length, 1)
-        const fallback = findChild(room, "mangaHeaderCoverFallback")
-        verify(fallback)
-        if (data.width < 840) {
-            verify(fallback.contentWidth <= fallback.width && fallback.contentHeight <= fallback.height,
-                   "The cover fallback title fits while artwork is unavailable")
-        }
-        verify(room.library.flowViewportHeight > 0)
-        verify(room.library.maxScaledVolumeHeight <= room.library.flowViewportHeight,
-               "The full volume art and caption must fit their own viewport")
-        const readVolume = textDescendant(room, room.library.currentActionLabel).parent
-        const volumeTop = readVolume.mapToItem(room, 0, 0).y
-        verify(volumeTop >= 0 && volumeTop + readVolume.height <= room.height)
-        const readPointer = readVolume.children.find(child => child.acceptedButtons !== undefined)
-        verify(readPointer)
-        const hitTop = readPointer.mapToItem(room, 0, 0).y
-        verify(hitTop >= 0 && hitTop + readPointer.height <= room.height,
-               "The entire minimum touch target stays inside the viewport")
         const scroll = findChild(room, "mangaReadingRoomScroll")
-        verify(scroll)
-        scroll.contentY = Math.max(0, scroll.contentHeight - scroll.height)
-        wait(50)
-        compare(readVolume.mapToItem(room, 0, 0).y, volumeTop,
-                "Volume actions remain fixed while the full header scrolls")
-        const shelfTop = room.library.mapToItem(room, 0, 0).y
-        verify(shelfTop >= 0 && shelfTop + room.library.flowViewportHeight <= volumeTop,
-               "The full volume viewport is reachable above the fixed actions")
+        tryVerify(() => scroll && room.keyboardHeader && scroll.currentItem)
+        tryCompare(scroll, "count", 1)
+        verify(room.scrollsContent)
+        const lane = scroll.currentItem
+        const art = findChild(lane, "tankobanVolumeCard_1")
+        const readVolume = lane.keyboardPrimary
+        verify(art && readVolume && readVolume.visible && readVolume.enabled)
+        verify(readVolume.height >= 40 && readVolume.width >= 72, "The volume action has a full touch target")
+        const headerTop = room.keyboardHeader.mapToItem(room, 0, 0).y
+        const initialActionTop = readVolume.mapToItem(room, 0, 0).y
+        room.library.jumpToNumber(1)
+        tryVerify(() => readVolume.mapToItem(room, 0, 0).y < initialActionTop)
+        verify(room.keyboardHeader.mapToItem(room, 0, 0).y < headerTop)
+        for (const control of [art, readVolume]) {
+            const topLeft = control.mapToItem(room, 0, 0)
+            verify(topLeft.x >= 0 && topLeft.x + control.width <= room.width)
+            verify(topLeft.y >= 0 && topLeft.y + control.height <= room.height,
+                   "Volume art and its action are fully reachable by scrolling")
+        }
         volumeReadSpy.target = room
         volumeReadSpy.clear()
-        mouseClick(readVolume, readVolume.width / 2, -2)
+        mouseClick(readVolume, readVolume.width / 2, readVolume.height / 2)
         compare(volumeReadSpy.count, 1)
         compare(volumeReadSpy.signalArguments[0][0], "fixture-1")
         volumeReadSpy.target = null

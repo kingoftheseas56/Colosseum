@@ -47,8 +47,8 @@ TestCase {
     }
 
     Component {
-        id: sharedHeader
-        App.MangaSeriesSharedHeader {
+        id: chapters
+        App.MangaChapterSeriesView {
             seriesTitle: "One Piece"
             chapterLanguages: [{ code: "en", label: "English" }]
         }
@@ -56,70 +56,83 @@ TestCase {
     Component { id: reader; Reader.ComicReaderCommandBar {} }
     Component { id: commandSpy; SignalSpy { signalName: "commandTriggered" } }
 
-    function test_portraitTraysHugPillsInBothModes() {
-        const host = createTemporaryObject(fixture, null, {sourceComponent: sharedHeader, width: 360})
+    function test_chapterModeSwitchAndLanguageToolsFitPortrait() {
+        const host = createTemporaryObject(fixture, null, {sourceComponent: chapters, width: 360})
         verify(host && host.narrowPortrait)
-        const header = host.item
+        const page = host.item
+        const header = findChild(page, "mangaSeriesSharedHeader")
         const modes = findChild(header, "mangaSeriesModeSwitch")
         const volume = findChild(modes, "mangaModeTankoban")
         const chapter = findChild(modes, "mangaModeChapter")
-        const languages = findChild(header, "mangaLanguageSelector")
-        const combo = findChild(languages, "mangaLanguageCombo")
+        const combo = findChild(page, "mangaLanguageCombo")
+        const settings = findChild(page, "mangaLanguageSettingsShortcut")
         tryCompare(header, "width", 360)
-        tryCompare(modes, "width", volume.width + chapter.width + 8)
-        compare(modes.height, volume.height + 8)
-        compare(languages.height, combo.height + 8)
-        verify(languages.width < modes.width)
-        verify(!combo.enabled)
-        header.tankobanMode = false
-        verify(combo.enabled)
+        verify(modes.visible && volume.visible && chapter.visible)
+        verify(chapter.highlighted && !volume.highlighted)
+        verify(chapter.x >= volume.x + volume.width)
+        verify(chapter.mapToItem(modes, chapter.width, 0).x <= modes.width)
+        verify(combo.visible && combo.enabled)
+        compare(findChild(header, "mangaLanguageCombo"), null)
         compare(combo.displayText, "Default · English")
-        tryVerify(() => languages.width <= header.width - 2 * header.contentMargin + 0.5, 2000,
-            `Language tray ${languages.width} in ${header.width - 2 * header.contentMargin}`)
-        header.allowTankobanMode = false
-        tryCompare(modes, "width", chapter.width + 8)
+        page.hasSeriesLanguageOverride = true
+        compare(combo.displayText, "English")
+        for (const control of [combo, settings]) {
+            const left = control.mapToItem(page, 0, 0).x
+            verify(left >= 0 && left + control.width <= page.width)
+        }
+        page.allowTankobanMode = false
+        tryCompare(modes, "visible", false)
     }
 
-    function test_volumeArtFollowsItsHeading() {
+    function test_volumeLanesFollowHeaderAndAdaptToWidth() {
         const host = createTemporaryObject(fixture, null, {sourceComponent: room})
         const page = host.item
-        const header = findChild(page, "mangaSeriesSharedHeader")
+        tryVerify(() => !!page.keyboardHeader)
+        const header = page.keyboardHeader
         const actions = findChild(header, "mangaSeriesHeaderActions")
         const collect = findChild(header, "mangaAddToCollections")
         const bookmark = findChild(header, "mangaSeriesLibraryButton")
         const shelf = findChild(page, "readingRoomLibrary")
-        const heading = findChild(shelf, "volumeFlowHead")
-        const flow = findChild(shelf, "volumeFlow")
+        const heading = findChild(shelf, "volumeLaneTools")
         const scroll = findChild(page, "mangaReadingRoomScroll")
 
         verify(host.narrowPortrait)
         // Make the production bookmark visible without the native Collections context.
         bookmark.visible = true
-        tryCompare(header, "actionsInline", true)
         compare(collect.parent, actions)
         compare(bookmark.parent, actions)
-        tryVerify(() => collect.x >= bookmark.x + bookmark.width
-                  || bookmark.x >= collect.x + collect.width)
+        tryVerify(() => collect.x >= bookmark.x + bookmark.width || collect.y >= bookmark.y + bookmark.height)
         tryCompare(shelf, "renderedCount", 113)
-        tryVerify(() => flow.liveCount > 0)
-        const gap = flow.mapToItem(shelf, 0, flow.tableY - flow.centerHeight).y - heading.height
-        verify(gap < 100, "first cover begins " + gap + "px below the heading")
+        tryVerify(() => shelf.liveVolumeTiles > 0 && shelf.liveVolumeTiles < 12)
+        const first = scroll.currentItem
+        verify(first && first.compact)
+        const gap = first.mapToItem(page, 0, 0).y - heading.mapToItem(page, 0, heading.height).y
+        verify(Math.abs(gap) < 1, "first lane begins immediately below the toolbar")
+        const art = findChild(first, "tankobanVolumeCard_1")
+        const read = first.keyboardPrimary
+        verify(read.mapToItem(first, 0, 0).y >= art.mapToItem(first, 0, art.height).y)
         verify(page.scrollsContent)
-        verify(scroll.contentHeight - header.height < 400)
-        verify(shelf.currentActionLabel.endsWith("1"))
+        shelf.jumpToNumber(90)
+        tryCompare(scroll, "currentIndex", 89)
+        compare(scroll.currentItem.volumeToken, "90")
+        verify(shelf.liveVolumeTiles < 12)
 
         page.seriesTitle = "A long title that needs all of the available space for reading"
-        tryCompare(header, "actionsInline", false)
         compare(collect.parent, actions)
         verify(actions.width <= host.width)
 
         host.androidHost = false
         host.width = 1280
         host.height = 720
-        tryCompare(header, "height", 263)
-        verify(!page.scrollsContent)
-        verify(collect.parent !== actions)
-        compare(collect.horizontalInset, 17)
+        tryVerify(() => !scroll.currentItem.compact)
+        verify(page.scrollsContent)
+        shelf.jumpToNumber(1)
+        tryCompare(scroll, "currentIndex", 0)
+        const desktopLane = scroll.currentItem
+        const desktopCover = findChild(desktopLane, "tankobanVolumeCard_1")
+        verify(desktopLane.keyboardPrimary.mapToItem(desktopLane, 0, 0).x
+               > desktopCover.mapToItem(desktopLane, desktopCover.width, 0).x)
+        compare(collect.parent, actions)
     }
 
     function test_readerCommands_data() {

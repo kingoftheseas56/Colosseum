@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
 import QtQuick.Window
+import "vinyl" as Vinyl
 import "collections" as CollectionsUi
 import "CollectionsReferences.js" as CollectionsReferences
 
@@ -14,13 +15,15 @@ Item {
         viewportWidth: root.Window.window ? root.Window.window.width : root.width
         viewportHeight: root.Window.window ? root.Window.window.height : root.height
     }
-    readonly property bool phoneNarrow: adaptive.androidHost && adaptive.viewportWidth < 840
-    readonly property bool narrowPortrait: !!(root.Window.window && root.Window.window.narrowPortrait === true)
-    readonly property real contentMargin: root.narrowPortrait ? adaptive.headerMargin : theme.margin
-    readonly property bool actionsInline: root.narrowPortrait
-        && titleText.implicitWidth + titleRow.spacing + headerActions.implicitWidth <= titleBlock.width
-    height: root.phoneNarrow ? chrome.height + hero.height : 263
-
+    readonly property bool phoneNarrow: width < 760
+    readonly property bool narrowPortrait: phoneNarrow
+    readonly property real contentMargin: phoneNarrow ? 16 : theme.margin
+    property string primaryLabel: ""
+    property int volumeCount: 0
+    property int chapterCount: 0
+    signal primaryRequested()
+    readonly property alias keyboardPrimary: primary
+    height: chrome.height + hero.height + switchArea.height
     property bool tankobanMode: true
     property var titleNavigator: null
     property bool allowTankobanMode: true
@@ -41,15 +44,12 @@ Item {
     property bool downloadedAvailable: false
     property bool seeDownloaded: false
     readonly property real modeSwitchX: modeSwitch.x
-    readonly property real modeSwitchY: modeSwitch.y
+    readonly property real modeSwitchY: switchArea.y + modeSwitch.y
     readonly property real modeSwitchWidth: modeSwitch.width
     readonly property bool libraryAvailable: root.collectionEntry !== null && typeof Collection !== "undefined" && root.collectionEntry.id !== undefined && String(root.collectionEntry.id).length > 0
     readonly property bool librarySaved: root.libraryAvailable ? (Collection.revision, Collection.has("tankoban", String(root.collectionEntry.id))) : false
-    readonly property real libraryX: titleBlock.x + libraryIconButton.x
-        + (root.narrowPortrait ? headerActions.x : titleRow.x)
-    readonly property real libraryY: hero.y + titleBlock.y + libraryIconButton.y
-        + (root.narrowPortrait ? headerActions.y + (root.actionsInline ? titleRow.y : 0) : titleRow.y)
-
+    readonly property real libraryX: identity.x + actions.x + libraryButton.x
+    readonly property real libraryY: hero.y + identity.y + actions.y + libraryButton.y
     signal backRequested()
     signal minimizeRequested()
     signal fullscreenRequested()
@@ -77,7 +77,7 @@ Item {
 
     Theme { id: theme }
 
-    Rectangle { anchors.fill: parent; color: "#050608" }
+
     Item {
         id: chrome
         anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
@@ -90,20 +90,21 @@ Item {
         BackAction {
             id: sharedHeaderBack
             objectName: root.tankobanMode ? "tankobanReadingRoomBack" : "mangaChapterSeriesBack"
-            x: theme.margin
+            x: root.contentMargin
             anchors.verticalCenter: parent.verticalCenter
             activeFocusOnTab: true
             onTriggered: root.backRequested()
         }
         Text {
             anchors.centerIn: parent
+            visible: adaptive.androidHost || root.width >= 520
             text: "Tankoban"
             color: "#deddd8"
             font.family: theme.ui; font.pixelSize: 15; font.weight: Font.DemiBold
         }
         Row {
             visible: !adaptive.androidHost
-            anchors.right: parent.right; anchors.rightMargin: theme.margin
+            anchors.right: parent.right; anchors.rightMargin: root.contentMargin
             anchors.verticalCenter: parent.verticalCenter; spacing: 8
             Item {
                 width: 36; height: 36; activeFocusOnTab: true
@@ -133,355 +134,210 @@ Item {
             }
         }
     }
+
+    component Action: KeyboardAction {
+        property string label
+        property bool highlighted: false
+        accessibleName: label
+        height: 42
+        width: Math.min(root.width - root.contentMargin * 2, caption.implicitWidth + 26)
+        Rectangle {
+            anchors.fill: parent
+            radius: 10
+            color: parent.highlighted ? theme.gold : parent.interactionActive ? theme.glassHi : "#a013141a"
+            border.color: parent.highlighted ? "transparent" : theme.edge
+        }
+        Text {
+            id: caption
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width - 16)
+            text: parent.label
+            color: parent.highlighted ? "#191407" : theme.ink
+            font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
+            elide: Text.ElideRight
+        }
+    }
     Item {
         id: hero
-        anchors.top: chrome.bottom; anchors.left: parent.left; anchors.right: parent.right
-        height: root.phoneNarrow
-            ? Math.max(205, synopsisText.y + (synopsisText.visible ? synopsisText.height : 0) + 24)
-            : 205
+        y: chrome.height
+        width: parent.width
+        height: identity.height + (root.phoneNarrow ? 68 : 84)
         clip: true
-        Image {
-            anchors.fill: parent
-            source: root.banner.length ? root.banner : root.cover
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true; cache: true
-            opacity: status === Image.Ready ? .28 : 0
+        Rectangle { anchors.fill: parent; color: "#0b0c10" }
+        Vinyl.VinylHeroImage {
+            id: heroArt
+            property bool failed: false
+            source: root.banner && !failed ? root.banner : root.cover
+            onStatusChanged: if (status === Image.Error) failed = true
+            Connections { target: root; function onBannerChanged() { heroArt.failed = false } }
+            sourceSize.width: 1920
+            asynchronous: true
+            focalX: root.phoneNarrow ? 0.43 : 0.22
+            layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
+            layer.effect: MultiEffect { saturation: -0.95 }
         }
         Rectangle {
             anchors.fill: parent
             gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(.02,.025,.04,.20) }
-                GradientStop { position: .62; color: Qt.rgba(.02,.025,.04,.58) }
-                GradientStop { position: 1.0; color: Qt.rgba(.02,.025,.04,.94) }
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: "#fa08090c" }
+                GradientStop { position: 0.32; color: "#d708090c" }
+                GradientStop { position: 0.78; color: root.phoneNarrow ? "#8008090c" : "#3008090c" }
             }
         }
         Rectangle {
-            id: phoneCover
-            visible: root.phoneNarrow
-            anchors.top: parent.top
-            anchors.topMargin: 12
-            anchors.horizontalCenter: parent.horizontalCenter
-            height: adaptive.mangaHeaderCoverHeight
-            width: adaptive.shortAndroid ? height * 112 / 164 : 112
-            radius: 9
-            color: "#15171f"
-            border.width: 1; border.color: theme.edge
-            clip: true
-            Image {
-                id: phoneCoverImage
-                anchors.fill: parent
-                anchors.margins: 1
-                source: root.cover
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-            }
-            Text {
-                anchors.fill: parent
-                anchors.margins: 8
-                visible: phoneCoverImage.status !== Image.Ready
-                objectName: "mangaHeaderCoverFallback"
-                text: root.seriesTitle
-                color: theme.inkDim
-                font.family: theme.display; font.pixelSize: 17
-                fontSizeMode: adaptive.shortAndroid ? Text.Fit : Text.FixedSize
-                minimumPixelSize: adaptive.mangaHeaderCoverTitleMinimum
-                wrapMode: Text.Wrap
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0.42; color: "transparent" }
+                GradientStop { position: 1; color: "#af090a0f" }
             }
         }
         Column {
-            id: titleBlock
-            anchors.left: parent.left; anchors.leftMargin: root.contentMargin
-            anchors.right: root.phoneNarrow ? parent.right : undefined
-            anchors.rightMargin: root.phoneNarrow ? root.contentMargin : 0
-            anchors.top: root.phoneNarrow ? phoneCover.bottom : parent.top
-            anchors.topMargin: root.phoneNarrow ? 14 : 22
-            spacing: 5
-            Text { text: root.publicationLabel.toUpperCase(); color: theme.gold; font.family: theme.ui; font.pixelSize: 10; font.letterSpacing: 2.4 }
-            Row {
-                id: titleRow
-                spacing: 10
-                width: root.phoneNarrow ? titleBlock.width : implicitWidth
-                Text {
-                    id: titleText
-                    text: root.seriesTitle; color: theme.ink; font.family: theme.display
-                    font.pixelSize: root.phoneNarrow ? 30 : 34; font.weight: Font.DemiBold
-                    wrapMode: root.narrowPortrait ? Text.Wrap : root.phoneNarrow ? Text.WordWrap : Text.NoWrap
-                    elide: root.phoneNarrow ? Text.ElideNone : Text.ElideRight
-                    width: root.phoneNarrow
-                        ? Math.max(0, titleRow.width - (root.narrowPortrait
-                            ? (root.actionsInline ? headerActions.implicitWidth + titleRow.spacing : 0)
-                            : (libraryIconButton.visible ? libraryIconButton.width + titleRow.spacing : 0)))
-                        : Math.min(implicitWidth, 650, Math.max(120, hero.width * .55 - 46))
-                    y: Math.round((titleRow.height - height) / 2)
-                }
-                Item {
-                    id: libraryIconButton
-                    parent: root.narrowPortrait ? headerActions : titleRow
-                    objectName: "mangaSeriesLibraryButton"
-                    width: 36; height: 36
-                    visible: root.libraryAvailable
-                    activeFocusOnTab: visible
-                    Accessible.role: Accessible.Button
-                    Accessible.name: root.librarySaved ? "Remove from Library" : "Add to Library"
-                    y: Math.round((parent.height - height) / 2)
-                    Rectangle {
-                        anchors.fill: parent; radius: 9
-                        color: libraryMa.containsMouse ? Qt.rgba(1,1,1,.10) : (root.librarySaved ? Qt.rgba(0.78,.62,.22,.10) : "transparent")
-                        border.width: root.librarySaved ? 1 : 0
-                        border.color: Qt.rgba(0.78,.62,.22,.28)
-                    }
-                    Image {
-                        id: libraryGlyph
-                        anchors.centerIn: parent; width: 20; height: 20
-                        source: root.librarySaved ? "../assets/icons/lucide/bookmark-check.svg" : "../assets/icons/lucide/bookmark-plus.svg"
-                        sourceSize.width: 40; sourceSize.height: 40
-                        fillMode: Image.PreserveAspectFit; smooth: true; cache: true; visible: false
-                    }
-                    MultiEffect { anchors.fill: libraryGlyph; source: libraryGlyph; colorization: 1.0; colorizationColor: root.librarySaved ? theme.gold : theme.ink }
-                    MouseArea { id: libraryMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleLibrary() }
-                    KeyboardAction {
-                        anchors.fill: parent; pointerEnabled: false
-                        focusEnabled: televisionMode && visible && enabled
-                        accessibleName: qsTr("Library")
-                        onTriggered: root.toggleLibrary()
-                    }
-                    Keys.onPressed: function(event) {
-                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) { root.toggleLibrary(); event.accepted = true }
-                    }
-                }
-            }
-            Row {
-                id: headerActions
-                objectName: "mangaSeriesHeaderActions"
-                parent: root.actionsInline ? titleRow : titleBlock
-                visible: root.narrowPortrait
-                spacing: 8
-                y: root.actionsInline ? Math.round((titleRow.height - height) / 2) : 0
-            }
-            Row {
-                visible: !root.phoneNarrow
-                spacing: 7
-                Text { visible: root.author.length > 0; text: root.author; color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13 }
-                Text { visible: root.author.length > 0 && root.status.length > 0; text: "·"; color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13 }
-                Text { visible: root.status.length > 0; text: root.status; color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13 }
-                Text { visible: root.year > 0; text: "· " + root.year; color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13 }
-                Text { visible: root.score > 0; text: "★ " + root.score.toFixed(2); color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13 }
-            }
-            CollectionsUi.AddToCollectionsButton {
-                parent: root.narrowPortrait ? headerActions : titleBlock
-                objectName: "mangaAddToCollections"
-                Binding on horizontalInset { when: root.narrowPortrait; value: 6 }
-                reference: CollectionsReferences.manga(root.collectionEntry, root.author, root.year)
-            }
-        }
-
-        Flow {
-            id: phoneFacts
-            visible: root.phoneNarrow
-            anchors.left: parent.left; anchors.leftMargin: root.contentMargin
-            anchors.right: parent.right; anchors.rightMargin: root.contentMargin
-            anchors.top: seeDownloadedButton.visible ? seeDownloadedButton.bottom
-                : languageSettingsShortcut.visible ? languageSettingsShortcut.bottom : languageSelector.bottom
-            anchors.topMargin: 14
-            spacing: 9
-            Text { visible: root.author.length > 0; text: root.author; color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13 }
-            Text { visible: root.status.length > 0; text: root.status; color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13 }
-            Text { visible: root.year > 0; text: String(root.year); color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13 }
-            Text { visible: root.score > 0; text: "★ " + root.score.toFixed(2); color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13 }
-        }
-
-        Text {
-            id: synopsisText
-            anchors.left: parent.left; anchors.leftMargin: root.contentMargin
-            anchors.right: parent.right
-            anchors.rightMargin: root.phoneNarrow ? root.contentMargin : 300
-            anchors.top: root.phoneNarrow ? phoneFacts.bottom : titleBlock.bottom
-            anchors.topMargin: root.phoneNarrow ? 14 : 10
-            text: root.synopsis
-            color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13; lineHeight: 1.45
-            wrapMode: Text.WordWrap
-            maximumLineCount: root.phoneNarrow ? 1000 : 2
-            elide: root.phoneNarrow ? Text.ElideNone : Text.ElideRight
-            visible: root.synopsis.length > 0
-        }
-
-
-
-        Rectangle {
-            id: languageSelector
-            objectName: "mangaLanguageSelector"
-            anchors.left: root.phoneNarrow ? parent.left : undefined
-            anchors.leftMargin: root.contentMargin
-            anchors.right: root.phoneNarrow ? undefined : parent.right
-            anchors.rightMargin: theme.margin
-            anchors.top: root.phoneNarrow ? modeSwitch.bottom : parent.top
-            anchors.topMargin: root.phoneNarrow ? 10 : 76
-            width: root.narrowPortrait ? languageLabel.implicitWidth + languageCombo.width + 24
-                : root.phoneNarrow ? hero.width - 2 * root.contentMargin : 258
-            height: root.phoneNarrow && !root.narrowPortrait ? 40 : 36
-            radius: 10; z: 11
-            color: Qt.rgba(.06,.065,.075,.92)
-            border.width: 1; border.color: theme.edge
+            id: identity
+            x: root.contentMargin
+            width: parent.width - 2*x
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: root.phoneNarrow ? 10 : 14
             Text {
-                anchors.left: parent.left; anchors.leftMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-                id: languageLabel
-                text: "Language"; color: root.tankobanMode ? theme.inkDimmer : theme.inkDim
-                font.family: theme.ui; font.pixelSize: 11
+                width: parent.width
+                text: [root.publicationLabel,root.year || "",root.status].filter(Boolean).join("    /    ").toUpperCase()
+                font.family: theme.ui; font.letterSpacing: 1.6; font.pixelSize: 11; font.bold: true
+                color: theme.gold; elide: Text.ElideRight
             }
-            ComboBox {
-                id: languageCombo
-                objectName: "mangaLanguageCombo"
-                anchors.right: parent.right; anchors.rightMargin: 4
-                anchors.verticalCenter: parent.verticalCenter
-                width: root.narrowPortrait ? Math.max(0, Math.min(166,
-                    hero.width - 2 * root.contentMargin - languageLabel.implicitWidth - 24,
-                    Math.max(92, languageCombo.contentItem.implicitWidth))) : 166
-                height: 28
-                model: [{ "code": "", "label": "Use preferred language" }].concat(root.chapterLanguages)
-                textRole: "label"
-                enabled: !root.tankobanMode
-                currentIndex: root.hasSeriesLanguageOverride
-                    ? root.languageIndex(root.selectedChapterLanguage) + 1 : 0
-                displayText: {
-                    if (root.tankobanMode) return "English"
-                    var languageIndex = root.languageIndex(root.selectedChapterLanguage)
-                    var name = languageIndex >= 0 && root.chapterLanguages[languageIndex]
-                        ? String(root.chapterLanguages[languageIndex].label || "English") : "Unavailable"
-                    return root.hasSeriesLanguageOverride ? name : "Default · " + name
+            Text {
+                id: titleText
+                width: root.phoneNarrow ? parent.width : parent.width * .8
+                text: root.seriesTitle; textFormat: Text.PlainText
+                font.family: theme.display; font.pixelSize: Math.min(124, Math.max(48,root.width*.08))
+                minimumPixelSize: root.phoneNarrow ? 26 : 38
+                fontSizeMode: Text.HorizontalFit; wrapMode: Text.Wrap; maximumLineCount: 2
+                elide: Text.ElideRight; color: theme.ink
+            }
+            Flow {
+                id: credits
+                width: parent.width
+                visible: !!root.author || root.score > 0 || root.volumeCount > 0
+                spacing: root.phoneNarrow ? 12 : 20
+                Text {
+                    visible: !!text
+                    width: Math.min(implicitWidth, credits.width)
+                    height: Math.max(26, implicitHeight)
+                    verticalAlignment: Text.AlignVCenter
+                    text: root.author; textFormat: Text.PlainText; wrapMode: Text.Wrap
+                    font.family: theme.ui; font.pixelSize: 14; color: theme.ink
                 }
-                Keys.onPressed: event => {
-                    if (root.titleNavigator?.handleTitleChoice(event, languageCombo)) event.accepted = true
+                Row {
+                    visible: root.score > 0
+                    spacing: 6
+                    Image {
+                        objectName: "mangaMyAnimeListMark"
+                        source: "../assets/icons/trackers/myanimelist.svg"
+                        sourceSize: Qt.size(64, 64)
+                        width: 26; height: 26
+                        Accessible.name: qsTr("MyAnimeList rating")
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.score.toFixed(2)
+                        font.family: theme.ui; font.pixelSize: 14; color: theme.ink
+                    }
                 }
-                onActivated: function(index) {
-                    if (root.tankobanMode) return
-                    if (index === 0) root.chapterDefaultLanguageRequested()
-                    else if (index > 0 && root.chapterLanguages[index - 1])
-                        root.chapterLanguageRequested(String(root.chapterLanguages[index - 1].code || ""))
-                }
-                contentItem: Text {
-                    leftPadding: 10; rightPadding: 24; verticalAlignment: Text.AlignVCenter
-                    text: languageCombo.displayText
-                    color: languageCombo.enabled ? theme.ink : theme.inkDimmer
-                    font.family: theme.ui; font.pixelSize: 12; elide: Text.ElideRight
-                }
-                indicator: Text {
-                    x: languageCombo.width - width - 9; anchors.verticalCenter: parent.verticalCenter
-                    text: "▾"; visible: languageCombo.enabled; color: theme.inkDim
-                    font.family: theme.ui; font.pixelSize: 12
-                }
-                background: Rectangle {
-                    radius: 7; color: Qt.rgba(1,1,1, languageCombo.enabled ? .045 : .018)
-                    border.width: 1; border.color: languageCombo.activeFocus ? theme.gold : Qt.rgba(1,1,1,.07)
+                Row {
+                    visible: root.volumeCount > 0
+                    spacing: 6; height: 26
+                    Image {
+                        anchors.verticalCenter: parent.verticalCenter
+                        source: "../assets/icons/books.svg"
+                        sourceSize: Qt.size(40, 40)
+                        width: 16; height: 16
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("%1 volumes").arg(root.volumeCount)
+                        font.family: theme.ui; font.pixelSize: 14; color: theme.ink
+                    }
                 }
             }
-            MouseArea {
-                id: lockedLanguageMa; anchors.fill: parent; z: 4
-                enabled: root.tankobanMode; hoverEnabled: true
-                cursorShape: Qt.ForbiddenCursor
+            Flow {
+                id: actions
+                objectName: "mangaSeriesHeaderActions"
+                width: parent.width; spacing: 8
+                Action {
+                    id: primary
+                    objectName: root.tankobanMode ? "mangaVolumePrimary" : "mangaChapterContinueKeyboardAction"
+                    visible: !!root.primaryLabel
+                    label: root.primaryLabel; highlighted: true
+                    onTriggered: root.primaryRequested()
+                }
+                Action {
+                    id: libraryButton
+                    objectName: "mangaSeriesLibraryButton"
+                    visible: root.libraryAvailable
+                    label: root.librarySaved ? qsTr("In Library") : qsTr("+ Library")
+                    onTriggered: root.toggleLibrary()
+                }
+                CollectionsUi.AddToCollectionsButton {
+                    objectName: "mangaAddToCollections"
+                    iconOnly: true; width: 42; height: 42
+                    reference: CollectionsReferences.manga(root.collectionEntry,root.author,root.year)
+                }
+                Action {
+                    visible: !!root.synopsis
+                    label: qsTr("About")
+                    onTriggered: about.open()
+                }
+                Action {
+                    objectName: "mangaSeeDownloaded"
+                    visible: root.downloadedAvailable
+                    highlighted: root.seeDownloaded
+                    label: root.seeDownloaded ? qsTr("Showing downloaded") : qsTr("See downloaded")
+                    onTriggered: root.seeDownloadedToggled()
+                }
             }
         }
-
-        Button {
-            id: languageSettingsShortcut
-            objectName: "mangaLanguageSettingsShortcut"
-            visible: !root.tankobanMode
-            enabled: visible
-            anchors.top: languageSelector.bottom
-            anchors.right: languageSelector.right
-            width: languageSelector.width; height: 32
-            hoverEnabled: true
-            text: qsTr("Language settings")
-            font.family: theme.ui; font.pixelSize: 11
-            palette.buttonText: theme.gold
-            icon.source: "../assets/icons/settings.svg"
-            icon.width: 14; icon.height: 14; icon.color: theme.gold
-            background: Rectangle {
-                radius: 7
-                color: languageSettingsShortcut.down ? Qt.rgba(1,1,1,.12)
-                     : languageSettingsShortcut.hovered ? Qt.rgba(1,1,1,.08) : Qt.rgba(1,1,1,.045)
-                border.width: 1
-                border.color: languageSettingsShortcut.visualFocus ? theme.gold : Qt.rgba(1,1,1,.2)
+    }
+    Popup {
+        id: about
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(580, root.width - 32)
+        height: Math.min((root.Window.window?.height || 720) * .7, aboutText.implicitHeight + 48)
+        modal: true; padding: 20
+        background: Rectangle { radius: 14; color: "#15161c"; border.color: theme.edge }
+        contentItem: Flickable {
+            clip: true; contentWidth: width; contentHeight: aboutText.implicitHeight
+            Text {
+                id: aboutText
+                width: parent.width; text: root.synopsis; textFormat: Text.PlainText
+                color: theme.ink; wrapMode: Text.Wrap; font.family: theme.ui; font.pixelSize: 15
             }
-            onClicked: root.languageSettingsRequested()
         }
-
-        Button {
-            id: seeDownloadedButton
-            objectName: "mangaSeeDownloaded"
-            visible: root.downloadedAvailable
-            enabled: visible
-            checkable: true
-            checked: root.seeDownloaded
-            anchors.top: languageSettingsShortcut.visible ? languageSettingsShortcut.bottom : languageSelector.bottom
-            anchors.topMargin: 8
-            anchors.right: languageSelector.right
-            width: languageSelector.width; height: 32
-            hoverEnabled: true
-            text: root.seeDownloaded ? qsTr("Showing downloaded") : qsTr("See downloaded")
-            font.family: theme.ui; font.pixelSize: 11
-            font.weight: root.seeDownloaded ? Font.DemiBold : Font.Normal
-            palette.buttonText: root.seeDownloaded ? "#191407" : theme.gold
-            Accessible.name: qsTr("See downloaded")
-            background: Rectangle {
-                radius: 7
-                color: root.seeDownloaded ? theme.gold
-                     : seeDownloadedButton.down ? Qt.rgba(1,1,1,.12)
-                     : seeDownloadedButton.hovered ? Qt.rgba(1,1,1,.08) : Qt.rgba(1,1,1,.045)
-                border.width: 1
-                border.color: seeDownloadedButton.visualFocus ? "#ffffff"
-                    : root.seeDownloaded ? theme.gold : Qt.rgba(1,1,1,.2)
-            }
-            onClicked: root.seeDownloadedToggled()
-        }
-
+    }
+    Item {
+        id: switchArea
+        y: hero.y + hero.height
+        width: parent.width
+        height: modeSwitch.visible ? 78 : 8
         Rectangle {
             id: modeSwitch
             objectName: "mangaSeriesModeSwitch"
-            anchors.left: root.phoneNarrow ? parent.left : undefined
-            anchors.leftMargin: root.contentMargin
-            anchors.right: root.phoneNarrow ? undefined : parent.right
-            anchors.rightMargin: theme.margin
-            anchors.top: root.phoneNarrow ? titleBlock.bottom : parent.top
-            anchors.topMargin: root.phoneNarrow ? 12 : 31
-            width: root.narrowPortrait ? modePills.implicitWidth + 8
-                : root.phoneNarrow ? hero.width - 2 * root.contentMargin : (root.allowTankobanMode ? 258 : 133)
-            height: root.phoneNarrow && !root.narrowPortrait ? 44 : 36
-            radius: 10; z: 10
-            color: Qt.rgba(.06,.065,.075,.92)
-            border.width: 1; border.color: theme.edge
+            anchors.centerIn: parent
+            visible: root.allowTankobanMode
+            width: Math.min(350,parent.width - 32); height: 50; radius: 15
+            color: "#3affffff"; border.color: theme.edge
             Row {
-                id: modePills
-                anchors.centerIn: parent
-                Rectangle {
-                    objectName: "mangaModeTankoban"
-                    visible: root.allowTankobanMode
-                    enabled: root.allowTankobanMode
-                    width: 125; height: 28; radius: 7
-                    color: root.tankobanMode ? theme.gold : "transparent"
-                    Text { anchors.centerIn: parent; text: "Tankoban Mode"; color: root.tankobanMode ? "#191407" : theme.inkDim; font.family: theme.ui; font.pixelSize: 12; font.weight: root.tankobanMode ? Font.DemiBold : Font.Normal }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.tankobanRequested() }
-                    KeyboardAction {
-                        anchors.fill: parent; pointerEnabled: false
-                        focusEnabled: televisionMode && !root.tankobanMode && visible && enabled
-                        accessibleName: qsTr("Tankoban Mode")
-                        onTriggered: root.tankobanRequested()
-                    }
+                anchors.centerIn: parent; spacing: 4
+                Action {
+                    objectName: "mangaModeTankoban"; width: (modeSwitch.width - 14)/2
+                    label: qsTr("Volumes") + (root.volumeCount ? "   "+root.volumeCount : "")
+                    highlighted: root.tankobanMode
+                    onTriggered: if (!highlighted) root.tankobanRequested()
                 }
-                Rectangle {
-                    objectName: "mangaModeChapter"
-                    width: 125; height: 28; radius: 7
-                    color: !root.tankobanMode ? theme.gold : "transparent"
-                    Text { anchors.centerIn: parent; text: "Chapter Mode"; color: !root.tankobanMode ? "#191407" : theme.inkDim; font.family: theme.ui; font.pixelSize: 12; font.weight: !root.tankobanMode ? Font.DemiBold : Font.Normal }
-                    MouseArea { anchors.fill: parent; enabled: root.allowTankobanMode; cursorShape: Qt.PointingHandCursor; onClicked: root.chapterRequested() }
-                    KeyboardAction {
-                        anchors.fill: parent; pointerEnabled: false
-                        focusEnabled: televisionMode && root.tankobanMode && root.allowTankobanMode && visible && enabled
-                        accessibleName: qsTr("Chapter Mode")
-                        onTriggered: root.chapterRequested()
-                    }
+                Action {
+                    objectName: "mangaModeChapter"; width: (modeSwitch.width - 14)/2
+                    label: qsTr("Chapters") + (root.chapterCount ? "   "+root.chapterCount : "")
+                    highlighted: !root.tankobanMode
+                    onTriggered: if (!highlighted) root.chapterRequested()
                 }
             }
         }

@@ -51,65 +51,34 @@ Item {
         return out
     }
 
-    function verifyFirstPage() {
-        check(view.pageCount === 3, "25 chapters must expose 3 pages")
+    function verifyCatalogue() {
+        const scroll = findNamed(view, "mangaChapterScroll")
+        check(scroll && scroll.count === 1200, "one continuous series")
+        check(!findNamed(view, "mangaChapterPageSelector"), "no page selector")
+        check(scroll.contentItem.children.length < 50, "bounded live delegates")
+        check(downloads.requested.length === 0, "chapter list never fetches thumbnails")
         view.sourceEnabled = false
-        var status = findNamed(view, "mangaChapterStatus_ch-1")
-        check(status && status.text === "Download the Tankoyomi extension to read here", "missing extension is named")
+        check(view.sourcePrompt.indexOf("Download the Tankoyomi") === 0, "missing extension")
         view.tankoyomiEntry = { enabled: false }
-        check(status.text === "Enable Tankoyomi to read here", "installed extension needs enabling")
+        check(view.sourcePrompt.indexOf("Enable Tankoyomi") === 0, "disabled extension")
         view.tankoyomiEntry = { enabled: true }
-        check(status.text === "Enable a source in Tankoyomi to read here", "enabled extension needs a provider")
-        check(view.extensionGateVisible === true, "disabled source exposes the Extensions gate")
+        check(view.extensionGateVisible && view.sourcePrompt.indexOf("Enable a source") === 0, "provider gate")
         view.requestExtensions()
-        check(harness.extensionRequests === 1, "Extensions gate emits exactly one navigation request")
+        check(extensionRequests === 1, "extension request")
         view.sourceEnabled = true
-        check(status.text === "Available", "readable chapters keep their status")
-        check(view.extensionGateVisible === false, "enabled source hides the Extensions gate")
-        check(view.currentPageIndex === 0, "initial page index")
-        check(view.pageSelectorLabel === "Page 1", "single selector starts at Page 1")
-        check(view.pageSelectorControlCount === 1, "there must be exactly one page selector control")
-        check(view.activeChapterCount === 10, "Page 1 must contain 10 chapters")
-        check(view.activeThumbnailDelegateCount <= 10, "active thumbnail delegate budget")
-        check(downloads.requested.length === 10, "inactive pages must not request thumbnails")
-        view.setPageMenuOpen(true)
-        Qt.callLater(verifyPageMenuOpen)
-    }
-
-    function verifyPageMenuOpen() {
-        check(view.pageMenuOpen === true, "page selector opens its Popup")
-        var selector = findNamed(view, "mangaChapterPageSelector")
-        var popup = findNamed(view, "mangaChapterPagePopup")
-        check(selector !== null, "page selector remains discoverable")
-        check(popup !== null, "page menu is a real Popup object")
-        check(popup.parent === selector, "Popup coordinate owner is the page selector")
-        check(Math.abs(popup.x - (selector.width - popup.width)) < 0.5,
-              "Popup right edge stays aligned to selector")
-        check(Math.abs(popup.y - (selector.height + 6)) < 0.5,
-              "Popup opens immediately below selector")
-        view.setPageMenuOpen(false)
-        Qt.callLater(verifyPageMenuClosed)
-    }
-
-    function verifyPageMenuClosed() {
-        check(view.pageMenuOpen === false, "page Popup closes without changing selection")
-        view.selectPage(1)
-        Qt.callLater(verifySecondPage)
-    }
-
-    function verifySecondPage() {
-        check(view.pageSelectorLabel === "Page 2", "selector label follows selected page")
-        check(view.activeChapterCount === 10, "Page 2 must contain 10 chapters")
-        check(view.activeThumbnailDelegateCount <= 10, "Page 2 delegate budget")
-        check(downloads.requested.length === 20, "Page 2 alone adds ten thumbnail requests")
-        view.selectPage(2)
-        Qt.callLater(verifyThirdPage)
-    }
-    function verifyThirdPage() {
-        check(view.pageSelectorLabel === "Page 3", "selector can move beyond Page 2")
-        check(view.activeChapterCount === 5, "Page 3 contains the remainder")
-        check(view.activeThumbnailDelegateCount <= 10, "remainder respects delegate budget")
-        check(downloads.requested.length === 25, "only active-page thumbnails are requested")
+        check(!view.extensionGateVisible, "enabled provider")
+        view.newest = true
+        check(view.filtered[0].number === 1200, "numeric descending order")
+        view.query = "Number One"
+        check(view.filtered.length === 1 && view.filtered[0].id === "ch-6", "metadata title search")
+        view.query = "1001"
+        check(view.filtered.length === 1 && view.filtered[0].id === "ch-1001", "exact numeric search")
+        let opened = ""
+        view.readChapterRequested.connect(function(id) { opened = id })
+        view.openRow(view.filtered[0])
+        check(opened === "ch-1001", "filtered chapter retains provider identity")
+        view.selectedChapterLanguage = "fr"
+        check(view.title(view.chapters[5]) === "Chapter 6", "English enrichment does not replace other languages")
         console.log("MANGA_CHAPTER_VIEW_OK")
         Qt.exit(0)
     }
@@ -123,10 +92,10 @@ Item {
             seriesTitle: "One Piece", author: "Eiichiro Oda",
             status: "Publishing", year: 1997, score: 9.22,
             synopsis: "Pirates, promises, and the Grand Line.",
-            chapters: chapters(25), downloader: downloads
+            chapters: chapters(1200), chapterTitles: ({"6": "Number One"}), downloader: downloads
         })
         if (!view) fail("could not create chapter series view")
         view.openExtensionsRequested.connect(function() { harness.extensionRequests += 1 })
-        Qt.callLater(verifyFirstPage)
+        Qt.callLater(verifyCatalogue)
     }
 }

@@ -78,7 +78,7 @@ Item {
     // A separate no-resume progress fake for the shelf-less room below: FakeProgress.get()
     // ignores its seriesId argument (a fixture shortcut, not production behaviour), so
     // sharing `progress` would leak the "S" series' resume record onto the "C" series and
-    // mask the honest "Search nyaa" label behind a bogus "Continue" one.
+    // mask the honest "Search Nyaa" label behind a bogus "Continue" one.
     FakeProgress { id: noResumeProgress; record: null }
     FakeDownloads { id: downloads }
 
@@ -160,17 +160,14 @@ Item {
             })
 
             var lib = room.library
-            ck(room.contentHeight === room.height && lib.height < room.height,
-               "the Reading Room must stay fixed-height while the pane owns the shorter body")
-            var rejectedBrokenHeight = false
-            try { ck(lib.height >= room.height, "negative fixed-height control") }
-            catch (negativeHeight) { rejectedBrokenHeight = true }
-            ck(rejectedBrokenHeight,
-               "the fixed-height assertion must fail when the contract is inverted")
+            ck(lib.volumeLaneMode && lib.height === room.height,
+               "the catalogue owns the full viewport including its scrolling header")
+            ckNegativeControl(function () {
+                ck(lib.height < room.height, "negative viewport height control")
+            }, "a separate fixed header must fail the viewport check")
             ck(lib.renderedCount === lib.volumeRows.length,
                "the continuum must retain the complete canonical model, rendered " + lib.renderedCount)
-            ck(lib.visibleContinuumCount === 9,
-               "the desktop continuum must expose nine visible positions at this width")
+            ck(lib.catalogueHeaderItem !== null, "the series header must be inside the list")
             ck(lib.autoLandNumber === 74 && lib.autoLandIndex === 73,
                "the flow must auto-land on the continue volume index")
 
@@ -280,8 +277,8 @@ Item {
                "a series with no known volumes must render zero rows, never a chapter fallback")
             ck(chapterOnlyRoom.library.actionBarHeight === 0,
                "a series with no volumes must not reserve the flow's action bar")
-            ck(chapterOnlyRoom.continueText === "Search nyaa",
-               "the shelf-less honest primary label must read Search nyaa")
+            ck(chapterOnlyRoom.continueText === "Search Nyaa",
+               "the shelf-less honest primary label must read Search Nyaa")
             ck(findByName(chapterOnlyRoom, "tankobanSeriesPrimaryAction") === null,
                "shelf-less room must not resurrect visible Search Nyaa hero action")
             ck(typeof chapterOnlyRoom.chapters === "undefined"
@@ -323,8 +320,8 @@ Item {
                        "the flow must keep ListView currentIndex on the focused token")
                     ck(lib.liveVolumeTiles > 0 && lib.liveVolumeTiles < lib.volumeRows.length,
                        "the volume flow must virtualize a long canonical model, live " + lib.liveVolumeTiles)
-                    ck(lib.bookHeight >= 190 && lib.bookHeight <= 276,
-                       "book height must stay in the normal Tankoban range, got " + lib.bookHeight)
+                    ck(room.contentHeight > room.height,
+                       "the complete catalogue must be vertically scrollable")
                     ckNegativeControl(function () {
                         ck(lib.flowCurrentIndex === lib.focusIndex + 1, "negative control for flow centring")
                     }, "the flow-centring assertion must fail when the current index is deliberately off by one")

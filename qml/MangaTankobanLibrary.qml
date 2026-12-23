@@ -1,7 +1,9 @@
-// Tankoban series volumes: shared glass-table flow, with existing reader and batch actions.
+// Tankoban series volumes and their reader, source and batch actions.
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Window
+import "vinyl" as Vinyl
 import "MangaVolumes.js" as Vol
 
 Item {
@@ -12,6 +14,15 @@ Item {
     objectName: "volumeShelf"
     // The reading room may host these same actions outside its scrolling body.
     property Item actionBarHost: null
+    property bool volumeLaneMode: false
+    property Component catalogueHeader
+    property Component catalogueEmpty
+    property var volumeMetadata: ({})
+    readonly property Item catalogueHeaderItem: catalogue.heading?.seriesHeader ?? null
+    readonly property real catalogueContentHeight: catalogue.contentHeight
+    property bool _oldestFirst: true
+    property string _expandedSummaryId: ""
+    property int _liveLanes: 0
     AdaptiveLayout {
         id: adaptive
         objectName: "mangaShelfLayout"
@@ -81,8 +92,9 @@ Item {
     // `liveVolumeTiles` is the real delegate count and proves the flow is virtualized.
     // `flowCurrentIndex` mirrors the ListView's own currentIndex.
     readonly property int renderedCount: root.volumeRows.length
-    readonly property int liveVolumeTiles: volumeFlow.shortSeries ? volumeFlow.count : volumeFlow.liveCount
-    readonly property int flowCurrentIndex: volumeFlow ? volumeFlow.currentIndex : -1
+    readonly property int liveVolumeTiles: root.volumeLaneMode ? root._liveLanes
+        : volumeFlow.shortSeries ? volumeFlow.count : volumeFlow.liveCount
+    readonly property int flowCurrentIndex: root.volumeLaneMode ? catalogue.currentIndex : volumeFlow.currentIndex
 
     // Arc 19: foreground Read intent is owned one level up by MangaSeries.
     // The library only mirrors the exact pending volume so the action bar can
@@ -345,7 +357,7 @@ Item {
         root.focusToken = String(rows[idx].number !== undefined ? rows[idx].number : (idx + 1))
         root.focusNumber = rows[idx].number !== undefined ? rows[idx].number : (idx + 1)
         root._landedIndex = idx
-        Qt.callLater(root.centreFlow, keepVisible === true)
+        Qt.callLater(root.centreFlow, root.volumeLaneMode ? keepVisible !== false : keepVisible === true)
     }
 
     function focusAtIndex(index, keepVisible) {
@@ -467,7 +479,7 @@ Item {
         var rows = root.volumeRows || []
         if (!rows.length) return
         var n = root.initialFocusNumber(), idx = root.indexOfNumber(n)
-        root.focusAtNumber(n)
+        root.focusAtNumber(n, false)
         root._landedIndex = idx >= 0 ? idx : 0
     }
 
@@ -477,6 +489,8 @@ Item {
     onSeriesIdChanged: {
         root._resume = null
         root.selectedNumbers = []; root._landedIndex = -1; root._pageHomed = false
+        root._expandedSummaryId = ""
+        if (root.volumeLaneMode) catalogue.positionViewAtBeginning()
         root.refresh(); root.refreshResume(); root._autoLand()
     }
     onVolumeRowsChanged: {
@@ -549,7 +563,7 @@ Item {
     // ------------------------------------------------------------------
 
     readonly property int laneHeaderHeight: 44
-    readonly property int actionBarHeight: root.showVolumes ? adaptive.mangaFooterHeight : 0
+    readonly property int actionBarHeight: root.showVolumes && !root.volumeLaneMode ? adaptive.mangaFooterHeight : 0
     readonly property int captionHeight: 54
     // The Cover-Flow current-item scale. Named so bookHeight's own budget and
     // scaleForIndex's centre case read from one source instead of restating 1.10 twice.
@@ -590,16 +604,25 @@ Item {
         var state = root.effectiveState(root.currentRow)
         return state !== "ready" && (state === "choosing" || !root._inFlight(state))
     }
-    readonly property real flowViewportHeight: flowViewport.height
-    readonly property real maxScaledVolumeHeight: (root.bookHeight + root.captionHeight) * root.currentItemScale
+    readonly property real flowViewportHeight: root.volumeLaneMode ? catalogue.height : flowViewport.height
+    readonly property real maxScaledVolumeHeight: root.volumeLaneMode ? catalogue.currentItem?.height ?? 0
+        : (root.bookHeight + root.captionHeight) * root.currentItemScale
 
     function centreFlow(keepVisible) {
+        if (root.volumeLaneMode) {
+            const index = root.focusIndex < 0 || root._oldestFirst ? root.focusIndex
+                : catalogue.count - 1 - root.focusIndex
+            if (catalogue.currentIndex !== index) catalogue.currentIndex = index
+            if (keepVisible && index >= 0) catalogue.positionViewAtIndex(index, ListView.Beginning)
+            return
+        }
         if (root.focusIndex >= 0 && volumeFlow.currentIndex !== root.focusIndex)
             volumeFlow.selectIndex(root.focusIndex, true)
     }
 
-    readonly property alias keyboardPrimary: actionReadKeyboard
-    readonly property var titleKeyboardSections: [actionBar, flowHead, volumeFlow]
+    readonly property Item keyboardPrimary: root.volumeLaneMode ? catalogue.currentLane?.keyboardPrimary ?? null : actionReadKeyboard
+    readonly property var titleKeyboardSections: root.volumeLaneMode ? [catalogue.heading?.toolbar, catalogue]
+        : [actionBar, flowHead, volumeFlow]
 
     function activateCurrent() {
         if (!root.currentRow) return
@@ -609,6 +632,241 @@ Item {
     // Long-series navigation (POLISH-DELTA #7): a 10-volume jump, clamped to the rails.
     function jumpBy(step) { root.focusAtIndex(root.focusIndex + step) }
 
+    Vinyl.VinylWorldButton {
+        objectName: "mangaVolumesTop"
+        z: 5
+        anchors.right: parent.right; anchors.rightMargin: Math.max(16, catalogue.sideInset)
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 24
+        visible: root.volumeLaneMode && catalogue.contentY > 0 && !root.selecting
+        label: qsTr("Top of page")
+        symbol: "arrowUp"
+        onTriggered: { catalogue.cancelFlick(); catalogue.positionViewAtBeginning() }
+    }
+
+    ListView {
+        id: catalogue
+        objectName: "mangaReadingRoomScroll"
+        anchors.fill: parent
+        visible: root.volumeLaneMode
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        keyNavigationEnabled: false
+        highlightFollowsCurrentItem: false
+        cacheBuffer: 200
+        bottomMargin: root.selecting && root.selectedNumbers.length > 0 ? 68 : 16
+        model: !root.volumeLaneMode ? [] : root._oldestFirst ? root.volumeRows : root.volumeRows.slice().reverse()
+        header: root.volumeLaneMode ? catalogueHead : null
+        readonly property bool compact: width < 680
+        readonly property real sideInset: compact ? 0 : Math.min(60, Math.round(width * 0.0448))
+        readonly property CatalogueHead heading: headerItem as CatalogueHead
+        readonly property MangaVolumeLane currentLane: currentItem as MangaVolumeLane
+
+        ScrollBar.vertical: HouseScrollBar { flick: catalogue; glassStyle: true }
+
+        Keys.onPressed: event => {
+            if (!catalogue.currentLane?.activeFocus) return
+            let next = catalogue.currentIndex
+            switch (event.key) {
+            case Qt.Key_Up: next--; break
+            case Qt.Key_Down: next++; break
+            case Qt.Key_PageUp: next = Math.max(0, next - 5); break
+            case Qt.Key_PageDown: next = Math.min(catalogue.count - 1, next + 5); break
+            case Qt.Key_Home: next = 0; break
+            case Qt.Key_End: next = catalogue.count - 1; break
+            default: return
+            }
+            if (next < 0 || next >= catalogue.count) return
+            event.accepted = true
+            root.focusAtIndex(root._oldestFirst ? next : catalogue.count - 1 - next, false)
+            catalogue.currentIndex = next
+            catalogue.positionViewAtIndex(next, ListView.Contain)
+            catalogue.forceLayout()
+            catalogue.currentLane?.keyboardPrimary.forceActiveFocus(Qt.TabFocusReason)
+        }
+
+        delegate: MangaVolumeLane {
+            id: volumeLane
+            required property var modelData
+            readonly property var row: modelData
+            readonly property var metadata: root.volumeMetadata[volumeToken] || ({})
+            readonly property string volumeId: String(row.id)
+            readonly property string acquisitionState: root.effectiveState(row)
+            readonly property bool localSource: !!root.localSourceFor(row)
+            readonly property bool willRead: volumeId === root.pendingReadVolumeId && root._inFlight(acquisitionState)
+            readonly property bool downloaded: acquisitionState === "ready"
+            readonly property string wikiSourceUrl: String(metadata.sourceUrl || "")
+            width: catalogue.width
+            sideGutter: catalogue.sideInset
+            height: implicitHeight
+            volumeToken: Vol.volumeToken(row)
+            title: String(metadata.title || root.volumeNameFor(row))
+            chapterStart: String(metadata.start || row.chapterStart || "")
+            chapterEnd: String(metadata.end || row.chapterEnd || "")
+            publicationDate: {
+                const date = String(metadata.date || "")
+                const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
+                return parts ? Qt.formatDate(new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])), "MMMM d, yyyy") : date
+            }
+            summary: String(metadata.summary || row.synopsis || "")
+            summaryCredit: metadata.summary && metadata.license
+                ? (/^https:\/\/(?:[a-z0-9-]+\.)*wikipedia\.org\//i.test(wikiSourceUrl)
+                    ? qsTr("Wikipedia contributors · %1").arg(metadata.license)
+                    : [metadata.source, metadata.license].filter(Boolean).join(" · ")) : ""
+            summarySource: /^https:\/\/(?:[a-z0-9-]+\.)*wikipedia\.org\//i.test(wikiSourceUrl) ? wikiSourceUrl : ""
+            cover: root.coverFor(row)
+            continuing: (downloaded || localSource) && volumeId === root.continueVolumeId && !willRead
+            readFraction: volumeId === root.continueVolumeId && root.continueMax > 0 ? root.continueFraction : -1
+            readLabel: localSource ? qsTr("My Source") : willRead ? qsTr("Read when ready")
+                : acquisitionState === "failed" ? qsTr("Retry Read") : continuing ? qsTr("Continue") : qsTr("Read")
+            downloadLabel: downloaded ? qsTr("Downloaded") : acquisitionState === "choosing" ? qsTr("Pick a file")
+                : root._inFlight(acquisitionState) ? qsTr("Downloading") : qsTr("Download")
+            downloadEnabled: !downloaded && (acquisitionState === "choosing" || !root._inFlight(acquisitionState))
+            statusText: root._inFlight(acquisitionState) && root.progressFraction(row) >= 0
+                ? qsTr("%1% downloaded").arg(Math.round(root.progressFraction(row) * 100)) : ""
+            selecting: root.selecting
+            selected: selecting && root.selectedNumbers.includes(root.selectionToken(row.number))
+            expanded: volumeId === root._expandedSummaryId
+            onActiveFocusChanged: if (activeFocus && root.focusToken !== root.selectionToken(row.number)) {
+                root.focusAtNumber(row.number, false)
+                root.centreFlow(false)
+            }
+            onPrimaryRequested: {
+                root.focusAtNumber(row.number, false)
+                if (root.selecting) root.selectNumber(row.number)
+                else root.primaryAction(row)
+            }
+            onDownloadRequested: root.downloadAction(row)
+            onSummaryToggled: root._expandedSummaryId = expanded ? "" : volumeId
+            Component.onCompleted: root._liveLanes++
+            Component.onDestruction: root._liveLanes--
+        }
+    }
+
+    Component {
+        id: catalogueHead
+        CatalogueHead {}
+    }
+
+    component CatalogueHead: Column {
+            width: catalogue.width
+            readonly property Item seriesHeader: seriesHeaderLoader.item as Item
+            readonly property alias toolbar: laneTools
+
+            Loader {
+                id: seriesHeaderLoader
+                width: parent.width
+                sourceComponent: root.catalogueHeader
+            }
+            Item {
+                id: laneTools
+                objectName: "volumeLaneTools"
+                width: parent.width
+                height: visible ? (toolButtons.height + (catalogue.compact ? 14 : 24)) : 0
+                visible: root.showVolumes || root.vaultFilesAvailable
+
+                Text {
+                    visible: root.showVolumes && !catalogue.compact && laneTools.width >= 900
+                    anchors.left: parent.left; anchors.leftMargin: catalogue.sideInset
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Volumes")
+                    color: theme.ink; font.family: theme.display; font.pixelSize: 26
+                }
+                Flow {
+                    id: toolButtons
+                    width: {
+                        const available = parent.width - 2 * Math.max(12, catalogue.sideInset)
+                        if (!catalogue.compact) return available
+                        const extra = (nextDownload.visible ? nextDownload.width + spacing : 0)
+                            + (browseVault.visible ? browseVault.width + spacing : 0)
+                        return Math.min(available, (jumpTools.visible ? jumpTools.width : 0) + extra)
+                    }
+                    x: (parent.width - width) / 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    layoutDirection: catalogue.compact ? Qt.LeftToRight : Qt.RightToLeft
+                    spacing: 6
+
+                    Row {
+                        id: jumpTools
+                        spacing: 6
+                        visible: root.showVolumes
+                        TextField {
+                            id: jumpField
+                            objectName: "volumeLaneJump"
+                            width: catalogue.compact ? 97 : 162
+                            height: 38
+                            leftPadding: 31; rightPadding: 8
+                            placeholderText: catalogue.compact ? qsTr("Jump to") : qsTr("Jump to volume")
+                            font.family: theme.ui; font.pixelSize: 12
+                            color: theme.ink; placeholderTextColor: theme.inkDim
+                            selectByMouse: true
+                            property bool missing: false
+                            onTextEdited: missing = false
+                            onAccepted: {
+                                const token = text.trim()
+                                if (!token) return
+                                let row = root.volumeRows.find(candidate => Vol.volumeToken(candidate).toLowerCase() === token.toLowerCase())
+                                if (!row && isFinite(Number(token)))
+                                    row = root.volumeRows.find(candidate => Number(candidate.number) === Number(token))
+                                if (!row) { missing = true; return }
+                                root.focusAtNumber(row.number, false)
+                                root.centreFlow(true)
+                                catalogue.forceLayout()
+                                catalogue.currentLane?.keyboardPrimary.forceActiveFocus(Qt.TabFocusReason)
+                                clear()
+                            }
+                            Accessible.name: qsTr("Jump to volume")
+                            background: Rectangle {
+                                radius: height / 2; color: theme.glassTint
+                                border.width: 1; border.color: jumpField.missing ? "#e6a3a3" : jumpField.activeFocus ? theme.gold : theme.edge
+                            }
+                            Image {
+                                x: 11; anchors.verticalCenter: parent.verticalCenter
+                                width: 14; height: 14; sourceSize: Qt.size(14, 14)
+                                source: "../assets/icons/search.svg"
+                            }
+                        }
+                        VaultLibraryButton {
+                            objectName: "volumeLaneSort"
+                            text: root._oldestFirst ? qsTr("Oldest first") : qsTr("Newest first")
+                            onClicked: {
+                                root._oldestFirst = !root._oldestFirst
+                                const count = root.volumeRows.length
+                                if (count > 0) root.focusAtIndex(root._oldestFirst ? 0 : count - 1, false)
+                            }
+                        }
+                        VaultLibraryButton {
+                            objectName: "volumeSelectToggle"
+                            text: root.selecting ? qsTr("Done") : qsTr("Select")
+                            onClicked: {
+                                if (root.selecting) root.clearSelection()
+                                else root.selecting = true
+                            }
+                        }
+                    }
+                    VaultLibraryButton {
+                        id: nextDownload
+                        objectName: "volumeDownloadNextAction"
+                        visible: root.selecting && root.nextBatch.numbers.length > 0
+                        text: qsTr("Download next 10")
+                        onClicked: root.requestNextMissing()
+                    }
+                    VaultLibraryButton {
+                        id: browseVault
+                        objectName: "tankobanBrowseVaultVolumes"
+                        visible: root.vaultFilesAvailable
+                        text: qsTr("Browse Vault files")
+                        quiet: true
+                        onClicked: root.vaultFilesRequested()
+                    }
+                }
+            }
+            Loader {
+                width: parent.width
+                active: !root.showVolumes && root.catalogueEmpty !== null
+                sourceComponent: root.catalogueEmpty
+            }
+    }
+
     Item {
         id: flowHead
         objectName: "volumeFlowHead"
@@ -616,7 +874,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         height: visible ? root.laneHeaderHeight : 0
-        visible: root.showVolumes || root.vaultFilesAvailable
+        visible: !root.volumeLaneMode && (root.showVolumes || root.vaultFilesAvailable)
 
         Row {
             visible: root.showVolumes
@@ -704,7 +962,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: root.actionBarHost ? parent.bottom : actionBar.top
-        visible: root.showVolumes
+        visible: !root.volumeLaneMode && root.showVolumes
         clip: true
 
         MangaCoverFlow {
@@ -713,7 +971,7 @@ Item {
             anchors.centerIn: parent
             width: parent.width
             height: Math.min(implicitHeight, parent.height)
-            volumes: root.volumeRows
+            volumes: root.volumeLaneMode ? [] : root.volumeRows
             gold: theme.gold
             allowCoverEdgeSpine: /(^|:)(23390|53390)$/.test(root.seriesId)
             coverFor: row => root.coverFor(row)

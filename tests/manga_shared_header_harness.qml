@@ -13,7 +13,7 @@ Item {
     function verifyChapterGeometry() {
         check(header.modeSwitchX === tankX, "mode switch x moved between modes")
         check(header.modeSwitchY === tankY, "mode switch y moved between modes")
-        check(header.height === 263, "shared header height changed")
+        check(header.modeSwitchY > header.libraryY && header.modeSwitchY + 50 <= header.height, "mode switch follows hero actions")
         check(header.libraryX < header.modeSwitchX, "Library must stay spatially separate from mode switch")
         console.log("MANGA_SHARED_HEADER_OK")
         Qt.exit(0)

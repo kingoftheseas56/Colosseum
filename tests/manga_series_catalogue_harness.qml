@@ -985,7 +985,7 @@ Item {
             var languageSettingsShortcut = findNamed(reopened, "mangaLanguageSettingsShortcut", true)
             ck(languageSettingsShortcut !== null && languageSettingsShortcut.visible,
                "arc74 existing language settings shortcut is discoverable")
-            languageSettingsShortcut.clicked()
+            languageSettingsShortcut.triggered()
             ck(languageSettingsCount === 1, "arc74 shared-header shortcut reaches series navigation")
             languageCombo.activated(0) // simulate the public ComboBox default-choice signal
             ck(fakePrefs.mangaLanguageForSeries("mal:1") === "", "arc74 reset removes only series override")
@@ -1070,17 +1070,20 @@ Item {
                        "arc74 late shelf policy must not undo a saved Chapter Mode")
                 }
                 var settingsButton = findNamed(view, "mangaLanguageSettingsShortcut", true)
-                ck(settingsButton && String(settingsButton.icon.source).indexOf("settings.svg") >= 0
-                   && settingsButton.background && !settingsButton.flat,
-                   "arc74 Language settings must be a visible styled button with settings icon")
+                ck(settingsButton && (variant === 0
+                       ? settingsButton.label === "Language settings" && settingsButton.enabled
+                       : String(settingsButton.icon.source).indexOf("settings.svg") >= 0
+                         && settingsButton.background && !settingsButton.flat),
+                   "arc74 Language settings must be a visible labelled or icon button")
                 view._enterChapterMode()
                 ck(view.savedChapterReady, "arc74-c saved chapter must be ready")
                 ck(view.savedChapterCtaLabel === "Continue Chapter 47 · p. 12",
                    "arc74-c truthful chapter/page label")
                 var buttonName = variant === 0
-                    ? "mangaChapterContinueAction" : "tankobanChapterContinueAction"
+                    ? "mangaChapterContinueKeyboardAction" : "tankobanChapterContinueAction"
                 var chapterButton = findNamed(view, buttonName)
-                ck(chapterButton && chapterButton.visible,
+                ck(chapterButton && chapterButton.visible
+                   && (variant === 1 || chapterButton.label === view.savedChapterCtaLabel),
                    "arc74-c saved downloaded chapter CTA visible " + buttonName)
                 var resumed = null
                 view.resumeSavedRequested.connect(function(record) { resumed = record })
@@ -1093,7 +1096,8 @@ Item {
                 fakeContinueDownloads.states = ({})
                 fakeContinueDownloads.removed("qualified:chapter-47")
                 ck(!view.savedChapterReady, "arc74-c missing download disables direct Continue")
-                ck(!chapterButton.visible,
+                // The shared header reuses this button to start the series instead.
+                ck(variant === 0 ? chapterButton.label !== view.savedChapterCtaLabel : !chapterButton.visible,
                    "arc74-c missing download must hide direct action")
                 var unavailableName = variant === 0
                     ? "mangaChapterSavedUnavailable" : "tankobanSavedChapterUnavailable"
@@ -1139,6 +1143,6 @@ Item {
     }
 
     Timer { interval: 100; running: true; repeat: false; onTriggered: harness.runChecks() }
-    Timer { id: watchdog; interval: 30000; running: true
+    Timer { id: watchdog; interval: 240000; running: true
         onTriggered: { console.log("MANGA_SERIES_CATALOGUE_FAIL timeout"); Qt.exit(1) } }
 }

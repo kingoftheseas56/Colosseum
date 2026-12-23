@@ -284,15 +284,11 @@ Item {
     }
 
     // Buffered Sharp Hero Layer A
-    Image {
+    VinylHeroImage {
         id: heroImgA
         objectName: "vinylArtistHeroImgA"
-        // CSS object-position: move the excess cropped extent by the focal fraction.
-        readonly property real imageRatio: implicitHeight > 0 ? implicitWidth / implicitHeight : 16 / 9
-        width: Math.max(root.width, root.height * imageRatio)
-        height: Math.max(root.height, root.width / imageRatio)
-        x: (root.width - width) * root.layerAFocalX
-        y: (root.height - height) * root.layerAFocalY
+        focalX: root.layerAFocalX
+        focalY: root.layerAFocalY
         source: root.layerASource
         sourceSize.width: 1920
         fillMode: Image.Stretch
@@ -308,15 +304,11 @@ Item {
     }
 
     // Buffered Sharp Hero Layer B
-    Image {
+    VinylHeroImage {
         id: heroImgB
         objectName: "vinylArtistHeroImgB"
-        // CSS object-position: move the excess cropped extent by the focal fraction.
-        readonly property real imageRatio: implicitHeight > 0 ? implicitWidth / implicitHeight : 16 / 9
-        width: Math.max(root.width, root.height * imageRatio)
-        height: Math.max(root.height, root.width / imageRatio)
-        x: (root.width - width) * root.layerBFocalX
-        y: (root.height - height) * root.layerBFocalY
+        focalX: root.layerBFocalX
+        focalY: root.layerBFocalY
         source: root.layerBSource
         sourceSize.width: 1920
         fillMode: Image.Stretch

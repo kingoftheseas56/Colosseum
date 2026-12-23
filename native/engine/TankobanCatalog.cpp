@@ -21,6 +21,8 @@
 #include <QDir>
 #include <QFile>
 #include <QSaveFile>
+#include <QStandardPaths>
+#include <QUuid>
 
 #include <limits>
 
@@ -126,6 +128,72 @@ void TankobanCatalog::closeForSwap()
     m_ok = false;
     if (wasOk)
         emit readyChanged();
+}
+
+QVariantMap TankobanCatalog::mangaMetadata(int malId) const
+{
+    const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (malId <= 0 || appData.isEmpty())
+        return {};
+
+    const QString path = QDir(appData).filePath(
+        QStringLiteral("catalog-vault/tankoban_manga_metadata.db"));
+    if (!QFileInfo(path).isFile())
+        return {};
+
+    QVariantMap volumes;
+    QVariantMap chapters;
+    QString banner;
+    const QString connection = QStringLiteral("tankoban_manga_metadata_")
+        + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    {
+        auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+        db.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=0"));
+        db.setDatabaseName(path);
+        if (db.open()) {
+            QSqlQuery query(db);
+            query.prepare(QStringLiteral(
+                "SELECT volume_number, title, summary, date, start, end, source, source_url, license "
+                "FROM manga_volumes WHERE mal_id = ?"));
+            query.addBindValue(malId);
+            if (query.exec()) {
+                while (query.next()) {
+                    volumes.insert(query.value(0).toString(), QVariantMap{
+                        {QStringLiteral("title"), query.value(1).toString()},
+                        {QStringLiteral("summary"), query.value(2).toString()},
+                        {QStringLiteral("date"), query.value(3).toString()},
+                        {QStringLiteral("start"), query.value(4).toString()},
+                        {QStringLiteral("end"), query.value(5).toString()},
+                        {QStringLiteral("source"), query.value(6).toString()},
+                        {QStringLiteral("sourceUrl"), query.value(7).toString()},
+                        {QStringLiteral("license"), query.value(8).toString()},
+                    });
+                }
+            }
+
+            if (query.prepare(QStringLiteral("SELECT banner FROM manga_banners WHERE mal_id = ?"))) {
+                query.addBindValue(malId);
+                if (query.exec() && query.next()) {
+                    const QUrl url(query.value(0).toString());
+                    if (url.scheme() == QStringLiteral("https") && url.host() == QStringLiteral("s4.anilist.co"))
+                        banner = url.toString();
+                }
+            }
+            query.prepare(QStringLiteral(
+                "SELECT chapter_number, title FROM manga_chapters WHERE mal_id = ?"));
+            query.addBindValue(malId);
+            if (query.exec()) {
+                while (query.next())
+                    chapters.insert(query.value(0).toString(), query.value(1).toString());
+            }
+        }
+    }
+    QSqlDatabase::removeDatabase(connection);
+
+    if (volumes.isEmpty() && chapters.isEmpty() && banner.isEmpty())
+        return {};
+    return {{QStringLiteral("volumes"), volumes}, {QStringLiteral("chapters"), chapters},
+            {QStringLiteral("banner"), banner}};
 }
 
 QVariantMap TankobanCatalog::seriesInfo(int malId) const

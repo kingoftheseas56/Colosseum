@@ -30,7 +30,7 @@ Item {
         id: titleNav
         root: page
         titleReady: !page.loading && (page.chapterMode || readingRoom.opacity > 0.01)
-        titlePrimary: page.chapterMode ? chapterSeriesView.keyboardContinue.keyboardAction : readingRoom.library.keyboardPrimary
+        titlePrimary: page.chapterMode ? chapterSeriesView.keyboardContinue : (readingRoom.keyboardHeader?.keyboardPrimary ?? readingRoom.library.keyboardPrimary)
         titleSections: page.chapterMode ? chapterSeriesView.titleKeyboardSections
             : [readingRoom.keyboardHeader, ...readingRoom.library.titleKeyboardSections]
     }
@@ -327,6 +327,9 @@ Item {
     readonly property var _tcInfo: (page._catalogRevision >= 0 && page.resolvedMalId > 0 && page.tankobanCatalogRef
                                      && (page.tankobanCatalogRef.ready() || (typeof page.tankobanCatalogRef.hasSeries === "function" && page.tankobanCatalogRef.hasSeries(page.resolvedMalId))))
         ? (page.tankobanCatalogRef.seriesInfo(page.resolvedMalId) || {}) : ({})
+    readonly property var mangaMetadata: page.resolvedMalId > 0 && page.tankobanCatalogRef
+        && typeof page.tankobanCatalogRef.mangaMetadata === "function"
+        ? page.tankobanCatalogRef.mangaMetadata(page.resolvedMalId) : ({})
     readonly property bool hasShelf: (_tcInfo.volumeCount || 0) > 0
     // vol1Ready reads TankobanVolumes directly (no new wiring — the existing seriesId-keyed
     // read every other TankobanVolumes consumer in this file already performs).
@@ -1201,7 +1204,7 @@ Item {
         page.score = row.score || 0
         var poster = (row.images && row.images.jpg) ? (row.images.jpg.large_image_url || "") : ""
         page.cover = poster
-        page.banner = poster    // the catalogue has no separate banner asset; reuse the poster
+        page.banner = page.mangaMetadata.banner || poster
     }
 
     // The catalogue-fed identity + masthead resolve (Slice 2, amended 2026-08-20). Fully
@@ -1395,6 +1398,8 @@ Item {
     // rows Hemanth's lock removes completely, and it had no live callers to migrate.
     MangaReadingRoom {
         id: readingRoom
+        chapterCount: page.chapterRows.length
+        volumeMetadata: page.mangaMetadata.volumes || ({})
         anchors.fill: parent
         z: 40
         visible: !page.loading && !page.chapterMode && page.malMatches.length === 0
@@ -1441,6 +1446,10 @@ Item {
 
     MangaChapterSeriesView {
         id: chapterSeriesView
+        volumeCount: Number(page._tcInfo.volumeCount || 0)
+        chapterTitles: page.mangaMetadata.chapters || ({})
+        savedProgress: Number(page.savedChapterEntry.progress || 0)
+        savedPage: Number(page.savedChapterEntry.resume?.page || 0)
         titleNavigator: titleNav
         anchors.fill: parent
         z: 45

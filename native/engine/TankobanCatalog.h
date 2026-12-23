@@ -50,6 +50,10 @@ public:
     // known count nor any baked volume rows.
     Q_INVOKABLE QVariantList volumes(int malId) const;
 
+    // Optional user-local metadata keyed by exact volume and chapter labels.
+    // Independent of catalogue readiness. Empty when the sidecar has no entry.
+    Q_INVOKABLE QVariantMap mangaMetadata(int malId) const;
+
     // Optional semantic enrichment. The caller owns the catalogue-vault path;
     // an empty cachePath keeps enrichment transient. Valid cached facts load
     // even with a null nam (offline). No endpoint means no network or cache.

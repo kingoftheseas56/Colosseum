@@ -24,6 +24,7 @@ Item {
         signal readyChanged()
     }
     component FakeTankobanCatalog: QtObject {
+        function volumes(id) { return Array.from({length:5}, (_,i) => ({number:String(i+1)})) }
         function ready() { return true }
         function seriesInfo(id) { return { "volumeCount": 5, "countBasis": "fixture" } }
     }
@@ -45,6 +46,7 @@ Item {
         signal failed(string volumeId, string reason)
         signal removed(string volumeId)
         signal synopsisReady(string volumeId)
+        function prepareSeries(context) {}
         function volumesForSeries(seriesId) { return seriesId === "mal:1" ? rows : [] }
         function statusOf(volumeId) {
             var state = states[String(volumeId)]
