@@ -108,12 +108,19 @@ TestCase {
         compare(T.wordAt(spans, 0), 0)
         compare(T.wordAt(spans, 900), 1, "stays through the pause")
         compare(T.wordAt([], 10), -1)
-        compare(T.wave(0, -1, 0), 0)
-        verify(T.wave(1, 1, 0) > T.wave(2, 1, 0))
-        compare(T.wave(5, 1, 0), 0)
-        compare(T.focus(spans, 1, 500), 1)
-        fuzzyCompare(T.focus(spans, 2, 500), .4, .001)
-        compare(T.focus(spans, 2, -1000), 1, "nothing fades before the line is read")
-        compare(T.focus(spans, 0, 2000), 1, "all of it is back afterwards")
+        for (const style of ["Blank", "Voice", "Brush", "Breath", "Magnetic", ""]) {
+            const done = T.lettering(style, spans, 0, 9000, 1)
+            compare([done.shown, done.scale, done.x, done.y, done.turn, done.heavy, done.flow], [1, 1, 0, 0, 0, 0, 1], style + " ends as drawn")
+        }
+        compare(T.lettering("Blank", spans, 2, -500, 0).shown, 0, "not said yet")
+        compare(T.lettering("Breath", spans, 2, -500, 0).shown, 1)
+        verify(T.lettering("Voice", spans, 0, spans[0][0] + 20, 1).scale > 1.3, "a shout lands")
+        verify(T.lettering("Voice", spans, 0, spans[0][0] + 20, 0).scale < 1.05, "talk does not")
+        compare(T.jolt("Blank", spans, 0, spans[0][0] + 60, 0).scale, 0, "talk leaves the bubble still")
+        verify(T.jolt("Blank", spans, 0, spans[0][0] + 60, 1).scale > 0)
+        compare(T.loudness([[0, 0, 9, 10]], 10), 0)
+        fuzzyCompare(T.loudness([[0, 0, 9, 15]], 10), 1, .001)
+        compare(T.loudness([[0, 0, 9, 90]], 10), 1.6)
+        compare(T.loudness([], 0), 0)
     }
 }

@@ -208,17 +208,66 @@ function wordAt(spans, ms) {
     return at
 }
 
-// Read Along's Ripple: a crest passing through the words, two either side.
-function wave(index, word, within) {
-    if (word < 0) return 0
-    var w = Math.max(0, 1 - Math.abs(index - word - within) / 1.85)
-    return w * w
+// ---- lettering. The letterer already drew how loud a line is; these perform it.
+
+// The usual height of a word on a page.
+function usual(panels) {
+    var all = []
+    ;(panels || []).forEach(function(p) { p.lines.forEach(function(l) { if (l.cut) l.cut.words.forEach(function(w) { all.push(w[3]) }) }) })
+    all.sort(function(a, b) { return a - b })
+    return all.length ? all[all.length >> 1] : 0
+}
+// 0 for ordinary talk, 1 when the lettering is drawn half as big again, at most 1.6.
+function loudness(words, usual) {
+    if (!words.length || !usual) return 0
+    var own = words.map(function(w) { return w[3] }).sort(function(a, b) { return a - b })
+    return clamp((own[own.length >> 1] / usual - 1.05) / .45, 0, 1.6)
 }
 
-// Read Along's Focus: the rest of the line fades back while a word is read, and returns when the line ends.
-function focus(spans, index, ms) {
-    if (!spans.length || !spans[index]) return 1
-    function during(from, to) { return clamp(Math.min(ms - from, to - ms) / 150 + 1, 0, 1) }
-    var next = spans[index + 1], reading = during(spans[0][0], spans[spans.length - 1][1])
-    return 1 - .6 * reading * (1 - during(spans[index][0], next ? next[0] : spans[index][1]))
+// How word `i` looks `ms` into its line: shown (0 hidden, 1 inked), scale, x, y (in word heights), turn
+// (degrees), heavy (0 to 1), flow (how much of it is inked). `height` is only used to keep long words calm.
+function lettering(style, spans, i, ms, loud) {
+    var o = { shown: 1, scale: 1, x: 0, y: 0, turn: 0, heavy: 0, flow: 1 }
+    if (!style || !spans[i]) return o
+    var from = spans[i][0], long = Math.max(120, spans[i][1] - from), next = spans[i + 1] ? spans[i + 1][0] : spans[i][1] + 180
+    var e = ms - from, live = e >= 0 && ms < next, after = clamp((ms - next) / 220, 0, 1)
+    if (style === "Magnetic") {
+        var lift = live ? pulse(e / long) : 0
+        o.scale = 1 + .07 * lift
+        o.y = -.18 * lift
+    } else if (style === "Breath") {
+        o.heavy = live ? Math.min(1, e / 90) : e > 0 ? 1 - after : 0
+        o.scale = 1 + (.05 + .1 * loud) * o.heavy
+    } else if (e < 0) {
+        o.shown = 0
+    } else if (style === "Brush") {
+        o.flow = clamp(e / (long * .92), 0, 1)
+        o.heavy = (1 - ease(clamp((e - long) / 420, 0, 1))) * Math.min(1, .55 + .45 * loud)
+    } else {   // Voice and Blank: talk surfaces, a shout lands and shakes for as long as it is said
+        var hard = Math.min(1, loud), soft = ease(clamp(e / 190, 0, 1))
+        var landed = 1 - Math.pow(1 - clamp(e / (110 + 40 * (1 - hard)), 0, 1), 3)
+        var shake = e < Math.min(long + 120, next - from) ? loud * .035 : 0
+        o.shown = hard > 0 ? clamp(e / 45, 0, 1) : soft
+        o.scale = 1 + (hard > 0 ? (.16 + .62 * loud) * (1 - landed) : 0) + (.02 + .05 * loud) * Math.sin(Math.min(1, e / 220) * Math.PI)
+        o.x = shake * Math.sin(e * .083 + i)
+        o.y = hard > 0 ? shake * Math.cos(e * .097) : .14 * (1 - soft)
+        o.turn = shake ? loud * .7 * Math.sin(e * .06) : 0
+        o.heavy = (live ? 1 : 1 - after) * soft * (.45 + .55 * hard)
+    }
+    return o
+}
+
+// What the word being said does to its bubble: { scale, x, y } with x and y in bubble heights.
+function jolt(style, spans, i, ms, loud) {
+    var o = { scale: 0, x: 0, y: 0 }
+    if (i < 0 || !spans[i]) return o
+    var e = ms - spans[i][0]
+    if (style === "Breath") o.scale = (.022 + .05 * loud) * Math.min(1, e / 90) * Math.exp(-Math.max(0, e - 90) / 260)
+    else if (style === "Voice" || style === "Blank") {
+        var hit = loud * Math.exp(-e / 130) * Math.min(1, e / 30)
+        o.scale = .035 * hit
+        o.x = .018 * hit * Math.sin(e * .09)
+        o.y = .02 * hit * Math.cos(e * .075)
+    }
+    return o
 }

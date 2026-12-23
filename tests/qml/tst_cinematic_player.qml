@@ -140,19 +140,20 @@ TestCase {
     function choice(p, name) { const b = findChild(p, "cinematic" + name); verify(b, name); return b }
     function test_effects_are_picked_and_kept() {
         const p = start()
-        compare(p.motions.length, 8)
+        compare(p.motions.length, 6)
+        compare(p.motion, "Blank", "the default")
         for (const motion of p.motions) { choice(p, "Motion" + motion).triggered(); compare(p.motion, motion) }
         for (const [name, key] of [["Bubbles", "bubbles"], ["Drift", "drift"], ["PageTurn", "pageTurn"]]) {
             verify(p[key])
             choice(p, name).triggered()
             verify(!p[key])
         }
-        p.motion = "Focus"
+        p.motion = "Voice"
         wait(700)   // Settings writes on a short delay
         const again = start()
-        compare(again.motion, "Focus")
+        compare(again.motion, "Voice")
         verify(!again.bubbles && !again.drift && !again.pageTurn)
-        again.motion = "Magnetic"; again.bubbles = again.drift = again.pageTurn = true
+        again.motion = "Blank"; again.bubbles = again.drift = again.pageTurn = true
         wait(700)
     }
     function settled(p) { tryVerify(() => p.pull === 1, 3000) }

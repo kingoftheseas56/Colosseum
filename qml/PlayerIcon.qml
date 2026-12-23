@@ -68,6 +68,10 @@ Item {
         case "bubbles":        return "message-circle"
         case "drift":          return "video"
         case "pageTurn":       return "book-open"
+        case "Blank":          return "file"
+        case "Voice":          return "audio-lines"
+        case "Brush":          return "brush"
+        case "Breath":         return "wind"
         default:
             console.warn("PlayerIcon: unmapped kind '" + k + "' -> circle-alert")
             return "circle-alert"

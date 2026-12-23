@@ -12,7 +12,6 @@ import QtQuick.Window
 import ".." as House
 import "CinematicTimeline.js" as Timeline
 import "ComicReaderState.js" as ComicReaderState
-import "../reader2/Reader2Logic.js" as ReadAlong
 
 FocusScope {
     id: root
@@ -46,15 +45,15 @@ FocusScope {
     property real elapsed: 0
     property bool playing: true
     property real rate: 1
-    // How a word shows it is being read: Read Along's own seven, or "" to leave the lettering still.
-    readonly property var motions: ReadAlong.motionEffects.concat([""])
-    property string motion: "Magnetic"
+    // How a line is performed as it is read, or "" to leave the lettering still.
+    readonly property var motions: ["Blank", "Voice", "Brush", "Breath", "Magnetic", ""]
+    property string motion: "Blank"
     property bool bubbles: true                 // speech rises off the page
     property bool drift: true                   // the camera keeps closing in on a held panel
     property bool pageTurn: true                // the leaf turns between spreads
     Settings {
         category: "cinematicReading"
-        property alias motion: root.motion
+        property alias lettering: root.motion
         property alias bubbles: root.bubbles
         property alias drift: root.drift
         property alias pageTurn: root.pageTurn
@@ -528,14 +527,14 @@ FocusScope {
                                                                : sinking ? 1 - Math.min(1, root.elapsed / 240) : 0))
                     readonly property real raised: root.bubbles ? lift : 0
                     visible: lift > 0
-                    x: b && root.sheet ? Timeline.pageX(root.pages, b.page) + cut.box[0] : 0
-                    y: cut.box[1] - height * .03 * raised
+                    x: b && root.sheet ? Timeline.pageX(root.pages, b.page) + cut.box[0] + jolt.x * height : 0
+                    y: cut.box[1] - height * .03 * raised + jolt.y * height
                     width: cut.box[2]; height: cut.box[3]
                     transform: Scale {
                         origin.x: balloon.width / 2
                         // A bubble near the top or bottom grows into the page, not off it.
                         origin.y: balloon.height * Timeline.clamp((balloon.cut.box[1] + balloon.height / 2) / 900, 0, 1)
-                        xScale: 1 + balloon.raised * (.08 + balloon.swell * (Timeline.clamp(420 / balloon.height, 1.1, 1.75) - 1.08))
+                        xScale: (1 + balloon.jolt.scale) * (1 + balloon.raised * (.08 + balloon.swell * (Timeline.clamp(420 / balloon.height, 1.1, 1.75) - 1.08)))
                         yScale: xScale
                     }
                     Image { id: bubble; anchors.fill: parent; source: balloon.cut.paper; asynchronous: true; mipmap: true; visible: false }
@@ -549,63 +548,42 @@ FocusScope {
                         shadowVerticalOffset: 7 * balloon.raised
                         shadowHorizontalOffset: 3 * balloon.raised
                     }
-                    // Where the reading is: the word, how far through it, and how far into the line (for Focus).
+                    // Where the reading is: the word, how far through it, and how far into the line.
                     readonly property var spans: b ? b.line.words : []
                     readonly property real spoken: shown ? root.sampled - 300 : speaking && !root.sample ? root.elapsed - b.travel : -1000
                     readonly property int word: Timeline.wordAt(spans, spoken)
-                    readonly property real within: word < 0 ? 0 : Timeline.clamp((spoken - spans[word][0]) / Math.max(1, spans[word][1] - spans[word][0]), 0, 1)
+                    readonly property real loud: b ? Timeline.loudness(cut.words, Timeline.usual(root.analysed[b.page])) : 0
+                    // Words not said yet: Blank leaves them out, Voice and Brush only pencil them in. The whole line
+                    // is there while the bubble rises and sinks, and on a paused page.
+                    readonly property bool said: !shown && !(speaking && !root.sample)
+                    readonly property real whole: said ? 1 : shown ? 0 : Math.max(root.pull, spoken < 0 ? 1 - lift : 0)
+                    readonly property real faint: Math.max(whole, root.motion === "Blank" ? 0 : .17)
+                    readonly property var jolt: root.bubbles && !said ? Timeline.jolt(root.motion, spans, word, spoken, loud) : ({ scale: 0, x: 0, y: 0 })
+                    Image { id: lettering; source: balloon.cut.ink; asynchronous: true; mipmap: true; visible: false }
                     Repeater {
-                        model: balloon.cut.words.length
-                        Item {
-                            id: word
+                        model: lettering.status === Image.Ready ? balloon.cut.words.length : 0
+                        ShaderEffect {
                             objectName: "cinematicWord"
                             required property int index
                             readonly property var spot: balloon.cut.words[index] || [0, 0, 1, 1]
-                            readonly property bool live: index === balloon.word
-                            readonly property real p: live ? balloon.within : 0
-                            readonly property real pulse: Timeline.pulse(p)
-                            readonly property real wave: root.motion === "Ripple" ? Timeline.wave(index, balloon.word, balloon.within) : 0
-                            readonly property bool typing: root.motion === "Typewriter" && live && p < 1
-                            readonly property int letters: Math.max(1, Math.round(width / (height * .62)))
-                            readonly property real typed: Math.min(letters, Math.floor(p * letters) + 1) / letters
-                            component Ink: Item {
-                                width: word.width; height: word.height; clip: true
-                                Image {
-                                    source: balloon.cut.ink; asynchronous: true; mipmap: true
-                                    x: -word.x; y: -word.y; width: balloon.width; height: balloon.height
-                                }
-                            }
-                            x: spot[0]; y: spot[1]; width: spot[2]; height: spot[3]
-                            opacity: root.motion === "Focus" ? Timeline.focus(balloon.spans, index, balloon.spoken) : 1
-                            Rectangle {
-                                visible: root.motion === "Ink" && word.live && word.p < 1
-                                x: -3; y: -2; width: (word.width + 6) * word.p; height: word.height + 4; radius: 4
-                                color: theme.gold; opacity: .75
-                            }
-                            Ink { visible: root.motion === "Magnetic" && word.pulse > 0; y: 1; opacity: .24 }
-                            Ink {
-                                readonly property real rise: root.motion === "Magnetic" ? .18 * word.pulse : .22 * word.wave
-                                opacity: word.typing ? .28 : 1
-                                y: -word.height * rise
-                                scale: 1 + (root.motion === "Magnetic" ? .07 : root.motion === "Breathe" ? Math.min(.16, .2 * word.height / word.width) : 0) * word.pulse
-                                transformOrigin: root.motion === "Breathe" ? Item.Center : Item.Bottom
-                            }
-                            Ink { visible: word.typing; width: word.width * word.typed }
+                            readonly property real pad: spot[3] * .1
+                            readonly property var act: Timeline.lettering(balloon.said ? "" : root.motion, balloon.spans, index, balloon.spoken, balloon.loud)
+                            property var source: lettering
+                            property real heavy: act.heavy
+                            property real flow: act.flow
+                            property real faint: balloon.faint
+                            property vector4d place: Qt.vector4d((spot[0] - pad) / balloon.width, (spot[1] - pad) / balloon.height, width / balloon.width, height / balloon.height)
+                            property vector4d word: Qt.vector4d((spot[0] - pad * .4) / balloon.width, (spot[1] - pad * .4) / balloon.height, (spot[2] + pad * .8) / balloon.width, (spot[3] + pad * .8) / balloon.height)
+                            property size press: Qt.size(spot[3] * .022 / balloon.width, spot[3] * .022 / balloon.height)
+                            fragmentShader: "../shaders/cinematic-ink.frag.qsb"
+                            width: spot[2] + 2 * pad; height: spot[3] + 2 * pad
+                            x: spot[0] - pad + act.x * spot[3]
+                            y: spot[1] - pad + act.y * spot[3]
+                            scale: act.scale
+                            rotation: act.turn
+                            opacity: Math.max(balloon.faint, act.shown)
+                            visible: opacity > 0
                         }
-                    }
-                    // Underline glides from word to word, and jumps to a new row.
-                    Rectangle {
-                        objectName: "cinematicUnderline"
-                        readonly property var to: balloon.cut.words[balloon.word] || null
-                        readonly property var from: to && balloon.cut.words[balloon.word - 1] || to
-                        readonly property real t: !to || Math.abs(from[1] - to[1]) > to[3] / 2 ? 1
-                            : Math.min(1, 1.24 * (1 - Math.pow(1 - balloon.within, 3)))
-                        visible: root.motion === "Underline" && to !== null
-                        x: to ? from[0] + (to[0] - from[0]) * t : 0
-                        y: to ? to[1] + to[3] + 1 : 0
-                        width: to ? from[2] + (to[2] - from[2]) * t : 0
-                        height: 3; radius: 1.5
-                        color: "#995800"
                     }
                 }
             }
@@ -760,12 +738,12 @@ FocusScope {
                 }
             }
         }
-        // How words move, on the left: one is picked. What else moves, on the right: each on or off.
+        // How lettering is performed, on the left: one is picked. What else moves, on the right: each on or off.
         Pane {
             objectName: "cinematicEffectsPanel"
             shown: root.paused && root.choosing
             frost: 3; smoke: .46
-            x: hud.width - width - 26; y: hud.height - height - 166; width: 186; height: 240
+            x: hud.width - width - 26; y: hud.height - height - 166; width: 186; height: 186
             Grid {
                 x: 9; y: 12; columns: 2
                 Repeater {
@@ -774,8 +752,8 @@ FocusScope {
                         required property string modelData
                         objectName: "cinematicMotion" + modelData
                         kind: modelData || "type"
-                        accessibleName: modelData ? qsTr("Word motion: %1").arg(modelData) : qsTr("Word motion: still")
-                        tip: modelData || qsTr("Still")
+                        accessibleName: qsTr("Lettering: %1").arg(tip)
+                        tip: ({ Blank: qsTr("Blank page"), Voice: qsTr("Voice"), Brush: qsTr("Brush"), Breath: qsTr("Breath"), Magnetic: qsTr("Magnetic") })[modelData] || qsTr("Still")
                         fill: root.motion === modelData ? theme.gold : "transparent"
                         onTriggered: root.motion = modelData
                     }
