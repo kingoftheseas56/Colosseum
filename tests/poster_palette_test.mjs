@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-const src = readFileSync(process.argv[2] || new URL("../qml/PosterPalette.js", import.meta.url), "utf8").replace(".pragma library", "")
+const src = readFileSync(new URL("../qml/PosterPalette.js", import.meta.url), "utf8").replace(".pragma library", "")
 const { pick, toLch, columns, rows } = new Function(src + "; return { pick, toLch, columns, rows }")()
 
 // 32x48 poster; paint(x, y) gives [r, g, b].
@@ -29,9 +29,10 @@ const faded = poster(() => [120, 110, 150])[0], loud = poster(() => [110, 30, 22
 assert.ok(loud.c > faded.c * 2, "a faded poster stays faded")
 
 assert.ok(poster((x, y) => [y * 5, y * 5, y * 5]).every(c => c.c < 0.03), "black and white stays neutral")
-const red = [210, 25, 25]
-const cover = poster((x, y) => y < 12 ? red : [250, 250, 250])
-assert.ok(cover[foot].c > 0.015 && near(cover[foot].h, hue(...red), 30), "white areas take a hint of the poster")
+const white = poster(() => [250, 250, 250])
+assert.ok(white.every(c => c.c < 0.03 && c.l > 0.55 && c.l < 0.75), "white stays white, dimmed enough to read over")
+const night = poster(() => [18, 20, 30])[0]
+assert.ok(night.l < 0.25, "dark posters stay dark")
 
 // Hemanth: orange turns his stomach. No poster may put it in the glow.
 for (let r = 0; r <= 255; r += 51) for (let g = 0; g <= 255; g += 51) for (let b = 0; b <= 255; b += 51)

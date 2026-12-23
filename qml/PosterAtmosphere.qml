@@ -1,5 +1,5 @@
-// A small map of the poster's own colours, blurred into one soft field. The colours
-// animate, so a new poster takes over from wherever the glow is.
+// The whole poster, extremely blurred: a few averaged cells stretched across the
+// window and softened. The cells animate, so a new poster takes over from wherever the glow is.
 import QtQuick
 import QtQuick.Effects
 import "PosterPalette.js" as Palette
@@ -116,7 +116,7 @@ Item {
         width: 96; height: 72
         scale: Math.max(ambient.width / 64, ambient.height / 40)
         source: field
-        blurEnabled: true; blur: 1; blurMax: 40
+        blurEnabled: true; blur: 1; blurMax: 32
         autoPaddingEnabled: false
         layer.enabled: true
         layer.textureSize: Qt.size(96, 72)
