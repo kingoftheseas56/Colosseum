@@ -185,6 +185,28 @@ function pulse(p) {
     return q < .5 ? 1 - 2 * q * q : 2 * (1 - q) * (1 - q)
 }
 
+// The word being read `ms` into a line; it stays the word through the pause after it. -1 before the first.
+function wordAt(spans, ms) {
+    var at = -1
+    for (var i = 0; i < spans.length && spans[i][0] <= ms; ++i) at = i
+    return at
+}
+
+// Read Along's Ripple: a crest passing through the words, two either side.
+function wave(index, word, within) {
+    if (word < 0) return 0
+    var w = Math.max(0, 1 - Math.abs(index - word - within) / 1.85)
+    return w * w
+}
+
+// Read Along's Focus: the rest of the line fades back while a word is read, and returns when the line ends.
+function focus(spans, index, ms) {
+    if (!spans.length || !spans[index]) return 1
+    function during(from, to) { return clamp(Math.min(ms - from, to - ms) / 150 + 1, 0, 1) }
+    var next = spans[index + 1], reading = during(spans[0][0], spans[spans.length - 1][1])
+    return 1 - .6 * reading * (1 - during(spans[index][0], next ? next[0] : spans[index][1]))
+}
+
 function clock(ms) {
     var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60
     var two = function(v) { return String(v).padStart(2, "0") }

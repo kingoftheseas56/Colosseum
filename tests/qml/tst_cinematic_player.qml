@@ -43,6 +43,8 @@ TestCase {
         { src: "", w: 600, start: 2, end: 3, x: 600 }, { src: "", w: 600, start: 2, end: 3, x: 0 }]
     readonly property var panels: [{ box: [0, 0, 600, 450], lines: [{ words: [[0, 300]], trails: false }] }, { box: [0, 450, 600, 450], lines: [] }]
 
+    // Settings needs a name to save under.
+    function initTestCase() { Qt.application.organization = "ColosseumTests"; Qt.application.name = "tst_cinematic_player" }
     function init() { history.last = null; history.kept = ({}); engine.closed = [] }
     function start() {
         const p = createTemporaryObject(player, test)
@@ -133,6 +135,18 @@ TestCase {
         p.ending = 20
         tryCompare(next, "count", 1)
         compare(next.signalArguments[0][0], "c2")
+    }
+    function test_word_motion_steps_through_all_and_is_kept() {
+        const p = start(), button = findChild(p, "cinematicMotion"), seen = []
+        for (const motion of p.motions) { p.motion = motion; verify(findChild(p, "cinematicMotion").kind.length > 0) }
+        compare(p.motion, "")
+        for (let i = 0; i < 8; ++i) { button.triggered(); seen.push(p.motion) }
+        compare(seen, ["Ink", "Breathe", "Ripple", "Typewriter", "Underline", "Focus", "Magnetic", ""])
+        p.motion = "Focus"
+        wait(700)   // Settings writes on a short delay
+        compare(start().motion, "Focus")
+        p.motion = "Magnetic"
+        wait(700)
     }
     function test_keyboard() {
         const p = start()

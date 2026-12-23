@@ -3,12 +3,14 @@
 // A plain video player over one sheet of paper. CinematicReader (C++) lays out the spreads and finds the
 // panels and speech; CinematicTimeline.js turns that into timed stops; this file draws them and is
 // the only thing that moves the clock. Approved mock: 2026-12-23, "Cinematic Reading v4".
+import QtCore
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Window
 import ".." as House
 import "CinematicTimeline.js" as Timeline
 import "ComicReaderState.js" as ComicReaderState
+import "../reader2/Reader2Logic.js" as ReadAlong
 
 FocusScope {
     id: root
@@ -45,6 +47,10 @@ FocusScope {
     property real elapsed: 0
     property bool playing: true
     property real rate: 1
+    // How a word shows it is being read: Read Along's own seven, or "" to leave the lettering still.
+    readonly property var motions: ReadAlong.motionEffects.concat([""])
+    property string motion: "Magnetic"
+    Settings { category: "cinematicReading"; property alias motion: root.motion }
     property real opening: 1800                 // ms of loading screen left
     property real ending: -1                    // ms until the next chapter; -1 while reading
     property int maxSeen: 0
@@ -356,15 +362,25 @@ FocusScope {
                         shadowVerticalOffset: 7 * balloon.lift
                         shadowHorizontalOffset: 3 * balloon.lift
                     }
+                    // Where the reading is: the word, how far through it, and how far into the line (for Focus).
+                    readonly property var spans: b ? b.line.words : []
+                    readonly property real spoken: speaking ? root.elapsed - b.travel : -1000
+                    readonly property int word: Timeline.wordAt(spans, spoken)
+                    readonly property real within: word < 0 ? 0 : Timeline.clamp((spoken - spans[word][0]) / Math.max(1, spans[word][1] - spans[word][0]), 0, 1)
                     Repeater {
                         model: balloon.cut.words.length
                         Item {
                             id: word
+                            objectName: "cinematicWord"
                             required property int index
                             readonly property var spot: balloon.cut.words[index] || [0, 0, 1, 1]
-                            readonly property var span: balloon.b && balloon.b.line.words[index] || [0, 1]
-                            readonly property real pulse: balloon.speaking
-                                ? Timeline.pulse((root.elapsed - balloon.b.travel - span[0]) / Math.max(1, span[1] - span[0])) : 0
+                            readonly property bool live: index === balloon.word
+                            readonly property real p: live ? balloon.within : 0
+                            readonly property real pulse: Timeline.pulse(p)
+                            readonly property real wave: root.motion === "Ripple" ? Timeline.wave(index, balloon.word, balloon.within) : 0
+                            readonly property bool typing: root.motion === "Typewriter" && live && p < 1
+                            readonly property int letters: Math.max(1, Math.round(width / (height * .62)))
+                            readonly property real typed: Math.min(letters, Math.floor(p * letters) + 1) / letters
                             component Ink: Item {
                                 width: word.width; height: word.height; clip: true
                                 Image {
@@ -373,9 +389,36 @@ FocusScope {
                                 }
                             }
                             x: spot[0]; y: spot[1]; width: spot[2]; height: spot[3]
-                            Ink { visible: word.pulse > 0; y: 1; opacity: .24 }
-                            Ink { y: -word.height * .18 * word.pulse; scale: 1 + .07 * word.pulse; transformOrigin: Item.Bottom }
+                            opacity: root.motion === "Focus" ? Timeline.focus(balloon.spans, index, balloon.spoken) : 1
+                            Rectangle {
+                                visible: root.motion === "Ink" && word.live && word.p < 1
+                                x: -3; y: -2; width: (word.width + 6) * word.p; height: word.height + 4; radius: 4
+                                color: theme.gold; opacity: .75
+                            }
+                            Ink { visible: root.motion === "Magnetic" && word.pulse > 0; y: 1; opacity: .24 }
+                            Ink {
+                                readonly property real rise: root.motion === "Magnetic" ? .18 * word.pulse : .22 * word.wave
+                                opacity: word.typing ? .28 : 1
+                                y: -word.height * rise
+                                scale: 1 + (root.motion === "Magnetic" ? .07 : root.motion === "Breathe" ? Math.min(.16, .2 * word.height / word.width) : 0) * word.pulse
+                                transformOrigin: root.motion === "Breathe" ? Item.Center : Item.Bottom
+                            }
+                            Ink { visible: word.typing; width: word.width * word.typed }
                         }
+                    }
+                    // Underline glides from word to word, and jumps to a new row.
+                    Rectangle {
+                        objectName: "cinematicUnderline"
+                        readonly property var to: balloon.cut.words[balloon.word] || null
+                        readonly property var from: to && balloon.cut.words[balloon.word - 1] || to
+                        readonly property real t: !to || Math.abs(from[1] - to[1]) > to[3] / 2 ? 1
+                            : Math.min(1, 1.24 * (1 - Math.pow(1 - balloon.within, 3)))
+                        visible: root.motion === "Underline" && to !== null
+                        x: to ? from[0] + (to[0] - from[0]) * t : 0
+                        y: to ? to[1] + to[3] + 1 : 0
+                        width: to ? from[2] + (to[2] - from[2]) * t : 0
+                        height: 3; radius: 1.5
+                        color: "#995800"
                     }
                 }
             }
@@ -573,6 +616,16 @@ FocusScope {
                 text: root.rate + "×"
                 color: root.paper; font.family: theme.ui; font.pixelSize: 15; font.weight: Font.Bold
             }
+        }
+
+        Symbol {
+            objectName: "cinematicMotion"
+            visible: !root.ended
+            anchors.right: parent.right; anchors.rightMargin: 28
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 134
+            kind: root.motion || "type"
+            accessibleName: root.motion ? qsTr("Word motion: %1").arg(root.motion) : qsTr("Word motion: still")
+            onTriggered: root.motion = root.motions[(root.motions.indexOf(root.motion) + 1) % root.motions.length]
         }
 
         component Clock: Text {

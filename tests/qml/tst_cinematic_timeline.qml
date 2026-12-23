@@ -88,4 +88,19 @@ TestCase {
         verify(low[1] > top[1] + 100)
     }
     function test_clock() { compare(T.clock(65999), "1:05"); compare(T.clock(3661000), "1:01:01") }
+
+    function test_word_motions_follow_the_word_being_read() {
+        const spans = [[0, 300], [300, 700], [1200, 1500]]
+        compare(T.wordAt(spans, -1000), -1)
+        compare(T.wordAt(spans, 0), 0)
+        compare(T.wordAt(spans, 900), 1, "stays through the pause")
+        compare(T.wordAt([], 10), -1)
+        compare(T.wave(0, -1, 0), 0)
+        verify(T.wave(1, 1, 0) > T.wave(2, 1, 0))
+        compare(T.wave(5, 1, 0), 0)
+        compare(T.focus(spans, 1, 500), 1)
+        fuzzyCompare(T.focus(spans, 2, 500), .4, .001)
+        compare(T.focus(spans, 2, -1000), 1, "nothing fades before the line is read")
+        compare(T.focus(spans, 0, 2000), 1, "all of it is back afterwards")
+    }
 }
