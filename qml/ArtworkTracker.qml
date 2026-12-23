@@ -20,7 +20,8 @@ Item {
         keyboard = false
         havePointer = true
         location = p
-        settle.restart()
+        // Keep up with a moving pointer instead of waiting for it to stop.
+        if (!settle.running) settle.start()
     }
     HoverHandler {
         parent: tracker.scene
@@ -137,7 +138,7 @@ Item {
     }
     Timer {
         id: settle
-        interval: 85
+        interval: 60
         onTriggered: {
             const root = tracker.surface
             if (!tracker.enabled || !root?.visible || !root.enabled) return

@@ -32,7 +32,8 @@ Item {
     function followArtwork() {
         if (visible && displayedCover && Window.window?.followPoster) Window.window.followPoster(displayedCover)
     }
-    HoverHandler { onHoveredChanged: if (hovered) tile.followArtwork() }
+    readonly property alias pointerInside: artworkHover.hovered
+    HoverHandler { id: artworkHover; onHoveredChanged: if (hovered) tile.followArtwork() }
     onEffectiveKeyboardFocusedChanged: if (effectiveKeyboardFocused) followArtwork()
     property string variant: "world"      // "home" | "world"
     property var entry: ({})              // Progress record: id/kind/title|caption/sub/cover/c1/c2/progress/watched

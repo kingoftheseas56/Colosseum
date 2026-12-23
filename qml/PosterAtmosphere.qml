@@ -1,13 +1,18 @@
-// Only the two small colour fields crossfade. The original poster is never
-// blurred at window resolution. Retain the last good field during a cache miss.
+// Three colours picked from the poster, blurred into one soft field. The colours
+// animate, so a new poster takes over from wherever the glow is.
 import QtQuick
 import QtQuick.Effects
+import "PosterPalette.js" as Palette
 
 Item {
     id: ambient
     property string requested: ""
-    property int front: -1
+    // The poster whose colours are showing.
+    property string shown: ""
     property bool allowed: true
+    // The Home shelf's manga and comics tints are available even on a cold offline launch.
+    property var colors: ["#532f49", "#162236", "#6a4a32"]
+    property var known: ({})
     // On Universe pages the existing painting is the resting state.
     property bool universeLighting: false
     readonly property string lightingSource: universeLighting && visible && Window.window
@@ -15,86 +20,96 @@ Item {
     function updateLighting() {
         if (!universeLighting) return
         if (lightingSource) follow(lightingSource)
-        else {
-            settle.stop()
-            requested = ""
-        }
+        else requested = ""
     }
     onLightingSourceChanged: Qt.callLater(updateLighting)
-    opacity: !allowed ? 0 : !universeLighting ? 0.68 : requested && front >= 0 ? 0.40 : 0
+    opacity: !allowed ? 0 : !universeLighting ? 0.68 : requested && shown ? 0.40 : 0
     Behavior on opacity { NumberAnimation { duration: ambient.universeLighting ? 650 : 360 } }
-    // The Home shelf's manga and comics tints are available even on a cold offline launch.
-    Rectangle {
-        anchors.fill: parent
-        opacity: Math.max(0, 1 - first.opacity - second.opacity)
-        visible: !ambient.universeLighting && opacity > 0.001
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: "#532f49" }
-            GradientStop { position: 0.53; color: "#162236" }
-            GradientStop { position: 1; color: "#6a4a32" }
-        }
-    }
     function seed(cover) {
-        if (front < 0 && !requested) follow(cover)
+        if (!shown && !requested) follow(cover)
     }
     function follow(cover) {
         if (!allowed || !cover) return
         const resolved = String(Qt.resolvedUrl(cover))
         if (requested === resolved) return
         requested = resolved
-        settle.restart()
+        if (known[resolved]) show(resolved, known[resolved])
+        else if (String(photo.source) === resolved) photo.read()
+        else photo.source = resolved
     }
-    Timer {
-        id: settle
-        interval: 115
-        onTriggered: {
-            if (fade.running) { restart(); return }
-            const layer = ambient.front === 0 ? second : first
-            layer.source = ambient.requested
-            layer.check()
+    function show(url, picked) {
+        if (picked.length !== 3) return
+        known[url] = picked
+        if (url !== requested) return
+        colors = picked
+        shown = url
+    }
+    Image {
+        id: photo
+        visible: false
+        width: 32; height: 48
+        // The same decode as a ContinueTile poster, so Qt hands over the picture
+        // already on screen. Any other size queues a second download behind the covers.
+        sourceSize.width: 296; sourceSize.height: 444
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        function read() {
+            const url = String(source)
+            if (url !== ambient.requested) return
+            if (status === Image.Error) ambient.requested = ""
+            if (status !== Image.Ready) return
+            if (!grabToImage(result => {
+                // The source may have moved on before this frame was drawn.
+                if (url !== ambient.requested || url !== String(photo.source)) return
+                reader.grab = result
+                reader.poster = url
+                reader.loadImage(result.url)
+                // A grab is already in memory, so Qt sends no imageLoaded for it.
+                reader.requestPaint()
+            })) ambient.requested = ""
+        }
+        onStatusChanged: Qt.callLater(read)
+    }
+    Canvas {
+        id: reader
+        property var grab: null
+        property string poster
+        visible: false
+        width: 32; height: 48
+        renderStrategy: Canvas.Immediate
+        onPaint: {
+            if (!grab || !isImageLoaded(grab.url)) return
+            const ctx = getContext("2d")
+            ctx.clearRect(0, 0, width, height)
+            ctx.drawImage(grab.url, 0, 0, width, height)
+            const picked = Palette.pick(ctx.getImageData(0, 0, width, height).data, width)
+            unloadImage(grab.url)
+            grab = null
+            ambient.show(poster, picked)
         }
     }
-    component Field: Item {
+    Item {
         id: field
-        property alias source: photo.source
-        function check() {
-            if (photo.status === Image.Error && String(photo.source) === ambient.requested)
-                ambient.requested = ""
-            if (photo.status !== Image.Ready || String(photo.source) !== ambient.requested) return
-            if (field.opacity === 1 || fade.running) return
-            ambient.front = field === first ? 0 : 1
-            fade.restart()
+        visible: false
+        width: 96; height: 72
+        component Tone: Rectangle {
+            required property int tone
+            color: ambient.colors[tone]
+            Behavior on color { ColorAnimation { duration: 420; easing.type: Easing.OutCubic } }
         }
-        anchors.fill: parent
-        opacity: 0
-        Image {
-            id: photo
-            visible: false
-            width: 96; height: 72
-            sourceSize: Qt.size(144,144)
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            onStatusChanged: field.check()
-        }
-        MultiEffect {
-            anchors.centerIn: parent
-            width: 96; height: 72
-            scale: Math.max(field.width / 64, field.height / 40)
-            source: photo
-            blurEnabled: true; blur: 1; blurMax: 32
-            saturation: 0.68; brightness: ambient.universeLighting ? 0.02 : -0.12
-            autoPaddingEnabled: false
-            layer.enabled: true
-            layer.textureSize: Qt.size(96,72)
-            layer.smooth: true
-        }
+        Tone { tone: 1; anchors.fill: parent }
+        Tone { tone: 0; x: -20; y: -24; width: 72; height: 72; radius: 36 }
+        Tone { tone: 2; x: 46; y: 24; width: 72; height: 72; radius: 36 }
     }
-    Field { id: first }
-    Field { id: second }
-    ParallelAnimation {
-        id: fade
-        NumberAnimation { target: first; property: "opacity"; to: ambient.front === 0 ? 1 : 0; duration: 880 }
-        NumberAnimation { target: second; property: "opacity"; to: ambient.front === 1 ? 1 : 0; duration: 880 }
+    MultiEffect {
+        anchors.centerIn: parent
+        width: 96; height: 72
+        scale: Math.max(ambient.width / 64, ambient.height / 40)
+        source: field
+        blurEnabled: true; blur: 1; blurMax: 64
+        autoPaddingEnabled: false
+        layer.enabled: true
+        layer.textureSize: Qt.size(96, 72)
+        layer.smooth: true
     }
 }

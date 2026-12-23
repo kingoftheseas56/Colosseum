@@ -675,6 +675,8 @@ Item {
                 for (const cell of grid.children) {
                     if (!(cell instanceof Loader) || !cell.item?.displayedCover) continue
                     const tile = cell.item
+                    // The poster under the pointer outranks the one nearest the middle.
+                    if (tile.pointerInside) { surface.follow(tile.displayedCover); return }
                     const p = tile.mapToItem(scroll,tile.width/2,tile.height/2)
                     const distance = Math.abs(p.y-scroll.height*0.43)+Math.abs(p.x-scroll.width/2)*0.12
                     if (distance<closest) { closest=distance;source=tile.displayedCover }
