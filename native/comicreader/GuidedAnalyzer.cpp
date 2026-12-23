@@ -862,6 +862,16 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source) {
         page.size = rgb.size();
         std::stable_sort(regions.begin(), regions.end(), [](const Box &a, const Box &b) { return a[1] < b[1]; });
         panels = orderPanels(panels, W > H);
+        {   // Story lettering sits in balloons; titles, contents and credits do not. Fitted on 13 manga.
+            const int drawn = int(panels.size()), texts = int(regions.size());
+            const int inside = int(std::count_if(regions.begin(), regions.end(), [&](const Box &r) {
+                return std::any_of(balloons.begin(), balloons.end(), [&](const Box &b) {
+                    return mid(r, 0) > b[0] && mid(r, 0) < b[2] && mid(r, 1) > b[1] && mid(r, 1) < b[3]; });
+            }));
+            const bool spoken = inside && 2 * inside >= texts;
+            page.front = texts ? !(spoken && (drawn > 1 || (inside > 1 && balloons.size() > 1))) : drawn < 3;
+            page.back = texts ? texts >= 3 && !spoken && drawn <= 3 : !drawn;
+        }
         if (panels.empty()) panels.push_back({0, 0, 1, 1});
 
         const int n = int(regions.size());

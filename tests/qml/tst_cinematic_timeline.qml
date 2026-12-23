@@ -29,6 +29,27 @@ TestCase {
         compare(after.beats[T.relocate(after, before.beats[1])].key, "0:0:0")
         compare(after.beats[T.relocate(after, before.beats[7])].key, "2:0:0")
     }
+    // A cover and contents at the front, credits at the back, like title cards.
+    function test_title_cards() {
+        const book = [0, 1, 2, 3, 4, 5].map(n => ({ w: 600, start: n, end: n, x: 0 }))
+        const look = (front, back) => [Object.assign({ front: front, back: back }, panels[0]), panels[1]]
+        const cover = look(true, true), story = look(false, false)
+        const t = T.build(book, { 0: cover, 1: cover, 2: story, 3: cover, 4: story, 5: cover })
+        const on = n => t.beats.filter(b => b.page === n)
+        compare(on(0).map(b => b.key).join(" "), "0:open 0:card 0:close")
+        compare(on(5).map(b => b.key).join(" "), "5:open 5:card 5:close")
+        verify(on(1).every(b => b.whole) && on(2).some(b => b.line))
+        verify(on(3).some(b => b.line), "a quiet page inside the story is still read")
+        verify(on(0)[0].duration + on(0)[1].duration + 1100 < 2600, "it turns after about two seconds")
+        // Until the first page is analysed nothing is known about the run.
+        verify(T.build(book, { 1: cover }).beats.some(b => b.page === 1 && b.line))
+        // A book that looks like covers throughout is read as usual.
+        const odd = T.build(book, { 0: cover, 1: cover, 2: cover, 3: cover, 4: story, 5: story })
+        verify(odd.beats.some(b => b.page === 0 && b.line))
+        // The wait on a page gives way to its card.
+        const before = T.build(book, {}), after = T.build(book, { 0: cover })
+        compare(after.beats[T.relocate(after, before.beats[1])].key, "0:card")
+    }
     function test_failed_page_is_shown_whole() {
         compare(keys(T.build(pages, { 0: [] })).slice(0, 21), "0:open 0:page 0:close")
     }

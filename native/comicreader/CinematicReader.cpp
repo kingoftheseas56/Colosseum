@@ -33,7 +33,7 @@ namespace {
 constexpr int kAhead = 8;            // pages analysed beyond the one being read
 constexpr int kKept = 2000;          // remembered pages, about 60 KB each
 constexpr double kPageHeight = 900;
-constexpr auto kVersion = "1";       // raise when the analysis changes, so old results are not reused
+constexpr auto kVersion = "2";       // raise when the analysis changes, so old results are not reused
 
 QByteArray bytesOf(const CinematicSource &page) {
     if (!page.entry.isEmpty()) return MangaTankoban::ComicArchive::readEntry(page.file, page.entry);
@@ -117,7 +117,9 @@ QVariantList panelsOf(const GuidedPage &page, const QDir &home) {
             }
             lines.append(out);
         }
-        panels.append(QVariantMap{{"box", box(panel.box, w, kPageHeight)}, {"lines", lines}});
+        QVariantMap out{{"box", box(panel.box, w, kPageHeight)}, {"lines", lines}};
+        if (panels.isEmpty()) { out.insert("front", page.front); out.insert("back", page.back); }   // about the whole page
+        panels.append(out);
     }
     return panels;
 }

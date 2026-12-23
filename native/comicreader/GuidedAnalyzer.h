@@ -41,6 +41,9 @@ struct GuidedPanel {
 struct GuidedPage {
     QSize size;
     QVector<GuidedPanel> panels;   // reading order; empty means the analysis failed
+    // Looks like a cover, contents or credits page. Only a run of these at the very start (or end) of a
+    // book means anything; a silent story page can look the same.
+    bool front = false, back = false;
     QString error;
 };
 

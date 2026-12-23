@@ -14,14 +14,31 @@ function whole(n, name, travel, duration) {
     return { key: n + ":" + name, page: n, panel: null, whole: true, line: null, travel: travel, duration: duration }
 }
 
+// Covers, contents and credits are shown whole for a moment, like title cards, and never read out.
+// They are the unbroken run of such pages at either end; each page's first panel carries the page's look.
+function titleCards(pages, analysed) {
+    var cards = {}, count = pages.length
+    function run(side, from, step) {
+        var found = []
+        for (var n = from; n >= 0 && n < count && analysed[n] && analysed[n].length && analysed[n][0][side] === true; n += step) found.push(n)
+        // Half a book of title cards is a story this rule cannot see.
+        if (2 * found.length <= count) found.forEach(function(n) { cards[n] = true })
+    }
+    run("front", 0, 1)
+    run("back", count - 1, -1)
+    return cards
+}
+
 // `panels` is undefined until the page is analysed, and empty when that failed.
-function pageBeats(pages, n, panels, guess) {
+function pageBeats(pages, n, panels, guess, card) {
     var page = pages[n], out = []
     if (n === page.start) out.push(whole(n, "open", 0, page.w > 900 ? 1300 : 1000))
     if (!panels) {
         var wait = whole(n, "wait", 0, guess || GUESS)
         wait.waiting = true
         out.push(wait)
+    } else if (card) {
+        out.push(whole(n, "card", 0, 300))
     } else if (!panels.length) {
         out.push(whole(n, "page", 540, 5000))
     } else for (var p = 0; p < panels.length; ++p) {
@@ -48,15 +65,15 @@ function pageBeats(pages, n, panels, guess) {
 
 // { beats, at (when each starts), first (each page's first beat), total }
 function build(pages, analysed) {
-    var known = 0, spent = 0, n, b
-    for (n = 0; n < pages.length; ++n) if (analysed[n]) {
+    var known = 0, spent = 0, n, b, cards = titleCards(pages, analysed)
+    for (n = 0; n < pages.length; ++n) if (analysed[n] && !cards[n]) {
         ++known
         pageBeats(pages, n, analysed[n]).forEach(function(b) { spent += b.duration })
     }
     var t = { beats: [], at: [], first: [], total: 0 }
     for (n = 0; n < pages.length; ++n) {
         t.first.push(t.beats.length)
-        var beats = pageBeats(pages, n, analysed[n], known ? spent / known : GUESS)
+        var beats = pageBeats(pages, n, analysed[n], known ? spent / known : GUESS, cards[n])
         for (b = 0; b < beats.length; ++b) {
             t.beats.push(beats[b])
             t.at.push(t.total)
