@@ -2214,10 +2214,11 @@ void AccountController::handleRefreshReply(
 
     if (reply.networkError
         || (!isSuccess(reply)
-            && reply.statusCode >= 500
-            && reply.statusCode < 600)) {
-        // Transient server conditions (5xx) retry like offline instead of
-        // parking the session in terminal Error for the rest of the run.
+            && (reply.statusCode == 429
+                || (reply.statusCode >= 500 && reply.statusCode < 600)))) {
+        // Transient server conditions (5xx, and the 429 the host sends while it
+        // wakes a sleeping service) retry like offline instead of parking the
+        // session in terminal Error for the rest of the run.
         setMode(Mode::Offline);
         setSyncStateValue(SyncState::Retrying);
         setRestoreStageValue(RestoreStage::Offline);

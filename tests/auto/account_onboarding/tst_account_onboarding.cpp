@@ -284,6 +284,7 @@ private slots:
     void ordinarySignInPreparesAccountProfileBeforeCredentialAdoption();
     void unnamedAccountRestoresAndRemembersChosenUsername();
     void rememberedAccountOpensProfileBeforeOfflineRefresh();
+    void rememberedAccountStaysSignedInWhileHostWakes();
     void offlineLogoutQueuesRevocationAndSealsProfile();
     void bearerRevocationLocksOnlyAfterRefreshAuthorityConfirms();
     void sealFailureFailsClosedAfterServerLogout();
@@ -732,6 +733,34 @@ rememberedAccountOpensProfileBeforeOfflineRefresh() {
         fixture.credentials
             .loadActive()
             .has_value());
+}
+
+// The host answers 429 with a plain-text body while it wakes a sleeping service.
+void tst_account_onboarding::
+rememberedAccountStaysSignedInWhileHostWakes() {
+    ScopedEnvironmentVariable restore("COLOSSEUM_APPDATA_TAG");
+    ControllerFixture fixture;
+    RecordingProfileCoordinator profiles;
+    fixture.controller->setProfileCoordinator(&profiles);
+
+    StoredAccountCredential credential;
+    credential.accountId = QString::fromLatin1(kAccountId);
+    credential.deviceId = QString::fromLatin1(kDeviceId);
+    credential.refreshToken = QByteArrayLiteral("remembered-refresh");
+    QVERIFY(fixture.credentials.saveActive(credential));
+
+    AccountTransportReply waking = okReply(429);
+    waking.errorCode = QStringLiteral("service_error");
+    fixture.transport->enqueueReply(
+        QByteArrayLiteral("POST"),
+        QStringLiteral("/v1/sessions/refresh"),
+        waking);
+
+    fixture.controller->restoreRememberedSession();
+
+    QTRY_VERIFY(fixture.controller->mode() != QStringLiteral("restoring"));
+    QCOMPARE(fixture.controller->mode(), QStringLiteral("offline"));
+    QVERIFY(fixture.credentials.loadActive().has_value());
 }
 
 void tst_account_onboarding::
