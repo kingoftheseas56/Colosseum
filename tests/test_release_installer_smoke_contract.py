@@ -81,7 +81,7 @@ class ReleaseInstallerSmokeContract(unittest.TestCase):
         main = (ROOT / 'native/main.cpp').read_text(encoding='utf-8')
         self.assertIn('--version', main)
         for token in ('DisplayVersion', 'Qt6Core.dll', 'qwindows.dll', 'qwebp.dll',
-                      'QtWebEngineProcess.exe', 'stremio-runtime.exe', 'COLOSSEUM_APPDATA_TAG',
+                      'QtWebEngineProcess.exe', 'colosseum-stream.exe', 'COLOSSEUM_APPDATA_TAG',
                       'uninstall.exe', 'SHA256'):
             self.assertIn(token, script)
 

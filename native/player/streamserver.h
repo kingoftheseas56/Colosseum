@@ -1,12 +1,10 @@
 // StreamServer — turns a torrent (infoHash + fileIdx) into a localhost HTTP URL mpv can play.
 //
-// It does NOT reimplement torrent streaming: it runs Stremio's proven stream-server
-// runtime (`stremio-runtime[.exe] server.js`) as a child process when no official
-// Stremio Service is already answering on :11470. The runtime binds
-// http://127.0.0.1:<port>/<infoHash>/<fileIdx> and we surface that URL to QML.
+// It runs Colosseum's own engine (native/streamengine, `colosseum-stream`) as a child
+// process. The engine serves http://127.0.0.1:<port>/<infoHash>/<fileIdx> and we surface
+// that URL to QML.
 //
-// Lifecycle: lazy — the 88 MB runtime is only spawned on the FIRST play() call, so a
-// session that never watches anything never pays for it. Killed on app exit.
+// Lifecycle: started by warmUp() or the first play() call, killed on app exit.
 //
 // QML contract (exposed as the context property `Stream`):
 //   Stream.play(infoHash, fileIdx)      -> eventually emits streamReady(url, infoHash, fileIdx)
@@ -50,6 +48,7 @@ class StreamServer : public QObject
 public:
     explicit StreamServer(QObject *parent = nullptr);
 #if !defined(Q_OS_ANDROID) && !defined(COLOSSEUM_ANDROID_NUVIO_BACKEND)
+    // Tests: use the engine already listening on this port instead of launching one.
     StreamServer(quint16 servicePort, QObject *parent);
     // Available only while delivering streamReady for this exact video.
     Q_INVOKABLE QVariantList bundledSubtitles(const QString &videoUrl) const;
@@ -105,9 +104,7 @@ public:
     // That is why the SAME years-old torrent with a constant ~100 seeders loaded in a split second
     // sometimes and took minutes other times: with 100 full seeders piece availability is never the
     // constraint -- being CONNECTED is. (The seed count is a tracker scrape: it says those peers
-    // exist, not that we have reached them.) Idempotent; adopt-first still wins when the official
-    // Stremio Service already owns :11470. This is what the Stremio app does -- we ship its identical
-    // runtime and were simply starting it later. (2026-07-30, Theatre lane)
+    // exist, not that we have reached them.) Idempotent. (2026-07-30, Theatre lane)
     Q_INVOKABLE void warmUp();
 
     // The URL for an already-registered stream, or "" if the runtime isn't up yet.
@@ -161,17 +158,16 @@ private:
     };
 
 
-    void ensureStarted();                 // adopt a running official server, else launch our own
-    void launchChild();                   // spawn the platform Stremio runtime + server.js ourselves
+    void ensureStarted();                 // launch the engine unless it is already up
+    void launchChild();                   // spawn colosseum-stream
     void setEngineUnavailable(bool unavailable);
     void markEngineUnavailable(const QString &message);
-    QString findRuntimeDir() const;       // first dir containing this platform's runtime + server.js
     void onStdout();                      // scrape the "EngineFS server started at …:<port>" line
     void flushPending();
     void registerThenReady(const Pending &pending);  // POST /create, then emit URL
     void recoverDeadServer(int failedPort); // retire the matching unreachable server and retry once
     void pollStats();                     // one stats.json GET; single-flight behind m_statsInflight
-    void pushTunedSettings();             // raise the runtime's swarm caps, THEN flush pending streams
+    void pushTunedSettings();             // raise the engine's connection limit, THEN flush pending streams
     void startManifest(const QString &token, quint64 generation);
     void failRequest(const QString &token, quint64 generation, const QString &message);
     struct ScopedRequest {
@@ -187,7 +183,7 @@ private:
     quint64 m_requestGeneration = 0;
     QPair<QString, QVariantList> m_readySubtitles;
     quint64 m_playGeneration = 0;
-    quint16 m_servicePort = 11470;
+    quint16 m_servicePort = 0;
 
     QProcess *m_proc = nullptr;
     QNetworkAccessManager *m_nam = nullptr;

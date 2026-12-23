@@ -5039,9 +5039,9 @@ endforeach()
 # Stream runtime lifecycle contract: missing or wedged packaged runtimes are
 # actionable installation failures, and a lost listener restarts pending work.
 # The fake child is local and deterministic; no torrent network is involved.
-add_executable(fake_stremio_runtime auto/player/fake_stremio_runtime.cpp)
-target_link_libraries(fake_stremio_runtime PRIVATE Qt6::Core Qt6::Network)
-set_target_properties(fake_stremio_runtime PROPERTIES
+add_executable(fake_stream_engine auto/player/fake_stream_engine.cpp)
+target_link_libraries(fake_stream_engine PRIVATE Qt6::Core Qt6::Network)
+set_target_properties(fake_stream_engine PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
 
 add_executable(tst_stream_server_failfast
@@ -5052,13 +5052,12 @@ target_include_directories(tst_stream_server_failfast PRIVATE "${COLOSSEUM_NATIV
 target_link_libraries(tst_stream_server_failfast PRIVATE Qt6::Core Qt6::Network Qt6::Test)
 target_compile_definitions(tst_stream_server_failfast PRIVATE
     COLOSSEUM_STREAM_START_TIMEOUT_MS=500)
-add_dependencies(tst_stream_server_failfast fake_stremio_runtime)
+add_dependencies(tst_stream_server_failfast fake_stream_engine)
 if(TARGET colosseum-stream)
     add_dependencies(tst_stream_server_failfast colosseum-stream)
 
     add_executable(tst_streamengine_recovery streamengine_recovery.cpp)
-    target_link_libraries(tst_streamengine_recovery PRIVATE colosseum_libtorrent)
-    target_compile_definitions(tst_streamengine_recovery PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+    colosseum_stream_engine(tst_streamengine_recovery)
     add_test(NAME colosseum.streamengine.recovery COMMAND tst_streamengine_recovery)
     set_tests_properties(colosseum.streamengine.recovery PROPERTIES LABELS "unit;player" TIMEOUT 20)
 endif()
@@ -5998,10 +5997,6 @@ set_tests_properties(colosseum.qml.vinyl_local_session PROPERTIES
 
 find_program(COLOSSEUM_VINYL_TEST_NODE NAMES node)
 if(COLOSSEUM_VINYL_TEST_NODE)
-    add_test(NAME colosseum.vinyl_runtime_integrity
-        COMMAND "${COLOSSEUM_VINYL_TEST_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/vinyl-live/runtime_integrity.test.mjs")
-    set_tests_properties(colosseum.vinyl_runtime_integrity PROPERTIES
-        LABELS "unit;vinyl;stream" TIMEOUT 30)
     add_test(NAME colosseum.vinyl_shell_back
         COMMAND "${COLOSSEUM_VINYL_TEST_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/vinyl_shell_back_test.mjs")
     set_tests_properties(colosseum.vinyl_shell_back PROPERTIES

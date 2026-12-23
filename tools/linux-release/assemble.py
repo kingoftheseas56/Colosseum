@@ -100,11 +100,13 @@ def main():
     if not (build/'colosseum').is_file():raise SystemExit('Compiled application missing')
     nuvio_host=build/'colosseum-nuvio-host'
     if not nuvio_host.is_file() or not os.access(nuvio_host,os.X_OK):raise SystemExit('Compiled Nuvio host missing or not executable')
+    engine=build/'colosseum-stream'
+    if not engine.is_file() or not os.access(engine,os.X_OK):raise SystemExit('Compiled streaming engine missing or not executable')
     version=release_version(src)
     cache=(build/'CMakeCache.txt').read_text()
     validate_shipping_cache(cache,version)
     out.mkdir(parents=True); bind=out/'usr/bin'; lib=out/'usr/lib'; bind.mkdir(parents=True);lib.mkdir()
-    shutil.copy2(build/'colosseum',bind/'colosseum');shutil.copy2(nuvio_host,bind/'colosseum-nuvio-host');shutil.copy2(build/'qml-build.manifest',bind/'qml-build.manifest')
+    shutil.copy2(build/'colosseum',bind/'colosseum');shutil.copy2(nuvio_host,bind/'colosseum-nuvio-host');shutil.copy2(engine,bind/'colosseum-stream');shutil.copy2(build/'qml-build.manifest',bind/'qml-build.manifest')
     vinyl_runtime = bind/'scripts/vinyl/runtime'
     if re.search(r'^COLOSSEUM_VINYL_IN_APP:BOOL=ON$', cache, re.M) and tuple(map(int, version.split('.'))) >= (1, 6, 0):
         vinyl_source = build/'scripts/vinyl'

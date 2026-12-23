@@ -1,5 +1,4 @@
 #include "streamserver.h"
-#include "StreamRuntimeIntegrity.h"
 
 #include <QCoreApplication>
 #include <QDebug>
@@ -13,13 +12,12 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcess>
-#include <QProcessEnvironment>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QScopedValueRollback>
 #include <QSet>
 #include <QStandardPaths>
 #include <QTcpServer>
+#include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
@@ -31,67 +29,33 @@ namespace {
 #define COLOSSEUM_STREAM_START_TIMEOUT_MS 10000
 #endif
 
-QString runtimeExecutableName()
+QString enginePath()
 {
 #if defined(Q_OS_WIN)
-    return QStringLiteral("stremio-runtime.exe");
+    const QString name = QStringLiteral("/colosseum-stream.exe");
 #else
-    return QStringLiteral("stremio-runtime");
+    const QString name = QStringLiteral("/colosseum-stream");
 #endif
-}
-
-// COLOSSEUM_STREAM_ENGINE=small runs Colosseum's own engine (native/streamengine)
-// instead of the Stremio runtime. It answers the same routes and prints the same
-// startup line, so everything after launch is shared.
-bool useSmallEngine()
-{
-    return qEnvironmentVariable("COLOSSEUM_STREAM_ENGINE") == QStringLiteral("small");
-}
-
-QString smallEnginePath()
-{
-#if defined(Q_OS_WIN)
-    const QString name = QStringLiteral("colosseum-stream.exe");
-#else
-    const QString name = QStringLiteral("colosseum-stream");
-#endif
-    return QDir(QCoreApplication::applicationDirPath()).filePath(name);
+    const QString chosen = qEnvironmentVariable("COLOSSEUM_STREAM_SERVER");
+    if (!chosen.isEmpty() && QFileInfo::exists(chosen + name))
+        return chosen + name;
+    return QCoreApplication::applicationDirPath() + name;
 }
 
 QString engineUnavailableMessage()
 {
-#if defined(Q_OS_LINUX)
-    return QStringLiteral("Streaming engine unavailable. Install or start Stremio Service.");
-#else
     return QStringLiteral("Streaming engine unavailable. Repair or reinstall Colosseum.");
-#endif
 }
 
-QString prepareRuntimeScript(const QString &runtimeDir, const QString &cacheDir, int port)
+// Earlier versions streamed through Stremio's runtime, which left gigabytes here.
+void removeStremioLeftovers(const QString &cacheDir)
 {
-    QFile source(QDir(runtimeDir).filePath(QStringLiteral("server.js")));
-    if (!source.open(QIODevice::ReadOnly))
-        return {};
-
-    QByteArray script = source.readAll();
-    source.close();
-    if (!script.contains("11470"))
-        return {};
-
-    if (!StreamRuntimeIntegrity::apply(script))
-        qWarning("[stream] unrecognized runtime: peer integrity guard was not applied");
-
-    // Disable the bundle's fixed-range retry, then update every internal default-port URL.
-    // Replace 11474 first so a selected port with those digits cannot be rewritten twice.
-    script.replace("11474", QByteArray::number(port));
-    script.replace("11470", QByteArray::number(port));
-
-    const QString patchedPath = QDir(cacheDir).filePath(QStringLiteral("server-colosseum.js"));
-    QSaveFile patched(patchedPath);
-    if (!patched.open(QIODevice::WriteOnly) || patched.write(script) != script.size()
-        || !patched.commit())
-        return {};
-    return patchedPath;
+    QThreadPool::globalInstance()->start([cacheDir] {
+        const QDir dir(cacheDir);
+        QDir(dir.filePath(QStringLiteral("stremio-cache"))).removeRecursively();
+        QFile::remove(dir.filePath(QStringLiteral("server-colosseum.js")));
+        QFile::remove(dir.filePath(QStringLiteral("server-settings.json")));
+    });
 }
 
 constexpr qsizetype maxManifestBytes = 4 * 1024 * 1024;
@@ -304,7 +268,7 @@ QVariantList findBundledSubtitles(const QByteArray &bytes, const QString &hash, 
 } // namespace
 
 StreamServer::StreamServer(QObject *parent)
-    : StreamServer(11470, parent)
+    : StreamServer(0, parent)
 {
 }
 
@@ -323,9 +287,8 @@ StreamServer::~StreamServer()
         // fail-before-ready warning path while this object is being destroyed.
         disconnect(m_proc, nullptr, this, nullptr);
 #ifdef Q_OS_WIN
-        // The owned node runtime is a console process without a WM_CLOSE handler.
+        // The engine is a console process without a WM_CLOSE handler.
         // QProcess::terminate cannot stop it on Windows; waiting only delays exit.
-        // An adopted external service has no m_proc and is never stopped here.
         m_proc->kill();
         m_proc->waitForFinished(2000);
 #else
@@ -359,45 +322,8 @@ void StreamServer::markEngineUnavailable(const QString &message)
     if (notifyLegacy) Q_EMIT streamError(message);
 }
 
-QString StreamServer::findRuntimeDir() const
-{
-    const QString exe = runtimeExecutableName();
-    const QString appDir = QCoreApplication::applicationDirPath();
-
-    QStringList candidates;
-    // 1) explicit override
-    const QString env = qEnvironmentVariable("COLOSSEUM_STREAM_SERVER");
-    if (!env.isEmpty())
-        candidates << env;
-    // 2) shipped next to the Colosseum exe (self-contained copy, gitignored)
-    candidates << appDir + QStringLiteral("/stream_server");
-    candidates << appDir + QStringLiteral("/../stream_server");
-#if defined(Q_OS_WIN)
-    // 3a) official Windows Stremio Service install.
-    const QString genericData = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
-    if (!genericData.isEmpty())
-        candidates << QDir(genericData).filePath(QStringLiteral("Programs/StremioService"));
-#elif defined(Q_OS_LINUX)
-    // 3b) official Stremio Service deb/rpm payload. A Flatpak service remains adopt-first:
-    // when it is already answering on :11470 we never need to enter its sandbox.
-    candidates << QStringLiteral("/usr/share/stremio-service");
-#endif
-
-    for (const QString &dir : candidates) {
-        const QDir runtimeDir(dir);
-        const QFileInfo runtime(runtimeDir.filePath(exe));
-        if (runtime.exists() && runtime.isFile() && runtime.isExecutable()
-            && QFileInfo::exists(runtimeDir.filePath(QStringLiteral("server.js"))))
-            return runtimeDir.absolutePath();
-    }
-    return {};
-}
-
 void StreamServer::warmUp()
 {
-    // Deliberately nothing but ensureStarted(): no new state and no second code path. Warming and
-    // playing must go through the SAME adopt-first probe, or a warm-up could spawn a child that then
-    // clashes with the official service on :11470 -- the silent failure diagnosed 2026-07-05.
     ensureStarted();
 }
 
@@ -408,8 +334,8 @@ void StreamServer::cancelRequest(const QString &token)
     const auto reply = it->reply;
     m_scoped.erase(it);
     if (reply) { reply->disconnect(this); reply->abort(); reply->deleteLater(); }
-    // The shared runtime owns its swarm/disk cache. Never remove an engine here:
-    // Theatre, downloads or an adopted external service may still be using it.
+    // The shared engine owns its swarm/disk cache. Never remove a torrent here:
+    // Theatre or downloads may still be using it.
 }
 
 void StreamServer::failRequest(const QString &token, quint64 generation, const QString &message)
@@ -542,21 +468,17 @@ void StreamServer::ensureStarted()
         return;
 
     // A previous failed attempt may have happened before the user repaired the
-    // installation or started the official service. A new attempt gets a clean
-    // state; a successful adoption/launch clears it again below.
+    // installation. A new attempt gets a clean state.
     setEngineUnavailable(false);
     m_starting = true;
     Q_EMIT startingChanged();
 
-    if (useSmallEngine()) {
-        launchChild();                     // adopting a running Stremio Service would defeat the choice
+    if (m_servicePort == 0) {
+        launchChild();
         return;
     }
 
-    // Adopt-first: when the OFFICIAL Stremio Service is running it already owns
-    // :11470 — a child launch just dies on the port clash (the exact silent
-    // failure that stalled season downloads, diagnosed 2026-07-05). Probe, and
-    // only spawn our own runtime when nobody answers.
+    // Tests name a port where their own engine is already listening.
     QNetworkRequest probe(QUrl(QStringLiteral("http://127.0.0.1:%1/settings").arg(m_servicePort)));
     probe.setTransferTimeout(1500);
     QNetworkReply *r = m_nam->get(probe);
@@ -566,7 +488,7 @@ void StreamServer::ensureStarted()
             m_port = m_servicePort;
             setEngineUnavailable(false);
             m_starting = false;
-            qInfo("[stream] adopted the running Stremio server on port %d", m_port);
+            qInfo("[stream] using the engine already on port %d", m_port);
             Q_EMIT readyChanged();
             Q_EMIT startingChanged();
             pushTunedSettings();   // flushes pending once the caps have landed
@@ -578,9 +500,8 @@ void StreamServer::ensureStarted()
 
 void StreamServer::launchChild()
 {
-    const bool small = useSmallEngine();
-    const QString dir = small ? QFileInfo(smallEnginePath()).absolutePath() : findRuntimeDir();
-    if (dir.isEmpty() || (small && !QFileInfo::exists(smallEnginePath()))) {
+    const QString engine = enginePath();
+    if (!QFileInfo::exists(engine)) {
         m_starting = false;
         Q_EMIT startingChanged();
         markEngineUnavailable(engineUnavailableMessage());
@@ -591,10 +512,8 @@ void StreamServer::launchChild()
         QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/colosseum-stream");
     QDir().mkpath(cacheDir);
 
-    // Windows can reserve the complete 11470-11474 fallback range (Hyper-V/WSL commonly does),
-    // leaving the Stremio runtime alive without an HTTP listener. Give our owned child a free
-    // ephemeral port and patch every internal 11470 reference in its self-contained bundle.
-    // Official Stremio Service adoption remains on its standard 11470 endpoint above.
+    removeStremioLeftovers(cacheDir);
+
     QTcpServer portReservation;
     if (!portReservation.listen(QHostAddress::LocalHost, 0)) {
         m_starting = false;
@@ -604,35 +523,23 @@ void StreamServer::launchChild()
     }
     const int childPort = portReservation.serverPort();
     portReservation.close();
-    const QString runtimeScript = small ? QString() : prepareRuntimeScript(dir, cacheDir, childPort);
-    if (!small && runtimeScript.isEmpty()) {
-        qWarning("[stream] could not prepare the runtime script for a dynamic local port");
-        m_starting = false;
-        Q_EMIT startingChanged();
-        markEngineUnavailable(engineUnavailableMessage());
-        return;
-    }
-
-    QProcessEnvironment penv = QProcessEnvironment::systemEnvironment();
-    // Some desktop shells inject Node flags that this bundled runtime rejects at boot.
-    penv.remove(QStringLiteral("NODE_OPTIONS"));
-    penv.insert(QStringLiteral("NO_HTTPS_SERVER"), QStringLiteral("1"));
-    penv.insert(QStringLiteral("APP_PATH"), QDir::toNativeSeparators(cacheDir));
 
     m_stdoutBuf.clear();
     m_proc = new QProcess(this);
-    m_proc->setProcessEnvironment(penv);
-    if (small) {
-        // A relative cache folder keeps non-ASCII user names off the command line.
-        m_proc->setWorkingDirectory(cacheDir);
-        m_proc->setProgram(smallEnginePath());
-        m_proc->setArguments({QStringLiteral("--port"), QString::number(childPort),
-                              QStringLiteral("--cache"), QStringLiteral("small-engine")});
-    } else {
-        m_proc->setWorkingDirectory(dir);
-        m_proc->setProgram(QDir(dir).filePath(runtimeExecutableName()));
-        m_proc->setArguments({QDir::toNativeSeparators(runtimeScript)});
-    }
+    // Relative folders keep non-ASCII user names off the command line.
+    m_proc->setWorkingDirectory(cacheDir);
+    m_proc->setProgram(engine);
+    QStringList arguments{QStringLiteral("--port"), QString::number(childPort),
+                          QStringLiteral("--cache"), QStringLiteral("small-engine")};
+    // Diagnostics name every torrent played, so only Colosseum Developer keeps them.
+#ifdef COLOSSEUM_DEVELOPER_EDITION
+    const bool log = true;
+#else
+    const bool log = qEnvironmentVariableIsSet("COLOSSEUM_STREAM_LOG");
+#endif
+    if (log)
+        arguments << QStringLiteral("--log") << QStringLiteral("stream-log");
+    m_proc->setArguments(arguments);
     m_proc->setProcessChannelMode(QProcess::MergedChannels);
 
     connect(m_proc, &QProcess::readyReadStandardOutput, this, &StreamServer::onStdout);
@@ -673,7 +580,7 @@ void StreamServer::launchChild()
                 m_port = -1;
                 m_starting = false;
                 // Reset the handle so a later play() can relaunch the engine. Without this,
-                // m_proc stays non-null after the runtime exits (e.g. a port-11470 clash) and
+                // m_proc stays non-null after the engine exits and
                 // ensureStarted()'s `if (m_proc) return` wedges streaming dead until app restart.
                 if (m_proc) { m_proc->deleteLater(); m_proc = nullptr; }
                 Q_EMIT readyChanged();
@@ -776,9 +683,8 @@ void StreamServer::registerThenReady(const Pending &pending)
         return;
     const QString hash = pending.infoHash.toLower();
     const int requestPort = m_port;
-    // Register the torrent with the runtime (it constructs the magnet from the hash).
-    // We emit the playable URL regardless of the create result — newer runtimes also
-    // auto-create on the first ranged GET that mpv issues — but doing the POST first
+    // Register the torrent with the engine. We emit the playable URL regardless of the
+    // create result — the engine also auto-creates on the first ranged GET that mpv issues — but doing the POST first
     // matches TB2's proven sequence and warms the engine before playback.
     QNetworkRequest req(QUrl(QStringLiteral("http://127.0.0.1:%1/%2/create").arg(m_port).arg(hash)));
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
@@ -808,7 +714,7 @@ void StreamServer::registerThenReady(const Pending &pending)
         const auto err = reply->error();
         const int fileIdx = pending.fileIdx;
         // A process handle is not a health signal: the runtime can stay alive after losing
-        // its listener. Re-queue this request and retire either an owned or adopted server.
+        // its listener. Re-queue this request and retire the dead server.
         if (err == QNetworkReply::ConnectionRefusedError) {
             if (m_port > 0 && m_port != requestPort) {
                 registerThenReady(pending);
@@ -887,23 +793,13 @@ void StreamServer::recoverDeadServer(int failedPort)
 
 void StreamServer::pushTunedSettings()
 {
-    // Swarm tuning (2026-08-02, Hemanth's "maximise the peers"): the runtime's stock caps are
-    // sized for a background service — 35 peer connections and a 1.6 / 2.5 MB/s soft/hard
-    // download throttle (server.js getDefaults: btMaxConnections, btDownloadSpeed*Limit).
-    // Fine for 1080p, but they turn cold-open buffering into a trickle and starve 4K remuxes.
-    // POST /settings extends+persists the runtime's settings; engines read the caps at stream
-    // CREATE time (getDefaults runs per engine), which is why flushPending() waits for this
-    // POST to settle — the first stream of the session must not race the old caps. Values:
-    // 200 connections (the same desktop-scale jump our libtorrent side ratified) and
-    // 20 / 40 MB/s caps — above any line speed here, so the line itself is the only limit.
+    // The engine's own default is Stremio's 55 connections; 200 keeps heavy 4K files fed.
+    // flushPending() waits for this, so the first stream of the session gets it too.
     const int requestPort = m_port;
     QNetworkRequest req(QUrl(QStringLiteral("http://127.0.0.1:%1/settings").arg(requestPort)));
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     req.setTransferTimeout(3000);
-    const QByteArray body = QByteArrayLiteral(
-        "{\"btMaxConnections\":200,"
-        "\"btDownloadSpeedSoftLimit\":20971520,"
-        "\"btDownloadSpeedHardLimit\":41943040}");
+    const QByteArray body = QByteArrayLiteral("{\"btMaxConnections\":200}");
     QNetworkReply *r = m_nam->post(req, body);
     connect(r, &QNetworkReply::finished, this, [this, r, requestPort]() {
         const auto err = r->error();
@@ -914,9 +810,9 @@ void StreamServer::pushTunedSettings()
         }
         if (err == QNetworkReply::NoError) {
             m_consecutiveHealthRestarts = 0;
-            qInfo("[stream] swarm tuning pushed (200 conns, 20/40 MB/s caps)");
+            qInfo("[stream] swarm tuning pushed (200 connections)");
         } else {
-            qWarning("[stream] swarm tuning push failed (streams keep stock caps): %s",
+            qWarning("[stream] swarm tuning push failed (streams keep the default): %s",
                      qUtf8Printable(r->errorString()));
         }
         flushPending();   // tuning is best-effort; playback must never be blocked by it

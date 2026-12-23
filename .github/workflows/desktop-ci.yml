@@ -179,7 +179,7 @@ jobs:
           $build = $env:COLOSSEUM_CI_BUILD
           $runtime = Join-Path $stage 'native/build-msvc'
           New-Item -ItemType Directory -Path $runtime -Force | Out-Null
-          foreach ($name in 'colosseum.exe', 'colosseum-nuvio-host.exe', 'qml-build.manifest') {
+          foreach ($name in 'colosseum.exe', 'colosseum-stream.exe', 'colosseum-nuvio-host.exe', 'qml-build.manifest') {
             Copy-Item -LiteralPath (Join-Path $build $name) -Destination $runtime
           }
           Get-ChildItem -LiteralPath $build -Filter '*.dll' | Copy-Item -Destination $runtime

@@ -34,6 +34,7 @@ class PackageTests(unittest.TestCase):
         subprocess.run(['cc','-shared','-fPIC',str(self.p/'dep.c'),'-Wl,-soname,libfixture.so.1','-o',str(d/'libfixture.so.1')],check=True)
         subprocess.run(['cc',str(self.p/'app.c'),'-L'+str(d),'-l:libfixture.so.1','-Wl,-rpath,'+str(d),'-o',str(b/'colosseum')],check=True)
         subprocess.run(['cc',str(self.p/'app.c'),'-L'+str(d),'-l:libfixture.so.1','-Wl,-rpath,'+str(d),'-o',str(b/'colosseum-nuvio-host')],check=True)
+        subprocess.run(['cc',str(self.p/'app.c'),'-L'+str(d),'-l:libfixture.so.1','-Wl,-rpath,'+str(d),'-o',str(b/'colosseum-stream')],check=True)
         for name in ('lib','qml','plugins','libexec','resources','translations'):(q/name).mkdir()
         shutil.copy2('/bin/true',q/'libexec/QtWebEngineProcess')
         self.stage=self.p/'candidate'

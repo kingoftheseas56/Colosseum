@@ -2,15 +2,12 @@
 # package_release.sh — assemble a self-contained Colosseum Windows installer from the
 # CURRENT build (today's native\build-msvc), NOT a git-tag rebuild.
 #
-# WHY THIS EXISTS: v0.1 was staged by hand and the Stremio stream-server was left out of
-# the payload. The app looks for that server next to its exe FIRST (see
-# StreamServer::findRuntimeDir), so bundling it here fixes Theatre torrent streaming +
-# downloads for every machine — not just the developer's, where a personal Stremio
-# install happened to sit at a hardcoded path. This script encodes the staging so the
-# server can never silently fall out of a release again.
+# WHY THIS EXISTS: v0.1 was staged by hand and its streaming engine was left out of the
+# payload. This script encodes the staging, and refuses a build without the engine
+# (colosseum-stream.exe), so that can never happen silently again.
 #
 # Usage:  bash scripts/installer/package_release.sh [VERSION]
-#   VERSION defaults to 0.1. STREMIO_SRC=<dir> is required and must name a verified payload.
+#   VERSION defaults to 0.1. FFMPEG_SRC=<dir> is required and must name a verified payload.
 set -euo pipefail
 
 VERSION="${1:-0.1}"
@@ -28,7 +25,7 @@ if [[ -e "$BUILD_DIR/colosseum-developer.exe" ]] || grep -q '^COLOSSEUM_DEVELOPE
   echo "Refusing to stage a Developer Edition build in a consumer installer" >&2
   exit 1
 fi
-STREMIO_SRC="${STREMIO_SRC:-}"
+FFMPEG_SRC="${FFMPEG_SRC:-}"
 MAKENSIS="/c/Program Files (x86)/NSIS/makensis.exe"
 DIST="$REPO/dist"
 STAGE="$DIST/stage"
@@ -46,9 +43,10 @@ if [ "$HEAD_TAG" != "$EXPECTED_TAG" ]; then
   exit 1
 fi
 
-[ -n "$STREMIO_SRC" ] || { echo "STREMIO_SRC must point to a verified Stremio Service payload"; exit 1; }
+[ -n "$FFMPEG_SRC" ] || { echo "FFMPEG_SRC must point to a verified FFmpeg payload"; exit 1; }
 [ -x "$MAKENSIS" ] || { echo "makensis not found at $MAKENSIS"; exit 1; }
-[ -f "$STREMIO_SRC/stremio-runtime.exe" ] || { echo "Stremio source missing: $STREMIO_SRC"; exit 1; }
+[ -f "$FFMPEG_SRC/ffmpeg.exe" ] || { echo "FFmpeg missing: $FFMPEG_SRC"; exit 1; }
+[ -f "$BUILD_DIR/colosseum-stream.exe" ] || { echo "streaming engine missing: $BUILD_DIR/colosseum-stream.exe"; exit 1; }
 [ -f "$BUILD_DIR/colosseum.exe" ] || { echo "build missing: $BUILD_DIR/colosseum.exe"; exit 1; }
 [ -f "$BUILD_DIR/colosseum-nuvio-host.exe" ] || { echo "Nuvio host missing: $BUILD_DIR/colosseum-nuvio-host.exe"; exit 1; }
 [ -f "$BUILD_DIR/CMakeCache.txt" ] || { echo "clean CMake build cache missing: $BUILD_DIR/CMakeCache.txt"; exit 1; }
@@ -127,6 +125,7 @@ cp -r "$JS_LICENSES/." "$NUVIO_LICENSES/JS/"
 for sentinel in \
   "$STAGE/native/build-msvc/colosseum.exe" \
   "$STAGE/native/build-msvc/colosseum-nuvio-host.exe" \
+  "$STAGE/native/build-msvc/colosseum-stream.exe" \
   "$STAGE/native/build-msvc/qml-build.manifest" \
   "$STAGE/native/build-msvc/imageformats/qwebp.dll" \
   "$STAGE/native/build-msvc/platforms/qwindows.dll" \
@@ -156,7 +155,7 @@ if ! cmp -s "$STAGE/native/build-msvc/qml-build.manifest" "$STAGE_QML_MANIFEST";
 fi
 rm -f "$STAGE_QML_MANIFEST"
 
-echo "[4/6] strip build intermediates (keeps ALL runtime: dlls, platforms/, imageformats/, tls/, translations/, resources/, qml/, tools/, QtWebEngineProcess.exe, stream_server/)"
+echo "[4/6] strip build intermediates (keeps ALL runtime: dlls, platforms/, imageformats/, tls/, translations/, resources/, qml/, tools/, QtWebEngineProcess.exe)"
 ( cd "$STAGE/native/build-msvc"
   # CTest targets place their intermediates in build/tests as well as the root.
   # A combined qualification build must not ship those object files and fixtures.
@@ -170,6 +169,8 @@ RUNTIME="$STAGE/native/build-msvc"
 python "$REPO/scripts/installer/prune_windows_build.py" "$RUNTIME"
 [ -f "$STAGE/native/build-msvc/colosseum-nuvio-host.exe" ] \
   || { echo "Nuvio host missing after runtime pruning"; exit 1; }
+[ -f "$STAGE/native/build-msvc/colosseum-stream.exe" ] \
+  || { echo "streaming engine missing after runtime pruning"; exit 1; }
 
 for asset in Qt6Xml.dll Reader4/{ReaderPlugin.dll,qmldir,NativeReader.qml,PaperBook.qml,icu/icudt78l.dat,fontconfig/fonts.conf,english.dict,english.idx,english.ifo,paper.frag.qsb,contents.frag.qsb,leather.frag.qsb,grain.png} readalong/{cavaalign.onnx,onnxruntime.dll} cinematic/{panels.onnx,bubbles.onnx,words.onnx,words.txt,NOTICE.txt}; do
   [ -s "$RUNTIME/$asset" ] || { echo "Missing Windows reader runtime: $asset"; exit 1; }
@@ -190,21 +191,19 @@ echo "[4b/6] prune source-tree dirs the installed app never reads at runtime"
 rm -rf "$STAGE/tests" "$STAGE/docs" "$STAGE/agents" \
        "$STAGE/scripts/comics_brain" "$STAGE/release/presentation" "$STAGE/native/nuvio"
 
-echo "[5/6] bundle the Stremio stream-server next to the exe  <<< THE FIX"
-DEST="$STAGE/native/build-msvc/stream_server"
+echo "[5/6] bundle FFmpeg (Read Along, clips, Vault durations)"
+DEST="$STAGE/native/build-msvc/tools"
 mkdir -p "$DEST"
-for f in stremio-runtime.exe server.js ffmpeg.exe ffprobe.exe \
+for f in ffmpeg.exe ffprobe.exe \
          avcodec-58.dll avdevice-58.dll avfilter-7.dll avformat-58.dll avutil-56.dll \
-         postproc-55.dll swresample-3.dll swscale-5.dll LICENSE.md; do
-  cp "$STREMIO_SRC/$f" "$DEST/$f"
+         postproc-55.dll swresample-3.dll swscale-5.dll; do
+  cp "$FFMPEG_SRC/$f" "$DEST/$f"
 done
-cat > "$DEST/NOTICE.txt" <<'EOF'
-This folder contains Stremio Service (stremio-runtime.exe + server.js) and FFmpeg,
-redistributed under GPL-2.0 — see LICENSE.md. Corresponding source:
-  service wrapper : https://github.com/Stremio/stremio-service
-  server runtime  : https://dl.strem.io/server/
-Colosseum (MIT) and this GPL-2.0 component are separate programs communicating over
-localhost HTTP; they are an aggregate, and Colosseum's own license is unaffected.
+cp "$FFMPEG_SRC/LICENSE.md" "$DEST/FFMPEG-LICENSE.md"
+cat > "$DEST/FFMPEG-NOTICE.txt" <<'EOF'
+FFmpeg (ffmpeg.exe, ffprobe.exe and their DLLs) is redistributed under the GPL — see
+FFMPEG-LICENSE.md. Corresponding source: https://ffmpeg.org/releases/
+Colosseum (MIT) runs these as separate programs; its own license is unaffected.
 EOF
 
 echo "[5b/6] stage weight (top-level, before makensis) -- watch this for future bloat"

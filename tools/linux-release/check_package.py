@@ -18,7 +18,7 @@ def baseline_library_name(name):
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('stage',type=Path);ap.add_argument('--report',type=Path,required=True);a=ap.parse_args();root=a.stage.resolve()
     failures=[];files=[];required={'GLIBC':set(),'GLIBCXX':set(),'CXXABI':set()};external={}
-    sentinels=['AppRun','usr/bin/colosseum','usr/bin/colosseum-nuvio-host','usr/bin/qml-build.manifest','usr/bin/qt.conf','qml/Main.qml','usr/lib/libQt6Core.so.6','usr/lib/libQt6WebEngineCore.so.6','usr/lib/libmpv.so.2','usr/libexec/QtWebEngineProcess','usr/plugins/platforms/libqxcb.so','usr/plugins/sqldrivers/libqsqlite.so','usr/resources/icudtl.dat','usr/resources/qtwebengine_resources.pak','licenses/LICENSE','licenses/THIRD_PARTY_NOTICES.md','licenses/Nuvio/QuickJS/LICENSE','BUILD-IDENTITY.json']
+    sentinels=['AppRun','usr/bin/colosseum','usr/bin/colosseum-nuvio-host','usr/bin/colosseum-stream','usr/bin/qml-build.manifest','usr/bin/qt.conf','qml/Main.qml','usr/lib/libQt6Core.so.6','usr/lib/libQt6WebEngineCore.so.6','usr/lib/libmpv.so.2','usr/libexec/QtWebEngineProcess','usr/plugins/platforms/libqxcb.so','usr/plugins/sqldrivers/libqsqlite.so','usr/resources/icudtl.dat','usr/resources/qtwebengine_resources.pak','licenses/LICENSE','licenses/THIRD_PARTY_NOTICES.md','licenses/Nuvio/QuickJS/LICENSE','BUILD-IDENTITY.json']
     for f in sentinels:
         if not (root/f).is_file():failures.append('Missing sentinel '+f)
     js_notices=root/'licenses/Nuvio/JS'

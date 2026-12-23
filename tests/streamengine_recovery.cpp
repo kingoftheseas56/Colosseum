@@ -47,19 +47,31 @@ static void recovery(asio::io_context &io) {
     e->add(peer);
     require(e->queue.size() == 1 && !state.retries, "rediscovery or deduplication failed");
 
-    const string block(BLOCK, 'x');
-    e->onMetadata("d6:lengthi16384e4:name1:x12:piece lengthi16384e6:pieces20:" + sha1(block) + "e");
+    const string block(BLOCK, 'x'), wrong(BLOCK, 'y');
+    const tcp::endpoint liar(asio::ip::address_v4::loopback(), 9012);
+    e->onMetadata("d6:lengthi65536e4:name1:x12:piece lengthi32768e6:pieces40:" + sha1(block + block) + sha1(block + block) + "e");
+    // Two peers filled the bad copy: nobody is blamed until a good copy shows whose half was wrong.
     for (int i = 0; i < 8; ++i) {
-        auto piece = e->pieces.front();
-        piece->put(0, string(BLOCK, 'y'), bad);
+        auto piece = e->pieces[0];
+        piece->put(0, wrong, bad);
+        piece->put(1, block, peer);
         e->pieceDone(0, *piece);
     }
-    require(e->failed.size() == 4 && e->failed.front().digests.size() == 20, "unbounded bad copies");
+    require(e->failed.size() == 1 && e->failed.front().digests.size() == 40, "unbounded bad copies");
+    require(e->banned.empty() && e->repairs.count(0) && e->repairs[0].suspects.size() == 2, "blamed too early");
     state.retries = 3;
-    auto good = e->pieces.front();
+    auto good = e->pieces[0];
     good->put(0, block, peer);
+    good->put(1, block, peer);
     e->pieceDone(0, *good);
-    require(!state.retries && e->failed.empty() && e->banned.count(bad), "verified progress or blame failed");
+    require(!state.retries && e->failed.empty() && e->repairs.empty(), "verified progress not recorded");
+    require(e->banned.count(bad) && !e->banned.count(peer), "wrong peer blamed");
+    // One peer filled all of it, so the first failure names it.
+    auto alone = e->pieces[1];
+    alone->put(0, wrong, liar);
+    alone->put(1, block, liar);
+    e->pieceDone(1, *alone);
+    require(e->banned.count(liar) && e->failed.empty() && !e->have[1], "sole sender not blamed");
     e->add(bad);
     require(e->queue.size() == 1, "banned endpoint reappeared");
     e->close();

@@ -482,6 +482,7 @@ def package(receipt_path, output):
         binary = Path(run('brew', '--prefix', 'ffmpeg').strip()) / 'bin' / name
         run('lipo', binary, '-verify_arch', 'arm64')
         shutil.copy2(binary, app / 'Contents/MacOS' / name)
+    shutil.copy2(Path(receipt['work']) / 'app/colosseum-stream', app / 'Contents/MacOS/colosseum-stream')
     reader = Path(receipt['work']) / 'reader-pack'
     shutil.copytree(reader / 'notices', notices / 'Reader')
     # Homebrew ICU loads its data relative to libicuuc. macdeployqt can miss
@@ -495,7 +496,8 @@ def package(receipt_path, output):
     deploy = qt / 'bin/macdeployqt'
     run(deploy, app, '-libpath=' + str(reader / 'ort/lib'), '-qmldir=' + str(source / 'qml'),
         '-executable=' + str(app / 'Contents/MacOS/ffmpeg'),
-        '-executable=' + str(app / 'Contents/MacOS/ffprobe'), '-codesign=-', '-verbose=2')
+        '-executable=' + str(app / 'Contents/MacOS/ffprobe'),
+        '-executable=' + str(app / 'Contents/MacOS/colosseum-stream'), '-codesign=-', '-verbose=2')
     if not any((app / 'Contents/Frameworks').glob('libonnxruntime*.dylib')):
         raise RuntimeError('Read Along runtime missing from the app bundle')
     sql_policy = select_sqlite_driver(app)

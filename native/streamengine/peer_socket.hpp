@@ -1,9 +1,17 @@
 #pragma once
 
+// uTP needs libtorrent's internals, which the shared libraries on Linux and macOS do not
+// export. There the engine connects over TCP only.
+#ifdef COLOSSEUM_UTP
+constexpr bool HAS_UTP = true;
 #include <libtorrent/aux_/utp_socket_manager.hpp>
 #include <libtorrent/aux_/utp_stream.hpp>
 #include <libtorrent/performance_counters.hpp>
+#else
+constexpr bool HAS_UTP = false;
+#endif
 
+#ifdef COLOSSEUM_UTP
 // One UDP port for outgoing uTP. Only the transport is delegated to libtorrent.
 // The engine owns discovery, handshakes, piece selection, verification and caching.
 class UtpPort final : public libtorrent::aux::utp_socket_interface,
@@ -81,13 +89,16 @@ public:
         return stream;
     }
 };
+#endif
 
 // libtorrent's stream stores copyable callbacks and has no Asio cancellation slot.
 // Keep its deadline active through the complete peer handshake.
 class PeerSocket : public std::enable_shared_from_this<PeerSocket> {
     using Error = boost::system::error_code;
     tcp::socket socket;
+#ifdef COLOSSEUM_UTP
     std::shared_ptr<libtorrent::aux::utp_stream> utp;
+#endif
     asio::steady_timer deadline;
     bool stopped = false;
 
@@ -103,13 +114,15 @@ public:
     executor_type get_executor() { return socket.get_executor(); }
     explicit PeerSocket(asio::any_io_executor ex) : socket(ex), deadline(ex) {}
 
-    void timeout(Clock::duration duration) {
+    void timeout([[maybe_unused]] Clock::duration duration) {
+#ifdef COLOSSEUM_UTP
         if (!utp) return;
         deadline.expires_after(duration);
         deadline.async_wait([weak = weak_from_this()](Error ec) {
             if (ec) return;
             if (auto self = weak.lock()) self->close();
         });
+#endif
     }
 
     awaitable<void> connect(tcp::endpoint endpoint, bool useUtp) {
@@ -119,6 +132,7 @@ public:
             socket.set_option(tcp::no_delay(true), ignored);
             co_return;
         }
+#ifdef COLOSSEUM_UTP
         utp = UtpPort::open(static_cast<asio::io_context &>(get_executor().context()));
         timeout(CONNECT_TIMEOUT);
         co_await asio::async_initiate<decltype(asio::use_awaitable), void(Error)>(
@@ -128,6 +142,7 @@ public:
             }, asio::use_awaitable);
         if (stopped) throw boost::system::system_error(asio::error::operation_aborted);
         timeout(HANDSHAKE_TIMEOUT);
+#endif
     }
 
     bool connected() {
@@ -139,18 +154,24 @@ public:
         deadline.cancel();
         // uTP close only sends FIN. Destruction cancels outstanding handlers
         // and clears the library's references to the caller's buffers.
+#ifdef COLOSSEUM_UTP
         utp.reset();
+#endif
         Error ignored;
         socket.close(ignored);
     }
     template<class Buffers, class Handler>
     void async_read_some(const Buffers &buffers, Handler handler) {
-        if (utp) utp->async_read_some(buffers, copyable(std::move(handler)));
-        else socket.async_read_some(buffers, std::move(handler));
+#ifdef COLOSSEUM_UTP
+        if (utp) { utp->async_read_some(buffers, copyable(std::move(handler))); return; }
+#endif
+        socket.async_read_some(buffers, std::move(handler));
     }
     template<class Buffers, class Handler>
     void async_write_some(const Buffers &buffers, Handler handler) {
-        if (utp) utp->async_write_some(buffers, copyable(std::move(handler)));
-        else socket.async_write_some(buffers, std::move(handler));
+#ifdef COLOSSEUM_UTP
+        if (utp) { utp->async_write_some(buffers, copyable(std::move(handler))); return; }
+#endif
+        socket.async_write_some(buffers, std::move(handler));
     }
 };

@@ -12173,8 +12173,7 @@
         "native/player/nuviostreambackend.cpp",
         "native/player/nuviostreambackend.h",
         "native/player/nuvioengineapi.cpp",
-        "native/player/nuvioengineapi.h",
-        "native/player/StreamRuntimeIntegrity.h"
+        "native/player/nuvioengineapi.h"
       ],
       "entry_points": [
         "native/player/streamserver.h",
@@ -12230,18 +12229,6 @@
               "contains": "struct EngineApi"
             }
           ]
-        },
-        {
-          "name": "StreamRuntimeIntegrity",
-          "path": "native/player/StreamRuntimeIntegrity.h",
-          "confidence": "observed",
-          "responsibility": "Runtime script preparation integrity seam used by desktop StreamServer.",
-          "provenance": [
-            {
-              "path": "native/player/StreamRuntimeIntegrity.h",
-              "contains": "namespace StreamRuntimeIntegrity"
-            }
-          ]
         }
       ],
       "ctests": [
@@ -12276,7 +12263,6 @@
         "tests/auto/player/tst_stream_server_failfast.cpp",
         "tests/auto/player/tst_nuvio_stream_backend.cpp",
         "tests/test_stream_engine_failfast.ps1",
-        "tests/test_stream_server_env.ps1",
         "tests/test_android_streamserver_stub.py",
         "tests/android_stream_route_restore_intent_test.mjs",
         "tests/auto/player/tst_android_download_recovery.cpp",
@@ -15421,14 +15407,6 @@
             "history",
             "unit"
           ]
-        },
-        {
-          "name": "colosseum.vinyl_runtime_integrity",
-          "labels": [
-            "unit",
-            "vinyl",
-            "stream"
-          ]
         }
       ],
       "checks": [
@@ -15453,7 +15431,6 @@
         "tests/vinyl-live/MusicEverywhereFlow.qml",
         "tests/vinyl-live/RemotePlaybackFlow.qml",
         "tests/vinyl-live/ProductionNativeFlow.qml",
-        "tests/vinyl-live/runtime_integrity.test.mjs",
         "tests/vinyl-native-facade/test_facade.cpp",
         "tests/vinyl_personal_library_harness.cpp",
         "tests/vinyl_session_store_harness.cpp",

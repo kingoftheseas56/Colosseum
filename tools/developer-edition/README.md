@@ -22,7 +22,7 @@ The installed Harness verifies this package only. Its hashes detect accidental m
 Use the Windows toolchain and dependency setup in docs/build/windows.md. Configure a Windows Release build with `-DCOLOSSEUM_DEVELOPER_EDITION=ON -DCOLOSSEUM_FERIA_IN_APP=OFF`. Use the ordinary Windows release dependency options for full feature parity. Build the colosseum and lanista targets. Prepare the reviewed Vinyl runtime with scripts/vinyl/prepare-runtime.ps1 using an explicit -Destination under the build at scripts/vinyl/runtime. Stage from the repository root using Python 3.11 or newer.
 
 ```powershell
-python tools/developer-edition/package_windows.py "D:\Colosseum Developer" --build native/build-msvc --stream-server "D:\verified-runtime\stream_server"
+python tools/developer-edition/package_windows.py "D:\Colosseum Developer" --build native/build-msvc --ffmpeg "D:\verified-runtime\ffmpeg"
 ```
 
 Use a verified Stremio payload as for the consumer release. The destination must be new and outside the checkout. This creates a private portable build, not a public installer. Run doctor and verify on the staged copy. Use a separate clean consumer build for publication.

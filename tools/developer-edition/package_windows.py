@@ -18,7 +18,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--build", type=Path, default=ROOT / "native/build-msvc")
-    parser.add_argument("--stream-server", type=Path, required=True)
+    parser.add_argument("--ffmpeg", type=Path, required=True, help="folder with FFmpeg and its DLLs")
     parser.add_argument("--webp-plugin", type=Path, help="qwebp.dll built for the same Qt kit")
     parser.add_argument("--software-gl", type=Path, help="optional Qt opengl32sw.dll fallback")
     args = parser.parse_args()
@@ -54,7 +54,7 @@ def main():
     if qml_fingerprint(stage / "qml") != fingerprint:
         raise RuntimeError("Staged QML differs from the application build")
     for name in ("colosseum-developer.exe", "lanista.exe", "colosseum-nuvio-host.exe",
-                 "qml-build.manifest"):
+                 "colosseum-stream.exe", "qml-build.manifest"):
         shutil.copy2(build / name, native)
     for lib in ("LIBMPV_PREFIX", "MPVQT_PREFIX"):
         prefix = next(value for key, value in cache.items() if key.startswith(lib + ":"))
@@ -70,15 +70,13 @@ def main():
     shutil.copy2(qt / "plugins/platforms/qoffscreen.dll", native / "platforms")
     if args.software_gl:
         shutil.copy2(args.software_gl, native / "opengl32sw.dll")
-    server = native / "stream_server"
-    server.mkdir()
-    for name in ("stremio-runtime.exe", "server.js", "ffmpeg.exe", "ffprobe.exe",
+    tools = native / "tools"
+    tools.mkdir(exist_ok=True)
+    for name in ("ffmpeg.exe", "ffprobe.exe",
                  "avcodec-58.dll", "avdevice-58.dll", "avfilter-7.dll", "avformat-58.dll",
-                 "avutil-56.dll", "postproc-55.dll", "swresample-3.dll", "swscale-5.dll",
-                 "LICENSE.md"):
-        shutil.copy2(args.stream_server / name, server)
-    if (args.stream_server / "NOTICE.txt").is_file():
-        shutil.copy2(args.stream_server / "NOTICE.txt", server)
+                 "avutil-56.dll", "postproc-55.dll", "swresample-3.dll", "swscale-5.dll"):
+        shutil.copy2(args.ffmpeg / name, tools)
+    shutil.copy2(args.ffmpeg / "LICENSE.md", tools / "FFMPEG-LICENSE.md")
     vinyl = native / "scripts/vinyl"
     shutil.copytree(build / "scripts/vinyl/runtime", vinyl / "runtime",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))

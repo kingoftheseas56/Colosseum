@@ -1,5 +1,4 @@
 #include "player/streamserver.h"
-#include "player/StreamRuntimeIntegrity.h"
 #include <QCoreApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -14,32 +13,6 @@
 class tst_stream_server_scoped : public QObject {
     Q_OBJECT
 private slots:
-    void runtimeIntegrityApplyIsAtomicAndIdempotent() {
-        const QByteArray factory = QByteArrayLiteral("module.exports = function(link, opts) {");
-        const QByteArray receive = QByteArrayLiteral("var ready = !p.set(reservation, block);");
-        const QByteArray invalid = QByteArrayLiteral("else for (var j = ver.start; j != ver.end; j++) engine.emit(\"invalid-piece\", j),");
-        const QByteArray connected = QByteArrayLiteral("onwire = function(wire) {");
-        const QByteArray prewarm = QByteArrayLiteral("sel = engine.select(offsetPiece, endPiece, !1);");
-        const QByteArray original = factory + '\n' + receive + '\n' + invalid + '\n' + connected + '\n' + prewarm;
-
-        QByteArray unknownAnchor = original;
-        unknownAnchor.replace(receive, QByteArrayLiteral("var ready = !p.set(unrecognized, block);"));
-        const QByteArray rejectedBytes = unknownAnchor;
-        QVERIFY(!StreamRuntimeIntegrity::apply(unknownAnchor));
-        QCOMPARE(unknownAnchor, rejectedBytes); // no earlier anchor was partially patched
-
-        QByteArray patched = original;
-        QVERIFY(StreamRuntimeIntegrity::apply(patched));
-        QVERIFY(patched.contains(StreamRuntimeIntegrity::helpers));
-        QVERIFY(patched.contains("colosseumRecordPieceSupplier(p, reservation, wire); var ready"));
-        QVERIFY(patched.contains("colosseumRejectCorruptSupplier(engine, p, ver)"));
-        QVERIFY(patched.contains("colosseumRejectKnownCorruptPeer(engine, wire)"));
-        QVERIFY(patched.contains("if (!sel || engine.selection.indexOf(sel) < 0)"));
-        const QByteArray oncePatched = patched;
-        QVERIFY(StreamRuntimeIntegrity::apply(patched));
-        QCOMPARE(patched, oncePatched);
-    }
-
     void playbackSidecarsUseOnlyCurrentCreateManifest() {
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost, 0));

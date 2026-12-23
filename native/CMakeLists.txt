@@ -1044,12 +1044,14 @@ if(WIN32)
         endif()
     endif()
     add_dependencies(colosseum colosseum-update)
+endif()
 
-    # Colosseum's own torrent stream engine, used instead of the Stremio runtime when
-    # COLOSSEUM_STREAM_ENGINE=small. It reuses libtorrent's uTP transport only.
+if(NOT ANDROID)
+    # Colosseum's own torrent stream engine, run by player/streamserver.cpp. libtorrent
+    # only lends its uTP transport, on Windows (streamengine/peer_socket.hpp).
+    include(cmake/StreamEngine.cmake)
     add_executable(colosseum-stream streamengine/main.cpp)
-    target_link_libraries(colosseum-stream PRIVATE colosseum_libtorrent)
-    target_compile_definitions(colosseum-stream PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+    colosseum_stream_engine(colosseum-stream)
     add_dependencies(colosseum colosseum-stream)
 endif()
 

@@ -1,30 +1,25 @@
 #include "player/streamserver.h"
 
 #include <QFile>
-#include <QHostAddress>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QCoreApplication>
 #include <QSignalSpy>
 #include <QTemporaryDir>
-#include <QTcpServer>
-#include <QTcpSocket>
 #include <QTest>
 
 #include <memory>
 
 namespace {
 
-#if defined(Q_OS_LINUX)
-constexpr auto kRuntimeName = "stremio-runtime";
-constexpr auto kUnavailableMessage =
-    "Streaming engine unavailable. Install or start Stremio Service.";
+#if defined(Q_OS_WIN)
+constexpr auto kEngineName = "colosseum-stream.exe";
 #else
-constexpr auto kRuntimeName = "stremio-runtime.exe";
+constexpr auto kEngineName = "colosseum-stream";
+#endif
 constexpr auto kUnavailableMessage =
     "Streaming engine unavailable. Repair or reinstall Colosseum.";
-#endif
 
 class ScopedEnvironment {
 public:
@@ -48,30 +43,15 @@ private:
     QByteArray m_oldValue;
 };
 
-bool rejectProbe(QTcpServer *server)
-{
-    bool accepted = false;
-    while (server->hasPendingConnections()) {
-        auto *socket = server->nextPendingConnection();
-        accepted = true;
-        QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket]() {
-            socket->readAll();
-            socket->write("HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n");
-            socket->disconnectFromHost();
-        });
-    }
-    return accepted;
-}
-
 bool stageFakeRuntime(const QString &runtimeDir)
 {
     const QDir appDir(QCoreApplication::applicationDirPath());
-    const QString fixture = appDir.filePath(QStringLiteral("fake_stremio_runtime")
+    const QString fixture = appDir.filePath(QStringLiteral("fake_stream_engine")
 #if defined(Q_OS_WIN)
                                              + QStringLiteral(".exe")
 #endif
     );
-    if (!QFile::copy(fixture, QDir(runtimeDir).filePath(QString::fromLatin1(kRuntimeName))))
+    if (!QFile::copy(fixture, QDir(runtimeDir).filePath(QString::fromLatin1(kEngineName))))
         return false;
 #if defined(Q_OS_WIN)
     for (const QString &dll : {QStringLiteral("Qt6Core.dll"), QStringLiteral("Qt6Network.dll")}) {
@@ -93,7 +73,7 @@ private slots:
     void hungChildTimesOutAndCanRetry();
     void ownedChildWithDeadListenerRestartsPendingPlay();
     void readyChildShutdownIsNotReportedAsStartupFailure();
-    void smallEngineRunsWithoutAdoptingStremio();
+    void ownEngineAnswersSettings();
 };
 
 void tst_stream_server_failfast::hungChildTimesOutAndCanRetry()
@@ -102,13 +82,9 @@ void tst_stream_server_failfast::hungChildTimesOutAndCanRetry()
     QVERIFY(runtimeDir.isValid());
 
     QVERIFY(stageFakeRuntime(runtimeDir.path()));
-    QFile serverScript(runtimeDir.filePath(QStringLiteral("server.js")));
-    QVERIFY(serverScript.open(QIODevice::WriteOnly));
-    QVERIFY(serverScript.write("var port = 11470;") > 0);
-    serverScript.close();
 
     ScopedEnvironment runtimeOverride("COLOSSEUM_STREAM_SERVER", runtimeDir.path().toUtf8());
-    ScopedEnvironment mode("COLOSSEUM_FAKE_STREMIO_MODE", QByteArrayLiteral("hang-before-ready"));
+    ScopedEnvironment mode("COLOSSEUM_FAKE_ENGINE_MODE", QByteArrayLiteral("hang-before-ready"));
     StreamServer stream;
     QSignalSpy errorSpy(&stream, &StreamServer::streamError);
 
@@ -129,15 +105,11 @@ void tst_stream_server_failfast::ownedChildWithDeadListenerRestartsPendingPlay()
     QVERIFY(runtimeDir.isValid());
 
     QVERIFY(stageFakeRuntime(runtimeDir.path()));
-    QFile serverScript(runtimeDir.filePath(QStringLiteral("server.js")));
-    QVERIFY(serverScript.open(QIODevice::WriteOnly));
-    QVERIFY(serverScript.write("var port = 11470;") > 0);
-    serverScript.close();
 
     const QString marker = runtimeDir.filePath(QStringLiteral("listener-dropped"));
     ScopedEnvironment runtimeOverride("COLOSSEUM_STREAM_SERVER", runtimeDir.path().toUtf8());
-    ScopedEnvironment mode("COLOSSEUM_FAKE_STREMIO_MODE", QByteArrayLiteral("drop-once"));
-    ScopedEnvironment markerOverride("COLOSSEUM_FAKE_STREMIO_MARKER", marker.toUtf8());
+    ScopedEnvironment mode("COLOSSEUM_FAKE_ENGINE_MODE", QByteArrayLiteral("drop-once"));
+    ScopedEnvironment markerOverride("COLOSSEUM_FAKE_ENGINE_MARKER", marker.toUtf8());
     StreamServer stream;
     QSignalSpy readySpy(&stream, &StreamServer::streamReady);
     QSignalSpy errorSpy(&stream, &StreamServer::streamError);
@@ -147,12 +119,18 @@ void tst_stream_server_failfast::ownedChildWithDeadListenerRestartsPendingPlay()
     QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(marker), 3000);
 
     const QString hash = QStringLiteral("0123456789abcdef0123456789abcdef01234567");
+    // Every download survives the restart; of the plays, only the newest still matters.
+    QSignalSpy fetchSpy(&stream, &StreamServer::fetchReady);
     constexpr int requestCount = 12;
-    for (int fileIdx = 0; fileIdx < requestCount; ++fileIdx)
+    for (int fileIdx = 0; fileIdx < requestCount; ++fileIdx) {
+        stream.prefetch(hash, fileIdx);
         stream.play(hash, fileIdx);
-    QTRY_COMPARE_WITH_TIMEOUT(readySpy.count(), requestCount, 6000);
+    }
+    QTRY_COMPARE_WITH_TIMEOUT(fetchSpy.count(), requestCount, 12000);
+    QTRY_COMPARE_WITH_TIMEOUT(readySpy.count(), 1, 6000);
     QCOMPARE(errorSpy.count(), 0);
     QCOMPARE(readySpy.at(0).at(1).toString(), hash);
+    QCOMPARE(readySpy.at(0).at(2).toInt(), requestCount - 1);
     QVERIFY(stream.ready());
 }
 
@@ -164,7 +142,7 @@ void tst_stream_server_failfast::readyChildShutdownIsNotReportedAsStartupFailure
     QTemporaryDir runtimeDir;
     QVERIFY(runtimeDir.isValid());
 
-    QFile runtime(runtimeDir.filePath(QString::fromLatin1(kRuntimeName)));
+    QFile runtime(runtimeDir.filePath(QString::fromLatin1(kEngineName)));
     QVERIFY(runtime.open(QIODevice::WriteOnly));
     const QByteArray script =
         "#!/bin/sh\n"
@@ -175,15 +153,6 @@ void tst_stream_server_failfast::readyChildShutdownIsNotReportedAsStartupFailure
     runtime.close();
     QVERIFY(runtime.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner
                                    | QFileDevice::ExeOwner));
-    QFile serverScript(runtimeDir.filePath(QStringLiteral("server.js")));
-    QVERIFY(serverScript.open(QIODevice::WriteOnly));
-    QVERIFY(serverScript.write("var port = 11470;") > 0);
-    serverScript.close();
-
-    QTcpServer probe;
-    if (!probe.listen(QHostAddress::LocalHost, 11470))
-        QSKIP("127.0.0.1:11470 is occupied by an external Stremio service");
-    QObject::connect(&probe, &QTcpServer::newConnection, &probe, [&probe]() { rejectProbe(&probe); });
 
     ScopedEnvironment runtimeOverride("COLOSSEUM_STREAM_SERVER", runtimeDir.path().toUtf8());
     QTest::failOnWarning(QRegularExpression(QStringLiteral(".*engine failed before ready.*")));
@@ -200,23 +169,12 @@ void tst_stream_server_failfast::failedStartReportsAndCanRetry()
     QTemporaryDir runtimeDir;
     QVERIFY(runtimeDir.isValid());
 
-    QFile invalidRuntime(runtimeDir.filePath(QString::fromLatin1(kRuntimeName)));
+    QFile invalidRuntime(runtimeDir.filePath(QString::fromLatin1(kEngineName)));
     QVERIFY(invalidRuntime.open(QIODevice::WriteOnly));
     QVERIFY(invalidRuntime.write("not a runtime executable") > 0);
     invalidRuntime.close();
     QVERIFY(invalidRuntime.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner
                                           | QFileDevice::ExeOwner));
-    QFile serverScript(runtimeDir.filePath(QStringLiteral("server.js")));
-    QVERIFY(serverScript.open(QIODevice::WriteOnly));
-    QVERIFY(serverScript.write("var port = 11470;") > 0);
-    serverScript.close();
-
-    QTcpServer probe;
-    if (!probe.listen(QHostAddress::LocalHost, 11470))
-        QSKIP("127.0.0.1:11470 is occupied by an external Stremio service");
-    QObject::connect(&probe, &QTcpServer::newConnection, &probe, [&probe]() {
-        rejectProbe(&probe);
-    });
 
     ScopedEnvironment runtimeOverride("COLOSSEUM_STREAM_SERVER", runtimeDir.path().toUtf8());
     StreamServer stream;
@@ -237,26 +195,17 @@ void tst_stream_server_failfast::failedStartReportsAndCanRetry()
     QVERIFY(!stream.starting());
 }
 
-void tst_stream_server_failfast::smallEngineRunsWithoutAdoptingStremio()
+void tst_stream_server_failfast::ownEngineAnswersSettings()
 {
-#if !defined(Q_OS_WIN)
-    QSKIP("The small stream engine is built on Windows only");
-#else
-    QTcpServer stremioService;
-    QVERIFY(stremioService.listen(QHostAddress::LocalHost, 0));
-    ScopedEnvironment engine("COLOSSEUM_STREAM_ENGINE", QByteArrayLiteral("small"));
-    StreamServer stream(stremioService.serverPort(), nullptr);
+    StreamServer stream;
     QSignalSpy errorSpy(&stream, &StreamServer::streamError);
 
     stream.warmUp();
     QTRY_VERIFY_WITH_TIMEOUT(stream.ready(), 3000);
-    QVERIFY(!stremioService.hasPendingConnections());
     QCOMPARE(errorSpy.count(), 0);
 
-    // The same settings call Stremio gets, answered by the real engine.
     const QString hash = QStringLiteral("0123456789abcdef0123456789abcdef01234567");
     QUrl settings(stream.streamUrl(hash, 0));
-    QVERIFY(settings.port() != stremioService.serverPort());
     settings.setPath(QStringLiteral("/settings"));
     QNetworkAccessManager network;
     QNetworkRequest request(settings);
@@ -265,7 +214,6 @@ void tst_stream_server_failfast::smallEngineRunsWithoutAdoptingStremio()
     QTRY_VERIFY_WITH_TIMEOUT(reply->isFinished(), 3000);
     QCOMPARE(reply->error(), QNetworkReply::NoError);
     QVERIFY(reply->readAll().contains("\"btMaxConnections\":200"));
-#endif
 }
 
 QTEST_MAIN(tst_stream_server_failfast)

@@ -36,7 +36,7 @@ def prepare(directory, source):
 def check(root, directory):
     runtime = root / "native/build-msvc"
     for asset in ("Qt6Xml.dll", "Reader4/ReaderPlugin.dll", "readalong/cavaalign.onnx",
-                  "readalong/onnxruntime.dll", "stream_server/ffmpeg.exe"):
+                  "readalong/onnxruntime.dll", "tools/ffmpeg.exe"):
         if not (runtime / asset).is_file():
             raise FileNotFoundError(asset)
     here = Path(__file__).resolve().parent
