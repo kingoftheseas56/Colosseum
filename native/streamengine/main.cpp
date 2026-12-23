@@ -1466,11 +1466,11 @@ struct Engine : std::enable_shared_from_this<Engine> {
         boost::system::error_code e;
         L->s.close(e);
     }
-    awaitable<void> restore() {                // anything kept from last time
+    awaitable<void> restore(EngineP self) {    // anything kept from last time
         co_await g_cache.ensureOpen();
         if (!g_cache.open) co_return;
         const auto raw = co_await g_cache.onDisk([file = g_cache.dir(ih) / "info"] { return Cache::read(file, MAX_METADATA); });
-        if (!raw || closed || sha1(*raw) != ih) co_return;
+        if (!raw || closed || ready || sha1(*raw) != ih) co_return;
         try { onMetadata(*raw); } catch (const std::exception &) {}
     }
     void announce(const string &url) {
@@ -1481,7 +1481,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
         else spawn(announceHttps(shared_from_this(), m[2], m[3], m[4]));
     }
     awaitable<void> search(EngineP self) {
-        co_await restore();
+        spawn(restore(self));                  // reading the drive must not delay finding peers
         while (!closed) {
             spawn(dhtLookup(self));
             for (auto &u : g_trackers) announce(u);
