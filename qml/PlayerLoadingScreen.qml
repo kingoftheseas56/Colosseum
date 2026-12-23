@@ -18,6 +18,7 @@ Item {
     property string episodeLine: ""
     property url    logoUrl: ""
     property url    backdropUrl: ""
+    property url    coverUrl: ""       // a book's cover, standing whole above its title
     property string statusText: ""
     property bool   active: false
     property bool   errored: false
@@ -39,6 +40,11 @@ Item {
     Rectangle { anchors.fill: parent; color: "#000000" }
 
     // Full-bleed backdrop, shown CLEARLY (Stremio shows meta.background sharp, not blurred).
+    MangaCoverWash {   // the cover's own colours, so the cover is the only sharp thing on screen
+        anchors.fill: parent
+        visible: String(root.coverUrl).length > 0
+        cover: visible ? root.coverUrl : ""
+    }
     Image {
         id: backdrop
         anchors.fill: parent
@@ -81,6 +87,22 @@ Item {
             NumberAnimation { from: 0.82; to: 1.0; duration: 1500; easing.type: Easing.InOutSine }
         }
 
+        Image {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: status === Image.Ready
+            source: (root.active || root.visible) ? root.coverUrl : ""
+            fillMode: Image.PreserveAspectFit
+            asynchronous: true
+            height: Math.round(root.height * 0.50)
+            sourceSize.height: height * 2
+            layer.enabled: visible
+            layer.effect: MultiEffect {
+                shadowEnabled: true
+                shadowColor: Qt.rgba(0, 0, 0, 0.7)
+                shadowBlur: 0.9
+                shadowVerticalOffset: 10
+            }
+        }
         Image {
             id: logo
             anchors.horizontalCenter: parent.horizontalCenter

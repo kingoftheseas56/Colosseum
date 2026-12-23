@@ -76,8 +76,8 @@ TestCase {
             compare(drawn(p, []).length, page === 1 ? 2 : 1, "after page " + page)
         }
     }
-    function test_title_is_there_from_the_start() {
-        const p = createTemporaryObject(player, test), title = findChild(p, "cinematicTitle")
+    function test_loading_screen_is_there_from_the_start() {
+        const p = createTemporaryObject(player, test), title = findChild(p, "cinematicLoading")
         compare(title.opacity, 1)
         engine.opened(spreads)
         compare(title.opacity, 1)

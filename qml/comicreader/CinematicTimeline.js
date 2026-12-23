@@ -3,12 +3,14 @@
 // Lengths are milliseconds; pages are 900 units tall.
 //
 // A beat is one stop. `whole` beats show the full spread; the others frame `panel`.
-//   { key, page, panel, whole, line, travel, duration, turn, waiting }
+//   { key, page, panel, whole, line, travel, duration, turn, waiting, dwelt }
 
 var GUESS = 14000   // a page nobody has analysed yet
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
 function ease(x) { return x * x * (3 - 2 * x) }
+// How a camera arrives: it gathers speed early, then takes most of the move to come to rest.
+function settle(x) { x = 1 - Math.pow(1 - x, 1.5); return x * x * x * (10 + x * (6 * x - 15)) }
 
 function whole(n, name, travel, duration) {
     return { key: n + ":" + name, page: n, panel: null, whole: true, line: null, travel: travel, duration: duration }
@@ -63,6 +65,18 @@ function pageBeats(pages, n, panels, guess, card) {
     return out
 }
 
+// A move takes as long as it is far, and a camera already on the panel keeps the drift it has.
+function pacing(pages, before, beat) {
+    beat.dwelt = 0
+    if (!before || !beat.travel || pages[before.page].start !== pages[beat.page].start) return
+    if (before.panel && before.panel === beat.panel) beat.dwelt = before.dwelt + before.duration - (before.dwelt ? 0 : before.travel)
+    var far = path(pose(pages, before, 1280, 720), pose(pages, beat, 1280, 720)).length
+    if (far < .02) return
+    var travel = Math.round(clamp(420 + 340 * far, 480, 1150))
+    beat.duration += travel - beat.travel
+    beat.travel = travel
+}
+
 // { beats, at (when each starts), first (each page's first beat), total }
 function build(pages, analysed) {
     var known = 0, spent = 0, n, b, cards = titleCards(pages, analysed)
@@ -75,6 +89,7 @@ function build(pages, analysed) {
         t.first.push(t.beats.length)
         var beats = pageBeats(pages, n, analysed[n], known ? spent / known : GUESS, cards[n])
         for (b = 0; b < beats.length; ++b) {
+            pacing(pages, t.beats[t.beats.length - 1], beats[b])
             t.beats.push(beats[b])
             t.at.push(t.total)
             t.total += beats[b].duration
@@ -130,6 +145,36 @@ function pose(pages, beat, width, height) {
     // Stay on this page when it fills the view; otherwise centre it and let its neighbour show.
     var x = 2 * reach <= page.w ? left + clamp(p[0] + p[2] / 2, reach, page.w - reach) : left + page.w / 2
     return [inside(x, scale, width, sheet), inside(focus, scale, height, 900), scale]
+}
+
+// Between two poses, van Wijk and Nuij's path ("Smooth and efficient zooming and panning", 2003): zoom and
+// slide are one movement of steady apparent speed, rising a little to cross a long way. `length` is how
+// far that feels; at(0..1) is the pose on the way.
+function path(a, b) {
+    var r = 1.15, w0 = 1280 / a[2], w1 = 1280 / b[2], dx = b[0] - a[0], dy = b[1] - a[1], d2 = dx * dx + dy * dy, d = Math.sqrt(d2)
+    if (d < .5) {
+        var s = Math.log(w1 / w0) / r
+        return { length: Math.abs(s), at: function(m) { return [a[0] + m * dx, a[1] + m * dy, a[2] * Math.exp(-r * m * s)] } }
+    }
+    function start(w, sign) {
+        var q = (w1 * w1 - w0 * w0 + sign * r * r * r * r * d2) / (2 * w * r * r * d)
+        return Math.log(Math.sqrt(q * q + 1) - q)
+    }
+    var r0 = start(w0, 1), length = (start(w1, -1) - r0) / r
+    return { length: length, at: function(m) {
+        var c = Math.cosh(r0), at = r * m * length + r0
+        var u = w0 / (r * r * d) * (c * Math.tanh(at) - Math.sinh(r0))
+        return [a[0] + u * dx, a[1] + u * dy, a[2] * Math.cosh(at) / c]
+    } }
+}
+
+// The pose `ms` into a beat. While a panel is held the camera keeps closing in, barely: never quite still.
+function camera(pages, beat, ms, width, height) {
+    var p = pose(pages, beat, width, height)
+    if (beat.whole) return p
+    var held = beat.dwelt ? beat.dwelt + ms : Math.max(0, ms - beat.travel)
+    var scale = p[2] * (1 + .05 * (1 - Math.exp(-held * held / (held + 900) / 6000)))
+    return [inside(p[0], scale, width, sheetWidth(pages[beat.page], pages)), inside(p[1], scale, height, 900), scale]
 }
 
 // How far a word is off the paper, 0 to 1. Read Along's Magnetic pulse: quick up, soft landing.

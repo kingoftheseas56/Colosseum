@@ -20,11 +20,12 @@ FocusScope {
     property string seriesTitle: ""
     property string seriesId: ""
     property string seriesCover: ""
+    property url volumeCover: seriesCover        // the volume being read, on the loading screen
     property string entryKind: "manga"          // "manga" chapters | "tankoban" volumes
     property var chapters: []                   // newest first, as the manga reader takes them
     property string chapterId: ""
     property string chapterLabel: ""            // as Continue shows it
-    property string chapterHeading: chapterLabel   // the card: "Chapter 5"
+    property string chapterHeading: chapterLabel   // the loading screen: "Chapter 5"
     property string chapterTitle: ""
 
     signal backRequested()
@@ -44,7 +45,7 @@ FocusScope {
     property real elapsed: 0
     property bool playing: true
     property real rate: 1
-    property real opening: 0                    // ms of title card left
+    property real opening: 1800                 // ms of loading screen left
     property real ending: -1                    // ms until the next chapter; -1 while reading
     property int maxSeen: 0
     readonly property var beat: timeline.beats[index] || null
@@ -76,7 +77,7 @@ FocusScope {
         analysed = ({})
         elapsed = 0
         ending = -1
-        opening = 2600
+        opening = 1800
         playing = true
         maxSeen = 0
         const local = store && chapterId.length ? (store.localPages(chapterId) || []) : []
@@ -146,7 +147,7 @@ FocusScope {
             const d = Math.min(100, frameTime * 1000)
             if (hud.awake > 0 && root.playing && !hud.held) hud.awake -= d
             if (root.opening > 0) {
-                // The card covers the first page's analysis: it stays until there is something to play.
+                // The loading screen covers the first page's analysis: it stays until there is something to play.
                 if (root.opening > d) root.opening -= d
                 else if (root.loaded && root.artReady && root.analysed[root.current] !== undefined) root.opening = 0
             } else if (root.ended) {
@@ -212,7 +213,7 @@ FocusScope {
     }
 
     HoverHandler {
-        cursorShape: hud.shown ? undefined : Qt.BlankCursor
+        cursorShape: hud.shown || root.opening > 0 ? undefined : Qt.BlankCursor
         onPointChanged: if (point.position !== hud.pointer) { hud.pointer = point.position; hud.wake() }
         onHoveredChanged: if (!hovered) hud.awake = 0
     }
@@ -251,13 +252,14 @@ FocusScope {
             fragmentShader: "../shaders/cinematic-paper.frag.qsb"
         }
 
-        readonly property var target: root.sheet ? Timeline.pose(root.pages, root.beat, width, height) : [600, 450, height / 900]
+        readonly property var target: root.sheet ? Timeline.camera(root.pages, root.beat, root.elapsed, width, height) : [600, 450, height / 900]
         readonly property var previous: {
             const b = root.index > 0 ? root.timeline.beats[root.index - 1] : null
             return b && root.sheet && root.pages[b.page].start === root.spread ? b : null
         }
-        readonly property var from: previous ? Timeline.pose(root.pages, previous, width, height) : target
-        readonly property real mix: root.beat && root.beat.travel ? Timeline.ease(Math.min(1, root.elapsed / root.beat.travel)) : 1
+        readonly property var from: previous ? Timeline.camera(root.pages, previous, previous.duration, width, height) : null
+        readonly property real mix: root.beat && root.beat.travel ? Timeline.settle(Math.min(1, root.elapsed / root.beat.travel)) : 1
+        readonly property var view: from && mix < 1 ? Timeline.path(from, target).at(mix) : target
         property SpreadArt leaves: sheetA
         readonly property SpreadArt upcoming: leaves === sheetA ? sheetB : sheetA
         // Both at once: told of the next spread first, the waiting one would drop what it just loaded.
@@ -272,12 +274,7 @@ FocusScope {
         }
         readonly property real sheetWidth: leaves.sheetWidth
         readonly property real fit: Math.min(width / sheetWidth, height / 900)
-        // A long move dips back a little, but never far enough to uncover the paper's edge.
-        readonly property real zoom: {
-            const s = from[2] + (target[2] - from[2]) * mix
-            const far = root.beat && !root.beat.whole && Math.abs(from[0] - target[0]) > 350
-            return Math.max(fit, far ? s * (1 - .19 * Math.sin(Math.PI * mix)) : s)
-        }
+        readonly property real zoom: Math.max(fit, view[2])   // never far enough back to uncover the paper's edge
         readonly property real turned: root.beat && root.beat.turn
             ? .5 - .5 * Math.cos(Math.PI * Timeline.clamp((root.elapsed - root.beat.travel - 400) / 950, 0, 1)) : 0
 
@@ -287,8 +284,8 @@ FocusScope {
             id: world
             transformOrigin: Item.TopLeft
             scale: stage.zoom
-            x: stage.width / 2 - scale * Timeline.inside(stage.from[0] + (stage.target[0] - stage.from[0]) * stage.mix, scale, stage.width, stage.sheetWidth)
-            y: stage.height / 2 - scale * Timeline.inside(stage.from[1] + (stage.target[1] - stage.from[1]) * stage.mix, scale, stage.height, 900)
+            x: stage.width / 2 - scale * Timeline.inside(stage.view[0], scale, stage.width, stage.sheetWidth)
+            y: stage.height / 2 - scale * Timeline.inside(stage.view[1], scale, stage.height, 900)
 
             // Two spreads trade places: the one that turns in is already drawn, so it stays and the
             // other fetches what comes after it. Loading it again would leave the paper blank.
@@ -348,7 +345,7 @@ FocusScope {
                     y: cut.box[1] - height * .03 * lift
                     width: cut.box[2]; height: cut.box[3]
                     scale: 1 + .08 * lift
-                    Image { id: bubble; anchors.fill: parent; source: balloon.cut.paper; mipmap: true; visible: false }
+                    Image { id: bubble; anchors.fill: parent; source: balloon.cut.paper; asynchronous: true; mipmap: true; visible: false }
                     MultiEffect {
                         anchors.fill: parent
                         source: bubble
@@ -371,7 +368,7 @@ FocusScope {
                             component Ink: Item {
                                 width: word.width; height: word.height; clip: true
                                 Image {
-                                    source: balloon.cut.ink; mipmap: true
+                                    source: balloon.cut.ink; asynchronous: true; mipmap: true
                                     x: -word.x; y: -word.y; width: balloon.width; height: balloon.height
                                 }
                             }
@@ -388,8 +385,8 @@ FocusScope {
         Loader {
             id: turner
             anchors.centerIn: parent
-            active: !!root.beat && root.beat.turn === true && stage.upcoming.lead !== null
-            visible: stage.turned > 0
+            active: stage.upcoming.lead !== null   // built ahead: doing it at the turn drops frames
+            visible: stage.turned > 0 || root.opening > 0   // drawn once behind the loading screen, so the first turn is smooth
             readonly property real leaf: Math.max(stage.width / stage.fit, stage.leaves.sheetWidth, stage.upcoming.sheetWidth) / 2
             width: 2 * leaf * stage.fit
             height: 900 * stage.fit
@@ -639,47 +636,16 @@ FocusScope {
         }
     }
 
-    // ---- the opening card, on the same paper ----
-    Item {
-        id: card
-        objectName: "cinematicTitle"
+    // ---- Theatre's own loading screen, until there is something to play ----
+    House.PlayerLoadingScreen {
+        objectName: "cinematicLoading"
         anchors.fill: parent
-        readonly property bool shown: root.opening > 0
-        visible: opacity > 0
-        // There at once, so the chapter never opens on blank paper; it only fades on its way out.
-        states: State { when: !card.shown; PropertyChanges { card.opacity: 0 } }
-        transitions: Transition { from: ""; NumberAnimation { property: "opacity"; duration: 700 } }
-        layer.enabled: visible
-        layer.effect: ShaderEffect {
-            property size size: Qt.size(card.width, card.height)
-            property vector3d camera: Qt.vector3d(0, 0, 1)
-            fragmentShader: "../shaders/cinematic-paper.frag.qsb"
-        }
-        Rectangle { anchors.fill: parent; color: "white" }
-        Column {
-            anchors.centerIn: parent
-            width: parent.width * .7
-            Text {
-                visible: root.chapterTitle.length > 0
-                width: parent.width; horizontalAlignment: Text.AlignHCenter
-                text: root.chapterHeading; textFormat: Text.PlainText
-                color: "#2b241b"; opacity: .75
-                font.family: theme.display; font.pixelSize: 19
-            }
-            Item {
-                visible: root.chapterTitle.length > 0
-                width: 240; height: 51
-                anchors.horizontalCenter: parent.horizontalCenter
-                Rectangle { y: 24; width: parent.width; height: 1; color: "#662b241b" }
-                Rectangle { x: 117; y: 21; width: 7; height: 7; rotation: 45; color: "#2b241b" }
-            }
-            Text {
-                width: parent.width; horizontalAlignment: Text.AlignHCenter
-                text: root.chapterTitle.length ? root.chapterTitle : root.chapterHeading; textFormat: Text.PlainText
-                color: "#2b241b"; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
-                font.family: theme.display; font.pixelSize: 50
-            }
-        }
+        active: root.opening > 0
+        title: root.seriesTitle
+        episodeLine: root.chapterHeading + (root.chapterTitle.length ? "  ·  " + root.chapterTitle : "")
+        coverUrl: root.volumeCover
+        hudFamily: theme.hud
+        onCancelRequested: root.leave()
     }
     House.Theme { id: theme }
 }

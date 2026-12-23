@@ -16,11 +16,30 @@ TestCase {
         const t = T.build(pages, { 1: panels })
         compare(keys(t), "0:open 0:wait 0:close 1:open 1:0:0 1:0:1 1:1:0 2:wait 2:close 3:open 3:wait 3:close")
         const b = t.beats[4]
-        compare(b.duration, 540 + 700 + 320)
+        compare(b.duration, b.travel + 700 + 320)
         compare(t.beats[5].travel, 200)
         verify(t.beats[2].turn && t.beats[8].turn && !t.beats[11].turn)
         compare(T.beatAt(t, t.at[5] + 1), 5)
         compare(T.beatAt(t, 1e9), t.beats.length - 1)
+    }
+    // The camera behaves like one: no jumps, longer moves take longer, and it never stops dead on a panel.
+    function test_camera_moves() {
+        const six = [0, 1, 2, 3, 4, 5].map(i => ({ box: [i % 2 ? 0 : 300, 300 * (i >> 1), 300, 300], lines: [speech(300 * (i >> 1) + 20), speech(300 * (i >> 1) + 200)] }))
+        const t = T.build(pages, { 1: six })
+        const at = i => t.beats[i]
+        const from = t.first[1] + 1, near = at(from + 2), far = at(from + 4)
+        verify(near.key === "1:1:0" && far.key === "1:2:0")
+        verify(far.travel > near.travel && near.travel >= 480 && far.travel <= 1150, near.travel + " " + far.travel)
+        for (let i = from; i < from + 12; ++i) {
+            const a = T.camera(pages, at(i - 1), at(i - 1).duration, 1280, 720), b = T.camera(pages, at(i), at(i).travel, 1280, 720)
+            const way = T.path(a, b), s = way.at(0), e = way.at(1)
+            for (let k = 0; k < 3; ++k) { fuzzyCompare(s[k], a[k], 1e-6); fuzzyCompare(e[k], b[k], 1e-6) }
+            if (at(i).key.endsWith(":1")) fuzzyCompare(a[2], T.camera(pages, at(i), 0, 1280, 720)[2], 1e-6)
+            const late = T.camera(pages, at(i), at(i).duration, 1280, 720)
+            verify(late[2] > b[2] && late[2] < b[2] * 1.051, "it keeps closing in")
+        }
+        compare(T.settle(0), 0); compare(T.settle(1), 1)
+        verify(T.settle(.5) > .7)
     }
     function test_analysis_arrives_while_reading() {
         const before = T.build(pages, { 1: panels })
