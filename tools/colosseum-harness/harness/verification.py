@@ -492,7 +492,7 @@ def prepare(root: Path, *, targets: list[str], selectors: list[str], paths: list
         if not paths and selectors and any(selector.strip().casefold() not in inventory.source_tests
                                           for selector in selectors):
             raise HarnessError("PREPARE_SCOPE_EMPTY", "A cold --test selector must be declared in source. Use --path for mapped checks.")
-        configure = ["cmd.exe", "/d", "/c", "dev.bat", "--configure-only"]
+        configure = ["cmd.exe", "/d", "/c", ".\\dev.bat", "--configure-only"]
         extra_env = {"COLOSSEUM_DEV_BUILD_DIR": str(directory)}
         data.update(command=configure, configureCommand=configure, buildDirectory=str(directory),
                     buildTestingRequested=True, targetResolution="after-configure", environment=extra_env)
@@ -542,7 +542,7 @@ def prepare(root: Path, *, targets: list[str], selectors: list[str], paths: list
     if (os.name == "nt" and tree.settings.get("CMAKE_GENERATOR") == "Ninja"
             and compiler.name.lower() == "cl.exe" and (root / "dev.bat").is_file()):
         # Exact target names came from CMake's configuration and passed its target-name allowlist.
-        actual = ["cmd.exe", "/d", "/c", "dev.bat", "--harness-build-targets"]
+        actual = ["cmd.exe", "/d", "/c", ".\\dev.bat", "--harness-build-targets"]
         env = {"COLOSSEUM_DEV_BUILD_DIR": str(tree.directory), "COLOSSEUM_DEV_HARNESS_CMAKE": runner,
                "COLOSSEUM_DEV_HARNESS_TARGETS": " ".join(targets)}
         data.update(executionCommand=actual, environment=env)

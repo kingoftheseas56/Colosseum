@@ -649,6 +649,8 @@ class BuildReadinessTests(unittest.TestCase):
 
         def invoke(argv, **kwargs):
             commands.append(argv)
+            # Claude Code sets NoDefaultCurrentDirectoryInExePath, so a bare name is not found.
+            self.assertEqual(argv[3], ".\\dev.bat")
             if argv[-1] == "--configure-only":
                 self.assertEqual(kwargs["env"]["COLOSSEUM_DEV_BUILD_DIR"], str(cold))
                 cache = write_cache(self.root, cold)
