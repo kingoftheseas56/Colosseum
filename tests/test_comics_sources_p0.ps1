@@ -38,8 +38,8 @@ Assert-Contains $world 'westernExploreRequested' "an explore box opens the archi
 Assert-Contains $world 'e.source = src' "continue tiles must tag the comic source (GetComics)"
 $shelf = Get-Content (Join-Path $root "qml/ComicSeries.qml") -Raw
 Assert-Contains $shelf 'tagBySlug' "the GC shelf resolves its tag SLUG-FIRST (flooded search buried popular titles, 2026-07-12)"
-$locgparked = Get-Content (Join-Path $root "qml/LocgApi.js") -Raw
-Assert-Contains $locgparked 'PARKED 2026-07-12' "LOCG kept in-tree dormant, never deleted (Hemanth call)"
+$issueCatalogue = Get-Content (Join-Path $root "qml/ComicIssueCatalogue.qml") -Raw
+Assert-Contains $issueCatalogue 'League.series(' "Chapter Mode reads the League issue catalogue"
 # comic session/continue routes are TWO lanes now: gc: and manga fallback.
 $mainQml = Get-Content (Join-Path $root "qml/Main.qml") -Raw
 Assert-Absent $mainQml 'xoxo:' "no xoxo id-prefix routing may remain"

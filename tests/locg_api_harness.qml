@@ -18,6 +18,16 @@ QtObject {
         return text
     }
     function ok(cond, msg, fails) { if (!cond) fails.push(msg) }
+    function issueBatch(ids, extendable) {
+        return JSON.stringify({
+            count: ids.length,
+            configurator: { extendable: extendable },
+            series: { title: "Test Run", publisher_name: "Test Publisher" },
+            list: ids.map(function(id) {
+                return '<li class="issue" data-comic="' + id + '"><div class="title color-primary"><a>Issue ' + id + '</a></div></li>'
+            }).join("")
+        })
+    }
 
     Component.onCompleted: {
         var fails = []
@@ -83,6 +93,57 @@ QtObject {
                 t.ok(list.length === 0, "verb: garbage empty", fails);
             });
             t.ok(bMeta && bMeta.ok === false && bMeta.blocked === true, "verb: garbage blocked meta", fails);
+
+            // League reports count per thumbnail batch and signals continuation separately.
+            var seriesU = Locg.seriesUrl("locg:42");
+            var nextU = seriesU + "&list_mode_offset=2";
+            served[seriesU] = t.issueBatch([3, 2], 1);
+            served[nextU] = t.issueBatch([1], 0);
+            var fetch = Locg.fetchFn;
+            var initialResponse;
+            Locg.fetchFn = function(url, cb) {
+                if (url === seriesU) initialResponse = cb;
+                else fetch(url, cb);
+            };
+            var firstSeries = null, secondSeries = null, legacyBatch = null;
+            Locg.series("locg:42", function(result, meta) {
+                firstSeries = result;
+                t.ok(meta.ok && !meta.partial, "series: complete metadata", fails);
+            });
+            Locg.series("42", function(result) { secondSeries = result; });
+            Locg.seriesFirstBatch("42", function(result) { legacyBatch = result; });
+            t.ok(!firstSeries && !secondSeries && !legacyBatch && typeof initialResponse === "function",
+                 "series: all callers wait for their common fetch", fails);
+            Locg.fetchFn = fetch;
+            initialResponse(served[seriesU]);
+            t.ok(firstSeries && firstSeries === secondSeries && firstSeries.issueCount === 3 &&
+                 firstSeries.issues.map(function(issue) { return issue.id; }).join(",") === "locg:3,locg:2,locg:1",
+                 "series: both callers receive the ordered complete list", fails);
+            t.ok(legacyBatch && legacyBatch.issueCount === 2,
+                 "series: legacy first batch stays bounded even when the full list is requested", fails);
+            t.ok(Locg._testLog[Locg._testLog.length - 1] === nextU, "series: continuation offset uses row count", fails);
+            callsBefore = Locg._testLog.length;
+            Locg.series("42", function(result) {
+                t.ok(result === firstSeries, "series: caches the complete result", fails);
+            });
+            t.ok(Locg._testLog.length === callsBefore, "series: cached result uses no fetch", fails);
+
+            var partialU = Locg.seriesUrl("43");
+            var partialNextU = partialU + "&list_mode_offset=2";
+            served[partialU] = t.issueBatch([3, 2], 1);
+            served[partialNextU] = "null";
+            Locg.series("43", function(result, meta) {
+                t.ok(meta.ok && meta.partial && result.issueCount === 2, "series: unavailable continuation is partial", fails);
+            });
+            served[partialNextU] = t.issueBatch([3, 2], 1);
+            Locg.series("43", function(result, meta) {
+                t.ok(meta.ok && meta.partial && result.issueCount === 2, "series: repeated batch stops without duplicates", fails);
+            });
+            served[partialNextU] = t.issueBatch([1], 0);
+            Locg.series("43", function(result, meta) {
+                t.ok(meta.ok && !meta.partial && result.issueCount === 3, "series: partial results can be retried", fails);
+            });
+
             served[Locg.releasesUrl()] = Fx.get("releases.json");
             var top = null;
             Locg.topInComics(function(list, meta) { top = list; });

@@ -7088,6 +7088,7 @@
       "source_roots": [
         "qml/ComicSeries.qml",
         "qml/ComicSeriesPage.qml",
+        "qml/ComicIssueCatalogue.qml",
         "qml/ComicDbLedger.qml",
         "qml/ComicResolve.js",
         "qml/ComicDownloadRoute.js",
@@ -7176,12 +7177,14 @@
         "tests/test_comic_resolve_p0.ps1",
         "tests/test_comic_consumption_intent.ps1",
         "tests/test_comic_series_notavailable.ps1",
+        "tests/test_locg_api_p0.ps1",
         "tests/test_comics_catalog_db.ps1",
         "tests/test_comics_sources_p0.ps1",
         "tests/pinned_universe_comic_routes_test.mjs"
       ],
       "lanista_scenarios": [
-        "tests/lanista_scenarios/comics_catalogue_intelligence_smoke.json"
+        "tests/lanista_scenarios/comics_catalogue_intelligence_smoke.json",
+        "tests/lanista_scenarios/comic_series_modes.json"
       ],
       "context": [],
       "platform_constraints": [

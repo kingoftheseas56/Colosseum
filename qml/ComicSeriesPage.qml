@@ -1,15 +1,4 @@
-// >>> PARKED 2026-07-12 (Hemanth: GetComics = brain AND content). No door routes here —
-// >>> the live comic page is ComicSeries.qml (the GetComics shelf). Revive with LOCG
-// >>> when an RCO/Batcave-class source restores the catalogue split. Do not delete.
-// ComicSeriesPage — the comic series detail page (Tankoban mode): LOCG catalogue issue rows
-// with GetComics content attached. The LOCG catalogue is the brain (issue list, never
-// dark); GetComics attaches downloadable archives onto those rows via ComicResolve.
-// Download-fed, manga-style: one GetComics archive per issue/collection downloads through
-// the Comics pipeline, then the reader reads the extracted pages offline. Manga-grade
-// layout (mock-ratified 2026-07-09): hero (cover-wash backdrop, Fraunces title, parsed
-// metadata + Continue) + glass issue table + a Collected-editions shelf for TPB/Omnibus
-// posts. No volume shelf — comics runs are flat.
-//
+// Comic series detail: editions, League issue catalogue, and the offline reader.
 // ORDER: the DISPLAY table is ascending (#1 first — Hemanth's reading-order redline), but
 // the READER's chapter model stays newest-first (LOCG's native date-desc), because its
 // crossing advances toward index 0 (so finishing #1 goes to #2).
@@ -28,6 +17,7 @@ import "CollectionsReferences.js" as CollectionsReferences
 
 Item {
     id: page
+    readonly property bool chapterMode: issueCatalogue.chapterMode
     property real contentBottomInset: 0
     focus: true
     activeFocusOnTab: true
@@ -63,7 +53,7 @@ Item {
     KeyboardSpatialNavigator {
         id: titleNav
         root: page
-        titleReady: !page.loading && flick.opacity > 0.01
+        titleReady: page.locgId.length > 0
         titleSections: [backBtn, pageCol]
     }
 
@@ -119,7 +109,7 @@ Item {
     // ComicDbLedger straight from it — no live LOCG/GetComics resolution. Otherwise fall through to
     // the old live attach() flow below. ComicsDb.ready() falls back gracefully when the sidecar
     // isn't loaded.
-    readonly property var dbSeries: (ComicsDb.ready() && page.locgId.length)
+    readonly property var dbSeries: (page.locgId.length && ComicsDb.ready())
                                     ? ComicsDb.series(page.locgId) : null
 
     // Generation guard: this page is REUSED across series opens (Main.openComicSeries reassigns
@@ -173,7 +163,7 @@ Item {
     }
     function loadGc(gen) {
         // rows are LOCG's issue list (catalogue-first); GC attaches onto them
-        Locg.series(locgId, function(det, meta) {
+        Locg.seriesFirstBatch(locgId, function(det, meta) {
             if (gen !== page.attachGen) return               // stale: a newer series is on screen
             page.locgIssuesRaw = (det && det.issues) ? det.issues : []
             if (!page.locgIssuesRaw.length && page.seriesTitle) {
@@ -312,7 +302,7 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: HouseScrollBar { flick: flick }   // gold sliver, same as every page
         ScrollGlide { id: comicSeriesPageGlide; flick: flick }
-        opacity: page.loading ? 0.0 : 1.0
+        opacity: 1.0
         Behavior on opacity { NumberAnimation { duration: 200 } }
 
         Column {
@@ -321,20 +311,20 @@ Item {
             width: parent.width - page.detailMargin * 2
             spacing: 26
 
-            // No Ratings & Reviews action here: comics are outside the admitted
-            // route (Arc 49 Slice 1 identity exclusion). The placeholder row keeps
-            // the column's historical spacing for the ledger below.
-            Item {
+            ComicIssueCatalogue {
+                id: issueCatalogue
                 width: parent.width
-                height: 42
-                visible: !page.narrowPortrait
+                seriesKey: page.locgId
+                lookupRun: function() { return page.dbSeries || page.locgMeta }
+                leagueId: page.locgId
+                seriesTitle: page.seriesTitle
             }
 
             // ===== DB-driven ledger (comics_db.json): hero + format-grouped editions =====
             ComicDbLedger {
                 onOpenExtensionsRequested: page.openExtensionsRequested()
                 id: ledger
-                visible: !!page.dbSeries
+                visible: !page.chapterMode && !!page.dbSeries
                 width: parent.width
                 theme: theme
                 dbSeries: page.dbSeries
@@ -360,14 +350,14 @@ Item {
             // ===== hero (live-flow fallback when the series isn't in the DB) =====
             SourceExtensionPrompt {
                 width: parent.width
-                visible: !page.dbSeries && !page.tankorentEnabled
+                visible: !page.chapterMode && !page.dbSeries && !page.tankorentEnabled
                 namePrefix: "comicCatalogueSource"
                 message: qsTr("Tankorent is needed to download these editions.")
                 actionLabel: qsTr("Set up Tankorent")
                 onOpenExtensionsRequested: page.requestTankorent(page)
             }
             Row {
-                visible: !page.dbSeries
+                visible: !page.chapterMode && !page.dbSeries
                 spacing: page.narrowPortrait ? 14 : 34
                 Rectangle {
                     id: liveCover
@@ -467,14 +457,14 @@ Item {
             }
             Flow {
                 id: liveActions
-                visible: page.narrowPortrait && !page.dbSeries
+                visible: !page.chapterMode && page.narrowPortrait && !page.dbSeries
                 width: parent.width
                 spacing: 8
             }
 
             // ===== glass issue table (ascending #1 first) — live-flow fallback =====
             Rectangle {
-                visible: !page.dbSeries
+                visible: !page.chapterMode && !page.dbSeries
                 width: parent.width
                 height: tableCol.height
                 radius: 14
@@ -658,7 +648,7 @@ Item {
             // ===== Collected editions (GC mode): TPB/Omnibus/Epic posts — the way in
             //       for old series with no per-issue posts. Same verbs, own rows. =====
             Rectangle {
-                visible: !page.dbSeries && page.gcMode && ((page.gcMatch && page.gcMatch.collections) || []).length > 0
+                visible: !page.chapterMode && !page.dbSeries && page.gcMode && ((page.gcMatch && page.gcMatch.collections) || []).length > 0
                 width: parent.width
                 height: collCol.height
                 radius: 14
@@ -795,7 +785,7 @@ Item {
     // loading spinner
     Text {
         anchors.centerIn: parent
-        visible: page.loading
+        visible: !page.chapterMode && page.loading
         text: "Loading…"
         color: theme.inkDim; font.family: theme.ui; font.pixelSize: 16
     }

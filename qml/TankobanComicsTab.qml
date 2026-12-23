@@ -97,6 +97,7 @@ Column {
     // comics catalogue. A tile tap still routes to the LOCG/GCD series door (unchanged).
     TrendingTop10 {
         id: topComicsRow
+        namePrefix: "tankobanTopComicsTile_"
         title: "Top in Tankoban — Comics"
         items: comicsTab.comicRows.slice(0, 10)
         onItemClicked: (i) => {

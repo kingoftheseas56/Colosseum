@@ -803,11 +803,25 @@ Item {
                 }
             }
 
+            ComicIssueCatalogue {
+                id: issueCatalogue
+                x: page.detailMargin
+                width: parent.width - 2 * page.detailMargin
+                visible: !page.packSeriesId.length
+                seriesKey: page.packSeriesId.length ? "pack:" + page.packSeriesId : page.seriesId
+                seriesTitle: page.seriesTitle
+                showSeriesTitle: false
+                lookupRun: function() {
+                    return page.gcdId && typeof ComicsCatalog !== "undefined"
+                        ? ComicsCatalog.series(page.gcdId) : null
+                }
+            }
+
             // ── SHELF CONTROLS — filter + sort; view-only, the reader is untouched ──
             SourceExtensionPrompt {
                 x: theme.margin
                 width: Math.max(0, parent.width - 2 * theme.margin)
-                visible: !page.tankorentEnabled && page.releases.length > 0
+                visible: !issueCatalogue.chapterMode && !page.tankorentEnabled && page.releases.length > 0
                 namePrefix: "comicSource"
                 message: qsTr("Tankorent is needed to download this release.")
                 actionLabel: qsTr("Set up Tankorent")
@@ -815,7 +829,7 @@ Item {
             }
             Item {
                 width: parent.width; height: 64
-                visible: page.releases.length > 0 || page.hasDownloaded
+                visible: !issueCatalogue.chapterMode && (page.releases.length > 0 || page.hasDownloaded)
 
                 // search-within-the-shelf (left): underlined inline field, no chrome
                 Item {
@@ -940,7 +954,7 @@ Item {
             Item {
                 width: parent.width
                 height: relTable.height + 24
-                visible: page.shown.length > 0
+                visible: !issueCatalogue.chapterMode && page.shown.length > 0
 
                 Glass {
                     id: relTable
@@ -1230,7 +1244,7 @@ Item {
 
             // filter came up empty (the shelf itself isn't)
             Text {
-                visible: !page.loading && (page.releases.length > 0 || page.seeDownloaded) && page.shown.length === 0
+                visible: !issueCatalogue.chapterMode && !page.loading && (page.releases.length > 0 || page.seeDownloaded) && page.shown.length === 0
                 x: theme.margin
                 text: (page.seeDownloaded ? "No downloaded releases match “" : "No releases match “") + page.filter.trim() + "”."
                 color: theme.inkDim; font.family: theme.ui; font.pixelSize: 14
@@ -1239,7 +1253,7 @@ Item {
 
             // post-reveal error (inset)
             Text {
-                visible: !page.loading && page.errorMsg.length > 0 && !page.seeDownloaded
+                visible: !issueCatalogue.chapterMode && !page.loading && page.errorMsg.length > 0 && !page.seeDownloaded
                 x: theme.margin
                 text: page.errorMsg
                 color: "#e6a3a3"; font.family: theme.ui; font.pixelSize: 13

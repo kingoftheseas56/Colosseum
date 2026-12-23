@@ -1,9 +1,5 @@
-// >>> PARKED 2026-07-12 (Hemanth: GetComics = brain AND content; archive tags drive the
-// >>> pages). No live caller — revive when an RCO/Batcave-class source restores the
-// >>> catalogue split. Do not delete.
-// LocgApi.js — League of Comic Geeks (leagueofcomicgeeks.com/comic/get_comics): the
-// AniList-model metadata catalogue brain for the comics lane. This file is PARSERS ONLY
-// (Task 2) — fetch verbs (spaced queue, caches, validation) land in Task 3.
+// LocgApi.js — League of Comic Geeks catalogue requests and parsers.
+// Comics Chapter Mode uses League issue metadata. GetComics supplies downloadable archives.
 // Contract captured live 2026-07-09 — tests/fixtures/locg/FINDINGS.md is the markup
 // contract; the 4 fixtures in tests/fixtures/locg/ are the real JSON this parses.
 //
@@ -221,6 +217,7 @@ function _meta(ok) { return { ok: ok, blocked: !ok }; }
 function _validated(body) {
     if (!body) return null;
     var r; try { r = JSON.parse(body); } catch (e) { return null; }
+    if (!r || typeof r !== "object") return null;
     var count = (typeof r.series_count === "number") ? r.series_count : r.count;
     if (typeof count !== "number" || typeof r.list !== "string") return null;
     return r;
@@ -283,16 +280,85 @@ function topInComics(done) {
         done(out, meta);
     });
 }
+// The legacy list and the full catalogue can share the first request.
+var _seriesWaiters = {};
+var _seriesFirstCache = {};
+var _seriesFirstWaiters = {};
+function _fetchSeriesBatch(url, done) {
+    _enqueue(url, function(body) {
+        var r = _validated(body);
+        if (!r) { done(null); return; }
+        done({ detail: parseSeriesDetail(r), count: r.count,
+               extendable: !!r.configurator && Number(r.configurator.extendable) === 1 });
+    });
+}
+function _initialSeriesBatch(url, done) {
+    if (_seriesFirstCache[url]) { done(_seriesFirstCache[url]); return; }
+    if (_seriesFirstWaiters[url]) { _seriesFirstWaiters[url].push(done); return; }
+    _seriesFirstWaiters[url] = [done];
+    _fetchSeriesBatch(url, function(result) {
+        var waiters = _seriesFirstWaiters[url];
+        delete _seriesFirstWaiters[url];
+        if (result) _seriesFirstCache[url] = result;
+        waiters.forEach(function(waiter) { waiter(result); });
+    });
+}
+function seriesFirstBatch(locgId, done) {
+    _initialSeriesBatch(seriesUrl(locgId), function(result) {
+        done(result ? result.detail : null, _meta(result !== null));
+    });
+}
+
 function series(locgId, done) {
     var url = seriesUrl(locgId);
     if (_cache[url]) { done(_cache[url], _meta(true)); return; }
-    _enqueue(url, function(body) {
-        var r = _validated(body);
-        if (!r) { done(null, _meta(false)); return; }
-        var det = parseSeriesDetail(body);   // parseSeriesDetail takes the whole JSON (structured series obj)
-        _cache[url] = det;
-        done(det, _meta(true));
-    });
+    if (_seriesWaiters[url]) { _seriesWaiters[url].push(done); return; }
+    _seriesWaiters[url] = [done];
+
+    var detail = null;
+    var seen = {};
+    function finish(partial) {
+        var waiters = _seriesWaiters[url];
+        delete _seriesWaiters[url];
+        var meta = _meta(detail !== null);
+        if (partial && detail) meta.partial = true;
+        if (partial) delete _seriesFirstCache[url];
+        else if (detail) _cache[url] = detail;
+        waiters.forEach(function(waiter) { waiter(detail, meta); });
+    }
+
+    // League's thumbnail list uses list_mode_offset and extendable. Its count is
+    // the batch size, and the ordinary page parameter repeats the first batch.
+    function load(offset) {
+        function append(result) {
+            if (!result) { finish(true); return; }
+            var batch = result.detail;
+            if (!detail) {
+                detail = { issues: [], issueCount: 0, startYear: batch.startYear,
+                           publisher: batch.publisher, title: batch.title };
+            }
+            var previousCount = detail.issueCount;
+            batch.issues.forEach(function(issue) {
+                if (seen[issue.id]) return;
+                seen[issue.id] = true;
+                detail.issues.push(issue);
+            });
+            detail.issueCount = detail.issues.length;
+            if (batch.startYear && (!detail.startYear || batch.startYear < detail.startYear))
+                detail.startYear = batch.startYear;
+
+            var added = detail.issueCount - previousCount;
+            if (added !== result.count || (result.extendable && added === 0)) {
+                finish(true);
+                return;
+            }
+            if (result.extendable) load(offset + added);
+            else finish(false);
+        }
+        if (offset) _fetchSeriesBatch(url + "&list_mode_offset=" + offset, append);
+        else _initialSeriesBatch(url, append);
+    }
+    load(0);
 }
 
 // ── publisher browse axis (genre dropped — LOCG has no keyless genre; publisher is the
