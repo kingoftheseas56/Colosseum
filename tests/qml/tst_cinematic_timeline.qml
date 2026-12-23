@@ -67,6 +67,23 @@ TestCase {
         const before = T.build(book, {}), after = T.build(book, { 0: cover })
         compare(after.beats[T.relocate(after, before.beats[1])].key, "0:card")
     }
+    // One big sound a page may shake it: the loudest, seen before anyone speaks over it.
+    function test_big_sounds_hit() {
+        const loud = (...v) => panels.map((p, i) => Object.assign({}, p, { loud: v[i] || 0 }))
+        const hits = l => T.build(pages, { 1: l }).beats.filter(b => b.hit)
+        compare(hits(loud(1.9, 1.5)).length, 0, "small sounds leave it still")
+        compare(hits(panels).length, 0, "pages analysed without the detector too")
+        const one = hits(loud(3, 9))
+        compare(one.length, 1); verify(one[0].key.startsWith("1:1:")); compare(one[0].hit, 1)
+        const t = T.build(pages, { 1: loud(3) }), at = t.beats.findIndex(b => b.hit)
+        compare(t.beats[at].key, "1:0:hit"); verify(!t.beats[at].line && t.beats[at + 1].line)
+        fuzzyCompare(t.beats[at].hit, .5 + .5 / 6, 1e-6)
+        const b = t.beats[at], moved = T.blow(b, b.travel * .9 + 50)
+        verify(moved.scale > 1.01 && Math.abs(moved.y) > .001)
+        for (const quiet of [T.blow(b, 0), T.blow(null, 500), T.blow(t.beats[at + 1], 500)]) compare([quiet.scale, quiet.x, quiet.y], [1, 0, 0])
+        verify(T.blow(b, b.travel * .9 + 1200).scale < 1.0001, "it is over quickly")
+        fuzzyCompare(T.loudness([[0, 0, 9, 10]], 10, true), .6, 1e-6)
+    }
     function test_failed_page_is_shown_whole() {
         compare(keys(T.build(pages, { 0: [] })).slice(0, 21), "0:open 0:page 0:close")
     }

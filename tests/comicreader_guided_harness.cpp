@@ -44,11 +44,11 @@ int main(int argc, char **argv) {
                 for (const GuidedLine &l : p.lines) {
                     QJsonArray said;
                     for (const GuidedWord &w : l.words) said.append(QJsonObject{{"text", w.text}, {"box", json(w.box)}, {"from", w.from}, {"to", w.to}});
-                    lines.append(QJsonObject{{"box", json(l.box)}, {"words", said}, {"cut", json(l.cut.box)}, {"lifted", !l.cut.paper.isNull()}});
+                    lines.append(QJsonObject{{"box", json(l.box)}, {"words", said}, {"cut", json(l.cut.box)}, {"lifted", !l.cut.paper.isNull()}, {"ragged", l.cut.ragged}});
                     if (!l.cut.paper.isNull())
                         l.cut.paper.save(QString("%1/%2-%3-%4.png").arg(argv[3], name).arg(panels.size()).arg(lines.size()));
                 }
-                panels.append(QJsonObject{{"box", json(p.box)}, {"lines", lines}});
+                panels.append(QJsonObject{{"box", json(p.box)}, {"lines", lines}, {"loud", p.loud}});
             }
             QFile out(QString("%1/%2.json").arg(argv[3], name));
             if (out.open(QFile::WriteOnly)) out.write(QJsonDocument(QJsonObject{{"panels", panels}, {"ms", ms}, {"error", page.error}}).toJson());

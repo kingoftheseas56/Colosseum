@@ -161,6 +161,44 @@ Plane spread(const Plane &m, int radius, bool shrink, bool square = false) {
     return out;
 }
 
+// Whether the shape inside `f` has three or more deep dents: the gaps between it and its convex hull.
+bool spiked(const Plane &m, const Blob &f) {
+    const int k = std::max(1, std::max(f.w, f.h) / 160), w = f.w / k, h = f.h / k;
+    auto in = [&](int x, int y) { return m.at(f.x + x * k, f.y + y * k) != 0; };
+    using P = std::array<double, 2>;
+    std::vector<P> edge, hull; double area = 0;
+    for (int y = 0; y < h; ++y) {
+        int l = -1, r = -1;
+        for (int x = 0; x < w; ++x) if (in(x, y)) { if (l < 0) l = x; r = x; ++area; }
+        if (l >= 0) { edge.push_back({double(l), double(y)}); edge.push_back({double(r), double(y)}); }
+    }
+    std::sort(edge.begin(), edge.end());
+    auto turn = [](const P &a, const P &b, const P &c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); };
+    for (int side = 0; side < 2; ++side) {
+        const size_t from = hull.size();
+        for (const P &p : edge) {
+            while (hull.size() >= from + 2 && turn(hull[hull.size() - 2], hull.back(), p) <= 0) hull.pop_back();
+            hull.push_back(p);
+        }
+        hull.pop_back();
+        std::reverse(edge.begin(), edge.end());
+    }
+    if (hull.size() < 3) return false;
+    Plane gap(w, h); std::vector<double> depth(gap.px.size(), 0);
+    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
+        if (in(x, y)) continue;
+        double d = 1e9;
+        for (size_t i = 0; i < hull.size() && d > 0; ++i) {
+            const P &a = hull[i], &b = hull[(i + 1) % hull.size()];
+            d = std::min(d, turn(a, b, {double(x), double(y)}) / std::hypot(b[0] - a[0], b[1] - a[1]));
+        }
+        if (d > .5) { gap.at(x, y) = 1; depth[size_t(y) * w + x] = d; }
+    }
+    const Blobs gaps = blobs(gap); std::vector<double> deepest(gaps.stat.size(), 0);
+    for (size_t i = 0; i < depth.size(); ++i) deepest[gaps.id[i]] = std::max(deepest[gaps.id[i]], depth[i]);
+    return std::count_if(deepest.begin(), deepest.end(), [&](double d) { return d > .035 * std::sqrt(area); }) >= 3;
+}
+
 double brightShare(const Plane &p) {
     return double(std::count_if(p.px.begin(), p.px.end(), [](uchar v) { return v; })) / std::max<size_t>(1, p.px.size());
 }
@@ -634,6 +672,7 @@ GuidedCut cutOut(const QImage &rgb, const Plane &im, const Paper &page, const st
         return std::min(1.f, v);
     };
     GuidedCut cut;
+    cut.ragged = balloon && spiked(m, f);
     cut.box = QRectF(double(ox) / W, double(oy) / H, double(f.w) / W, double(f.h) / H);
     cut.paper = QImage(f.w, f.h, QImage::Format_ARGB32); cut.ink = QImage(f.w, f.h, QImage::Format_ARGB32);
     cut.ink.fill(Qt::transparent);
@@ -667,7 +706,7 @@ struct GuidedAnalyzer::Models {
     const OrtApi *api = nullptr;
     OrtEnv *env = nullptr;
     OrtMemoryInfo *memory = nullptr;
-    OrtSession *panels = nullptr, *bubbles = nullptr, *words = nullptr;
+    OrtSession *panels = nullptr, *bubbles = nullptr, *words = nullptr, *sounds = nullptr;
     QStringList alphabet;
 
     void check(OrtStatus *s) {
@@ -708,10 +747,11 @@ struct GuidedAnalyzer::Models {
         open("panels.onnx", &panels);
         open("bubbles.onnx", &bubbles);
         open("words.onnx", &words);
+        if (QFileInfo::exists(pack + "/sounds.onnx")) open("sounds.onnx", &sounds);
     }
     ~Models() {
         if (!api) return;
-        for (auto *s : {panels, bubbles, words}) if (s) api->ReleaseSession(s);
+        for (auto *s : {panels, bubbles, words, sounds}) if (s) api->ReleaseSession(s);
         if (memory) api->ReleaseMemoryInfo(memory);
         if (env) api->ReleaseEnv(env);
     }
@@ -785,6 +825,43 @@ struct GuidedAnalyzer::Models {
             Box b; for (int k = 0; k < 4; ++k) b[k] = out[1].f[q * 4 + k] / 1000.;
             if (keep(b)) (out[0].i[q] == 1 || out[0].i[q] == 2 ? regions : balloons).push_back(b);
         }
+    }
+    // Drawn sound effects: looks at the page and then closer at each panel, as it was examined, and gives
+    // each panel's share of the page in percent. The threshold and sizes come from that exam.
+    std::vector<double> loudness(const Plane &im, const std::vector<Box> &panels) {
+        constexpr int H = 600;
+        std::vector<double> loud(panels.size(), 0);
+        if (!sounds) return loud;
+        const int W = std::max(1, nearest(double(H) * im.w / im.h));
+        std::vector<uchar> sound(size_t(W) * H, 0);
+        auto look = [&](int l, int t, int r, int b, double scale, int X, int Y, int R, int B) {
+            auto side = [&](int n) { return std::max(64, nearest(n * scale / 32) * 32); };
+            const int w = side(r - l), h = side(b - t);
+            if (R <= X || B <= Y) return;
+            auto image = resample(&im.px[size_t(t) * im.w + l], im.w, r - l, b - t, 1, w, h, Filter::Area);
+            for (float &v : image) v = float(nearest(v)) / 255;
+            const auto out = run(sounds, {"image"}, image, {1, 1, h, w}, {"sounds"});
+            const auto &shape = out[0].shape; const int gw = int(shape.back()), gh = int(shape[shape.size() - 2]);
+            for (int y = Y; y < B; ++y) for (int x = X; x < R; ++x) {
+                const double u = std::clamp((x - X + .5) * gw / (R - X) - .5, 0., gw - 1.), v = std::clamp((y - Y + .5) * gh / (B - Y) - .5, 0., gh - 1.);
+                const int a = int(u), c = int(v), a1 = std::min(a + 1, gw - 1), c1 = std::min(c + 1, gh - 1); const double p = u - a, q = v - c;
+                auto f = [&](int i, int j) { return double(out[0].f[size_t(j) * gw + i]); };
+                if ((f(a, c) * (1 - p) + f(a1, c) * p) * (1 - q) + (f(a, c1) * (1 - p) + f(a1, c1) * p) * q > .65) sound[size_t(y) * W + x] = 1;
+            }
+        };
+        look(0, 0, im.w, im.h, 384. / im.h, 0, 0, W, H);
+        for (const Box &p : panels) {
+            const double l = std::max(0., p[0] - .015), t = std::max(0., p[1] - .01), r = std::min(1., p[2] + .015), b = std::min(1., p[3] + .01);
+            const int x = int(l * im.w), y = int(t * im.h), u = int(r * im.w), v = int(b * im.h);
+            if (std::min(u - x, v - y) < 40) continue;
+            look(x, y, u, v, std::min(768. / im.h, 384. / std::max(u - x, v - y)), int(l * W), int(t * H), int(r * W), int(b * H));
+        }
+        for (size_t k = 0; k < panels.size(); ++k) {
+            const Box &p = panels[k]; int n = 0;
+            for (int y = int(p[1] * H); y < int(p[3] * H); ++y) for (int x = int(p[0] * W); x < int(p[2] * W); ++x) n += sound[size_t(y) * W + x];
+            loud[k] = n / (400. * H) * 100;
+        }
+        return loud;
     }
     // Read each row of lettering. Rows of similar length share a run.
     std::vector<std::vector<Peak>> read(const QImage &rgb, const std::vector<Row> &rows) {
@@ -873,7 +950,9 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening) {
             page.back = texts ? texts >= 3 && !spoken && drawn <= 3 : !drawn;
         }
         if (panels.empty()) panels.push_back({0, 0, 1, 1});
-        if (opening && page.front) regions.clear();
+        const bool card = opening && page.front;
+        if (card) regions.clear();
+        const auto loud = card ? std::vector<double>(panels.size(), 0) : m->loudness(im, panels);
 
         const int n = int(regions.size());
         std::vector<std::vector<Item>> found(n);
@@ -935,7 +1014,7 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening) {
         const Paper paper = n ? paperOf(im) : Paper{};
         auto rect = [](const Box &b) { return QRectF(b[0], b[1], b[2] - b[0], b[3] - b[1]); };
         for (size_t p = 0; p < panels.size(); ++p) {
-            GuidedPanel panel{rect(panels[p]), {}};
+            GuidedPanel panel{rect(panels[p]), {}, loud[p]};
             for (int g : stops[p]) {
                 GuidedLine line; line.box = rect(regions[g]);
                 std::erase_if(found[g], [](const Item &w) { return w.text.isEmpty(); });
@@ -943,6 +1022,12 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening) {
                     for (const Item &w : found[g]) line.words.push_back({QRectF(w.x, w.y, w.w, w.h), w.text});
                     pace(line.words);
                     line.cut = cutOut(rgb, im, paper, regions, g, found[g]);
+                    // White artwork can be spiked too: only a shape the bubble model also found is a bubble.
+                    line.cut.ragged = line.cut.ragged && std::any_of(balloons.begin(), balloons.end(), [&](const Box &b) {
+                        const QRectF found = rect(b), both = found & line.cut.box;
+                        const double shared = both.width() * both.height(), all = found.width() * found.height() + line.cut.box.width() * line.cut.box.height() - shared;
+                        return shared > .6 * all;
+                    });
                 }
                 panel.lines.push_back(std::move(line));
             }

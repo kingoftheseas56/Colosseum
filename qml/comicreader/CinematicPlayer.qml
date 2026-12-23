@@ -51,12 +51,14 @@ FocusScope {
     property bool bubbles: true                 // speech rises off the page
     property bool drift: true                   // the camera keeps closing in on a held panel
     property bool pageTurn: true                // the leaf turns between spreads
+    property bool shake: true                   // a big drawn sound shakes the camera
     Settings {
         category: "cinematicReading"
         property alias lettering: root.motion
         property alias bubbles: root.bubbles
         property alias drift: root.drift
         property alias pageTurn: root.pageTurn
+        property alias shake: root.shake
     }
     property real opening: 1800                 // ms of loading screen left
     property real ending: -1                    // ms until the next chapter; -1 while reading
@@ -388,7 +390,8 @@ FocusScope {
         }
         readonly property real sheetWidth: leaves.sheetWidth
         readonly property real fit: Math.min(width / sheetWidth, height / 900)
-        readonly property real zoom: view[2]
+        readonly property var blow: Timeline.blow(root.shake && root.pull === 0 ? root.beat : null, root.elapsed)
+        readonly property real zoom: view[2] * blow.scale
         readonly property bool backwards: root.flipTo >= 0 && root.flipTo < root.spread   // the same turn, undone
         readonly property real turned: root.flipTo >= 0 ? (!root.flipping ? 0 : backwards ? 1 - root.flown : root.flown)
             : root.beat && root.beat.turn && root.pageTurn && root.pull === 0
@@ -408,8 +411,8 @@ FocusScope {
             visible: !(root.flipping && root.pageTurn)   // the turning leaf draws the whole book itself
             transformOrigin: Item.TopLeft
             scale: stage.zoom
-            x: stage.width / 2 - scale * Timeline.inside(stage.view[0], scale, stage.width, stage.sheetWidth)
-            y: stage.height / 2 - scale * Timeline.inside(stage.view[1], scale, stage.height, 900)
+            x: stage.width / 2 - scale * Timeline.inside(stage.view[0], scale, stage.width, stage.sheetWidth) + stage.height * stage.blow.x
+            y: stage.height / 2 - scale * Timeline.inside(stage.view[1], scale, stage.height, 900) + stage.height * stage.blow.y
 
             Rectangle {
                 x: (stage.sheetWidth - width) / 2
@@ -552,7 +555,7 @@ FocusScope {
                     readonly property var spans: b ? b.line.words : []
                     readonly property real spoken: shown ? root.sampled - 300 : speaking && !root.sample ? root.elapsed - b.travel : -1000
                     readonly property int word: Timeline.wordAt(spans, spoken)
-                    readonly property real loud: b ? Timeline.loudness(cut.words, Timeline.usual(root.analysed[b.page])) : 0
+                    readonly property real loud: b ? Timeline.loudness(cut.words, Timeline.usual(root.analysed[b.page]), cut.ragged === true) : 0
                     // Words not said yet: Blank leaves them out, Voice and Brush only pencil them in. The whole line
                     // is there while the bubble rises and sinks, and on a paused page.
                     readonly property bool said: !shown && !(speaking && !root.sample)
@@ -743,7 +746,7 @@ FocusScope {
             objectName: "cinematicEffectsPanel"
             shown: root.paused && root.choosing
             frost: 3; smoke: .46
-            x: hud.width - width - 26; y: hud.height - height - 166; width: 186; height: 186
+            x: hud.width - width - 26; y: hud.height - height - 166; width: 186; height: 240
             Grid {
                 x: 9; y: 12; columns: 2
                 Repeater {
@@ -780,6 +783,11 @@ FocusScope {
                     objectName: "cinematicPageTurn"
                     kind: "pageTurn"; on: root.pageTurn; accessibleName: qsTr("Turning pages")
                     onTriggered: root.pageTurn = !root.pageTurn
+                }
+                Switch {
+                    objectName: "cinematicShake"
+                    kind: "shake"; on: root.shake; accessibleName: qsTr("Shaking on big sounds")
+                    onTriggered: root.shake = !root.shake
                 }
             }
         }

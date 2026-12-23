@@ -33,7 +33,7 @@ namespace {
 constexpr int kAhead = 8;            // pages analysed beyond the one being read
 constexpr int kKept = 2000;          // remembered pages, about 60 KB each
 constexpr double kPageHeight = 900;
-constexpr auto kVersion = "2";       // raise when the analysis changes, so old results are not reused
+constexpr auto kVersion = "3";       // raise when the analysis changes, so old results are not reused
 
 QByteArray bytesOf(const CinematicSource &page) {
     if (!page.entry.isEmpty()) return MangaTankoban::ComicArchive::readEntry(page.file, page.entry);
@@ -112,12 +112,12 @@ QVariantList panelsOf(const GuidedPage &page, const QDir &home) {
                 const double cw = line.cut.box.width() * w, ch = line.cut.box.height() * kPageHeight;
                 QVariantList spots;
                 for (const QRectF &r : line.cut.words) spots.append(QVariant(box(r, cw, ch)));
-                out.insert("cut", QVariantMap{{"box", box(line.cut.box, w, kPageHeight)}, {"words", spots}, {"name", name}});
+                out.insert("cut", QVariantMap{{"box", box(line.cut.box, w, kPageHeight)}, {"words", spots}, {"ragged", line.cut.ragged}, {"name", name}});
                 ++cuts;
             }
             lines.append(out);
         }
-        QVariantMap out{{"box", box(panel.box, w, kPageHeight)}, {"lines", lines}};
+        QVariantMap out{{"box", box(panel.box, w, kPageHeight)}, {"lines", lines}, {"loud", panel.loud}};
         if (panels.isEmpty()) { out.insert("front", page.front); out.insert("back", page.back); }   // about the whole page
         panels.append(out);
     }

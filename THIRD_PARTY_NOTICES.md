@@ -69,7 +69,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Cinematic Reading page models
 
-Cinematic Reading runs three models on the device. All three are licensed under the
+Cinematic Reading runs four models on the device. All four are licensed under the
 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
 
 - `panels.onnx`: [forkger/manga-panel-rfdetr](https://huggingface.co/forkger/manga-panel-rfdetr), built on
@@ -79,6 +79,9 @@ Cinematic Reading runs three models on the device. All three are licensed under 
   [ogkalu/comic-text-and-bubble-detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector). Unmodified.
 - `words.onnx` and `words.txt`: `en_PP-OCRv5_mobile_rec` and its character list from
   [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR). Modified: converted to ONNX with 16-bit weights.
+- `sounds.onnx`: Colosseum's own detector of drawn sound effects, trained from the pretrained
+  `db_mobilenet_v3_large` text detector of [docTR](https://github.com/mindee/doctr). Modified: rebuilt,
+  retrained and converted to ONNX with 16-bit weights.
 
 ### Other principal components
 

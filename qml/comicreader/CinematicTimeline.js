@@ -3,7 +3,8 @@
 // Lengths are milliseconds; pages are 900 units tall.
 //
 // A beat is one stop. `whole` beats show the full spread; the others frame `panel`.
-//   { key, page, panel, whole, line, travel, duration, turn, waiting, dwelt }
+//   { key, page, panel, whole, line, travel, duration, turn, waiting, dwelt, hit }
+// `hit` is how hard a drawn sound shakes the camera, 0 to 1.
 
 var GUESS = 14000   // a page nobody has analysed yet
 
@@ -31,6 +32,14 @@ function titleCards(pages, analysed) {
     return cards
 }
 
+// The one panel of a page whose drawn sound shakes the camera, or -1. In the detector's exam no quiet page
+// covered 2% of a page with sounds; the strongest ones start around 8%.
+function loudest(panels) {
+    var best = -1
+    panels.forEach(function(p, i) { if (p.loud >= 2 && (best < 0 || p.loud > panels[best].loud)) best = i })
+    return best
+}
+
 // `panels` is undefined until the page is analysed, and empty when that failed.
 function pageBeats(pages, n, panels, guess, card) {
     var page = pages[n], out = []
@@ -43,17 +52,21 @@ function pageBeats(pages, n, panels, guess, card) {
         out.push(whole(n, "card", 0, 300))
     } else if (!panels.length) {
         out.push(whole(n, "page", 540, 5000))
-    } else for (var p = 0; p < panels.length; ++p) {
+    } else for (var p = 0, boom = loudest(panels); p < panels.length; ++p) {
         var box = panels[p].box, lines = panels[p].lines
+        var hit = p === boom ? .5 + .5 * clamp((panels[p].loud - 2) / 6, 0, 1) : 0
+        // The sound is drawn into the art, so the art is seen before anybody speaks over it.
+        if (hit && lines.length) out.push({ key: n + ":" + p + ":hit", page: n, panel: box, whole: false, line: null,
+                                            travel: 540, duration: 540 + 850, hit: hit })
         for (var l = 0; l < Math.max(1, lines.length); ++l) {
             var line = lines[l] || null, hold
             // Speech says nothing about wordless art: a bigger picture earns a longer look.
             if (!line) hold = Math.round(900 + 2600 * Math.sqrt(box[2] * box[3] / (600 * 900)))
             else if (!line.words.length) hold = 900
             else hold = line.words[line.words.length - 1][1] + 320 + (line.trails ? 200 : 0)
-            var travel = l ? 200 : 540
+            var travel = l || hit ? 200 : 540
             out.push({ key: n + ":" + p + ":" + l, page: n, panel: box, whole: false, line: line,
-                       travel: travel, duration: travel + hold })
+                       travel: travel, duration: travel + hold, hit: lines.length ? 0 : hit })
         }
     }
     if (n === page.end) {
@@ -129,6 +142,15 @@ function relocate(t, beat) {
         if (t.beats[i].key === beat.key) return i
     i = t.first[beat.page]
     return t.beats[i].key === beat.page + ":open" ? i + 1 : i
+}
+
+// The blow of a drawn sound: it lands just as the camera arrives, then dies away in about half a second.
+// { scale, x, y } with x and y in view heights.
+function blow(beat, elapsed) {
+    var e = beat && beat.hit ? elapsed - beat.travel * .9 : -1
+    if (e < 0) return { scale: 1, x: 0, y: 0 }
+    var b = beat.hit * Math.min(1, e / 40) * Math.exp(-e / 150)
+    return { scale: 1 + .035 * b, x: .009 * b * Math.sin(e * .071), y: .019 * b * Math.cos(e * .058) }
 }
 
 // ---- camera. A pose is [centre x, centre y, scale] on a sheet `sheet` wide and 900 tall.
@@ -217,11 +239,12 @@ function usual(panels) {
     all.sort(function(a, b) { return a - b })
     return all.length ? all[all.length >> 1] : 0
 }
-// 0 for ordinary talk, 1 when the lettering is drawn half as big again, at most 1.6.
-function loudness(words, usual) {
+// 0 for ordinary talk, 1 when the lettering is drawn half as big again, at most 1.6. A spiked bubble is a
+// shout however small its lettering.
+function loudness(words, usual, ragged) {
     if (!words.length || !usual) return 0
     var own = words.map(function(w) { return w[3] }).sort(function(a, b) { return a - b })
-    return clamp((own[own.length >> 1] / usual - 1.05) / .45, 0, 1.6)
+    return Math.max(ragged ? .6 : 0, clamp((own[own.length >> 1] / usual - 1.05) / .45, 0, 1.6))
 }
 
 // How word `i` looks `ms` into its line: shown (0 hidden, 1 inked), scale, x, y (in word heights), turn

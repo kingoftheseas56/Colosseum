@@ -25,6 +25,7 @@ struct GuidedCut {
     QRectF box;        // fractions of the page
     QImage paper, ink;
     QVector<QRectF> words;
+    bool ragged = false;   // the outline is spiked, the way a shout is drawn
 };
 
 struct GuidedLine {
@@ -36,6 +37,7 @@ struct GuidedLine {
 struct GuidedPanel {
     QRectF box;        // fractions of the page
     QVector<GuidedLine> lines;
+    double loud = 0;   // drawn sound effects in this panel, as a percentage of a page
 };
 
 struct GuidedPage {
@@ -49,7 +51,8 @@ struct GuidedPage {
 
 class GuidedAnalyzer {
 public:
-    // `pack` holds panels.onnx, bubbles.onnx, words.onnx and words.txt; `runtime` is the ONNX library.
+    // `pack` holds panels.onnx, bubbles.onnx, words.onnx and words.txt, and may hold
+    // sounds.onnx, without which every panel is silent; `runtime` is the ONNX library.
     GuidedAnalyzer(const QString &pack, const QString &runtime);
     ~GuidedAnalyzer();
     // `opening`: every page before this one was a front page. Another one is then only ever shown, so its
