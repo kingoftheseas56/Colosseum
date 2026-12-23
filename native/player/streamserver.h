@@ -86,6 +86,11 @@ public:
     Q_INVOKABLE void prefetch(const QString &infoHash, int fileIdx);
 #ifdef Q_OS_ANDROID
     Q_INVOKABLE void warmSource(const QString &infoHash, int fileIdx);
+#elif !defined(COLOSSEUM_ANDROID_NUVIO_BACKEND)
+    // Desktop best-effort warm-up: registers the torrent and fetches the opening 8 MB
+    // silently without emitting streamReady, fetchReady, or streamError.
+    Q_INVOKABLE void warmSource(const QString &infoHash, int fileIdx);
+    Q_INVOKABLE void cancelWarmSource();
 #endif
 
     // Independent consumers admit an exact manifest/file without publishing the
@@ -179,6 +184,23 @@ private:
         bool started = false;
         int port = -1;
     };
+    struct WarmRequest {
+        quint64 generation = 0;
+        QString infoHash;
+        int fileIdx = -1;
+        int port = -1;
+        bool waitingForEngine = false;
+        bool promoted = false;
+        QPointer<QNetworkReply> createReply;
+        QPointer<QNetworkReply> rangeReply;
+        bool active() const { return generation != 0; }
+    };
+    void startWarmSource(quint64 generation);
+    void clearWarmSource();
+    WarmRequest m_warm;
+    quint64 m_warmGeneration = 0;
+    bool m_warmOnlyStartup = false;
+
     QHash<QString, ScopedRequest> m_scoped;
     quint64 m_requestGeneration = 0;
     QPair<QString, QVariantList> m_readySubtitles;

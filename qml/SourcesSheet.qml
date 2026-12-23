@@ -343,10 +343,11 @@ Item {
         sheet.smartPlayCancelled = true
         var row=available[index]
         var downloadState = sheet.downloadInfo(row)
-        if (downloadState.state === "done") { sheet.openRowDownload(row); return }
+        if (downloadState.state === "done") { sheet.cancelWarm(); sheet.openRowDownload(row); return }
         if (sheet.mode !== "play" && sheet.downloadBusy(downloadState)) return
         if (row.vaultLocal) {
             if (sheet.mode !== "play") return
+            sheet.cancelWarm()
             // Revalidate current native truth before opening, not the old sheet snapshot.
             var current = LocalLibrarySources.sources(sheet.vaultLibraryService, sheet.subType, sheet.subId, sheet.playbackContext)
             if (!current.some(function(candidate) { return candidate.localPath === row.localPath && candidate.vaultId === row.vaultId })) {
@@ -361,6 +362,7 @@ Item {
         }
         if (sheet.mode !== "play") {
             if (row.homeServer) return
+            sheet.cancelWarm()
             // A host that cannot start the download sets downloadError from its handler:
             // the sheet then stays open and says why, instead of closing on a failure.
             sheet.downloadError = ""
@@ -369,6 +371,20 @@ Item {
             if (sheet.downloadError.length === 0 && !sheet.stayOpenOnDownload) sheet.hide()
         }
         else {
+            if (Qt.platform.os !== "android") {
+                var pickedHash = String(row.infoHash || "").toLowerCase()
+                var pickedRawIdx = row.fileIdx
+                var pickedIdx = (pickedRawIdx === undefined || pickedRawIdx === null || pickedRawIdx === "") ? 0 : Number(pickedRawIdx)
+                if (!isFinite(pickedIdx)) pickedIdx = 0
+                var pickedKey = (row.streamKind === "Torrent" && pickedHash.length) ? (pickedHash + ":" + pickedIdx) : ""
+                if (sheet.warmedKey.length && pickedKey === sheet.warmedKey) {
+                    // Play adopts this warm-up; prevent hide()/onOpenChanged from cancelling it.
+                    sheet.warmedKey = ""
+                    sheet.warmFetchActive = false
+                } else {
+                    sheet.cancelWarm()
+                }
+            }
             var candidates = sheet.baseRows().filter(function(candidate) { return !candidate.vaultLocal })
             if (row.nuvio) {
                 // Players look up a direct stream by its URL. Keep the chosen provider's headers.
@@ -538,6 +554,7 @@ Item {
     }
 
     function show(type, id, lbl, context, pickMode, query) {
+        sheet.cancelWarm();
         sheet.cancelQuery();
         sheet.sourceQuery = "";
         sheet.fallbackQuery = "";
@@ -744,12 +761,14 @@ Item {
         }
     }
     onOpenChanged: if (!sheet.open) {
+        sheet.cancelWarm();
         sheet.vaultLocalRows = [];
         sheet.cancelNuvio();
         sheet.homeServerRows = [];
         sheet.homeServerProfileGeneration = -1;
     }
     Component.onDestruction: {
+        sheet.cancelWarm()
         sheet.cancelNuvio()
         sheet.cancelQuery()
     }
@@ -763,11 +782,39 @@ Item {
     // pending download job is a no-op in Main.qml, so there is no side effect.
     // Bounded to ONE row on purpose — warming all of them would open a swarm per row.
     property string warmedHash: ""
+    property string warmedKey: ""
+    property bool warmFetchActive: false
+    function cancelWarm() {
+        if (Qt.platform.os === "android") return;
+        var hadWarm = sheet.warmFetchActive;
+        sheet.warmedKey = "";
+        sheet.warmFetchActive = false;
+        if (hadWarm && typeof Stream !== "undefined" && typeof Stream.cancelWarmSource === "function")
+            Stream.cancelWarmSource();
+    }
+    function hasActiveVideoDownload() {
+        if (!sheet.downloadStore || typeof sheet.downloadStore.jobs !== "function") return false;
+        var js = sheet.downloadStore.jobs() || [];
+        for (var i = 0; i < js.length; ++i) {
+            var state = String((js[i] && js[i].state) || "");
+            if (state === "resolving" || state === "downloading") return true;
+        }
+        return false;
+    }
     function warmTopRow() {
-        if (!sheet.open) return;
+        if (!sheet.open) {
+            if (Qt.platform.os !== "android" && sheet.cancelWarm) sheet.cancelWarm();
+            return;
+        }
         if (sheet.mode === "play" && sheet.vaultLocalRows.length && !sheet.otherSourcesOnly
-                && (sheet.extFilter === "all" || sheet.extFilter === "vault-local")) return;
-        if (typeof Stream === "undefined" || sheet.mode === "download") return;
+                && (sheet.extFilter === "all" || sheet.extFilter === "vault-local")) {
+            if (Qt.platform.os !== "android" && sheet.cancelWarm) sheet.cancelWarm();
+            return;
+        }
+        if (typeof Stream === "undefined" || sheet.mode === "download") {
+            if (Qt.platform.os !== "android" && sheet.cancelWarm) sheet.cancelWarm();
+            return;
+        }
         var rows = sheet.smartPlayRow ? [sheet.smartPlayRow] : sheet.filteredRows();
         for (var i = 0; i < rows.length; ++i) {
             var row = rows[i];
@@ -776,13 +823,38 @@ Item {
             if (!row || row.streamKind !== "Torrent") continue;
             var h = String(row.infoHash || "");
             if (!h.length) continue;
-            if (h === sheet.warmedHash) return;         // already warmed this one
-            sheet.warmedHash = h;
-            // Android's best-effort warm-up yields to an explicit download owner.
-            if (Qt.platform.os === "android") Stream.warmSource(h, row.fileIdx || 0);
-            else Stream.prefetch(h, row.fileIdx || 0);
+            if (Qt.platform.os === "android") {
+                if (h === sheet.warmedHash) return;     // already warmed this one
+                sheet.warmedHash = h;
+                // Android's best-effort warm-up yields to an explicit download owner.
+                Stream.warmSource(h, row.fileIdx || 0);
+                return;
+            }
+            var rawIdx = row.fileIdx;
+            var idx = (rawIdx === undefined || rawIdx === null || rawIdx === "") ? 0 : Number(rawIdx);
+            if (!isFinite(idx)) idx = 0;
+            var key = h.toLowerCase() + ":" + idx;
+            var playing = !!(sheet.Window && sheet.Window.window && sheet.Window.window.playerOpen === true);
+            var downloadActive = sheet.hasActiveVideoDownload ? sheet.hasActiveVideoDownload() : false;
+            var canFetch = sheet.mode === "play" && idx >= 0 && !playing && !downloadActive
+                && typeof Stream.warmSource === "function";
+            if (key === sheet.warmedKey && (!canFetch || sheet.warmFetchActive)) return;
+            if ((sheet.warmedKey || "").length && key !== sheet.warmedKey && sheet.cancelWarm)
+                sheet.cancelWarm();
+            if (!canFetch) {
+                if (sheet.warmFetchActive && sheet.cancelWarm) sheet.cancelWarm();
+                if (key === sheet.warmedKey) return;
+                sheet.warmedKey = key;
+                sheet.warmFetchActive = false;
+                Stream.prefetch(h, row.fileIdx || 0);
+                return;
+            }
+            sheet.warmedKey = key;
+            sheet.warmFetchActive = true;
+            Stream.warmSource(h, idx);
             return;
         }
+        if (Qt.platform.os !== "android" && sheet.cancelWarm) sheet.cancelWarm();
     }
     onQualityFilterChanged: sheet.warmTopRow()          // he narrowed the list → warm the new top
     onExtFilterChanged: sheet.warmTopRow()              // same on an extension pick (url rows no-op)

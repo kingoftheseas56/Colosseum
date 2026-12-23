@@ -34,8 +34,93 @@ test('download source picker performs no warming or download until a source is s
     assert.deepEqual(stream.calls, []);
 });
 
-test('desktop source browsing retains its existing prefetch behavior', () => {
+test('desktop source browsing uses warmSource with lowercase hash:fileIdx tracking', () => {
     const stream = streamDouble();
-    warmTopRow(sheetFor(), stream, { platform: { os: 'windows' } });
-    assert.deepEqual(stream.calls, [['download', 'torrent-a', 3]]);
+    stream.cancelWarmSource = () => stream.calls.push(['cancel']);
+    const sheet = sheetFor();
+    sheet.warmedKey = '';
+    sheet.warmFetchActive = false;
+    sheet.cancelWarm = function() {
+        const had = this.warmFetchActive;
+        this.warmedKey = '';
+        this.warmFetchActive = false;
+        if (had) stream.cancelWarmSource();
+    };
+    sheet.hasActiveVideoDownload = () => false;
+    warmTopRow(sheet, stream, { platform: { os: 'windows' } });
+    warmTopRow(sheet, stream, { platform: { os: 'windows' } });
+    assert.deepEqual(stream.calls, [['warm', 'torrent-a', 3]]);
+
+    // Same infoHash, different fileIdx (season pack episode change) cancels and re-warms.
+    sheet.filteredRows = () => [{ streamKind: 'Torrent', infoHash: 'TORRENT-A', fileIdx: 4 }];
+    warmTopRow(sheet, stream, { platform: { os: 'windows' } });
+    assert.deepEqual(stream.calls, [
+        ['warm', 'torrent-a', 3],
+        ['cancel'],
+        ['warm', 'TORRENT-A', 4]
+    ]);
+});
+
+test('desktop season mode, negative fileIdx, playback, and active downloads fall back to prefetch', () => {
+    function makeDesktopSheet(mode = 'play', rows = null, opts = {}) {
+        const stream = streamDouble();
+        stream.cancelWarmSource = () => stream.calls.push(['cancel']);
+        const jobs = opts.jobs || [];
+        const sheet = sheetFor(mode);
+        sheet.warmedKey = '';
+        sheet.warmFetchActive = false;
+        sheet.Window = { window: { playerOpen: !!opts.playerOpen } };
+        sheet.downloadStore = { jobs: () => jobs };
+        sheet.cancelWarm = function() {
+            const had = this.warmFetchActive;
+            this.warmedKey = '';
+            this.warmFetchActive = false;
+            if (had) stream.cancelWarmSource();
+        };
+        sheet.hasActiveVideoDownload = function() {
+            const list = this.downloadStore.jobs() || [];
+            return list.some(j => j.state === 'resolving' || j.state === 'downloading');
+        };
+        if (rows) sheet.filteredRows = () => rows;
+        return { sheet, stream };
+    }
+
+    // Season mode keeps prefetch().
+    const season = makeDesktopSheet('season');
+    warmTopRow(season.sheet, season.stream, { platform: { os: 'windows' } });
+    assert.deepEqual(season.stream.calls, [['download', 'torrent-a', 3]]);
+
+    // Missing fileIdx becomes 0 (matching Play).
+    const missingIdx = makeDesktopSheet('play', [{ streamKind: 'Torrent', infoHash: 'torrent-z' }]);
+    warmTopRow(missingIdx.sheet, missingIdx.stream, { platform: { os: 'windows' } });
+    assert.deepEqual(missingIdx.stream.calls, [['warm', 'torrent-z', 0]]);
+
+    // Negative fileIdx keeps prefetch().
+    const negIdx = makeDesktopSheet('play', [{ streamKind: 'Torrent', infoHash: 'torrent-neg', fileIdx: -1 }]);
+    warmTopRow(negIdx.sheet, negIdx.stream, { platform: { os: 'windows' } });
+    assert.deepEqual(negIdx.stream.calls, [['download', 'torrent-neg', -1]]);
+
+    // playerOpen keeps prefetch().
+    const playing = makeDesktopSheet('play', null, { playerOpen: true });
+    warmTopRow(playing.sheet, playing.stream, { platform: { os: 'windows' } });
+    assert.deepEqual(playing.stream.calls, [['download', 'torrent-a', 3]]);
+
+    // resolving and downloading keep prefetch(); queued/paused/done/failed still warm.
+    for (const state of ['resolving', 'downloading']) {
+        const busy = makeDesktopSheet('play', null, { jobs: [{ state }] });
+        warmTopRow(busy.sheet, busy.stream, { platform: { os: 'windows' } });
+        assert.deepEqual(busy.stream.calls, [['download', 'torrent-a', 3]], `state=${state}`);
+    }
+    for (const state of ['queued', 'paused', 'done', 'failed']) {
+        const idle = makeDesktopSheet('play', null, { jobs: [{ state }] });
+        warmTopRow(idle.sheet, idle.stream, { platform: { os: 'windows' } });
+        assert.deepEqual(idle.stream.calls, [['warm', 'torrent-a', 3]], `state=${state}`);
+    }
+
+    // Switching top row to Direct-only cancels an active warm-up.
+    const directSwitch = makeDesktopSheet('play');
+    warmTopRow(directSwitch.sheet, directSwitch.stream, { platform: { os: 'windows' } });
+    directSwitch.sheet.filteredRows = () => [{ streamKind: 'Direct', infoHash: 'url:direct' }];
+    warmTopRow(directSwitch.sheet, directSwitch.stream, { platform: { os: 'windows' } });
+    assert.deepEqual(directSwitch.stream.calls, [['warm', 'torrent-a', 3], ['cancel']]);
 });

@@ -280,6 +280,7 @@ StreamServer::StreamServer(quint16 servicePort, QObject *parent)
 
 StreamServer::~StreamServer()
 {
+    clearWarmSource();
     for (const auto &token : m_scoped.keys()) cancelRequest(token);
     if (m_proc) {
         // Teardown is not a startup failure. Disconnect lifecycle callbacks before
@@ -313,7 +314,11 @@ void StreamServer::markEngineUnavailable(const QString &message)
 {
     // Requests queued before a terminal startup failure belong to the failed
     // attempt. Do not replay them later if the installation is repaired.
-    const bool notifyLegacy = !m_pending.isEmpty() || m_scoped.isEmpty();
+    // A startup triggered solely by warmSource() stays silent.
+    const bool suppressError = m_warmOnlyStartup && m_pending.isEmpty() && m_scoped.isEmpty();
+    const bool notifyLegacy = !suppressError && (!m_pending.isEmpty() || m_scoped.isEmpty());
+    m_warmOnlyStartup = false;
+    clearWarmSource();
     m_pending.clear();
     const auto requests = m_scoped;
     for (auto it = requests.cbegin(); it != requests.cend(); ++it)
@@ -324,6 +329,7 @@ void StreamServer::markEngineUnavailable(const QString &message)
 
 void StreamServer::warmUp()
 {
+    m_warmOnlyStartup = false;
     ensureStarted();
 }
 
@@ -377,7 +383,10 @@ void StreamServer::requestMagnetManifest(const QString &token, const QString &in
             failRequest(token, generation, QStringLiteral("Torrent metadata timed out."));
     });
     if (ready()) startManifest(token, generation);
-    else ensureStarted();
+    else {
+        m_warmOnlyStartup = false;
+        ensureStarted();
+    }
 }
 
 void StreamServer::startManifest(const QString &token, quint64 generation)
@@ -643,6 +652,17 @@ void StreamServer::play(const QString &infoHash, int fileIdx)
         Q_EMIT streamError(QStringLiteral("This source has no torrent hash to play."));
         return;
     }
+    const QString hash = infoHash.toLower();
+    if (m_warm.active()) {
+        if (m_warm.infoHash == hash && m_warm.fileIdx == fileIdx) {
+            // Play adopts the matching warm-up so a subsequent cancel from closing
+            // the source list cannot abort the opening fetch.
+            m_warm.promoted = true;
+        } else {
+            clearWarmSource();
+        }
+    }
+    m_warmOnlyStartup = false;
     const Pending pending{infoHash, fileIdx, false, ++m_playGeneration};
     if (m_port > 0) {
         registerThenReady(pending);
@@ -658,6 +678,7 @@ void StreamServer::prefetch(const QString &infoHash, int fileIdx)
         Q_EMIT streamError(QStringLiteral("This source has no torrent hash to fetch."));
         return;
     }
+    m_warmOnlyStartup = false;
     if (m_port > 0) {
         registerThenReady({infoHash, fileIdx, true});
         return;
@@ -666,8 +687,129 @@ void StreamServer::prefetch(const QString &infoHash, int fileIdx)
     ensureStarted();
 }
 
+void StreamServer::warmSource(const QString &infoHash, int fileIdx)
+{
+    const QString hash = infoHash.toLower();
+    if (hash.isEmpty() || fileIdx < 0) {
+        cancelWarmSource();
+        return;
+    }
+    if (m_warm.active() && m_warm.infoHash == hash && m_warm.fileIdx == fileIdx)
+        return;
+    clearWarmSource();
+    m_warm.generation = ++m_warmGeneration;
+    m_warm.infoHash = hash;
+    m_warm.fileIdx = fileIdx;
+    m_warm.waitingForEngine = (m_port <= 0);
+    if (m_port > 0) {
+        startWarmSource(m_warm.generation);
+        return;
+    }
+    if (!m_proc && !m_starting)
+        m_warmOnlyStartup = true;
+    ensureStarted();
+}
+
+void StreamServer::cancelWarmSource()
+{
+    if (!m_warm.active() || m_warm.promoted)
+        return;
+    clearWarmSource();
+}
+
+void StreamServer::clearWarmSource()
+{
+    const auto createReply = m_warm.createReply;
+    const auto rangeReply = m_warm.rangeReply;
+    m_warm = {};
+    if (createReply) {
+        createReply->disconnect(this);
+        createReply->abort();
+        createReply->deleteLater();
+    }
+    if (rangeReply) {
+        rangeReply->disconnect(this);
+        rangeReply->abort();
+        rangeReply->deleteLater();
+    }
+}
+
+void StreamServer::startWarmSource(quint64 generation)
+{
+    if (!m_warm.active() || m_warm.generation != generation || m_port <= 0)
+        return;
+    const QString hash = m_warm.infoHash;
+    const int fileIdx = m_warm.fileIdx;
+    const int requestPort = m_port;
+    m_warm.waitingForEngine = false;
+    m_warm.port = requestPort;
+
+    const QUrl createUrl(QStringLiteral("http://127.0.0.1:%1/%2/create").arg(requestPort).arg(hash));
+    QNetworkRequest createReq(createUrl);
+    createReq.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    createReq.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    createReq.setTransferTimeout(30000);
+    QNetworkReply *createReply = m_nam->post(createReq, QByteArrayLiteral("{}"));
+    m_warm.createReply = createReply;
+    createReply->setReadBufferSize(65536);
+    connect(createReply, &QNetworkReply::readyRead, this, [this, createReply, generation]() {
+        if (!m_warm.active() || m_warm.generation != generation || m_warm.createReply != createReply)
+            return;
+        while (createReply->bytesAvailable() > 0 && !createReply->read(65536).isEmpty()) {}
+    });
+    connect(createReply, &QNetworkReply::finished, this,
+            [this, createReply, generation, hash, fileIdx, requestPort]() {
+        if (!m_warm.active() || m_warm.generation != generation || m_warm.createReply != createReply) {
+            createReply->deleteLater();
+            return;
+        }
+        while (createReply->bytesAvailable() > 0 && !createReply->read(65536).isEmpty()) {}
+        const auto err = createReply->error();
+        const int status = createReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const bool redirected = createReply->attribute(QNetworkRequest::RedirectionTargetAttribute).isValid();
+        m_warm.createReply = nullptr;
+        createReply->deleteLater();
+        // Best-effort and silent: drop on any error (including ConnectionRefusedError)
+        // without retrying, restarting the engine, or emitting any legacy signal.
+        if (err != QNetworkReply::NoError || status != 200 || redirected
+            || m_port != requestPort || m_port <= 0) {
+            clearWarmSource();
+            return;
+        }
+
+        const QUrl fileUrl(streamUrl(hash, fileIdx));
+        if (fileUrl.isEmpty()) {
+            clearWarmSource();
+            return;
+        }
+        QNetworkRequest rangeReq(fileUrl);
+        rangeReq.setRawHeader(QByteArrayLiteral("Range"), QByteArrayLiteral("bytes=0-8388607"));
+        rangeReq.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+        rangeReq.setTransferTimeout(30000);
+        QNetworkReply *rangeReply = m_nam->get(rangeReq);
+        m_warm.rangeReply = rangeReply;
+        rangeReply->setReadBufferSize(65536);
+        connect(rangeReply, &QNetworkReply::readyRead, this, [this, rangeReply, generation]() {
+            if (!m_warm.active() || m_warm.generation != generation || m_warm.rangeReply != rangeReply)
+                return;
+            while (rangeReply->bytesAvailable() > 0 && !rangeReply->read(65536).isEmpty()) {}
+        });
+        connect(rangeReply, &QNetworkReply::finished, this, [this, rangeReply, generation]() {
+            if (!m_warm.active() || m_warm.generation != generation || m_warm.rangeReply != rangeReply) {
+                rangeReply->deleteLater();
+                return;
+            }
+            while (rangeReply->bytesAvailable() > 0 && !rangeReply->read(65536).isEmpty()) {}
+            m_warm.rangeReply = nullptr;
+            rangeReply->deleteLater();
+            clearWarmSource();
+        });
+    });
+}
+
 void StreamServer::flushPending()
 {
+    m_warmOnlyStartup = false;
     const auto pend = m_pending;
     m_pending.clear();
     for (const Pending &p : pend)
@@ -675,6 +817,8 @@ void StreamServer::flushPending()
     const auto requests = m_scoped;
     for (auto it = requests.cbegin(); it != requests.cend(); ++it)
         if (!it->started) startManifest(it.key(), it->generation);
+    if (m_warm.active() && m_warm.waitingForEngine && m_port > 0)
+        startWarmSource(m_warm.generation);
 }
 
 void StreamServer::registerThenReady(const Pending &pending)
@@ -761,6 +905,8 @@ void StreamServer::recoverDeadServer(int failedPort)
     // A delayed reply from the retired generation must never kill its healthy replacement.
     if (m_port != failedPort)
         return;
+    if (m_warm.active() && !m_warm.waitingForEngine && m_warm.port == failedPort)
+        clearWarmSource();
     const int deadPort = m_port;
     m_port = -1;
     const bool wasStarting = m_starting;

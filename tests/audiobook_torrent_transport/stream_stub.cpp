@@ -5,8 +5,9 @@ StreamServer::~StreamServer()=default;
 void StreamServer::prefetch(const QString& hash,int idx) { emit fetchReady(stubStreamUrl,hash,idx); }
 QString StreamServer::streamUrl(const QString&,int) const { return stubStreamUrl; }
 void StreamServer::play(const QString&,int) {}
-#ifdef Q_OS_ANDROID
 void StreamServer::warmSource(const QString&,int) {}
+#ifndef Q_OS_ANDROID
+void StreamServer::cancelWarmSource() {}
 #endif
 void StreamServer::warmUp() {}
 QVariantList StreamServer::bundledSubtitles(const QString&) const { return {}; }
