@@ -198,6 +198,21 @@ WHATWG URL and browser polyfills. Exact versions and license notices are in
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 [TMDB API attribution](https://developer.themoviedb.org/docs/faq)
 
+## Nuvio Engine (Android and Android TV streaming)
+
+The Android and Android TV apps include [Nuvio Engine](https://github.com/NuvioMedia/nuvio-engine)
+as `libnuvio_engine.so`, which streams torrents for playback. It is licensed under
+GPL-3.0-or-later. The Windows, Linux and macOS apps do not include it.
+
+- Version: v0.1.5, commit [`99a18601fa12858cc8c62576dc72b87edbd81b9a`](https://github.com/NuvioMedia/nuvio-engine/tree/99a18601fa12858cc8c62576dc72b87edbd81b9a).
+- Modified by Colosseum. Our changes are in `native/third_party/nuvio-engine/patches/`
+  and described in `native/third_party/nuvio-engine/SOURCE_MANIFEST.md`.
+- Build script: `scripts/android/prepare_nuvio_engine.py`.
+- License: `native/third_party/nuvio-engine/LICENSE`. Notices for the libraries it
+  contains, including libtorrent: `native/third_party/nuvio-engine/THIRD_PARTY_NOTICES.md`.
+
+For the source that matches a published app, open these paths at that release's tag.
+
 ## Home server service marks
 
 Jellyfin, Emby and Plex SVG paths come from Simple Icons 16.37.0 (CC0-1.0 repository),
