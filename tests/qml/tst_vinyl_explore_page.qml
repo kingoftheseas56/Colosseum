@@ -71,6 +71,8 @@ TestCase {
         property var opened: null
         property string homeStatus: "loading"
         property var homeSourcePool: ({pendingCount: 20})
+        // Home is on screen, so Explore may warm up behind it.
+        property var heroSlides: [{kind: "topAlbum", item: {id: "hero", kind: "albums", title: "Hero", artist: "Artist"}, sideItems: []}]
         property string homeError: ""
         property bool pickerAnswered: false
         property bool tastePickerOpen: false

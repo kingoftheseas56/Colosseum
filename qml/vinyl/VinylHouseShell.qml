@@ -323,14 +323,34 @@ WorldPage {
                 || (root.worldData.spinSongs || []).length > 0
                 || ((root.worldData.continueListeningRow || {}).items || []).length > 0
                 || (root.worldData.v1HomeRows || []).some(row => (row.items || []).length)
+            // The carousel sits on top, so Home first appears with it instead of being pushed
+            // down when it arrives. Its charts have no deadline, so wait only this long.
+            property int heroWaitMs: 8000
+            property bool heroWaitExpired: false
+            property bool contentShown: false
+            readonly property bool working: root.worldData.homeStatus === "loading" || root.worldData.homeStatus === "idle"
+            readonly property bool waitingForHero: !contentShown && !heroWaitExpired
+                && (root.worldData.heroSlides || []).length === 0
+                && (working || (root.worldData.homeStatus !== "error"
+                    && Number((root.worldData.homeSourcePool || {}).pendingCount) > 0))
+            // Once Home has been shown, a refresh never hides it again.
+            readonly property bool canShowContent: hasContent && !waitingForHero
+            onCanShowContentChanged: if (canShowContent) contentShown = true
+            onHasContentChanged: if (!hasContent) { contentShown = false; heroWaitExpired = false; }
+            Component.onCompleted: if (canShowContent) contentShown = true
+            Timer {
+                interval: homeLoading.heroWaitMs
+                running: homeLoading.waitingForHero && (homeLoading.hasContent || homeLoading.visible)
+                onTriggered: homeLoading.heroWaitExpired = true
+            }
             topPadding: Math.max(0,root.pageFlickable.height*0.4)
-            // Cold Home is usable while charts arrive. Keep the existing first-load
-            // presentation for returning listeners with saved choices.
-            visible: root.navigationEnabled && !root.worldData.tastePickerOpen && root.worldData.pickerAnswered === true
-                && root.worldData.savedArtistCount !== 0 && root.currentTab === "home" && !root.listKey
-                && !hasContent
-            indeterminate: !hasContent && (root.worldData.homeStatus === "loading"
-                || root.worldData.homeStatus === "idle")
+            // Without a carousel on its way, a cold Home is usable while the rest arrives.
+            // Returning listeners with saved choices keep the first-load presentation.
+            visible: root.navigationEnabled && !root.worldData.tastePickerOpen
+                && root.currentTab === "home" && !root.listKey
+                && (waitingForHero || (!hasContent && root.worldData.pickerAnswered === true
+                    && root.worldData.savedArtistCount !== 0))
+            indeterminate: waitingForHero || (!hasContent && working)
             showIndicator: !root.hostedHomeLoading || (!indeterminate)
             VinylWorldButton { x:(parent.width-width)/2; visible:!homeLoading.indeterminate; label:qsTr("Retry"); selected:true; backdrop:root.backdrop; onTriggered:root.worldData.retryHomeRecommendations() }
         }
