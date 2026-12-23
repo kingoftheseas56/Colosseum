@@ -1697,8 +1697,9 @@ Item {
             seriesTitle: page.seriesTitle
             seriesId: page.seriesId
             seriesCover: page.cover
-            volumeCover: String((page.openEntryKind === "tankoban" ? page.volumeCovers[Vol.volumeToken(entry)]
-                : Vol.rangeForChapter(Vol.chapterRanges(page.mangaMetadata.volumes, page.volumeCovers), entry.number)?.cover) || page.cover)
+            volumeCover: (page.openEntryKind === "tankoban"
+                ? readingRoom.library.coverFor(page._volumeRow(page.openChapterId))
+                : Vol.chapterCover(page.mangaMetadata.volumes, page.volumeCovers, entry.number, store.localPages(page.openChapterId))) || page.cover
             entryKind: page.openEntryKind
             chapters: page.openEntryKind === "tankoban" ? page.tankobanReaderEntries : page.chapterRows
             chapterLabel: page.openChapterLabel

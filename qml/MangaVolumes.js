@@ -192,6 +192,13 @@ function rangeForChapter(ranges, number) {
     return null
 }
 
+// The picture that stands for one downloaded chapter: its volume's cover, or its own first page while
+// that volume has none (new volumes often don't).
+function chapterCover(metadata, covers, number, pages) {
+    var range = rangeForChapter(chapterRanges(metadata, covers), number)
+    return String((range && range.cover) || ((pages || [])[0] || {}).url || "")
+}
+
 // One flat list for one long scroll: a heading row, then its chapters. `chapters` keeps its order.
 // Rows name their group by index. A ListView copies every row it is given, whole, so a row that
 // carried its group would copy a long series once per chapter.

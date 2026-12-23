@@ -2,6 +2,7 @@
 import QtQuick
 import QtTest
 import "../../qml"
+import "../../qml/MangaVolumes.js" as Vol
 
 TestCase {
     id: tc
@@ -60,5 +61,15 @@ TestCase {
         verify(!findChild(room, "tankobanVolumeDownload_1").enabled, "already here")
         findChild(room, "mangaReadingRoomScroll").contentY += 400
         tryVerify(() => findChild(room, "tankobanVolumeDownload_2")?.enabled === true)
+    }
+
+    function test_a_chapter_never_borrows_another_volumes_cover() {
+        const volumes = { "13": { start: "109", end: "117" }, "115": { start: "1167", end: "1179" } }
+        const covers = { "1": "one.jpg", "13": "thirteen.jpg" }
+        const pages = [{ url: "page1.jpg" }, { url: "page2.jpg" }]
+        compare(Vol.chapterCover(volumes, covers, 112, pages), "thirteen.jpg")
+        compare(Vol.chapterCover(volumes, covers, "1170", pages), "page1.jpg", "its volume has no cover yet")
+        compare(Vol.chapterCover(volumes, covers, 1204, pages), "page1.jpg", "no volume yet")
+        compare(Vol.chapterCover(undefined, covers, undefined, undefined), "")
     }
 }
