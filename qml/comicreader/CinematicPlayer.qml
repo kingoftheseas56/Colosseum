@@ -33,6 +33,7 @@ FocusScope {
     signal nextRequested(string entryId)
 
     readonly property color ink: "#1d1811"
+    readonly property color paper: "#f4efe4"
 
     // ---- the chapter ----
     property var pages: []
@@ -138,7 +139,7 @@ FocusScope {
     }
 
     // ---- the clock ----
-    readonly property bool artReady: leaves.ready && (!beat || !beat.turn || upcoming.ready)
+    readonly property bool artReady: stage.leaves.ready && (!beat || !beat.turn || stage.upcoming.ready)
     FrameAnimation {
         running: root.visible && root.Window.visibility !== Window.Minimized
         onTriggered: {
@@ -245,8 +246,6 @@ FocusScope {
         anchors.fill: parent
         layer.enabled: true
         layer.effect: ShaderEffect {
-            property real veil: hud.opacity
-            property real sides: root.ended ? 0 : 1
             property size size: Qt.size(stage.width, stage.height)
             property vector3d camera: Qt.vector3d(world.x, world.y, world.scale)
             fragmentShader: "../shaders/cinematic-paper.frag.qsb"
@@ -259,6 +258,18 @@ FocusScope {
         }
         readonly property var from: previous ? Timeline.pose(root.pages, previous, width, height) : target
         readonly property real mix: root.beat && root.beat.travel ? Timeline.ease(Math.min(1, root.elapsed / root.beat.travel)) : 1
+        property SpreadArt leaves: sheetA
+        readonly property SpreadArt upcoming: leaves === sheetA ? sheetB : sheetA
+        // Both at once: told of the next spread first, the waiting one would drop what it just loaded.
+        readonly property var seats: {
+            const s = root.sheet, next = s ? s.end + 1 : -1
+            return [s ? s.start : -1, next < root.pages.length ? next : -1]
+        }
+        onSeatsChanged: {
+            if (seats[0] >= 0 && upcoming.first === seats[0]) leaves = upcoming
+            leaves.first = seats[0]
+            upcoming.first = seats[1]
+        }
         readonly property real sheetWidth: leaves.sheetWidth
         readonly property real fit: Math.min(width / sheetWidth, height / 900)
         // A long move dips back a little, but never far enough to uncover the paper's edge.
@@ -279,7 +290,10 @@ FocusScope {
             x: stage.width / 2 - scale * Timeline.inside(stage.from[0] + (stage.target[0] - stage.from[0]) * stage.mix, scale, stage.width, stage.sheetWidth)
             y: stage.height / 2 - scale * Timeline.inside(stage.from[1] + (stage.target[1] - stage.from[1]) * stage.mix, scale, stage.height, 900)
 
-            SpreadArt { id: leaves; first: root.loaded ? root.spread : -1 }
+            // Two spreads trade places: the one that turns in is already drawn, so it stays and the
+            // other fetches what comes after it. Loading it again would leave the paper blank.
+            SpreadArt { id: sheetA; visible: stage.leaves === sheetA }
+            SpreadArt { id: sheetB; visible: stage.leaves === sheetB }
 
             // The page not being read rests in shade, out past the paper's edge.
             Repeater {
@@ -371,18 +385,12 @@ FocusScope {
         }
 
         // The whole leaf turns, out to the window's edge, so the paper never shows a seam.
-        Item {
-            id: nextHolder
-            visible: false
-            width: upcoming.width; height: 900
-            SpreadArt { id: upcoming; first: root.sheet && root.sheet.end + 1 < root.pages.length ? root.sheet.end + 1 : -1 }
-        }
         Loader {
             id: turner
             anchors.centerIn: parent
-            active: !!root.beat && root.beat.turn === true && upcoming.lead !== null
+            active: !!root.beat && root.beat.turn === true && stage.upcoming.lead !== null
             visible: stage.turned > 0
-            readonly property real leaf: Math.max(stage.width / stage.fit, leaves.sheetWidth, upcoming.sheetWidth) / 2
+            readonly property real leaf: Math.max(stage.width / stage.fit, stage.leaves.sheetWidth, stage.upcoming.sheetWidth) / 2
             width: 2 * leaf * stage.fit
             height: 900 * stage.fit
             sourceComponent: ShaderEffect {
@@ -408,10 +416,10 @@ FocusScope {
                         mipmap: true
                     }
                 }
-                Side { id: s1; art: leaves }
-                Side { id: s2; art: leaves; second: true }
-                Side { id: s3; art: upcoming }
-                Side { id: s4; art: upcoming; second: true }
+                Side { id: s1; art: stage.leaves }
+                Side { id: s2; art: stage.leaves; second: true }
+                Side { id: s3; art: stage.upcoming }
+                Side { id: s4; art: stage.upcoming; second: true }
                 Half { id: h1; sourceItem: s1 }
                 Half { id: h2; sourceItem: s2 }
                 Half { id: h3; sourceItem: s3 }
@@ -436,7 +444,7 @@ FocusScope {
         onTapped: root.toggle()
     }
 
-    // ---- the player's controls: symbols in ink, on paper that has paled under them ----
+    // ---- the player's controls: symbols in ink, each on its own piece of paper ----
     Item {
         id: hud
         objectName: "cinematicControls"
@@ -464,9 +472,9 @@ FocusScope {
             onHoveredChanged: over.count += hovered ? 1 : -1
             onVisibleChanged: if (!visible && hovered) over.count = 0
             Rectangle {
-                anchors.fill: parent; radius: width / 2; color: root.ink
-                opacity: symbol.hovered ? .09 : 0
-                Behavior on opacity { NumberAnimation { duration: 140 } }
+                anchors.fill: parent; radius: width / 2
+                color: symbol.hovered ? Qt.darker(root.paper, 1.09) : root.paper
+                Behavior on color { ColorAnimation { duration: 140 } }
             }
             Loader {
                 anchors.fill: parent
@@ -569,6 +577,7 @@ FocusScope {
             anchors.bottom: parent.bottom; anchors.bottomMargin: 38
             color: root.ink
             font.family: theme.ui; font.pixelSize: 14; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 })
+            Rectangle { z: -1; anchors.centerIn: parent; width: parent.width + 18; height: 26; radius: 13; color: root.paper }
         }
         Clock { x: 32; text: Timeline.clock(root.now) }
         Clock { anchors.right: parent.right; anchors.rightMargin: 32; text: "−" + Timeline.clock(root.timeline.total - root.now) }
@@ -593,6 +602,7 @@ FocusScope {
                 radius: height / 2
                 color: root.ink
             }
+            Track { x: -4; width: parent.width + 8; height: 16; color: root.paper }
             Track { width: parent.width; opacity: .24 }
             Track { width: root.timeline.total ? parent.width * root.now / root.timeline.total : 0 }
             MouseArea {
@@ -606,7 +616,7 @@ FocusScope {
             Rectangle {
                 visible: line.peeked >= 0
                 width: 212; height: 158; radius: 4; clip: true
-                color: "#f4efe4"
+                color: root.paper
                 border.width: 1; border.color: "#33000000"
                 x: Timeline.clamp(line.at * line.width - width / 2, -80, line.width - width + 80)
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 50
@@ -635,13 +645,12 @@ FocusScope {
         objectName: "cinematicTitle"
         anchors.fill: parent
         readonly property bool shown: root.opening > 0
-        opacity: shown ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { enabled: !card.shown; NumberAnimation { duration: 700 } }
+        // There at once, so the chapter never opens on blank paper; it only fades on its way out.
+        states: State { when: !card.shown; PropertyChanges { card.opacity: 0 } }
+        transitions: Transition { from: ""; NumberAnimation { property: "opacity"; duration: 700 } }
         layer.enabled: visible
         layer.effect: ShaderEffect {
-            property real veil: 0
-            property real sides: 0
             property size size: Qt.size(card.width, card.height)
             property vector3d camera: Qt.vector3d(0, 0, 1)
             fragmentShader: "../shaders/cinematic-paper.frag.qsb"

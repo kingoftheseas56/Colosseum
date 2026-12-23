@@ -52,6 +52,38 @@ TestCase {
         p.playing = false
         return p
     }
+    // Pictures on screen: every visible page drawing that has finished loading.
+    function drawn(item, found) {
+        if (!item.visible) return found
+        if (item.source !== undefined && String(item.source).startsWith("data:image") && item.status === Image.Ready) found.push(String(item.source))
+        for (let i = 0; i < item.children.length; ++i) drawn(item.children[i], found)
+        return found
+    }
+    function test_a_turned_page_is_already_drawn() {
+        const ink = n => "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='" + (600 + n) + "' height='900'><rect width='600' height='900'/></svg>"
+        const p = createTemporaryObject(player, test)
+        engine.opened(spreads.map((s, n) => Object.assign({}, s, { src: ink(n) })))
+        p.opening = 0
+        p.playing = false
+        for (const page of [0, 1, 2]) {
+            p.go(p.timeline.first[page] )
+            tryVerify(() => p.artReady && drawn(p, []).length === (page === 2 ? 2 : 1))
+            const last = p.timeline.beats.findIndex(b => b.page === p.sheet.end && b.turn)
+            if (last < 0) break
+            p.go(last)
+            tryVerify(() => p.artReady)
+            p.go(last + 1)   // no time to load anything
+            compare(drawn(p, []).length, page === 1 ? 2 : 1, "after page " + page)
+        }
+    }
+    function test_title_is_there_from_the_start() {
+        const p = createTemporaryObject(player, test), title = findChild(p, "cinematicTitle")
+        compare(title.opacity, 1)
+        engine.opened(spreads)
+        compare(title.opacity, 1)
+        p.opening = 0
+        tryCompare(title, "visible", false)
+    }
     function test_opens_where_the_chapter_was_left() {
         history.kept = { resume: { chapterId: "c1", page: 4, maxSeen: 4 } }
         const p = start()
