@@ -11,6 +11,7 @@ layout(std140,binding=0) uniform buf {
     float corner;
     float single;
     float flip;
+    float shade;     // a paused spread rests in shade
 } u;
 layout(binding=1) uniform sampler2D aLeft;
 layout(binding=2) uniform sampler2D aRight;
@@ -38,7 +39,7 @@ void main(){
     if(u.single>.5)face=false;
     float t=u.progress;
     if(t<=.00001){
-        fragColor=paper(baseUV,old,face,1.,0.,0.)*u.qt_Opacity;return;
+        vec4 flat_=paper(baseUV,old,face,1.,0.,0.);fragColor=vec4(flat_.rgb*(1.-u.shade),flat_.a)*u.qt_Opacity;return;
     }
     // Orthographic inverse of a cylindrical bend. The arc uses r*theta
     // units of the printed sheet, retaining its length around the fold.
@@ -85,5 +86,5 @@ void main(){
         if(d<0.)shadow+=wave*.30*exp(-edgeDist*21.);
         color=paper(baseUV,right?!old:old,face,1.-shadow,0.,0.);
     }
-    fragColor=color*u.qt_Opacity;
+    fragColor=vec4(color.rgb*(1.-u.shade),color.a)*u.qt_Opacity;
 }

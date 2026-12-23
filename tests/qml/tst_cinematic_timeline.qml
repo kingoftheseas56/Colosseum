@@ -19,8 +19,6 @@ TestCase {
         compare(b.duration, b.travel + 700 + 320)
         compare(t.beats[5].travel, 200)
         verify(t.beats[2].turn && t.beats[8].turn && !t.beats[11].turn)
-        compare(T.beatAt(t, t.at[5] + 1), 5)
-        compare(T.beatAt(t, 1e9), t.beats.length - 1)
     }
     // The camera behaves like one: no jumps, longer moves take longer, and it never stops dead on a panel.
     function test_camera_moves() {
@@ -87,7 +85,22 @@ TestCase {
         verify(top[2] > .8 * 1.4)
         verify(low[1] > top[1] + 100)
     }
-    function test_clock() { compare(T.clock(65999), "1:05"); compare(T.clock(3661000), "1:01:01") }
+    function test_places_to_play_from() {
+        const t = T.build(pages, { 1: panels }), s = T.spots(t, pages, 1)
+        compare(s.map(q => t.beats[q.at].key).join(" "), "1:0:0 1:1:0 2:wait")
+        compare(s[2].box, [0, 0, 600, 900], "a page without panels is one place")
+        compare(T.spotAt(s, 700, 100), 0)     // page 1 is the right-hand one
+        compare(T.spotAt(s, 700, 700), 1)
+        compare(T.spotAt(s, 100, 700), 2)
+        const gap = [{ x: 0, box: [0, 0, 100, 100] }, { x: 0, box: [0, 140, 100, 100] }]
+        compare(T.spotAt(gap, 50, 130), 1, "a gutter belongs to the nearer panel")
+        compare(T.spotAt([{ x: 0, box: [0, 0, 600, 900] }, { x: 0, box: [100, 100, 50, 50] }], 120, 120), 1, "an inset wins")
+        compare(T.spotAt([], 1, 1), -1)
+    }
+    function test_the_camera_can_hold_still() {
+        const t = T.build(pages, { 1: panels }), b = t.beats[4]
+        compare(T.camera(pages, b, b.duration, 1280, 720, true), T.pose(pages, b, 1280, 720))
+    }
 
     function test_word_motions_follow_the_word_being_read() {
         const spans = [[0, 300], [300, 700], [1200, 1500]]

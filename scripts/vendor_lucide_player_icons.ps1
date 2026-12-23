@@ -33,7 +33,9 @@ $icons = @(
   'camera',
   # Read Along: paper toggle, font, spoken word and one glyph per motion
   'sun','moon','type','audio-lines',
-  'highlighter','wind','waves','keyboard','underline','focus','magnet'
+  'highlighter','wind','waves','keyboard','underline','focus','magnet',
+  # Cinematic Reading's effects: raised bubbles, drifting camera, turning page
+  'message-circle','video','book-open'
 )
 
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("lucide_vendor_" + [System.Guid]::NewGuid().ToString("N"))

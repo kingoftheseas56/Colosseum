@@ -57,7 +57,8 @@ TestCase {
     // Pictures on screen: every visible page drawing that has finished loading.
     function drawn(item, found) {
         if (!item.visible) return found
-        if (item.source !== undefined && String(item.source).startsWith("data:image") && item.status === Image.Ready) found.push(String(item.source))
+        if (item.source !== undefined && String(item.source).startsWith("data:image") && item.status === Image.Ready
+                && !found.includes(String(item.source))) found.push(String(item.source))   // a lit panel shows its page twice
         for (let i = 0; i < item.children.length; ++i) drawn(item.children[i], found)
         return found
     }
@@ -128,7 +129,7 @@ TestCase {
     function test_end_rolls_into_the_next_chapter() {
         const p = start()
         next.target = p; next.clear()
-        p.seek(p.timeline.total - 1)
+        p.go(p.timeline.beats.length - 1)
         p.advance()
         verify(p.ended)
         verify(history.last.resume.finished)
@@ -136,17 +137,115 @@ TestCase {
         tryCompare(next, "count", 1)
         compare(next.signalArguments[0][0], "c2")
     }
-    function test_word_motion_steps_through_all_and_is_kept() {
-        const p = start(), button = findChild(p, "cinematicMotion"), seen = []
-        for (const motion of p.motions) { p.motion = motion; verify(findChild(p, "cinematicMotion").kind.length > 0) }
-        compare(p.motion, "")
-        for (let i = 0; i < 8; ++i) { button.triggered(); seen.push(p.motion) }
-        compare(seen, ["Ink", "Breathe", "Ripple", "Typewriter", "Underline", "Focus", "Magnetic", ""])
+    function choice(p, name) { const b = findChild(p, "cinematic" + name); verify(b, name); return b }
+    function test_effects_are_picked_and_kept() {
+        const p = start()
+        compare(p.motions.length, 8)
+        for (const motion of p.motions) { choice(p, "Motion" + motion).triggered(); compare(p.motion, motion) }
+        for (const [name, key] of [["Bubbles", "bubbles"], ["Drift", "drift"], ["PageTurn", "pageTurn"]]) {
+            verify(p[key])
+            choice(p, name).triggered()
+            verify(!p[key])
+        }
         p.motion = "Focus"
         wait(700)   // Settings writes on a short delay
-        compare(start().motion, "Focus")
-        p.motion = "Magnetic"
+        const again = start()
+        compare(again.motion, "Focus")
+        verify(!again.bubbles && !again.drift && !again.pageTurn)
+        again.motion = "Magnetic"; again.bubbles = again.drift = again.pageTurn = true
         wait(700)
+    }
+    function settled(p) { tryVerify(() => p.pull === 1, 3000) }
+    function test_nothing_on_screen_while_playing() {
+        const p = start(), back = findChild(p, "cinematicBack")
+        settled(p)
+        tryVerify(() => back.visible)
+        p.playing = true
+        tryVerify(() => !back.visible)
+        tryVerify(() => !findChild(p, "cinematicBook").parent.visible)
+        mouseClick(p, 640, 360)
+        verify(!p.playing)
+        tryVerify(() => back.visible)
+    }
+    function test_a_clicked_panel_plays_from_there() {
+        const p = start()
+        settled(p)
+        const book = findChild(p, "cinematicBook")
+        mouseMove(book, 300, 700)
+        compare(p.resting, -1)
+        mouseClick(book, 300, 700)
+        verify(p.playing)
+        compare(p.beat.key, "0:1:0")
+        const at = p.elapsed
+        wait(200)
+        compare(p.elapsed, at, "the clock waits for the camera")
+        tryVerify(() => p.elapsed > at, 3000)
+    }
+    function test_glass_does_not_press_play() {
+        const p = start()
+        settled(p)
+        wait(500)
+        mouseClick(findChild(p, "cinematicSpeed"))
+        compare(p.rate, 1.25)
+        verify(!p.playing)
+        mouseClick(findChild(p, "cinematicEffects"))
+        verify(p.choosing && !p.playing)
+        wait(500)
+        mouseClick(findChild(p, "cinematicEffectsPanel"), 93, 4)   // its bare rim
+        verify(p.choosing && !p.playing)
+        mouseClick(p, 20, 400)   // beside the book: only puts the effects away
+        verify(!p.choosing && !p.playing)
+        mouseClick(p, 20, 400)
+        verify(p.playing)
+    }
+    function test_pages_turn_while_paused() {
+        const p = start(), book = findChild(p, "cinematicBook")
+        settled(p)
+        p.turn(-1)
+        compare(p.flipTo, -1, "nothing before the first page")
+        mouseClick(book, 10, 400)
+        tryCompare(p, "spread", 1, 3000)
+        compare(p.beat.key, "1:0:0")
+        verify(!p.playing)
+        p.forceActiveFocus()
+        keyClick(Qt.Key_Left)
+        tryCompare(p, "spread", 2, 3000)
+        verify(!p.turnable(1))
+        mouseClick(book, book.width - 10, 400)
+        tryCompare(p, "spread", 1, 3000)
+        p.pageTurn = false
+        mouseWheel(p, 640, 360, 0, 120)
+        tryCompare(p, "spread", 0, 3000)
+        p.pageTurn = true
+    }
+    function test_pausing_mid_turn_lets_the_leaf_land() {
+        const p = start()
+        const at = p.timeline.beats.findIndex(b => b.turn)
+        p.go(at)
+        p.playing = true
+        tryCompare(p, "pull", 0, 3000)
+        p.elapsed = p.beat.travel + 800
+        p.toggle()
+        verify(p.playing && p.halting)
+        tryVerify(() => !p.playing, 3000)
+        compare(p.index, at + 1)
+    }
+    function test_effects_play_on_the_nearest_speech() {
+        const p = createTemporaryObject(player, test)
+        const cut = y => ({ box: [100, y, 200, 100], words: [[20, 20, 60, 20]], paper: "", ink: "" })
+        const talk = [0, 450].map(y => ({ box: [0, y, 600, 450], lines: [{ words: [[0, 300]], trails: false, cut: cut(y + 100) }] }))
+        engine.opened(spreads)
+        engine.pageReady(0, talk)
+        p.opening = 0; p.playing = false
+        p.go(p.timeline.beats.findIndex(b => b.key === "0:1:0"))
+        settled(p)
+        compare(p.sample, null)
+        p.choosing = true
+        compare(p.sample.key, "0:1:0")
+        tryVerify(() => p.sampled > 0)
+        compare(p.elapsed, 0, "the story itself stays put")
+        p.playing = true
+        verify(!p.choosing && p.sample === null)
     }
     function test_keyboard() {
         const p = start()

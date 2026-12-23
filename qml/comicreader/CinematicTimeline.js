@@ -98,14 +98,29 @@ function build(pages, analysed) {
     return t
 }
 
-function beatAt(t, ms) {
-    var lo = 0, hi = t.at.length - 1
-    while (lo < hi) {
-        var mid = (lo + hi + 1) >> 1
-        if (t.at[mid] <= ms) lo = mid
-        else hi = mid - 1
+// The places a paused spread can be played from: { at (its first beat), page, x (the page's), box (on it) }.
+// One per panel; a page without panels is one place.
+function spots(t, pages, spread) {
+    var out = []
+    for (var i = t.first[spread]; i < t.beats.length && pages[t.beats[i].page].start === spread; ++i) {
+        var b = t.beats[i], last = out[out.length - 1]
+        if (b.whole && /:(open|close)$/.test(b.key)) continue
+        if (b.panel && last && last.box === b.panel) continue
+        out.push({ at: i, page: b.page, x: pageX(pages, b.page), box: b.panel || [0, 0, pages[b.page].w, 900] })
     }
-    return lo
+    return out
+}
+
+// The place under a point on the sheet, or the nearest one; the smaller where two overlap.
+function spotAt(spots, x, y) {
+    var best = -1, near = Infinity, small = Infinity
+    spots.forEach(function(s, i) {
+        var dx = Math.max(s.x + s.box[0] - x, 0, x - s.x - s.box[0] - s.box[2])
+        var dy = Math.max(s.box[1] - y, 0, y - s.box[1] - s.box[3])
+        var d = dx * dx + dy * dy, area = s.box[2] * s.box[3]
+        if (d < near || (d === near && area < small)) { best = i; near = d; small = area }
+    })
+    return best
 }
 
 // Where a beat went after the timeline was rebuilt. A finished wait hands over to its page's first stop.
@@ -168,10 +183,11 @@ function path(a, b) {
     } }
 }
 
-// The pose `ms` into a beat. While a panel is held the camera keeps closing in, barely: never quite still.
-function camera(pages, beat, ms, width, height) {
+// The pose `ms` into a beat. While a panel is held the camera keeps closing in, barely: never quite still,
+// unless `still` asks for it.
+function camera(pages, beat, ms, width, height, still) {
     var p = pose(pages, beat, width, height)
-    if (beat.whole) return p
+    if (beat.whole || still) return p
     var held = beat.dwelt ? beat.dwelt + ms : Math.max(0, ms - beat.travel)
     var scale = p[2] * (1 + .05 * (1 - Math.exp(-held * held / (held + 900) / 6000)))
     return [inside(p[0], scale, width, sheetWidth(pages[beat.page], pages)), inside(p[1], scale, height, 900), scale]
@@ -205,10 +221,4 @@ function focus(spans, index, ms) {
     function during(from, to) { return clamp(Math.min(ms - from, to - ms) / 150 + 1, 0, 1) }
     var next = spans[index + 1], reading = during(spans[0][0], spans[spans.length - 1][1])
     return 1 - .6 * reading * (1 - during(spans[index][0], next ? next[0] : spans[index][1]))
-}
-
-function clock(ms) {
-    var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60
-    var two = function(v) { return String(v).padStart(2, "0") }
-    return (h ? h + ":" + two(m) : m) + ":" + two(s % 60)
 }

@@ -63,6 +63,11 @@ Item {
         case "Underline":      return "underline"
         case "Focus":          return "focus"
         case "Magnetic":       return "magnet"
+        // Cinematic Reading: the effects, and one glyph per effect
+        case "effects":        return "sliders-horizontal"
+        case "bubbles":        return "message-circle"
+        case "drift":          return "video"
+        case "pageTurn":       return "book-open"
         default:
             console.warn("PlayerIcon: unmapped kind '" + k + "' -> circle-alert")
             return "circle-alert"

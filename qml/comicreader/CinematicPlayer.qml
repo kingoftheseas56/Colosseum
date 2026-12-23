@@ -1,8 +1,10 @@
 // Cinematic Reading: a chapter that plays itself, panel by panel, like a film.
 //
-// A plain video player over one sheet of paper. CinematicReader (C++) lays out the spreads and finds the
-// panels and speech; CinematicTimeline.js turns that into timed stops; this file draws them and is
-// the only thing that moves the clock. Approved mock: 2026-12-23, "Cinematic Reading v4".
+// While it plays there is nothing on screen but the art. Pausing pulls back to the whole spread: click a
+// panel to play from it, an outer edge to turn the page; the few controls are glass, beside the paper.
+// CinematicReader (C++) lays out the spreads and finds the panels and speech; CinematicTimeline.js turns
+// that into timed stops; this file draws them and is the only thing that moves the clock.
+// Approved mock: 2026-12-24, "Cinematic Reading, glass pause".
 import QtCore
 import QtQuick
 import QtQuick.Effects
@@ -35,9 +37,6 @@ FocusScope {
     signal fullscreenRequested()
     signal nextRequested(string entryId)
 
-    readonly property color ink: "#1d1811"
-    readonly property color paper: "#f4efe4"
-
     // ---- the chapter ----
     property var pages: []
     property var analysed: ({})
@@ -50,7 +49,16 @@ FocusScope {
     // How a word shows it is being read: Read Along's own seven, or "" to leave the lettering still.
     readonly property var motions: ReadAlong.motionEffects.concat([""])
     property string motion: "Magnetic"
-    Settings { category: "cinematicReading"; property alias motion: root.motion }
+    property bool bubbles: true                 // speech rises off the page
+    property bool drift: true                   // the camera keeps closing in on a held panel
+    property bool pageTurn: true                // the leaf turns between spreads
+    Settings {
+        category: "cinematicReading"
+        property alias motion: root.motion
+        property alias bubbles: root.bubbles
+        property alias drift: root.drift
+        property alias pageTurn: root.pageTurn
+    }
     property real opening: 1800                 // ms of loading screen left
     property real ending: -1                    // ms until the next chapter; -1 while reading
     property int maxSeen: 0
@@ -58,8 +66,22 @@ FocusScope {
     readonly property int current: beat ? beat.page : 0
     readonly property var sheet: beat && pages[current] || null
     readonly property int spread: sheet ? sheet.start : 0
-    readonly property real now: beat ? timeline.at[index] + Math.min(elapsed, beat.duration) : 0
     readonly property bool ended: ending >= 0
+    // ---- paused: the whole spread, and the glass ----
+    readonly property bool paused: opening <= 0 && loaded && (!playing || ended)
+    property real pull: paused ? 1 : 0          // how far the camera has pulled back
+    Behavior on pull { NumberAnimation { duration: 680; easing.type: Easing.InOutCubic } }
+    property bool choosing: false               // the effects are open
+    onPausedChanged: if (!paused) choosing = false
+    property bool halting: false                // paused while a leaf was in the air: it lands first
+    // Everything glass is drawn once behind the loading screen: preparing it at the first pause drops frames.
+    readonly property bool warming: opening > 900
+    readonly property var spots: paused && sheet ? Timeline.spots(timeline, pages, spread) : []
+    readonly property int resting: {            // the panel it was left on
+        let at = -1
+        for (let i = 0; i < spots.length && spots[i].at <= index; ++i) at = i
+        return at
+    }
     readonly property bool waiting: !!beat && beat.waiting === true
     readonly property var nextEntry: ComicReaderState.nextEntry(chapters, ComicReaderState.entryIndex(chapters, chapterId))
     readonly property bool nextIsHere: {
@@ -85,6 +107,9 @@ FocusScope {
         ending = -1
         opening = 1800
         playing = true
+        halting = false
+        flight.stop()
+        flipTo = -1
         maxSeen = 0
         const local = store && chapterId.length ? (store.localPages(chapterId) || []) : []
         // Pick up where this chapter was left in this player. A finished chapter starts over.
@@ -151,7 +176,10 @@ FocusScope {
         running: root.visible && root.Window.visibility !== Window.Minimized
         onTriggered: {
             const d = Math.min(100, frameTime * 1000)
-            if (hud.awake > 0 && root.playing && !hud.held) hud.awake -= d
+            if (root.sample) {
+                const words = root.sample.line.words
+                root.sampled = (root.sampled + d * root.rate) % (words[words.length - 1][1] + 1200)
+            }
             if (root.opening > 0) {
                 // The loading screen covers the first page's analysis: it stays until there is something to play.
                 if (root.opening > d) root.opening -= d
@@ -160,9 +188,10 @@ FocusScope {
                 if (!root.nextIsHere || root.ending === 0) return   // ask once
                 root.ending = Math.max(0, root.ending - d)
                 if (root.ending === 0) root.playNext()
-            } else if (root.playing && root.loaded && root.artReady && !root.waiting) {
+            } else if (root.playing && root.loaded && root.artReady && !root.waiting && root.pull === 0) {
                 root.elapsed += d * root.rate
-                if (root.elapsed >= root.beat.duration) root.advance()
+                // Without the turning leaf there is nothing to wait for: rest on the spread, then cut.
+                if (root.elapsed >= (root.beat.turn && !root.pageTurn ? root.beat.travel + 700 : root.beat.duration)) root.advance()
             }
         }
     }
@@ -175,9 +204,10 @@ FocusScope {
             if (nextEntry) ending = 8000
             else playing = false
         } else {
-            elapsed -= was.duration
+            elapsed = Math.max(0, elapsed - was.duration)
             index++
         }
+        if (halting) { halting = false; playing = false }
     }
     function go(at) {
         index = Timeline.clamp(at, 0, timeline.beats.length - 1)
@@ -185,10 +215,11 @@ FocusScope {
     }
     function toggle() {
         if (opening > 0 || !loaded) return
+        if (flipTo >= 0) land()
         if (ended) { ending = -1; playing = false; return }
+        if (playing && beat.turn && stage.turned > 0) { halting = !halting; return }
         if (!playing && index === timeline.beats.length - 1 && elapsed >= beat.duration) go(0)
         playing = !playing
-        hud.awake = playing ? 700 : 0
     }
     // One line of speech, or one silent panel, at a time.
     function step(by) {
@@ -197,31 +228,73 @@ FocusScope {
         do k += by
         while (timeline.beats[k] && timeline.beats[k].whole && !timeline.beats[k].waiting && timeline.beats[k + by])
         go(k)
-        if (!playing) elapsed = beat.travel + (beat.line && beat.line.words.length ? 200 : 0)
-        hud.wake()
     }
-    function seek(ms) {
-        ms = Timeline.clamp(ms, 0, timeline.total - 1)
-        index = Timeline.beatAt(timeline, ms)
-        elapsed = ms - timeline.at[index]
+    // Settled on its panel with the speech about to start, so the pull-in lands where the reading begins.
+    function rest(at) { go(at); elapsed = beat.travel; ending = -1 }
+    function playFrom(spot) {
+        if (!paused || flipTo >= 0 || !spot) return
+        rest(spot.at)
+        playing = true
     }
+
+    // ---- turning pages while paused, as in a book ----
+    property int flipTo: -1                     // the spread being turned to
+    property real flown: 0
+    readonly property bool flipping: flipTo >= 0 && pull === 1 && stage.upcoming.first === flipTo && stage.upcoming.ready
+    onFlippingChanged: if (flipping) { if (pageTurn) flight.start(); else Qt.callLater(land) }
+    NumberAnimation {
+        id: flight
+        target: root; property: "flown"
+        from: 0; to: 1; duration: 850; easing.type: Easing.InOutSine
+        onFinished: root.land()
+    }
+    function turnable(by) { return !!sheet && (by > 0 ? sheet.end + 1 < pages.length : sheet.start > 0) }
+    function turn(by) {
+        if (!paused || flipTo >= 0 || !turnable(by)) return
+        if (ended) { ending = -1; playing = false }
+        flown = 0
+        flipTo = by > 0 ? sheet.end + 1 : pages[spread - 1].start
+    }
+    function land() {
+        const to = flipTo
+        if (to < 0) return
+        flight.stop()
+        flipTo = -1
+        flown = 0
+        rest(Timeline.spots(timeline, pages, to)[0].at)
+    }
+
+    // ---- the effects, shown on the page itself: the nearest speech plays over and over ----
+    readonly property var sample: {
+        let best = null, far = Infinity
+        if (choosing && pull === 1 && flipTo < 0) for (const b of world.speeches) {
+            const away = Math.abs(timeline.beats.indexOf(b) - index)
+            if (b.line.words.length && away < far) { far = away; best = b }
+        }
+        return best
+    }
+    property real sampled: 0
+    onSampleChanged: sampled = 0
+    onMotionChanged: sampled = 0
     function playNext() { if (nextEntry) nextRequested(String(nextEntry.id)) }
     function leave() { backRequested() }
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Space || event.key === Qt.Key_MediaTogglePlayPause) { if (!event.isAutoRepeat) toggle() }
-        else if (event.key === Qt.Key_Right) step(1)
-        else if (event.key === Qt.Key_Left) step(-1)
+        // Paused, the arrows turn the leaf the way it lies: manga reads to the left.
+        else if (event.key === Qt.Key_Right) { if (paused) turn(-1); else step(1) }
+        else if (event.key === Qt.Key_Left) { if (paused) turn(1); else step(-1) }
         else if (event.key === Qt.Key_F11 || event.key === Qt.Key_F) fullscreenRequested()
-        else if (event.key === Qt.Key_Escape || event.key === Qt.Key_Back) leave()
+        else if (event.key === Qt.Key_Escape || event.key === Qt.Key_Back) { if (choosing) choosing = false; else leave() }
         else return
         event.accepted = true
     }
 
-    HoverHandler {
-        cursorShape: hud.shown || root.opening > 0 ? undefined : Qt.BlankCursor
-        onPointChanged: if (point.position !== hud.pointer) { hud.pointer = point.position; hud.wake() }
-        onHoveredChanged: if (!hovered) hud.awake = 0
+    HoverHandler { cursorShape: root.paused || root.opening > 0 ? undefined : Qt.BlankCursor }
+    WheelHandler {
+        enabled: root.paused
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: event => root.turn(event.angleDelta.y < 0 ? 1 : -1)
     }
 
     // ---- the picture ----
@@ -241,11 +314,41 @@ FocusScope {
         readonly property var lead: first >= 0 && first < root.pages.length ? root.pages[first] : null
         readonly property int last: lead ? lead.end : -1
         readonly property real sheetWidth: lead ? Timeline.sheetWidth(lead, root.pages) : 1200
+        readonly property real bookWidth: lead ? Timeline.spreadWidth(lead, root.pages) : 1200
         readonly property bool ready: !lead || (one.status !== Image.Loading && two.status !== Image.Loading)
         width: sheetWidth
         height: 900
         PageArt { id: one; at: art.lead ? art.first : -1 }
         PageArt { id: two; at: art.last > art.first ? art.last : -1 }
+    }
+
+    // The glass looks through to all of this, so it is one item.
+    Item {
+    id: scene
+    anchors.fill: parent
+
+    // A paused spread lies on its own colours.
+    Item {
+        anchors.fill: parent
+        visible: root.pull > 0 || root.warming
+        layer.enabled: visible
+        layer.textureSize: Qt.size(160, 90)
+        layer.smooth: true
+        Image { id: jacket; source: root.volumeCover; sourceSize: Qt.size(16, 24); asynchronous: true; visible: false }
+        ShaderEffectSource {
+            id: colours
+            visible: false
+            sourceItem: stage.leaves
+            sourceRect: Qt.rect((stage.leaves.sheetWidth - stage.leaves.bookWidth) / 2, 0, stage.leaves.bookWidth, 900)
+            textureSize: Qt.size(16, 12)
+        }
+        ShaderEffect {
+            anchors.fill: parent
+            property var art: colours
+            property var cover: jacket
+            property real covered: jacket.status === Image.Ready ? 1 : 0
+            fragmentShader: "../shaders/cinematic-wash.frag.qsb"
+        }
     }
 
     Item {
@@ -258,19 +361,25 @@ FocusScope {
             fragmentShader: "../shaders/cinematic-paper.frag.qsb"
         }
 
-        readonly property var target: root.sheet ? Timeline.camera(root.pages, root.beat, root.elapsed, width, height) : [600, 450, height / 900]
+        readonly property var target: root.sheet ? Timeline.camera(root.pages, root.beat, root.elapsed, width, height, !root.drift) : [600, 450, height / 900]
         readonly property var previous: {
             const b = root.index > 0 ? root.timeline.beats[root.index - 1] : null
             return b && root.sheet && root.pages[b.page].start === root.spread ? b : null
         }
-        readonly property var from: previous ? Timeline.camera(root.pages, previous, previous.duration, width, height) : null
+        readonly property var from: previous ? Timeline.camera(root.pages, previous, previous.duration, width, height, !root.drift) : null
         readonly property real mix: root.beat && root.beat.travel ? Timeline.settle(Math.min(1, root.elapsed / root.beat.travel)) : 1
-        readonly property var view: from && mix < 1 ? Timeline.path(from, target).at(mix) : target
+        readonly property var framed: {
+            const v = from && mix < 1 ? Timeline.path(from, target).at(mix) : target
+            return [v[0], v[1], Math.max(fit, v[2])]   // never far enough back to uncover the paper's edge
+        }
+        // Paused, the book lies on the wash with room beside it for the glass.
+        readonly property var laid: [sheetWidth / 2, 450, Math.min(.8625 * height / 900, (width - 212) / leaves.bookWidth)]
+        readonly property var view: root.pull > 0 ? Timeline.path(framed, laid).at(root.pull) : framed
         property SpreadArt leaves: sheetA
         readonly property SpreadArt upcoming: leaves === sheetA ? sheetB : sheetA
         // Both at once: told of the next spread first, the waiting one would drop what it just loaded.
         readonly property var seats: {
-            const s = root.sheet, next = s ? s.end + 1 : -1
+            const s = root.sheet, next = !s ? -1 : root.flipTo >= 0 ? root.flipTo : s.end + 1
             return [s ? s.start : -1, next < root.pages.length ? next : -1]
         }
         onSeatsChanged: {
@@ -280,19 +389,34 @@ FocusScope {
         }
         readonly property real sheetWidth: leaves.sheetWidth
         readonly property real fit: Math.min(width / sheetWidth, height / 900)
-        readonly property real zoom: Math.max(fit, view[2])   // never far enough back to uncover the paper's edge
-        readonly property real turned: root.beat && root.beat.turn
+        readonly property real zoom: view[2]
+        readonly property bool backwards: root.flipTo >= 0 && root.flipTo < root.spread   // the same turn, undone
+        readonly property real turned: root.flipTo >= 0 ? (!root.flipping ? 0 : backwards ? 1 - root.flown : root.flown)
+            : root.beat && root.beat.turn && root.pageTurn && root.pull === 0
             ? .5 - .5 * Math.cos(Math.PI * Timeline.clamp((root.elapsed - root.beat.travel - 400) / 950, 0, 1)) : 0
 
-        Rectangle { anchors.fill: parent; color: "white" }
+        Rectangle { anchors.fill: parent; color: "white"; opacity: 1 - root.pull }
+        RectangularShadow {
+            anchors.centerIn: parent
+            visible: root.pull > 0 || root.warming
+            width: stage.leaves.bookWidth * stage.zoom; height: 900 * stage.zoom
+            offset.y: 18; blur: 56
+            color: Qt.rgba(0, 0, 0, .55 * root.pull)
+        }
 
         Item {
             id: world
+            visible: !(root.flipping && root.pageTurn)   // the turning leaf draws the whole book itself
             transformOrigin: Item.TopLeft
             scale: stage.zoom
             x: stage.width / 2 - scale * Timeline.inside(stage.view[0], scale, stage.width, stage.sheetWidth)
             y: stage.height / 2 - scale * Timeline.inside(stage.view[1], scale, stage.height, 900)
 
+            Rectangle {
+                x: (stage.sheetWidth - width) / 2
+                width: stage.leaves.bookWidth; height: 900
+                color: "white"
+            }
             // Two spreads trade places: the one that turns in is already drawn, so it stays and the
             // other fetches what comes after it. Loading it again would leave the paper blank.
             SpreadArt { id: sheetA; visible: stage.leaves === sheetA }
@@ -309,13 +433,14 @@ FocusScope {
                     x: index ? seam - 3000 : seam
                     y: -1500; width: 3000; height: 3900
                     color: "black"
-                    opacity: shade(stage.previous) * (1 - stage.mix) + shade(root.beat) * stage.mix
+                    opacity: (shade(stage.previous) * (1 - stage.mix) + shade(root.beat) * stage.mix) * (1 - root.pull)
+                    visible: opacity > 0
                 }
             }
             Rectangle {   // the spine
                 visible: !!root.sheet && root.sheet.end > root.sheet.start
                 x: (visible ? Timeline.pageX(root.pages, root.spread) : 0) - 60
-                y: -1500; width: 120; height: 3900
+                y: -1500 * (1 - root.pull); width: 120; height: 900 - 2 * y
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
                     GradientStop { position: 0; color: "transparent" }
@@ -323,6 +448,58 @@ FocusScope {
                     GradientStop { position: .5; color: "#57000000" }
                     GradientStop { position: .7; color: "#14000000" }
                     GradientStop { position: 1; color: "transparent" }
+                }
+            }
+
+            // Paused: the page rests in shade, but for the panel it was left on and the one pointed at.
+            Item {
+                id: book
+                visible: root.pull > 0
+                x: (stage.sheetWidth - width) / 2
+                width: stage.leaves.bookWidth; height: 900
+                Rectangle { anchors.fill: parent; color: "#06070b"; opacity: .35 * root.pull }
+                Repeater {
+                    model: book.visible ? root.spots.length : 0
+                    Item {
+                        id: spot
+                        objectName: "cinematicSpot"
+                        required property int index
+                        readonly property var s: root.spots[index] || ({ page: -1, x: 0, box: [0, 0, 0, 0] })
+                        x: s.x + s.box[0] - book.x; y: s.box[1]
+                        width: s.box[2]; height: s.box[3]
+                        clip: true
+                        opacity: (hand.over === index || (hand.over < 0 && root.resting === index)) && !hand.edge ? root.pull : 0
+                        visible: opacity > 0
+                        Behavior on opacity { NumberAnimation { duration: 180 } }
+                        PageArt { at: spot.s.page; x: -spot.s.box[0]; y: -spot.s.box[1] }
+                    }
+                }
+                component Lip: Rectangle {   // the edge a page is turned by
+                    property int by: 1
+                    width: hand.lip; height: 900
+                    x: by > 0 ? 0 : book.width - width
+                    opacity: hand.edge === by ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: 180 } }
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: by > 0 ? "#80ffffff" : "transparent" }
+                        GradientStop { position: 1; color: by > 0 ? "transparent" : "#80ffffff" }
+                    }
+                }
+                Lip { by: 1 }
+                Lip { by: -1 }
+                MouseArea {
+                    id: hand
+                    objectName: "cinematicBook"
+                    anchors.fill: parent
+                    enabled: root.paused && root.flipTo < 0
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    readonly property real lip: 46
+                    readonly property int edge: !containsMouse ? 0 : mouseX < lip && root.turnable(1) ? 1
+                        : mouseX > width - lip && root.turnable(-1) ? -1 : 0
+                    readonly property int over: containsMouse ? Timeline.spotAt(root.spots, book.x + mouseX, mouseY) : -1
+                    onClicked: { if (edge) root.turn(edge); else root.playFrom(root.spots[over]) }
                 }
             }
 
@@ -344,27 +521,37 @@ FocusScope {
                     readonly property bool speaking: !!b && !!root.beat && b.key === root.beat.key
                     readonly property bool sinking: !!b && !!stage.previous && b.key === stage.previous.key
                     // Rise as the camera settles, sink back as the next stop begins.
-                    readonly property real lift: Timeline.ease(speaking ? Timeline.clamp((root.elapsed - b.travel * .55) / 260, 0, 1)
-                                                               : sinking ? 1 - Math.min(1, root.elapsed / 240) : 0)
+                    readonly property bool shown: !!b && root.sample === b      // playing over and over, for the effects
+                    property real swell: shown ? 1 : 0
+                    Behavior on swell { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                    readonly property real lift: Math.max(swell, root.sample ? 0 : Timeline.ease(speaking ? Timeline.clamp((root.elapsed - b.travel * .55) / 260, 0, 1)
+                                                               : sinking ? 1 - Math.min(1, root.elapsed / 240) : 0))
+                    readonly property real raised: root.bubbles ? lift : 0
                     visible: lift > 0
                     x: b && root.sheet ? Timeline.pageX(root.pages, b.page) + cut.box[0] : 0
-                    y: cut.box[1] - height * .03 * lift
+                    y: cut.box[1] - height * .03 * raised
                     width: cut.box[2]; height: cut.box[3]
-                    scale: 1 + .08 * lift
+                    transform: Scale {
+                        origin.x: balloon.width / 2
+                        // A bubble near the top or bottom grows into the page, not off it.
+                        origin.y: balloon.height * Timeline.clamp((balloon.cut.box[1] + balloon.height / 2) / 900, 0, 1)
+                        xScale: 1 + balloon.raised * (.08 + balloon.swell * (Timeline.clamp(420 / balloon.height, 1.1, 1.75) - 1.08))
+                        yScale: xScale
+                    }
                     Image { id: bubble; anchors.fill: parent; source: balloon.cut.paper; asynchronous: true; mipmap: true; visible: false }
                     MultiEffect {
                         anchors.fill: parent
                         source: bubble
                         shadowEnabled: true
-                        shadowOpacity: .55 * balloon.lift
+                        shadowOpacity: .55 * balloon.raised
                         shadowBlur: .8
                         blurMax: 24
-                        shadowVerticalOffset: 7 * balloon.lift
-                        shadowHorizontalOffset: 3 * balloon.lift
+                        shadowVerticalOffset: 7 * balloon.raised
+                        shadowHorizontalOffset: 3 * balloon.raised
                     }
                     // Where the reading is: the word, how far through it, and how far into the line (for Focus).
                     readonly property var spans: b ? b.line.words : []
-                    readonly property real spoken: speaking ? root.elapsed - b.travel : -1000
+                    readonly property real spoken: shown ? root.sampled - 300 : speaking && !root.sample ? root.elapsed - b.travel : -1000
                     readonly property int word: Timeline.wordAt(spans, spoken)
                     readonly property real within: word < 0 ? 0 : Timeline.clamp((spoken - spans[word][0]) / Math.max(1, spans[word][1] - spans[word][0]), 0, 1)
                     Repeater {
@@ -430,9 +617,12 @@ FocusScope {
             anchors.centerIn: parent
             active: stage.upcoming.lead !== null   // built ahead: doing it at the turn drops frames
             visible: stage.turned > 0 || root.opening > 0   // drawn once behind the loading screen, so the first turn is smooth
-            readonly property real leaf: Math.max(stage.width / stage.fit, stage.leaves.sheetWidth, stage.upcoming.sheetWidth) / 2
-            width: 2 * leaf * stage.fit
-            height: 900 * stage.fit
+            // Paused it is the book alone, on the wash; playing, its paper reaches the window's edge.
+            readonly property real leaf: Math.max(root.pull > 0 ? 0 : stage.width / stage.fit, stage.leaves.sheetWidth, stage.upcoming.sheetWidth) / 2
+            readonly property SpreadArt before: stage.backwards ? stage.upcoming : stage.leaves
+            readonly property SpreadArt after: stage.backwards ? stage.leaves : stage.upcoming
+            width: 2 * leaf * stage.zoom
+            height: 900 * stage.zoom
             sourceComponent: ShaderEffect {
                 component Half: ShaderEffectSource {
                     property bool second: false
@@ -446,7 +636,7 @@ FocusScope {
                     property bool second: false
                     visible: false
                     width: turner.leaf; height: 900
-                    Rectangle { anchors.fill: parent; color: "white" }
+                    Rectangle { anchors.fill: parent; color: "white"; visible: root.pull === 0 }
                     ShaderEffectSource {
                         sourceItem: side.art
                         width: side.art ? side.art.width / 2 : 0; height: 900
@@ -456,10 +646,10 @@ FocusScope {
                         mipmap: true
                     }
                 }
-                Side { id: s1; art: stage.leaves }
-                Side { id: s2; art: stage.leaves; second: true }
-                Side { id: s3; art: stage.upcoming }
-                Side { id: s4; art: stage.upcoming; second: true }
+                Side { id: s1; art: turner.before }
+                Side { id: s2; art: turner.before; second: true }
+                Side { id: s3; art: turner.after }
+                Side { id: s4; art: turner.after; second: true }
                 Half { id: h1; sourceItem: s1 }
                 Half { id: h2; sourceItem: s2 }
                 Half { id: h3; sourceItem: s3 }
@@ -475,116 +665,155 @@ FocusScope {
                 property real corner: 1
                 property real single: 0
                 property real flip: 0
+                property real shade: .35 * root.pull
                 fragmentShader: "../shaders/cinematic-turn.frag.qsb"
             }
         }
     }
+    }
     TapHandler {
         gesturePolicy: TapHandler.ReleaseWithinBounds
-        onTapped: root.toggle()
+        onTapped: { if (root.choosing) root.choosing = false; else root.toggle() }
     }
 
-    // ---- the player's controls ----
-    // Pages are black and white, so gold leads and the rest is dark with a light rim: neither can pass
-    // for a speech bubble or sink into the inks.
+    // ---- the glass ----
+    ShaderEffectSource {
+        id: behind
+        visible: false
+        sourceItem: root.pull > 0 || root.warming ? scene : null
+        textureSize: Qt.size(Math.max(1, root.width / 2), Math.max(1, root.height / 2))
+        mipmap: true
+    }
     Item {
         id: hud
         objectName: "cinematicControls"
         anchors.fill: parent
-        property real awake: 0
-        readonly property color ground: "#17181d"
-        readonly property color rim: "#8cf4efe4"
-        property point pointer: Qt.point(-1, -1)
-        readonly property bool held: line.hovered || line.pressed || over.count > 0
-        readonly property bool shown: root.opening <= 0 && root.loaded && (root.ended || !root.playing || awake > 0)
-        function wake() { awake = 2500 }
-        QtObject { id: over; property int count: 0 }
-        opacity: shown ? 1 : 0
-        visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 280 } }
 
+        component Pane: CinematicGlass { scene: behind; shown: root.paused || root.warming }
         component Symbol: House.KeyboardAction {
             id: symbol
             property string kind: ""
-            property url picture: ""
-            property real glyph: 23
-            property bool lead: false
+            property real glyph: 22
+            property color fill: "transparent"      // lit, when it says something is on
+            readonly property bool lit: fill.a > 0
             focusOnPointer: false
             focusRadius: width / 2
-            width: 48; height: 48
-            scale: pressed ? .92 : 1
+            width: 54; height: 54
+            scale: pressed ? .9 : 1
             Behavior on scale { NumberAnimation { duration: 140 } }
-            onHoveredChanged: over.count += hovered ? 1 : -1
-            onVisibleChanged: if (!visible && hovered) over.count = 0
             Rectangle {
                 anchors.fill: parent; radius: width / 2
-                color: symbol.lead ? (symbol.hovered ? Qt.lighter(theme.gold, 1.1) : theme.gold) : symbol.hovered ? "#34353f" : hud.ground
-                border.width: symbol.lead ? 0 : 1.5; border.color: hud.rim
-                Behavior on color { ColorAnimation { duration: 140 } }
+                color: symbol.lit ? symbol.fill : symbol.hovered ? "#2effffff" : "#00ffffff"
+                Behavior on color { ColorAnimation { duration: 160 } }
             }
-            Loader {
+            House.PlayerIcon {
                 anchors.fill: parent
-                active: symbol.kind.length > 0
-                sourceComponent: House.PlayerIcon { kind: symbol.kind; ink: symbol.lead ? root.ink : root.paper; iconSize: symbol.glyph }
-            }
-            Image {
-                anchors.centerIn: parent
-                width: symbol.glyph; height: width
-                sourceSize: Qt.size(width * 2, width * 2)
-                source: symbol.picture
+                visible: symbol.kind.length > 0
+                kind: symbol.kind || "speed"; iconSize: symbol.glyph
+                ink: symbol.lit ? "#1a1408" : theme.ink
             }
         }
 
-        Symbol {
-            objectName: "cinematicBack"
-            x: 28; y: 24; kind: "back"; accessibleName: qsTr("Back")
-            onTriggered: root.leave()
+        Pane {
+            x: 26; y: 24; width: 54; height: 54
+            Symbol { objectName: "cinematicBack"; kind: "back"; accessibleName: qsTr("Back"); onTriggered: root.leave() }
         }
-        Symbol {
-            objectName: "cinematicMinimize"
-            anchors.right: parent.right; anchors.rightMargin: 80; y: 24
-            kind: "minimizeToBar"; accessibleName: qsTr("Minimize")
-            onTriggered: { root.playing = false; root.record(); root.minimizeRequested() }
+        Pane {
+            x: hud.width - width - 26; y: 24; width: 108; height: 54
+            Row {
+                Symbol {
+                    objectName: "cinematicMinimize"
+                    kind: "minimizeToBar"; accessibleName: qsTr("Minimize")
+                    onTriggered: { root.playing = false; root.record(); root.minimizeRequested() }
+                }
+                Symbol {
+                    objectName: "cinematicFullscreen"
+                    kind: (typeof WindowMode !== "undefined" && !WindowMode.shellWindowed) ? "fullscreenExit" : "fullscreen"
+                    accessibleName: qsTr("Full screen")
+                    onTriggered: root.fullscreenRequested()
+                }
+            }
         }
-        Symbol {
-            objectName: "cinematicFullscreen"
-            anchors.right: parent.right; anchors.rightMargin: 28; y: 24
-            kind: (typeof WindowMode !== "undefined" && !WindowMode.shellWindowed) ? "fullscreenExit" : "fullscreen"
-            accessibleName: qsTr("Full screen")
-            onTriggered: root.fullscreenRequested()
+        Pane {
+            shown: root.paused && !root.ended
+            x: hud.width - width - 26; y: hud.height - height - 40; width: 54; height: 108
+            Column {
+                Symbol {
+                    objectName: "cinematicEffects"
+                    kind: "effects"; accessibleName: qsTr("Effects")
+                    fill: root.choosing ? "#d9ffffff" : "transparent"
+                    onTriggered: root.choosing = !root.choosing
+                }
+                Symbol {
+                    objectName: "cinematicSpeed"
+                    kind: root.rate === 1 ? "speed" : ""
+                    accessibleName: qsTr("Reading speed")
+                    onTriggered: { const all = [1, 1.25, 1.5, 2, .75]; root.rate = all[(all.indexOf(root.rate) + 1) % all.length] }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: root.rate !== 1
+                        text: root.rate + "×"
+                        color: theme.ink; font.family: theme.ui; font.pixelSize: 15; font.weight: Font.Bold
+                    }
+                }
+            }
         }
-
-        Symbol {
-            objectName: "cinematicPrevious"
-            visible: !root.ended
-            anchors.centerIn: parent; anchors.horizontalCenterOffset: -162
-            width: 84; height: 84; glyph: 42; kind: "seekBack"; accessibleName: qsTr("Back one line")
-            onTriggered: root.step(-1)
-        }
-        Symbol {
-            objectName: "cinematicPlay"
-            visible: !root.ended
-            anchors.centerIn: parent
-            width: 120; height: 120; glyph: 74; lead: true
-            picture: root.playing ? "../../assets/icons/cinematic-pause.svg" : "../../assets/icons/cinematic-play.svg"
-            accessibleName: root.playing ? qsTr("Pause") : qsTr("Play")
-            onTriggered: root.toggle()
-        }
-        Symbol {
-            objectName: "cinematicNext"
-            visible: !root.ended
-            anchors.centerIn: parent; anchors.horizontalCenterOffset: 162
-            width: 84; height: 84; glyph: 42; kind: "seekForward"; accessibleName: qsTr("Forward one line")
-            onTriggered: root.step(1)
+        // How words move, on the left: one is picked. What else moves, on the right: each on or off.
+        Pane {
+            objectName: "cinematicEffectsPanel"
+            shown: root.paused && root.choosing
+            frost: 3; smoke: .46
+            x: hud.width - width - 26; y: hud.height - height - 166; width: 186; height: 240
+            Grid {
+                x: 9; y: 12; columns: 2
+                Repeater {
+                    model: root.motions
+                    Symbol {
+                        required property string modelData
+                        objectName: "cinematicMotion" + modelData
+                        kind: modelData || "type"
+                        accessibleName: modelData ? qsTr("Word motion: %1").arg(modelData) : qsTr("Word motion: still")
+                        fill: root.motion === modelData ? theme.gold : "transparent"
+                        onTriggered: root.motion = modelData
+                    }
+                }
+            }
+            Rectangle { x: 119; y: 22; width: 1; height: parent.height - 44; color: "#2effffff" }
+            Column {
+                x: 122; y: 12
+                component Switch: Symbol {
+                    property bool on: false
+                    fill: on ? theme.ink : "transparent"
+                }
+                Switch {
+                    objectName: "cinematicBubbles"
+                    kind: "bubbles"; on: root.bubbles; accessibleName: qsTr("Raised speech bubbles")
+                    onTriggered: root.bubbles = !root.bubbles
+                }
+                Switch {
+                    objectName: "cinematicDrift"
+                    kind: "drift"; on: root.drift; accessibleName: qsTr("Drifting camera")
+                    onTriggered: root.drift = !root.drift
+                }
+                Switch {
+                    objectName: "cinematicPageTurn"
+                    kind: "pageTurn"; on: root.pageTurn; accessibleName: qsTr("Turning pages")
+                    onTriggered: root.pageTurn = !root.pageTurn
+                }
+            }
         }
 
         // The chapter is over: one symbol, and a ring that fills before the next one plays.
-        Symbol {
-            objectName: "cinematicNextChapter"
-            visible: root.ended
-            anchors.centerIn: parent
-            width: 140; height: 140; glyph: 58; lead: true; kind: "nextEpisode"; accessibleName: qsTr("Next chapter")
-            onTriggered: root.playNext()
+        Pane {
+            shown: root.ended
+            radius: 70
+            x: (hud.width - width) / 2; y: (hud.height - height) / 2; width: 140; height: 140
+            Symbol {
+                objectName: "cinematicNextChapter"
+                anchors.fill: parent
+                glyph: 56; kind: "nextEpisode"; accessibleName: qsTr("Next chapter")
+                onTriggered: root.playNext()
+            }
             Canvas {
                 id: ring
                 anchors.fill: parent
@@ -595,101 +824,9 @@ FocusScope {
                     const c = getContext("2d")
                     c.reset()
                     c.lineWidth = 4
-                    c.strokeStyle = root.ink
-                    c.arc(width / 2, height / 2, width / 2 - 4, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * filled)
+                    c.strokeStyle = theme.gold
+                    c.arc(width / 2, height / 2, width / 2 - 6, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * filled)
                     c.stroke()
-                }
-            }
-        }
-
-        Symbol {
-            objectName: "cinematicSpeed"
-            visible: !root.ended
-            anchors.right: parent.right; anchors.rightMargin: 28
-            anchors.bottom: parent.bottom; anchors.bottomMargin: 76
-            kind: root.rate === 1 ? "speed" : ""
-            accessibleName: qsTr("Reading speed")
-            onTriggered: { const all = [1, 1.25, 1.5, 2, .75]; root.rate = all[(all.indexOf(root.rate) + 1) % all.length] }
-            Text {
-                anchors.centerIn: parent
-                visible: root.rate !== 1
-                text: root.rate + "×"
-                color: root.paper; font.family: theme.ui; font.pixelSize: 15; font.weight: Font.Bold
-            }
-        }
-
-        Symbol {
-            objectName: "cinematicMotion"
-            visible: !root.ended
-            anchors.right: parent.right; anchors.rightMargin: 28
-            anchors.bottom: parent.bottom; anchors.bottomMargin: 134
-            kind: root.motion || "type"
-            accessibleName: root.motion ? qsTr("Word motion: %1").arg(root.motion) : qsTr("Word motion: still")
-            onTriggered: root.motion = root.motions[(root.motions.indexOf(root.motion) + 1) % root.motions.length]
-        }
-
-        component Clock: Text {
-            visible: !root.ended
-            anchors.bottom: parent.bottom; anchors.bottomMargin: 38
-            color: root.paper
-            font.family: theme.ui; font.pixelSize: 14; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 })
-            Rectangle { z: -1; anchors.centerIn: parent; width: parent.width + 18; height: 26; radius: 13; color: hud.ground; border.width: 1; border.color: hud.rim }
-        }
-        Clock { x: 32; text: Timeline.clock(root.now) }
-        Clock { anchors.right: parent.right; anchors.rightMargin: 32; text: "−" + Timeline.clock(root.timeline.total - root.now) }
-
-        Item {
-            id: line
-            objectName: "cinematicLine"
-            visible: !root.ended
-            anchors.left: parent.left; anchors.right: parent.right; anchors.margins: 104
-            anchors.bottom: parent.bottom; anchors.bottomMargin: 28
-            height: 40
-            readonly property bool hovered: area.containsMouse
-            readonly property bool pressed: area.pressed
-            readonly property real at: Timeline.clamp(area.mouseX / Math.max(1, width), 0, 1)
-            readonly property int peeked: hovered && root.loaded
-                ? root.pages[root.timeline.beats[Timeline.beatAt(root.timeline, at * root.timeline.total)].page].start : -1
-            Accessible.role: Accessible.Slider
-            Accessible.name: qsTr("Position in the chapter")
-            component Track: Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                height: line.hovered || line.pressed ? 8 : 4
-                radius: height / 2
-                color: theme.gold
-            }
-            Track { x: -4; width: parent.width + 8; height: 16; color: hud.ground; border.width: 1; border.color: hud.rim }
-            Track { width: parent.width; color: root.paper; opacity: .3 }
-            Track { width: root.timeline.total ? parent.width * root.now / root.timeline.total : 0 }
-            MouseArea {
-                id: area
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onPressed: root.seek(line.at * root.timeline.total)
-                onPositionChanged: { hud.wake(); if (pressed) root.seek(line.at * root.timeline.total) }
-            }
-            Rectangle {
-                visible: line.peeked >= 0
-                width: 212; height: 158; radius: 4; clip: true
-                color: root.paper
-                border.width: 1; border.color: "#33000000"
-                x: Timeline.clamp(line.at * line.width - width / 2, -80, line.width - width + 80)
-                anchors.bottom: parent.bottom; anchors.bottomMargin: 50
-                Row {
-                    anchors.centerIn: parent
-                    Repeater {
-                        model: line.peeked < 0 ? 0 : root.pages[line.peeked].end - line.peeked + 1
-                        Image {
-                            required property int index
-                            asynchronous: true
-                            // Right to left: the page read second sits on the left.
-                            source: line.peeked < 0 ? "" : root.pages[root.pages[line.peeked].end - index].src
-                            sourceSize.height: 316
-                            height: 156
-                            fillMode: Image.PreserveAspectFit
-                        }
-                    }
                 }
             }
         }

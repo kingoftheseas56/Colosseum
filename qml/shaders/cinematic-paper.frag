@@ -16,5 +16,6 @@ void main() {
     f=f*f*(3.-2.*f);
     float n=mix(mix(hash(cell),hash(cell+vec2(1,0)),f.x),mix(hash(cell+vec2(0,1)),hash(cell+vec2(1,1)),f.x),f.y);
     vec3 paper=vec3(.963,.943,.900)+(n-.5)*vec3(.034,.034,.041);
-    fragColor=vec4(texture(source,qt_TexCoord0).rgb*paper,1.)*u.qt_Opacity;
+    vec4 ink=texture(source,qt_TexCoord0);   // clear around the spread while paused
+    fragColor=vec4(ink.rgb*paper,ink.a)*u.qt_Opacity;
 }
