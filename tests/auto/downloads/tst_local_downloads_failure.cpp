@@ -13,6 +13,9 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+extern QVariantList stubVideoJobs;
+extern QStringList stubCancelledVideos;
+
 namespace {
 
 class FakeVolumeOwner final : public QObject
@@ -73,6 +76,22 @@ private slots:
         QVERIFY(!row.value("canPause").toBool());
         QVERIFY(downloads.holdTransfer(row.value("transferKey").toString(), true));
         QCOMPARE(downloads.activeJobs().first().toMap().value("state").toString(), QString("paused"));
+    }
+    void failedVideoCanBeDismissed() {
+        DownloadStore videos;
+        LocalDownloads downloads(nullptr, nullptr, nullptr, &videos);
+        stubVideoJobs = {QVariantMap{{"id","bad"},{"kind","movie"},{"title","Bad"},{"state","failed"}},
+                         QVariantMap{{"id","live"},{"kind","movie"},{"title","Live"},{"state","downloading"}}};
+        stubCancelledVideos.clear();
+        const auto rows = downloads.activeJobs();
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows[0].toMap().value("canDismiss").toBool(), true);
+        QCOMPARE(rows[1].toMap().value("canDismiss").toBool(), false);
+        downloads.dismissFailure("theatre", "live"); // retried since the page was drawn
+        QVERIFY(stubCancelledVideos.isEmpty());
+        downloads.dismissFailure("theatre", "bad");
+        QCOMPARE(stubCancelledVideos, QStringList{"bad"});
+        stubVideoJobs.clear();
     }
     void failedVolumeUsesHumanTitleFromFailedActiveJob();
     void emptyVolumeTitleNeverLeaksRoutingId();

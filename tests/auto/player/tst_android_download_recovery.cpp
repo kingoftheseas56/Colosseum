@@ -617,15 +617,18 @@ private slots:
         store.pauseJob("test");store.setForeground(true);store.setBackgroundExecutionAllowed(false);
         QCOMPARE(row(store).value("state").toString(),QString("paused"));QCOMPARE(resets.count(),2);
     }
-    void failedCancellationKeepsCanonicalJob_data() {
+    void cancelAlwaysLeavesTheList_data() {
         QTest::addColumn<bool>("android");QTest::newRow("legacy")<<false;QTest::newRow("android")<<true;
     }
-    void failedCancellationKeepsCanonicalJob() {
+    void cancelAlwaysLeavesTheList() {
         QFETCH(bool,android);seed();QFile::remove(output()+".part");QVERIFY(QDir().mkpath(output()+".part/occupied"));
-        DownloadStore store(nullptr,android?Policy::AndroidPinnedTorrent:Policy::Legacy);store.cancelJob("test");
-        QCOMPARE(row(store).value("state").toString(),QString("failed"));
-        QVERIFY(row(store).value("error").toString().contains("could not delete"));QVERIFY(QFileInfo::exists(output()+".part"));
-        QDir(output()+".part").removeRecursively();
+        const auto policy = android?Policy::AndroidPinnedTorrent:Policy::Legacy;
+        { DownloadStore store(nullptr,policy);store.cancelJob("test");QVERIFY(store.jobs().isEmpty()); }
+        // Still locked on the next start: stays off the list and is tried again.
+        { DownloadStore store(nullptr,policy);QVERIFY(store.jobs().isEmpty());QVERIFY(QFileInfo::exists(output()+".part")); }
+        QVERIFY(QDir(output()+".part").removeRecursively());
+        { QFile part(output()+".part");QVERIFY(part.open(QIODevice::WriteOnly));part.write("abc"); }
+        { DownloadStore store(nullptr,policy);QVERIFY(store.jobs().isEmpty());QVERIFY(!QFileInfo::exists(output()+".part")); }
     }
     void missingPartialStartsCleanly() {
         seed();QVERIFY(QFile::remove(output()+".part"));

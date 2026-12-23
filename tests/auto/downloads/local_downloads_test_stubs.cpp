@@ -79,6 +79,8 @@ QVariantMap ComicDownloader::packVolumes(const QString&) const { return {}; }
 void ComicDownloader::selfTest(const QString&) {}
 void ComicDownloader::runPackSelfTest(const QString&) {}
 
+QVariantList stubVideoJobs;
+QStringList stubCancelledVideos;
 DownloadStore::DownloadStore(QObject* parent, RecoveryPolicy recoveryPolicy) : QObject(parent), m_recoveryPolicy(recoveryPolicy) {}
 DownloadStore::~DownloadStore() = default;
 QVariantMap DownloadStore::status() const { return {}; }
@@ -105,11 +107,11 @@ void DownloadStore::setForeground(bool) {}
 void DownloadStore::setBackgroundExecutionAllowed(bool) {}
 void DownloadStore::failJob(const QString&, const QString&, bool) {}
 QVariantList DownloadStore::downloadedVideos() const { return {}; }
-QVariantList DownloadStore::jobs() const { return {}; }
+QVariantList DownloadStore::jobs() const { return stubVideoJobs; }
 void DownloadStore::retryJob(const QString&) {}
 void DownloadStore::pauseJob(const QString&) {}
 void DownloadStore::resumeJob(const QString&) {}
-void DownloadStore::cancelJob(const QString&) {}
+void DownloadStore::cancelJob(const QString& id) { stubCancelledVideos.append(id); }
 QVariantMap DownloadStore::removeVideo(const QString&) { return {}; }
 QVariantMap DownloadStore::dismissMissingVideo(const QString&, const QString&, qint64) { return {}; }
 void DownloadStore::selfTest(const QString&) {}
@@ -127,6 +129,7 @@ QVariantMap MangaTankobanService::statusOf(QString) const { return {}; }
 QVariantList MangaTankobanService::localPages(QString) const { return {}; }
 QVariantList MangaTankobanService::downloadedVolumes() const { return {}; }
 QVariantList MangaTankobanService::activeVolumeJobs() const { return {}; }
+void MangaTankobanService::chooseVolumeFile(QString, int) {}
 void MangaTankobanService::cancel(QString) {}
 QVariantMap MangaTankobanService::remove(QString) { return {}; }
 QVariantMap MangaTankobanService::dismissMissingVolume(const QString&, const QString&, qint64) { return {}; }

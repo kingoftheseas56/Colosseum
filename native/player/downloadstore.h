@@ -189,6 +189,9 @@ private:
     QString m_lastDonePath;
     QString m_musicProfileScope;
     QList<Job> m_jobs;
+    // Partial files of cancelled jobs that were locked at the time. Deleted on the next start.
+    QStringList m_leftovers;
+    void sweepLeftovers();
     QHash<QString, Entry> m_index;
     int m_queueRevision = 0;
     quint64 m_nextRetry = 0;

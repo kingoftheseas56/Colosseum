@@ -12,6 +12,8 @@ Item {
         property var totals: ({})
         property var retried: []
         function retry(w,id) { retried = retried.concat([id]) }
+        property var dismissed: []
+        function dismissFailure(w,id) { dismissed = dismissed.concat([id]) }
         property var removed: []
         property string refusal: ""
         property var promoted: []
@@ -81,6 +83,7 @@ Item {
             audio.saved = []
             audio.cancelled = []
             api.retried = []
+            api.dismissed = []
             api.refusal = ""
             api.removed = []
             api.promoted = []
@@ -246,6 +249,23 @@ Item {
             verify(button && button.visible)
             mouseClick(button,button.width/2,button.height/2)
             compare(api.retried,["tt1234:1:2","tt1234:1:3"])
+        }
+        function test_dismiss_failed_from_the_list() {
+            page.jobs = api.activeJobs().map(r=>Object.assign({},r,
+                r.episode===1 ? {state:"downloading"} : {state:"failed",canRetry:true,canCancel:false,canDismiss:true}))
+            surface.navigate("list")
+            const button = findChild(surface,"dismiss_show:tt1234")
+            verify(button && button.visible)
+            mouseClick(button,button.width/2,button.height/2)
+            compare(api.dismissed,["tt1234:1:2","tt1234:1:3"])
+        }
+        function test_dismiss_failed_from_the_banner() {
+            page.jobs = [Object.assign({},api.activeJobs()[0],{state:"failed",canRetry:true,canCancel:false,canDismiss:true})]
+            tryVerify(() => findChild(surface,"featuredDismiss")?.visible === true)
+            const button = findChild(surface,"featuredDismiss")
+            waitForRendering(surface)
+            mouseClick(button,button.width/2,button.height/2)
+            compare(api.dismissed,["tt1234:1:3"])
         }
         function test_album_owns_failed_queued_and_saved_tracks() {
             page.jobs = []

@@ -289,19 +289,16 @@ void DownloadStore::cancelJob(const QString &id) {
     const int i = jobIndex(id);
     if (!canControlJob(i))
         return;
-    if (DownloadMediaPaths::moving() || DownloadMediaPaths::waitingForDrive(m_jobs.at(i).partPath))
+    if (DownloadMediaPaths::moving())
         return;
     const QString gk = m_jobs.at(i).request
                            .value(QStringLiteral("groupKey"), m_jobs.at(i).id).toString();
     cleanupJob(m_jobs[i]);
-    const auto result = DownloadFileOps::removeFile(m_jobs.at(i).partPath);
-    if (!result.success) {
-        m_jobs[i].state = QStringLiteral("failed");
-        m_jobs[i].error = result.message;
-        saveQueue();
-        touch();
-        pump();
-        return;
+    // Cancelling always takes the job off the list. A partial file that is
+    // locked, or on an unplugged drive, is deleted on a later start.
+    const QString part = m_jobs.at(i).partPath;
+    if (DownloadMediaPaths::waitingForDrive(part) || !DownloadFileOps::removeFile(part).success) {
+        if (!m_leftovers.contains(part)) m_leftovers.append(part);
     }
     if (m_jobs.at(i).request.value("kind") != "music")
         TransferJournal::instance().settle("video:" + id, "cancelled");
@@ -1165,6 +1162,11 @@ void DownloadStore::loadQueue() {
     const QJsonArray arr = QJsonDocument::fromJson(f.readAll()).array();
     for (const QJsonValue &v : arr) {
         const QJsonObject o = v.toObject();
+        const QString leftover = o.value(QStringLiteral("leftover")).toString();
+        if (!leftover.isEmpty()) {
+            m_leftovers.append(leftover);
+            continue;
+        }
         Job j;
         j.request = o.value(QStringLiteral("request")).toObject().toVariantMap();
         j.request.remove("headers");
@@ -1211,6 +1213,20 @@ void DownloadStore::loadQueue() {
     }
     if (!m_jobs.isEmpty())
         qInfo("[download] restored %d queued video jobs", int(m_jobs.size()));
+    sweepLeftovers();
+}
+
+void DownloadStore::sweepLeftovers() {
+    if (m_leftovers.isEmpty() || DownloadMediaPaths::moving())
+        return;
+    m_leftovers.removeIf([this](const QString &part) {
+        // Downloading the same title again reuses the path, so the file is wanted.
+        for (const Job &job : std::as_const(m_jobs))
+            if (job.partPath == part) return true;
+        if (!part.endsWith(QStringLiteral(".part"))) return true;
+        return !DownloadMediaPaths::waitingForDrive(part) && DownloadFileOps::removeFile(part).success;
+    });
+    saveQueue();
 }
 
 bool DownloadStore::saveQueue() const {
@@ -1241,6 +1257,8 @@ bool DownloadStore::saveQueue() const {
         }
         arr.append(entry);
     }
+    for (const QString &part : m_leftovers)
+        arr.append(QJsonObject{{QStringLiteral("leftover"), part}});
     QSaveFile f(baseDir() + QStringLiteral("/queue.json"));
     const auto data = QJsonDocument(arr).toJson(QJsonDocument::Compact);
     return f.open(QIODevice::WriteOnly) && f.write(data) == data.size() && f.commit();

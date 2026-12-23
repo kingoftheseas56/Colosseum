@@ -427,6 +427,19 @@ void LocalDownloads::clearFailure(const QString &world, const QString &id) {
 }
 
 void LocalDownloads::dismissFailure(const QString &world, const QString &id) {
+    // Failed videos stay in their own queue so they can be retried.
+    if (world == QStringLiteral("theatre")) {
+        const QVariantList jobs = m_videos ? m_videos->jobs() : QVariantList();
+        for (const QVariant &value : jobs) {
+            const QVariantMap job = value.toMap();
+            if (job.value(QStringLiteral("id")).toString() == id
+                    && job.value(QStringLiteral("state")).toString() == QStringLiteral("failed")) {
+                cancel(world, id);
+                return;
+            }
+        }
+        return;
+    }
     if (m_failures.remove(failureKey(world, id)))
         bump();
 }
@@ -810,7 +823,7 @@ QVariantList LocalDownloads::activeJobs() const {
         row.insert("canResume", (theatre || canHold) && state == "paused");
         row.insert(QStringLiteral("canCancel"),
                    state != QStringLiteral("failed") && state != QStringLiteral("done"));
-        row.insert(QStringLiteral("canDismiss"), false);
+        row.insert(QStringLiteral("canDismiss"), theatre && state == QStringLiteral("failed"));
         out[i] = row;
     }
     for (const QVariantMap &failure : m_failures)

@@ -370,6 +370,20 @@ Item {
                     onTrigger: surface.navigate("transfer",banner.group)
                 }
                 Action {
+                    actionName: "featuredRetry"
+                    readonly property var rows: (banner.group?.rows || []).filter(r => r.state === "failed" && r.canRetry && r.world !== "audio")
+                    visible: banner.featured && rows.length > 0
+                    label: qsTr("Retry")
+                    onTrigger: surface.control(rows,"retry")
+                }
+                Action {
+                    actionName: "featuredDismiss"
+                    readonly property var rows: (banner.group?.rows || []).filter(r => r.state === "failed" && r.canDismiss)
+                    visible: banner.featured && rows.length > 0
+                    label: qsTr("Dismiss")
+                    onTrigger: surface.control(rows,"dismiss")
+                }
+                Action {
                     visible: !banner.removal && !!banner.first?.canPlay
                     label: qsTr("Play now")
                     onTrigger: surface.owner.playArrivingRequested(banner.first)
@@ -424,6 +438,7 @@ Item {
             ? "S"+row.season+" E"+row.episode+" · " : "")+(row.label || row.title || group?.title || "")
         readonly property var retryable: settled ? [] : rows.filter(r => r.state === "failed"
             && (r.world === "audio" ? !!r.attempt : !!r.canRetry))
+        readonly property var dismissable: settled ? [] : rows.filter(r => r.state === "failed" && r.canDismiss)
         readonly property bool pause: !settled && rows.some(r=>r.canPause)
         readonly property bool resume: !settled && rows.some(r=>r.canResume)
         readonly property real fraction: settled ? 0 : row ? Media.fraction(row) : group?.ratio || 0
@@ -553,9 +568,11 @@ Item {
                 }
             }
             Action {
-                visible: !strip.settled && !!strip.row && (strip.first.canDismiss || (strip.first.canCancel && strip.group?.rows.length > 1))
-                label: strip.first.canDismiss ? qsTr("Dismiss") : "×"
-                onTrigger: strip.first.canDismiss ? surface.control([strip.first],"dismiss") : surface.cancel(strip.rows,strip.title)
+                actionName: "dismiss_" + (strip.row?.id || strip.group?.key || "")
+                visible: strip.dismissable.length > 0
+                    || (!strip.settled && !!strip.row && !!strip.first.canCancel && strip.group?.rows.length > 1)
+                label: strip.dismissable.length ? qsTr("Dismiss") : "×"
+                onTrigger: strip.dismissable.length ? surface.control(strip.dismissable,"dismiss") : surface.cancel(strip.rows,strip.title)
             }
         }
     }
