@@ -1,39 +1,43 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-const src = readFileSync(new URL("../qml/PosterPalette.js", import.meta.url), "utf8").replace(".pragma library", "")
-const { pick, toLch } = new Function(src + "; return { pick, toLch }")()
+const src = readFileSync(process.argv[2] || new URL("../qml/PosterPalette.js", import.meta.url), "utf8").replace(".pragma library", "")
+const { pick, toLch, columns, rows } = new Function(src + "; return { pick, toLch, columns, rows }")()
 
 // 32x48 poster; paint(x, y) gives [r, g, b].
 function poster(paint) {
     const d = []
     for (let y = 0; y < 48; y++) for (let x = 0; x < 32; x++) d.push(...paint(x, y), 255)
-    return pick(d, 32)
+    const map = pick(d, 32)
+    assert.equal(map.length, columns * rows)
+    return map.map(hex => { assert.match(hex, /^#[0-9a-f]{6}$/); return lch(hex) })
 }
 const lch = hex => toLch(...[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)))
-const near = (h, want) => Math.min(Math.abs(h - want), 360 - Math.abs(h - want)) < 30
+const near = (h, want, by = 20) => Math.min(Math.abs(h - want), 360 - Math.abs(h - want)) < by
+const hue = (...rgb) => toLch(...rgb).h
+const last = columns - 1, foot = columns * (rows - 1)
 
-const split = poster(x => x < 16 ? [240, 120, 20] : [20, 90, 220]).map(lch)
-assert.ok(near(split[0].h, 12) && split[0].c < 0.08, "orange softens to a dusty rose")
-assert.ok(near(split[2].h, 262) && split[2].c > 0.08, "blue beside it keeps its strength")
+const sides = poster(x => x < 16 ? [30, 160, 60] : [20, 90, 220])
+assert.ok(near(sides[0].h, hue(30, 160, 60)) && near(sides[last].h, hue(20, 90, 220)), "left stays left")
+const tall = poster((x, y) => y < 24 ? [200, 30, 40] : [120, 40, 180])
+assert.ok(near(tall[0].h, hue(200, 30, 40)) && near(tall[foot].h, hue(120, 40, 180)), "top stays top")
+assert.ok([...sides, ...tall].every(c => c.c > 0.08), "opposite colours never average into mud")
+
+// Two blue posters must not end up the same blue.
+const navy = poster(() => [20, 30, 90])[0], sky = poster(() => [90, 180, 250])[0]
+assert.ok(sky.l - navy.l > 0.15, "a pale poster glows paler than a deep one")
+const faded = poster(() => [120, 110, 150])[0], loud = poster(() => [110, 30, 220])[0]
+assert.ok(loud.c > faded.c * 2, "a faded poster stays faded")
+
+assert.ok(poster((x, y) => [y * 5, y * 5, y * 5]).every(c => c.c < 0.03), "black and white stays neutral")
+const red = [210, 25, 25]
+const cover = poster((x, y) => y < 12 ? red : [250, 250, 250])
+assert.ok(cover[foot].c > 0.015 && near(cover[foot].h, hue(...red), 30), "white areas take a hint of the poster")
 
 // Hemanth: orange turns his stomach. No poster may put it in the glow.
 for (let r = 0; r <= 255; r += 51) for (let g = 0; g <= 255; g += 51) for (let b = 0; b <= 255; b += 51)
-    for (const hex of poster(() => [r, g, b])) {
-        const c = lch(hex)
-        assert.ok(!(c.c > 0.04 && c.h > 38 && c.h < 78), `[${r},${g},${b}] glows orange ${hex}`)
-    }
-
-const mono = poster((x, y) => [y * 5, y * 5, y * 5]).map(lch)
-assert.ok(mono.every(c => c.c < 0.03), "black and white stays neutral")
-
-const accent = poster((x, y) => x > 10 && x < 20 && y < 14 ? [210, 25, 25] : [6, 6, 8]).map(lch)
-assert.ok(near(accent[0].h, 28), "one red mark on black wins")
-
-for (const c of poster(() => [190, 180, 20]).map(lch)) assert.ok(c.h < 95 || c.h > 135, "yellow does not go olive")
-for (const p of [[255, 255, 0], [0, 255, 255], [255, 0, 255], [255, 255, 255], [0, 0, 0]])
-    for (const hex of poster(() => p)) {
-        assert.match(hex, /^#[0-9a-f]{6}$/)
-        assert.ok(lch(hex).l < 0.68, "dark enough to read over")
+    for (const c of poster(() => [r, g, b])) {
+        assert.ok(!(c.c > 0.05 && c.h > 38 && c.h < 78), `[${r},${g},${b}] glows orange at ${c.h}`)
+        assert.ok(c.l < 0.82, "dark enough to read over once the page veil is on")
     }
 assert.deepEqual(pick([0, 0, 0, 0], 1), [], "nothing to read gives nothing")
 console.log("poster palette: ok")

@@ -1,4 +1,4 @@
-// Three colours picked from the poster, blurred into one soft field. The colours
+// A small map of the poster's own colours, blurred into one soft field. The colours
 // animate, so a new poster takes over from wherever the glow is.
 import QtQuick
 import QtQuick.Effects
@@ -11,7 +11,9 @@ Item {
     property string shown: ""
     property bool allowed: true
     // The Home shelf's manga and comics tints are available even on a cold offline launch.
-    property var colors: ["#532f49", "#162236", "#5a3a46"]
+    property var colors: resting
+    readonly property var resting: Array.from({ length: Palette.columns * Palette.rows },
+        (_, i) => ["#532f49", "#3a2a42", "#162236", "#33304a", "#5a3a46"][i % Palette.columns])
     property var known: ({})
     // On Universe pages the existing painting is the resting state.
     property bool universeLighting: false
@@ -23,7 +25,7 @@ Item {
         else requested = ""
     }
     onLightingSourceChanged: Qt.callLater(updateLighting)
-    opacity: !allowed ? 0 : !universeLighting ? 0.68 : requested && shown ? 0.40 : 0
+    opacity: !allowed ? 0 : !universeLighting ? 1 : requested && shown ? 0.40 : 0
     Behavior on opacity { NumberAnimation { duration: ambient.universeLighting ? 650 : 360 } }
     function seed(cover) {
         if (!shown && !requested) follow(cover)
@@ -38,7 +40,7 @@ Item {
         else photo.source = resolved
     }
     function show(url, picked) {
-        if (picked.length !== 3) return
+        if (picked.length !== resting.length) return
         known[url] = picked
         if (url !== requested) return
         colors = picked
@@ -92,21 +94,29 @@ Item {
         id: field
         visible: false
         width: 96; height: 72
-        component Tone: Rectangle {
-            required property int tone
-            color: ambient.colors[tone]
-            Behavior on color { ColorAnimation { duration: 420; easing.type: Easing.OutCubic } }
+        // MultiEffect below shows the middle 64 by 40, so the poster fills that and
+        // the outer cells run on to the edge.
+        Repeater {
+            model: ambient.resting.length
+            Rectangle {
+                required property int index
+                readonly property int column: index % Palette.columns
+                readonly property int row: Math.floor(index / Palette.columns)
+                x: column === 0 ? 0 : 16 + column * 64 / Palette.columns
+                y: row === 0 ? 0 : 16 + row * 40 / Palette.rows
+                width: (column === Palette.columns - 1 ? 96 : 16 + (column + 1) * 64 / Palette.columns) - x
+                height: (row === Palette.rows - 1 ? 72 : 16 + (row + 1) * 40 / Palette.rows) - y
+                color: ambient.colors[index]
+                Behavior on color { ColorAnimation { duration: 420; easing.type: Easing.OutCubic } }
+            }
         }
-        Tone { tone: 1; anchors.fill: parent }
-        Tone { tone: 0; x: -20; y: -24; width: 72; height: 72; radius: 36 }
-        Tone { tone: 2; x: 46; y: 24; width: 72; height: 72; radius: 36 }
     }
     MultiEffect {
         anchors.centerIn: parent
         width: 96; height: 72
         scale: Math.max(ambient.width / 64, ambient.height / 40)
         source: field
-        blurEnabled: true; blur: 1; blurMax: 64
+        blurEnabled: true; blur: 1; blurMax: 40
         autoPaddingEnabled: false
         layer.enabled: true
         layer.textureSize: Qt.size(96, 72)

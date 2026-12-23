@@ -1,6 +1,7 @@
 .pragma library
-// Picks the colours a poster is remembered by. Averaging a whole poster turns
-// orange beside blue into brown, so colours are chosen here and never mixed.
+// Turns a poster into a small map of its own colours, laid out as on the poster.
+// Averaging a region turns orange beside blue into brown, so each part of the
+// map takes its strongest hue and leaves the others out.
 
 function linear(v) { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
 function encoded(v) {
@@ -18,79 +19,92 @@ function toLch(r, g, b) {
     return { l: 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
              c: Math.hypot(a, c), h: (Math.atan2(c, a) * 180 / Math.PI + 360) % 360 }
 }
-function toHex(L, C, H) {
+function channels(L, C, H) {
     const a = C * Math.cos(H * Math.PI / 180), b = C * Math.sin(H * Math.PI / 180)
     const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3)
     const m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3)
     const s = Math.pow(L - 0.0894841775 * a - 1.2914855480 * b, 3)
-    return "#" + [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-                  -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-                  -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s]
-        .map(v => encoded(v).toString(16).padStart(2, "0")).join("")
+    return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+            -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+            -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s]
 }
-function apart(a, b) { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d }
-
-// Hemanth can't stand orange, so it softens to a dusty rose. Every other hue
-// keeps its strength. Dark yellow and lime read as olive mud: lean them to gold or green.
-function orange(h) { return h >= 36 && h < 80 }
-function flattering(h) {
-    if (orange(h)) return 12
-    if (h >= 80 && h < 112) return 94
-    if (h >= 112 && h < 140) return 140
-    return h
-}
-function glow(h, c, lift) {
-    if (orange(h)) return toHex(0.41 + lift, 0.055, flattering(h))
-    h = flattering(h)
-    const gold = h === 94
-    return toHex((gold ? 0.62 : 0.45) + lift, Math.min(gold ? 0.125 : 0.16, Math.max(0.08, c)), h)
+function toHex(L, C, H) {
+    let rgb = channels(L, C, H)
+    // Ease the strength down until the screen can show it. Clipping would shift the hue.
+    while (C > 0.005 && rgb.some(v => v < -0.002 || v > 1.002)) { C *= 0.94; rgb = channels(L, C, H) }
+    return "#" + rgb.map(v => encoded(v).toString(16).padStart(2, "0")).join("")
 }
 
-// Returns three colours, left to right as they sit on the poster.
+var columns = 5
+var rows = 4
+
+// Hemanth can't stand orange: it softens to rose, and amber moves on to gold.
+// Every other hue is left alone.
+function soften(p) {
+    if (p.h > 30 && p.h < 70) {
+        const edge = Math.min(1, (p.h - 30) / 8)
+        return { l: p.l - 0.05 * edge, c: p.c * (1 - 0.5 * edge), h: p.h + (14 - p.h) * edge }
+    }
+    if (p.h >= 70 && p.h < 92) return { l: p.l, c: p.c * (0.6 + 0.4 * (p.h - 70) / 22), h: 92 }
+    return p
+}
+// The strongest hue among some pixels, averaged only over the pixels that share it.
+function strongest(pixels) {
+    const bins = new Array(24).fill(0)
+    let light = 0, total = 0
+    for (const p of pixels) {
+        light += p.l * p.w; total += p.w
+        bins[Math.floor(p.h / 15) % 24] += p.w * p.v
+    }
+    if (!total) return null
+    let top = 0, best = 0
+    for (let i = 0; i < 24; ++i) {
+        const sum = bins[(i + 23) % 24] + bins[i] + bins[(i + 1) % 24]
+        if (sum > best) { best = sum; top = i }
+    }
+    let w = 0, l = 0, c = 0, x = 0, y = 0, share = 0
+    for (const p of pixels) {
+        const gap = Math.abs(Math.floor(p.h / 15) % 24 - top)
+        if (!p.v || (gap > 1 && gap < 23)) continue
+        const v = p.w * p.v
+        w += v; l += p.l * v; c += p.c * v; share += p.w
+        x += Math.cos(p.h * Math.PI / 180) * v; y += Math.sin(p.h * Math.PI / 180) * v
+    }
+    if (!w) return { grey: light / total, colour: 0 }
+    return { grey: light / total, colour: Math.min(1, share / total / 0.22), l: l / w, c: c / w,
+             h: (Math.atan2(y, x) * 180 / Math.PI + 360) % 360 }
+}
+// Returns columns * rows colours in reading order, or nothing for an empty picture.
 function pick(data, width) {
-    const bins = []
-    for (let i = 0; i < 24; ++i) bins.push({ w: 0, c: 0, x: 0, sx: 0, sy: 0 })
-    let vivid = 0, light = 0, seen = 0
+    const height = data.length / 4 / width
+    const all = []
     for (let i = 0; i < data.length; i += 4) {
         if (data[i + 3] < 128) continue
         const p = toLch(data[i], data[i + 1], data[i + 2])
-        seen++
-        light += p.l
-        if (p.c < 0.04 || p.l < 0.16 || p.l > 0.96) continue
-        // Strong colour counts for more than a large pale area.
-        // Skin, wood and old paper are on most posters and say little about them.
-        const plain = p.h > 25 && p.h < 100 && p.c < 0.11 ? 0.25 : 1
-        const w = Math.pow(p.c, 1.6) * Math.min(1, p.l / 0.4) * plain
-        const bin = bins[Math.floor(p.h / 15) % 24]
-        if (p.c >= (plain < 1 ? 0.09 : 0.03)) vivid += p.c
-        bin.w += w; bin.c += p.c * w; bin.x += (i / 4 % width) / width * w
-        bin.sx += Math.cos(p.h * Math.PI / 180) * w; bin.sy += Math.sin(p.h * Math.PI / 180) * w
+        p.x = (i / 4 % width + 0.5) / width * columns
+        p.y = (Math.floor(i / 4 / width) + 0.5) / height * rows
+        p.v = p.c < 0.03 || p.l < 0.12 ? 0 : Math.pow(p.c, 1.5)
+        p.w = 1
+        all.push(p)
     }
-    if (!seen) return []
-    // Black and white art keeps a quiet slate. No invented colour.
-    if (vivid / seen < 0.006) {
-        const l = 0.27 + 0.10 * Math.min(1, light / seen)
-        return [toHex(l + 0.05, 0.012, 265), toHex(l - 0.04, 0.012, 265), toHex(l, 0.012, 265)]
+    if (!all.length) return []
+    const poster = strongest(all)
+    const map = []
+    for (let r = 0; r < rows; ++r) for (let q = 0; q < columns; ++q) {
+        const near = []
+        for (const p of all) {
+            const d = Math.max(Math.abs(p.x - q - 0.5), Math.abs(p.y - r - 0.5))
+            if (d < 0.8) near.push({ l: p.l, c: p.c, h: p.h, v: p.v, w: d < 0.5 ? 1 : 0.35 })
+        }
+        const cell = strongest(near) || { grey: poster.grey, colour: 0 }
+        // Black, white and grey areas borrow a hint of the poster's main colour,
+        // so a white background does not wash the glow out.
+        const own = cell.colour, hint = poster.colour * (1 - own)
+        const from = own > 0 ? cell : poster
+        const c = own > 0 ? cell.c * own + (hint ? poster.c * hint * 0.45 : 0) : (poster.c || 0) * hint * 0.45
+        const l = own > 0 ? cell.l * own + cell.grey * 0.62 * (1 - own) : cell.grey * 0.62
+        const tone = soften({ l: 0.22 + 0.58 * l, c: Math.min(0.26, c * 1.25), h: from.h || 0 })
+        map.push(toHex(tone.l, tone.c, tone.h))
     }
-    // Merge neighbours so a hue sitting on a boundary is not split in two.
-    const groups = bins.map((b, i) => {
-        const near = [bins[(i + 23) % 24], b, bins[(i + 1) % 24]]
-        const sum = k => near.reduce((t, n) => t + n[k], 0)
-        const w = sum("w")
-        return w ? { w: w, c: sum("c") / w, x: sum("x") / w,
-                     h: (Math.atan2(sum("sy"), sum("sx")) * 180 / Math.PI + 360) % 360 } : null
-    }).filter(g => g).sort((a, b) => b.w - a.w)
-    const chosen = []
-    for (const g of groups) {
-        if (chosen.length === 3) break
-        if (g.w < groups[0].w * 0.10) break
-        if (chosen.every(c => apart(flattering(c.h), flattering(g.h)) >= 38)) chosen.push(g)
-    }
-    const lead = chosen[0]
-    // One-colour posters get depth from light and dark, not from a borrowed hue.
-    const out = chosen.map((g, i) => ({ x: g.x, color: glow(g.h, g.c, i ? -0.02 : 0.02) }))
-    if (out.length < 2) out.push({ x: 1, color: glow(lead.h, lead.c * 0.8, -0.15) })
-    out.sort((a, b) => a.x - b.x)
-    if (out.length < 3) out.splice(1, 0, { x: 0.5, color: glow(lead.h, lead.c * 0.7, -0.19) })
-    return out.map(o => o.color)
+    return map
 }
