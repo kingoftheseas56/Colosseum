@@ -419,6 +419,9 @@ private:
         rescan();  // re-arm any watches dropped by atomic saves
         const QList<QObject *> oldRoots = m_engine->rootObjects();
         m_engine->clearComponentCache();
+        // A window drives the engine's async loading only if no other window does. Release the
+        // outgoing one first, or its deletion leaves every async Loader stuck in the new window.
+        m_engine->setIncubationController(nullptr);
         m_engine->load(QUrl::fromLocalFile(m_qmlPath));
         for (QObject *o : oldRoots) o->deleteLater();  // drop the previous window
         qInfo("[dev] reloaded");
