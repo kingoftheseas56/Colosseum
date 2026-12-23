@@ -847,7 +847,7 @@ void GuidedAnalyzer::pace(QVector<GuidedWord> &words) {
     }
 }
 
-GuidedPage GuidedAnalyzer::analyze(const QImage &source) {
+GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening) {
     GuidedPage page;
     try {
         if (source.isNull()) throw QStringLiteral("The page has no picture.");
@@ -873,6 +873,7 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source) {
             page.back = texts ? texts >= 3 && !spoken && drawn <= 3 : !drawn;
         }
         if (panels.empty()) panels.push_back({0, 0, 1, 1});
+        if (opening && page.front) regions.clear();
 
         const int n = int(regions.size());
         std::vector<std::vector<Item>> found(n);

@@ -52,7 +52,9 @@ public:
     // `pack` holds panels.onnx, bubbles.onnx, words.onnx and words.txt; `runtime` is the ONNX library.
     GuidedAnalyzer(const QString &pack, const QString &runtime);
     ~GuidedAnalyzer();
-    GuidedPage analyze(const QImage &page);
+    // `opening`: every page before this one was a front page. Another one is then only ever shown, so its
+    // words are not read, which is most of the work.
+    GuidedPage analyze(const QImage &page, bool opening = false);
 
     static bool available(const QString &pack, const QString &runtime);
     // Word timings from the pace formula fitted on natural speech (659 lines, four chapters).

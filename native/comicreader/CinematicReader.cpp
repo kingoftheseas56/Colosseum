@@ -210,6 +210,7 @@ int CinematicReader::open(const QVariantList &pages, int focus) {
         m_book->pages = sources;
     }
     m_done.clear();
+    m_opening = 0;
     m_pages = 0;
     m_focus = focus;
     m_worker.start([this, sources, token] {
@@ -254,7 +255,7 @@ void CinematicReader::next() {
         source = m_book->pages.value(page);
     }
     m_busy = true;
-    m_worker.start([this, page, source, token = m_token] {
+    m_worker.start([this, page, source, token = m_token, opening = page == m_opening] {
         const QString home = homeOf(m_cache, source), index = home + "/page.json";
         QVariantList panels;
         QFile saved(index);
@@ -265,7 +266,7 @@ void CinematicReader::next() {
                 if (!m_analyzer) m_analyzer = std::make_shared<GuidedAnalyzer>(m_pack, m_runtime);
                 const QImage image = decode(bytesOf(source));
                 if (image.isNull()) result.error = QStringLiteral("the page could not be decoded");
-                else result = m_analyzer->analyze(image);
+                else result = m_analyzer->analyze(image, opening);
             } catch (const QString &message) {
                 result.error = message;
             }
@@ -286,6 +287,7 @@ void CinematicReader::next() {
             m_busy = false;
             if (token == m_token) {
                 m_done.insert(page);
+                if (page == m_opening && !panels.isEmpty() && panels.first().toMap().value("front").toBool()) ++m_opening;
                 emit pageReady(page, panels);
             }
             next();

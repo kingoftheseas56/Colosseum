@@ -61,6 +61,7 @@ private:
     int m_pages = 0, m_focus = 0;
     bool m_busy = false;
     QSet<int> m_done;
+    int m_opening = 0;   // how many pages from the first look like covers, contents or credits
 };
 
 } // namespace comicreader
