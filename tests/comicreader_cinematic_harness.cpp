@@ -47,6 +47,22 @@ int main(int argc, char **argv) {
         const int ticket = reader.open(pages, 0);
         expect(until([&] { return !spreads.isEmpty(); }, 20000) && spreads.size() == pages.size(), "every page is laid out");
         expect(until([&] { return ready.size() == qMin(9, int(pages.size())); }, 240000), "pages are analysed ahead");
+        // Sounds and spiked bubbles reach the player the same way fresh and remembered.
+        bool told = true;
+        for (const QVariantList &page : ready) for (const QVariant &p : page) {
+            const QVariantMap panel = p.toMap();
+            told &= panel.contains("loud");
+            for (const QVariant &l : panel.value("lines").toList()) {
+                const QVariantMap cut = l.toMap().value("cut").toMap();
+                told &= cut.isEmpty() || cut.contains("ragged");
+            }
+        }
+        expect(told, "every panel says how loud it is, every bubble whether it is spiked");
+        for (int p = 0; p < ready.size(); ++p) {
+            double loud = 0;
+            for (const QVariant &panel : ready.value(p)) loud = qMax(loud, panel.toMap().value("loud").toDouble());
+            std::printf("page %d: %.2f%% sounds%s\n", p, loud, loud >= 2 ? ", shakes" : "");
+        }
         if (!round) {
             first = clock.elapsed();
             int panels = 0, cuts = 0;
