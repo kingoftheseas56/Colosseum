@@ -4894,6 +4894,7 @@ Window {
             if (entry.kind === "manga" && typeof Downloads !== "undefined" && Downloads.statusOf) {
                 var chapterState = Downloads.statusOf(savedId) || ({})
                 if (String(chapterState.state || "") !== "done") {
+                    if (r.cinematic) { win.detailContinue(entry); return }      // it plays downloads only
                     var liveAllowed = typeof Manga !== "undefined" && Manga.liveReadingEnabled === true
                     var liveSources = typeof Extensions !== "undefined" && Extensions.installed
                         ? (Extensions.installed() || []) : []
@@ -4947,12 +4948,12 @@ Window {
         } else if (entry.kind === "tankoban") {
             // a saved VOLUME read: same manga series, Tankoban Mode ON, the saved
             // volume id rides in resume.chapterId (curChapterId of the volume reader).
-            win.openComicSession(title, entry.id || "", r.chapterId || "", "tankoban")
+            win.openComicSession(title, r.cinematic ? r.seriesId : entry.id || "", r.chapterId || "", "tankoban", r.cinematic === true)
         } else if (entry.kind === "manga" || entry.kind === "comic") {
             // Loose Vault comics save the archive as chapterId; they have no series page.
             if (/^(vault:|vault-file:)/.test(String(entry.id || "")))
                 win.openVaultComic(r.path || r.chapterId || "", entry.id, title)
-            else win.openComicSession(title, entry.id || "", r.chapterId || "")
+            else win.openComicSession(title, r.cinematic ? r.seriesId : entry.id || "", r.chapterId || "", "", r.cinematic === true)
         } else if (entry.kind === "book") {
             const book = BiblioApi.bookForRoute(r.book, entry)
             const path = book.editionId
@@ -4976,6 +4977,8 @@ Window {
 
     function detailContinue(entry) {
         if (!entry) return
+        // A Cinematic Reading entry is filed beside its series; the page is the series' own.
+        if (entry.resume?.cinematic) entry = Object.assign({}, entry, { id: entry.resume.seriesId })
         // Loose files have no catalogue detail owner. Keep their exact local reader
         // route, just as raw local video falls back to resume below. Do not infer
         // local ownership from a downloaded path on a catalogue-associated title.

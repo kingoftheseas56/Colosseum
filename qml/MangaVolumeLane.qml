@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Effects
 
 FocusScope {
     id: lane
@@ -58,46 +57,10 @@ FocusScope {
 
     Rectangle { anchors.fill: parent; color: "#29292f" }
 
-    // A small texture per live delegate, scaled after blur so a wide lane does
-    // not allocate a full-size effect target. The sharp cover is independent.
-    Item {
-        id: artworkWash
+    MangaCoverWash {
         anchors.fill: parent
-        clip: true
-        readonly property bool softwareRendering: lane.GraphicsInfo.api === GraphicsInfo.Software
-        Image {
-            id: washImage
-            source: lane.cover
-            sourceSize: artworkWash.softwareRendering ? Qt.size(12, 16) : sharpCover.sourceSize
-            asynchronous: true
-            width: 128
-            height: 48
-            fillMode: Image.Stretch
-            visible: artworkWash.softwareRendering
-            transform: Scale { xScale: lane.laneWidth / washImage.width; yScale: lane.height / washImage.height }
-        }
-        MultiEffect {
-            id: wash
-            source: washImage
-            width: 128
-            height: 48
-            visible: !artworkWash.softwareRendering && washImage.status === Image.Ready
-            blurEnabled: true
-            blur: 1
-            blurMax: 24
-            saturation: -0.10
-            autoPaddingEnabled: false
-            transform: Scale { xScale: lane.laneWidth / wash.width; yScale: lane.height / wash.height }
-        }
-        Rectangle {
-            anchors.fill: parent
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: "#700b090c" }
-                GradientStop { position: 0.32; color: "#d10d0b0e" }
-                GradientStop { position: 1; color: "#aa100d10" }
-            }
-        }
+        cover: lane.cover
+        coverSize: sharpCover.sourceSize
     }
 
     Rectangle {

@@ -1,7 +1,10 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
+import QtQuick.Controls.impl
+import QtQuick.Shapes
 import "EssentialInstall.js" as EssentialInstall
+import "MangaVolumes.js" as Vol
 import "vinyl" as Vinyl
 
 Item {
@@ -26,8 +29,7 @@ Item {
     property var downloader: (typeof Downloads !== "undefined") ? Downloads : null
     property string pendingReadChapterId: ""
     property string pendingReadChapterError: ""
-    property bool readModeAvailable: false
-    property bool readLive: false
+    property bool readLiveAvailable: false     // Read streams a chapter that is not on this device
     property var collectionEntry: null
     property var chapterLanguages: []
     property string selectedChapterLanguage: "en"
@@ -75,7 +77,6 @@ Item {
     signal chapterDefaultLanguageRequested()
     signal languageSettingsRequested()
     signal readChapterRequested(string chapterId, string chapterLabel)
-    signal readModeRequested(bool live)
     signal continueChapterRequested()
     signal openExtensionsRequested()
 
@@ -89,8 +90,9 @@ Item {
     property var chapterTitles: ({})
     property bool cinematicAvailable: false
     signal cinematicRequested(string chapterId, string chapterLabel)
-    property bool cinematicPicked: false        // chosen beside Download; chapters then open in the player
-    readonly property bool cinematicMode: cinematicPicked && cinematicAvailable
+    property var volumeMetadata: ({})          // volume -> title and chapter range
+    property var volumeCovers: ({})            // volume -> cover
+    property var chapterFacts: ({})            // chapter number -> opening line, picture, wiki page
     property int volumeCount: 0
     property real savedProgress: 0
     property int savedPage: 0
@@ -108,6 +110,19 @@ Item {
             ? String(c.number) === needle : (label(c) + " " + title(c)).toLowerCase().includes(needle)) : sorted.slice()
         return newest ? list.reverse() : list
     }
+    readonly property var ranges: Vol.chapterRanges(volumeMetadata, volumeCovers)
+    readonly property var layout: Vol.chapterRows(filtered, ranges, volumeCount)
+    readonly property var rows: layout.rows
+    readonly property var groups: layout.groups
+    readonly property string backdropCover: cover || banner
+    readonly property string factsCredit: {
+        for (const key of Object.keys(chapterFacts || {})) {
+            const page = String(chapterFacts[key].sourceUrl || "")
+            if (/^https:\/\/[a-z0-9-]+\.fandom\.com\//.test(page)) return page.split("/").slice(0, 3).join("/")
+        }
+        return ""
+    }
+    function fact(c) { return (chapterFacts || {})[String(c.number ?? "")] || ({}) }
     function label(c) { return String(c.name || c.label || qsTr("Chapter %1").arg(c.number ?? "")) }
     function title(c) {
         const key = String(c.number ?? "")
@@ -121,47 +136,36 @@ Item {
             if (next[c.id]) delete next[c.id]
             else next[c.id] = c
             selected = next
-        } else if (cinematicMode) cinematicRequested(String(c.id), label(c))
-        else readChapterRequested(String(c.id), label(c))
+        } else readChapterRequested(String(c.id), label(c))
+    }
+    function groupPicked(group) { return group.items.length > 0 && group.items.every(c => !!selected[c.id]) }
+    function pickGroup(group) {
+        const next = Object.assign({}, selected), drop = groupPicked(group)
+        for (const c of group.items) {
+            if (drop) delete next[c.id]
+            else next[c.id] = c
+        }
+        selected = next
     }
     function clearSelection() { selecting = false; selected = ({}) }
-    function batch() {
-        for (const id of Object.keys(selected)) {
-            const state = downloader.statusOf(id)?.state
+    function downloadAll(list) {
+        for (const c of list) {
+            const state = downloader.statusOf(String(c.id))?.state
             if (!["done","downloading","queued"].includes(state))
-                downloader.downloadChapter(id, seriesId, seriesTitle, label(selected[id]))
+                downloader.downloadChapter(String(c.id), seriesId, seriesTitle, label(c))
         }
-        clearSelection()
     }
-    onSeriesIdChanged: { cinematicPicked = false; removalDialog.close(); clearSelection(); query = ""; scroll.positionViewAtBeginning() }
+    function batch() { downloadAll(Object.values(selected)); clearSelection() }
+    onSeriesIdChanged: { removalDialog.close(); clearSelection(); query = ""; scroll.positionViewAtBeginning() }
     onChaptersChanged: clearSelection()
     onVisibleChanged: if (!visible) { removalDialog.close(); clearSelection() }
-    onReadLiveChanged: clearSelection()
     Theme { id: theme }
-    Vinyl.VinylBackdrop { anchors.fill: parent; source: root.banner || root.cover }
-    Image {
-        id: wallpaper
-        anchors.fill: parent; visible: false
-        source: root.visible ? root.banner || root.cover : ""
-        asynchronous: true; sourceSize.width: 1400; fillMode: Image.PreserveAspectCrop
-    }
-    Vinyl.VinylWallpaperFrost { id: frostLayer; wallpaper: wallpaper }
-    // Bound the glass texture to the viewport even for thousands of chapters.
-    Vinyl.VinylFrostedSurface {
-        objectName: "mangaChapterGlass"
-        frost: frostLayer; radius: 16
-        visible: scroll.count > 0
-        x: root.inset
-        y: Math.max(0, -scroll.contentY)
-        width: Math.max(0,root.width - x*2)
-        height: Math.max(0, Math.min(root.height-y, scroll.contentHeight - (scroll.contentY-scroll.originY) - y - 60))
-        Rectangle { anchors.fill: parent; radius: 16; color: "#99080a10" }
-    }
+    Vinyl.VinylBackdrop { anchors.fill: parent; source: root.backdropCover }
     component Tool: KeyboardAction {
         property string label
         property bool marked: false
         accessibleName: label
-        height: 36; width: Math.min(root.width-2*root.inset, toolText.implicitWidth + 22)
+        height: 38; width: Math.min(root.width-2*root.inset, toolText.implicitWidth + 22)
         Rectangle {
             anchors.fill: parent; radius: 12
             color: parent.marked ? theme.gold : parent.interactionActive ? theme.glassHi : "#660b0d12"
@@ -179,11 +183,25 @@ Item {
         objectName: "mangaChapterScroll"
         anchors.fill: parent; clip: true
         boundsBehavior: Flickable.StopAtBounds
-        model: root.visible ? root.filtered : []
+        model: root.visible ? root.rows : []
         currentIndex: -1
         onWidthChanged: if (atYBeginning) Qt.callLater(positionViewAtBeginning)
         onCountChanged: if (root.query || atYBeginning) Qt.callLater(positionViewAtBeginning)
-        footer: Item { width: 1; height: 60 }
+        footer: Item {
+            width: scroll.width; height: 96
+            Text {
+                objectName: "mangaChapterCredit"
+                visible: root.factsCredit.length > 0 && scroll.count > 0
+                x: root.inset; y: 22; width: parent.width - 2 * x
+                text: qsTr("Chapter pictures and descriptions from %1 · CC BY-SA").arg(root.factsCredit.replace("https://", ""))
+                color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 11; elide: Text.ElideRight
+                KeyboardAction {
+                    anchors.fill: parent; anchors.margins: -5
+                    accessibleName: parent.text
+                    onTriggered: Qt.openUrlExternally(root.factsCredit)
+                }
+            }
+        }
         header: Column {
             width: scroll.width
             property alias primary: sharedHeader.keyboardPrimary
@@ -196,9 +214,9 @@ Item {
                 primaryLabel: root.continueChapterReady ? root.continueChapterLabel
                     : root.sourceEnabled && root.sorted.length ? qsTr("Read Chapter %1").arg(root.sorted[0].number ?? "1") : ""
                 onPrimaryRequested: {
-                    if (root.continueChapterReady && root.cinematicMode) root.cinematicRequested(root.continueChapterId, "")
-                    else if (root.continueChapterReady) root.continueChapterRequested()
-                    else if (root.sorted.length) root.openRow(root.sorted[0])
+                    if (root.continueChapterReady) root.continueChapterRequested()
+                    else if (root.sorted.length)
+                        root.readChapterRequested(String(root.sorted[0].id), root.label(root.sorted[0]))
                 }
                 tankobanMode: false
                 allowTankobanMode: root.allowTankobanMode
@@ -233,103 +251,166 @@ Item {
                 width: Math.max(0,parent.width - 2*root.inset)
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 10
-                Flow {
-                    width: parent.width; spacing: 8
+                Item {
+                    width: parent.width
+                    height: tools.height + (root.phoneNarrow ? 4 : 14)
                     Text {
-                        text: qsTr("Chapters") + "  " + root.filtered.length
-                        font.family: theme.display; font.pixelSize: root.phoneNarrow ? 20 : 25
-                        color: theme.ink; height: 36; verticalAlignment: Text.AlignVCenter
+                        visible: !root.phoneNarrow
+                        anchors.verticalCenter: tools.verticalCenter
+                        text: qsTr("Chapters")
+                        font.family: theme.display; font.pixelSize: 26; color: theme.ink
                     }
-                    TextField {
-                        objectName: "mangaChapterSearch"
-                        width: root.phoneNarrow ? 130 : 170; height: 36
-                        placeholderText: qsTr("Find chapter"); placeholderTextColor: theme.inkDimmer
-                        text: root.query; onTextEdited: root.query = text
-                        color: theme.ink; font.family: theme.ui; font.pixelSize: 13; leftPadding: 12
-                        background: Rectangle { radius: 12; color: "#660b0d12"; border.color: parent.activeFocus ? theme.gold : theme.edge }
-                        onAccepted: if (scroll.count) { scroll.currentIndex = 0; scroll.positionViewAtIndex(0,ListView.Contain); scroll.currentItem?.focusRow() }
-                    }
-                    ComboBox {
-                        id: languageCombo
-                        objectName: "mangaLanguageCombo"
-                        visible: root.chapterLanguages.length > 0
-                        width: 144; height: 36
-                        model: [{ "code": "", "label": "Use preferred language" }].concat(root.chapterLanguages)
-                        textRole: "label"
-                        currentIndex: root.hasSeriesLanguageOverride
-                            ? sharedHeader.languageIndex(root.selectedChapterLanguage) + 1 : 0
-                        displayText: {
-                            var languageIndex = sharedHeader.languageIndex(root.selectedChapterLanguage)
-                            var name = languageIndex >= 0 && root.chapterLanguages[languageIndex]
-                                ? String(root.chapterLanguages[languageIndex].label || "English") : "Unavailable"
-                            return root.hasSeriesLanguageOverride ? name : "Default · " + name
+                    Flow {
+                        id: tools
+                        y: parent.height - height
+                        width: parent.width; spacing: 6
+                        layoutDirection: root.phoneNarrow ? Qt.LeftToRight : Qt.RightToLeft
+                        Row {
+                            spacing: 6
+                            RoundIconButton {
+                                objectName: "mangaChapterBatch"
+                                visible: root.selecting && Object.keys(root.selected).length > 0
+                                label: qsTr("Download selected")
+                                iconSource: "../assets/icons/lucide/download.svg"
+                                caption: String(Object.keys(root.selected).length)
+                                marked: true; onTriggered: root.batch()
+                            }
+                            TextField {
+                                objectName: "mangaChapterSearch"
+                                width: root.phoneNarrow ? 130 : 162; height: 38
+                                leftPadding: 33; rightPadding: 8
+                                placeholderText: qsTr("Find chapter"); placeholderTextColor: theme.inkDim
+                                text: root.query; onTextEdited: root.query = text
+                                color: theme.ink; font.family: theme.ui; font.pixelSize: 12; selectByMouse: true
+                                Accessible.name: qsTr("Find chapter")
+                                background: Rectangle {
+                                    radius: height / 2; color: Qt.rgba(1, 1, 1, .10)
+                                    border.color: parent.activeFocus ? theme.gold : theme.edge
+                                }
+                                Image {
+                                    x: 12; anchors.verticalCenter: parent.verticalCenter
+                                    width: 14; height: 14; sourceSize: Qt.size(28, 28)
+                                    source: "../assets/icons/search.svg"
+                                }
+                                onAccepted: {
+                                    const first = root.rows.findIndex(r => !r.heading)
+                                    if (first < 0) return
+                                    scroll.currentIndex = first; scroll.positionViewAtIndex(first, ListView.Contain)
+                                    scroll.currentItem?.focusRow()
+                                }
+                            }
+                            ComboBox {
+                                id: languageCombo
+                                objectName: "mangaLanguageCombo"
+                                visible: root.chapterLanguages.length > 0
+                                width: 38; height: 38; padding: 0
+                                // The settings door is the menu's last line, so arrows and OK reach it too.
+                                model: [{ "code": "", "label": qsTr("Use preferred language") }].concat(root.chapterLanguages,
+                                        [{ "code": "settings", "label": qsTr("Language settings") }])
+                                textRole: "label"
+                                readonly property int chosen: root.hasSeriesLanguageOverride
+                                    ? sharedHeader.languageIndex(root.selectedChapterLanguage) + 1 : 0
+                                currentIndex: chosen
+                                displayText: {
+                                    var languageIndex = sharedHeader.languageIndex(root.selectedChapterLanguage)
+                                    var name = languageIndex >= 0 && root.chapterLanguages[languageIndex]
+                                        ? String(root.chapterLanguages[languageIndex].label || "English") : "Unavailable"
+                                    return root.hasSeriesLanguageOverride ? name : "Default · " + name
+                                }
+                                Accessible.name: qsTr("Language: %1").arg(displayText)
+                                ToolTip.text: Accessible.name
+                                ToolTip.visible: hovered && !popup.visible
+                                ToolTip.delay: 450
+                                Keys.onPressed: event => {
+                                    if (root.titleNavigator?.handleTitleChoice(event, languageCombo)) event.accepted = true
+                                }
+                                onActivated: function(index) {
+                                    if (index === 0) root.chapterDefaultLanguageRequested()
+                                    else if (index === count - 1) root.languageSettingsRequested()
+                                    else if (index > 0 && root.chapterLanguages[index - 1])
+                                        root.chapterLanguageRequested(String(root.chapterLanguages[index - 1].code || ""))
+                                    currentIndex = Qt.binding(() => languageCombo.chosen)
+                                }
+                                contentItem: Item {
+                                    IconImage {
+                                        anchors.centerIn: parent
+                                        width: 17; height: 17; sourceSize: Qt.size(48, 48)
+                                        source: "../assets/icons/lucide/languages.svg"; color: theme.ink
+                                    }
+                                }
+                                indicator: null
+                                background: Rectangle {
+                                    radius: height / 2
+                                    color: languageCombo.hovered || languageCombo.popup.visible ? Qt.rgba(1,1,1,.24) : Qt.rgba(1,1,1,.10)
+                                    border.color: languageCombo.activeFocus ? theme.gold : theme.edge
+                                }
+                                delegate: ItemDelegate {
+                                    id: choice
+                                    required property var modelData
+                                    required property int index
+                                    readonly property bool settings: index === languageCombo.count - 1
+                                    readonly property bool current: index === languageCombo.chosen
+                                    width: ListView.view ? ListView.view.width : 200
+                                    height: settings ? 47 : 38; topPadding: settings ? 9 : 0; bottomPadding: 0
+                                    highlighted: languageCombo.highlightedIndex === index
+                                    contentItem: Text {
+                                        text: choice.modelData.label; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                                        rightPadding: 22
+                                        color: choice.current ? theme.gold : theme.ink; font.family: theme.ui; font.pixelSize: 13
+                                    }
+                                    background: Item {
+                                        Rectangle { visible: choice.settings; y: 4; width: parent.width; height: 1; color: Qt.rgba(1,1,1,.12) }
+                                        Rectangle {
+                                            anchors.fill: parent; anchors.topMargin: choice.settings ? 9 : 0
+                                            radius: 8; color: choice.highlighted || choice.hovered ? Qt.rgba(1,1,1,.11) : "transparent"
+                                        }
+                                        MediaControlIcon {
+                                            visible: choice.current; symbol: "check"; color: theme.gold; width: 16; height: 16
+                                            anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                    }
+                                }
+                                popup: Popup {
+                                    x: root.phoneNarrow ? Math.min(0, root.width - languageCombo.mapToItem(root, 0, 0).x - width - 8)
+                                                        : languageCombo.width - width
+                                    y: languageCombo.height + 8
+                                    width: 220; padding: 6
+                                    implicitHeight: Math.min(contentItem.implicitHeight + 12, 340)
+                                    contentItem: ListView {
+                                        clip: true; implicitHeight: contentHeight
+                                        model: languageCombo.popup.visible ? languageCombo.delegateModel : null
+                                        currentIndex: languageCombo.highlightedIndex
+                                    }
+                                    background: Rectangle { radius: 12; color: "#f517181e"; border.color: theme.edge }
+                                }
+                            }
+                            RoundIconButton {
+                                objectName: "mangaChapterOrder"
+                                label: root.newest ? qsTr("Newest first") : qsTr("Oldest first")
+                                symbol: "arrowDown"; symbolRotation: root.newest ? 180 : 0
+                                onTriggered: root.newest = !root.newest
+                            }
+                            RoundIconButton {
+                                objectName: "mangaChapterSelect"
+                                visible: !!root.downloader && root.sourceEnabled && root.chapters.length > 0
+                                label: root.selecting ? qsTr("Stop selecting") : qsTr("Select chapters")
+                                symbol: "check"; marked: root.selecting
+                                onTriggered: root.selecting ? root.clearSelection() : root.selecting = true
+                            }
                         }
-                        Keys.onPressed: event => {
-                            if (root.titleNavigator?.handleTitleChoice(event, languageCombo)) event.accepted = true
+                        Tool {
+                            visible: root.vaultFilesAvailable; label: qsTr("Files")
+                            onTriggered: root.vaultFilesRequested()
                         }
-                        onActivated: function(index) {
-                            if (index === 0) root.chapterDefaultLanguageRequested()
-                            else if (index > 0 && root.chapterLanguages[index - 1])
-                                root.chapterLanguageRequested(String(root.chapterLanguages[index - 1].code || ""))
+                        Tool {
+                            visible: root.extensionGateVisible && !root.seeDownloaded
+                            label: root.sourcePrompt; onTriggered: root.requestExtensions()
                         }
-                        contentItem: Text {
-                            leftPadding: 10; rightPadding: 24; verticalAlignment: Text.AlignVCenter
-                            text: languageCombo.displayText
-                            color: languageCombo.enabled ? theme.ink : theme.inkDimmer
-                            font.family: theme.ui; font.pixelSize: 12; elide: Text.ElideRight
+                        Tool {
+                            objectName: "mangaDownloadedSwitchMode"
+                            visible: !!root.downloadedSwitchText; label: root.downloadedSwitchText
+                            onTriggered: root.tankobanRequested()
                         }
-                        indicator: Text {
-                            x: languageCombo.width - width - 9; anchors.verticalCenter: parent.verticalCenter
-                            text: "⌄"; visible: languageCombo.enabled; color: theme.inkDim
-                            font.family: theme.ui; font.pixelSize: 12
-                        }
-                        background: Rectangle {
-                            radius: 7; color: Qt.rgba(1,1,1, languageCombo.enabled ? .045 : .018)
-                            border.width: 1; border.color: languageCombo.activeFocus ? theme.gold : Qt.rgba(1,1,1,.07)
-                        }
-                    }
-
-                    Tool {
-                        objectName: "mangaLanguageSettingsShortcut"
-                        visible: languageCombo.visible
-                        label: qsTr("Language settings")
-                        onTriggered: root.languageSettingsRequested()
-                    }
-                    Tool {
-                        objectName: "mangaChapterOrder"
-                        label: root.newest ? qsTr("Newest") : qsTr("Oldest")
-                        onTriggered: root.newest = !root.newest
-                    }
-                    Tool {
-                        visible: !!root.downloader && root.sourceEnabled && !root.readLive && root.chapters.length > 0
-                        label: root.selecting ? qsTr("Cancel") : qsTr("Select")
-                        onTriggered: root.selecting ? root.clearSelection() : root.selecting = true
-                    }
-                    Tool {
-                        visible: root.selecting && Object.keys(root.selected).length > 0
-                        label: qsTr("Download (%1)").arg(Object.keys(root.selected).length)
-                        marked: true; onTriggered: root.batch()
-                    }
-                    MangaChapterReadMode {
-                        visible: root.readModeAvailable && root.chapters.length > 0
-                        readLive: root.readLive
-                        onModeRequested: live => { root.cinematicPicked = false; root.readModeRequested(live) }
-                        cinematicOffered: root.cinematicAvailable
-                        cinematic: root.cinematicMode
-                        onCinematicModeRequested: { root.readModeRequested(false); root.cinematicPicked = true }
-                    }
-                    Tool {
-                        visible: root.vaultFilesAvailable; label: qsTr("Files")
-                        onTriggered: root.vaultFilesRequested()
-                    }
-                    Tool {
-                        visible: root.extensionGateVisible && !root.seeDownloaded
-                        label: root.sourcePrompt; onTriggered: root.requestExtensions()
-                    }
-                    Tool {
-                        objectName: "mangaDownloadedSwitchMode"
-                        visible: !!root.downloadedSwitchText; label: root.downloadedSwitchText
-                        onTriggered: root.tankobanRequested()
                     }
                 }
                 Text {
@@ -351,17 +432,32 @@ Item {
             id: row
             required property var modelData
             required property int index
-            readonly property real gutter: root.inset + (root.phoneNarrow ? 6 : 16)
-            width: scroll.width; height: track.height
-            readonly property string chapterId: String(modelData.id || "")
-            readonly property string chapterLabel: root.label(modelData)
+            readonly property bool heading: modelData.heading
+            // A row on its way out can outlive the list it came from by a moment.
+            readonly property var group: root.groups[modelData.group] || ({ key: "", range: null, fresh: false, items: [] })
+            readonly property var chapter: modelData.chapter || ({})
+            readonly property var fact: heading ? ({}) : root.fact(chapter)
+            readonly property string groupCover: String(group.range?.cover || "")
+            readonly property string washArt: groupCover || root.backdropCover
+            readonly property real side: root.phoneNarrow ? 14 : 36
+            readonly property int barHeight: root.phoneNarrow ? 160 : 134
+            readonly property bool last: modelData.position === group.items.length - 1
+            width: scroll.width
+            height: heading ? headingLoader.height : barHeight
+            readonly property string chapterId: String(chapter.id || "")
+            readonly property string chapterLabel: heading ? "" : root.label(chapter)
+            readonly property string chapterTitle: heading ? "" : root.title(chapter)
+            readonly property bool named: chapterTitle !== chapterLabel
             property string dlState: "none"
             property int dlDone: 0
             property int dlTotal: 0
             readonly property bool inFlight: dlState === "queued" || dlState === "downloading"
             readonly property bool needsDownload: ["missing","partial","offline"].includes(dlState)
+            readonly property bool onDevice: dlState === "done"
+            readonly property bool reachable: onDevice || root.sourceEnabled
             function focusRow() { track.forceActiveFocus() }
             function refreshStatus() {
+                if (heading) return
                 const st = root.downloader?.statusOf(chapterId) || ({})
                 dlState = st.state || "none"; dlDone = st.done || 0; dlTotal = st.total || 0
             }
@@ -370,7 +466,7 @@ Item {
             }
             Component.onCompleted: refreshStatus()
             Connections {
-                target: root.downloader
+                target: row.heading ? null : root.downloader
                 ignoreUnknownSignals: true
                 function onProgress(id,done,total) {
                     if (String(id) !== row.chapterId) return
@@ -379,6 +475,7 @@ Item {
                 function onFinished(id) { if (String(id) === row.chapterId) row.refreshStatus() }
                 function onFailed(id,reason) { if (String(id) === row.chapterId) row.dlState = "error" }
                 function onRemoved(id) { if (String(id) === row.chapterId) row.refreshStatus() }
+                function onThumbReady(id,url) { if (String(id) === row.chapterId) page.firstPage = String(url || "") }
             }
             readonly property bool current: !!chapterId && root.continueChapterId === chapterId
             readonly property string detail: {
@@ -387,65 +484,233 @@ Item {
                 if (dlState === "error") return qsTr("Download failed · Retry")
                 if (needsDownload) return dlState === "offline" ? qsTr("Download drive unavailable") : dlState === "partial" ? qsTr("Download incomplete") : qsTr("Download missing")
                 if (current && root.savedPage > 0) return qsTr("Page %1").arg(root.savedPage)
-                return modelData.vaultSource ? qsTr("My Source") : dlState === "done" ? qsTr("Downloaded") : ""
+                return chapter.vaultSource ? qsTr("My Source") : ""
             }
-            VinylTrackRow {
-                id: track
-                pageData: null; trackIndex: row.index
-                x: row.gutter
-                width: row.width - 2 * row.gutter - (trailing.visible || root.selecting ? 44 : 0)
-                chapter: ({
-                    id: row.chapterId, label: row.chapterLabel, title: root.title(row.modelData),
-                    number: row.modelData.number == null ? "" : String(row.modelData.number).padStart(2,"0"),
-                    detail: row.detail, current: row.current, fraction: Math.max(0, Math.min(1,root.savedProgress))
-                })
-                onChapterActivated: root.openRow(row.modelData)
-            }
-            Tool {
-                visible: root.selecting; width: 40
-                anchors.right: parent.right; anchors.rightMargin: row.gutter; anchors.verticalCenter: parent.verticalCenter
-                marked: !!root.selected[row.chapterId]; label: marked ? "✓" : "+"
-                onTriggered: root.openRow(row.modelData)
-            }
-            Item {
-                id: trailing
-                visible: !root.selecting && !root.readLive && (root.sourceEnabled || row.dlState === "done")
-                anchors.right: parent.right; anchors.rightMargin: row.gutter
-                anchors.verticalCenter: parent.verticalCenter
-                width: root.phoneNarrow ? 44 : 38
-                height: root.phoneNarrow ? 44 : 38
-                z: 1
-                Rectangle { anchors.fill: parent; radius: 19; color: trailingAction.interactionActive ? theme.glassHi : "transparent" }
-                Text {
-                    anchors.centerIn: parent
-                    text: row.dlState === "done" ? "✓"
-                        : row.inFlight ? "✕" : (row.dlState === "error" || row.needsDownload) ? "↻" : "↓"
-                    color: row.dlState === "done" ? theme.gold : (trailingAction.interactionActive ? theme.gold : theme.inkDim)
-                    font.pixelSize: 16
-                }
-                KeyboardAction {
-                    id: trailingAction
-                    objectName: "mangaChapterDownload_" + row.chapterId
-                    anchors.fill: parent
-                    focusRadius: 19
-                    accessibleName: row.dlState === "done" ? qsTr("Remove download of %1").arg(row.chapterLabel)
-                        : row.inFlight ? qsTr("Cancel download of %1").arg(row.chapterLabel)
-                        : row.needsDownload ? qsTr("Download %1 again").arg(row.chapterLabel)
-                        : qsTr("Download %1").arg(row.chapterLabel)
-                    ToolTip.text: accessibleName
-                    ToolTip.visible: hovered && !pressed && !removalDialog.visible
-                    ToolTip.delay: 450
-                    onTriggered: {
-                        if (!root.downloader) return
-                        row.refreshStatus()
-                        if (row.dlState === "done") removalDialog.request(row.chapterId, row.chapterLabel, trailingAction)
-                        else if (row.inFlight) root.downloader.cancelDownload(row.chapterId)
-                        else row.download()
+
+            Loader {
+                id: headingLoader
+                active: row.heading; x: root.inset; width: parent.width - 2 * x
+                sourceComponent: Item {
+                    objectName: "mangaChapterVolume_" + (row.group.range?.token ?? row.group.key)
+                    readonly property var volume: row.group.range
+                    height: volumeCover.visible ? (root.phoneNarrow ? 146 : 180) : 128
+                    Image {
+                        id: volumeCover
+                        visible: row.groupCover.length > 0 && status !== Image.Error
+                        x: row.side; anchors.bottom: parent.bottom; anchors.bottomMargin: 20
+                        width: root.phoneNarrow ? 64 : 80; height: Math.round(width * 1.575)
+                        source: row.groupCover; sourceSize: Qt.size(206, 309)
+                        asynchronous: true; fillMode: Image.PreserveAspectFit
+                    }
+                    Column {
+                        anchors.left: parent.left
+                        anchors.leftMargin: volumeCover.visible ? volumeCover.x + volumeCover.width + (root.phoneNarrow ? 16 : 32) : row.side
+                        anchors.right: volumeActions.left; anchors.rightMargin: 24
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 20
+                        spacing: 6
+                        Text {
+                            width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
+                            text: {
+                                if (!volume) return row.group.fresh ? qsTr("Not in a volume yet") : qsTr("Volume not known")
+                                const span = qsTr("Ch. %1").arg(volume.start === volume.end ? volume.start : volume.start + "–" + volume.end)
+                                return volume.title ? qsTr("Volume %1").arg(volume.token) + "  ·  " + span : span
+                            }
+                            color: "#ffe09b"; font.family: theme.ui; font.pixelSize: 13; font.weight: Font.Bold
+                        }
+                        Text {
+                            width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                            text: volume ? volume.title || qsTr("Volume %1").arg(volume.token)
+                                : row.group.fresh ? qsTr("New chapters") : qsTr("Other chapters")
+                            textFormat: Text.PlainText
+                            color: theme.ink; font.family: theme.display; font.pixelSize: root.phoneNarrow ? 22 : 32
+                        }
+                    }
+                    Row {
+                        id: volumeActions
+                        anchors.right: parent.right; anchors.rightMargin: row.side
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 20
+                        RoundIconButton {
+                            objectName: "mangaVolumeChaptersDownload_" + (volume?.token ?? row.group.key)
+                            visible: !root.selecting && !!root.downloader && root.sourceEnabled
+                            implicitHeight: 42; rest: "#8013141a"
+                            label: qsTr("Download these chapters")
+                            iconSource: "../assets/icons/lucide/download.svg"
+                            onTriggered: root.downloadAll(row.group.items)
+                        }
+                        RoundIconButton {
+                            objectName: "mangaVolumeChaptersSelect_" + (volume?.token ?? row.group.key)
+                            visible: root.selecting
+                            implicitHeight: 42; rest: "#8013141a"
+                            marked: root.groupPicked(row.group)
+                            label: qsTr("Select these chapters")
+                            symbol: "check"; ink: marked ? theme.ink : Qt.rgba(1,1,1,.3)
+                            onTriggered: root.pickGroup(row.group)
+                        }
                     }
                 }
             }
 
+            Item {
+                id: bar
+                visible: !row.heading
+                x: root.inset; width: parent.width - 2 * x; height: parent.height
+                Rectangle { anchors.fill: parent; color: "#1b1b20" }
+                MangaCoverWash {
+                    anchors.fill: parent
+                    cover: row.heading ? "" : row.washArt
+                    spanHeight: row.group.items.length * row.barHeight
+                    spanOffset: Math.max(0, row.modelData.position) * row.barHeight
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    visible: barHover.hovered || track.activeFocus
+                    color: Qt.rgba(1, 1, 1, .055)
+                }
+                Rectangle { visible: !row.last; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(1,1,1,.12) }
+                HoverHandler { id: barHover }
 
+                KeyboardAction {
+                    id: track
+                    objectName: "mangaChapterRow_" + row.chapterId
+                    anchors.left: parent.left; anchors.top: parent.top
+                    anchors.right: root.phoneNarrow ? parent.right : buttons.left
+                    height: root.phoneNarrow ? parent.height - 56 : parent.height
+                    focusRadius: 4; focusInset: -4
+                    accessibleName: row.named ? row.chapterLabel + ", " + row.chapterTitle : row.chapterLabel
+                    accessibleDescription: row.detail
+                    onTriggered: root.openRow(row.chapter)
+                }
+                Rectangle {
+                    id: page
+                    // The wiki's own picture, else the chapter's first page once the row settles on screen.
+                    property string firstPage: ""
+                    readonly property string picture: String(row.fact.image || "") || firstPage
+                    x: row.side; y: root.phoneNarrow ? 14 : 13
+                    width: root.phoneNarrow ? 56 : 72; height: Math.round(width * 1.5)
+                    radius: 4; clip: true; color: "#4b333239"
+                    Image {
+                        anchors.fill: parent; source: row.heading ? "" : row.washArt
+                        sourceSize: Qt.size(12, 18); fillMode: Image.PreserveAspectCrop; asynchronous: true
+                    }
+                    Image {
+                        id: picture
+                        objectName: "mangaChapterPicture"
+                        anchors.fill: parent; source: page.picture
+                        sourceSize: Qt.size(216, 0); asynchronous: true; fillMode: Image.PreserveAspectFit
+                        opacity: status === Image.Ready ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 400 } }
+                    }
+                    Timer {
+                        interval: 500
+                        running: !row.heading && row.reachable && !!root.downloader && !page.firstPage
+                            && (!row.fact.image || picture.status === Image.Error)
+                        onTriggered: if (root.downloader.fetchThumb)
+                            root.downloader.fetchThumb(root.sourceSeriesId || root.seriesId, row.chapterId)
+                    }
+                }
+                Column {
+                    anchors.left: page.right; anchors.leftMargin: root.phoneNarrow ? 16 : 40
+                    anchors.right: root.phoneNarrow ? parent.right : buttons.left
+                    anchors.rightMargin: root.phoneNarrow ? row.side : 28
+                    y: root.phoneNarrow ? 14 : Math.round((parent.height - height) / 2)
+                    spacing: 5
+                    Text {
+                        visible: text.length > 0
+                        width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
+                        text: [row.named ? row.chapterLabel : "", row.detail].filter(Boolean).join("  ·  ")
+                        color: "#ffe09b"; font.family: theme.ui; font.pixelSize: 13; font.weight: Font.Bold
+                    }
+                    Text {
+                        width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
+                        text: row.chapterTitle
+                        color: theme.ink; font.family: theme.display; font.pixelSize: root.phoneNarrow ? 18 : 22
+                    }
+                    Text {
+                        objectName: "mangaChapterOpening"
+                        visible: text.length > 0
+                        width: Math.min(690, parent.width)
+                        text: root.selectedChapterLanguage === "en" ? String(row.fact.opening || "") : ""
+                        textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                        lineHeight: 1.1; color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13
+                    }
+                    Item {
+                        visible: row.current && root.savedProgress > 0
+                        width: root.phoneNarrow ? 96 : 124; height: 7
+                        Rectangle {
+                            y: 4; width: parent.width; height: 3; radius: 1.5; color: "#55dddddd"
+                            Rectangle {
+                                width: parent.width * Math.max(0, Math.min(1, root.savedProgress)); height: 3; radius: 1.5
+                                color: theme.gold
+                            }
+                        }
+                    }
+                }
+                Row {
+                    id: buttons
+                    anchors.right: parent.right; anchors.rightMargin: row.side
+                    y: root.phoneNarrow ? parent.height - height - 12 : Math.round((parent.height - height) / 2)
+                    spacing: 8
+                    RoundIconButton {
+                        objectName: "mangaChapterPick_" + row.chapterId
+                        visible: root.selecting
+                        implicitHeight: 42; rest: "#8013141a"
+                        marked: !!root.selected[row.chapterId]
+                        label: qsTr("Select %1").arg(row.chapterLabel)
+                        symbol: "check"; ink: Qt.rgba(1,1,1,.3)
+                        onTriggered: root.openRow(row.chapter)
+                    }
+                    RoundIconButton {
+                        objectName: "mangaChapterRead_" + row.chapterId
+                        visible: !root.selecting
+                        implicitHeight: 42; rest: "#8013141a"
+                        marked: row.current && root.continueChapterReady
+                        label: marked ? qsTr("Continue") : !row.onDevice && root.readLiveAvailable && !row.chapter.vaultSource
+                            ? qsTr("Read Live") : qsTr("Read")
+                        iconSource: "../assets/icons/comic-book.svg"
+                        onTriggered: marked ? root.continueChapterRequested() : root.openRow(row.chapter)
+                    }
+                    RoundIconButton {
+                        id: downloadAction
+                        objectName: "mangaChapterDownload_" + row.chapterId
+                        visible: !root.selecting && row.reachable && !!root.downloader
+                        implicitHeight: 42; rest: "#8013141a"
+                        label: row.onDevice ? qsTr("Remove download of %1").arg(row.chapterLabel)
+                            : row.inFlight ? qsTr("Cancel download of %1").arg(row.chapterLabel)
+                            : row.needsDownload ? qsTr("Download %1 again").arg(row.chapterLabel)
+                            : qsTr("Download %1").arg(row.chapterLabel)
+                        tipAllowed: !removalDialog.visible
+                        symbol: row.onDevice ? "check" : row.inFlight ? "cancel"
+                            : row.dlState === "error" || row.needsDownload ? "retry" : ""
+                        iconSource: "../assets/icons/lucide/download.svg"
+                        ink: row.onDevice ? theme.gold : theme.ink
+                        onTriggered: {
+                            row.refreshStatus()
+                            if (row.onDevice) removalDialog.request(row.chapterId, row.chapterLabel, downloadAction)
+                            else if (row.inFlight) root.downloader.cancelDownload(row.chapterId)
+                            else row.download()
+                        }
+                        Shape {
+                            anchors.fill: parent; visible: row.inFlight
+                            preferredRendererType: Shape.CurveRenderer
+                            ShapePath {
+                                strokeColor: theme.gold; strokeWidth: 2; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                                PathAngleArc {
+                                    centerX: 21; centerY: 21; radiusX: 20; radiusY: 20; startAngle: -90
+                                    sweepAngle: 360 * Math.max(.03, row.dlTotal ? row.dlDone / row.dlTotal : 0)
+                                }
+                            }
+                        }
+                    }
+                    RoundIconButton {
+                        objectName: "mangaChapterCinematic_" + row.chapterId
+                        visible: !root.selecting && root.cinematicAvailable && row.reachable
+                        implicitHeight: 42; rest: "#8013141a"
+                        label: qsTr("Cinematic Reading")
+                        iconSource: "../assets/icons/cinematic-reading.svg"
+                        onTriggered: root.cinematicRequested(row.chapterId, row.chapterLabel)
+                    }
+                }
+            }
         }
     }
     HouseScrollBar { flick: scroll }

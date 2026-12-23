@@ -825,19 +825,21 @@ Item {
                                 source: "../assets/icons/search.svg"
                             }
                         }
-                        VaultLibraryButton {
+                        RoundIconButton {
                             objectName: "volumeLaneSort"
-                            text: root._oldestFirst ? qsTr("Oldest first") : qsTr("Newest first")
-                            onClicked: {
+                            label: root._oldestFirst ? qsTr("Oldest first") : qsTr("Newest first")
+                            symbol: "arrowDown"; symbolRotation: root._oldestFirst ? 0 : 180
+                            onTriggered: {
                                 root._oldestFirst = !root._oldestFirst
                                 const count = root.volumeRows.length
                                 if (count > 0) root.focusAtIndex(root._oldestFirst ? 0 : count - 1, false)
                             }
                         }
-                        VaultLibraryButton {
+                        RoundIconButton {
                             objectName: "volumeSelectToggle"
-                            text: root.selecting ? qsTr("Done") : qsTr("Select")
-                            onClicked: {
+                            label: root.selecting ? qsTr("Stop selecting") : qsTr("Select volumes")
+                            symbol: "check"; marked: root.selecting
+                            onTriggered: {
                                 if (root.selecting) root.clearSelection()
                                 else root.selecting = true
                             }

@@ -50,9 +50,21 @@ downloader.states[chapter.resume.chapterId]={state:"done"};
 let result=visit(chapter);
 check(result.route.length===1 && result.route[0].kind==="reader",
       "downloaded Portuguese manga routes directly to reader");
-check(result.route[0].args.join("|")===[chapter.title,chapter.id,chapter.resume.chapterId].join("|"),
+check(result.route[0].args.slice(0,3).join("|")===[chapter.title,chapter.id,chapter.resume.chapterId].join("|"),
       "reader receives exact qualified chapter ID and canonical series ID");
 check(result.details.length===0, "successful resume must not open chapter selection");
+check(result.route[0].args[4]!==true, "an ordinary saved chapter stays in the manga reader");
+// Cinematic Reading keeps its own record beside the series' own.
+const cinematic={...chapter,id:"cinematic:mal:1",resume:{...chapter.resume,cinematic:true,seriesId:"mal:1"}};
+result=visit(cinematic);
+check(result.route.length===1 && result.route[0].args[1]==="mal:1" && result.route[0].args[4]===true,
+      "a Cinematic entry reopens its own player under the real series ID");
+delete downloader.states[chapter.resume.chapterId];
+ctx.Manga={liveReadingEnabled:true};
+ctx.Extensions={installed:()=>[{id:"colosseum.well.tankoyomi",enabled:true}]};
+result=visit(cinematic);
+check(result.route.length===0 && result.details.length===1, "it never streams a chapter that is gone");
+delete ctx.Manga; delete ctx.Extensions;
 delete downloader.states[chapter.resume.chapterId];
 result=visit(chapter);
 check(result.route.length===0 && result.details.length===1,

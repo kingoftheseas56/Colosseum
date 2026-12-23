@@ -977,16 +977,15 @@ Item {
             reopened.preferencesRef = fakePrefs
             ck(reopened.selectedChapterLanguage === "pt", "arc74 switching back restores own profile")
             var languageCombo = findNamed(reopened, "mangaLanguageCombo", true)
-            ck(languageCombo !== null && languageCombo.count === 5,
-               "arc74 selector offers preferred/default plus four real languages")
+            ck(languageCombo !== null && languageCombo.count === 6,
+               "arc74 selector offers preferred/default, four real languages and Language settings")
             ck(languageCombo.currentIndex === 3, "arc74 selector reflects the saved Portuguese override")
             var languageSettingsCount = 0
             reopened.languageSettingsRequested.connect(function() { languageSettingsCount++ })
-            var languageSettingsShortcut = findNamed(reopened, "mangaLanguageSettingsShortcut", true)
-            ck(languageSettingsShortcut !== null && languageSettingsShortcut.visible,
-               "arc74 existing language settings shortcut is discoverable")
-            languageSettingsShortcut.triggered()
-            ck(languageSettingsCount === 1, "arc74 shared-header shortcut reaches series navigation")
+            ck(languageCombo.textAt(5) === "Language settings", "arc74 settings are the menu's last line")
+            languageCombo.activated(5)
+            ck(languageSettingsCount === 1 && languageCombo.currentIndex === 3,
+               "arc74 the settings line reaches series navigation without changing the language")
             languageCombo.activated(0) // simulate the public ComboBox default-choice signal
             ck(fakePrefs.mangaLanguageForSeries("mal:1") === "", "arc74 reset removes only series override")
             ck(reopened.selectedChapterLanguage === "es", "arc74 reset adopts global default")
@@ -1070,9 +1069,8 @@ Item {
                        "arc74 late shelf policy must not undo a saved Chapter Mode")
                 }
                 var settingsButton = findNamed(view, "mangaLanguageSettingsShortcut", true)
-                ck(settingsButton && (variant === 0
-                       ? settingsButton.label === "Language settings" && settingsButton.enabled
-                       : String(settingsButton.icon.source).indexOf("settings.svg") >= 0
+                ck(variant === 0 ? findNamed(view, "mangaLanguageCombo", true) !== null
+                       : settingsButton && (String(settingsButton.icon.source).indexOf("settings.svg") >= 0
                          && settingsButton.background && !settingsButton.flat),
                    "arc74 Language settings must be a visible labelled or icon button")
                 view._enterChapterMode()

@@ -112,9 +112,21 @@ TestCase {
             Qt.callLater(run)
         } catch(e) { abortFlow(e) }
     }
+    // The rebuilt chapters list: every row carries its own Read and Download.
+    function runRowActions(chapters) {
+        var download = find(chapters,"mangaChapterDownload_first"), read = find(chapters,"mangaChapterRead_first")
+        ck(!!download && download.visible && !!read && read.visible,"each chapter has its own Read and Download")
+        ck(!page.chapterReadLive,"nothing streams on entry even after a prior opt-in")
+        mouseClick(download, download.width / 2, download.height / 2)
+        ck(backend.permanent===1 && backend.starts===0,"Download keeps the chapter and opens nothing")
+        mouseClick(read, read.width / 2, read.height / 2)
+        ck(backend.starts===1 && backend.permanent===1,"Read streams without a permanent download")
+        finishLive()
+    }
     function run() {
         try {
             var chapters = find(page,"mangaChapterSeriesView")
+            if (variant === 1) { runRowActions(chapters); return }
             var mode = find(chapters,"mangaChapterReadMode")
             ck(!!mode && mode.visible && !mode.readLive,"Download is selected on entry even after a prior opt-in")
             var rowDownload = find(chapters,"mangaChapterDownload_first")
@@ -133,6 +145,11 @@ TestCase {
             mouseClick(live, live.width / 2, live.height / 2)
             chapters.readChapterRequested("first","Chapter 1")
             ck(backend.starts===1 && backend.permanent===1,"opt-in Read starts live without a permanent download")
+            finishLive()
+        } catch(e) { abortFlow(e) }
+    }
+    function finishLive() {
+        try {
             ck(page.openChapterId==="","reader stays closed before manifest/first page")
             var oldToken=backend.token
             backend.failed("first", "An earlier permanent job failed")

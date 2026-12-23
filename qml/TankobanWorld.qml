@@ -46,7 +46,7 @@ WorldPage {
         var out = []
         for (var i = 0; i < fin.length && out.length < 12; i++) {
             var e = fin[i]
-            if (e.kind === "comic") continue
+            if (e.kind === "comic" || e.resume?.cinematic) continue
             var next = null, downloaded = false
             if (e.kind === "tankoban") {
                 if (typeof TankobanVolumes === "undefined") continue

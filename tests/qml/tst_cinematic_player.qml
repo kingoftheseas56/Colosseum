@@ -25,7 +25,8 @@ TestCase {
         id: history
         property var last: null
         property var kept: ({})
-        function get(kind, id) { return kept }
+        property string asked: ""
+        function get(kind, id) { asked = id; return kept }
         function record(entry) { last = entry }
     }
     Component {
@@ -59,6 +60,16 @@ TestCase {
         compare(start().spread, 0)
         history.kept = { resume: { chapterId: "c2", page: 4 } }
         compare(start().spread, 0)
+    }
+    // Its own Continue entry: the manga reader's saved place for the series stays as it was.
+    function test_keeps_its_own_place() {
+        const p = start()
+        compare(history.asked, "cinematic:mal:1")
+        p.record()
+        compare(history.last.id, "cinematic:mal:1")
+        compare(history.last.title, "Demon Slayer")
+        verify(history.last.resume.cinematic)
+        compare(history.last.resume.seriesId, "mal:1")
     }
     function test_steps_by_line() {
         const p = start()

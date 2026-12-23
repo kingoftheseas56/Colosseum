@@ -143,6 +143,7 @@ QVariantMap TankobanCatalog::mangaMetadata(int malId) const
 
     QVariantMap volumes;
     QVariantMap chapters;
+    QVariantMap chapterFacts;   // number -> opening line, picture and the wiki page both came from
     QString banner;
     const QString connection = QStringLiteral("tankoban_manga_metadata_")
         + QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -175,7 +176,8 @@ QVariantMap TankobanCatalog::mangaMetadata(int malId) const
                 query.addBindValue(malId);
                 if (query.exec() && query.next()) {
                     const QUrl url(query.value(0).toString());
-                    if (url.scheme() == QStringLiteral("https") && url.host() == QStringLiteral("s4.anilist.co"))
+                    if (url.scheme() == QStringLiteral("https")
+                        && (url.host() == QStringLiteral("s4.anilist.co") || url.host() == QStringLiteral("media.kitsu.app")))
                         banner = url.toString();
                 }
             }
@@ -186,14 +188,31 @@ QVariantMap TankobanCatalog::mangaMetadata(int malId) const
                 while (query.next())
                     chapters.insert(query.value(0).toString(), query.value(1).toString());
             }
+            // Absent from older sidecars, where prepare() fails and the page simply has no facts.
+            if (query.prepare(QStringLiteral(
+                    "SELECT chapter_number, opening, image, source_url FROM manga_chapter_facts WHERE mal_id = ?"))) {
+                query.addBindValue(malId);
+                if (query.exec()) {
+                    while (query.next()) {
+                        const QUrl image(query.value(2).toString());
+                        const bool trusted = image.scheme() == QStringLiteral("https")
+                            && image.host() == QStringLiteral("static.wikia.nocookie.net");
+                        chapterFacts.insert(query.value(0).toString(), QVariantMap{
+                            {QStringLiteral("opening"), query.value(1).toString()},
+                            {QStringLiteral("image"), trusted ? image.toString() : QString()},
+                            {QStringLiteral("sourceUrl"), query.value(3).toString()},
+                        });
+                    }
+                }
+            }
         }
     }
     QSqlDatabase::removeDatabase(connection);
 
-    if (volumes.isEmpty() && chapters.isEmpty() && banner.isEmpty())
+    if (volumes.isEmpty() && chapters.isEmpty() && chapterFacts.isEmpty() && banner.isEmpty())
         return {};
     return {{QStringLiteral("volumes"), volumes}, {QStringLiteral("chapters"), chapters},
-            {QStringLiteral("banner"), banner}};
+            {QStringLiteral("chapterFacts"), chapterFacts}, {QStringLiteral("banner"), banner}};
 }
 
 QVariantMap TankobanCatalog::seriesInfo(int malId) const

@@ -162,3 +162,56 @@ function nextBatch(rows, owned, currentNumber, size) {
     return { numbers: picked, first: picked[0], last: picked[picked.length - 1],
              kind: kind, label: label }
 }
+
+// ---- chapters under their volumes ----
+// metadata: token -> { title, start, end }; covers: token -> url. Volumes whose chapter range is
+// unknown are left out: a chapter is only ever placed by a range somebody published.
+function chapterRanges(metadata, covers) {
+    var out = [], tokens = Object.keys(metadata || {})
+    for (var i = 0; i < tokens.length; i++) {
+        var fact = metadata[tokens[i]] || ({})
+        if (!String(fact.start || "").length || !String(fact.end || "").length) continue
+        var first = Number(fact.start), last = Number(fact.end)
+        if (!isFinite(first) || !isFinite(last) || last < first) continue
+        out.push({ key: "volume-" + tokens[i], token: tokens[i], first: first, last: last,
+                   start: String(fact.start), end: String(fact.end),
+                   title: String(fact.title || ""), cover: String((covers || {})[tokens[i]] || "") })
+    }
+    return out.sort(function(a, b) { return a.first - b.first || Number(a.token) - Number(b.token) })
+}
+
+// The range holding a chapter, or null. 120.5 belongs with 120 even when the volume ends there.
+function rangeForChapter(ranges, number) {
+    var n = Number(number)
+    if (number === null || number === undefined || String(number) === "" || !isFinite(n)) return null
+    for (var i = 0; i < ranges.length; i++) {
+        var next = ranges[i + 1]
+        if (n >= ranges[i].first && (n <= ranges[i].last
+                || (n < Math.floor(ranges[i].last) + 1 && !(next && n >= next.first)))) return ranges[i]
+    }
+    return null
+}
+
+// One flat list for one long scroll: a heading row, then its chapters. `chapters` keeps its order.
+// Rows name their group by index. A ListView copies every row it is given, whole, so a row that
+// carried its group would copy a long series once per chapter.
+// newestVolume: the highest volume the catalogue knows, so a chapter past the last known range is
+// only called new when no later volume could be holding it.
+function chapterRows(chapters, ranges, newestVolume) {
+    var rows = [], groups = [], group = null
+    var last = ranges.length ? ranges[ranges.length - 1] : null
+    for (var i = 0; i < chapters.length; i++) {
+        var range = last ? rangeForChapter(ranges, chapters[i].number) : null
+        var fresh = !range && !!last && Number(chapters[i].number) > last.last
+            && !(Number(newestVolume) > Number(last.token))
+        var key = range ? range.key : fresh ? "new" : last ? "unplaced" : "all"
+        if (!group || group.key !== key) {
+            group = { key: key, range: range, fresh: fresh, items: [] }
+            groups.push(group)
+            if (last) rows.push({ heading: true, group: groups.length - 1, chapter: null, position: -1 })
+        }
+        rows.push({ heading: false, group: groups.length - 1, chapter: chapters[i], position: group.items.length })
+        group.items.push(chapters[i])
+    }
+    return { rows: rows, groups: groups }
+}

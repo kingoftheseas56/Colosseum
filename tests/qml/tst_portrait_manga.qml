@@ -65,7 +65,7 @@ TestCase {
         const volume = findChild(modes, "mangaModeTankoban")
         const chapter = findChild(modes, "mangaModeChapter")
         const combo = findChild(page, "mangaLanguageCombo")
-        const settings = findChild(page, "mangaLanguageSettingsShortcut")
+        const order = findChild(page, "mangaChapterOrder")
         tryCompare(header, "width", 360)
         verify(modes.visible && volume.visible && chapter.visible)
         verify(chapter.highlighted && !volume.highlighted)
@@ -76,7 +76,7 @@ TestCase {
         compare(combo.displayText, "Default · English")
         page.hasSeriesLanguageOverride = true
         compare(combo.displayText, "English")
-        for (const control of [combo, settings]) {
+        for (const control of [combo, order]) {
             const left = control.mapToItem(page, 0, 0).x
             verify(left >= 0 && left + control.width <= page.width)
         }

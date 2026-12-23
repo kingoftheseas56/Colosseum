@@ -169,30 +169,43 @@ Item {
         Vinyl.VinylHeroImage {
             id: heroArt
             property bool failed: false
-            source: root.banner && !failed ? root.banner : root.cover
+            // No wide art worth showing: the cover fills the back as colour and stands sharp in front.
+            readonly property bool artless: failed || !root.banner || root.banner === root.cover
+            source: artless ? root.cover : root.banner
             onStatusChanged: if (status === Image.Error) failed = true
             Connections { target: root; function onBannerChanged() { heroArt.failed = false } }
             sourceSize.width: 1920
             asynchronous: true
             focalX: root.phoneNarrow ? 0.43 : 0.22
-            layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
-            layer.effect: MultiEffect { saturation: -0.95 }
+            layer.enabled: artless && GraphicsInfo.api !== GraphicsInfo.Software
+            layer.effect: MultiEffect { blurEnabled: true; blur: 1; blurMax: 64; autoPaddingEnabled: false }
         }
         Rectangle {
             anchors.fill: parent
             gradient: Gradient {
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: "#fa08090c" }
-                GradientStop { position: 0.32; color: "#d708090c" }
-                GradientStop { position: 0.78; color: root.phoneNarrow ? "#8008090c" : "#3008090c" }
+                GradientStop { position: 0; color: "#f208090c" }
+                GradientStop { position: 0.32; color: "#c708090c" }
+                GradientStop { position: 0.78; color: root.phoneNarrow ? "#8008090c" : "#1a08090c" }
             }
         }
         Rectangle {
             anchors.fill: parent
             gradient: Gradient {
                 GradientStop { position: 0.42; color: "transparent" }
-                GradientStop { position: 1; color: "#af090a0f" }
+                GradientStop { position: 1; color: "#9e090a0f" }
             }
+        }
+        Image {
+            id: sharpCover
+            objectName: "mangaHeroCover"
+            visible: heroArt.artless && !root.phoneNarrow && status === Image.Ready
+            anchors.right: parent.right; anchors.rightMargin: root.contentMargin
+            anchors.verticalCenter: parent.verticalCenter
+            height: parent.height - 56; width: height * 2 / 3
+            source: heroArt.artless ? root.cover : ""
+            sourceSize.height: 640
+            asynchronous: true; fillMode: Image.PreserveAspectFit
         }
         Column {
             id: identity
@@ -208,7 +221,8 @@ Item {
             }
             Text {
                 id: titleText
-                width: root.phoneNarrow ? parent.width : parent.width * .8
+                width: root.phoneNarrow ? parent.width : Math.min(parent.width * .8,
+                    sharpCover.visible ? parent.width - sharpCover.width - 32 : parent.width)
                 text: root.seriesTitle; textFormat: Text.PlainText
                 font.family: theme.display; font.pixelSize: Math.min(124, Math.max(48,root.width*.08))
                 minimumPixelSize: root.phoneNarrow ? 26 : 38

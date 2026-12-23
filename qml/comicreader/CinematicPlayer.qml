@@ -79,8 +79,8 @@ FocusScope {
         playing = true
         maxSeen = 0
         const local = store && chapterId.length ? (store.localPages(chapterId) || []) : []
-        // Pick up where this chapter was left, in either reader. A finished chapter starts over.
-        const saved = progress && seriesId.length ? ((progress.get(entryKind, seriesId) || {}).resume || {}) : {}
+        // Pick up where this chapter was left in this player. A finished chapter starts over.
+        const saved = progress && seriesId.length ? ((progress.get(entryKind, progressId) || {}).resume || {}) : {}
         const here = String(saved.chapterId || "") === chapterId && saved.finished !== true
         startPage = here ? Timeline.clamp((Number(saved.page) || 1) - 1, 0, Math.max(0, local.length - 1)) : 0
         if (here) maxSeen = Number(saved.maxSeen) || 0
@@ -92,6 +92,8 @@ FocusScope {
         }
     }
     property int startPage: 0
+    // Its own Continue entry beside the manga reader's, as Read Along keeps one beside the book's.
+    readonly property string progressId: "cinematic:" + seriesId
 
     Connections {
         target: root.core
@@ -124,12 +126,15 @@ FocusScope {
     function record() {
         saveSoon.stop()
         if (!progress || !held || !loaded || !seriesId.length || opening > 0) return
-        progress.record(ComicReaderState.progressPayload({
-            seriesId: seriesId, kind: held.kind, seriesTitle: seriesTitle, label: held.label,
+        const entry = ComicReaderState.progressPayload({
+            seriesId: progressId, kind: held.kind, seriesTitle: seriesTitle, label: held.label,
             cover: seriesCover, page: current + 1, max: pages.length, chapterId: held.chapterId,
             style: "double_page", maxSeen: Math.max(maxSeen, current + 1 < pages.length ? current + 1 : 0),
             chapterNumber: held.number
-        }))
+        })
+        entry.resume.cinematic = true
+        entry.resume.seriesId = seriesId
+        progress.record(entry)
     }
 
     // ---- the clock ----

@@ -16,6 +16,7 @@
 
 import QtQuick
 import "comicreader"
+import "MangaVolumes.js" as Vol
 import QtQuick.Window
 Item {
     id: page
@@ -332,6 +333,12 @@ Item {
         && typeof page.tankobanCatalogRef.mangaMetadata === "function"
         ? page.tankobanCatalogRef.mangaMetadata(page.resolvedMalId) : ({})
     readonly property bool hasShelf: (_tcInfo.volumeCount || 0) > 0
+    readonly property var volumeCovers: {
+        const out = ({})
+        for (const row of page.hasShelf ? page.tankobanCatalogRef.volumes(page.resolvedMalId) || [] : [])
+            if (row.cover) out[Vol.volumeToken(row)] = String(row.cover)
+        return out
+    }
     // vol1Ready reads TankobanVolumes directly (no new wiring — the existing seriesId-keyed
     // read every other TankobanVolumes consumer in this file already performs).
     readonly property bool _vol1Ready: {
@@ -657,11 +664,19 @@ Item {
         page.cinematicNext = false
     }
 
+    // Read plays a downloaded chapter from this device and streams any other; Download has its own
+    // button. Without a live source, Read falls back to downloading first.
+    function _readFromList(chapterId, label) {
+        const here = String((page.downloadsRef?.statusOf(String(chapterId)) || ({})).state || "") === "done"
+        page._selectChapterReadMode(!here && page.chapterCanReadLive)
+        page._readChapter(chapterId, label)
+    }
+
     function _selectChapterReadMode(live) {
         if (live && !page.chapterCanReadLive) return
         page.chapterReadLive = live
-        // Remember a deliberate opt-in for Continue. The list itself always
-        // starts in Download mode when entering Chapter Mode or a new title.
+        // Remember a deliberate opt-in for Continue. The list itself starts
+        // without one when entering Chapter Mode or a new title.
         if (live && page.mangaEngineRef && typeof page.mangaEngineRef.setLiveReadingEnabled === "function")
             page.mangaEngineRef.setLiveReadingEnabled(true)
     }
@@ -1278,6 +1293,12 @@ Item {
         if (id > 0 && mc) {
             var row = mc.mangaById(id) || {}
             if (Object.keys(row).length > 0) {
+                // A download record can hand over its own label as the series name.
+                const name = String(row.title_english || row.title || "")
+                if (name.length && /^(?:vol(?:ume)?|ch(?:apter)?)\.?\s*\d+(?:\.\d+)?$/i.test(seriesTitle)) {
+                    seriesTitle = name      // resolves again, whole, under the real name
+                    return
+                }
                 page.resolvedMalId = id
                 page._applyCatalogRow(row)
                 page.seriesId = page.seriesIdOverride.length ? page.seriesIdOverride : ("mal:" + id)
@@ -1492,6 +1513,9 @@ Item {
         id: chapterSeriesView
         volumeCount: Number(page._tcInfo.volumeCount || 0)
         chapterTitles: page.mangaMetadata.chapters || ({})
+        chapterFacts: page.mangaMetadata.chapterFacts || ({})
+        volumeMetadata: page.mangaMetadata.volumes || ({})
+        volumeCovers: page.volumeCovers
         savedProgress: Number(page.savedChapterEntry.progress || 0)
         savedPage: Number(page.savedChapterEntry.resume?.page || 0)
         titleNavigator: titleNav
@@ -1523,9 +1547,7 @@ Item {
         downloader: page.downloadsRef
         pendingReadChapterId: page.pendingReadChapterId
         pendingReadChapterError: page.pendingReadChapterError
-        readModeAvailable: page.chapterCanReadLive
-        readLive: page.chapterReadLive
-        onReadModeRequested: (live) => page._selectChapterReadMode(live)
+        readLiveAvailable: page.chapterCanReadLive
         collectionEntry: page.collectionEntry()
         chapterLanguages: page.fromVault ? [] : page.chapterLanguages
         selectedChapterLanguage: page.selectedChapterLanguage
@@ -1550,7 +1572,7 @@ Item {
         onCinematicRequested: (chapterId, chapterLabel) => page.readCinematic(chapterId, chapterLabel)
         onReadChapterRequested: (chapterId, chapterLabel) => {
             if (page.fromVault) vaultSources.selectChapter(chapterId, chapterLabel)
-            else page._readChapter(chapterId, chapterLabel)
+            else page._readFromList(chapterId, chapterLabel)
         }
         onOpenExtensionsRequested: page.openExtensionsRequested()
     }
