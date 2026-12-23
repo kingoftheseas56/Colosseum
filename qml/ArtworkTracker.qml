@@ -134,7 +134,7 @@ Item {
     }
     onCurrentArtChanged: {
         if (currentArt && (keyboard || havePointer) && presented(watchedImage))
-            shell.followPoster(currentArt)
+            shell.followPoster(currentArt, watchedImage)
     }
     Timer {
         id: settle
@@ -160,7 +160,7 @@ Item {
             let scroll = found
             while (scroll && !(scroll instanceof Flickable)) scroll = scroll.parent
             tracker.scrollOwner = scroll
-            if (tracker.watchedImage === found && tracker.currentArt && tracker.presented(found)) tracker.shell.followPoster(tracker.currentArt)
+            if (tracker.watchedImage === found && tracker.currentArt && tracker.presented(found)) tracker.shell.followPoster(tracker.currentArt, found)
             else tracker.watchedImage = found
         }
     }

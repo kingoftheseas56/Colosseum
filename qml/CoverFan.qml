@@ -66,13 +66,11 @@ Item {
             id: card
             readonly property string ambientArtwork: artwork.status === Image.Ready ? String(artwork.source) : ""
             required property int index
-            function offerArtwork(interactive) {
+            function offerArtwork() {
                 const shell = card.Window.window
                 if (!card.visible || artwork.status !== Image.Ready || !shell) return
-                if (interactive && shell.followPoster) shell.followPoster(artwork.source)
-                else if (shell.seedPoster) shell.seedPoster(artwork.source)
+                if (shell.followPoster) shell.followPoster(artwork.source, card)
             }
-            onVisibleChanged: if (visible) offerArtwork(false)
             readonly property real off: index - (f.count - 1) / 2.0
 
             width: f.coverW; height: f.coverH
@@ -122,7 +120,7 @@ Item {
                 }
                 Image {
                     id: artwork
-                    onStatusChanged: if (status === Image.Ready) card.offerArtwork(cma.containsMouse)
+                    onStatusChanged: if (status === Image.Ready && cma.containsMouse) card.offerArtwork()
                     anchors.fill: parent
                     source: f.books[card.index] ? f.books[card.index].cover : ""
                     asynchronous: true; cache: true
@@ -146,7 +144,7 @@ Item {
             Rectangle {
                 anchors.fill: parent; radius: f.coverRadius; color: "transparent"
                 readonly property bool keyboardSelected: f.keyboardSelectionActive && f.currentIndex === card.index
-                onKeyboardSelectedChanged: if (keyboardSelected) card.offerArtwork(true)
+                onKeyboardSelectedChanged: if (keyboardSelected) card.offerArtwork()
                 border.width: cma.containsMouse || keyboardSelected ? 2 : 1
                 border.color: cma.containsMouse || keyboardSelected
                               ? Qt.rgba(240 / 255, 196 / 255, 74 / 255, 0.72)
@@ -163,7 +161,7 @@ Item {
 
             MouseArea {
                 id: cma; anchors.fill: parent; enabled: !f.decorative; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onEntered: card.offerArtwork(true)
+                onEntered: card.offerArtwork()
                 onClicked: f.activated(card.index)
             }
         }

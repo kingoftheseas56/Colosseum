@@ -30,7 +30,7 @@ Item {
 
     property bool downloadTile: false
     function followArtwork() {
-        if (visible && displayedCover && Window.window?.followPoster) Window.window.followPoster(displayedCover)
+        if (visible && displayedCover && Window.window?.followPoster) Window.window.followPoster(displayedCover, tile)
     }
     readonly property alias pointerInside: artworkHover.hovered
     HoverHandler { id: artworkHover; onHoveredChanged: if (hovered) tile.followArtwork() }

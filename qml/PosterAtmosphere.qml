@@ -10,7 +10,21 @@ Item {
     // The poster whose colours are showing.
     property string shown: ""
     property bool allowed: true
-    // The Home shelf's manga and comics tints are available even on a cold offline launch.
+    // The glow belongs to the poster in hand. Five seconds after letting go of the
+    // last one, the wallpaper underneath comes back.
+    property bool held: false
+    property bool lit: false
+    property int linger: 5000
+    Timer {
+        id: letGo
+        interval: ambient.linger
+        running: ambient.lit && !ambient.held
+        onTriggered: ambient.lit = false
+    }
+    function light() {
+        lit = true
+        if (letGo.running) letGo.restart()
+    }
     property var colors: resting
     readonly property var resting: Array.from({ length: Palette.columns * Palette.rows },
         (_, i) => ["#532f49", "#3a2a42", "#162236", "#33304a", "#5a3a46"][Math.floor(i % Palette.columns * 5 / Palette.columns)])
@@ -21,56 +35,90 @@ Item {
         ? (Window.window.universeArtwork || "") : ""
     function updateLighting() {
         if (!universeLighting) return
-        if (lightingSource) follow(lightingSource)
+        if (lightingSource) follow(lightingSource, Window.window.universeArtworkItem)
         else requested = ""
     }
     onLightingSourceChanged: Qt.callLater(updateLighting)
-    opacity: !allowed ? 0 : !universeLighting ? 1 : requested && shown ? 0.40 : 0
-    Behavior on opacity { NumberAnimation { duration: ambient.universeLighting ? 650 : 360 } }
-    function seed(cover) {
-        if (!shown && !requested) follow(cover)
+    opacity: !allowed ? 0 : !universeLighting ? (lit ? 1 : 0) : requested && shown ? 0.40 : 0
+    Behavior on opacity {
+        id: fade
+        NumberAnimation { duration: ambient.universeLighting ? 650 : fade.targetValue > 0 ? 360 : 1200 }
     }
-    function follow(cover) {
+    // The picture inside a tile that is drawing this artwork, loaded or on its way.
+    function drawing(node, url) {
+        if (node instanceof Image && String(node.source) === url
+                && (node.status === Image.Ready || node.status === Image.Loading)) return node
+        for (const child of node.children) {
+            const hit = drawing(child, url)
+            if (hit) return hit
+        }
+        return null
+    }
+    // item is whatever shows the artwork on screen. Every page decodes covers at its
+    // own size, so the glow photographs that picture instead of queueing for a copy.
+    function follow(cover, item) {
         if (!allowed || !cover) return
         const resolved = String(Qt.resolvedUrl(cover))
-        if (requested === resolved) return
+        if (requested === resolved && shown === resolved) { light(); return }
+        if (requested === resolved && (waiting || photo.status === Image.Loading)) return
         requested = resolved
-        if (known[resolved]) show(resolved, known[resolved])
-        else if (String(photo.source) === resolved) photo.read()
-        else photo.source = resolved
+        waiting = null
+        if (known[resolved]) { show(resolved, known[resolved]); return }
+        const picture = item ? drawing(item, resolved) : null
+        if (!picture) load(resolved)
+        else if (picture.status === Image.Loading) waiting = picture
+        else if (!read(picture, resolved)) load(resolved)
+    }
+    property Image waiting: null
+    Connections {
+        target: ambient.waiting
+        function onStatusChanged() {
+            const picture = ambient.waiting, url = ambient.requested
+            if (picture.status === Image.Loading) return
+            ambient.waiting = null
+            if (picture.status !== Image.Ready || String(picture.source) !== url || !ambient.read(picture, url))
+                ambient.load(url)
+        }
+    }
+    function load(url) {
+        if (String(photo.source) === url) photo.ready()
+        else photo.source = url
+    }
+    function read(picture, url) {
+        return picture.grabToImage(result => {
+            if (url !== requested) return
+            // A recycled tile may have moved on before this frame was drawn.
+            if (!picture || String(picture.source) !== url) { load(url); return }
+            reader.grab = result
+            reader.poster = url
+            reader.loadImage(result.url)
+            // A grab is already in memory, so Qt sends no imageLoaded for it.
+            reader.requestPaint()
+        }, Qt.size(32, 48))
     }
     function show(url, picked) {
         if (picked.length !== resting.length) return
+        if (Object.keys(known).length >= 300) known = ({})
         known[url] = picked
         if (url !== requested) return
         colors = picked
         shown = url
+        light()
     }
     Image {
         id: photo
         visible: false
         width: 32; height: 48
-        // The same decode as a ContinueTile poster, so Qt hands over the picture
-        // already on screen. Any other size queues a second download behind the covers.
+        // For artwork nothing on screen is drawing. Same decode as a ContinueTile poster.
         sourceSize.width: 296; sourceSize.height: 444
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
-        function read() {
+        function ready() {
             const url = String(source)
-            if (url !== ambient.requested) return
-            if (status === Image.Error) ambient.requested = ""
-            if (status !== Image.Ready) return
-            if (!grabToImage(result => {
-                // The source may have moved on before this frame was drawn.
-                if (url !== ambient.requested || url !== String(photo.source)) return
-                reader.grab = result
-                reader.poster = url
-                reader.loadImage(result.url)
-                // A grab is already in memory, so Qt sends no imageLoaded for it.
-                reader.requestPaint()
-            })) ambient.requested = ""
+            if (url !== ambient.requested || status === Image.Loading) return
+            if (status !== Image.Ready || !ambient.read(photo, url)) ambient.requested = ""
         }
-        onStatusChanged: Qt.callLater(read)
+        onStatusChanged: Qt.callLater(ready)
     }
     Canvas {
         id: reader
@@ -107,7 +155,8 @@ Item {
                 width: (column === Palette.columns - 1 ? 96 : 16 + (column + 1) * 64 / Palette.columns) - x
                 height: (row === Palette.rows - 1 ? 72 : 16 + (row + 1) * 40 / Palette.rows) - y
                 color: ambient.colors[index]
-                Behavior on color { ColorAnimation { duration: 420; easing.type: Easing.OutCubic } }
+                // Coming back from the wallpaper, start on this poster, not the last one.
+                Behavior on color { enabled: ambient.opacity > 0.02; ColorAnimation { duration: 420; easing.type: Easing.OutCubic } }
             }
         }
     }

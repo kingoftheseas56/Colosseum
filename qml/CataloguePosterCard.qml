@@ -19,7 +19,7 @@ Item {
     readonly property string ambientArtwork: art.ready ? String(art.activeSource) : ""
 
     function followArtwork() {
-        if (visible && art.ready && Window.window?.followPoster) Window.window.followPoster(art.activeSource)
+        if (visible && art.ready && Window.window?.followPoster) Window.window.followPoster(art.activeSource, card)
     }
     onEffectiveHoveredChanged: if (effectiveHovered) followArtwork()
     onKeyboardFocusedChanged: if (keyboardFocused) followArtwork()

@@ -504,16 +504,26 @@ Window {
     readonly property string defaultWallpaperSource: typeof Content !== "undefined"
         ? (Content.generation, Wallpapers.imageSource(null, Content)) : ""
     property alias ambientPosters: wallpaperSettings.ambientPosters
+    // Only artwork in hand lights the shell. A carousel turning by itself does not.
     function cueArtwork(item, cover) {
-        if (cover && artworkTracker.presented(item)) followPoster(Qt.resolvedUrl(cover, item))
+        if (!item.highlighted && !item.keyboardSelected && artworkTracker.watchedImage !== item) return
+        if (cover && artworkTracker.presented(item)) followPoster(Qt.resolvedUrl(cover, item), item)
     }
-    // Keep reactive lighting confined to the Downloaded poster wall during tuning.
-    readonly property bool downloadedAtmosphere: ambientPosters && wallpaperSource === defaultWallpaperSource
-        && downloadsLayer.visible && downloadsLayer.item?.downloadedWallVisible === true
-        && !accountHost.visible && !boot.visible && !collectionsPanel.showing && wall.visible
-    readonly property string universeArtwork: ""
-    function followPoster(cover) {
-        if (cover && downloadedAtmosphere) wall.follow(cover)
+    // The poster in hand lights the default wallpaper everywhere. A wallpaper someone
+    // picked for a world stays as they picked it.
+    readonly property bool ambientOn: ambientPosters && wallpaperSource === defaultWallpaperSource
+    readonly property bool ambientLit: ambientOn && wall.lit
+    // Universe artwork lights the page's own painting. Leave the shell's
+    // previous poster intact for the return trip.
+    readonly property bool lightingUniverse: artworkTracker.surface === universeLayer
+        && universeLayer.visible && (universeLayer.templatePage.length > 0 || universeLayer.plain)
+    readonly property string universeArtwork: lightingUniverse && artworkTracker.enabled
+        && artworkTracker.currentArt && artworkTracker.presented(artworkTracker.watchedImage)
+        ? artworkTracker.currentArt : ""
+    readonly property Item universeArtworkItem: artworkTracker.watchedImage
+    function followPoster(cover, item) {
+        if (lightingUniverse) return
+        if (cover && ambientOn && !win.immersiveSurfaceOpen) wall.follow(cover, item)
     }
     property string wallpaperSource: win.defaultWallpaperSource
     onDefaultWallpaperSourceChanged: Qt.callLater(win.refreshWallpaper)
@@ -865,7 +875,7 @@ Window {
         id: wallpaperSettings
         location: win.profileSettings ? win.phonePreviewSettingsRoot + "wallpapers.ini" : Qt.resolvedUrl("../wallpapers.ini")
         category: "wallpapers"
-        property bool ambientPosters: true
+        property bool ambientPosters: false
         property string homePick: ""
         property string tankobanPick: ""
         property string biblioPick: ""
@@ -6021,8 +6031,20 @@ Window {
         parent: dockScene
         scene: dockScene
         shell: win
-        enabled: win.downloadedAtmosphere
-        surface: downloadsLayer
+        enabled: win.ambientOn && wall.visible && !accountHost.visible && !boot.visible && !wallpaperLayer.active
+        surface: {
+            if (collectionsPanel.showing) return collectionsPanel
+            if (win.fullWindowPageOpen || win.startupPageLoader) {
+                let top = null
+                for (const child of dockScene.children) {
+                    if (child instanceof Loader && child.visible && child.active && child.enabled
+                            && child.height >= dockScene.height * 0.8 && (!top || child.z >= top.z))
+                        top = child
+                }
+                return top || win.startupPageLoader
+            }
+            return win.startupWorldLoader || page
+        }
     }
 
     ShellWallpaper {
@@ -6043,7 +6065,8 @@ Window {
 
     component ShellWallpaper: Rectangle {
         id: backdrop
-        function follow(cover) { posterWash.follow(cover) }
+        readonly property alias lit: posterWash.lit
+        function follow(cover, item) { posterWash.follow(cover, item) }
         property string wallpaperSource
         color: "transparent"
         Image {
@@ -6056,7 +6079,8 @@ Window {
             id: posterWash
             objectName: backdrop === wall ? "shellPosterAtmosphere" : ""
             anchors.fill: parent
-            allowed: backdrop === wall && win.downloadedAtmosphere
+            allowed: backdrop === wall && win.ambientOn
+            held: allowed && artworkTracker.currentArt !== ""
             visible: allowed
         }
         // Global vignette so chrome + text read against the wallpaper, bright or dark.
@@ -6192,7 +6216,7 @@ Window {
         // Above the shared wallpaper (z -1, created after this item) and below the pages.
         z: -0.5
         anchors.fill: parent
-        readonly property bool useAtmosphere: win.downloadedAtmosphere
+        readonly property bool useAtmosphere: win.ambientOn
         color: useAtmosphere ? "transparent" : theme.vinylBackground
         visible: worldStack.current === "Vinyl" && wall.visible
             && (!win.vinylWorld || !win.vinylWorld.fullWindowDetail || win.vinylWorld.searchOpen)

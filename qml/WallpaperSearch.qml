@@ -214,6 +214,63 @@ Item {
                 }
             }
 
+            // The poster under the pointer colours the default wallpaper, or it stays still.
+            Item {
+                id: ambientRow
+                objectName: "wallpaperAmbientToggle"
+                readonly property var shell: root.Window.window
+                readonly property bool on: shell?.ambientPosters === true
+                visible: shell?.ambientPosters !== undefined
+                Layout.fillWidth: true
+                Layout.preferredHeight: 44
+
+                Column {
+                    anchors.left: parent.left
+                    anchors.right: ambientSwitch.left
+                    anchors.rightMargin: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+                    Text {
+                        text: qsTr("Ambient")
+                        color: "#f3f0e8"
+                        font.pixelSize: 15
+                        font.weight: Font.DemiBold
+                    }
+                    Text {
+                        width: parent.width
+                        text: qsTr("Tide takes on the colours of the poster you're on.")
+                        color: "#b8b2a8"
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                    }
+                }
+                Rectangle {
+                    id: ambientSwitch
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 40; height: 24; radius: 12
+                    color: ambientRow.on ? "#c9a44a" : Qt.rgba(1, 1, 1, 0.18)
+                    border.width: ambientAction.activeFocus ? 1 : 0
+                    border.color: "#f3f0e8"
+                    Rectangle {
+                        width: 18; height: 18; radius: 9
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: ambientRow.on ? parent.width - width - 3 : 3
+                        color: ambientRow.on ? "#15110a" : "#e8e4dc"
+                        Behavior on x { NumberAnimation { duration: 120 } }
+                    }
+                }
+                KeyboardAction {
+                    id: ambientAction
+                    anchors.fill: parent
+                    focusOnPointer: false
+                    showFocusFrame: false
+                    spaceActivates: true
+                    accessibleName: ambientRow.on ? qsTr("Turn Ambient off") : qsTr("Turn Ambient on")
+                    onTriggered: ambientRow.shell.ambientPosters = !ambientRow.on
+                }
+            }
+
             RowLayout {
                 Layout.fillWidth: true
 

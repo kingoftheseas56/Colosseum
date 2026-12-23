@@ -819,7 +819,7 @@ Item {
         Rectangle {
             anchors.fill: parent
             // The shell's veil already darkens the poster glow. A second layer turns it to mud.
-            color: Qt.rgba(0.03,0.04,0.07,root.managing ? 0.86 : Window.window?.downloadedAtmosphere ? 0.06 : 0.25)
+            color: Qt.rgba(0.03,0.04,0.07,root.managing ? 0.86 : Window.window?.ambientLit ? 0.06 : 0.25)
             Behavior on color { ColorAnimation { duration: 360 } }
         }
     }
