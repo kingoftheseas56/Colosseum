@@ -48,6 +48,7 @@ python harness.py context-for-task "describe the change" --path qml/Main.qml --s
 - Stop when the requested outcome is complete.
 
 ## Windows development builds
+- Bind the Windows Developer Edition launcher, build directory, and live QML source to the designated canonical local `master` checkout. CMake caches hold absolute paths, so configure a build for the canonical checkout when moving from another checkout.
 - Use `python harness.py build --run` by default when compiling the Windows desktop app. It calls `dev.bat --build-only`. Use `dev.bat` when you also need to open the app. The launcher uses Ninja, picks up `sccache` from PATH, and prepares Live++ when the SDK is available.
 - For committed Windows runtime changes, run `python harness.py verify-runtime --base <review-base> --run` from a clean checkout. It builds Developer Edition and exercises the changed behavior through the matching Lanista session. Add exact `covers` paths to the journey that asserts the behavior. Report the resulting evidence and any outstanding desktop, device, or live-provider checks.
 - Keep the app open for QML edits and use Live++ for supported C++ function edits. For a change that needs a restart, close the dev instance and run `dev.bat --rebuild`. Use the platform's documented build for CI, releases, non-Windows targets, and focused test targets.
