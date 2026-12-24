@@ -111,6 +111,7 @@ function pageBeats(pages, n, panels, guess, card, boom) {
 function pacing(pages, before, beat) {
     beat.dwelt = 0
     if (!before || !beat.travel || pages[before.page].start !== pages[beat.page].start) return
+    if (before.whole && beat.whole) return      // both show all of the spread
     if (before.panel && before.panel === beat.panel) beat.dwelt = before.dwelt + before.duration - (before.dwelt ? 0 : before.travel)
     var far = path(pose(pages, before, 1280, 720), pose(pages, beat, 1280, 720)).length
     if (far < .02) return
@@ -120,19 +121,31 @@ function pacing(pages, before, beat) {
 }
 
 // { beats, at (when each starts), first (each page's first beat), total }
-function build(pages, analysed) {
-    var known = 0, spent = 0, n, b, cards = titleCards(pages, analysed)
-    for (n = 0; n < pages.length; ++n) if (analysed[n] && !cards[n]) {
-        ++known
-        pageBeats(pages, n, analysed[n], 0, false, boomOn(pages, analysed, n, cards)).forEach(function(b) { spent += b.duration })
+// `was` is the timeline before the latest page was analysed. No stop reaches past its own spread, so every
+// spread that has not changed keeps the stops it had: a long book is not worked out again for each page.
+function build(pages, analysed, was) {
+    var known = 0, spent = 0, n, b, cards = titleCards(pages, analysed), fresh = []
+    var t = { beats: [], at: [], first: [], total: 0, pages: pages, analysed: analysed, cards: cards, spent: [] }
+    function kept(n) {
+        if (!was || was.pages !== pages) return false
+        for (var q = pages[n].start; q <= pages[n].end; ++q)
+            if (!analysed[q] || was.analysed[q] !== analysed[q] || was.cards[q] !== cards[q]) return false
+        return true
     }
-    var t = { beats: [], at: [], first: [], total: 0 }
+    for (n = 0; n < pages.length; ++n) {
+        if (kept(n)) t.spent[n] = was.spent[n]
+        else if (analysed[n]) {
+            fresh[n] = pageBeats(pages, n, analysed[n], 0, cards[n], boomOn(pages, analysed, n, cards))
+            t.spent[n] = fresh[n].reduce(function(sum, b) { return sum + b.duration }, 0)
+        }
+        if (analysed[n] && !cards[n]) { ++known; spent += t.spent[n] }
+    }
     for (n = 0; n < pages.length; ++n) {
         t.first.push(t.beats.length)
-        var beats = pageBeats(pages, n, analysed[n], known ? spent / known : GUESS, cards[n],
-                              boomOn(pages, analysed, n, cards))
+        var old = kept(n), beats = old ? was.beats.slice(was.first[n], was.first[n + 1])
+            : fresh[n] || pageBeats(pages, n, undefined, known ? spent / known : GUESS)
         for (b = 0; b < beats.length; ++b) {
-            pacing(pages, t.beats[t.beats.length - 1], beats[b])
+            if (!old) pacing(pages, t.beats[t.beats.length - 1], beats[b])
             t.beats.push(beats[b])
             t.at.push(t.total)
             t.total += beats[b].duration

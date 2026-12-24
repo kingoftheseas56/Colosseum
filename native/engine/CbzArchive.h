@@ -76,6 +76,9 @@ public:
     static bool isRar(const QString& archivePath);
     static QVector<CbzPageEntry> imageEntries(const QString& archivePath, Error* error = nullptr);
     static QByteArray readEntry(const QString& archivePath, const QString& entryName, Error* error = nullptr);
+    // The first `limit` bytes of a page, enough for an image's size, without unpacking the rest.
+    // Empty where only a whole page can be read (RAR, a folder).
+    static QByteArray readEntryHead(const QString& archivePath, const QString& entryName, qsizetype limit);
 };
 
 } // namespace MangaTankoban

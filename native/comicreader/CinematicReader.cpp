@@ -67,12 +67,22 @@ QSize sizeOf(QByteArray bytes) {
     return reader.transformation() & QImageIOHandler::TransformationRotate90 ? size.transposed() : size;
 }
 
+// An image says its size near its start. Only one that does not is read whole.
+QSize sizeOf(const CinematicSource &page) {
+    constexpr qsizetype kHead = 64 * 1024;
+    QByteArray head;
+    if (!page.entry.isEmpty()) head = MangaTankoban::ComicArchive::readEntryHead(page.file, page.entry, kHead);
+    else if (QFile file(page.file); file.open(QIODevice::ReadOnly)) head = file.read(kHead);
+    const QSize size = head.isEmpty() ? QSize() : sizeOf(head);
+    return size.isEmpty() ? sizeOf(bytesOf(page)) : size;
+}
+
 QVariantList layout(const QVector<CinematicSource> &sources, int token, bool leftToRight) {
     QVector<PageMeta> metas(sources.size());
     QVariantList out;
     QVector<double> widths;
     for (int i = 0; i < sources.size(); ++i) {
-        const QSize size = sizeOf(bytesOf(sources[i]));
+        const QSize size = sizeOf(sources[i]);
         metas[i].index = i;
         metas[i].sourceSize = size;
         metas[i].detectedSpread = !size.isEmpty() && spreadRatioExceeded(size);

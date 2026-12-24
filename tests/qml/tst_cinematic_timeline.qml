@@ -12,6 +12,20 @@ TestCase {
     readonly property var panels: [{ box: [0, 0, 600, 300], lines: [speech(20), speech(200)] }, { box: [0, 300, 600, 600], lines: [] }]
     function keys(t) { return t.beats.map(b => b.key).join(" ") }
 
+    function test_a_new_page_leaves_the_rest_as_it_was() {
+        const pages = [], panel = n => [{ box: [20, 20, 300 + n, 300], lines: [{ words: [[0, 200], [220, 400]] }], loud: n === 3 ? 5 : 0, busy: .5 },
+                                        { box: [20, 400, 500, 400], lines: [], loud: 0, busy: .3 }]
+        for (let n = 0; n < 9; ++n) { const s = n % 2 ? n : Math.max(0, n - 1); pages.push({ w: 600, start: s, end: n ? s + 1 : 0, x: n % 2 ? 600 : 0 }) }
+        let known = {}, t = T.build(pages, known)
+        for (const n of [4, 3, 0, 8, 1, 2, 7, 5, 6]) {
+            const was = t
+            known = Object.assign({}, known); known[n] = panel(n)
+            t = T.build(pages, known, was)
+            const all = T.build(pages, known)
+            compare(JSON.stringify([t.beats, t.at, t.first, t.total]), JSON.stringify([all.beats, all.at, all.first, all.total]))
+            if (n === 0) verify(t.beats[t.first[3]] === was.beats[was.first[3]], "a finished spread is kept, not redone")
+        }
+    }
     function test_order_and_pace() {
         const t = T.build(pages, { 1: panels })
         compare(keys(t), "0:open 0:wait 0:close 1:open 1:0:0 1:0:1 1:1:0 2:wait 2:close 3:open 3:wait 3:close")

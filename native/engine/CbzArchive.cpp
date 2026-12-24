@@ -681,6 +681,22 @@ QVector<CbzPageEntry> ComicArchive::imageEntries(const QString& archivePath, Err
     return entries;
 }
 
+QByteArray ComicArchive::readEntryHead(const QString& archivePath, const QString& entryName, qsizetype limit)
+{
+    if (limit <= 0 || QFileInfo(archivePath).isDir() || isRar(archivePath)) return {};
+    mz_zip_archive zip{};
+    QFile source(archivePath);
+    if (!openReader(zip, source)) return {};
+    QByteArray head;
+    if (auto* page = mz_zip_reader_extract_file_iter_new(&zip, entryName.toUtf8().constData(), 0)) {
+        head.resize(limit);
+        head.truncate(qsizetype(mz_zip_reader_extract_iter_read(page, head.data(), size_t(limit))));
+        mz_zip_reader_extract_iter_free(page);
+    }
+    mz_zip_reader_end(&zip);
+    return head;
+}
+
 QByteArray ComicArchive::readEntry(const QString& archivePath, const QString& entryName, Error* error)
 {
     Error unused;

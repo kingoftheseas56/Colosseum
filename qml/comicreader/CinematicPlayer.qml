@@ -144,7 +144,7 @@ FocusScope {
             const known = Object.assign({}, root.analysed)
             known[page] = panels
             root.analysed = known
-            const fresh = Timeline.build(root.pages, known)
+            const fresh = Timeline.build(root.pages, known, root.timeline)
             const held = root.beat, at = Timeline.relocate(fresh, held)
             if (fresh.beats[at].key !== held.key) root.elapsed = 0
             root.timeline = fresh
