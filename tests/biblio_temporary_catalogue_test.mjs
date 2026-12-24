@@ -66,6 +66,7 @@ const detail = {
     abRows: [edition], audioResults: [edition], localRecordings: [], pairKey: 'work', audiobookBayEnabled: true, book: {title: 'Verity', author},
     audiobookBridge: {workId: 'silo'}, audiobookBusy: () => false, localPath: 'book.epub',
     audiobooksRef: {downloadRecording(r) {request = r; return true;}, isDownloaded: () => true},
+    audiobookRequest: row => invoke('audiobookRequest', detail, row),
     refreshLocal() {}, _invalidateReadIntent() {}, loadAudiobookSources() {},
     readAlongRequested(book, recording) {opened = [book.path, recording];}
 };

@@ -337,6 +337,8 @@ Item {
     signal openExtensionsRequested()
     property var audiobookBridge: null
     signal audiobookBridgeRequested(var bridge)
+    property var audioStreamsRef: typeof AudiobookStreams !== "undefined" ? AudiobookStreams : null
+    signal audiobookListenRequested(var request)      // out of its torrent, without downloading
     signal readAlongRequested(var ebook, string recordingKey)
     readonly property string selectedRecording: audioRecordingKey || audiobookBridge?.recordingKey || ""
     readonly property bool canReadAndListen: !!localPath && !!selectedRecording && !pendingReadActive
@@ -1296,6 +1298,21 @@ Item {
         if (audiobooksRef?.setDefaultRecording && audiobooksRef.setDefaultRecording(pairKey, key))
             loadAudiobookSources()
     }
+    // A collection has to be searched for this book first, so it can only be downloaded.
+    function canListenLive(row) {
+        return !!audioStreamsRef && !!row?.infoHash && !row.request?.selectFromPack && !row.request?.bundle
+    }
+    function audiobookRequest(row) {
+        const bookId = (detail.localPath && typeof Reader2Bridge !== 'undefined') ? Reader2Bridge.bookKey(detail.localPath) : ""
+        return row.request?.sourceKind === "tankorent"
+            ? Object.assign({}, row.request, {bookId: bookId, bookPath: detail.localPath}) : {
+            pairKey: detail.pairKey, recordingKey: detail.pairKey + "#src:" + row.infoHash,
+            infoHash: row.infoHash, trackers: row.trackers || [],
+            workId: detail.audiobookBridge?.workId || "", title: detail.book.title, author: detail.book.author,
+            sourceKind: "abb", sourceRef: row.slug, narrators: row.narrators, language: row.language,
+            abridgement: row.abridgement, format: row.format, bookId: bookId, bookPath: detail.localPath
+        }
+    }
     function activateAudiobookRow(row) {
         if (!row || !row.infoHash) return
         row = detail.audioResults.find(item => item.slug === row.slug && item.infoHash === row.infoHash)
@@ -1305,7 +1322,6 @@ Item {
         abCol.syncStatus()
         if (detail.audiobookBusy(abCol.abState)) return
         if (!(torrent ? detail.tankorentEnabled : detail.audiobookBayEnabled) || !detail.audiobooksRef) return
-        const bookId = (detail.localPath && typeof Reader2Bridge !== 'undefined') ? Reader2Bridge.bookKey(detail.localPath) : ""
         const recording = detail.pairKey + "#src:" + row.infoHash
         if (detail.localRecordings.some(copy => copy.recordingKey === recording)) {
             chooseRecording(recording)
@@ -1313,13 +1329,7 @@ Item {
             return
         }
         abCol.failure = ""; abCol.abActiveSlug = row.slug; abCol.abState = "resolving"
-        if (!detail.audiobooksRef.downloadRecording(torrent
-                ? Object.assign({}, row.request, {bookId: bookId, bookPath: detail.localPath}) : {
-            pairKey: detail.pairKey, recordingKey: recording, infoHash: row.infoHash, trackers: row.trackers || [],
-            workId: detail.audiobookBridge?.workId || "", title: detail.book.title, author: detail.book.author,
-            sourceKind: "abb", sourceRef: row.slug, narrators: row.narrators, language: row.language,
-            abridgement: row.abridgement, format: row.format, bookId: bookId, bookPath: detail.localPath
-        })) {
+        if (!detail.audiobooksRef.downloadRecording(detail.audiobookRequest(row))) {
             if (abCol.abState === "resolving") abCol.syncStatus(recording)
             return
         }
@@ -2351,6 +2361,7 @@ Item {
                             headings: true
                             bookSource: true
                             singleAction: true
+                            liveColumn: !!detail.audioStreamsRef
                             visible: width >= 620 && detail.filteredAudio.length > 0
                             width: parent.width
                         }
@@ -2496,6 +2507,11 @@ Item {
                                     compatibilityWarning: status === "failed" ? abCol.failure : ""
                                     extra: [entry.narrators?.length ? qsTr("Narrated by %1").arg(entry.narrators.join(", ")) : "",
                                             entry.abridgement, entry.request?.selectFromPack ? qsTr("Collection · check for this book") : ""]
+                                    liveColumn: !!detail.audioStreamsRef
+                                    liveAvailable: status !== "done" && detail.canListenLive(entry)
+                                    liveFirst: Number(entry.seeders ?? 1) > 0
+                                    liveLabel: qsTr("Listen without downloading")
+                                    onLiveRequested: detail.audiobookListenRequested(detail.audiobookRequest(entry))
                                     onChosen: detail.activateAudiobookRow(entry)
                                     onCancelled: detail.cancelAudiobookSource()
                                     onDeleted: detail.deleteAudiobookSource(entry)

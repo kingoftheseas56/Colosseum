@@ -7642,6 +7642,7 @@ Window {
             item.audiobookBridgeRequested.connect(function(bridge) {
                 win.openAudiobookBridge(bridge, bridge.recordingKey, null, false)
             })
+            item.audiobookListenRequested.connect(function(request) { audiobookFlow.listenLive(request) })
             item.book = Qt.binding(function() { return bookLayer.book })
             item.backRequested.connect(win.closeBook)
             item.minimizeRequested.connect(win.minimizeShell)

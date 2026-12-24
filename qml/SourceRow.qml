@@ -41,6 +41,7 @@ Item {
     // the one to press first.
     property bool liveAvailable: false
     property bool liveFirst: false
+    property bool liveColumn: false      // a singleAction list, headings too, keeps room for the live button
     property string liveLabel: ""
     signal liveRequested()
 
@@ -133,6 +134,7 @@ Item {
     readonly property int sizeWidth: stackedMetadata ? 0 : narrow ? 48 : 92
     readonly property int seedWidth: stackedMetadata ? 0 : narrow ? 60 : 96
     readonly property int rowExtras: (cancelAvailable ? 1 : 0) + (deleteAvailable ? 1 : 0)
+        + (liveColumn ? 1 : 0)
     readonly property int actionWidth: (singleAction ? 54 : narrow ? 116 : 150) + rowExtras * (narrow ? 38 : 44)
 
     implicitHeight: headings ? 30 : Math.max(40, content.implicitHeight) + 22

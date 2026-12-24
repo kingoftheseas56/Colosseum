@@ -453,6 +453,40 @@ TestCase {
             compare(status.text, error || "No matching Tankorent editions")
         }
     }
+    SignalSpy { id: listenLive; signalName: "audiobookListenRequested" }
+    function test_audiobook_sources_play_without_downloading() {
+        extensions.setRows([{id:"colosseum.well.indexers",enabled:true}])
+        const item = page(extensions, promptHost.contentItem)
+        item.audioTorrentsRef = audioTorrent
+        item.audioStreamsRef = suite
+        listenLive.target = item
+        listenLive.clear()
+        item.showSources("audio")
+        const hash = "a".repeat(40), pack = "b".repeat(40), abb = "c".repeat(40)
+        audioTorrent.searchProgress(item.audioTorToken, [
+            {title:"Single", seeders:5, request:{sourceKind:"tankorent",infoHash:hash,pairKey:item.pairKey,
+                                                 recordingKey:item.pairKey + "#src:" + hash}},
+            {title:"Pack", seeders:5, request:{sourceKind:"tankorent",infoHash:pack,selectFromPack:true}}])
+        item.abRows = [{slug:"abb",infoHash:abb,narrators:[]}]
+        const live = [hash, pack, abb].map(wanted => {
+            const at = item.filteredAudio.findIndex(row => row.infoHash === wanted)
+            const provider = wanted === abb ? "AudioBookBay" : "Tankorent"      // ebook rows share the index
+            return findChild(findChild(item, "biblioSourceDownload_" + provider + "_" + at).parent, "sourceLive_" + at)
+        })
+        tryVerify(() => live[0].visible)
+        const seeds = findChild(live[0].parent.parent.parent, "sourceSeeders_0")
+        verify(!!seeds)
+        tryVerify(() => seeds.mapToItem(item, seeds.width, 0).x < live[0].mapToItem(item, 0, 0).x)
+        verify(!live[1].visible)        // has to be searched for the book first
+        verify(live[2].visible)
+        const before = audiobooks.downloads
+        live[0].triggered()
+        compare(listenLive.signalArguments[0][0].infoHash, hash)
+        live[2].triggered()
+        compare(listenLive.signalArguments[1][0].sourceKind, "abb")
+        compare(listenLive.signalArguments[1][0].recordingKey, item.pairKey + "#src:" + abb)
+        compare(audiobooks.downloads, before)
+    }
     function test_tankorent_during_abb_outage() {
         extensions.setRows([{id:"colosseum.well.indexers",enabled:true}])
         const item = page(extensions)
