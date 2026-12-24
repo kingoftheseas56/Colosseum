@@ -19,7 +19,7 @@ function fitScale(width, height) {
 function stageGeometry(width, height, zoom) {
     var w = Math.max(0, finite(width, 0));
     var h = Math.max(0, finite(height, 0));
-    var scale = fitScale(w, h) * clamp(zoom, 1, 2);
+    var scale = fitScale(w, h) * clamp(zoom, 1, 4);
     return {
         width: 1672 * scale, height: 941 * scale,
         x: Math.max(0, (w - 1672 * scale) / 2),

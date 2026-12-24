@@ -19,6 +19,7 @@ FocusScope {
     property url chartSource: Qt.resolvedUrl("ParadiseChart.qml")
     property real shellChromeInset: 172
     property real zoom: 1
+    readonly property real maximumZoom: narrowPortrait ? 4 : 2
     property bool indexVisible: false
     property bool previewVisible: false
     property string selectedMarkerId: ""
@@ -162,7 +163,7 @@ FocusScope {
     }
 
     function setZoom(value) {
-        var next = Geometry.clamp(value, 1, 2)
+        var next = Geometry.clamp(value, 1, root.maximumZoom)
         var scroll = Geometry.zoomScroll(mapViewport.width, mapViewport.height, root.zoom,
                                          next, mapViewport.contentX, mapViewport.contentY)
         mapViewport.cancelFlick()
@@ -246,7 +247,7 @@ FocusScope {
     onWidthChanged: viewportRefresh.restart()
     onHeightChanged: viewportRefresh.restart()
     onZoomChanged: {
-        if (!isFinite(root.zoom) || root.zoom < 1 || root.zoom > 2) root.zoom = Geometry.clamp(root.zoom, 1, 2)
+        if (!isFinite(root.zoom) || root.zoom < 1 || root.zoom > root.maximumZoom) root.zoom = Geometry.clamp(root.zoom, 1, root.maximumZoom)
         viewportRefresh.restart()
     }
     onVisibleChanged: {
@@ -285,7 +286,7 @@ FocusScope {
         boundsBehavior: Flickable.StopAtBounds
         contentWidth: Math.max(width, mapStage.width)
         contentHeight: Math.max(height, mapStage.height)
-        interactive: root.zoom > 1
+        interactive: root.zoom > 1 && !mapGestures.pinching
         onContentXChanged: previewGeometryRefresh.restart()
         onContentYChanged: previewGeometryRefresh.restart()
         ScrollBar.vertical: ScrollBar { policy: root.zoom > 1 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff; palette.highlight: "#a58754" }
@@ -369,6 +370,14 @@ FocusScope {
                 }
             }
         }
+    }
+
+    OnePieceMapGestures {
+        id: mapGestures
+        host: root
+        viewport: mapViewport
+        stage: mapStage
+        maximumZoom: root.maximumZoom
     }
 
     Row {

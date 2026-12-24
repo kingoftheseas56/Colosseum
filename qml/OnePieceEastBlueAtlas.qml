@@ -14,6 +14,7 @@ FocusScope {
 
     property bool reducedMotion: false
     property real zoom: 1.0
+    readonly property real maximumZoom: narrowPortrait ? 4 : 2
     property string selectedMarkerId: ""
     property var selectedArc: null
     property bool previewVisible: false
@@ -323,7 +324,7 @@ FocusScope {
         boundsBehavior: Flickable.StopAtBounds
         contentWidth: Math.max(mapStage.width, width)
         contentHeight: Math.max(mapStage.height, height)
-        interactive: root.zoom > 1.0
+        interactive: root.zoom > 1.0 && !mapGestures.pinching
         onContentXChanged: root.schedulePreviewGeometry()
         onContentYChanged: root.schedulePreviewGeometry()
 
@@ -528,6 +529,14 @@ FocusScope {
         }
     }
 
+    OnePieceMapGestures {
+        id: mapGestures
+        host: root
+        viewport: mapViewport
+        stage: mapStage
+        maximumZoom: root.maximumZoom
+    }
+
     Row {
         id: zoomTools
         objectName: "eastBlueZoomTools"
@@ -567,7 +576,7 @@ FocusScope {
             hoverEnabled: true
             font.family: atlasBodyFont.name
             contentItem: Text { text: zoomInButton.text; font.family: atlasBodyFont.name; font.pixelSize: 14; color: zoomInButton.palette.buttonText; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-            onClicked: root.zoom = Math.min(2.0, root.zoom + 0.25)
+            onClicked: root.zoom = Math.min(root.maximumZoom, root.zoom + 0.25)
         }
     }
 

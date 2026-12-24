@@ -40,8 +40,10 @@ Column {
         selections = next
     }
 
-    function turn(direction) {
-        const index = Math.max(0, Math.min(posters.length - 1, position + direction))
+    function turn(direction) { show(position + direction) }
+
+    function show(target) {
+        const index = Math.max(0, Math.min(posters.length - 1, target))
         if (index === position) return
         const next = positions.slice()
         next[series] = index
@@ -91,9 +93,18 @@ Column {
         readonly property real perspective: posterWidth * (wide ? 3.9 : 2.53)
         readonly property real originX: Math.min(width * 1.05, front + posterWidth * (wide ? 2.32 : 2.75))
         readonly property real depth: Math.min(15, Math.max(5, width * 0.012))
-        property real track: root.position
+        // How far the hand travels per poster: from the second poster's place on the wall to the first's.
+        readonly property real stride: Math.max(60, wallX(posterWidth * (wide ? 1.12 : 1.16)) - wallX(0))
+        function wallX(along) {
+            const distance = 1 + (along * sine - depth * cosine) / perspective
+            return originX + (front + along * cosine + depth * sine - originX) / distance
+        }
+        property bool held: false
+        property bool glides: true
+        property real heldTrack: 0
+        property real track: held ? heldTrack : root.position
         Behavior on track {
-            enabled: !root.reducedMotion
+            enabled: stage.glides && !root.reducedMotion
             NumberAnimation { duration: 560; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 0.75, 0.24, 1, 1, 1] }
         }
 
@@ -194,10 +205,39 @@ Column {
             }
         }
         DragHandler {
+            id: wallDrag
+            objectName: "wizardingCinemaDrag"
             target: null
             yAxis.enabled: false
-            onActiveChanged: if (!active && Math.abs(activeTranslation.x) > 35)
-                root.turn(activeTranslation.x < 0 ? 1 : -1)
+            property real from: 0
+            property real travel: 0
+            property real speed: 0
+            property double movedAt: 0
+            onActiveTranslationChanged: if (active) {
+                travel = activeTranslation.x
+                speed = centroid.velocity.x
+                movedAt = Date.now()
+                stage.heldTrack = Math.max(-0.25, Math.min(root.posters.length - 0.75, from - travel / stage.stride))
+            }
+            onActiveChanged: {
+                if (active) {
+                    from = stage.track
+                    travel = 0
+                    speed = 0
+                    stage.glides = false
+                    stage.heldTrack = from
+                    stage.held = true
+                    return
+                }
+                // A quick throw carries on past the finger; a short pull still turns one poster.
+                const thrown = Date.now() - movedAt < 80 ? Math.max(-3, Math.min(3, speed * 0.18 / stage.stride)) : 0
+                let target = Math.round(stage.heldTrack - thrown)
+                if (target === root.position && Math.abs(travel) > 35)
+                    target += travel < 0 ? 1 : -1
+                root.show(target)
+                stage.glides = true
+                stage.held = false
+            }
         }
         Repeater {
             model: [-1, 1]

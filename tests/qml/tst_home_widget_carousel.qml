@@ -338,6 +338,33 @@ Item {
             compare(carousel.currentIndex, 2)
         }
 
+        function test_mouse_drag_moves_the_slide_and_never_opens_it() {
+            carousel.active = true
+            carousel.reducedMotion = false
+            widget(0, "homeWidgetTankoban")
+            const y = 170
+            mousePress(carousel, 500, y)
+            for (let x = 490; x >= 380; x -= 10) mouseMove(carousel, x, y, 8)
+            verify(carousel.slideOffset < -60, "the slide follows the mouse: " + carousel.slideOffset)
+            mouseRelease(carousel, 380, y)
+            widget(1, "homeWidgetTheatre")
+            tryCompare(carousel, "slideOffset", 0)
+            compare(worldSpy.count, 0)
+
+            mousePress(carousel, 300, y)
+            for (let x = 310; x <= 420; x += 10) mouseMove(carousel, x, y, 8)
+            mouseRelease(carousel, 420, y)
+            widget(0, "homeWidgetTankoban")
+            tryCompare(carousel, "slideOffset", 0)
+
+            mousePress(carousel, 300, y)
+            for (let x = 295; x >= 270; x -= 5) mouseMove(carousel, x, y, 8)
+            mouseRelease(carousel, 270, y)
+            tryCompare(carousel, "slideOffset", 0)
+            compare(carousel.currentIndex, 0, "a small nudge springs back")
+            compare(worldSpy.count, 0)
+        }
+
         function test_tankoban_covers_fit_the_compact_widget() {
             carousel.mangaBooks = Array(5).fill({ title: "Fixture manga", cover: "",
                                                 c1: "#634965", c2: "#251c40" })

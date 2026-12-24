@@ -69,6 +69,52 @@ Item {
         selectPage((currentIndex + step + widgetCount) % widgetCount, moveFocus)
     }
 
+    // The slide follows the hand, leaves the way it was thrown, and the next one arrives behind it.
+    property real slideOffset: 0
+    property int slideStep: 0
+    property bool slideFocus: false
+
+    function releaseSlide(distance: real): void {
+        const step = Math.abs(distance) >= 48 ? (distance < 0 ? 1 : -1) : 0
+        if (!step || carousel.reducedMotion) {
+            if (step) selectAdjacent(step, scene.activeFocus)
+            if (carousel.reducedMotion) slideOffset = 0
+            else slideBack.restart()
+            return
+        }
+        slideStep = step
+        slideFocus = scene.activeFocus
+        slideOut.restart()
+    }
+    function arriveSlide(): void {
+        if (slideStep && !slideOut.running && scene.status !== Loader.Loading) {
+            slideStep = 0
+            slideBack.restart()
+        }
+    }
+
+    NumberAnimation {
+        id: slideOut
+        target: carousel
+        property: "slideOffset"
+        to: -carousel.slideStep * carousel.width
+        duration: 150
+        easing.type: Easing.InQuad
+        onFinished: {
+            carousel.slideOffset = carousel.slideStep * carousel.width * 0.5
+            carousel.selectAdjacent(carousel.slideStep, carousel.slideFocus)
+            Qt.callLater(carousel.arriveSlide)
+        }
+    }
+    NumberAnimation {
+        id: slideBack
+        target: carousel
+        property: "slideOffset"
+        to: 0
+        duration: 240
+        easing.type: Easing.OutCubic
+    }
+
     function selectPage(index: int, moveFocus: bool): void {
         currentIndex = index
         if (autoAdvance.running)
@@ -108,6 +154,7 @@ Item {
             // Give the reel its first result before replacing it and cancelling its requests.
             && !(carousel.currentIndex === 1 && scene.item && scene.item.loading && !scene.item.stills.length)
             && !scene.activeFocus && !carouselHover.hovered && !carouselPress.pressed && !swipe.active
+            && !carousel.slideStep
         onTriggered: carousel.selectAdjacent(1, false)
     }
 
@@ -115,6 +162,8 @@ Item {
         id: scene
         objectName: "homeWidgetScene"
         anchors.horizontalCenter: carousel.horizontalCenter
+        anchors.horizontalCenterOffset: carousel.slideOffset
+        onStatusChanged: carousel.arriveSlide()
         width: carousel.currentIndex === 3 ? Math.min(1180, carousel.width) : carousel.width
         active: carousel.active
         sceneComponents: carousel.widgets
@@ -123,14 +172,18 @@ Item {
         DragHandler {
             id: swipe
             target: null
-            acceptedDevices: PointerDevice.TouchScreen
+            enabled: !carousel.slideStep
             yAxis.enabled: false
+            onActiveTranslationChanged: if (active) {
+                slideBack.stop()
+                carousel.slideOffset = carousel.reducedMotion ? 0 : activeTranslation.x
+            }
             onGrabChanged: (transition, point) => {
-                if (transition !== PointerDevice.UngrabExclusive)
-                    return
-                const distance = point.position.x - point.pressPosition.x
-                if (Math.abs(distance) >= 48)
-                    carousel.selectAdjacent(distance < 0 ? 1 : -1, scene.activeFocus)
+                // The scene moves with the hand, so measure against the window.
+                if (transition === PointerDevice.UngrabExclusive)
+                    carousel.releaseSlide(point.scenePosition.x - point.scenePressPosition.x)
+                else if (transition === PointerDevice.CancelGrabExclusive)
+                    carousel.releaseSlide(0)
             }
         }
     }
