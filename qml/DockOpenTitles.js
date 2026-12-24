@@ -16,6 +16,7 @@ function describe(record, store) {
         progress: Math.max(0, Math.min(1, Number(saved.progress) || 0)),
         world: kind === "browser" ? "feria" : String(rec.appType || ""),
         mode: kind === "audiobook" || kind === "readAlong" ? kind : "",
+        cinematic: kind === "comic" && target.cinematic === true,
         icon: String(rec.groupIcon || "")
     }
     if (info.mode) {
@@ -29,7 +30,8 @@ function progressFor(rec, target, kind, store) {
     if (!store) return null
     if (kind === "movie") return store.get("video", String(target.subId || target.id || ""))
     if (kind === "comic") {
-        const id = String(target.seriesId || target.id || "")
+        // Cinematic Reading keeps its own place in the book.
+        const id = (target.cinematic === true ? "cinematic:" : "") + String(target.seriesId || target.id || "")
         for (const each of ["manga", "comic"]) {
             const found = store.get(each, id)
             if (found && found.id) return found

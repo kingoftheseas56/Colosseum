@@ -64,18 +64,21 @@ Item {
             sources: tile.info.cover ? [tile.info.cover] : []
         }
         // The same book can be open to read, read along and listen: the badge tells them apart.
+        // So can the same comic, read or played: Cinematic Reading wears its own, a size up to stay legible.
         AppTile {
             objectName: "dockTitleMode"
-            visible: !!tile.info.mode
-            x: 19; y: 19
-            width: 15; height: 15
-            radius: 5
-            iconScale: 0.74
-            readonly property var colors: TabIcons.worldTileColors("biblio", theme)
+            visible: !!tile.info.mode || !!tile.info.cinematic
+            x: tile.info.cinematic ? 17 : 19; y: x
+            width: tile.info.cinematic ? 19 : 15; height: width
+            radius: tile.info.cinematic ? 6 : 5
+            iconScale: tile.info.cinematic ? 0.76 : 0.74
+            readonly property var colors: tile.info.cinematic ? ["#f9b51e", "#b87a10"]
+                : TabIcons.worldTileColors("biblio", theme)
             face: colors[0]
             deep: colors[1]
             lit: true
-            iconSource: tile.info.mode === "audiobook" ? Qt.resolvedUrl("../assets/icons/tabs/audiobooks.svg")
+            iconSource: tile.info.cinematic ? Qt.resolvedUrl("../assets/icons/cinematic-dock.svg")
+                : tile.info.mode === "audiobook" ? Qt.resolvedUrl("../assets/icons/tabs/audiobooks.svg")
                 : tile.info.mode === "readAlong" ? Qt.resolvedUrl("../assets/icons/read-along.svg") : ""
         }
     }

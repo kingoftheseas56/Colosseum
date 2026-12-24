@@ -230,7 +230,9 @@ FocusScope {
         saveSoon.stop()
         if (!progress || !held || !loaded || !seriesId.length || opening > 0) return
         const entry = ComicReaderState.progressPayload({
-            seriesId: progressId, kind: held.kind, seriesTitle: seriesTitle, label: held.label,
+            seriesId: progressId, kind: held.kind, seriesTitle: seriesTitle,
+            // A chapter opened before its list arrived learns its name later.
+            label: held.chapterId === chapterId ? chapterLabel : held.label,
             cover: seriesCover, page: current + 1, max: pages.length, chapterId: held.chapterId,
             style: "double_page", maxSeen: Math.max(maxSeen, current + 1 < pages.length ? current + 1 : 0),
             chapterNumber: held.number

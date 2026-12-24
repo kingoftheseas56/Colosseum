@@ -54,6 +54,12 @@ Item {
             compare([info.cover, info.place], ["m.jpg", "Chapter 4"])
             info = Titles.describe({ appType: "biblio", contentKind: "readAlong", title: "Read Along · B", target: { path: "/b", book: { title: "B", cover: "b.jpg" } } }, store)
             compare([info.name, info.mode, info.cover], ["B", "readAlong", "b.jpg"])
+            // Played, not read: its own mark and its own place, and the cover stays.
+            const both = { get: (kind, id) => id === "m" ? { id: "m", sub: "Chapter 4", cover: "m.jpg" }
+                : id === "cinematic:m" && kind === "comic" ? { id: id, sub: "Chapter 2", cover: "m.jpg" } : {} }
+            info = Titles.describe({ appType: "tankoban", contentKind: "comic", title: "M", target: { seriesId: "m", cinematic: true } }, both)
+            compare([info.cinematic, info.mode, info.cover, info.place], [true, "", "m.jpg", "Chapter 2"])
+            verify(!Titles.describe({ contentKind: "comic", target: { seriesId: "m" } }, both).cinematic)
             compare(Titles.describe(null, null).name, "")
         }
         function test_longNamesShrinkFirst() {

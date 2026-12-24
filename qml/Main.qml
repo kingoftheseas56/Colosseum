@@ -5319,7 +5319,7 @@ Window {
     // An issue being streamed also names the page that can stream it again.
     function openComicSession(title, seriesId, chapterId, entryKind, cinematic, seriesPage, cover) {
         const target = { "title": title || "", "seriesId": seriesId || "", "chapterId": chapterId || "",
-                         "entryKind": entryKind || "" }
+                         "entryKind": entryKind === "tankoban" ? "tankoban" : "" }
         if (cinematic === true) target.cinematic = true
         if (seriesPage) Object.assign(target, { seriesPage: seriesPage, cover: cover || "" })
         Sessions.openOrSwitch({
