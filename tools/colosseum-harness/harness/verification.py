@@ -101,6 +101,21 @@ def find_ctest_runner(root: Path, build=None) -> str | None:
     return (build or select_build(root)).command("CMAKE_CTEST_COMMAND", "ctest")
 
 
+def ctest_environment(tree) -> dict[str, str] | None:
+    """Add the library folders a check needs, read from the build's CMake cache."""
+    qt_dir = tree.settings.get("Qt6_DIR", "")
+    if not qt_dir or qt_dir.endswith("-NOTFOUND"):
+        return None
+    env = os.environ.copy()
+    qt = Path(qt_dir).parents[2]  # <qt>/lib/cmake/Qt6
+    prefixes = [tree.settings.get(key) for key in ("MPVQT_PREFIX", "LIBMPV_PREFIX")]
+    folders = [qt / "bin", *(Path(value) / "bin" for value in prefixes if value), tree.directory]
+    env["PATH"] = os.pathsep.join([*(str(f) for f in folders if f.is_dir()), env.get("PATH", "")])
+    env.setdefault("QML_IMPORT_PATH", str(qt / "qml"))
+    env.setdefault("QT_PLUGIN_PATH", str(qt / "plugins"))
+    return env
+
+
 class Discovery:
     """Lazy, request-local inventory. Reopen the live tree across execution boundaries."""
 
@@ -645,7 +660,7 @@ def execute(root: Path, item: dict[str, Any], dry_run: bool) -> dict[str, Any]:
         return data
     try:
         registration = item.get("registration", {})
-        build_before = None
+        build_before = tree = None
         if item.get("kind") == "ctest" and registration.get("buildDirectory"):
             tree = validate_build(root, Path(registration["buildDirectory"]),
                                   configuration=registration.get("configuration"))
@@ -683,6 +698,8 @@ def execute(root: Path, item: dict[str, Any], dry_run: bool) -> dict[str, Any]:
             env.update(item["environment"])
             proc = subprocess.run(argv, cwd=root, env=env, text=True, encoding="utf-8",
                                   errors="replace", capture_output=True, timeout=1800)
+        elif tree is not None and (qt_env := ctest_environment(tree)):
+            proc = run(argv, root, 1800, env=qt_env)
         else:
             proc = run(argv, root, 1800)
         data.update({"exitCode": proc.returncode, "stdout": proc.stdout, "stderr": proc.stderr,

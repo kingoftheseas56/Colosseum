@@ -54,11 +54,11 @@ def resolve_root(explicit: str | None) -> Path:
         [str(p) for p in candidates],
     )
 
-def run(argv: list[str], cwd: Path, timeout: int = 120) -> subprocess.CompletedProcess[str]:
+def run(argv: list[str], cwd: Path, timeout: int = 120, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
             argv, cwd=str(cwd), capture_output=True,
-            text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False,
+            text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False, env=env,
         )
     except FileNotFoundError as exc:
         raise HarnessError("RUNNER_MISSING", f"Runner not found: {argv[0]}", argv) from exc

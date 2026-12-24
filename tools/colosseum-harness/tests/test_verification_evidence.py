@@ -206,6 +206,32 @@ class VerificationEvidenceTests(unittest.TestCase):
         self.assertEqual(actual["status"], "PASSED", actual)
         self.assertEqual(actual["testCounts"]["selected"], 1)
 
+    def test_ctest_run_gets_qt_paths_from_the_build_cache(self):
+        runner = shutil.which("ctest")
+        if not runner:
+            self.skipTest("CTest is absent on this host.")
+        build = self.root / "build"
+        cache = write_cache(self.root, build)
+        qt = self.root / "fakeqt"
+        (qt / "bin").mkdir(parents=True)
+        with cache.open("a", encoding="utf-8") as stream:
+            stream.write(f"Qt6_DIR:PATH={(qt / 'lib' / 'cmake' / 'Qt6').as_posix()}\n")
+        script = build / "needs_qt.py"
+        script.write_text(
+            "import os\n"
+            "assert 'fakeqt' in os.environ['PATH']\n"
+            "assert os.environ['QML_IMPORT_PATH'].endswith('qml')\n"
+            "assert os.environ['QT_PLUGIN_PATH'].endswith('plugins')\n", encoding="utf-8")
+        executable = Path(sys.executable).as_posix()
+        (build / "CTestTestfile.cmake").write_text(
+            f'add_test([=[fixture.qt]=] "{executable}" "{script.as_posix()}")\n', encoding="utf-8")
+        os.environ["COLOSSEUM_BUILD_DIR"] = str(build)
+        os.environ["CTEST_COMMAND"] = runner
+        os.environ.pop("QML_IMPORT_PATH", None)
+        os.environ.pop("QT_PLUGIN_PATH", None)
+        actual = verification.execute(self.root, verification.resolve_test(self.root, "fixture.qt"), False)
+        self.assertEqual(actual["status"], "PASSED", actual)
+
     def test_no_verification_snapshot_is_incomplete(self):
         receipt, _, _ = self.make_receipt()
         self.assertIn("RUN_SOURCE_NOT_VERIFIED", self.codes(receipt))
