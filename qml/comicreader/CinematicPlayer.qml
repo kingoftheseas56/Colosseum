@@ -156,8 +156,10 @@ FocusScope {
     }
     // A page counts as read once its last stop has been left behind.
     function seen(page) { maxSeen = Math.max(maxSeen, page + 1) }
-    Timer { id: saveSoon; interval: 600; onTriggered: root.record() }
-    function record() {
+    // While it plays the place is kept quietly: telling the app rebuilds every Continue tile, which
+    // stopped the camera for a fifth of a second on each page. Leaving tells it.
+    Timer { id: saveSoon; interval: 600; onTriggered: root.record(true) }
+    function record(quietly) {
         saveSoon.stop()
         if (!progress || !held || !loaded || !seriesId.length || opening > 0) return
         const entry = ComicReaderState.progressPayload({
@@ -168,7 +170,8 @@ FocusScope {
         })
         entry.resume.cinematic = true
         entry.resume.seriesId = seriesId
-        progress.record(entry)
+        if (quietly) progress.recordSilent(entry)
+        else progress.record(entry)
     }
 
     // ---- the clock ----

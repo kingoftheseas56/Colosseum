@@ -27,7 +27,9 @@ TestCase {
         property var kept: ({})
         property string asked: ""
         function get(kind, id) { asked = id; return kept }
-        function record(entry) { last = entry }
+        property int told: 0
+        function record(entry) { last = entry; ++told }
+        function recordSilent(entry) { last = entry }
     }
     Component {
         id: player
@@ -264,6 +266,16 @@ TestCase {
         compare(p.elapsed, 0, "the story itself stays put")
         p.playing = true
         verify(!p.choosing && p.sample === null)
+    }
+    // Turning pages keeps the place without waking the rest of the app; leaving tells it once.
+    function test_saves_quietly_while_reading() {
+        const p = start()
+        const before = history.told
+        p.go(p.timeline.first[1])
+        tryVerify(() => history.last && history.last.resume.page === 2, 3000)
+        compare(history.told, before)
+        p.destroy()
+        tryCompare(history, "told", before + 1)
     }
     function test_bubbles_wait_empty() {
         const p = createTemporaryObject(player, test)
