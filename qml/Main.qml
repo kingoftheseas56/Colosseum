@@ -6552,16 +6552,6 @@ Window {
                 revealed: !boot.visible
             }
 
-            // ---- THE WORLD MAP: every destination by name ----
-            DockWorldMap {
-                id: homeWorldMap
-                portrait: win.narrowPortrait
-                x: win.narrowPortrait ? 14 - contentCol.x : 0
-                width: win.narrowPortrait ? Math.max(0, page.width - 2 * 14) : parent.width
-                height: win.narrowPortrait ? width * aspect : Math.min(width * aspect, Math.max(420, page.height * 0.9))
-                onWorldRequested: world => win.switchWorldFromDockMap(world)
-            }
-
             UniversesSection {
                 id: homeUniverses
                 tributeLayer: win.reducedMotion ? null : universeLayer
@@ -9021,6 +9011,11 @@ Window {
             if (shortcut.key === "sync") return win.desktopPickerUtilities || win.portraitPickerUtilities
             return win.desktopPickerUtilities && (shortcut.key !== "developerTools" || win.dockScreenshot !== null)
         }))
+        pickerMapSlide: Component {
+            DockWorldMap {
+                onWorldRequested: world => win.switchWorldFromDockMap(world)
+            }
+        }
         pickerReducedMotion: win.reducedMotion
         onPickerPickRequested: (medium, entry, returnState) => {
             const open = () => {

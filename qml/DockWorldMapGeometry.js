@@ -69,17 +69,3 @@ var lands = {
         "M120.7,150.7 L123.5,150.4 L128.2,154.3 L128.9,159.1 L127.9,160.0 L126.7,160.0 L124.8,157.0 L122.3,156.4 L120.7,154.9 L120.1,153.7 L120.7,152.5 L120.1,151.3 Z",
     ].join(" ") },
 }
-
-// The same lands arranged for a phone, in a 480 × 1000 map: top-left corner of each.
-var portrait = {
-    tankoban: [0, 0], biblio: [195, 158], theatre: [0, 319], universes: [204, 588],
-    vault: [3, 637], vinyl: [212, 763], feria: [0, 872]
-}
-
-function place(key, tall) {
-    const land = lands[key]
-    if (!tall) return land
-    const x = portrait[key][0], y = portrait[key][1]
-    return { labelX: land.labelX - land.x + x, labelY: land.labelY - land.y + y,
-             x: x, y: y, width: land.width, height: land.height, path: land.path }
-}

@@ -4773,11 +4773,11 @@
           "name": "Main",
           "path": "qml/Main.qml",
           "confidence": "observed",
-          "responsibility": "Home layout: widget carousel, unified Continue rail, World Map, Universes and feedback routing.",
+          "responsibility": "Home layout: widget carousel, unified Continue rail, Universes and feedback routing.",
           "provenance": [
             {
               "path": "qml/Main.qml",
-              "contains": "id: homeWorldMap"
+              "contains": "HomeWidgetCarousel {"
             }
           ]
         },
@@ -11393,7 +11393,7 @@
         "path": "qml/Main.qml",
         "anchor": "DockPickerCatalog {",
         "route": "nested",
-        "note": "Main supplies catalogue and picker utilities; desktop Taskbar instantiates DockPicker. DockWorldMap is Home's World Map (Main id homeWorldMap), not part of the tray since 2026-12-24."
+        "note": "Main supplies catalogue, picker utilities and world map; desktop Taskbar instantiates DockPicker."
       }
     },
     {

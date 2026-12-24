@@ -6,10 +6,7 @@ import "DockWorldMapGeometry.js" as Geometry
 
 Item {
     id: atlas
-    objectName: "homeWorldMap"
-
-    property bool portrait: false   // tall arrangement, readable at phone width
-    readonly property real aspect: chart.height / chart.width
+    objectName: "dockWorldMap"
 
     signal worldRequested(string world)
     property Item firstWorldAction
@@ -26,8 +23,8 @@ Item {
     ]
     readonly property var lands: worlds.map(world => ({
         path: Geometry.lands[world.key].path,
-        x: Geometry.place(world.key, portrait).x,
-        y: Geometry.place(world.key, portrait).y,
+        x: Geometry.lands[world.key].x,
+        y: Geometry.lands[world.key].y,
         locked: world.locked === true
     }))
 
@@ -39,19 +36,19 @@ Item {
             firstWorldAction.forceActiveFocus(Qt.TabFocusReason)
     }
 
+    DockWorldMapMaterial { anchors.fill: parent }
+
     Item {
         id: chart
         anchors.centerIn: parent
-        width: atlas.portrait ? 480 : 932
-        height: atlas.portrait ? 1000 : 544
+        width: 932
+        height: 544
         scale: Math.max(0, Math.min(atlas.width / width, atlas.height / height))
         visible: scale > 0
 
         DockWorldMapMaterial {
             anchors.fill: parent
             lands: atlas.lands
-            chartWidth: chart.width
-            chartHeight: chart.height
         }
 
         Repeater {
@@ -60,7 +57,7 @@ Item {
             delegate: Item {
                 id: island
                 required property var modelData
-                readonly property var geography: Geometry.place(modelData.key, atlas.portrait)
+                readonly property var geography: Geometry.lands[modelData.key]
                 readonly property bool locked: modelData.locked === true
                 readonly property color ink: locked ? "#382419" : "#2b180e"
                 anchors.fill: chart
@@ -86,7 +83,7 @@ Item {
 
                 Column {
                     id: lettering
-                    objectName: "homeWorldLabel_" + island.modelData.key
+                    objectName: "dockWorldLabel_" + island.modelData.key
                     x: island.geography.labelX - width / 2
                     y: island.geography.labelY - height / 2
                     width: island.modelData.labelWidth
@@ -158,7 +155,7 @@ Item {
 
                 KeyboardAction {
                     id: action
-                    objectName: "homeWorld_" + island.modelData.key
+                    objectName: "dockWorld_" + island.modelData.key
                     anchors.fill: coast
                     containmentMask: QtObject {
                         function contains(point: point): bool {

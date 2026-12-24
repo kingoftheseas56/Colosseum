@@ -86,8 +86,8 @@ const main = fs.readFileSync(root + '/qml/Main.qml', 'utf8').replace(/\r\n/g, '\
 const taskbarSource = fs.readFileSync(root + '/qml/Taskbar.qml', 'utf8');
 const pickerHandler = /^        onPickerPickRequested: \(medium, entry, returnState\) => \{([\s\S]*?)^        \}/m.exec(main);
 if (!pickerHandler) fail('Taskbar picker signal must feed Main with the return state');
-const worldMapHandler = /DockWorldMap\s*\{[^}]*?onWorldRequested:\s*([\s\S]*?)^            \}/m.exec(main);
-if (!worldMapHandler) fail('Home map world selection must be wired in Main');
+const worldMapHandler = /pickerMapSlide:\s*Component\s*\{\s*DockWorldMap\s*\{\s*onWorldRequested:\s*([\s\S]*?)^            \}/m.exec(main);
+if (!worldMapHandler) fail('Dock Map world selection must be wired in Main');
 const biblioSource = fs.readFileSync(root + '/qml/BiblioApi.js', 'utf8').replace(/^\.pragma library\r?$/m, '');
 const BiblioApi = vm.createContext({});
 vm.runInContext(biblioSource, BiblioApi);

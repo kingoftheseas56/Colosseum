@@ -43,9 +43,10 @@ Item {
     property Item pickerScene
     property var pickerPicks: ({})
     property var pickerUtilityShortcuts: []
+    property Component pickerMapSlide
     property bool pickerReducedMotion: false
     readonly property bool pickerShown: visible && open && !autoRevealed && !!pickerScene
-    readonly property int pickerCataloguePage: pickerShown ? picker.deckPage : -1
+    readonly property int pickerCataloguePage: pickerShown && !picker.showingMap ? picker.deckPage : -1
     readonly property bool legacyExpanded: open && !pickerScene
     readonly property bool dockExpanded: pickerShown || legacyExpanded
     readonly property real pickerWidth: Math.max(0, width - leftEdge * 2)
@@ -297,6 +298,7 @@ Item {
         height: Math.max(0, dock.y - 12 - 20)
         picks: bar.pickerPicks
         utilityShortcuts: bar.pickerUtilityShortcuts
+        mapSlide: bar.pickerMapSlide
         reducedMotion: bar.pickerReducedMotion
         mediaAvailable: bar.localMediaAvailable
         activityLabel: bar.activityLabel
