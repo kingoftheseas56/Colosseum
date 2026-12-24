@@ -173,6 +173,36 @@ TestCase {
         verify(seen[1] < last)
         verify(seen[2] < seen[1] || seen[2] === 0)
     }
+    function test_the_line_jumps_anywhere() {
+        const p = start(), line = findChild(p, "cinematicLine"), peek = findChild(p, "cinematicPeek")
+        tryCompare(p, "pull", 1, 3000)
+        verify(p.spreads.length > 1)
+        const to = p.spreads[p.spreads.length - 1]
+        mouseMove(line, line.width / 2, 27)
+        mouseMove(line, line.width - 1, 27)
+        tryVerify(() => peek.shown)
+        compare(findChild(peek, "cinematicPeekNumber").text, String(to + 1))
+        mouseClick(line, line.width - 1, 27)
+        tryCompare(p, "spread", to, 4000)
+        verify(p.paused)
+        mouseClick(line, 1, 27)
+        tryCompare(p, "spread", 0, 4000)
+    }
+    function test_the_navigation_buttons() {
+        const p = start()
+        p.go(p.timeline.beats.findIndex(b => b.key === "0:1:0"))
+        tryCompare(p, "pull", 1, 3000)
+        const back = findChild(p, "cinematicRewind")
+        mouseClick(back, 27, 27)
+        compare(p.beat.key, "0:0:0")
+        verify(p.playing)
+        p.playing = false
+        tryCompare(p, "pull", 1, 3000)
+        next.target = p; next.clear()
+        mouseClick(findChild(p, "cinematicNext"), 27, 27)
+        compare(next.count, 1)
+        compare(next.signalArguments[0][0], "c2")
+    }
     function test_the_mouse_shows_when_moved() {
         const p = start(), pointer = findChild(p, "cinematicPointer")
         p.playing = true
@@ -254,6 +284,7 @@ TestCase {
     }
     function test_glass_does_not_press_play() {
         const p = start()
+        p.rate = 1                          // remembered from one player to the next
         settled(p)
         wait(500)
         mouseClick(findChild(p, "cinematicSpeed"))

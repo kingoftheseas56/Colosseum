@@ -61,6 +61,7 @@ FocusScope {
         property alias drift: root.drift
         property alias pageTurn: root.pageTurn
         property alias shake: root.shake
+        property alias speed: root.rate
     }
     property real opening: 1800                 // ms of loading screen left
     property real ending: -1                    // ms until the next chapter; -1 while reading
@@ -293,6 +294,19 @@ FocusScope {
         flown = 0
         flipTo = by > 0 ? sheet.end + 1 : pages[spread - 1].start
     }
+    // The first page of every spread, along which the navigation line runs.
+    readonly property var spreads: pages.map((p, n) => p.start === n ? n : -1).filter(n => n >= 0)
+    function seek(first) {
+        if (!paused || flipTo >= 0 || first === spread || !pages[first]) return
+        if (ended) { ending = -1; playing = false }
+        flown = 0
+        flipTo = first
+    }
+    function rewind() {
+        if (!paused || flipTo >= 0) return
+        step(-1)
+        playing = true
+    }
     function land() {
         const to = flipTo
         if (to < 0) return
@@ -442,7 +456,8 @@ FocusScope {
             return [v[0], v[1], Math.max(fit, v[2])]   // never far enough back to uncover the paper's edge
         }
         // Paused, the book lies on the wash with room beside it for the glass.
-        readonly property var laid: [sheetWidth / 2, 450, Math.min(.8625 * height / 900, (width - 212) / leaves.bookWidth)]
+        readonly property var laid: [sheetWidth / 2, 450, Math.min(.8 * height / 900, (width - 212) / leaves.bookWidth)]
+        readonly property real hoist: -.036 * height * root.pull      // and a little up, off the navigation
         readonly property var view: root.pull > 0 ? Timeline.path(framed, laid).at(root.pull) : framed
         property SpreadArt leaves: sheetA
         readonly property SpreadArt upcoming: leaves === sheetA ? sheetB : sheetA
@@ -469,6 +484,7 @@ FocusScope {
         Rectangle { anchors.fill: parent; color: "white"; opacity: 1 - root.pull }
         RectangularShadow {
             anchors.centerIn: parent
+            anchors.verticalCenterOffset: stage.hoist
             visible: root.pull > 0 || root.warming
             width: stage.leaves.bookWidth * stage.zoom; height: 900 * stage.zoom
             offset.y: 18; blur: 56
@@ -482,7 +498,7 @@ FocusScope {
             transformOrigin: Item.TopLeft
             scale: stage.zoom
             x: stage.width / 2 - scale * Timeline.inside(stage.view[0], scale, stage.width, stage.sheetWidth) + stage.height * stage.blow.x
-            y: stage.height / 2 - scale * Timeline.inside(stage.view[1], scale, stage.height, 900) + stage.height * stage.blow.y
+            y: stage.height / 2 - scale * Timeline.inside(stage.view[1], scale, stage.height, 900) + stage.height * stage.blow.y + stage.hoist
 
             Rectangle {
                 x: (stage.sheetWidth - width) / 2
@@ -663,6 +679,7 @@ FocusScope {
         Loader {
             id: turner
             anchors.centerIn: parent
+            anchors.verticalCenterOffset: stage.hoist
             active: stage.upcoming.lead !== null   // built ahead: doing it at the turn drops frames
             visible: stage.turned > 0 || root.opening > 0   // drawn once behind the loading screen, so the first turn is smooth
             // Paused it is the book alone, on the wash; playing, its paper reaches the window's edge.
@@ -808,6 +825,95 @@ FocusScope {
                 }
             }
         }
+        // Along the foot: a line back, the whole chapter as one line, and the next chapter.
+        Pane {
+            id: navigation
+            objectName: "cinematicNavigation"
+            shown: root.paused && !root.ended
+            x: (hud.width - width) / 2; y: hud.height - height - 20
+            width: Math.min(580, hud.width - 212); height: 54
+            Symbol {
+                objectName: "cinematicRewind"
+                kind: "seekBack"; accessibleName: qsTr("Back a line")
+                onTriggered: root.rewind()
+            }
+            Symbol {
+                objectName: "cinematicNext"
+                x: parent.width - width
+                enabled: !!root.nextEntry; opacity: enabled ? 1 : .35
+                kind: "nextEpisode"; accessibleName: root.entryKind === "comic" ? qsTr("Next issue") : root.entryKind === "tankoban" ? qsTr("Next volume") : qsTr("Next chapter")
+                onTriggered: root.playNext()
+            }
+            Item {
+                id: rail
+                x: 66; width: parent.width - 132; height: parent.height
+                readonly property int last: Math.max(1, root.spreads.length - 1)
+                readonly property int here: root.spreads.indexOf(root.flipTo >= 0 ? root.flipTo : root.spread)
+                readonly property int over: Timeline.clamp(Math.round(finger.mouseX / width * last), 0, root.spreads.length - 1)
+                readonly property real done: (finger.pressed ? over : Math.max(0, here)) / last
+                readonly property bool lively: finger.containsMouse || finger.pressed
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width; height: rail.lively ? 8 : 4; radius: height / 2
+                    color: "#47ffffff"
+                    Behavior on height { NumberAnimation { duration: 160 } }
+                    Rectangle { width: parent.width * rail.done; height: parent.height; radius: height / 2; color: theme.ink }
+                }
+                Rectangle {
+                    x: parent.width * rail.done - 8; anchors.verticalCenter: parent.verticalCenter
+                    width: 16; height: 16; radius: 8
+                    color: theme.ink
+                    opacity: rail.lively ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: 160 } }
+                }
+                MouseArea {
+                    id: finger
+                    objectName: "cinematicLine"
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onReleased: root.seek(root.spreads[rail.over])
+                }
+            }
+        }
+        // The pages under the mouse on that line, each with its number.
+        Pane {
+            id: peek
+            objectName: "cinematicPeek"
+            readonly property int first: root.spreads[rail.over] ?? -1
+            readonly property var lead: root.pages[first] || null
+            readonly property real reach: lead ? Timeline.spreadWidth(lead, root.pages) : 1200
+            shown: root.paused && !root.ended && rail.lively && !!lead
+            frost: 3; smoke: .46
+            radius: 22
+            width: 170 / 900 * reach + 20; height: 222
+            x: Timeline.clamp(navigation.x + rail.x + rail.width * rail.over / rail.last - width / 2, 26, hud.width - width - 26)
+            y: navigation.y - height - 10
+            Repeater {
+                model: !peek.shown || !peek.lead ? 0 : peek.lead.end - peek.first + 1
+                Item {
+                    id: leaflet
+                    required property int index
+                    readonly property int at: peek.first + index
+                    readonly property var page: root.pages[at] || null
+                    x: 10 + (page ? page.x : 0) * 170 / 900; y: 10
+                    width: (page ? page.w : 0) * 170 / 900; height: 202
+                    Rectangle { width: parent.width; height: 170; color: "#26ffffff" }
+                    Image {
+                        width: parent.width; height: 170
+                        asynchronous: true
+                        source: leaflet.page ? leaflet.page.src : ""
+                        sourceSize.height: 340
+                    }
+                    Text {
+                        objectName: "cinematicPeekNumber"
+                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: -4 }
+                        text: leaflet.at + 1
+                        color: theme.ink; font.family: theme.ui; font.pixelSize: 24; font.weight: Font.Bold
+                    }
+                }
+            }
+        }
         // How lettering is performed, on the left: one is picked. What else moves, on the right: each on or off.
         Pane {
             objectName: "cinematicEffectsPanel"
@@ -859,7 +965,7 @@ FocusScope {
             }
         }
 
-        // What the symbol under the mouse is called: below the top row, otherwise beside its glass.
+        // What the symbol under the mouse is called: below the top row, above the foot, otherwise beside its glass.
         Rectangle {
             id: label
             objectName: "cinematicTip"
@@ -876,8 +982,8 @@ FocusScope {
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 140 } }
             width: name.implicitWidth + 26; height: 34; radius: 17
-            x: !pane ? 0 : under ? Timeline.clamp(at.x + last.width / 2 - width / 2, 26, hud.width - width - 26) : pane.x - width - 10
-            y: !pane ? 0 : under ? pane.y + pane.height + 10 : at.y + (last.height - height) / 2
+            x: !pane ? 0 : under || pane === navigation ? Timeline.clamp(at.x + last.width / 2 - width / 2, 26, hud.width - width - 26) : pane.x - width - 10
+            y: !pane ? 0 : under ? pane.y + pane.height + 10 : pane === navigation ? pane.y - height - 10 : at.y + (last.height - height) / 2
             color: "#e614151a"
             border { width: 1; color: "#30ffffff" }
             Text {
