@@ -238,13 +238,16 @@ FocusScope {
         playing = !playing
     }
     // One line of speech, or one silent panel, at a time.
+    // The stop last gone back to: asking again there goes further back, however long after.
+    property string rewound: ""
     function step(by) {
         if (opening > 0 || ended || !loaded) return
         // Asked again while a page is still being fetched: from there.
-        let k = awaited ? Timeline.relocate(timeline, awaited) : by < 0 && elapsed > beat.travel + 900 ? index + 1 : index
+        let k = awaited ? Timeline.relocate(timeline, awaited) : by < 0 && rewound !== beat.key && elapsed > beat.travel + 900 ? index + 1 : index
         do k += by
         while (timeline.beats[k] && timeline.beats[k].whole && !timeline.beats[k].waiting && timeline.beats[k + by])
         awaited = timeline.beats[Timeline.clamp(k, 0, timeline.beats.length - 1)]
+        rewound = by < 0 ? awaited.key : ""
         if (reachable) jump()
     }
     // A step moves the camera from wherever it is, or from the whole of a spread it had to open.
@@ -325,7 +328,16 @@ FocusScope {
         event.accepted = true
     }
 
-    HoverHandler { cursorShape: root.paused || root.opening > 0 ? undefined : Qt.BlankCursor }
+    // Moving the mouse shows it; left alone while the show plays, it goes.
+    HoverHandler {
+        id: pointer
+        objectName: "cinematicPointer"
+        property point at
+        cursorShape: root.paused || root.opening > 0 || mouseRest.running ? Qt.ArrowCursor : Qt.BlankCursor
+        // The scene moving under a still mouse also reports a point.
+        onPointChanged: if (point.position !== at) { at = point.position; mouseRest.restart() }
+    }
+    Timer { id: mouseRest; interval: 2000; running: true }
     WheelHandler {
         enabled: root.paused
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad

@@ -158,11 +158,31 @@ TestCase {
         for (let k = 0; k <= 20; ++k) { p.elapsed = p.beat.travel * k / 20; verify(world.y >= last - 1, "only ever towards it"); last = world.y }
         verify(last > low + 100)
         // Hearing the same line again leaves the camera on its panel.
-        p.elapsed = p.beat.travel + 1000
+        p.rewound = ""; p.elapsed = p.beat.travel + 1000
         const there = world.y
         p.step(-1)
         compare(p.beat.key, "0:0:0")
         fuzzyCompare(world.y, there, 12)
+    }
+    function test_stepping_back_slowly_keeps_going_back() {
+        const p = start(), last = p.timeline.beats.findIndex(b => b.key === "0:1:0")
+        p.go(last)
+        const seen = []
+        for (let i = 0; i < 3; ++i) { p.elapsed = p.beat.travel + 1500; p.step(-1); seen.push(p.index) }
+        compare(seen[0], last)              // first the line again
+        verify(seen[1] < last)
+        verify(seen[2] < seen[1] || seen[2] === 0)
+    }
+    function test_the_mouse_shows_when_moved() {
+        const p = start(), pointer = findChild(p, "cinematicPointer")
+        p.playing = true
+        tryVerify(() => !p.paused, 3000)
+        mouseMove(p, 300, 300)
+        mouseMove(p, 340, 320)
+        compare(pointer.cursorShape, Qt.ArrowCursor)
+        tryVerify(() => pointer.cursorShape === Qt.BlankCursor, 4000)
+        mouseMove(p, 400, 340)
+        compare(pointer.cursorShape, Qt.ArrowCursor)
     }
     function test_next_chapter_saves_the_old_one_under_its_own_name() {
         const p = start(), ticket = engine.ticket
