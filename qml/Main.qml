@@ -757,6 +757,7 @@ Window {
     property bool auxiliaryFontsReady: false
     property bool startupWindowInitialized: false
     property bool startupRoutesResolved: false
+    property bool homeWidgetsRetained: false
     readonly property Loader startupPageLoader: {
         if (bakeoffStripLayer.active) return bakeoffStripLayer
         if (extensionsLayer.active) return extensionsLayer
@@ -1989,7 +1990,7 @@ Window {
             return false
         if (win.televisionMode && topbar.focusFirst())
             return true
-        if (homePageSpatialNav.focusNamed("homeWorld_tankoban", Qt.TabFocusReason))
+        if (homePageSpatialNav.focusNamed("homeWidgetPage_" + homeWidgetCarousel.currentIndex, Qt.TabFocusReason))
             return true
         return homeTopSpatialNav.focusNamed("modePillFocus_Tankoban", Qt.TabFocusReason)
     }
@@ -6507,7 +6508,51 @@ Window {
             topPadding: 10
             spacing: 32
 
-            // ---- THE WORLD MAP opens Home: every destination by name (Hemanth 2026-12-24) ----
+            // ---- THE WIDGETS open Home (Hemanth 2026-12-24: "the widgets were the best choice") ----
+            HomeWidgetCarousel {
+                id: homeWidgetCarousel
+                x: win.narrowPortrait ? 14 - contentCol.x : 0
+                width: win.narrowPortrait ? Math.max(0, page.width - 2 * 14) : parent.width
+                height: implicitHeight
+                backdrop: wall
+                track: page.contentY
+                active: win.homeWidgetsRetained || (win.startupRoutesResolved && win.homeWidgetForeground)
+                awaitingLaunch: active && !win.homeWidgetsRetained
+                inViewport: !boot.visible && win.homeWidgetForeground && win.active && y + height >= page.contentY
+                            && y <= page.contentY + page.height
+                vinylEnabled: win.vinylEnabled
+                reducedMotion: win.reducedMotion
+                mangaBooks: Catalog.topManga
+                comicsBooks: Catalog.topComics
+                onWorldRequested: (world, section) => win.openWorld(world, section)
+                onAudiobookPicked: (book) => {
+                    if (book.audiobookWorkId)
+                        audiobookFlow.openWork(book.audiobookWorkId, book.recordingId, book)
+                    else win.openBook(book)
+                }
+                onGenrePicked: (name) => {
+                    win.openWorld("Biblio")
+                    win.openBiblioGenre(name)
+                }
+                onFocusEntered: item => page.revealFocusedItem(item)
+                onSceneReadyChanged: {
+                    if (sceneReady && !boot.visible && win.homeWidgetForeground)
+                        win.homeWidgetsRetained = true
+                }
+            }
+
+            // ---- CONTINUE (one unified row, all mediums mixed; scrolls horizontally) ----
+            HomeContinueRail {
+                id: homeContinueRailLoader
+                x: homeWidgetCarousel.x
+                width: homeWidgetCarousel.width
+                contents: homeContinueRailComponent
+                progressOwner: typeof Progress !== "undefined" ? Progress : null
+                foreground: win.startupRoutesResolved && win.homeWidgetForeground
+                revealed: !boot.visible
+            }
+
+            // ---- THE WORLD MAP: every destination by name ----
             DockWorldMap {
                 id: homeWorldMap
                 portrait: win.narrowPortrait
@@ -6515,17 +6560,6 @@ Window {
                 width: win.narrowPortrait ? Math.max(0, page.width - 2 * 14) : parent.width
                 height: win.narrowPortrait ? width * aspect : Math.min(width * aspect, Math.max(420, page.height * 0.9))
                 onWorldRequested: world => win.switchWorldFromDockMap(world)
-            }
-
-            // ---- CONTINUE (one unified row, all mediums mixed; scrolls horizontally) ----
-            HomeContinueRail {
-                id: homeContinueRailLoader
-                x: homeWorldMap.x
-                width: homeWorldMap.width
-                contents: homeContinueRailComponent
-                progressOwner: typeof Progress !== "undefined" ? Progress : null
-                foreground: win.startupRoutesResolved && win.homeWidgetForeground
-                revealed: !boot.visible
             }
 
             UniversesSection {
@@ -9465,7 +9499,7 @@ Window {
         directRoute: win.startupPageLoader || routeSurface || worldStack.current
         routeLoader: win.startupPageLoader || (routeSurface ? null : win.startupWorldLoader)
         homeReady: win.homeWidgetForeground && page.width > 0 && page.height > 0
-            && homeContinueRailLoader.layoutReady
+            && homeWidgetCarousel.launchReady && homeContinueRailLoader.layoutReady
         onHomeRequested: win.recoverStartupHome()
     }
 
@@ -9491,6 +9525,8 @@ Window {
         function onVisibleChanged() {
             if (boot.visible)
                 return
+            if (win.homeWidgetForeground && homeWidgetCarousel.sceneReady)
+                win.homeWidgetsRetained = true
             win.armStartupIdleWork()
             // Onboarding is the topmost startup surface and must retain first focus. Otherwise
             // Android TV enters through TopBar; desktop dead-focus recovery keeps Arc 41 ignition.

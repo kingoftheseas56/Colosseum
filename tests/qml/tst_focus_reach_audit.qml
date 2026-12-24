@@ -74,7 +74,7 @@ TestCase {
             'readonly property alias pageFlickable: page; readonly property alias shellTopBar: topbar',
             'readonly property alias pageGlide: homeGlide',
             'readonly property alias pageNav: homePageSpatialNav; readonly property alias topNav: homeTopSpatialNav',
-            'readonly property alias map: homeWorldMap; readonly property alias hall: homeUniverses',
+            'readonly property alias widgets: homeWidgetCarousel; readonly property alias map: homeWorldMap; readonly property alias hall: homeUniverses',
             'readonly property alias continueLoader: homeContinueRailLoader',
             'readonly property bool televisionMode: true; readonly property bool androidHost: true',
             'readonly property bool reducedMotion: true; readonly property alias narrowPortrait: presentationPolicy.narrowPortrait',
@@ -202,6 +202,7 @@ TestCase {
         try {
             tv.tvDockOccluder = createTemporaryObject(dockFootprint, tv.contentItem)
             tv.requestActivate()
+            tryCompare(home.widgets, "sceneReady", true)
             home.hall.showUniverses()
             settle()
             const flick = home.pageFlickable
@@ -939,6 +940,7 @@ TestCase {
     function audit(data, world, isHome) {
         compare(world.televisionMode, true)
         if (isHome) {
+            tryCompare(world.widgets, "sceneReady", true)
             verify(world.map.visible)
             tryVerify(() => world.continueLoader.item !== null)
         }
@@ -1023,6 +1025,13 @@ TestCase {
                     settle()
                     continue
                 }
+                if (isHome && world.widgets.currentIndex !== 0) {
+                    console.log(prefix + "widget-exit " + from.group + " | " + from.label + " " + arrow[1]
+                        + " -> " + world.widgets.currentIndex)
+                    world.widgets.currentIndex = 0
+                    tryCompare(world.widgets, "sceneReady", true)
+                    continue
+                }
                 settle()
                 const to = stop(world, activeNav())
                 if (sameStop(from, to)) {
@@ -1048,7 +1057,7 @@ TestCase {
             + " reached=" + summary.reached + " unreachable=" + summary.unreachable + " noMove=" + summary.noMove)
         compare(summary.unreachable, 0, data.tag + ": all snapshot stops must be reachable")
         if (isHome) {
-            for (const section of ["TopBar", "HomeContinueRail", "DockWorldMap", "UniversesLedger", "HomeFeedbackActions"])
+            for (const section of ["TopBar", "HomeWidgetCarousel", "HomeContinueRail", "DockWorldMap", "UniversesLedger", "HomeFeedbackActions"])
                 verify(reached.some(stop => stop.group === section), "Home walk must enter " + section)
         }
     }

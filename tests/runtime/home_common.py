@@ -16,5 +16,5 @@ def home_ready(app):
             app.click(target)
     app.wait_for("accountHost", "visible", False, timeout=30)
     app.wait_for("homePageFlickable", "visible", True)
-    app.wait_for("homeWorldMap", "visible", True)
+    app.wait_for("homeWidgetCarousel", "visible", True)
     return app.snapshot()

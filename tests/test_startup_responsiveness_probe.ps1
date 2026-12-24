@@ -74,10 +74,12 @@ Need ($qmlMain.Contains('function armStartupIdleWork()')) `
     'Post-frame work must have a named idle gate after the splash boundary.'
 Need ($qmlMain.Contains('id: startupIdleGate') -and $qmlMain.Contains('startupIdleGate.start()')) `
     'The first-frame and splash paths must start the delayed work gate.'
-Need ($qmlCarousel.Contains('active: carousel.active')) `
-    'The carousel must stop admitting an unready scene once it is inactive.'
-Need (-not $qmlMain.Contains('HomeWidgetCarousel {')) `
-    'Home opens with the World Map; it must not build the widget scenes behind it.'
+Need ($qmlMain.Contains('awaitingLaunch: active && !win.homeWidgetsRetained') -and
+      $qmlMain.Contains('homeWidgetCarousel.launchReady')) `
+    'Only a useful selected Home scene should satisfy the desktop Home launch gate.'
+Need ($qmlMain.Contains('active: win.homeWidgetsRetained || (win.startupRoutesResolved && win.homeWidgetForeground') -and
+      $qmlCarousel.Contains('active: carousel.active')) `
+    'Home must stop admitting an unready scene after another route takes the foreground.'
 Need ($qmlCarouselScene.Contains('asynchronous: true') -and
       $qmlCarouselScene.Contains('sourceComponent: scene.sceneComponents[scene.sceneIndex]')) `
     'The scene loader must incubate just the selected widget asynchronously.'
@@ -96,7 +98,7 @@ Need ($qmlMain.Contains('if (feriaLayer.open) return feriaLayer') -and
 
 # Determine the footprint from the active store projection. Leave tile creation after reveal.
 $qmlContinue = Get-Content (Join-Path $root 'qml/HomeContinueRail.qml') -Raw
-Need ($qmlMain.Contains('&& homeContinueRailLoader.layoutReady') -and
+Need ($qmlMain.Contains('&& homeWidgetCarousel.launchReady && homeContinueRailLoader.layoutReady') -and
       $qmlMain.Contains('progressOwner: typeof Progress !== "undefined" ? Progress : null')) `
     'Home reveal must use the active profile and a decided Continue layout.'
 Need ($qmlMain.Contains('contents: homeContinueRailComponent') -and
