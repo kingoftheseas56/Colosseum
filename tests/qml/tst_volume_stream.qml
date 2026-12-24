@@ -223,14 +223,14 @@ TestCase {
         const page = open()
         tryVerify(() => findChild(page, "volumeSmartPick") && findChild(page, "smartPickSwitch"))
         const view = findChild(page, "mangaReadingRoomScroll")
-        wait(300)                                                   // the header settles first
+        wait(700)                                                   // the header settles first
         view.contentY += findChild(page, "volumeSmartPick").mapToItem(page, 0, 0).y - 400
         waitForRendering(page)
         mouseClick(findChild(page, "smartPickSwitch"))
         verify(page.sourcesPage.smartPick)
         const colour = findChild(page, "volumeColour")
         tryVerify(() => colour.visible)
-        wait(100)                                                   // and the row makes room for it
+        wait(500)                                                   // and the row makes room for it
         mouseClick(colour)
         verify(page.sourcesPage.colour)
     }

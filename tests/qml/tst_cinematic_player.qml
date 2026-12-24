@@ -100,6 +100,60 @@ TestCase {
         tryCompare(p, "starved", false)
         compare(river.focus, 1)
     }
+    QtObject {
+        id: web
+        readonly property bool liveReading: true
+        property var bad: ({})
+        property var asked: []
+        property int focus: -1
+        signal listed(string id)
+        signal pageAvailable(string id, int index, string url)
+        signal pageUnavailable(string id, int index, string reason)
+        function localPages(id) { return id !== "c1" ? [] : [0, 1, 2, 3, 4].map(n => ({ url: "file:///" + n, pending: true, error: bad[n] })) }
+        function setFocus(id, page) { if (id === "c1") focus = page }
+        function retryPage(id, page) { asked = asked.concat([page]) }
+        function lose(page) { bad = { [page]: "download_failed" }; pageUnavailable("c1", page, "gone") }
+    }
+    Component { id: spyMaker; SignalSpy { signalName: "streamFailed" } }
+    function fromTheWeb() {
+        engine.came = []; web.bad = {}; web.asked = []; web.focus = -1
+        const p = createTemporaryObject(player, test, { stream: web, store: web, nextStreams: true })
+        web.listed("c1")
+        engine.opened(flow([]))
+        return p
+    }
+    function test_a_chapter_from_the_web_asks_again_for_a_lost_page() {
+        const p = fromTheWeb(), failed = createTemporaryObject(spyMaker, test, { target: p })
+        compare(web.focus, 0)
+        verify(p.nextIsHere, "the next one needs no download either")
+        web.pageAvailable("c1", 0, "file:///0")
+        compare(engine.came, [0])
+        engine.laidOut(flow([0])); engine.pageReady(0, panels)
+        p.opening = 20
+        tryCompare(p, "opening", 0)
+        p.playing = false
+        for (let n = 1; n <= 3; ++n) {              // it keeps failing, but nobody is waiting for it yet
+            web.lose(4)
+            tryCompare(web, "asked", Array(n).fill(4), 5000)
+        }
+        compare(failed.count, 0)
+        compare(web.focus, p.wanted, "and the pages being read still come first")
+        web.pageAvailable("c1", 4, "file:///4")
+        compare(p.misses, 0)
+    }
+    function test_a_chapter_from_the_web_ends_when_its_pages_never_come() {
+        let p = fromTheWeb(), failed = createTemporaryObject(spyMaker, test, { target: p })
+        web.lose(0)                                 // not one page: say so at once
+        tryCompare(failed, "count", 1)
+        compare(failed.signalArguments[0][0], "gone")
+        p = fromTheWeb(); failed = createTemporaryObject(spyMaker, test, { target: p })
+        web.pageAvailable("c1", 1, "file:///1")
+        web.lose(0); web.lose(0)
+        wait(50)
+        compare(failed.count, 0)
+        web.lose(0)
+        tryCompare(failed, "count", 1)
+    }
     function test_a_jump_fetches_from_there() {
         const p = streamed()
         engine.laidOut(flow([0])); engine.pageReady(0, panels)

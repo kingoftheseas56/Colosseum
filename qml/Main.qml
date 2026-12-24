@@ -3010,12 +3010,14 @@ Window {
         comicSeriesLayer.locgMeta = (d && d.locgMeta) || ({})
         comicSeriesLayer.title = (d && d.title) || ""
         comicSeriesLayer.cover = (d && d.cover) || ""
+        comicSeriesLayer.cinematicIssue = (d && d.cinematicIssue) || ""
         if (comicSeriesLayer.active && comicSeriesLayer.item) {
             comicSeriesLayer.item.openChapterId = ""       // leave the reader, show the list
             comicSeriesLayer.item.seriesTitle = comicSeriesLayer.title
             comicSeriesLayer.item.cover = comicSeriesLayer.cover
             comicSeriesLayer.item.locgMeta = comicSeriesLayer.locgMeta
             comicSeriesLayer.item.locgId = comicSeriesLayer.locgSid   // set LAST — triggers attach()
+            comicSeriesLayer.item.cinematicIssueId = comicSeriesLayer.cinematicIssue
         } else comicSeriesLayer.active = true
         win.attachDockPickDetail(comicSeriesLayer, pickerReturn)
     }
@@ -4902,8 +4904,7 @@ Window {
             if (entry.kind === "manga" && typeof Downloads !== "undefined" && Downloads.statusOf) {
                 var chapterState = Downloads.statusOf(savedId) || ({})
                 if (String(chapterState.state || "") !== "done") {
-                    if (r.cinematic) { win.detailContinue(entry); return }      // it plays downloads only
-                    var liveAllowed = typeof Manga !== "undefined" && Manga.liveReadingEnabled === true
+                    var liveAllowed = r.cinematic === true || typeof Manga !== "undefined" && Manga.liveReadingEnabled === true
                     var liveSources = typeof Extensions !== "undefined" && Extensions.installed
                         ? (Extensions.installed() || []) : []
                     liveAllowed = liveAllowed && liveSources.some(function(source) {
@@ -4918,7 +4919,9 @@ Window {
             }
         }
         if (entry.kind === "comic" && r.cinematic && Comics.statusOf(r.chapterId)?.state !== "done") {
-            win.detailContinue(entry); return      // it plays downloads only
+            if (r.seriesPage) win.openComicSeries({ id: r.seriesPage, title: entry.title || "", cover: entry.cover || "", cinematicIssue: r.chapterId })
+            else win.detailContinue(entry)          // a GetComics issue has to be downloaded
+            return
         }
         var presentation = VideoPresentation.forEntry(entry,
             typeof ImdbCatalog !== "undefined" ? ImdbCatalog : null)
@@ -5066,6 +5069,7 @@ Window {
             win.openSeries(title, canonicalMalId(entry.id))
         } else if (entry.kind === "manga" || entry.kind === "comic") {
             if (win.reopenPinnedUniverseComic(entry.id, title, entry.cover || "")) return
+            if (entry.resume?.seriesPage) { win.openComicSeries({ id: entry.resume.seriesPage, title: title, cover: cover }); return }
             if (String(entry.id || "").indexOf("gc:") === 0)
                 win.openWestern({ title: title, tag: String(entry.id).slice(3) })
             else if (String(entry.id || "").indexOf("gcd:") === 0)
@@ -7280,6 +7284,7 @@ Window {
         property string title: ""
         property string cover: ""
         property string locgSid: ""          // "locg:<id>" — the catalogue entry
+        property string cinematicIssue: ""   // Continue: the issue to play once the page knows it
         property var locgMeta: ({})          // {publisher, rating, startYear…} enriches the hero
         source: "ComicSeriesPage.qml"
         onLoaded: {
@@ -7302,6 +7307,7 @@ Window {
             })
             item.locgMeta = comicSeriesLayer.locgMeta
             item.locgId = comicSeriesLayer.locgSid       // set LAST — triggers attach()
+            item.cinematicIssueId = comicSeriesLayer.cinematicIssue
             shellLayerFocus.enter(item)
         }
     }

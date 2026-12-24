@@ -10,6 +10,7 @@ Item {
     property bool ready: false
     property string error: ""
     readonly property bool liveReading: true
+    signal listed(string chapterId)             // its pages are known, few of them here yet
     signal readyToRead(string chapterId)
     signal pageAvailable(string chapterId, int index, string fileUrl)
     signal pageUnavailable(string chapterId, int index, string reason)
@@ -67,6 +68,7 @@ Item {
         ignoreUnknownSignals: true
         function onLiveManifestReady(id, count, number) {
             if (String(id) !== store.chapterId || Number(number) !== store.token || !store.token) return
+            store.listed(String(id))
             store._admit()
         }
         function onLivePageReady(id, index, fileUrl, number) {

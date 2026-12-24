@@ -7,14 +7,18 @@ Loader {
     id: host
     required property var owner
     property var store: null
+    property var stream: null                   // the store, when the issue is read from the web
+    property bool nextStreams: false
     property var progress: null
     property string seriesId: ""
+    property string seriesPage: ""
     property string cover: ""
     property var chapters: []
     property bool shown: false
-    property string target: ""                  // the issue asked for, while it downloads
+    property string target: ""                  // the issue asked for, until it opens
     readonly property bool available: typeof CinematicReader !== "undefined" && CinematicReader.available
     signal nextRequested(string id)
+    signal streamFailed(string reason)
 
     // Called just before the page opens `id`: it plays here only if it was asked for here.
     function claim(id) {
@@ -38,11 +42,14 @@ Loader {
         focus: true
         entryKind: "comic"
         store: host.store
+        stream: host.stream
+        nextStreams: host.nextStreams
         progress: host.progress
         seriesTitle: host.owner.seriesTitle
         seriesId: host.seriesId
+        seriesPage: host.seriesPage
         seriesCover: host.cover
-        volumeCover: store?.localPages(chapterId)?.[0]?.url || host.cover     // an issue opens on its own cover
+        volumeCover: store?.localPages(chapterId)?.[0]?.url || entry.cover || host.cover     // an issue opens on its own cover
         chapters: host.chapters || []
         chapterId: host.owner.openChapterId
         // Continue opens an issue before its list has arrived; the saved place still knows its name.
@@ -53,8 +60,9 @@ Loader {
         onMinimizeRequested: host.owner.readerMinimizeRequested()
         onFullscreenRequested: host.owner.readerFullscreenRequested()
         onNextRequested: id => {
-            if (!nextIsHere) host.owner.openChapterId = ""      // back to the list while it downloads
+            host.owner.openChapterId = ""           // the list, if the next one has to download
             host.nextRequested(id)
         }
+        onStreamFailed: reason => host.streamFailed(reason)
     }
 }

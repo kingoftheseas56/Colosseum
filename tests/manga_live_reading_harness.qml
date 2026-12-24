@@ -19,6 +19,7 @@ TestCase {
         function setLiveReadingEnabled(value) { liveReadingEnabled=value; return true }
         property string chapterDefaultLanguage: "en"
         signal chapterConfigurationChanged()
+        signal chapterCatalogueResults(string id, string sid, var rows)
         function chapterLanguages() {
             return [{code:"en",label:"English",providerCount:1},{code:"es",label:"Spanish",providerCount:1}]
         }
@@ -305,6 +306,61 @@ TestCase {
         const sources = find(view, "tankobanSourcesSheet")
         verify(sources && sources.visible)
         compare(sources.context.volumeId, volumeId)
+    }
+    function test_cinematicFromTheWeb() {
+        backend.reset()
+        manga.liveReadingEnabled = false
+        const view = createTemporaryObject(Qt.createComponent("../qml/MangaSeries.qml"), test, {
+            width: 1280, height: 850, mangaEngineRef: manga, downloadsRef: backend,
+            tankobanVolumesRef: volumeStore, extensionsRef: extensions, progressRef: progress })
+        view.seriesTitle = "Fixture"
+        view.seriesId = "fixture-series"
+        view._enterChapterMode()
+        view.readCinematic("second", "Chapter 2")
+        compare(backend.starts, 1)
+        compare(backend.permanent, 0)
+        compare(view.openChapterId, "second")               // its loading screen is up before any page
+        verify(view.cinematic)
+        verify(!find(view, "cinematicPlayer").loaded)
+        verify(manga.liveReadingEnabled)                    // so Continue may start it again
+        backend.manifest()
+        backend.deliver(0)
+        compare(view.openChapterId, "second")
+        verify(view.cinematic)
+        view._cinematicCross("first")
+        compare(view.openChapterId, "first")
+        verify(view.cinematic)
+        compare(backend.currentId, "first")
+        backend.liveFailed("first", -1, "No pages", backend.token)
+        tryCompare(view, "openChapterId", "")
+        compare(view.cinematic, false)
+        compare(backend.currentId, "")
+        compare(view.pendingReadChapterId, "first")
+        compare(view.pendingReadChapterError, "No pages")
+        manga.liveReadingEnabled = false
+        view.cinematicNext = true                           // from Continue
+        view.openSavedChapter("second")
+        extensions.changed()                                // news about sources, none of it a switch
+        manga.chapterConfigurationChanged()
+        compare(view.openChapterId, "second")
+        view.openChapterLabel = "Chapter"                   // opened before the list that names it
+        view.chapterCatalogueOnly = false
+        manga.chapterCatalogueResults(view._chapterRequestId, "s", [{id: "second", name: "Chapter 2"}])
+        compare(view.openChapterLabel, "Chapter 2")
+        verify(view.cinematic)
+        view.openChapterId = ""
+        compare(backend.currentId, "")
+        backend.downloaded = ({second: true})
+        const starts = backend.starts
+        view.readCinematic("second", "Chapter 2")
+        verify(view.cinematic)
+        compare(backend.starts, starts)
+        view.openChapterId = ""
+        view._readFromList("first", "Chapter 1")            // plain reading still waits for page one
+        compare(view.openChapterId, "")
+        backend.manifest(); backend.deliver(0)
+        compare(view.openChapterId, "first")
+        verify(!view.cinematic)
     }
     function cleanup() {
         if (page) { page.destroy(); page=null }

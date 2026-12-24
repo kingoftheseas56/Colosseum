@@ -20,9 +20,11 @@ FocusScope {
     property var core: (typeof CinematicReader !== "undefined") ? CinematicReader : null
     property var store: null                    // hands back a chapter's local pages
     property var stream: null                   // the store too, when its pages are still arriving
+    property bool nextStreams: false            // the next entry can start without being on this device
     property var progress: null
     property string seriesTitle: ""
     property string seriesId: ""
+    property string seriesPage: ""              // the page that can stream it, when seriesId does not name it
     property string seriesCover: ""
     property url volumeCover: seriesCover        // the volume being read, on the loading screen
     property string entryKind: "manga"          // "manga" chapters | "tankoban" volumes | "comic" issues
@@ -38,6 +40,7 @@ FocusScope {
     signal minimizeRequested()
     signal fullscreenRequested()
     signal nextRequested(string entryId)
+    signal streamFailed(string reason)
 
     // ---- the chapter ----
     property var pages: []
@@ -91,6 +94,7 @@ FocusScope {
     readonly property var nextEntry: ComicReaderState.nextEntry(chapters, ComicReaderState.entryIndex(chapters, chapterId))
     readonly property bool nextIsHere: {
         if (!nextEntry || !store) return false
+        if (nextStreams) return true
         if (stream) return stream.holds(String(nextEntry.number))
         const local = store.localPages(String(nextEntry.id))
         return !!local && local.length > 0
@@ -129,17 +133,52 @@ FocusScope {
             chapterId: chapterId, label: chapterLabel, kind: entryKind,
             number: entry && /^[0-9]+(?:\.[0-9]+)?$/.test(String(entry.number)) ? String(entry.number) : ""
         }
-        if (stream) stream.setFocus(startPage)
+        misses = 0
+        fed = false
+        fetchFrom(startPage)
+    }
+    // A volume's torrent plays one book at a time; the web store wants to hear which chapter.
+    function fetchFrom(page) {
+        if (stream?.liveReading) stream.setFocus(chapterId, page)
+        else if (stream) stream.setFocus(page)
     }
     property int startPage: 0
     // Pages still on their way are fetched from the one asked for on.
     readonly property int wanted: flipTo >= 0 ? flipTo : awaited ? awaited.page : current
-    onWantedChanged: if (stream && loaded) stream.setFocus(wanted)
+    onWantedChanged: if (loaded) fetchFrom(wanted)
+    // The web store stops at a page it could not get. It is asked again while there is still something to
+    // watch; the show ends only when it is waiting for pages that keep failing.
+    property bool fed: false
+    property int misses: 0                      // in a row
+    Timer {
+        id: askAgain
+        property int page: -1
+        interval: 3000
+        onTriggered: {
+            if (!root.stream?.localPages(root.chapterId)[page]?.error) return
+            root.stream.retryPage(root.chapterId, page)
+            root.fetchFrom(root.loaded ? root.wanted : root.startPage)
+        }
+    }
     Connections {
         target: root.stream
         ignoreUnknownSignals: true
         function onListed(id) { if (id === root.chapterId) root.load() }
         function onArrived(id, page) { if (id === root.chapterId && root.core) root.core.arrived(page) }
+        function onPageAvailable(id, page) {
+            root.fed = true
+            root.misses = 0
+            onArrived(id, page)
+        }
+        function onPageUnavailable(id, page, reason) {
+            if (id !== root.chapterId) return
+            if (page < 0 || !root.fed || (++root.misses > 2 && (root.starved || root.opening > 0))) {
+                Qt.callLater(root.streamFailed, reason)
+                return
+            }
+            askAgain.page = page
+            askAgain.restart()
+        }
     }
     // Its own Continue entry beside the manga reader's, as Read Along keeps one beside the book's.
     readonly property string progressId: "cinematic:" + seriesId
@@ -196,6 +235,7 @@ FocusScope {
         })
         entry.resume.cinematic = true
         entry.resume.seriesId = seriesId
+        if (seriesPage.length) entry.resume.seriesPage = seriesPage
         if (quietly) progress.recordSilent(entry)
         else progress.record(entry)
     }
@@ -1049,7 +1089,7 @@ FocusScope {
 
     // The show, or a leaf being turned, has caught up with the download.
     readonly property bool starved: !!stream && opening <= 0 && loaded && !ended
-        && (paused ? flipTo >= 0 && !flipping : !stage.leaves.ready || !!awaited || waiting
+        && !!(paused ? flipTo >= 0 && !flipping : !stage.leaves.ready || !!awaited || waiting
             || (!nextRead && elapsed >= beat.travel + 400) || (beat.turn && !stage.upcoming.ready))
     Rectangle {
         objectName: "cinematicStarved"

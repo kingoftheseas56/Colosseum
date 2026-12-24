@@ -63,12 +63,10 @@ Item {
         openChapterLabel = label
         openChapterId = id
     }
-    // Cinematic Reading plays downloads only: an issue that is not here yet opens once it is.
+    // Cinematic Reading plays an issue that is not here from the web, its pages arriving behind the player.
     function readCinematic(issue) {
-        const id = savedIssueId(issue) || String(issue.id)
-        cinematicLayer.target = id
-        const state = issueDownloader?.statusOf?.(id)?.state
-        if (state !== "queued" && state !== "downloading") requestIssue(issue, false, false)
+        cinematicLayer.target = savedIssueId(issue) || String(issue.id)
+        requestIssue(issue, true, false)
     }
     function requestIssue(issue, live, atLast, remainingSources) {
         const info = issueInfo(issue)
@@ -99,11 +97,24 @@ Item {
             if (!issueLive.open(info.id, info.seriesId, info)) {
                 pendingIssue = null
                 issueMessage = issueLive.error
+            } else if (cinematicLayer.target === info.id) {     // its loading screen does the waiting
+                usingLiveIssue = true
+                cinematicLayer.claim(info.id)
+                openChapterLabel = info.label
+                openChapterId = info.id
             }
         } else if (!issueDownloader.startComicIssue(info, false)) {
             issueMessage = qsTr("Could not start this download. Check the download drive.")
         }
     }
+    // Asked for by Continue: it starts once the issue is listed.
+    property string cinematicIssueId: ""
+    readonly property var cinematicIssue: cinematicIssueId.length ? findIssue(cinematicIssueId) : null
+    onCinematicIssueChanged: if (cinematicIssue) Qt.callLater(() => {
+        const issue = page.cinematicIssue
+        page.cinematicIssueId = ""
+        if (issue) page.readCinematic(issue)
+    })
     MangaLivePageStore {
         id: issueLive
         downloader: page.issueDownloader
@@ -121,9 +132,11 @@ Item {
             page.openChapterLabel = pending.info.label
             page.openChapterId = id
         }
+        // Cinematic starts from the page it was left on, which need not be the first.
+        onPageAvailable: id => { if (page.cinematic && page.pendingIssue?.info.id === id) page.pendingIssue = null }
         onPageUnavailable: (id, index, reason) => {
             if (page.pendingIssue?.info.id !== id) return
-            if (index > 0) return
+            if (index > 0 && !page.cinematic) return
             const pending = page.pendingIssue
             page.pendingIssue = null
             issueLive.stop()
@@ -131,6 +144,7 @@ Item {
                 page.requestIssue(pending.issue, true, pending.atLast, pending.remaining)
                 return
             }
+            if (page.cinematic) page.openChapterId = ""
             page.issueMessage = index === 0
                 ? qsTr("The first page would not load.")
                 : reason
@@ -446,9 +460,18 @@ Item {
         id: cinematicLayer
         anchors.fill: parent; z: 60
         owner: page
-        store: page.issueLibrary
+        store: page.usingLiveIssue ? issueLive : page.issueLibrary
+        stream: page.usingLiveIssue ? issueLive : null
+        nextStreams: ExtensionCatalog.sourceEnabled(page.extensionsRef, page.tcId)
+        seriesPage: page.locgId
+        onStreamFailed: reason => {
+            if (!page.cinematic || page.pendingIssue) return        // another site is being tried
+            page.openChapterId = ""
+            page.issueMessage = reason
+        }
         progress: typeof Progress !== "undefined" ? Progress : null
-        seriesId: "gc:" + page.gcTag
+        // Not gcTag: that is the number or GetComics' name, whichever answers, and a saved place needs one name.
+        seriesId: "gc:" + page.locgId.replace(/^locg:/, "")
         cover: page.cover
         chapters: page.chaptersModel
         onNextRequested: id => page.readCinematic(page.findIssue(id))

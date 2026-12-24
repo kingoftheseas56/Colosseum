@@ -626,7 +626,8 @@ Item {
             ? String((page.downloadsRef.statusOf(id) || ({})).state || "none") : "none"
         if (state === "done") {
             page._openChapter(id, page._chapterLabelById(id), false)
-        } else if (id.length && page.liveReadingEnabled && page.tankoyomiEnabled) {
+        } else if (id.length && (page.liveReadingEnabled || page._cinematicTarget === id) && page.tankoyomiEnabled) {
+            page.cinematicNext = page._cinematicTarget === id   // asked for once more in there
             page._readChapter(id, page._chapterLabelById(id), false, true)
         } else if (id.length) {
             page._enterChapterMode()
@@ -656,7 +657,7 @@ Item {
     }
     function readCinematic(chapterId, label) {
         page.cinematicNext = true
-        if (page.chapterMode) page._readChapter(chapterId, label || String(page.savedChapterEntry.sub || ""), false, false)   // always from a download
+        if (page.chapterMode) page._readFromList(chapterId, label || String(page.savedChapterEntry.sub || ""))
         else if (chapterId) page._readVolume(chapterId)
         else page.readPrimary()
         page.cinematicNext = false
@@ -755,7 +756,7 @@ Item {
         if (!here) page.openChapterId = ""      // back to the list while it downloads
         page.cinematicNext = true
         if (page.openEntryKind === "tankoban") page._readVolume(id)
-        else page._readChapter(id, page._chapterLabelById(id), false, false)
+        else page._readFromList(id, page._chapterLabelById(id))
         page.cinematicNext = false
     }
 
@@ -798,6 +799,12 @@ Item {
             page._usingLiveReader = true
             if (!livePageStoreLoader.item || !livePageStoreLoader.item.open(id, page.seriesId))
                 page.pendingReadChapterError = "Live reading is unavailable. Try Download instead."
+            else if (page._cinematicTarget === id) {            // its loading screen does the waiting
+                const name = page.pendingReadChapterLabel
+                page.pendingReadChapterId = ""
+                page.pendingReadChapterLabel = ""
+                page._openChapter(id, name, false)
+            }
         } else {
             page.downloadsRef.downloadChapter(id, page.seriesId, page.seriesTitle, page.pendingReadChapterLabel)
         }
@@ -1192,7 +1199,8 @@ Item {
         target: page.mangaEngineRef
         ignoreUnknownSignals: true
         function onChapterConfigurationChanged() {
-            page._clearPendingChapterRead()
+            // Also sent when the source list is merely refreshed: a chapter already open stays open.
+            if (!page.openChapterId.length) page._clearPendingChapterRead()
             page._refreshChapterLanguages()
             if (page.chapterMode) page._loadChapterCatalogue(true)
         }
@@ -1202,6 +1210,8 @@ Item {
             page.chaptersModel = rows || []
             page.chaptersLoading = false
             page.chaptersError = ""
+            // Continue can open a chapter before the list that names it is here.
+            if (page.openChapterLabel === "Chapter") page.openChapterLabel = page._chapterLabelById(page.openChapterId)
         }
         function onWeebChapterCatalogueResults(requestId, sourceSeriesId, rows) {
             if (!page.chapterCatalogueOnly) return
@@ -1327,6 +1337,7 @@ Item {
     onMangaEngineRefChanged: page._refreshChapterLanguages()
     onExtensionsRefChanged: page._lastTankoyomiEnabled = page.tankoyomiEnabled
     Component.onCompleted: {
+        page._lastTankoyomiEnabled = page.tankoyomiEnabled   // else the first signal of any kind reads as a switch
         page._refreshChapterLanguages()
         if (seriesTitle.length) resolve()
     }
@@ -1800,7 +1811,9 @@ Item {
             // "Chapter 5: Name" splits into its two lines; otherwise the catalogue may know the name.
             readonly property var named: /^(.*?\d[\d.]*)\s*[:\u2013\u2014-]\s*(.+)$/.exec(page.openChapterLabel)
             focus: true
-            stream: page.streamedVolumeId.length && page.streamedVolumeId === page.openChapterId ? page.volumeStreamRef : null
+            stream: page.streamedVolumeId.length && page.streamedVolumeId === page.openChapterId ? page.volumeStreamRef
+                : page._usingLiveReader ? livePageStoreLoader.item : null
+            nextStreams: page.openEntryKind === "manga" && page.chapterCanReadLive
             store: stream || (page.openEntryKind === "tankoban" ? page.tankobanVolumesRef : page.downloadsRef)
             progress: page.progressRef
             seriesTitle: page.seriesTitle
@@ -1820,6 +1833,14 @@ Item {
             onMinimizeRequested: page.readerMinimizeRequested()
             onFullscreenRequested: page.readerFullscreenRequested()
             onNextRequested: (id) => page._cinematicCross(id)
+            onStreamFailed: (reason) => {
+                const id = page.openChapterId, name = page.openChapterLabel
+                if (!page._usingLiveReader || !id.length) return
+                page._clearPendingChapterRead()
+                page.pendingReadChapterId = id              // its row says what happened
+                page.pendingReadChapterLabel = name
+                page.pendingReadChapterError = reason
+            }
         }
     }
 

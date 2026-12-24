@@ -20,6 +20,7 @@ const win = {
     cancelPendingVinylContinueOpen() {},
     openComicSession(...args) { records.push({kind:"reader", args}) },
     detailContinue(entry) { details.push(entry) },
+    openComicSeries(...args) { records.push({kind:"comic-page", args}) },
     openVaultComic(...args) { records.push({kind:"vault", args}) },
     openBookSession(...args) { records.push({kind:"book", args}) },
     openBook(...args) { records.push({kind:"book-detail", args}) },
@@ -60,10 +61,13 @@ result=visit(cinematic);
 check(result.route.length===1 && result.route[0].args[1]==="mal:1" && result.route[0].args[4]===true,
       "a Cinematic entry reopens its own player under the real series ID");
 delete downloader.states[chapter.resume.chapterId];
-ctx.Manga={liveReadingEnabled:true};
+ctx.Manga={liveReadingEnabled:false};
 ctx.Extensions={installed:()=>[{id:"colosseum.well.tankoyomi",enabled:true}]};
 result=visit(cinematic);
-check(result.route.length===0 && result.details.length===1, "it never streams a chapter that is gone");
+check(result.route.length===1 && result.route[0].args[4]===true, "a Cinematic chapter that is not here streams");
+ctx.Extensions={installed:()=>[]};
+result=visit(cinematic);
+check(result.route.length===0 && result.details.length===1, "without a source it opens the series");
 delete ctx.Manga; delete ctx.Extensions;
 delete downloader.states[chapter.resume.chapterId];
 result=visit(chapter);
@@ -92,7 +96,7 @@ check(result.route.length===0 && result.details.length===1,
 result=visit({id:"gc:comic",kind:"comic",title:"Western issue",resume:{chapterId:"issue-2"}});
 check(result.route.length===1 && result.route[0].args[2]==="issue-2",
       "western comic routing stays unchanged");
-// A comic's Cinematic entry: its own player, from a download only.
+// A comic's Cinematic entry: its own player, or the page that can stream it.
 const comicCinematic={id:"cinematic:gc:hulk",kind:"comic",title:"Hulk",
     resume:{chapterId:"locg:1",cinematic:true,seriesId:"gc:hulk"}};
 ctx.Comics={statusOf:id=>({state:id==="locg:1"?"done":"none"})};
@@ -101,6 +105,9 @@ check(result.route.length===1 && result.route[0].args[1]==="gc:hulk" && result.r
       && result.route[0].args[4]===true, "a comic's Cinematic entry reopens its own player under the real series ID");
 result=visit({...comicCinematic,resume:{...comicCinematic.resume,chapterId:"locg:2"}});
 check(result.route.length===0 && result.details.length===1, "an issue that is gone opens the comic's page");
+result=visit({...comicCinematic,resume:{...comicCinematic.resume,chapterId:"locg:2",seriesPage:"locg:9"}});
+check(result.route.length===1 && result.route[0].kind==="comic-page" && result.route[0].args[0].id==="locg:9"
+      && result.route[0].args[0].cinematicIssue==="locg:2", "an issue read from the web starts again from its page");
 result=visit({id:"vault:comic:1",kind:"manga",title:"Loose archive",
               resume:{chapterId:"C:/Fixtures/Comic.cbz"}});
 check(result.route.length===1 && result.route[0].kind==="vault",

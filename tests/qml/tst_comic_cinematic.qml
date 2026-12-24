@@ -1,4 +1,4 @@
-// Cinematic Reading on both comic pages: asked for from an issue row, it plays downloads only.
+// Cinematic Reading on both comic pages: asked for from an issue row, a download, or the web page by page.
 import QtQuick
 import QtTest
 import "../../qml" as House
@@ -18,7 +18,21 @@ Item {
         function statusOf(id) { return {state: done[id] ? "done" : "none", done: 0, total: 0} }
         function localPages(id) { return done[id] ? [{index: 0, url: "file:///" + id + ".png"}] : [] }
         function downloadIssue(id) { asked = id }
-        function startComicIssue(info) { asked = info.id; return true }
+        signal liveManifestReady(string id, int count, double token)
+        signal livePageReady(string id, int index, string url, double token)
+        signal liveFailed(string id, int index, string reason, double token)
+        property var lives: []
+        property string live: ""
+        property int token: 0
+        function startComicIssue(info, online) {
+            asked = info.id
+            if (!online) return true
+            live = info.id; lives = lives.concat([info.provider]); return ++token
+        }
+        function stopLive() { live = "" }
+        function setLiveFocus() {}
+        function retryLivePage() {}
+        function livePages(id) { return id === live ? [{url: "file:///w.webp", pending: true}, {url: "file:///x.webp", pending: true}] : [] }
         function finish(id) { done = Object.assign({}, done, {[id]: true}); finished(id) }
     }
     QtObject {
@@ -132,18 +146,60 @@ Item {
             page.gcTag = "5"                      // what the online lookup would have settled on
             list.issues = [{id: "locg:1", title: "Hulk #1"}, {id: "locg:2", title: "Hulk #2"}]
             list.cinematicRequested(list.rowOf("locg:1"))
-            compare(shelf.asked, "locg:1")
-            compare(page.openChapterId, "")
-            shelf.finish("locg:1")
+            compare(shelf.lives, ["readcomicsonline"])            // from the web, on its loading screen
             compare(page.openChapterId, "locg:1")
             verify(page.cinematic)
+            compare(player(page).stream.chapterId, "locg:1")
+            shelf.liveFailed("locg:1", -1, "not here", 1)          // a site without it gives way
+            wait(20)
+            compare(shelf.lives, ["readcomicsonline", "readfreecomicsonline"])
+            verify(page.cinematic)
+            shelf.liveManifestReady("locg:1", 2, 2)
+            shelf.livePageReady("locg:1", 1, "file:///x.webp", 2)  // any page will do: it may resume there
+            compare(page.pendingIssue, null)
             compare(player(page).chapterHeading, "Issue #1")
             compare(player(page).progressId, "cinematic:gc:5")
             compare(player(page).nextEntry.id, "locg:2")
+            player(page).nextRequested("locg:2")
+            compare(page.openChapterId, "locg:2")
+            verify(page.cinematic)
+            compare(shelf.live, "locg:2")
+            for (let n = 0; n < 3; ++n) shelf.liveFailed("locg:2", -1, "not here", shelf.token)
+            wait(20)
+            compare(page.openChapterId, "")                        // nobody has it: the list says so
+            compare(page.cinematic, false)
+            compare(page.issueMessage, "not here")
+            compare(shelf.live, "")
+
+            shelf.done = {"locg:1": true}                          // a download is played from this device
+            const before = shelf.lives.length
+            list.cinematicRequested(list.rowOf("locg:1"))
+            verify(page.cinematic)
+            compare(player(page).stream, null)
+            compare(shelf.lives.length, before)
             page.openChapterId = ""
             list.readRequested(list.rowOf("locg:1"))
             compare(page.openChapterId, "locg:1")
             compare(page.cinematic, false)
+        }
+        function test_continueStartsAStreamedIssue() {
+            const shelf = createTemporaryObject(shelfMaker, this)
+            const page = createTemporaryObject(league, parent, {issueLibrary: shelf, issueDownloader: shelf})
+            page.gcTag = "hulk"                                    // GetComics' name for it changes nothing
+            page.cinematicIssueId = "locg:2"
+            const list = findChild(page, "comicIssueCatalogue")
+            list.issues = []
+            wait(20)
+            compare(shelf.live, "")
+            list.issues = [{id: "locg:1", title: "Hulk #1"}, {id: "locg:2", title: "Hulk #2"}]
+            tryCompare(shelf, "live", "locg:2")
+            verify(page.cinematic)
+            compare(player(page).seriesPage, "locg:5")
+            compare(player(page).progressId, "cinematic:gc:5")
+            page.openChapterId = ""
+            list.issues = list.issues.slice()
+            wait(20)
+            compare(page.openChapterId, "")                        // once
         }
         function test_buttonOnIssuesOnly() {
             const page = createTemporaryObject(league, parent)
