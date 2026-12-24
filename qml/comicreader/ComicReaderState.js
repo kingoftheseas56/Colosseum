@@ -118,6 +118,7 @@ function progressPayload(args) {
     }
     if (a.kind === "manga" && a.chapterNumber !== undefined && String(a.chapterNumber).length)
         payload.resume.chapterNumber = String(a.chapterNumber)
+    if (a.seriesPage) payload.resume.seriesPage = String(a.seriesPage)
     return payload
 }
 // Total: a record is persisted state, so an absent / hand-edited / future-version value must

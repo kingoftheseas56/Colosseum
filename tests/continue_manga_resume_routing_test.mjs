@@ -107,7 +107,19 @@ result=visit({...comicCinematic,resume:{...comicCinematic.resume,chapterId:"locg
 check(result.route.length===0 && result.details.length===1, "an issue that is gone opens the comic's page");
 result=visit({...comicCinematic,resume:{...comicCinematic.resume,chapterId:"locg:2",seriesPage:"locg:9"}});
 check(result.route.length===1 && result.route[0].kind==="comic-page" && result.route[0].args[0].id==="locg:9"
-      && result.route[0].args[0].cinematicIssue==="locg:2", "an issue read from the web starts again from its page");
+      && result.route[0].args[0].continueIssue==="locg:2" && result.route[0].args[0].cinematic===true,
+      "an issue read from the web starts again from its page");
+// The same in the reader, also for places saved before they named their page.
+for (const [id, seriesPage] of [["gc:hulk","locg:9"],["gc:9",undefined]]) {
+    result=visit({id,kind:"comic",title:"Hulk",resume:{chapterId:"locg:2",page:3,seriesPage}});
+    check(result.route.length===1 && result.route[0].kind==="comic-page" && result.route[0].args[0].id==="locg:9"
+          && result.route[0].args[0].continueIssue==="locg:2" && result.route[0].args[0].cinematic===false,
+          "a web issue reopens in the reader from its page: "+id);
+}
+result=visit({id:"gc:hulk",kind:"comic",title:"Hulk",resume:{chapterId:"locg:1",seriesPage:"locg:9"}});
+check(result.route.length===1 && result.route[0].args[2]==="locg:1", "a downloaded issue opens from this device");
+result=visit({id:"gc:hulk",kind:"comic",title:"Hulk",resume:{chapterId:"getcomics-2"}});
+check(result.route.length===0 && result.details.length===1, "a GetComics issue that is gone opens the comic's page");
 result=visit({id:"vault:comic:1",kind:"manga",title:"Loose archive",
               resume:{chapterId:"C:/Fixtures/Comic.cbz"}});
 check(result.route.length===1 && result.route[0].kind==="vault",

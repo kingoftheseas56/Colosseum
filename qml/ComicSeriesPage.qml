@@ -107,13 +107,16 @@ Item {
             issueMessage = qsTr("Could not start this download. Check the download drive.")
         }
     }
-    // Asked for by Continue: it starts once the issue is listed.
-    property string cinematicIssueId: ""
-    readonly property var cinematicIssue: cinematicIssueId.length ? findIssue(cinematicIssueId) : null
-    onCinematicIssueChanged: if (cinematicIssue) Qt.callLater(() => {
-        const issue = page.cinematicIssue
-        page.cinematicIssueId = ""
-        if (issue) page.readCinematic(issue)
+    // Asked for by Continue: it starts once the issue is listed. The reader's saved place goes by gcTag.
+    property string continueIssueId: ""
+    property bool continueCinematic: false
+    readonly property var continueIssue: continueIssueId.length && (continueCinematic || gcTag.length)
+        ? findIssue(continueIssueId) : null
+    onContinueIssueChanged: if (continueIssue) Qt.callLater(() => {
+        const issue = page.continueIssue
+        page.continueIssueId = ""
+        if (issue && page.continueCinematic) page.readCinematic(issue)
+        else if (issue) page.requestIssue(issue, true, false)
     })
     MangaLivePageStore {
         id: issueLive
@@ -442,6 +445,7 @@ Item {
         backdrop: page.backdrop
         seriesTitle: page.seriesTitle
         seriesId: "gc:" + page.gcTag
+        seriesPage: page.locgId
         seriesCover: page.cover
         chapters: page.chaptersModel
         chapterId: page.cinematic ? "" : page.openChapterId

@@ -3011,14 +3011,16 @@ Window {
         comicSeriesLayer.locgMeta = (d && d.locgMeta) || ({})
         comicSeriesLayer.title = (d && d.title) || ""
         comicSeriesLayer.cover = (d && d.cover) || ""
-        comicSeriesLayer.cinematicIssue = (d && d.cinematicIssue) || ""
+        comicSeriesLayer.continueIssue = (d && d.continueIssue) || ""
+        comicSeriesLayer.continueCinematic = d?.cinematic === true
         if (comicSeriesLayer.active && comicSeriesLayer.item) {
             comicSeriesLayer.item.openChapterId = ""       // leave the reader, show the list
             comicSeriesLayer.item.seriesTitle = comicSeriesLayer.title
             comicSeriesLayer.item.cover = comicSeriesLayer.cover
             comicSeriesLayer.item.locgMeta = comicSeriesLayer.locgMeta
             comicSeriesLayer.item.locgId = comicSeriesLayer.locgSid   // set LAST — triggers attach()
-            comicSeriesLayer.item.cinematicIssueId = comicSeriesLayer.cinematicIssue
+            comicSeriesLayer.item.continueCinematic = comicSeriesLayer.continueCinematic
+            comicSeriesLayer.item.continueIssueId = comicSeriesLayer.continueIssue
         } else comicSeriesLayer.active = true
         win.attachDockPickDetail(comicSeriesLayer, pickerReturn)
     }
@@ -4919,8 +4921,13 @@ Window {
                 if (String(volumeState.state || "") !== "ready") { win.detailContinue(entry); return }
             }
         }
-        if (entry.kind === "comic" && r.cinematic && Comics.statusOf(r.chapterId)?.state !== "done") {
-            if (r.seriesPage) win.openComicSeries({ id: r.seriesPage, title: entry.title || "", cover: entry.cover || "", cinematicIssue: r.chapterId })
+        if (entry.kind === "comic" && !isLocalArchive && typeof Comics !== "undefined"
+                && Comics.statusOf(r.chapterId)?.state !== "done") {
+            // The reader did not always keep the page; an issue's own ID says the number is the page's.
+            const issuePage = r.seriesPage || (/^locg:/.test(r.chapterId) && /^gc:\d+$/.test(entry.id)
+                ? "locg:" + entry.id.slice(3) : "")
+            if (issuePage) win.openComicSeries({ id: issuePage, title: entry.title || "", cover: entry.cover || "",
+                                                 continueIssue: r.chapterId, cinematic: r.cinematic === true })
             else win.detailContinue(entry)          // a GetComics issue has to be downloaded
             return
         }
@@ -5309,10 +5316,12 @@ Window {
     // entryKind "tankoban" marks a VOLUME read (the same manga series, Tankoban Mode
     // ON); anything else is a chapter read. It rides the target so restore/resume
     // rebuilds the right surface.
-    function openComicSession(title, seriesId, chapterId, entryKind, cinematic) {
+    // An issue being streamed also names the page that can stream it again.
+    function openComicSession(title, seriesId, chapterId, entryKind, cinematic, seriesPage, cover) {
         const target = { "title": title || "", "seriesId": seriesId || "", "chapterId": chapterId || "",
                          "entryKind": entryKind || "" }
         if (cinematic === true) target.cinematic = true
+        if (seriesPage) Object.assign(target, { seriesPage: seriesPage, cover: cover || "" })
         Sessions.openOrSwitch({
             "appType": "tankoban", "contentKind": "comic",
             "title": (cinematic === true ? qsTr("Cinematic Reading") + " · " : "") + (title || "Comic"),
@@ -5679,7 +5688,7 @@ Window {
             var x = comicSeriesLayer.active ? comicSeriesLayer.item : null
             var w = westernLayer.active ? westernLayer.item : null
             if (x && x.openChapterId) {
-                win.openComicSession(x.seriesTitle, "gc:" + x.gcTag, x.openChapterId, "", cinematic)   // LOCG page reads GetComics content
+                win.openComicSession(x.seriesTitle, "gc:" + x.gcTag, x.openChapterId, "", cinematic, x.locgId, x.cover)   // LOCG page reads GetComics content
             } else if (w && w.openChapterId) {
                 win.openComicSession(w.seriesTitle, w.seriesId, w.openChapterId, "", cinematic)   // seriesId = "gc:<slug>" (live) or "gcd:<id>" (baked catalogue run)
             } else {
@@ -5866,6 +5875,11 @@ Window {
                     vaultComicLayer.item.title = vaultComicLayer.title
                     vaultComicLayer.item.archivePath = t.vaultPath
                 } else vaultComicLayer.active = true
+                return
+            }
+            if (t.seriesPage && Comics.statusOf(t.chapterId)?.state !== "done") {
+                win.openComicSeries({ id: t.seriesPage, title: t.title, cover: t.cover || "",
+                                      continueIssue: t.chapterId, cinematic: t.cinematic === true })
                 return
             }
             if (String(t.seriesId || "").indexOf("gc:") === 0) {
@@ -7308,7 +7322,8 @@ Window {
         property string title: ""
         property string cover: ""
         property string locgSid: ""          // "locg:<id>" — the catalogue entry
-        property string cinematicIssue: ""   // Continue: the issue to play once the page knows it
+        property string continueIssue: ""    // Continue: the issue to open once the page knows it
+        property bool continueCinematic: false
         property var locgMeta: ({})          // {publisher, rating, startYear…} enriches the hero
         source: "ComicSeriesPage.qml"
         onLoaded: {
@@ -7331,7 +7346,8 @@ Window {
             })
             item.locgMeta = comicSeriesLayer.locgMeta
             item.locgId = comicSeriesLayer.locgSid       // set LAST — triggers attach()
-            item.cinematicIssueId = comicSeriesLayer.cinematicIssue
+            item.continueCinematic = comicSeriesLayer.continueCinematic
+            item.continueIssueId = comicSeriesLayer.continueIssue
             shellLayerFocus.enter(item)
         }
     }

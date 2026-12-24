@@ -23,6 +23,7 @@ Item {
         signal liveFailed(string id, int index, string reason, double token)
         property var lives: []
         property string live: ""
+        property bool here: false                    // the first page has arrived
         property int token: 0
         function startComicIssue(info, online) {
             asked = info.id
@@ -32,7 +33,7 @@ Item {
         function stopLive() { live = "" }
         function setLiveFocus() {}
         function retryLivePage() {}
-        function livePages(id) { return id === live ? [{url: "file:///w.webp", pending: true}, {url: "file:///x.webp", pending: true}] : [] }
+        function livePages(id) { return id === live ? [{url: "file:///w.webp", pending: !here}, {url: "file:///x.webp", pending: true}] : [] }
         function finish(id) { done = Object.assign({}, done, {[id]: true}); finished(id) }
     }
     QtObject {
@@ -228,7 +229,8 @@ Item {
             const shelf = createTemporaryObject(shelfMaker, this)
             const page = createTemporaryObject(league, parent, {issueLibrary: shelf, issueDownloader: shelf})
             page.gcTag = "hulk"                                    // GetComics' name for it changes nothing
-            page.cinematicIssueId = "locg:2"
+            page.continueCinematic = true
+            page.continueIssueId = "locg:2"
             const list = findChild(page, "comicIssueCatalogue")
             list.issues = []
             wait(20)
@@ -242,6 +244,26 @@ Item {
             list.issues = list.issues.slice()
             wait(20)
             compare(page.openChapterId, "")                        // once
+        }
+        function test_continueReopensAStreamedIssueInTheReader() {
+            const shelf = createTemporaryObject(shelfMaker, this)
+            const page = createTemporaryObject(league, parent, {issueLibrary: shelf, issueDownloader: shelf})
+            const list = findChild(page, "comicIssueCatalogue")
+            page.gcTag = ""
+            page.continueIssueId = "locg:2"
+            list.issues = [{id: "locg:1", title: "Hulk #1"}, {id: "locg:2", title: "Hulk #2"}]
+            wait(20)
+            compare(shelf.live, "")                                // its saved place goes by the name still to come
+            page.gcTag = "5"
+            tryCompare(shelf, "live", "locg:2")
+            compare(page.openChapterId, "")                        // never an empty reader
+            shelf.liveManifestReady("locg:2", 2, 1)
+            shelf.here = true
+            shelf.livePageReady("locg:2", 0, "file:///w.webp", 1)
+            compare(page.openChapterId, "locg:2")
+            verify(!page.cinematic)
+            compare(page.lanistaReader.max, 2)
+            compare(page.lanistaReader.seriesPage, "locg:5")
         }
         function test_buttonOnIssuesOnly() {
             const page = createTemporaryObject(league, parent)

@@ -464,6 +464,7 @@ Item {
     // The host can play what is open here in Cinematic Reading. What is open is said in full: a
     // crossing inside this reader moves on without the host's own chapterId following.
     property bool cinematicAvailable: false
+    property string seriesPage: ""              // the page that can stream this book again; kept with its place
     signal cinematicRequested(string id, string label, int page)
     property bool _suspendRecord: false         // mutating state during load() must not emit records
     // Remote Progress import may switch entries without turning the imported winner
@@ -1193,7 +1194,7 @@ Item {
             label: curLabel, cover: cov, page: page, max: max,
             chapterId: curChapterId, style: mode, scrollFrac: stripFraction,
             pageFraction: presentedPageFraction, maxSeen: maxSeen,
-            chapterNumber: _entryChapterNumber
+            chapterNumber: _entryChapterNumber, seriesPage: seriesPage
         }))
     }
     // debounced record — QSettings syncs to disk on every record(); don't do that per page-turn.
