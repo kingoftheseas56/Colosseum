@@ -60,6 +60,16 @@ function silence(panel, more) {
     return Math.round(clamp((900 + 2600 * size) * look * (more ? .9 : 1.1), 700, 4500))
 }
 
+// What the camera frames: the panel, with any words of it that hang over its top or bottom edge.
+function framed(panel) {
+    var b = panel.box, top = b[1], bottom = b[1] + b[3]
+    panel.lines.forEach(function(l) { if (l.cut) l.cut.words.forEach(function(w) {
+        top = Math.min(top, l.cut.box[1] + w[1]); bottom = Math.max(bottom, l.cut.box[1] + w[1] + w[3]) }) })
+    if (top === b[1] && bottom === b[1] + b[3]) return b
+    top = Math.max(0, top, b[1] - b[3] / 4)
+    return [b[0], top, b[2], Math.min(900, bottom, b[1] + 1.25 * b[3]) - top]
+}
+
 // `panels` is undefined until the page is analysed, and empty when that failed.
 function pageBeats(pages, n, panels, guess, card, boom) {
     var page = pages[n], out = []
@@ -73,7 +83,7 @@ function pageBeats(pages, n, panels, guess, card, boom) {
     } else if (!panels.length) {
         out.push(whole(n, "page", 540, 5000))
     } else for (var p = 0; p < panels.length; ++p) {
-        var box = panels[p].box, lines = panels[p].lines
+        var box = framed(panels[p]), lines = panels[p].lines
         var hit = p === boom ? .3 + .7 * clamp((panels[p].loud - 2) / 6, 0, 1) : 0
         // The sound is drawn into the art, so the art is seen before anybody speaks over it.
         if (hit && lines.length) out.push({ key: n + ":" + p + ":hit", page: n, panel: box, whole: false, line: null,

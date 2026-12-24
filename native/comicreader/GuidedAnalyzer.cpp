@@ -431,22 +431,25 @@ Plane mirrored(Plane im) {
     return im;
 }
 
-// Whether `a` sits over `b`, one below the other, even where their edges overlap.
+// Whether `a` sits over `b`, one below the other, even where their edges overlap or `a` lies on the top of a
+// much bigger `b`.
 bool above(const Box &a, const Box &b) {
-    return a[1] < b[1] && a[3] - b[1] < .5 * std::min(a[3] - a[1], b[3] - b[1])
+    return a[1] < b[1] && a[3] - b[1] < std::max(.5 * std::min(a[3] - a[1], b[3] - b[1]), .2 * (b[3] - b[1]))
         && std::min(a[2], b[2]) - std::max(a[0], b[0]) > .25 * std::min(a[2] - a[0], b[2] - b[0]);
 }
 
 // Panels: cut along whole gutters, right side first; a tangle starts from its top right corner, but a strip
-// laid over the seam between two panels comes before the lower one.
+// laid over the seam between two panels comes before the lower one. A wide picture that parts at the fold is
+// two pages, one after the other; any other is one page.
 std::vector<Box> orderPanels(std::vector<Box> a, bool wide = false) {
     if (a.size() < 2) return a;
-    for (int d : wide ? std::array{0, 1} : std::array{1, 0}) {
+    for (int pass = wide ? 0 : 1; pass < 3; ++pass) {
+        const int d = pass == 1;
         auto s = a;
         std::stable_sort(s.begin(), s.end(), [d](const Box &p, const Box &q) { return p[d] < q[d]; });
         double gap = -1e9, reach = s[0][d + 2]; size_t at = 0;
         for (size_t j = 1; j < s.size(); ++j) {
-            if (s[j][d] - reach >= gap) { gap = s[j][d] - reach; at = j; }
+            if (s[j][d] - reach >= gap && (pass || std::abs((s[j][d] + reach) / 2 - .5) < .06)) { gap = s[j][d] - reach; at = j; }
             reach = std::max(reach, s[j][d + 2]);
         }
         if (gap < -.018) continue;
@@ -633,6 +636,18 @@ void settleRows(std::vector<int> &ids, const std::vector<Box> &regs) {
 
 // A caption box on coloured or dark paper: the colour of its lettering. `on` is false for white paper.
 struct Tint { bool on = false; QRgb ink = qRgb(0, 0, 0); };
+
+// The flat colour most of a box is: its lightness, and how much of the box it covers.
+std::pair<int, double> groundOf(const Plane &im, const Box &r) {
+    std::array<int, 256> seen{}; int n = 0;
+    for (int y = int(r[1] * im.h); y < int(r[3] * im.h); ++y) for (int x = int(r[0] * im.w); x < int(r[2] * im.w); ++x) { ++seen[im.at(x, y)]; ++n; }
+    int best = 0, most = 0;
+    for (int v = 0; v < 256; ++v) {
+        const int around = std::accumulate(seen.begin() + std::max(0, v - 10), seen.begin() + std::min(256, v + 11), 0);
+        if (around > most) { most = around; best = v; }
+    }
+    return {best, n ? double(most) / n : 0};
+}
 
 // Redraw such boxes in `print` as black on white, the way every rule below expects lettering.
 std::vector<Tint> whiten(const QImage &rgb, const Plane &im, const std::vector<Box> &regions, const std::vector<Box> &balloons, Plane &print) {
@@ -1131,7 +1146,7 @@ struct GuidedAnalyzer::Models {
         for (const Row &r : rows) {
             const int l = std::max(0, r.l - 4), t = std::max(0, r.t - 3);
             const int w = std::min(rgb.width(), r.r + 4) - l, h = std::min(rgb.height(), r.b + 3) - t;
-            const int W = std::clamp(nearest(48. * w / h), 24, 480);
+            const int W = std::clamp(nearest(48. * w / h), 24, 1440);   // squeezed, a long caption loses letters
             strips.push_back({W, resample(rgb.constScanLine(t) + 3 * l, int(rgb.bytesPerLine()), w, h, 3, W, 48, Filter::Point)});
         }
         std::vector<int> order(strips.size());
@@ -1195,6 +1210,18 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening, bool left
         auto panels = m->findPanels(rgb);
         std::vector<Box> regions, balloons; std::set<Box> loose;
         m->findLettering(rgb, regions, balloons, loose);
+        // The model can mark one block of lettering twice, or a part of it again. Found in a balloon and out of
+        // one, it is in one.
+        for (size_t a = 0; a < regions.size(); ++a) for (size_t b = 0; b < regions.size(); ++b) {
+            const Box A = regions[a], B = regions[b];
+            const double both = std::max(0., std::min(A[2], B[2]) - std::max(A[0], B[0])) * std::max(0., std::min(A[3], B[3]) - std::max(A[1], B[1]));
+            const double big = (A[2] - A[0]) * (A[3] - A[1]), small = (B[2] - B[0]) * (B[3] - B[1]);
+            if (a == b || big < small || both < .9 * small) continue;
+            if (!loose.count(A) || !loose.count(B) || A == B) loose.erase(A);
+            loose.erase(B);
+            regions.erase(regions.begin() + b);
+            a = size_t(-1); break;
+        }
         if (std::max(rgb.width(), rgb.height()) > 2100)
             rgb = rgb.scaled(2100, 2100, Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB888);
         const Plane im = grey(rgb);
@@ -1227,13 +1254,27 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening, bool left
         // A chapter's title page inside the story: its logo is as big as any drawn sound, but it is silent.
         if (panels.size() == 1 && loud[0] >= 2 && m->titled(rgb, top, bottom)) loud[0] = 0;
 
+        // A caption on a flat strip of colour or shadow, with no frame of its own: the strip is its box,
+        // as long as it can be read: credits and signs lie on flat strips too.
+        std::set<Box> strips;
+        for (const Box &r : regions) {
+            if (std::any_of(balloons.begin(), balloons.end(), [&](const Box &b) { return mid(r, 0) > b[0] && mid(r, 0) < b[2] && mid(r, 1) > b[1] && mid(r, 1) < b[3]; })) { loose.erase(r); continue; }
+            const double y = .006, x = y * H / W;
+            const Box strip{std::max(0., r[0] - x), std::max(0., r[1] - y), std::min(1., r[2] + x), std::min(1., r[3] + y)};
+            const auto [paper, share] = groundOf(im, strip);
+            if (paper > 215 || share < (paper < 90 ? .38 : .55) || (r[2] - r[0]) * (r[3] - r[1]) > .06) continue;
+            balloons.push_back(strip); strips.insert(r); loose.erase(r);
+        }
         const int n = int(regions.size());
         Plane print = im;
         const auto tints = whiten(rgb, im, regions, balloons, print);
         std::vector<std::vector<Item>> found(n);
         std::vector<Row> rows; std::vector<int> owner;
         for (int g = 0; g < n; ++g) for (Row &r : rowsOf(findWords(print, regions[g]))) { rows.push_back(std::move(r)); owner.push_back(g); }
-        const auto text = m->read(rgb, rows);
+        QImage sheet = rgb;   // light lettering on a grainy strip reads best as it was redrawn
+        for (const Box &r : strips) for (int y = int(r[1] * H); y < int(r[3] * H); ++y) for (int x = int(r[0] * W); x < int(r[2] * W); ++x)
+            std::fill_n(sheet.scanLine(y) + 3 * x, 3, print.at(x, y));
+        const auto text = m->read(sheet, rows);
         QStringList spoken(n);
         for (size_t k = 0; k < rows.size(); ++k)
             for (Item &w : assign(print, rows[k], text[k])) { spoken[owner[k]] += w.text + ' '; found[owner[k]].push_back(std::move(w)); }
@@ -1257,6 +1298,13 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening, bool left
         for (int g = 0; g < n; ++g) {
             insides.push_back(insideOf(print, paper, regions, g));
             if (loose.count(regions[g])) insides[g].balloon = false;
+            // A little speech in a balloon that runs off the panel: the bubble model saw that very shape.
+            else if (const Blob &s = insides[g].s; insides[g].c && !insides[g].balloon)
+                insides[g].balloon = std::any_of(balloons.begin(), balloons.end(), [&](const Box &b) {
+                    const QRectF seen(b[0] * W, b[1] * H, (b[2] - b[0]) * W, (b[3] - b[1]) * H), shape(s.x, s.y, s.w, s.h), both = seen & shape;
+                    return both.width() * both.height() > .8 * seen.width() * seen.height() && s.area < seen.width() * seen.height(); });
+            // Nobody says a wall of words over the art: it is credits.
+            if (loose.count(regions[g]) && found[g].size() > 40) found[g].clear();
             if (!insides[g].balloon) continue;
             gather(g);
             spoken[g].clear();
@@ -1312,8 +1360,9 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening, bool left
                 here.push_back(g);
             }
             found[g] = got;
-            if (tints[g].on && insides[g].balloon) gather(g);
+            if (insides[g].balloon) gather(g);
         }
+        for (int g = 0; g < n; ++g) if (strips.count(regions[g]) && unread(found[g])) insides[g].balloon = false;
 
         auto rect = [](const Box &b) { return QRectF(b[0], b[1], b[2] - b[0], b[3] - b[1]); };
         for (size_t p = 0; p < panels.size(); ++p) {
@@ -1321,7 +1370,7 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening, bool left
             for (int g : stops[p]) {
                 GuidedLine line; line.box = rect(regions[g]);
                 // An unread word in a balloon is still spoken, for about as long as it is wide.
-                if (insides[g].balloon) for (Item &w : found[g]) if (w.text.isEmpty()) w.text = QString(std::clamp(nearest(w.w / (.62 * std::max(1, w.h))), 1, 14), 'x');
+                if (insides[g].balloon) for (Item &w : found[g]) if (w.text.isEmpty()) w.text = w.h < .45 * em ? QStringLiteral("-") : QString(std::clamp(nearest(w.w / (.62 * std::max(1, w.h))), 1, 14), 'x');
                 std::erase_if(found[g], [](const Item &w) { return w.text.isEmpty(); });
                 if (letters(found[g]) || (insides[g].balloon && !found[g].empty())) {
                     for (const Item &w : found[g]) line.words.push_back({QRectF(w.x, w.y, w.w, w.h), w.text});

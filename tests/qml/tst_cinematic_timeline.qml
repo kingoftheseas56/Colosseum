@@ -78,6 +78,16 @@ TestCase {
         const before = T.build(book, {}), after = T.build(book, { 0: cover })
         compare(after.beats[T.relocate(after, before.beats[1])].key, "0:card")
     }
+    function test_a_caption_over_the_edge_is_framed() {
+        const line = y => ({ words: [[0, 200]], trails: false, cut: { box: [100, y, 80, 60], words: [[5, 10, 60, 14], [5, 30, 60, 14]] } })
+        compare(T.framed({ box: [0, 300, 600, 300], lines: [line(320)] }), [0, 300, 600, 300])
+        compare(T.framed({ box: [0, 300, 600, 300], lines: [line(270)] }), [0, 280, 600, 320])
+        compare(T.framed({ box: [0, 300, 600, 300], lines: [line(570)] }), [0, 300, 600, 314])
+        compare(T.framed({ box: [0, 300, 600, 300], lines: [line(20)] })[1], 225, "words from far away do not drag it off")
+        const t = T.build(pages, { 1: [{ box: [0, 300, 600, 300], lines: [line(270), line(400)] }] }), held = t.beats.filter(b => b.panel)
+        verify(held[0].panel === held[1].panel, "still one stop of the camera")
+    }
+
     // Silence: still art lingers, busy art flies past, a run of quiet panels rests on its last.
     function test_silence() {
         const quiet = (busy, box) => ({ box: box || [0, 0, 600, 300], lines: [], loud: 0, busy: busy })

@@ -178,6 +178,12 @@ FocusScope {
 
     // ---- the clock ----
     readonly property bool artReady: stage.leaves.ready && (!beat || !beat.turn || stage.upcoming.ready)
+    // A page nobody has read yet would show every word before it is spoken, so it is not turned to.
+    readonly property bool nextRead: {
+        if (!beat || !beat.turn) return true
+        const first = sheet.end + 1
+        return analysed[first] !== undefined && analysed[pages[first].end] !== undefined
+    }
     FrameAnimation {
         running: root.visible && root.Window.visibility !== Window.Minimized
         onTriggered: {
@@ -195,7 +201,8 @@ FocusScope {
                 root.ending = Math.max(0, root.ending - d)
                 if (root.ending === 0) root.playNext()
             } else if (root.playing && root.loaded && root.artReady && !root.waiting && root.pull === 0) {
-                root.elapsed += d * root.rate
+                const on = root.elapsed + d * root.rate
+                root.elapsed = root.nextRead ? on : Math.min(on, root.beat.travel + 400)   // just before the leaf lifts
                 // Without the turning leaf there is nothing to wait for: rest on the spread, then cut.
                 if (root.elapsed >= (root.beat.turn && !root.pageTurn ? root.beat.travel + 700 : root.beat.duration)) root.advance()
             }

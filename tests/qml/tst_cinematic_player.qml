@@ -82,6 +82,20 @@ TestCase {
             compare(drawn(p, []).length, page === 1 ? 2 : 1, "after page " + page)
         }
     }
+    function test_a_page_is_not_turned_to_before_it_is_read() {
+        const p = createTemporaryObject(player, test)
+        engine.opened(spreads)
+        for (const i of [0, 1, 2]) engine.pageReady(i, panels)
+        p.opening = 0
+        p.go(p.timeline.beats.findIndex(b => b.page === 1 && b.turn))
+        verify(!p.nextRead, "half of the next spread is still unread")
+        wait(1600)
+        compare(p.current, 1)
+        engine.pageReady(3, panels)
+        verify(p.nextRead)
+        tryVerify(() => p.current > 1, 3000)
+    }
+
     function test_loading_screen_is_there_from_the_start() {
         const p = createTemporaryObject(player, test), title = findChild(p, "cinematicLoading")
         compare(title.opacity, 1)
