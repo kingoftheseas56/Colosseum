@@ -1,4 +1,5 @@
 #include "MangaDownloader.h"
+#include <QTemporaryDir>
 #include "DownloadOrder.h"
 #include "DownloadBandwidth.h"
 #include "CbzArchive.h"
@@ -475,6 +476,39 @@ void MangaDownloader::writeEntry(Job* job, qint64 archiveBytes)
 // ---------------------------------------------------------------------------
 // QML entry points
 // ---------------------------------------------------------------------------
+qulonglong MangaDownloader::startComicIssue(const QVariantMap& issue, bool live)
+{
+    const auto id = issue.value("id").toString();
+    const auto series = issue.value("seriesId").toString();
+    if (!m_comicResolver || !m_nam || id.isEmpty() || !series.startsWith("gc:")
+        || issue.value("title").toString().trimmed().isEmpty()) return 0;
+    if (live) {
+        if (m_liveJob && m_liveJob->chapterId == id)
+            stopLive(id, m_liveJob->liveToken);
+        const auto token = startLive(id, series);
+        if (token) m_liveJob->comicIssue = issue;
+        return token;
+    }
+    if (DownloadMediaPaths::moving() || !DownloadMediaPaths::ready() || m_active.contains(id)) return 0;
+    for (auto *queued : m_queue) if (queued->chapterId == id) return 0;
+    auto dir = std::make_shared<QTemporaryDir>(QDir::tempPath() + "/tc-XXXXXX");
+    if (!dir->isValid()) return 0;
+    auto *job = new Job;
+    job->lifetime = std::make_shared<JobLifetime>();
+    job->lifetime->job = job;
+    job->comicIssue = issue;
+    job->comicStaging = dir;
+    job->dir = dir->path();
+    job->chapterId = id;
+    job->seriesId = series;
+    job->seriesTitle = issue.value("title").toString();
+    job->chapterLabel = issue.value("label").toString();
+    m_queue.enqueue(job);
+    emit progress(id, 0, 0);
+    pumpQueue();
+    return 1;
+}
+
 qulonglong MangaDownloader::startLive(QString chapterId, QString seriesId)
 {
     if (chapterId.isEmpty() || !m_nam) return 0;
@@ -1338,6 +1372,23 @@ void MangaDownloader::beginJob(Job* job)
     if (!job->live) QDir().mkpath(job->dir);
     job->scraperPending = true;
     const std::shared_ptr<JobLifetime> lifetime = job->lifetime;
+    if (!job->comicIssue.isEmpty()) {
+        auto *scope = job->pageResolverScope = new QObject(this);
+        m_comicResolver(scope, job->comicIssue, [this, scope, lifetime](const QVariantList& rows, const QString& error) {
+            scope->deleteLater();
+            auto *current = lifetime->job;
+            if (!current || current->cancelled) return;
+            current->scraperPending = false;
+            current->pageResolverScope = nullptr;
+            const auto pages = MangaPageTransport::normalizeTankoyomiPages(rows, QStringLiteral("tankoyomi:comic"));
+            if (pages.isEmpty() || pages.size() != rows.size()) {
+                failJob(current, error.isEmpty() ? tr("No complete issue was found.") : error);
+                return;
+            }
+            onPagesReady(current, pages);
+        });
+        return;
+    }
 
     if (TankoyomiIdentity::isQualifiedChapter(job->chapterId)) {
         job->pageResolverScope = new QObject(this);
@@ -1656,8 +1707,8 @@ void MangaDownloader::fetchImage(Job* job, int pageIndex, int attempt,
         return;
     }
 
-    const bool qualified = TankoyomiIdentity::isQualifiedChapter(job->chapterId);
-    const QString policy = qualified && m_tankoyomi
+    const bool qualified = !job->comicIssue.isEmpty() || TankoyomiIdentity::isQualifiedChapter(job->chapterId);
+    const QString policy = !job->comicIssue.isEmpty() ? QStringLiteral("public-https") : qualified && m_tankoyomi
         ? m_tankoyomi->pageAccessPolicyForChapter(job->chapterId) : QString();
     if (requestUrl.isEmpty()) requestUrl = QUrl(job->pages[pageIndex].imageUrl);
     if (qualified && !TankoyomiNetworkPolicy::pageUrlAllowedBeforeDns(requestUrl, policy)) {
@@ -1677,7 +1728,7 @@ void MangaDownloader::fetchImage(Job* job, int pageIndex, int attempt,
     }
 
     QNetworkRequest req = MangaPageTransport::requestForPage(
-        job->pages[pageIndex], job->chapterId);
+        job->pages[pageIndex], job->comicIssue.isEmpty() ? job->chapterId : QStringLiteral("tankoyomi:comic"));
     QUrl wireUrl = requestUrl;
 
     // IPv4 pin (dead-IPv6 machine): rewrite host → IP, keep the real hostname for TLS
@@ -1774,11 +1825,12 @@ void MangaDownloader::saveImageAsync(Job* job, int pageIndex, int attempt,
     const bool live = job->live;
     const auto mutex = m_liveCacheMutex;
     const auto lifetime = job->lifetime;
-    QtConcurrent::run([outputPath, chapterPath, cacheRoot, data, live, mutex]() {
+    const bool verifyPixels = live || !job->comicIssue.isEmpty();
+    QtConcurrent::run([outputPath, chapterPath, cacheRoot, data, live, verifyPixels, mutex]() {
         ImageSaveResult result;
         // Check the actual pixels before publishing a live page. A valid header
         // alone can still be followed by a truncated or corrupt image.
-        if (live && QImage::fromData(data).isNull()) {
+        if (verifyPixels && QImage::fromData(data).isNull()) {
             result.invalidImage = true;
             return result;
         }
@@ -1912,6 +1964,14 @@ void MangaDownloader::onImageSaved(Job* job, int pageIndex, const QString& fileN
 void MangaDownloader::finishJob(Job* job)
 {
     if (job->live || job->packing || !job->archive.isEmpty()) return;
+    if (job->comicStaging) {
+        job->comicStaging->setAutoRemove(false);
+        job->packing = true;
+        emit comicStaged(job->chapterId, job->seriesId, job->seriesTitle, job->chapterLabel,
+                         job->dir, job->files);
+        cleanupJob(job);
+        return;
+    }
     const bool managed = DownloadMediaPaths::enabled();
     const QString root = managed ? DownloadMediaPaths::root() : baseDir();
     const QString dir = job->dir;

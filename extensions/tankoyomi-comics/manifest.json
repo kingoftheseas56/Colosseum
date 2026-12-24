@@ -1,0 +1,13 @@
+{
+  "id": "colosseum.well.tankoyomi-comics",
+  "name": "Tankoyomi Comics",
+  "version": "1.1.0",
+  "description": "Read live or download individual comic issues. Try ReadComicsOnline, ReadFreeComicsOnline and XoxoComic in order.",
+  "resources": ["stream"],
+  "types": ["comic"],
+  "providers": [
+    {"id": "readcomicsonline", "name": "ReadComicsOnline", "entry": "readcomicsonline.js", "allowedHosts": ["readcomicsonline.lol"], "imageHost": "cdn.readcomicsonline.lol"},
+    {"id": "readfreecomicsonline", "name": "ReadFreeComicsOnline", "entry": "readfreecomicsonline.js", "allowedHosts": ["readfreecomicsonline.com"], "imageHost": "readfreecomicsonline.com"},
+    {"id": "xoxocomic", "name": "XoxoComic", "entry": "xoxocomic.js", "allowedHosts": ["xoxocomic.com"], "imageHost": "xoxocomic.com"}
+  ]
+}

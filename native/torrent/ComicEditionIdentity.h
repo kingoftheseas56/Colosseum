@@ -72,7 +72,7 @@ int parseOrdinal(const QString& title, ComicCollectionFormat format);
 CollectedIssues parseCollectedIssues(const QString& seriesTitle, const QString& collects);
 
 // Builds the canonical match target from the catalog fields already
-// available in ComicDbLedger.qml. The explicit catalog format wins when it
+// read by ComicEditions.js. The explicit catalog format wins when it
 // maps cleanly; a title-derived format only fills an Unknown catalog value.
 ComicEditionTarget buildTarget(const QString& editionId,
                                 const QString& seriesId,

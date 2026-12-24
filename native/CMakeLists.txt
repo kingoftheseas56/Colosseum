@@ -1188,7 +1188,11 @@ file(GLOB_RECURSE TANKOYOMI_RESOURCE_FILES CONFIGURE_DEPENDS
 qt_add_resources(colosseum "tankoyomi_resources"
     PREFIX "/"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/../extensions"
-    FILES "${CMAKE_CURRENT_SOURCE_DIR}/../extensions/tankoyomi/manifest.json")
+    FILES "${CMAKE_CURRENT_SOURCE_DIR}/../extensions/tankoyomi/manifest.json"
+          "${CMAKE_CURRENT_SOURCE_DIR}/../extensions/tankoyomi-comics/manifest.json"
+          "${CMAKE_CURRENT_SOURCE_DIR}/../extensions/tankoyomi-comics/readcomicsonline.js"
+          "${CMAKE_CURRENT_SOURCE_DIR}/../extensions/tankoyomi-comics/readfreecomicsonline.js"
+          "${CMAKE_CURRENT_SOURCE_DIR}/../extensions/tankoyomi-comics/xoxocomic.js")
 target_include_directories(colosseum PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} engine player torrent)
 # Optional desktop model pack. Only the C API header is needed at build time.
 if(WIN32 AND EXISTS "${CMAKE_CURRENT_BINARY_DIR}/readalong/onnxruntime_c_api.h")

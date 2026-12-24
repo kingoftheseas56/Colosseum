@@ -23,12 +23,12 @@
     {"cmd": "ui-wait-for", "label": "activeTab switches to comics", "payload": {"object": "tankobanWorld", "prop": "activeTab", "value": "comics", "timeout_ms": 10000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
     {"cmd": "ui-wait-for", "label": "First comic is available", "payload": {"object": "tankobanTopComicsTile_0", "prop": "visible", "value": true, "timeout_ms": 45000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
     {"cmd": "ui-click", "label": "Open the first comic series", "payload": {"target": "tankobanTopComicsTile_0"}, "expect": [{"path": "clicked", "op": "==", "value": "tankobanTopComicsTile_0"}]},
-    {"cmd": "ui-wait-for", "label": "Open in Tankoban Mode", "payload": {"object": "comicIssueCatalogue", "prop": "chapterMode", "value": false, "timeout_ms": 45000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
+    {"cmd": "ui-wait-for", "label": "Open on Issues", "payload": {"object": "comicIssueCatalogue", "prop": "chapterMode", "value": true, "timeout_ms": 45000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
     {"cmd": "qml-get", "label": "The curated series is open", "payload": {"object": "comicIssueCatalogue", "props": ["seriesKey"]}, "expect": [{"path": "props.seriesKey", "op": "matches", "value": "^locg:[0-9]+$"}]},
-    {"cmd": "ui-click", "label": "Show the League issue catalogue", "payload": {"target": "comicModeChapter"}, "expect": [{"path": "clicked", "op": "==", "value": "comicModeChapter"}]},
+    {"cmd": "ui-click", "label": "Show the League issue catalogue", "payload": {"target": "mangaModeChapter"}, "expect": [{"path": "clicked", "op": "==", "value": "mangaModeChapter"}]},
     {"cmd": "ui-wait-for", "label": "Chapter Mode is selected", "payload": {"object": "comicIssueCatalogue", "prop": "chapterMode", "value": true, "timeout_ms": 45000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
     {"cmd": "ui-wait-for", "label": "The series has loaded League issues", "payload": {"object": "comicIssueCatalogue", "prop": "hasIssues", "value": true, "timeout_ms": 45000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
-    {"cmd": "ui-click", "label": "Return to editions", "payload": {"target": "comicModeTankoban"}, "expect": [{"path": "clicked", "op": "==", "value": "comicModeTankoban"}]},
+    {"cmd": "ui-click", "label": "Return to editions", "payload": {"target": "mangaModeTankoban"}, "expect": [{"path": "clicked", "op": "==", "value": "mangaModeTankoban"}]},
     {"cmd": "ui-wait-for", "label": "Tankoban Mode is restored", "payload": {"object": "comicIssueCatalogue", "prop": "chapterMode", "value": false, "timeout_ms": 45000}, "expect": [{"path": "matched", "op": "==", "value": true}]}
   ]
 }

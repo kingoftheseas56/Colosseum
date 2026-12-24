@@ -211,11 +211,12 @@ function chapterRows(chapters, ranges, newestVolume) {
         var range = last ? rangeForChapter(ranges, chapters[i].number) : null
         var fresh = !range && !!last && Number(chapters[i].number) > last.last
             && !(Number(newestVolume) > Number(last.token))
-        var key = range ? range.key : fresh ? "new" : last ? "unplaced" : "all"
+        var named = chapters[i].group || ""   // a comic edition brings its own shelf, such as Omnibus
+        var key = named ? named : range ? range.key : fresh ? "new" : last ? "unplaced" : "all"
         if (!group || group.key !== key) {
-            group = { key: key, range: range, fresh: fresh, items: [] }
+            group = { key: key, name: named, range: range, fresh: fresh, items: [] }
             groups.push(group)
-            if (last) rows.push({ heading: true, group: groups.length - 1, chapter: null, position: -1 })
+            if (last || named) rows.push({ heading: true, group: groups.length - 1, chapter: null, position: -1 })
         }
         rows.push({ heading: false, group: groups.length - 1, chapter: chapters[i], position: group.items.length })
         group.items.push(chapters[i])

@@ -32,7 +32,7 @@ TestCase {
         function downloadIssue(id, url, seriesId, title, label, bytes) { downloads++ }
     }
     Component { id: liveComponent; App.ComicSeries {} }
-    Component { id: ledgerComponent; App.ComicDbLedger {} }
+    Component { id: curatedComponent; App.ComicSeriesPage {} }
     SignalSpy { id: route; signalName: "openExtensionsRequested" }
     function initTestCase() {
         originalPoster = ComicsApi.posterFor
@@ -56,7 +56,7 @@ TestCase {
         })
         verify(item)
         compare(item.releases.length, 1)
-        const button = findChild(item, "comicReadAction_gcd:1253869")
+        const button = findChild(item, "mangaChapterRead_gcd:1253869")
         tryVerify(() => button && button.visible)
         waitForRendering(item)
         verify(item.tankorentEnabled)
@@ -68,49 +68,53 @@ TestCase {
         compare(comics.downloads, 0)
         picker.hide()
     }
-    function test_catalogue_remains_when_download_extension_is_missing_data() {
-        return [{tag: "live-shelf", live: true}, {tag: "catalogue-ledger", live: false}]
+    function test_one_shot_searches_sources_by_name() {
+        extensions.setRows([{id: "colosseum.well.indexers", enabled: true}])
+        const item = createTemporaryObject(curatedComponent, host.contentItem, {
+            width: host.width, height: host.height, extensionsRef: extensions, seriesTitle: "The Killing Joke"})
+        const catalogue = findChild(item, "comicIssueCatalogue")
+        const picker = findChild(item, "comicSourcesPicker")
+        verify(catalogue && picker)
+        item.locgIssuesRaw = [{id: "series:locg:1", title: "The Killing Joke"}]
+        compare(catalogue.rows.map(row => row.name), ["The Killing Joke"])
+        catalogue.readRequested(catalogue.rows[0])
+        verify(picker.open)
+        compare(picker.context.issueId, "series:locg:1")
+        picker.hide()
+        catalogue.issues = [{id: "locg:2", title: "The Killing Joke"}]
+        catalogue.downloadRequested(catalogue.rows[0])
+        verify(picker.open)
+        compare(picker.context.issueId, "locg:2")
+        picker.hide()
     }
-    function test_catalogue_remains_when_download_extension_is_missing(data) {
-        const item = data.live
-            ? createTemporaryObject(liveComponent, host.contentItem, {
+    function test_catalogue_remains_when_download_extension_is_missing() {
+        const item = createTemporaryObject(liveComponent, host.contentItem, {
                 width: host.width, height: host.height, extensionsRef: extensions,
                 seriesTitle: "Catalogue fixture", bakedReleases: [{id: "issue", name: "Issue #1", sizeMB: 1, url: "https://example.test/post",
                     cover: Qt.resolvedUrl("../../assets/addon-logos/getcomics.png").toString()}],
                 comicsRef: comics, progressRef: null,
                 poster: Qt.resolvedUrl("../../assets/addon-logos/getcomics.png").toString()
-            })
-            : createTemporaryObject(ledgerComponent, host.contentItem, {
-                width: host.width, theme: theme, extensionsRef: extensions,
-                dbSeries: {title: "Catalogue fixture", editions: [{id: "issue", title: "Issue #1", format: "Other"}]},
-                comicsApi: null
-            })
+        })
         verify(item !== null)
         route.target = item
-        const prefix = data.live ? "comicSource" : "comicLedgerSource"
-        const action = findChild(item, prefix + "ExtensionsAction")
+        const action = findChild(item, "comicSourceExtensionsAction")
         verify(action !== null)
         verify(action.visible)
         action.triggered()
         compare(route.count, 1)
-        if (data.live) {
-            item.downloadRelease(item.releases[0])
-            compare(comics.downloads, 0)
-        }
+        item.downloadRelease(item.releases[0])
+        compare(comics.downloads, 0)
         extensions.setRows([{id: "colosseum.well.indexers", enabled: true}])
         compare(item.tankorentEnabled, true)
         verify(!action.visible)
-        if (data.live) {
-            item.downloadRelease(item.releases[0])
-            compare(comics.downloads, 0)
-            const picker = findChild(item, "comicSourcesPicker")
-            verify(picker.open)
-            picker.selectRow(picker.visibleRows[0])
-            compare(comics.downloads, 1)
-        }
+        item.downloadRelease(item.releases[0])
+        compare(comics.downloads, 0)
+        const picker = findChild(item, "comicSourcesPicker")
+        verify(picker.open)
+        picker.selectRow(picker.visibleRows[0])
+        compare(comics.downloads, 1)
         extensions.setRows([])
         verify(action.visible)
-        if (data.live) compare(item.releases.length, 1)
-        else compare(item.formatGroups.length, 1)
+        compare(item.releases.length, 1)
     }
 }

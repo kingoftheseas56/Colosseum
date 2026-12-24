@@ -15,16 +15,14 @@ EXPECT = {
     "qml/CastRow.qml": ["id: expandKeyboard", "Show all cast"],
     "qml/MoreLikeThisRow.qml": ["id: moreLikeKeys", "KeyboardCollectionController"],
     "qml/comicreader/ComicReaderUnitError.qml": ["KeyboardAction", "retryAction", "skipAction"],
-    "qml/ComicSeries.qml": ["id: comicSeriesKeys", "id: rowKeyboard", "id: trailingKeyboard"],
+    "qml/MangaChapterSeriesView.qml": ["id: track", "accessibleName: row.named", "component Tool: KeyboardAction"],
     "qml/GenrePage.qml": ["id: libraryKeyboard", "id: pageScrollKeys", "id: cardKeys"],
     "qml/BiblioGenrePage.qml": ["id: libraryKeyboard", "id: pageScrollKeys", "id: cardKeys"],
     "qml/TheatreGenrePage.qml": ["id: libraryKeyboard", "id: pageScrollKeys", "id: cardKeys"],
-    "qml/ComicSeriesPage.qml": ["id: comicSeriesPageKeys", "id: issueKeyboard", "id: collectionKeyboard"],
     "qml/ComicArchiveIndex.qml": ["id: archiveIndexKeys", "id: archiveKeyboard"],
     "qml/ComicArchiveBoard.qml": ["id: archiveBoardKeys"],
     "qml/ComicTorrentSourcesPage.qml": ["id: torrentSourcesKeys", "id: sourceKeyboard"],
     "qml/ComicTorrentArchivePicker.qml": ["id: archivePickerKeys", "id: fileKeyboard"],
-    "qml/ComicDbLedger.qml": ["id: editionKeyboard", "id: alternateSourcesKeyboard"],
     "qml/MangaTankobanLibraryThumbnailMock.qml": ["id: legacyMangaKeys", "id: volumeKeyboard", "id: chapterKeyboard"],
 }
 

@@ -16,7 +16,6 @@ function Assert-NotContains([string]$text, [string]$needle, [string]$message) {
 
 $main = Read-RepoFile "qml/Main.qml"
 $world = Read-RepoFile "qml/TankobanWorld.qml"
-$ledger = Read-RepoFile "qml/ComicDbLedger.qml"
 $loader = Read-RepoFile "qml/ComicsDbLoader.qml"
 
 # P4 (2026-07-18): the curated catalog moved into comics_catalog.db, read through the
@@ -33,18 +32,10 @@ Assert-Contains $world 'ComicsDb.setEngine' `
     "TankobanWorld.qml must hand the catalogue engine to ComicsDb when its Loader creates the world."
 Assert-Contains $loader 'ComicsDb.setEngine' `
     "ComicsDbLoader.qml must hand the catalogue engine to ComicsDb for shell-side routing."
-Assert-Contains $ledger 'property bool   hasSource: !!ed.modelData.available && postUrl.length > 0' `
-    "Ledger availability must require a verified GetComics post."
-Assert-Contains $ledger 'if (typeof Comics === "undefined" || !chId.length || !canAcquire) return' `
-    "The ledger primary action must reject unavailable editions."
-Assert-NotContains $ledger 'downloadIssueTorrent' `
-    "The ledger must never auto-pick a torrent source."
-Assert-Contains $ledger 'ed.modelData.display_title || ed.modelData.title' `
-    "Ledger rows and download labels must prefer the exact-ISBN canonical edition name."
 
 # The JS logic harness (comics_catalog_logic_harness.qml) retired 2026-07-18 with the
 # pre-reboot Top-Comics ranked wall and its catalog-model JS. The catalogue engine's own
 # ranked/genre/downloadable logic is covered C++-side by comics_catalog_engine_harness.cpp;
-# what remains here are the retirement + setEngine + ledger-availability static contracts.
+# what remains here are the retirement + setEngine static contracts.
 
 Write-Host "comics catalog v1: OK"

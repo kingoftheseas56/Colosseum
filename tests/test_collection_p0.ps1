@@ -45,9 +45,7 @@ Assert-Contains $bb 'world: "biblio"' "BiblioBook button is live"
 $bw = Read-File "qml/BiblioWorld.qml"
 Assert-Contains $bw 'Collection.items("biblio")' "Biblio world carries the Collection row"
 
-foreach ($f in @("qml/MangaSeries.qml", "qml/ComicSeries.qml", "qml/ComicSeriesPage.qml")) {
-    Assert-Contains (Read-File $f) 'world: "tankoban"' "$f carries the button"
-}
+Assert-Contains (Read-File "qml/MangaSeries.qml") 'world: "tankoban"' "MangaSeries carries the button"
 
 Assert-Contains (Read-File "qml/TankobanMangaTab.qml") 'e.type === "manga"' "Manga tab filters its Collection"
 Assert-Contains (Read-File "qml/TankobanComicsTab.qml") 'e.type === "comic"' "Comics tab filters its Collection"
@@ -60,9 +58,8 @@ Assert-Contains (Read-File "qml/ComicSeries.qml") 'Collection.add("tankoban", pa
 Assert-Contains (Read-File "qml/ComicSeriesPage.qml") 'Collection.add("tankoban", page.collectionEntry())' "ComicSeriesPage download auto-collects"
 Assert-Contains (Read-File "qml/BiblioBook.qml") 'Collection.add("biblio", detail.collectionEntry())' "Biblio download auto-collects"
 
-$ledger = Read-File "qml/ComicDbLedger.qml"
-Assert-Contains $ledger 'LibraryButton {' "ComicDbLedger has a + Library button"
-Assert-Contains $ledger 'Collection.add("tankoban", ledger.libraryEntry)' "ComicDbLedger download auto-collects"
-Assert-Contains (Read-File "qml/ComicSeriesPage.qml") 'libraryEntry: page.collectionEntry()' "ComicSeriesPage feeds the ledger its entry"
+foreach ($f in @("qml/ComicSeries.qml", "qml/ComicSeriesPage.qml")) {
+    Assert-Contains (Read-File $f) 'libraryEntry: page.collectionEntry()' "$f feeds the shared page its + Library entry"
+}
 
 Write-Host "test_collection_p0 PASSED"

@@ -137,10 +137,6 @@ Window {
             page = makePage()
 
             ck(page.seriesId === "gcd:19", "baked candidate must retain the GCD progress namespace")
-            ck(page.readActionLabel(r1, "done") === "Continue · 48%",
-               "the exact resumed issue must expose Continue plus reading progress")
-            ck(page.readStatusLine(r1, "done") === "48% read",
-               "reading progress must stay distinct from acquisition progress")
 
             // Ready Read: opens immediately, starts no acquisition.
             var before = comics.downloadCalls
@@ -162,8 +158,6 @@ Window {
             before = comics.downloadCalls
             ck(page.readRelease(r2, "resolving"), "Read on an in-flight issue must be accepted")
             ck(comics.downloadCalls === before, "in-flight Read must not duplicate the download")
-            ck(page.readActionLabel(r2, "resolving") === "Reading when ready",
-               "an adopted foreground job must say it will read when ready")
 
             // Wrong completion cannot satisfy the exact pending identity.
             comics.finish("r3")

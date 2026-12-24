@@ -106,6 +106,7 @@ void installPlutoPaper(QQmlEngine &, LiveNarration *);
 #include "engine/AudiobookTorrentTransport.h"
 #endif
 #include "engine/ComicDownloader.h"
+#include "engine/TankoyomiComics.h"
 #include "engine/CatalogVaultClient.h"
 #include "engine/SourceContentStore.h"
 #include "engine/UniverseArtworkImageProvider.h"
@@ -2106,6 +2107,7 @@ int main(int argc, char *argv[]) {
     // Spec: Brotherhood docs/superpowers/specs/2026-07-05-colosseum-extensions-store-design.md.
     // Shares the plain uncached NAM — manifests are small JSON, never cache-served.
     auto *extensions = new ExtensionsStore(dlNam, &backendServices);
+    TankoyomiComics::bind(downloads, comics, extensions, dlNam);
     engine.rootContext()->setContextProperty(QStringLiteral("Extensions"), extensions);
     const auto updateMangaTorrentConsent = [extensions, tankobanVolumes] {
         tankobanVolumes->setNyaaEnabled(extensions->tankorentMangaEnabled());

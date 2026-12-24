@@ -14,12 +14,14 @@ Item {
     signal pageAvailable(string chapterId, int index, string fileUrl)
     signal pageUnavailable(string chapterId, int index, string reason)
 
-    function open(id, sid) {
+    function open(id, sid, comicIssue) {
         stop()
         chapterId = String(id || "")
         seriesId = String(sid || "")
         error = ""
-        if (downloader && chapterId.length && typeof downloader.startLive === "function")
+        if (comicIssue && downloader && typeof downloader.startComicIssue === "function")
+            token = Number(downloader.startComicIssue(comicIssue, true))
+        else if (!comicIssue && downloader && chapterId.length && typeof downloader.startLive === "function")
             token = Number(downloader.startLive(chapterId, seriesId))
         if (!token) error = "Live reading is unavailable."
         return token > 0

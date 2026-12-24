@@ -23,6 +23,7 @@ void MangaDownloader::downloadChapter(const QString&, const QString&, const QStr
 QVariantList MangaDownloader::localPages(const QString&) const { return {}; }
 QVariantMap MangaDownloader::statusOf(const QString&) const { return {}; }
 qulonglong MangaDownloader::startLive(QString, QString) { return 0; }
+qulonglong MangaDownloader::startComicIssue(const QVariantMap&, bool) { return 0; }
 void MangaDownloader::setLiveFocus(QString, int, qulonglong) {}
 void MangaDownloader::stopLive(QString, qulonglong) {}
 void MangaDownloader::retryLivePage(QString, int, qulonglong) {}

@@ -145,12 +145,12 @@ Item {
                     collection: false, nativeCatalogueOnly: work.nativeCatalogueOnly }]
             })
             verify(!!detail)
-            const action = () => findChild(detail, "comicReadAction_gcd:" + issue.id)
+            const action = () => findChild(detail, "mangaChapterRead_gcd:" + issue.id)
             tryVerify(() => !!action())
             compare(action().visible, true)
-            const row = findChild(detail, "comicReleaseRow_gcd:" + issue.id)
+            const row = findChild(detail, "mangaChapterRow_gcd:" + issue.id)
             verify(!!row && row.visible)
-            verify(row.needsSource)
+            verify(findChild(detail, "mangaChapterDownload_gcd:" + issue.id).visible)
         }
         function test_localArtDecodes() {
             const entries = world.books.concat(world.films,world.albums,world.recordings,

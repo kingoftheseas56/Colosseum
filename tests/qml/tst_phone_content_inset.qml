@@ -150,6 +150,7 @@ TestCase {
         })
         verify(page)
         const scroll = page.children.find(child => child.flickableDirection !== undefined)
+            || findChild(page, "mangaChapterScroll")
         verify(scroll)
         const unpaddedHeight = scroll.contentHeight
         const viewportBottom = scroll.mapToItem(page, 0, scroll.height).y

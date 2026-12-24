@@ -497,7 +497,7 @@ Item {
     }
 
     function _isLiveStore() {
-        return !western && entryKind === "manga" && !!(store && store.liveReading === true)
+        return (western || entryKind === "manga") && !!(store && store.liveReading === true)
     }
     function _livePageReady(page1) {
         return !_isLiveStore() || (typeof store.pageReady === "function"
@@ -706,7 +706,7 @@ Item {
 
     function openEntryById(id, atLast) {
         if (!id || !String(id).length) return
-        if (liveReadingEnabled && !western && entryKind === "manga" && String(id) !== chapterId) {
+        if (liveReadingEnabled && (western || entryKind === "manga") && String(id) !== chapterId) {
             recordProgress()
             entrySave.stop()
             _saveEntryBlob()

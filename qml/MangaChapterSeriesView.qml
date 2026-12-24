@@ -73,6 +73,8 @@ Item {
     signal fullscreenRequested()
     signal closeRequested()
     signal tankobanRequested()
+    signal chapterRequested()
+    property int chapterCount: chapters.length
     signal chapterLanguageRequested(string code)
     signal chapterDefaultLanguageRequested()
     signal languageSettingsRequested()
@@ -86,6 +88,21 @@ Item {
             root.openExtensionsRequested()
     }
 
+    // Comics use this same page: issues in place of chapters, collected editions in place of volumes.
+    property bool comic: false
+    property bool editionsShown: false
+    property bool batchAvailable: true
+    property var collectionReference: null
+    property real contentBottomInset: 0
+    property string setupText: ""              // what is missing before downloads work
+    property bool retryAvailable: false
+    signal setupRequested()
+    signal retryRequested()
+    function dismissRemoval() {
+        if (!removalDialog.visible) return false
+        removalDialog.close()
+        return true
+    }
     property var titleNavigator: null
     property var chapterTitles: ({})
     property bool cinematicAvailable: false
@@ -102,8 +119,9 @@ Item {
     property string query: ""
     readonly property real inset: phoneNarrow ? 14 : theme.margin
     readonly property var keyboardContinue: scroll.headerItem?.primary || null
-    readonly property var titleKeyboardSections: [scroll.headerItem, scroll]
-    readonly property var sorted: (chapters || []).slice().sort((a,b) => Number(a.number) - Number(b.number))
+    readonly property var titleKeyboardSections: [scroll]   // the header is inside it
+    // Comics arrive in reading order: an issue #0 can come out years after #1.
+    readonly property var sorted: comic ? chapters || [] : (chapters || []).slice().sort((a,b) => Number(a.number) - Number(b.number))
     readonly property var filtered: {
         const needle = query.trim().toLowerCase()
         const list = needle ? sorted.filter(c => /^\d+(?:\.\d+)?$/.test(needle)
@@ -122,8 +140,8 @@ Item {
         }
         return ""
     }
-    function fact(c) { return (chapterFacts || {})[String(c.number ?? "")] || ({}) }
-    function label(c) { return String(c.name || c.label || qsTr("Chapter %1").arg(c.number ?? "")) }
+    function fact(c) { return (chapterFacts || {})[String(c.number ?? "")] || c }   // comic rows bring their own
+    function label(c) { return String(c.name || c.label || (comic ? qsTr("Issue %1") : qsTr("Chapter %1")).arg(c.number ?? "")) }
     function title(c) {
         const key = String(c.number ?? "")
         // A floating-point source number cannot disambiguate e.g. 315.10 and 315.1.
@@ -160,6 +178,7 @@ Item {
     onChaptersChanged: clearSelection()
     onVisibleChanged: if (!visible) { removalDialog.close(); clearSelection() }
     Theme { id: theme }
+    MouseArea { anchors.fill: parent; visible: root.comic }   // the comic pages have nothing else to stop clicks
     Vinyl.VinylBackdrop { anchors.fill: parent; source: root.backdropCover }
     component Tool: KeyboardAction {
         property string label
@@ -185,10 +204,11 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         model: root.visible ? root.rows : []
         currentIndex: -1
+        keyNavigationEnabled: false              // or Down lands on a row's shell, not its button
         onWidthChanged: if (atYBeginning) Qt.callLater(positionViewAtBeginning)
         onCountChanged: if (root.query || atYBeginning) Qt.callLater(positionViewAtBeginning)
         footer: Item {
-            width: scroll.width; height: 96
+            width: scroll.width; height: 96 + root.contentBottomInset
             Text {
                 objectName: "mangaChapterCredit"
                 visible: root.factsCredit.length > 0 && scroll.count > 0
@@ -209,16 +229,21 @@ Item {
                 id: sharedHeader
                 titleNavigator: root.titleNavigator
                 width: parent.width
-                chapterCount: root.chapters.length
+                chapterCount: root.chapterCount
                 volumeCount: root.volumeCount
                 primaryLabel: root.continueChapterReady ? root.continueChapterLabel
-                    : root.sourceEnabled && root.sorted.length ? qsTr("Read Chapter %1").arg(root.sorted[0].number ?? "1") : ""
+                    : !root.sourceEnabled || !root.sorted.length || (root.editionsShown && root.allowTankobanMode) ? ""
+                    : root.comic ? qsTr("Read %1").arg(root.label(root.sorted[0]))
+                    : qsTr("Read Chapter %1").arg(root.sorted[0].number ?? "1")
                 onPrimaryRequested: {
                     if (root.continueChapterReady) root.continueChapterRequested()
                     else if (root.sorted.length)
                         root.readChapterRequested(String(root.sorted[0].id), root.label(root.sorted[0]))
                 }
-                tankobanMode: false
+                comic: root.comic
+                collectionReference: root.collectionReference
+                tankobanMode: root.editionsShown
+                onChapterRequested: root.chapterRequested()
                 allowTankobanMode: root.allowTankobanMode
                 publicationLabel: root.publicationLabel
                 seriesTitle: root.seriesTitle
@@ -257,7 +282,7 @@ Item {
                     Text {
                         visible: !root.phoneNarrow
                         anchors.verticalCenter: tools.verticalCenter
-                        text: qsTr("Chapters")
+                        text: root.editionsShown ? qsTr("Collected Editions") : root.comic ? qsTr("Issues") : qsTr("Chapters")
                         font.family: theme.display; font.pixelSize: 26; color: theme.ink
                     }
                     Flow {
@@ -279,10 +304,10 @@ Item {
                                 objectName: "mangaChapterSearch"
                                 width: root.phoneNarrow ? 130 : 162; height: 38
                                 leftPadding: 33; rightPadding: 8
-                                placeholderText: qsTr("Find chapter"); placeholderTextColor: theme.inkDim
+                                placeholderText: Accessible.name; placeholderTextColor: theme.inkDim
                                 text: root.query; onTextEdited: root.query = text
                                 color: theme.ink; font.family: theme.ui; font.pixelSize: 12; selectByMouse: true
-                                Accessible.name: qsTr("Find chapter")
+                                Accessible.name: root.editionsShown ? qsTr("Find edition") : root.comic ? qsTr("Find issue") : qsTr("Find chapter")
                                 background: Rectangle {
                                     radius: height / 2; color: Qt.rgba(1, 1, 1, .10)
                                     border.color: parent.activeFocus ? theme.gold : theme.edge
@@ -392,8 +417,8 @@ Item {
                             }
                             RoundIconButton {
                                 objectName: "mangaChapterSelect"
-                                visible: !!root.downloader && root.sourceEnabled && root.chapters.length > 0
-                                label: root.selecting ? qsTr("Stop selecting") : qsTr("Select chapters")
+                                visible: root.batchAvailable && !!root.downloader && root.sourceEnabled && root.chapters.length > 0
+                                label: root.selecting ? qsTr("Stop selecting") : root.comic ? qsTr("Select issues") : qsTr("Select chapters")
                                 symbol: "check"; marked: root.selecting
                                 onTriggered: root.selecting ? root.clearSelection() : root.selecting = true
                             }
@@ -405,6 +430,15 @@ Item {
                         Tool {
                             visible: root.extensionGateVisible && !root.seeDownloaded
                             label: root.sourcePrompt; onTriggered: root.requestExtensions()
+                        }
+                        Tool {
+                            objectName: "comicSourceExtensionsAction"
+                            visible: !!root.setupText; label: root.setupText
+                            onTriggered: root.setupRequested()
+                        }
+                        Tool {
+                            visible: root.retryAvailable; label: qsTr("Retry")
+                            onTriggered: root.retryRequested()
                         }
                         Tool {
                             objectName: "mangaDownloadedSwitchMode"
@@ -422,8 +456,9 @@ Item {
                 Text {
                     width: parent.width; wrapMode: Text.Wrap; color: theme.inkDim
                     visible: !scroll.count || root.loading || !!root.errorText
-                    text: root.downloadedEmptyText || (root.loading ? qsTr("Loading chapters…")
-                          : root.errorText || (root.query ? qsTr("No matching chapters") : qsTr("No chapters available")))
+                    text: root.downloadedEmptyText || (root.loading ? root.comic ? qsTr("Loading issues…") : qsTr("Loading chapters…")
+                          : root.errorText || (root.query ? qsTr("Nothing matches") : root.editionsShown ? qsTr("No collected editions listed")
+                             : root.comic ? qsTr("No issues listed") : qsTr("No chapters available")))
                 }
                 Item { width: 1; height: 4 }
             }
@@ -438,7 +473,8 @@ Item {
             readonly property var chapter: modelData.chapter || ({})
             readonly property var fact: heading ? ({}) : root.fact(chapter)
             readonly property string groupCover: String(group.range?.cover || "")
-            readonly property string washArt: groupCover || root.backdropCover
+            readonly property bool ownWash: root.comic && !!fact.image
+            readonly property string washArt: ownWash ? fact.image : groupCover || root.backdropCover
             readonly property real side: root.phoneNarrow ? 14 : 36
             readonly property int barHeight: root.phoneNarrow ? 160 : 134
             readonly property bool last: modelData.position === group.items.length - 1
@@ -449,8 +485,8 @@ Item {
             readonly property string chapterTitle: heading ? "" : root.title(chapter)
             readonly property bool named: chapterTitle !== chapterLabel
             property string dlState: "none"
-            property int dlDone: 0
-            property int dlTotal: 0
+            property real dlDone: 0                 // comics count bytes, past what an int holds
+            property real dlTotal: 0
             readonly property bool inFlight: dlState === "queued" || dlState === "downloading"
             readonly property bool needsDownload: ["missing","partial","offline"].includes(dlState)
             readonly property bool onDevice: dlState === "done"
@@ -484,7 +520,7 @@ Item {
                 if (dlState === "error") return qsTr("Download failed · Retry")
                 if (needsDownload) return dlState === "offline" ? qsTr("Download drive unavailable") : dlState === "partial" ? qsTr("Download incomplete") : qsTr("Download missing")
                 if (current && root.savedPage > 0) return qsTr("Page %1").arg(root.savedPage)
-                return chapter.vaultSource ? qsTr("My Source") : ""
+                return chapter.vaultSource ? qsTr("My Source") : String(chapter.meta || "")
             }
 
             Loader {
@@ -493,7 +529,7 @@ Item {
                 sourceComponent: Item {
                     objectName: "mangaChapterVolume_" + (row.group.range?.token ?? row.group.key)
                     readonly property var volume: row.group.range
-                    height: volumeCover.visible ? (root.phoneNarrow ? 146 : 180) : 128
+                    height: volumeCover.visible ? (root.phoneNarrow ? 146 : 180) : row.group.name ? 104 : 128
                     Image {
                         id: volumeCover
                         visible: row.groupCover.length > 0 && status !== Image.Error
@@ -511,6 +547,7 @@ Item {
                         Text {
                             width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
                             text: {
+                                if (row.group.name) return String(row.group.items.length)
                                 if (!volume) return row.group.fresh ? qsTr("Not in a volume yet") : qsTr("Volume not known")
                                 const span = qsTr("Ch. %1").arg(volume.start === volume.end ? volume.start : volume.start + "–" + volume.end)
                                 return volume.title ? qsTr("Volume %1").arg(volume.token) + "  ·  " + span : span
@@ -520,7 +557,7 @@ Item {
                         Text {
                             width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                             text: volume ? volume.title || qsTr("Volume %1").arg(volume.token)
-                                : row.group.fresh ? qsTr("New chapters") : qsTr("Other chapters")
+                                : row.group.name ? row.group.name : row.group.fresh ? qsTr("New chapters") : qsTr("Other chapters")
                             textFormat: Text.PlainText
                             color: theme.ink; font.family: theme.display; font.pixelSize: root.phoneNarrow ? 22 : 32
                         }
@@ -531,7 +568,7 @@ Item {
                         anchors.bottom: parent.bottom; anchors.bottomMargin: 20
                         RoundIconButton {
                             objectName: "mangaVolumeChaptersDownload_" + (volume?.token ?? row.group.key)
-                            visible: !root.selecting && !!root.downloader && root.sourceEnabled
+                            visible: root.batchAvailable && !root.selecting && !!root.downloader && root.sourceEnabled
                             implicitHeight: 42; rest: "#8013141a"
                             label: qsTr("Download these chapters")
                             iconSource: "../assets/icons/lucide/download.svg"
@@ -558,8 +595,8 @@ Item {
                 MangaCoverWash {
                     anchors.fill: parent
                     cover: row.heading ? "" : row.washArt
-                    spanHeight: row.group.items.length * row.barHeight
-                    spanOffset: Math.max(0, row.modelData.position) * row.barHeight
+                    spanHeight: (row.ownWash ? 6 : row.group.items.length) * row.barHeight   // a cover squeezed into one bar streaks
+                    spanOffset: row.ownWash ? 2 * row.barHeight : Math.max(0, row.modelData.position) * row.barHeight
                 }
                 Rectangle {
                     anchors.fill: parent

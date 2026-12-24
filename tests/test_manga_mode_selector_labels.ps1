@@ -7,8 +7,8 @@ function Need($text, $needle, $message) { if (!$text.Contains($needle)) { Write-
 function Absent($text, $needle, $message) { if ($text.Contains($needle)) { Write-Host "FAIL: $message"; exit 1 } }
 Need $room 'MangaSeriesSharedHeader' "Tankoban surface must use shared manga header"
 Need $chapters 'MangaSeriesSharedHeader' "Chapter surface must use shared manga header"
-Need $shared 'label: qsTr("Volumes")' "shared selector must name Volumes explicitly"
-Need $shared 'label: qsTr("Chapters")' "shared selector must name Chapters explicitly"
+Need $shared 'qsTr("Volumes")' "shared selector must name Volumes explicitly"
+Need $shared 'qsTr("Chapters")' "shared selector must name Chapters explicitly"
 Absent $shared 'text: "Off"' "shared selector must not use Off"
 Absent $shared 'text: "On"' "shared selector must not use On"
 Absent $room 'objectName: "tankobanSeriesPrimaryAction"' "Search Nyaa must leave the Tankoban hero action cluster"

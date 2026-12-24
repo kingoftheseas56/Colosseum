@@ -449,8 +449,8 @@ TestCase {
                 entry: "tankobanVolumePrimary", list: "volumeFlow" },
             { tag: "TankobanSeriesView-volumes", file: "TankobanSeriesView", action: "series", volumeMode: true,
                 entry: "tankobanVolumePrimary", list: "volumeFlow" },
-            { tag: "ComicSeriesPage", action: "comicSeries", entry: "backAction", list: "comicIssueAction_" },
-            { tag: "ComicSeries", action: "western", entry: "backAction", list: "comicReleaseAction_" },
+            { tag: "ComicSeriesPage", action: "comicSeries", entry: "mangaChapterContinueKeyboardAction", list: "mangaChapterRow_" },
+            { tag: "ComicSeries", action: "western", entry: "mangaChapterContinueKeyboardAction", list: "mangaChapterRow_" },
             { tag: "BiblioBook", action: "book", entry: "biblioPrimaryRead", list: "seriesVolume_" },
             { tag: "AudiobookBookPage", file: "audiobook/AudiobookBookPage", action: "audiobook",
                 entry: "audiobookPrimaryAction", list: "audiobookSeries_" },
@@ -580,8 +580,10 @@ TestCase {
             }
         } else if (data.action === "comicSeries") {
             page.gcTag = "fixture"
-            page.gcMatch = { byIssue: { a: {id: "a"}, b: {id: "b"} }, collections: [] }
-            page.locgIssuesRaw = [{id: "b", title: "Issue 2"}, {id: "a", title: "Issue 1"}]
+            const catalogue = findChild(page, "comicIssueCatalogue")
+            page.locgId = "fixture"
+            catalogue.stateText = "fixture"
+            catalogue.issues = [{id: "a", title: "Issue #1"}, {id: "b", title: "Issue #2"}]
         } else {
             page.bakedReleases = [{id: "a", name: "Issue 1"}, {id: "b", name: "Issue 2"}]
         }

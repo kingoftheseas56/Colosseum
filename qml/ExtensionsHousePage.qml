@@ -427,6 +427,9 @@ Item {
                 tileName: "Tankoyomi"; extensionId: "colosseum.well.tankoyomi"; icon: "../assets/addon-logos/tankoyomi.png"; tileKind: "tankoyomi"; downloadable: true
             }
             ListElement {
+                tileName: "Tankoyomi Comics"; extensionId: "colosseum.well.tankoyomi-comics"; icon: "../assets/addon-logos/tankoyomi-comics.svg"; tileKind: "tankoyomi"; downloadable: true
+            }
+            ListElement {
                 tileName: "Tankorent"; extensionId: "colosseum.well.indexers"; icon: "../assets/addon-logos/tankorent.png"; tileKind: "tankorent"; downloadable: true
             }
         }

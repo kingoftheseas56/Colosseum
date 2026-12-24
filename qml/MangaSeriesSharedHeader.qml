@@ -28,6 +28,8 @@ Item {
     readonly property alias keyboardPrimary: primary
     height: chrome.height + hero.height + switchArea.height
     property bool tankobanMode: true
+    property bool comic: false                 // Issues come first, then Collected Editions
+    property var collectionReference: null
     property var titleNavigator: null
     property bool allowTankobanMode: true
     property string publicationLabel: "Manga"
@@ -274,7 +276,7 @@ Item {
                     }
                 }
                 Row {
-                    visible: root.volumeCount > 0
+                    visible: root.volumeCount > 0 && !root.comic
                     spacing: 6; height: 26
                     Image {
                         anchors.verticalCenter: parent.verticalCenter
@@ -318,7 +320,7 @@ Item {
                 CollectionsUi.AddToCollectionsButton {
                     objectName: "mangaAddToCollections"
                     iconOnly: true; width: 42; height: 42
-                    reference: CollectionsReferences.manga(root.collectionEntry,root.author,root.year)
+                    reference: root.collectionReference || CollectionsReferences.manga(root.collectionEntry,root.author,root.year)
                 }
                 Action {
                     visible: !!root.synopsis
@@ -364,19 +366,20 @@ Item {
             objectName: "mangaSeriesModeSwitch"
             anchors.centerIn: parent
             visible: root.allowTankobanMode
-            width: Math.min(350,parent.width - 32); height: 50; radius: 15
+            width: Math.min(root.comic ? 420 : 350,parent.width - 32); height: 50; radius: 15
             color: "#3affffff"; border.color: theme.edge
             Row {
                 anchors.centerIn: parent; spacing: 4
+                layoutDirection: root.comic ? Qt.RightToLeft : Qt.LeftToRight
                 Action {
                     objectName: "mangaModeTankoban"; width: (modeSwitch.width - 14)/2
-                    label: qsTr("Volumes") + (root.volumeCount ? "   "+root.volumeCount : "")
+                    label: (root.comic ? qsTr("Collected Editions") : qsTr("Volumes")) + (root.volumeCount ? "   "+root.volumeCount : "")
                     highlighted: root.tankobanMode
                     onTriggered: if (!highlighted) root.tankobanRequested()
                 }
                 Action {
                     objectName: "mangaModeChapter"; width: (modeSwitch.width - 14)/2
-                    label: qsTr("Chapters") + (root.chapterCount ? "   "+root.chapterCount : "")
+                    label: (root.comic ? qsTr("Issues") : qsTr("Chapters")) + (root.chapterCount ? "   "+root.chapterCount : "")
                     highlighted: !root.tankobanMode
                     onTriggered: if (!highlighted) root.chapterRequested()
                 }

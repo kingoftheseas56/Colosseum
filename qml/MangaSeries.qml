@@ -31,6 +31,7 @@ Item {
     KeyboardSpatialNavigator {
         id: titleNav
         root: page
+        editableVerticalExit: true
         titleReady: !page.loading && (page.chapterMode || readingRoom.opacity > 0.01)
         titlePrimary: page.chapterMode ? chapterSeriesView.keyboardContinue : (readingRoom.keyboardHeader?.keyboardPrimary ?? readingRoom.library.keyboardPrimary)
         titleSections: page.chapterMode ? chapterSeriesView.titleKeyboardSections
@@ -1688,6 +1689,7 @@ Item {
     Loader {
         anchors.fill: parent; z: 60
         active: page.cinematic && page.openChapterId.length > 0
+        visible: active                       // even empty, it would cover the page for the remote
         focus: active
         sourceComponent: CinematicPlayer {
             readonly property var entry: {

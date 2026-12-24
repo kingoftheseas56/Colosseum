@@ -38,11 +38,12 @@ constexpr auto kTankorentId = "colosseum.well.indexers";
 constexpr auto kLegacyNyaaId = "colosseum.well.nyaa";
 constexpr auto kLegacyNyaaUrl = "colosseum://well/nyaa";
 
-// Every former built-in source (Nyaa, AudioBookBay, GetComics, LibGen) now
-// lives inside Tankorent, so no colosseum://well/ address installs on its own.
-QVariantMap optionalNativeSourceManifest(const QString &)
+QVariantMap optionalNativeSourceManifest(const QString &url)
 {
-    return {};
+    if (url != QStringLiteral("colosseum://well/tankoyomi-comics")) return {};
+    QFile file(QStringLiteral(":/tankoyomi-comics/manifest.json"));
+    if (!file.open(QIODevice::ReadOnly)) return {};
+    return QJsonDocument::fromJson(file.readAll()).object().toVariantMap();
 }
 
 QStringList stringListValue(const QVariant &value)

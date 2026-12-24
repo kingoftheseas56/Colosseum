@@ -5,34 +5,71 @@ import "../../qml/LocgApi.js" as League
 
 Item {
     width: 390
-    height: 680
+    height: 1100
     House.ComicIssueCatalogue {
         id: catalogue
-        width: parent.width
-        seriesKey: "gcd:1"
+        anchors.fill: parent
+        seriesKey: ""
         seriesTitle: "Shared title"
         leagueId: "locg:123"
     }
+    Component { id: spy; SignalSpy { target: catalogue } }
+    component Service: QtObject {
+        property string state: "none"
+        property string cancelled: ""
+        signal progress(string id, real done, real total)
+        signal finished(string id)
+        signal failed(string id, string reason)
+        signal removed(string id)
+        function statusOf(id) { return {state: state, done: 0, total: 0} }
+        function cancelDownload(id) { cancelled += id }
+    }
+    Service { id: shelf }
+    Service { id: fetcher }
     TestCase {
         name: "ComicIssueCatalogue"
         when: windowShown
-        function test_issuePaging() {
-            catalogue.seriesKey = "gcd:paging"
-            catalogue.issues = Array.from({length: 21}, (_, i) => ({
-                id: "locg:" + i, title: "Issue #" + (i + 1), date: "", cover: ""
-            }))
+        function rowNamed(id) { return findChild(catalogue, "mangaChapterRow_" + id) }
+        function test_issuesLeadInReadingOrder() {
+            catalogue.seriesKey = "gcd:order"
+            catalogue.issues = [{id:"locg:1", title:"Hulk #1", date:"Jun 6th, 2018", cover:""},
+                                {id:"locg:2", title:"Hulk #2"}, {id:"locg:0", title:"Hulk #0"}]
+            catalogue.editions = [{id:"book", name:"Omnibus", group:"Omnibus", edition:{}}]
+            compare(catalogue.chapterMode, true)
+            compare(catalogue.rows.map(row => row.name), ["Issue #1", "Issue #2", "Issue #0"])
+            tryVerify(() => rowNamed("locg:1") && rowNamed("locg:0"))
+            verify(rowNamed("locg:1").mapToItem(catalogue, 0, 0).y < rowNamed("locg:0").mapToItem(catalogue, 0, 0).y)
+            const read = createTemporaryObject(spy, catalogue, {signalName: "readRequested"})
+            findChild(catalogue, "mangaChapterRead_locg:2").triggered()
+            compare(read.signalArguments[0][0].issue.title, "Hulk #2")
+            findChild(catalogue, "mangaModeTankoban").triggered()
+            tryVerify(() => rowNamed("book"))
             catalogue.selectMode(true)
-            const next = findChild(catalogue, "comicIssuesNextPage")
-            const previous = findChild(catalogue, "comicIssuesPreviousPage")
-            verify(next && previous)
-            compare(previous.enabled, false)
-            verify(waitForRendering(next))
-            mouseClick(next)
-            compare(catalogue.pageIndex, 1)
-            compare(next.enabled, false)
-            previous.forceActiveFocus()
-            keyClick(Qt.Key_Return)
-            compare(catalogue.pageIndex, 0)
+            catalogue.editions = []
+        }
+        function test_downloadStates() {
+            catalogue.seriesKey = "gcd:download"
+            catalogue.library = shelf
+            catalogue.issueDownloader = fetcher
+            catalogue.issues = [{id:"locg:1", title:"Hulk #1"}]
+            tryVerify(() => rowNamed("locg:1"))
+            const ask = createTemporaryObject(spy, catalogue, {signalName: "downloadRequested"})
+            const button = findChild(catalogue, "mangaChapterDownload_locg:1")
+            button.triggered()
+            compare(ask.count, 1)
+            fetcher.progress("locg:1", 5, 20)
+            verify(rowNamed("locg:1").accessibleDescription.includes("25%"))
+            shelf.progress("locg:1", 3e9, 6e9)                     // an omnibus counts past an int
+            verify(rowNamed("locg:1").accessibleDescription.includes("50%"))
+            shelf.state = "downloading"
+            button.triggered()
+            compare(shelf.cancelled + fetcher.cancelled, "locg:1locg:1")
+            shelf.state = "done"
+            shelf.finished("locg:1")
+            compare(button.label, "Remove download of Issue #1")
+            shelf.state = "none"
+            catalogue.library = null
+            catalogue.issueDownloader = null
         }
         function test_matchRunByYear() {
             const hits = [1990, 2010].map(function(year) {
@@ -72,22 +109,22 @@ Item {
             const pending = []
             League.fetchFn = function(url, done) { pending.push(done) }
             try {
-                const chapter = findChild(catalogue, "comicModeChapter")
-                const editions = findChild(catalogue, "comicModeTankoban")
+                const chapter = findChild(catalogue, "mangaModeChapter")
+                const editions = findChild(catalogue, "mangaModeTankoban")
                 verify(chapter && editions)
-                compare(catalogue.chapterMode, false)
+                compare(catalogue.chapterMode, true)
                 chapter.forceActiveFocus()
                 keyClick(Qt.Key_Return)
                 compare(catalogue.chapterMode, true)
-                compare(pending.length, 1)
+                tryVerify(() => pending.length === 1)
                 catalogue.seriesKey = "gcd:2"
                 catalogue.leagueId = "locg:456"
-                compare(catalogue.chapterMode, false)
+                compare(catalogue.chapterMode, true)
                 const issue = '<li class="issue" data-comic="21"><div class="title color-primary"><a>Shared title #1</a></div></li>'
                 pending.shift()(JSON.stringify({count: 1, list: issue}))
                 compare(catalogue.issues.length, 0)
                 mouseClick(chapter)
-                compare(pending.length, 1)
+                tryVerify(() => pending.length === 1)
                 pending.shift()(null)
                 verify(catalogue.retryable)
                 catalogue.load()

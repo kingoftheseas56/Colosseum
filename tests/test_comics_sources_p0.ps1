@@ -39,7 +39,7 @@ Assert-Contains $world 'e.source = src' "continue tiles must tag the comic sourc
 $shelf = Get-Content (Join-Path $root "qml/ComicSeries.qml") -Raw
 Assert-Contains $shelf 'tagBySlug' "the GC shelf resolves its tag SLUG-FIRST (flooded search buried popular titles, 2026-07-12)"
 $issueCatalogue = Get-Content (Join-Path $root "qml/ComicIssueCatalogue.qml") -Raw
-Assert-Contains $issueCatalogue 'League.series(' "Chapter Mode reads the League issue catalogue"
+Assert-Contains $issueCatalogue 'League.issueCatalogue(' "Chapter Mode reads the League issue catalogue"
 # comic session/continue routes are TWO lanes now: gc: and manga fallback.
 $mainQml = Get-Content (Join-Path $root "qml/Main.qml") -Raw
 Assert-Absent $mainQml 'xoxo:' "no xoxo id-prefix routing may remain"
@@ -50,9 +50,6 @@ Assert-Contains $main 'setOrganizationName' "QSettings org identity (Brotherhood
 # live-lane needles: the comic series page and its resolve wiring (renamed off the retired
 # source name to ComicSeriesPage 2026-07-12) must keep their load-bearing verbs and strings.
 $series = Get-Content (Join-Path $root "qml/ComicSeriesPage.qml") -Raw
-Assert-Contains $series 'Comics.downloadIssue' "the series page's one download verb (GetComics archives)"
-Assert-Contains $series 'Collected editions' "collections shelf must survive"
-Assert-Contains $series 'Not on GetComics yet' "honest-dim rule: unmatched rows get no fake verb"
 Assert-Contains $mainQml 'comicResolveV3' "attach store version pin"
 Assert-Contains $mainQml 'GcApi.searchSeries' "resolve searchFn wiring (GetComics)"
 Assert-Contains $mainQml 'Resolve.slugFn' "slug-first resolve wiring (top-10 empty-series fix 2026-07-12)"

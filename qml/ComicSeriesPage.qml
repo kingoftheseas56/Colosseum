@@ -5,14 +5,13 @@
 
 import QtQuick
 import QtQuick.Window
-import QtQuick.Controls
 import "ExtensionsCatalog.js" as ExtensionCatalog
 import "EssentialInstall.js" as EssentialInstall
 import "ComicResolve.js" as Resolve
 import "LocgApi.js" as Locg
 import "ComicsApi.js" as GcApi
 import "ComicsDb.js" as ComicsDb
-import "collections" as CollectionsUi
+import "ComicEditions.js" as Editions
 import "CollectionsReferences.js" as CollectionsReferences
 
 Item {
@@ -30,6 +29,114 @@ Item {
     property var extensionsRef: typeof Extensions !== "undefined" ? Extensions : null
     readonly property bool tankorentEnabled:
         ExtensionCatalog.sourceEnabled(page.extensionsRef, "colosseum.well.indexers")
+    readonly property string tcId: "colosseum.well.tankoyomi-comics"
+    property var issueDownloader: typeof Downloads !== "undefined" ? Downloads : null
+    property var issueLibrary: typeof Comics !== "undefined" ? Comics : null
+    property var pendingIssue: null
+    property bool usingLiveIssue: false
+    property bool issueAtLast: false
+    property string issueMessage: ""
+    property string messageId: ""          // the row the message belongs to
+    property int libraryRevision: 0
+    function issueInfo(issue) {
+        const match = /#\s*(\d+(?:\.\d+)?)\s*$/.exec(issue.title)
+        const date = String(issue.date || "").match(/\b(\d{4})\b/)
+        return { id: String(issue.id), label: issue.title, title: page.seriesTitle, provider: "auto",
+                 number: match ? match[1] : "", year: date ? Number(date[1]) : 0,
+                 startYear: issueCatalogue.startYear, seriesId: "gc:" + (page.gcTag || page.locgId.replace(/^locg:/, "")) }
+    }
+    function savedIssueId(issue) {
+        if (!issueLibrary) return ""
+        if (issueLibrary.statusOf(issue.id)?.state === "done") return String(issue.id)
+        const old = gcMatch?.byIssue?.[issue.id]?.id
+        return old && issueLibrary.statusOf(String(old))?.state === "done" ? String(old) : ""
+    }
+    function findIssue(id) {
+        return issueCatalogue.issues.find(iss => iss.id === id || gcMatch?.byIssue?.[iss.id]?.id === id)
+    }
+    function openSaved(id, label, atLast) {
+        pendingIssue = null
+        usingLiveIssue = false
+        issueLive.stop()
+        issueAtLast = !!atLast
+        openChapterLabel = label
+        openChapterId = id
+    }
+    function requestIssue(issue, live, atLast, remainingSources) {
+        const info = issueInfo(issue)
+        const sources = remainingSources || (live ? ["readcomicsonline", "readfreecomicsonline", "xoxocomic"] : [])
+        if (sources.length) info.provider = sources[0]
+        const local = savedIssueId(issue)
+        issueMessage = ""
+        messageId = issueCatalogue.issueId(issue)
+        if (local) { openSaved(local, info.label, atLast); return }
+        if (!info.number) {                   // a one-shot: search for it by name
+            showEditionSources({id: messageId, name: info.label, edition: {cover: issue.cover || ""}})
+            return
+        }
+        const generation = attachGen
+        if (!ExtensionCatalog.sourceEnabled(extensionsRef, tcId)) {
+            if (!EssentialInstall.request(page, page.Window.window, tcId, function() {
+                if (generation === page.attachGen && ExtensionCatalog.sourceEnabled(page.extensionsRef, page.tcId))
+                    page.requestIssue(issue, live, atLast)
+            })) page.openExtensionsRequested()
+            return
+        }
+        if (!issueDownloader || typeof issueDownloader.startComicIssue !== "function") {
+            issueMessage = qsTr("Tankoyomi Comics is unavailable in this build.")
+            return
+        }
+        if (live) {
+            pendingIssue = {info: info, issue: issue, atLast: !!atLast, remaining: sources.slice(1)}
+            if (!issueLive.open(info.id, info.seriesId, info)) {
+                pendingIssue = null
+                issueMessage = issueLive.error
+            }
+        } else if (!issueDownloader.startComicIssue(info, false)) {
+            issueMessage = qsTr("Could not start this download. Check the download drive.")
+        }
+    }
+    MangaLivePageStore {
+        id: issueLive
+        downloader: page.issueDownloader
+        function downloadIssue(id) {
+            const issue = page.findIssue(id)
+            if (issue) page.requestIssue(issue, false, false)
+        }
+        onReadyToRead: id => {
+            const pending = page.pendingIssue
+            if (!pending || id !== pending.info.id) return
+            page.issueMessage = ""
+            page.pendingIssue = null
+            page.usingLiveIssue = true
+            page.issueAtLast = pending.atLast
+            page.openChapterLabel = pending.info.label
+            page.openChapterId = id
+        }
+        onPageUnavailable: (id, index, reason) => {
+            if (page.pendingIssue?.info.id !== id) return
+            if (index > 0) return
+            const pending = page.pendingIssue
+            page.pendingIssue = null
+            issueLive.stop()
+            if (pending.remaining.length) {
+                page.requestIssue(pending.issue, true, pending.atLast, pending.remaining)
+                return
+            }
+            page.issueMessage = index === 0
+                ? qsTr("The first page would not load.")
+                : reason
+        }
+    }
+    Connections {
+        target: page.issueLibrary
+        ignoreUnknownSignals: true
+        function onFinished(id) {
+            if (page.findIssue(id) && typeof Collection !== "undefined") Collection.add("tankoban", page.collectionEntry())
+        }
+        // An old download carries its old name. Once it is gone the row goes back to the League issue.
+        function onRemoved(id) { if (!issueCatalogue.issues.some(issue => issue.id === id)) ++page.libraryRevision }
+    }
     signal minimizeRequested()
     signal fullscreenRequested()
     signal closeRequested()
@@ -42,47 +149,42 @@ Item {
     signal readerBackRequested()
     Keys.onPressed: (event) => {
         if (!page.openChapterId.length && !torrentSources.open && titleNav.handleTitleArrow(event)) event.accepted = true
-        else comicSeriesPageKeys.handle(event)
     }
-    Keys.onReleased: (event) => {
-        titleNav.handleRelease(event)
-        comicSeriesPageKeys.handleRelease(event)
-    }
+    Keys.onReleased: (event) => titleNav.handleRelease(event)
     function focusTvTitleEntry() { return titleNav.focusTitleEntry() }
     readonly property string automationFocusedObject: titleNav.automationActiveFocusIdentity
     KeyboardSpatialNavigator {
         id: titleNav
         root: page
-        titleReady: page.locgId.length > 0
-        titleSections: [backBtn, pageCol]
+        editableVerticalExit: true
+        titleReady: page.locgId.length > 0 && !issueCatalogue.loading
+        titlePrimary: issueCatalogue.titlePrimary
+        titleSections: issueCatalogue.titleSections
     }
 
     // --- resolved state ---
     property bool loading: true
     property string errorMsg: ""
 
-    // issue rows: LOCG issues ascending (#1 first, house rule), each carrying its matched
-    // GC post when known. Unmatched issues retain the catalogue id for Sources.
-    readonly property var gcIssueRows: locgIssuesRaw.slice().reverse().map(function(iss) {
+    // Keep existing local GetComics IDs readable. New issues use the League ID.
+    readonly property var gcIssueRows: (issueCatalogue.hasIssues ? issueCatalogue.issues : locgIssuesRaw.slice().reverse()).map(function(iss) {
         var post = (gcMatch && gcMatch.byIssue) ? gcMatch.byIssue[iss.id] : null
-        return { issueId: post ? post.id : iss.id, label: iss.title, date: iss.date || "",
+        const revision = page.libraryRevision
+        return { issueId: page.savedIssueId(iss) || iss.id, label: iss.title, date: iss.date || "",
                  cover: iss.cover || post?.cover || page.cover || "",
                  postUrl: post ? post.url : "", sizeMB: post ? (post.sizeMB || 0) : 0,
                  matched: !!post }
     })
 
     // reader order = NEWEST-first (MangaReader contract: index-1 = newer, next-issue
-    // walks toward 0). The DISPLAY table uses gcIssueRows (ascending, #1-first) — the
-    // reader must NOT: it reads locgIssuesRaw in LOCG's native date-desc order. Chapter
-    // objects carry url + sizeMB + cover so the in-reader "Download chapter" button works
-    // (the western reader contract — ComicSeries.qml feeds the same {id,name,url,cover,sizeMB}).
-    readonly property var chaptersModel: gcIssueRows.slice().reverse().map(iss => ({
+    // walks toward 0). Keep issue navigation separate from collected editions.
+    readonly property var chaptersModel: page.findIssue(page.openChapterId) ? gcIssueRows.slice().reverse().map(iss => ({
                   id: iss.issueId, name: iss.label, url: iss.postUrl, cover: iss.cover, sizeMB: iss.sizeMB,
                   number: parseInt(String(iss.label || "").replace(/[^0-9]/g, ""), 10) || 0
               }))
-              .concat(((gcMatch && gcMatch.collections) || []).map(function(p) {
+              : ((gcMatch && gcMatch.collections) || []).map(function(p) {
                   return { id: p.id, name: p.name, url: p.url, cover: p.cover || "",
-                           sizeMB: p.sizeMB || 0, number: 0 } }))
+                           sizeMB: p.sizeMB || 0, number: 0 } })
 
     // resume affordance (Progress records comic issues under kind "comic", id "gc:"+gcTag)
     readonly property var resumeRec: (typeof Progress !== "undefined")
@@ -106,7 +208,7 @@ Item {
     property var gcMatch: ({ byIssue: {}, collections: [] })
 
     // DB-first (comics-brain step 3): if the weekly comics_db.json carries this series, render the
-    // ComicDbLedger straight from it — no live LOCG/GetComics resolution. Otherwise fall through to
+    // editions straight from it — no live LOCG/GetComics resolution. Otherwise fall through to
     // the old live attach() flow below. ComicsDb.ready() falls back gracefully when the sidecar
     // isn't loaded.
     readonly property var dbSeries: (page.locgId.length && ComicsDb.ready())
@@ -120,6 +222,10 @@ Item {
     // live callback for a prior series can't paint over a DB-backed series' ledger.
     property int attachGen: 0
     onLocgIdChanged: {
+        pendingIssue = null
+        if (issueLive) issueLive.stop()
+        usingLiveIssue = false
+        issueMessage = ""
         if (torrentSources.open) torrentSources.hide()
         attach()
     }
@@ -132,6 +238,9 @@ Item {
         // would then wrongly take the live path, fire Resolve.resolve, and its own no-match set
         // notAvailable=true over a fully-catalogued series. The binding stays for rendering.
         var dbHit = (ComicsDb.ready() && locgId.length) ? ComicsDb.series(locgId) : null
+        page.gcMatch = ({ byIssue: {}, collections: [] })
+        page.locgIssuesRaw = []
+        page.gcTagId = ""
         if (dbHit) {                         // DB has it → the ledger renders; skip live resolution
             page.gcTag = String(locgId).replace(/^locg:/, "")   // download/reader namespace
             page.loading = false
@@ -142,9 +251,7 @@ Item {
         loading = true
         // clear any prior series' attach so a no-match (or a reused layer) can't leave
         // stale gcMode rows behind the "not available" overlay
-        page.gcTag = ""; page.gcTagId = ""
-        page.locgIssuesRaw = []
-        page.gcMatch = ({ byIssue: {}, collections: [] })
+        page.gcTag = ""
         page.errorMsg = ""
         Resolve.resolve({ id: locgId, title: seriesTitle, startYear: (locgMeta.startYear || 0) },
             function(res) {
@@ -199,599 +306,85 @@ Item {
         torrentSources.show(context)
     }
 
+    function showEditionSources(row) {
+        const edition = row.edition
+        showTorrentSources({
+            issueId: row.id, seriesId: "gc:" + gcTag, seriesTitle: seriesTitle,
+            editionTitle: String(edition.display_title || edition.title || row.name),
+            postUrl: edition.url || Editions.postUrl(edition), bytes: (edition.sizeMB || 0) * 1024 * 1024,
+            isbn: String(edition.isbn || ""), collects: String(edition.collects || ""),
+            format: String(edition.format || ""), year: String(edition.published || ""),   // the format keeps a wrong printing out
+            cover: String(edition.cover || cover || "")
+        })
+    }
+
     function collectionEntry() {
         return { "id": page.locgId, "type": "comic",
                  "title": page.seriesTitle, "cover": page.cover,
                  "payload": ({ "locgMeta": page.locgMeta }) }
     }
 
-    // metadata line: status · released · N issues (empties omitted)
-    function metaLine() {
-        var m = page.locgMeta || ({})
-        var bits = []
-        if (m.status && m.status.length) bits.push(m.status)
-        if (m.released && m.released.length) bits.push(m.released)
-        var nRows = page.gcIssueRows.length
-        bits.push(nRows + (nRows === 1 ? " issue" : " issues"))
-        return bits.join("   ·   ")
-    }
-
-    // ---- pitch-black Theatre stack: opaque base, world art, then a heavy black wash ----
-    Rectangle { anchors.fill: parent; color: "#000000" }
-    ShaderEffectSource {
+    ComicIssueCatalogue {
+        id: issueCatalogue
         anchors.fill: parent
-        sourceItem: page.backdrop
-        live: true; hideSource: false
-        visible: page.backdrop !== null
-        opacity: 0.5
-    }
-    Rectangle {
-        anchors.fill: parent
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.5) }
-            GradientStop { position: 0.42; color: Qt.rgba(0, 0, 0, 0.78) }
-            GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.95) }
+        seriesKey: page.locgId
+        leagueId: page.locgId
+        seriesTitle: page.seriesTitle
+        lookupRun: () => page.dbSeries || page.locgMeta
+        issueId: issue => {
+            const revision = page.libraryRevision
+            return page.savedIssueId(issue) || String(issue.id)
         }
-    }
-    ChromeScrim { z: 16 }
-
-    // ---- ‹ Back ----
-    readonly property bool narrowPortrait: Window.window?.narrowPortrait === true
-    readonly property real detailMargin: narrowPortrait ? 16 : theme.margin
-    BackAction { id: backBtn; x: page.detailMargin; y: 28; z: 20; onTriggered: page.backRequested() }
-
-    // ---- window controls (minimize / power) ----
-    Row {
-        visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
-        z: 30
-        anchors.right: parent.right; anchors.rightMargin: theme.margin; y: 34
-        spacing: 20
-        Item {
-            width: 22; height: 22
-            Image { anchors.fill: parent; source: "../assets/icons/minimize.svg"
-                sourceSize.width: 22; sourceSize.height: 22; fillMode: Image.PreserveAspectFit
-                opacity: minMa.containsMouse ? 1.0 : 0.72 }
-            MouseArea { id: minMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onClicked: page.minimizeRequested() }
-            KeyboardAction { anchors.fill: parent; pointerEnabled: false; accessibleName: "Minimize window"
-                onTriggered: page.minimizeRequested() }
+        // Nobody lists its issues: the series itself is the one thing to look for.
+        otherIssues: loading ? [] : page.gcIssueRows.map(row => ({
+            id: row.issueId, name: row.label, image: row.cover, edition: {url: row.postUrl, sizeMB: row.sizeMB}
+        }))
+        editions: page.dbSeries ? Editions.rows(page.dbSeries)
+            : (page.gcMatch?.collections || []).map(post => ({
+                id: String(post.id), name: post.name, image: post.cover || "", edition: post,
+                meta: [post.year, post.sizeMB ? qsTr("%1 MB").arg(post.sizeMB) : ""].filter(Boolean).join("  ·  ")
+            }))
+        cover: page.cover || page.dbSeries?.cover || ""
+        creators: Editions.creators(page.dbSeries)
+        synopsis: Editions.synopsis(page.dbSeries)
+        publisher: page.dbSeries?.publisher || page.locgMeta?.publisher || ""
+        startYear: Number(page.dbSeries?.year || page.locgMeta?.startYear || 0)
+        library: page.issueLibrary
+        issueDownloader: page.issueDownloader
+        batchAvailable: chapterMode
+        libraryEntry: page.collectionEntry()
+        collectionReference: CollectionsReferences.locg(libraryEntry)
+        resumeRecord: page.resumeRec
+        pendingId: page.pendingIssue || page.issueMessage ? page.messageId : ""
+        pendingError: page.issueMessage
+        setupText: !chapterMode && !page.tankorentEnabled ? qsTr("Set up Tankorent") : ""
+        titleNavigator: titleNav
+        contentBottomInset: Math.max(page.contentBottomInset, titleNav.tvDockBottomInset)
+        onSetupRequested: page.requestTankorent(page)
+        onReadRequested: row => {
+            if (row.issue) page.requestIssue(row.issue, true, false)
+            else if (page.issueLibrary?.statusOf(row.id)?.state === "done") page.openSaved(row.id, row.name, false)
+            else page.showEditionSources(row)
         }
-        Item {
-            width: 22
-            height: 22
-            Image {
-                anchors.fill: parent
-                source: (typeof WindowMode !== "undefined" && WindowMode.shellWindowed)
-                        ? "../assets/icons/fullscreen.svg"
-                        : "../assets/icons/fullscreen-exit.svg"
-                sourceSize.width: 22
-                sourceSize.height: 22
-                fillMode: Image.PreserveAspectFit
-                opacity: fsMa.containsMouse ? 1.0 : 0.72
-            }
-            MouseArea {
-                id: fsMa
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: page.fullscreenRequested()
-            }
-            KeyboardAction { anchors.fill: parent; pointerEnabled: false; accessibleName: "Toggle fullscreen"
-                onTriggered: page.fullscreenRequested() }
+        onDownloadRequested: row => row.issue ? page.requestIssue(row.issue, false, false) : page.showEditionSources(row)
+        onResumeRequested: {
+            const resume = page.resumeRec.resume, issue = page.findIssue(resume.chapterId)
+            if (issue) page.requestIssue(issue, true, false)
+            else page.openSaved(resume.chapterId, resume.chapterLabel || "", false)
         }
-        Item {
-            width: 22; height: 22
-            Image { anchors.fill: parent; source: "../assets/icons/power.svg"
-                sourceSize.width: 22; sourceSize.height: 22; fillMode: Image.PreserveAspectFit
-                opacity: clMa.containsMouse ? 1.0 : 0.72 }
-            MouseArea { id: clMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onClicked: page.closeRequested() }
-            KeyboardAction { anchors.fill: parent; pointerEnabled: false; accessibleName: "Close series"
-                onTriggered: page.closeRequested() }
-        }
-    }
-
-    // ---- the page: hero → glass issue table ----
-    Flickable {
-        id: flick
-        anchors.fill: parent
-        contentWidth: width
-        anchors.topMargin: page.narrowPortrait ? backBtn.y + backBtn.height + 12 : 0
-        contentHeight: pageCol.height + pageCol.y + Math.max(page.contentBottomInset, titleNav.tvDockBottomInset)
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: HouseScrollBar { flick: flick }   // gold sliver, same as every page
-        ScrollGlide { id: comicSeriesPageGlide; flick: flick }
-        opacity: 1.0
-        Behavior on opacity { NumberAnimation { duration: 200 } }
-
-        Column {
-            id: pageCol
-            x: page.detailMargin; y: page.narrowPortrait ? 0 : 96
-            width: parent.width - page.detailMargin * 2
-            spacing: 26
-
-            ComicIssueCatalogue {
-                id: issueCatalogue
-                width: parent.width
-                seriesKey: page.locgId
-                lookupRun: function() { return page.dbSeries || page.locgMeta }
-                leagueId: page.locgId
-                seriesTitle: page.seriesTitle
-            }
-
-            // ===== DB-driven ledger (comics_db.json): hero + format-grouped editions =====
-            ComicDbLedger {
-                onOpenExtensionsRequested: page.openExtensionsRequested()
-                id: ledger
-                visible: !page.chapterMode && !!page.dbSeries
-                width: parent.width
-                theme: theme
-                dbSeries: page.dbSeries
-                seriesTitle: page.seriesTitle
-                gcTag: "gc:" + page.gcTag
-                libraryEntry: page.collectionEntry()
-                onReadRequested: (chId, label) => { page.openChapterId = chId; page.openChapterLabel = label }
-                onSourcesRequested: (edition, chId, postUrl) => page.showTorrentSources({
-                    postUrl: postUrl,
-                    issueId: chId,
-                    seriesId: ledger.gcTag,          // already "gc:<tag>" — do not double-prefix
-                    seriesTitle: page.seriesTitle,
-                    editionTitle: String(edition.display_title || edition.title || ""),
-                    isbn: String(edition.isbn || ""),
-                    collects: String(edition.collects || ""),
-                    format: String(edition.format || ""),   // catalog format -> format-scoped safety
-
-                    year: String(edition.published || ""),
-                    cover: String(edition.cover || page.cover || "")
-                })
-            }
-
-            // ===== hero (live-flow fallback when the series isn't in the DB) =====
-            SourceExtensionPrompt {
-                width: parent.width
-                visible: !page.chapterMode && !page.dbSeries && !page.tankorentEnabled
-                namePrefix: "comicCatalogueSource"
-                message: qsTr("Tankorent is needed to download these editions.")
-                actionLabel: qsTr("Set up Tankorent")
-                onOpenExtensionsRequested: page.requestTankorent(page)
-            }
-            Row {
-                visible: !page.chapterMode && !page.dbSeries
-                spacing: page.narrowPortrait ? 14 : 34
-                Rectangle {
-                    id: liveCover
-                    visible: !page.narrowPortrait || page.cover.length > 0
-                    width: page.narrowPortrait ? 88 : 196
-                    height: page.narrowPortrait ? 132 : 294; radius: 10
-                    color: "#15171f"; border.width: 1; border.color: theme.edge
-                    clip: true
-                    Image {
-                        anchors.fill: parent; anchors.margins: 1
-                        source: page.cover; fillMode: Image.PreserveAspectCrop
-                        asynchronous: true; cache: true; sourceSize.width: 400
-                        visible: status === Image.Ready
-                    }
-                    Text {
-                        anchors.centerIn: parent; visible: page.cover.length === 0
-                        text: "Comics"; color: theme.inkDimmer
-                        font.family: theme.display; font.pixelSize: 26
-                    }
-                }
-                Column {
-                    id: liveCaption
-                    anchors.verticalCenter: page.narrowPortrait ? undefined : parent.verticalCenter
-                    spacing: 14
-                    width: pageCol.width - ((!page.narrowPortrait || liveCover.visible) ? liveCover.width + parent.spacing : 0)
-                    Text {
-                        text: "Comics · Tankoban"
-                        color: theme.gold; font.family: theme.ui; font.pixelSize: 11
-                        font.letterSpacing: 3; font.capitalization: Font.AllUppercase
-                    }
-                    Text {
-                        width: parent.width
-                        text: page.seriesTitle
-                        color: theme.ink; font.family: theme.display; font.pixelSize: page.narrowPortrait ? 30 : 48
-                        font.weight: Font.DemiBold
-                        wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight
-                    }
-                    Text {
-                        text: page.metaLine()
-                        width: page.narrowPortrait ? parent.width : implicitWidth
-                        wrapMode: page.narrowPortrait ? Text.Wrap : Text.NoWrap
-                        color: theme.inkDim; font.family: theme.ui; font.pixelSize: 15
-                    }
-                    // Continue affordance
-                    Rectangle {
-                        visible: !!page.resumeRec && !!page.resumeRec.resume
-                        width: contRow.implicitWidth + 36; height: 40; radius: 9
-                        color: theme.gold
-                        Row {
-                            id: contRow; anchors.centerIn: parent; spacing: 10
-                            Text { text: "▸"; color: "#1a1306"; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
-                            Text { text: "Continue"; color: "#1a1306"; font.family: theme.ui; font.pixelSize: 14; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
-                            Text {
-                                visible: !!page.resumeRec && !!page.resumeRec.resume
-                                text: {
-                                    var r = page.resumeRec && page.resumeRec.resume ? page.resumeRec.resume : ({})
-                                    return r.chapterLabel ? r.chapterLabel : "Resume"
-                                }
-                                color: Qt.rgba(0.1, 0.075, 0.02, 0.66); font.family: theme.ui; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter
-                            }
-                        }
-                        MouseArea {
-                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                var r = page.resumeRec && page.resumeRec.resume ? page.resumeRec.resume : null
-                                if (r && r.chapterId) { page.openChapterId = r.chapterId; page.openChapterLabel = r.chapterLabel || "" }
-                            }
-                        }
-                        KeyboardAction {
-                            anchors.fill: parent
-                            pointerEnabled: false
-                            focusEnabled: visible
-                            accessibleName: "Continue reading " + page.seriesTitle
-                            onTriggered: {
-                                var r = page.resumeRec && page.resumeRec.resume ? page.resumeRec.resume : null
-                                if (r && r.chapterId) { page.openChapterId = r.chapterId; page.openChapterLabel = r.chapterLabel || "" }
-                            }
-                        }
-                    }
-                    Text {
-                        visible: page.errorMsg.length > 0
-                        text: page.errorMsg
-                        color: "#e6a3a3"; font.family: theme.ui; font.pixelSize: 14
-                    }
-
-                    LibraryButton {
-                        parent: page.narrowPortrait ? liveActions : liveCaption
-                        world: "tankoban"
-                        entry: page.collectionEntry()
-                    }
-                    CollectionsUi.AddToCollectionsButton {
-                        parent: page.narrowPortrait ? liveActions : liveCaption
-                        objectName: "comicAddToCollections"
-                        reference: CollectionsReferences.locg(page.collectionEntry())
-                    }
-                }
-            }
-            Flow {
-                id: liveActions
-                visible: !page.chapterMode && page.narrowPortrait && !page.dbSeries
-                width: parent.width
-                spacing: 8
-            }
-
-            // ===== glass issue table (ascending #1 first) — live-flow fallback =====
-            Rectangle {
-                visible: !page.chapterMode && !page.dbSeries
-                width: parent.width
-                height: tableCol.height
-                radius: 14
-                color: theme.glassTint
-                border.width: 1; border.color: theme.edge
-                clip: true
-                Column {
-                    id: tableCol
-                    width: parent.width
-
-                    // header
-                    Item {
-                        width: parent.width; height: 56
-                        Row {
-                            anchors.left: parent.left; anchors.leftMargin: 24
-                            anchors.verticalCenter: parent.verticalCenter; spacing: 14
-                            Text { text: "Issues"; color: theme.ink; font.family: theme.display; font.pixelSize: 20; anchors.verticalCenter: parent.verticalCenter }
-                            Text { text: page.gcIssueRows.length + " issues · #1 first"
-                                color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
-                        }
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.edge }
-                    }
-
-                    // rows
-                    Repeater {
-                        model: page.gcIssueRows
-                        delegate: Item {
-                            id: row
-                            required property var modelData
-                            required property int index
-                            width: tableCol.width; height: 90
-
-                            property string chId: String(row.modelData.issueId || "")
-                            property string dlState: "none"   // none|resolving|queued|downloading|extracting|done|error
-                            // real, not int: gc-mode progress is BYTES (TPBs run to 1GB;
-                            // int caps at 2.1GB — ComicSeries.qml is the precedent)
-                            property real dlDone: 0
-                            property real dlTotal: 0
-                            readonly property bool inFlight: dlState === "downloading" || dlState === "queued"
-                                                          || dlState === "resolving"   || dlState === "extracting"
-                            readonly property bool gcUnmatched: !row.modelData.matched
-                            readonly property string thumbUrl: dlState === "done" ? row.firstLocalUrl() : row.modelData.cover
-                            readonly property var dlStore: (typeof Comics !== "undefined" ? Comics : null)
-
-                            function firstLocalUrl() {
-                                if (!row.dlStore || !row.chId.length) return ""
-                                var lp = row.dlStore.localPages(row.chId)
-                                return (lp && lp.length) ? lp[0].url : ""
-                            }
-                            function statusLine() {
-                                if (dlState === "done") return "● Downloaded"
-                                if (dlState === "resolving") return "Resolving…"
-                                if (dlState === "queued") return "Queued…"
-                                if (dlState === "extracting") return "Extracting…"
-                                if (dlState === "downloading")
-                                    return dlTotal > 0 ? ("Downloading " + Math.round(dlDone / dlTotal * 100) + "%") : "Downloading…"
-                                if (dlState === "dead") return "Not available from this source"
-                                if (dlState === "error") return "⚠ Failed — tap to retry"
-                                return ""
-                            }
-                            function openReader() {
-                                page.openChapterId = row.chId
-                                page.openChapterLabel = String(row.modelData.label || "")
-                            }
-                            function startDownload() {
-                                if (!row.dlStore || !row.chId.length) return
-                                page.showTorrentSources({ issueId: row.chId, seriesId: "gc:" + page.gcTag,
-                                    seriesTitle: page.seriesTitle, editionTitle: String(row.modelData.label || ""),
-                                    postUrl: row.gcUnmatched ? "" : row.modelData.postUrl,
-                                    bytes: (row.modelData.sizeMB || 0) * 1024 * 1024 })
-                            }
-                            function primary() {
-                                if (row.dlState === "done") row.openReader()
-                                else if (!row.inFlight) row.startDownload()
-                            }
-                            function refreshDl() {
-                                if (!row.dlStore || !row.chId.length) return
-                                var st = row.dlStore.statusOf(row.chId)
-                                row.dlState = st.state; row.dlDone = st.done; row.dlTotal = st.total
-                            }
-                            Component.onCompleted: refreshDl()
-                            Connections {
-                                target: row.dlStore
-                                ignoreUnknownSignals: true
-                                function onResolving(cid) { if (cid === row.chId) row.dlState = "resolving" }
-                                function onProgress(cid, done, total) {
-                                    if (cid !== row.chId) return
-                                    row.dlState = "downloading"; row.dlDone = done; row.dlTotal = total
-                                }
-                                function onFinished(cid) { if (cid === row.chId) row.dlState = "done" }
-                                // terminal "no-source" (all mirrors CF-blocked/offline) → dead, not a
-                                // retryable error; everything else stays "error — tap to retry"
-                                function onFailed(cid, reason) {
-                                    if (cid === row.chId) row.dlState = Resolve.failureIsTerminal(reason) ? "dead" : "error"
-                                }
-                                function onRemoved(cid) { if (cid === row.chId) row.dlState = "none" }
-                            }
-
-                            Rectangle { anchors.fill: parent; color: rowMa.containsMouse ? Qt.rgba(1,1,1,0.05) : "transparent" }
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(1,1,1,0.05) }
-
-                            // numbered thumbnail
-                            Rectangle {
-                                id: thumb
-                                anchors.left: parent.left; anchors.leftMargin: 24
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 52; height: 74; radius: 5
-                                color: "#15171f"; border.width: 1
-                                border.color: row.dlState === "done" ? Qt.rgba(0.94,0.77,0.29,0.5) : theme.edge
-                                clip: true
-                                Text { anchors.centerIn: parent; visible: thumbImg.status !== Image.Ready
-                                    text: (row.modelData.label || "").replace(/[^0-9]/g, "") || "#"
-                                    color: theme.inkDimmer; font.family: theme.display; font.pixelSize: 17 }
-                                Image { id: thumbImg; anchors.fill: parent; anchors.margins: 1
-                                    source: row.thumbUrl; visible: status === Image.Ready
-                                    fillMode: Image.PreserveAspectCrop; asynchronous: true; cache: true
-                                    sourceSize.width: 160 }
-                            }
-
-                            // label + status
-                            Column {
-                                anchors.left: thumb.right; anchors.leftMargin: 16
-                                anchors.right: rdate.left; anchors.rightMargin: 14
-                                anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                                Text { width: parent.width; text: row.modelData.label || ""
-                                    color: rowMa.containsMouse ? theme.gold : theme.ink
-                                    font.family: theme.ui; font.pixelSize: 16; elide: Text.ElideRight }
-                                Text { width: parent.width; text: row.statusLine(); visible: text.length > 0
-                                    color: row.dlState === "done" ? theme.gold
-                                         : (row.dlState === "error" ? "#e6a3a3" : theme.inkDim)   // dead → dim, informational
-                                    font.family: theme.ui; font.pixelSize: 13; elide: Text.ElideRight }
-                            }
-
-                            // date (right-aligned, before the trailing action)
-                            Text {
-                                id: rdate
-                                anchors.right: trailing.left; anchors.rightMargin: 16
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: row.dlState === "none" ? (row.modelData.date || "") : ""
-                                color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
-                            }
-
-                            // trailing action glyph
-                            Item {
-                                id: trailing
-                                anchors.right: parent.right; anchors.rightMargin: 14
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 34; height: 34
-                                Text { anchors.centerIn: parent
-                                    text: (row.dlState === "done" ? "▸" : (row.inFlight ? "…" : "↓"))
-                                    color: theme.inkDim; font.pixelSize: 18 }
-                            }
-
-                            // gold progress line while downloading
-                            Rectangle {
-                                anchors.bottom: parent.bottom; anchors.left: parent.left
-                                height: 2; color: theme.gold
-                                visible: row.dlState === "downloading" && row.dlTotal > 0
-                                width: parent.width * (row.dlTotal > 0 ? row.dlDone / row.dlTotal : 0)
-                            }
-
-                            MouseArea {
-                                id: rowMa; anchors.fill: parent; hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: row.primary()
-                            }
-                            KeyboardAction {
-                                id: issueKeyboard
-                                objectName: "comicIssueAction_" + row.modelData.issueId
-                                anchors.fill: parent
-                                pointerEnabled: false
-                                focusEnabled: row.chId.length > 0
-                                accessibleName: "Open " + String(row.modelData.label || "issue")
-                                onTriggered: row.primary()
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ===== Collected editions (GC mode): TPB/Omnibus/Epic posts — the way in
-            //       for old series with no per-issue posts. Same verbs, own rows. =====
-            Rectangle {
-                visible: !page.chapterMode && !page.dbSeries && page.gcMode && ((page.gcMatch && page.gcMatch.collections) || []).length > 0
-                width: parent.width
-                height: collCol.height
-                radius: 14
-                color: theme.glassTint
-                border.width: 1; border.color: theme.edge
-                clip: true
-                Column {
-                    id: collCol
-                    width: parent.width
-                    Item {
-                        width: parent.width; height: 56
-                        Row {
-                            anchors.left: parent.left; anchors.leftMargin: 24
-                            anchors.verticalCenter: parent.verticalCenter; spacing: 14
-                            Text { text: "Collected editions"; color: theme.ink; font.family: theme.display; font.pixelSize: 20; anchors.verticalCenter: parent.verticalCenter }
-                            Text { text: ((page.gcMatch && page.gcMatch.collections) || []).length + " on GetComics"
-                                color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
-                        }
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.edge }
-                    }
-                    Repeater {
-                        model: (page.gcMatch && page.gcMatch.collections) || []
-                        delegate: Item {
-                            id: crow
-                            required property var modelData
-                            width: collCol.width; height: 74
-                            property string chId: String(crow.modelData.id || "")
-                            property string dlState: "none"
-                            property real dlDone: 0     // bytes — real, not int (the ComicSeries precedent)
-                            property real dlTotal: 0
-                            readonly property bool inFlight: dlState === "downloading" || dlState === "queued"
-                                                          || dlState === "resolving"   || dlState === "extracting"
-                            function statusLine() {
-                                if (dlState === "done") return "● Downloaded"
-                                if (dlState === "resolving") return "Resolving…"
-                                if (dlState === "queued") return "Queued…"
-                                if (dlState === "extracting") return "Extracting…"
-                                if (dlState === "downloading")
-                                    return dlTotal > 0 ? ("Downloading " + Math.round(dlDone / dlTotal * 100) + "%") : "Downloading…"
-                                if (dlState === "dead") return "Not available from this source"
-                                if (dlState === "error") return "⚠ Failed — tap to retry"
-                                var bits = []
-                                if (crow.modelData.year) bits.push(String(crow.modelData.year))
-                                if (crow.modelData.sizeMB) bits.push(crow.modelData.sizeMB >= 1024
-                                    ? (crow.modelData.sizeMB / 1024).toFixed(1) + " GB" : crow.modelData.sizeMB + " MB")
-                                return bits.join("   ·   ")
-                            }
-                            function primary() {
-                                if (typeof Comics === "undefined" || !crow.chId.length) return
-                                if (dlState === "done") {
-                                    page.openChapterId = crow.chId
-                                    page.openChapterLabel = String(crow.modelData.name || "")
-                                } else if (!crow.inFlight) {
-                                    page.showTorrentSources({ issueId: crow.chId, seriesId: "gc:" + page.gcTag,
-                                        seriesTitle: page.seriesTitle, editionTitle: String(crow.modelData.name || ""),
-                                        postUrl: crow.modelData.url, bytes: (crow.modelData.sizeMB || 0) * 1024 * 1024 })
-                                }
-                            }
-                            function refreshDl() {
-                                if (typeof Comics === "undefined" || !crow.chId.length) return
-                                var st = Comics.statusOf(crow.chId)
-                                crow.dlState = st.state; crow.dlDone = st.done; crow.dlTotal = st.total
-                            }
-                            Component.onCompleted: refreshDl()
-                            Connections {
-                                target: typeof Comics !== "undefined" ? Comics : null
-                                ignoreUnknownSignals: true
-                                function onResolving(cid) { if (cid === crow.chId) crow.dlState = "resolving" }
-                                function onProgress(cid, done, total) {
-                                    if (cid !== crow.chId) return
-                                    crow.dlState = "downloading"; crow.dlDone = done; crow.dlTotal = total
-                                }
-                                function onFinished(cid) { if (cid === crow.chId) crow.dlState = "done" }
-                                function onFailed(cid, reason) {
-                                    if (cid === crow.chId) crow.dlState = Resolve.failureIsTerminal(reason) ? "dead" : "error"
-                                }
-                                function onRemoved(cid) { if (cid === crow.chId) crow.dlState = "none" }
-                            }
-                            Rectangle { anchors.fill: parent; color: crowMa.containsMouse ? Qt.rgba(1,1,1,0.05) : "transparent" }
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(1,1,1,0.05) }
-                            Column {
-                                anchors.left: parent.left; anchors.leftMargin: 24
-                                anchors.right: ctrail.left; anchors.rightMargin: 14
-                                anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                                Text { width: parent.width; text: crow.modelData.name || ""
-                                    color: crowMa.containsMouse ? theme.gold : theme.ink
-                                    font.family: theme.ui; font.pixelSize: 16; elide: Text.ElideRight }
-                                Text { width: parent.width; text: crow.statusLine(); visible: text.length > 0
-                                    color: crow.dlState === "done" ? theme.gold
-                                         : (crow.dlState === "error" ? "#e6a3a3" : theme.inkDim)
-                                    font.family: theme.ui; font.pixelSize: 13; elide: Text.ElideRight }
-                            }
-                            Item {
-                                id: ctrail
-                                anchors.right: parent.right; anchors.rightMargin: 14
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 34; height: 34
-                                Text { anchors.centerIn: parent
-                                    text: (crow.dlState === "done" ? "▸" : (crow.inFlight ? "…" : "↓"))
-                                    color: theme.inkDim; font.pixelSize: 18 }
-                            }
-                            Rectangle {
-                                anchors.bottom: parent.bottom; anchors.left: parent.left
-                                height: 2; color: theme.gold
-                                visible: crow.dlState === "downloading" && crow.dlTotal > 0
-                                width: parent.width * (crow.dlTotal > 0 ? crow.dlDone / crow.dlTotal : 0)
-                            }
-                            MouseArea {
-                                id: crowMa; anchors.fill: parent; hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: crow.primary()
-                            }
-                            KeyboardAction {
-                                id: collectionKeyboard
-                                anchors.fill: parent
-                                pointerEnabled: false
-                                focusEnabled: crow.chId.length > 0
-                                accessibleName: "Open " + String(crow.modelData.name || "collected edition")
-                                onTriggered: crow.primary()
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    KeyboardScrollController {
-        id: comicSeriesPageKeys
-        flick: flick
-        glide: comicSeriesPageGlide
-    }
-
-    // loading spinner
-    Text {
-        anchors.centerIn: parent
-        visible: !page.chapterMode && page.loading
-        text: "Loading…"
-        color: theme.inkDim; font.family: theme.ui; font.pixelSize: 16
+        onBackRequested: page.backRequested()
+        onMinimizeRequested: page.minimizeRequested()
+        onFullscreenRequested: page.fullscreenRequested()
+        onCloseRequested: page.closeRequested()
     }
 
     // ---- reader overlay: Comics store + comic progress; chapters = newest-first ----
     property string openChapterId: ""
+    onOpenChapterIdChanged: if (!openChapterId && issueLive) {
+        pendingIssue = null
+        usingLiveIssue = false
+        issueLive.stop()
+    }
     property string openChapterLabel: ""
     readonly property alias lanistaReader: readerLayer
     function requestReaderEscape() {
@@ -802,6 +395,13 @@ Item {
         anchors.fill: parent; z: 60
         visible: page.openChapterId.length > 0
         western: true                           // GetComics content: page/download store is Comics
+        pageStore: page.usingLiveIssue ? issueLive : page.issueLibrary
+        liveReadingEnabled: !!page.findIssue(page.openChapterId)
+        openAtLast: page.issueAtLast
+        onChapterReadRequested: (id, atLast) => {
+            const issue = page.findIssue(id)
+            if (issue) page.requestIssue(issue, true, atLast)
+        }
         backdrop: page.backdrop
         seriesTitle: page.seriesTitle
         seriesId: "gc:" + page.gcTag

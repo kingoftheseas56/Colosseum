@@ -324,6 +324,7 @@ function isWell(entry) {
 // ─────────────────────────────────────────────────────────────────────────────
 var JOB = {
     "colosseum.well.tankoyomi":          "chapter pages",
+    "colosseum.well.tankoyomi-comics":   "comic issue pages",
     "colosseum.well.indexers":          "manga, comics, books and audiobooks",
 };
 

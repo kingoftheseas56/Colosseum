@@ -61,10 +61,9 @@ TestCase {
             bakedReleases: [{ id: "issue-7", name: "Issue 7", cover: "qrc:/fixture.svg", sizeMB: 1 }]
         })
         verify(view)
-        const action = findChild(view, "comicDownloadAction_issue-7")
-        const keyboard = findChild(view, "comicDownloadKeyboard_issue-7")
-        const dialog = findChild(view, "tankobanIssueRemovalDialog")
-        verify(action && keyboard && dialog)
+        const action = findChild(view, "mangaChapterDownload_issue-7")
+        const dialog = findChild(view, "tankobanChapterRemovalDialog")
+        verify(action && dialog)
         const confirm = findChild(dialog.contentItem, "confirmTankobanChapterRemoval")
         const cancel = findChild(dialog.contentItem, "cancelTankobanChapterRemoval")
         wait(30)
@@ -78,7 +77,7 @@ TestCase {
         verify(view.dismissIssueRemoval())
         tryCompare(dialog, "visible", false)
         compare(downloader.issueRemovals, [])
-        tryCompare(keyboard, "activeFocus", true)
+        tryCompare(action, "activeFocus", true)
 
         keyClick(Qt.Key_Return)
         tryCompare(dialog, "opened", true)

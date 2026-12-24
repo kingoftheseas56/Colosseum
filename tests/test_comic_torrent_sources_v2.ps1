@@ -113,22 +113,14 @@ Assert-NotContains $picker 'TorrentEngine' `
 Assert-Contains $picker 'signal archiveChosen(int fileIndex)' `
     "The archive picker emits the chosen manifest index."
 
-# The ledger offers the manual alternate action for idle, undownloaded editions and
-# ComicSeriesPage hosts the picker - but the ledger NEVER auto-picks a torrent.
-$ledger = Read-RepoFile "qml/ComicDbLedger.qml"
+# ComicSeriesPage hosts the picker, and an edition never auto-picks a torrent.
 $series = Read-RepoFile "qml/ComicSeriesPage.qml"
-Assert-Contains $ledger 'signal alternateSourcesRequested(var edition, string chId)' `
-    "The ledger emits alternateSourcesRequested for the picker."
-Assert-Contains $ledger 'Find alternate sources' `
-    "The alternate action carries the 'Find alternate sources' label."
-Assert-Contains $ledger 'ledger.alternateSourcesRequested(ed.modelData, ed.chId)' `
-    "The alternate button emits only alternateSourcesRequested, never a direct download."
-Assert-NotContains $ledger 'downloadIssueTorrent' `
-    "The ledger must never auto-pick a torrent source."
 Assert-Contains $series 'ComicTorrentSourcesPage' `
-    "ComicSeriesPage hosts the full-screen alternate-sources picker."
-Assert-Contains $series 'onAlternateSourcesRequested' `
-    "ComicSeriesPage wires the ledger's alternate-sources signal to the picker."
+    "ComicSeriesPage hosts the full-screen sources picker."
+Assert-Contains $series 'page.showEditionSources(row)' `
+    "Read and Download on a collected edition open the picker."
+Assert-NotContains $series 'downloadIssueTorrent' `
+    "The series page must never auto-pick a torrent source."
 
 # Behavioural: the headless page harness drives show -> weak-confirm -> archive-choice.
 $env:QT_FORCE_STDERR_LOGGING = "1"

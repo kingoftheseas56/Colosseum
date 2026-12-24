@@ -89,6 +89,10 @@ public:
     // One live reader session, isolated from permanent downloads. Page indices are zero-based.
     // Every callback carries a token so a closed/reopened chapter cannot receive stale work.
     Q_INVOKABLE qulonglong startLive(QString chapterId, QString seriesId);
+    using ComicResult = std::function<void(const QVariantList&, const QString&)>;
+    using ComicResolver = std::function<void(QObject*, const QVariantMap&, ComicResult)>;
+    void setComicResolver(ComicResolver resolver) { m_comicResolver = std::move(resolver); }
+    Q_INVOKABLE qulonglong startComicIssue(const QVariantMap& issue, bool live);
     Q_INVOKABLE void setLiveFocus(QString chapterId, int page, qulonglong token);
     Q_INVOKABLE void stopLive(QString chapterId, qulonglong token);
     Q_INVOKABLE void retryLivePage(QString chapterId, int page, qulonglong token);
@@ -140,6 +144,8 @@ public:
     Q_INVOKABLE void indexSelfTest();
 
 signals:
+    void comicStaged(const QString& id, const QString& series, const QString& title,
+                     const QString& label, const QString& directory, const QStringList& files);
     void liveManifestReady(const QString& chapterId, int count, qulonglong token);
     void livePageReady(const QString& chapterId, int index, const QString& fileUrl, qulonglong token);
     void liveFailed(const QString& chapterId, int index, const QString& reason, qulonglong token);
@@ -163,7 +169,10 @@ private:
     };
 
     std::function<QString(const QString&)> m_seriesCoverLookup;
+    ComicResolver m_comicResolver;
     struct Job {
+        QVariantMap comicIssue;
+        std::shared_ptr<class QTemporaryDir> comicStaging;
         DownloadQueue::Ticket admission;
         QString coverUrl;
         std::unique_ptr<Entry> replacedEntry;
