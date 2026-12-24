@@ -719,7 +719,7 @@ TestCase {
         if (data.tag.endsWith("Reader")) {
             // Reading mode is one directional focus stop. Its arrows operate the
             // viewport; the journey separately checks OK and both layers of Back.
-            const expected = data.tag === "BookReader" ? "reader2Paper" : "comicReaderShell"
+            const expected = data.tag === "BookReader" ? "nativeReader" : "comicReaderShell"
             tryCompare(surface, "automationFocusedObject", expected)
             for (const key of [Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down]) {
                 keyClick(key)

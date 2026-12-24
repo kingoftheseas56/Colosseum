@@ -61,7 +61,7 @@ Assert-Contains $biblioBook 'const rows = service.downloadedBooks()' `
     "the durable fallback must use the downloader index"
 Assert-Contains $biblioBook '!row.missing && BiblioApi.pairKey(row.title, row.author) === wanted' `
     "the durable fallback must match normalized title+author identity and skip missing rows"
-Assert-Contains $biblioBook 'BiblioApi.readableDownloadedPath(path, detail.androidBookFormats)' `
+Assert-Contains $biblioBook 'BiblioApi.readableDownloadedPath(path)' `
     "the durable fallback must use a readable nonempty path"
 
 # (2) One physical EPUB = one Biblio session identity: the local path is the target id.

@@ -891,7 +891,7 @@ TestCase {
         const store = item.bookStreamsRef
         let added = 0
         item.collectionRef = { has: () => false, add: () => ++added }
-        verify(item.primaryReadStatus().startsWith("Book streams from LibGen."))
+        compare(item.primaryReadStatus(), "")                  // sources are named on their own page
         item.readBook()
         compare(store.asked, [{ edition: md5, format: "epub", title: "Offline fixture", author: "Author" }])
         compare(item.primaryReadStatus(), "Opening your book…")
@@ -908,7 +908,7 @@ TestCase {
         verify(!item.pendingReadActive)
         compare(books.downloads, 0)
         compare(added, 0)
-        verify(!item.localPath && item.primaryReadStatus().startsWith("Book streams from LibGen."))
+        verify(!item.localPath && !item.primaryReadStatus().includes("LibGen"))
     }
     function test_a_book_that_does_not_open_leads_to_sources() {
         const item = streamingPage()
@@ -965,7 +965,7 @@ TestCase {
     function test_the_edition_read_last_is_streamed_again() {
         const last = "b".repeat(32)
         const saved = { id: last, title: "Offline fixture", author: "Author", progress: 0.4,
-                        resume: { path: "/cache/books/" + last + ".mobi",
+                        resume: { path: "/cache/books/" + last + ".epub",
                                   book: { title: "Offline fixture", author: "Author", editionId: last, editionTransport: "books" } } }
         const progress = { get: (kind, id) => kind === "book" && id === last ? saved : {}, recent: () => [saved] }
         const item = streamingPage([edition()], progress)
@@ -973,7 +973,7 @@ TestCase {
         verify(item.primaryReadStatus().startsWith("40% read."))
         item.readBook()
         compare(item.bookStreamsRef.asked[0].edition, last)
-        compare(item.bookStreamsRef.asked[0].format, "mobi")
+        compare(item.bookStreamsRef.asked[0].format, "epub")
         // Opened before, it needs no source at all.
         item._invalidateReadIntent()
         enable(false)
@@ -983,11 +983,9 @@ TestCase {
         compare(item.readError, "")
     }
     function test_read_along_takes_an_epub() {
-        const item = streamingPage([{ md5: "c".repeat(32), format: "pdf", best: true }, { md5: md5, format: "epub" }])
-        item.readBook()
-        compare(item.bookStreamsRef.asked[0].format, "pdf")
+        const item = streamingPage([{ md5: md5, format: "epub", best: true }])
         item.readBook("narration")
-        compare(item.bookStreamsRef.asked[1].edition, md5)
+        compare(item.bookStreamsRef.asked[0].edition, md5)
         alongs.target = item
         alongs.clear()
         item.bookStreamsRef.finished(md5, "/cache/books/" + md5 + ".epub")
@@ -1113,14 +1111,14 @@ TestCase {
             search: function(id, query, world, done) {
                 fake.args = [id, query, world]
                 done([{ title: "Dune", detailsUrl: "https://libgen.la/ads.php?md5=" + md5.toUpperCase(),
-                        sizeBytes: 1048576, facts: { format: "EPUB", year: "1965", language: "English" } },
+                        sizeBytes: 1048576, facts: { format: "EPUB", year: "1965", language: "English", author: "Frank Herbert" } },
                       { title: "No file id", detailsUrl: "https://libgen.la/edition.php?id=1" }], "")
                 return 7
             },
             cancel: function(request) { fake.cancelled = request }
         }
         let shown = null
-        const request = originalSearch("Dune", "Frank Herbert", function(eds) { shown = eds }, false, fake)
+        const request = originalSearch("Dune", "Frank Herbert", function(eds) { shown = eds }, fake)
         compare(fake.args, ["libgen", "Dune Frank Herbert", "books"])
         compare(shown.length, 1)
         compare(shown[0].md5, md5)
@@ -1132,8 +1130,74 @@ TestCase {
         request.cancel()
         compare(fake.cancelled, 7)
         let none = null
-        originalSearch("Dune", "", function(eds) { none = eds }, false, null)
+        originalSearch("Dune", "", function(eds) { none = eds }, null)
         compare(none, [])
+    }
+    // What LibGen really answered on 2026-12-25.
+    function test_only_this_book_is_recommended() {
+        const austen = ["Pride and Prejudice", "Jane Austen"], potter = ["Harry Potter and the Chamber of Secrets", "J. K. Rowling"]
+        for (const [name, by, book] of [
+                ["Pride and Prejudice: Jane Austen", "Jane Austen", austen],
+                ["Pride & Prejudice", "Austen, Jane", austen],
+                ["Jane Austen - Pride and Prejudice (Penguin Classics) [EPUB]", "", austen],
+                ["Harry Potter and the Chamber of Secrets by J.K. Rowling", "Rowling, J. K.", potter],
+                ["Harry Potter and the Chamber of Secrets (UK)", "Rowling, Joanne Kathleen(Author)", potter],
+                ["Hobbit", "J. R. R. Tolkien [Tolkien, J. R. R.]", ["The Hobbit", "J.R.R. Tolkien"]],
+                ["Slow Horses", "Herron, Mick(Author)", ["Slow Horses: Slough House 1", "Mick Herron"]]])
+            verify(BiblioApi.isThisBook(name, by, book[0], book[1]), name)
+        for (const [name, by, book] of [
+                ["Pride, Prejudice and Wicked Pleasure", "Austen, Jane & Brown, Em", austen],
+                ["Pride and Prejudice and kitties a cat-lover's romp", "Jane Austen, Pamela Jane", austen],
+                ["Pride and Prejudice", "Alice McVeigh", austen],
+                ["해리 포터와 비밀의 방 (harry potter and the chamber of secrets)", "Rowling, J. K", potter],
+                ["Sisterhood of Dune Brian Herbert & Kevin J Anderson", "Frank Herbert; Brian Herbert", ["Dune", "Frank Herbert"]],
+                ["Dune Messiah", "Frank Herbert", ["Dune", "Frank Herbert"]],
+                ["A Court of Silver Flames (A Court of Thorns and Roses)", "Maas, Sarah J.", ["A Court of Thorns and Roses", "Sarah J. Maas"]]])
+            verify(!BiblioApi.isThisBook(name, by, book[0], book[1]), name)
+
+        const row = (title, author, language, id) => ({ title: title, detailsUrl: "https://libgen.la/ads.php?md5=" + id.repeat(32),
+            sizeBytes: 1024, facts: { format: "epub", author: author, language: language } })
+        const search = rows => {
+            let shown = null
+            originalSearch("Slow Horses", "Mick Herron", eds => shown = eds, { search: (id, query, world, done) => done(rows, ""), cancel() {} })
+            return shown
+        }
+        const deluxe = row("Slow Horses Deluxe Edition", "Mick Herron", "English", "a"), german = row("Slow Horses", "Herron, Mick", "German", "b")
+        let shown = search([deluxe, german, row("Slow Horses", "Herron, Mick", "English", "c")])
+        compare(shown.map(ed => ed.md5[0]).join(""), "cba")
+        compare(shown.map(ed => ed.best), [true, false, false])
+        compare(shown[2].title, "Slow Horses Deluxe Edition")
+        shown = search([deluxe, german])
+        verify(!shown.some(ed => ed.best))
+    }
+    // What AudioBookBay really answered on 2026-12-25.
+    function test_only_all_of_this_book_starts_by_itself() {
+        const wings = ["A Court of Wings and Ruin", "Sarah J. Maas"]
+        for (const [name, by, book] of [
+                ["A Court of Wings and Ruin (A Court of Thorns and Roses #3)", "Sarah J. Maas", wings],
+                ["Icebreaker [UCMH Series, Book 1]", "Hannah Grace", ["Icebreaker: A Novel", "Hannah Grace"]],
+                ["Fourth Wing (Updated Version)", "Rebecca Yarros", ["Fourth Wing", "Rebecca Yarros"]],
+                ["Henry IV, Part 1 (Unabridged)", "William Shakespeare", ["Henry IV, Part 1", "William Shakespeare"]]])
+            verify(BiblioApi.isThisRecording({ title: name, author: by }, book[0], book[1]), name)
+        for (const name of ["A Court of Wings and Ruin (Part 1 of 3) (Dramatized Adaptation)", "A Court of Wings and Ruin [GraphicAudio]",
+                            "A Court of Wings and Ruin (Abridged)", "A Court of Mist and Fury (A Court of Thorns and Roses #2)"])
+            verify(!BiblioApi.isThisRecording({ title: name, author: "Sarah J. Maas" }, wings[0], wings[1]), name)
+    }
+    function test_house_rating_is_a_number() {
+        compare(BiblioApi.bookForRoute({ title: "Dune", rating: { average: 4.27, count: 9 } }).rating, "4.3")
+        compare(BiblioApi.bookForRoute({ title: "Dune", rating: { average: 0, count: 0 } }).rating, "")
+        compare(BiblioApi.bookForRoute({ title: "Dune", rating: "4.1" }).rating, "4.1")
+    }
+    function test_read_asks_when_nothing_is_clearly_this_book() {
+        const item = streamingPage([{ md5: md5, format: "epub", exact: false, title: "Another book" }])
+        item.readBook()
+        compare(item.bookStreamsRef.asked.length, 0)
+        compare(item.sourceMode, "book")
+        compare(item.readError, "None of these is clearly this book. Pick the one you want.")
+        item.torrents = [{ infoHash: "a".repeat(40), title: item.book.title + " and Zombies", format: "EPUB" },
+                         { infoHash: "b".repeat(40), title: item.book.author + " - " + item.book.title + " (retail) EPUB", format: "EPUB" }]
+        item.readBook()
+        compare(item.bookStreamsRef.asked[0].edition, "b".repeat(40))
     }
     function test_find_editions_turns_libgen_back_on_in_tankorent() {
         enable(false)

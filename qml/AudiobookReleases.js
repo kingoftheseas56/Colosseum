@@ -143,15 +143,7 @@ function adapter(service) {
 // A book page owns this temporary catalogue. A listing is never a library ID.
 // The page lists every upload that names the book; the user picks the edition
 // (Hemanth 2026-12-17: strict work matching hid real editions).
-function workMatches(matcher, title, author, releaseTitle, releaseAuthor) {
-    if (!title || !author || !releaseTitle || !releaseAuthor) return false;
-    if (matcher && typeof matcher.matchesWork === "function")
-        return matcher.matchesWork(title, author, releaseTitle, releaseAuthor);
-    return title.trim().toLowerCase() === releaseTitle.trim().toLowerCase()
-        && author.trim().toLowerCase() === releaseAuthor.trim().toLowerCase();
-}
-
-function editionFor(matcher, title, author, row, facts) {
+function editionFor(row, facts) {
     if (!facts || !facts.title || !facts.infoHash || facts.audioFileCount === 0 && facts.fileCount > 0)
         return null;
     const credit = facts.author || row.author || "";
@@ -168,8 +160,9 @@ function editionFor(matcher, title, author, row, facts) {
     });
 }
 
-// done(rows, failed, complete)
-function bookCatalogue(title, author, matcher, done, service) {
+// done(rows, failed, complete). Each release takes a page of its own, so the ones likely(row) names
+// are read first.
+function bookCatalogue(title, author, likely, done, service) {
     const pending = [];
     const seen = Object.create(null);
     const rows = [];
@@ -192,7 +185,7 @@ function bookCatalogue(title, author, matcher, done, service) {
         detailHandle = fetchDetail(row.detailsUrl || row.slug, function(facts, error) {
             if (cancelled) return;
             if (error || !facts) failed = true;
-            const edition = editionFor(matcher, title, author, row, facts);
+            const edition = editionFor(row, facts);
             if (edition && !rows.some(function(item) { return item.infoHash === edition.infoHash; })) {
                 rows.push(edition);
                 if (pending.length) done(rows.slice(), false, false);
@@ -208,7 +201,9 @@ function bookCatalogue(title, author, matcher, done, service) {
                 return;
             }
             // Box sets stay out: a pick here is filed as this one book.
-            for (const row of relevantRows(page.rows || [], title, "")) {
+            const found = relevantRows(page.rows || [], title, "");
+            const first = likely ? found.filter(likely) : [];
+            for (const row of first.concat(found.filter(function(row) { return first.indexOf(row) < 0; }))) {
                 if (!row.slug || seen[row.slug] || isBundleTitle(row.title + " " + row.author)) continue;
                 seen[row.slug] = true;
                 pending.push(row);

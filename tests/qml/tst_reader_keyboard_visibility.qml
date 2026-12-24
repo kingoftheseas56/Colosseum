@@ -11,22 +11,21 @@ TestCase {
         id: win
         width: 1100; height: 760; visible: true
         Item { id: paper; activeFocusOnTab: true; width: 100; height: 100 }
-        R.ReaderChrome { id: chrome; anchors.fill: parent; pagesInChapter: 10 }
+        R.ReaderChrome {
+            id: chrome
+            anchors.fill: parent
+            readAlongAvailable: true; audioAttached: true
+            audioSession: QtObject {
+                property bool ready: true; property bool paused: true; property bool mute: false
+                property var chapterModel: [{label: "One"}, {label: "Two"}]
+                property int currentIndex: 0; property int chapterIndex: 0
+                property real position: 60; property real duration: 600
+                property real chapterPosition: 60; property real chapterDuration: 600
+                property real speed: 1; property real volume: 60; property bool canGoBack: false
+                function togglePlay() { paused = !paused }
+            }
+        }
         Item { id: after; activeFocusOnTab: true; width: 100; height: 100 }
-    }
-    SignalSpy { id: appearanceSpy; target: chrome; signalName: "appearanceEdited" }
-    function controls(root, out) {
-        out = out || []
-        if (root.keyboardLabel !== undefined) out.push(root)
-        var kids = root.children || []
-        for (var i = 0; i < kids.length; ++i) controls(kids[i], out)
-        return out
-    }
-    function action(label) {
-        var all = controls(chrome)
-        for (var i = 0; i < all.length; ++i)
-            if (all[i].keyboardLabel === label) return all[i]
-        return null
     }
     function effectivelyEnabled(item) {
         for (var p = item; p; p = p.parent) if (!p.enabled) return false
@@ -47,21 +46,15 @@ TestCase {
         wait(350)
     }
     function init() { win.requestActivate(); asleep() }
-    function test_closed_panel_controls_are_not_tabbable() {
-        var contents = action("Bookmarks")
-        var paperTheme = action("Paper")
-        verify(contents !== null && paperTheme !== null)
-        verify(!effectivelyEnabled(contents), "Closed Bookmarks panel must be disabled")
-        verify(!effectivelyEnabled(paperTheme), "Closed Appearance panel must be disabled")
-    }
     function test_tab_reveals_and_pins_toolbar() {
         keyClick(Qt.Key_Tab)
         tryCompare(chrome, "awake", true)
-        compare(win.activeFocusItem.keyboardLabel, "Back")
+        const first = win.activeFocusItem
+        verify(chrome.ownsFocus(first))
         wait(3500)
         compare(chrome.awake, true)
         compare(chrome.revealState.pinned, true)
-        compare(win.activeFocusItem.keyboardLabel, "Back")
+        compare(win.activeFocusItem, first)
         // Leaving the reader's controls releases the pin and restores idle hiding.
         paper.forceActiveFocus()
         tryCompare(chrome, "awake", false, 4200)
@@ -70,17 +63,18 @@ TestCase {
         chrome.wake()
         tryCompare(chrome, "awake", true)
         wait(350)
-        var bookmark = action("Bookmark")
-        verify(bookmark !== null)
-        mouseClick(bookmark)
-        compare(win.activeFocusItem, bookmark)
+        const play = findChild(chrome, "readAlongPlay")
+        verify(play !== null)
+        const holdsFocus = () => { for (let i = win.activeFocusItem; i; i = i.parent) if (i === play) return true; return false }
+        mouseClick(play)
+        verify(holdsFocus())
         compare(chrome.revealState.pinned, false, "A click must not pin the toolbar")
         tryCompare(chrome, "awake", false, 4200)
         // Keyboard travel from that clicked control takes the pin back.
         chrome.wake()
         tryCompare(chrome, "awake", true)
         keyClick(Qt.Key_Tab)
-        verify(win.activeFocusItem !== bookmark)
+        verify(!holdsFocus())
         tryVerify(function() { return chrome.revealState.pinned === true })
         wait(3500)
         compare(chrome.awake, true)
@@ -109,35 +103,6 @@ TestCase {
         after.forceActiveFocus()
         keyClick(Qt.Key_Backtab)
         tryCompare(chrome, "awake", true)
-        compare(win.activeFocusItem.keyboardLabel, "Book progress")
-    }
-    function test_appearance_is_visible_before_keyboard_activation() {
-        for (var i = 0; i < 2; ++i) {
-            chrome.handleAppearance()
-            tryCompare(chrome, "appearanceOpen", true)
-            wait(350)
-            compare(win.activeFocusItem.keyboardLabel, "Paper")
-            verify(visiblyOnscreen(win.activeFocusItem))
-            appearanceSpy.clear()
-            keyClick(Qt.Key_Return)
-            compare(appearanceSpy.count, 1)
-            compare(appearanceSpy.signalArguments[0][0], "theme")
-            compare(appearanceSpy.signalArguments[0][1], "paper")
-            keyClick(Qt.Key_Escape)
-            tryCompare(chrome, "appearanceOpen", false)
-            tryVerify(function() { return win.activeFocusItem.keyboardLabel === "Appearance" })
-            verify(!effectivelyEnabled(action("Paper")))
-        }
-    }
-    function test_panel_escape_restores_visible_toolbar_focus() {
-        chrome.wake()
-        chrome.handleContents()
-        tryCompare(chrome, "panelOpen", true)
-        wait(350)
-        keyClick(Qt.Key_Escape)
-        tryCompare(chrome, "panelOpen", false)
-        tryVerify(function() { return win.activeFocusItem.keyboardLabel === "Contents" && chrome.awake })
-        wait(3500)
-        compare(chrome.awake, true)
+        verify(chrome.ownsFocus(win.activeFocusItem))
     }
 }

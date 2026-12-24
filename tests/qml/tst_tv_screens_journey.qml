@@ -190,47 +190,8 @@ TestCase {
         tv.requestActivate()
         wait(0)
         verify(reader.tvReader)
-        tryVerify(() => reader.automationFocusedObject === "reader2Paper", 1200,
+        tryVerify(() => reader.automationFocusedObject === "nativeReader", 1200,
             "Book entry focus: " + focusDescription())
-        press(Qt.Key_Right); press(Qt.Key_Left)
-        compare(fixture.bookMotion, "+-")
-        press(Qt.Key_Down)
-        compare(fixture.bookMotion, "+-")
-        reader.appearance = Object.assign({}, reader.appearance, {flow: "scrolled"})
-        press(Qt.Key_Down); press(Qt.Key_Up)
-        compare(fixture.bookMotion, "+-+-")
-        const chrome = reader.children.find(item => typeof item.toggle === "function" && item.awake !== undefined)
-        verify(chrome)
-        keyClick(Qt.Key_Select, Qt.KeypadModifier)
-        tryVerify(() => tv.activeFocusItem?.keyboardLabel === "Back")
-        compare(chrome.awake, true)
-        reader.bookToc = [{label: "Chapter one", href: "one"}, {label: "Chapter two", href: "two"}]
-        // Wait for the real slide/fade before sampling the top row's geometry.
-        const bar = findChild(chrome, "bookReaderBack").parent.parent
-        tryCompare(bar, "opacity", 1)
-        press(Qt.Key_Right)
-        compare(tv.activeFocusItem?.keyboardLabel, "Search")
-        press(Qt.Key_Right)
-        const contents = tv.activeFocusItem
-        compare(contents.keyboardLabel, "Contents")
-        press(Qt.Key_Select)
-        tryCompare(chrome, "panelOpen", true)
-        tryVerify(() => tv.activeFocusItem !== contents && tv.activeFocusItem?.keyboardLabel === "Contents")
-        const column = tv.activeFocusItem.parent.parent.parent
-        tryVerify(() => column.mapToItem(chrome, 0, 0).x === 0, 1500, "Contents panel finished sliding")
-        press(Qt.Key_Down)
-        let list = tv.activeFocusItem
-        while (list && !(list instanceof ListView)) list = list.parent
-        verify(list, focusDescription())
-        press(Qt.Key_Down)
-        compare(list.currentIndex, 1)
-        press(Qt.Key_Select)
-        compare(fixture.bookTarget, "two")
-        press(Qt.Key_Back)
-        tryCompare(tv, "activeFocusItem", contents)
-        press(Qt.Key_Back)
-        compare(chrome.awake, false)
-        compare(reader.visible, true)
         press(Qt.Key_Back)
         tryCompare(tv, "activeFocusItem", fixture.chapter)
         compare(reader.visible, false)

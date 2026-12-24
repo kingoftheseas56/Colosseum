@@ -2004,32 +2004,6 @@ if(WIN32)
         VERBATIM)
 endif()
 
-# Task 5: standalone "first pixels" harness — boots the fresh reader (native QML
-# chrome over the vendored foliate paper) with a book shelf, no Colosseum shell.
-# Links only what the reader seam needs (Reader2Bridge + BookStores) plus the QML
-# stack; deploy with windeployqt (WebEngine variant) before running.
-add_executable(reader2_harness
-    reader2/reader2_harness_main.cpp
-    reader2/Reader2Bridge.cpp
-    reader2/Reader2Bridge.h
-    reader/BookStores.cpp
-    reader/BookStores.h
-    ClipboardHelper.h          # Q_OBJECT header → listed so AUTOMOC generates its meta-object
-    # Task 13 read-along backends — the same types main.cpp registers. AudiobookDownloader
-    # links with just Core/Network (StreamServer passed nullptr; its .cpp is QProcess+NAM,
-    # no libtorrent). MpvItem gives AudiobookSession.qml its `Colosseum.Player` surface so
-    # the harness drives the REAL shared session; libmpv-2.dll/MpvQt.dll already sit beside
-    # the exe (deployed for colosseum.exe in the shared build dir).
-    AudioPairingStore.h
-    ${COLOSSEUM_AUDIOBOOK_DOWNLOAD_SOURCES}
-    player/streamserver.cpp
-    player/streamserver.h
-    player/mpvitem.cpp
-    player/mpvitem.h
-)
-target_include_directories(reader2_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(reader2_harness PRIVATE Qt6::Quick Qt6::Qml Qt6::Network Qt6::WebEngineQuick Qt6::WebChannel MpvQt::MpvQt)
-
 add_executable(progress_store_harness
     ../tests/progress_store_harness.cpp
     ProgressStore.h

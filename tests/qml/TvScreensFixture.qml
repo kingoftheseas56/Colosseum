@@ -20,7 +20,6 @@ Item {
     property string medium: "Theatre"
     property bool signedIn: false
     property string selectedResult: ""
-    property string bookMotion: ""
     property alias topBar: topBar
     property alias settings: settings
     property alias flyout: flyout
@@ -60,6 +59,9 @@ Item {
         signal personalStateAboutToChange()
         signal personalStateChanged()
         signal dictResult(var result)
+        function bookKey(path) { return path }
+        function progressGet() { return ({}) }
+        function settingsGet() { return ({}) }
     }
     App.TopBar {
         id: topBar
@@ -169,8 +171,13 @@ Item {
         property string bookPath: ""
         property var bookMeta: ({})
         readonly property Item item: fixture.bookReader
+        function reuses() { return !!item }
         onActiveChanged: {
-            if (active) fixture.mountBook()
+            if (active) {
+                fixture.mountBook()
+                item.bookMeta = bookMeta
+                item.openBook(bookPath)
+            }
             else if (item) item.visible = false
         }
     }
@@ -215,6 +222,7 @@ Item {
             'property Item shellActivationItem: null; property bool namedCollectionsRouteBypass: false',
             'readonly property var worldSearchLayer: fixture.worldSearchLayer',
             'readonly property var searchLayer: fixture.searchLayer',
+            'function isReaderWindow() { return false }',
             'readonly property var bookReaderLayer: fixture.bookReaderLayer',
             'property var dockPickAudiobookReturn: null',
             'readonly property var seriesLayer: ({active: fixture.title.visible, item: fixture.title})',
@@ -231,19 +239,39 @@ Item {
         ].join('\n'), fixture, Qt.resolvedUrl("TvScreenRoutes.qml"))
         window.tvReaderLayerFocus = focusOwner
     }
-    property string bookTarget: ""
+    // Reader 4 is a built add-in, so this stands in for it.
+    Component {
+        id: nativeReader
+        Item {
+            property var bookDefaults
+            property var initialState
+            property string bookPath
+            property string bookTitle: "Fixture"
+            property Component rulerComponent
+            property url audioIcon
+            property real resumeFraction
+            property bool paired
+            signal leave()
+            signal listen()
+            signal minimize()
+            signal fullScreen()
+            signal saveDefaults(var values)
+            signal updated(var data, real fraction, string chapter)
+            function openBook() { forceActiveFocus(); return true }
+            function handleEscape() { leave() }
+        }
+    }
+    readonly property Component nativeReaderComponent: nativeReader
     function mountBook() {
         const readerSource = source("../../qml/reader2/ReaderShell.qml")
             .replace(/\bReader2Bridge\b/g, "fixture.readerBridge")
+            .replace('Qt.createComponent("Reader4", "NativeReader", Component.PreferSynchronous, shell)', "fixture.nativeReaderComponent")
             .replace("ReaderPaper {", `Item {
                 objectName: "reader2Paper"
                 signal paperEvent(string name, var payload)
-                property bool glueUp: false; property bool readerDebug; property bool covered
+                property bool running; property bool glueUp: false; property bool readerDebug; property bool covered
                 readonly property bool automationFocused: activeFocus
                 function focusPaper() { forceActiveFocus() }
-                function next() { fixture.bookMotion += "+" }
-                function prev() { fixture.bookMotion += "-" }
-                function goTo(target) { fixture.bookTarget = target }
             `)
         bookReader = Qt.createQmlObject(readerSource, fixture, Qt.resolvedUrl("../../qml/reader2/TvBookReaderFixture.qml"))
         bookReader.anchors.fill = fixture

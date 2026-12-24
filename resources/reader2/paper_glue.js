@@ -26,32 +26,12 @@ const base64ToFile = (b64, name) => {
 }
 
 // ---------------------------------------------------------------------------
-// format dispatch — lifted from book.js getView() (magic bytes, not extension)
+// the book: an EPUB, told by its magic bytes, not its extension
 // ---------------------------------------------------------------------------
 const isZip = async file => {
   const a = new Uint8Array(await file.slice(0, 4).arrayBuffer())
   return a[0] === 0x50 && a[1] === 0x4b && a[2] === 0x03 && a[3] === 0x04
 }
-const isPDF = async file => {
-  const a = new Uint8Array(await file.slice(0, 5).arrayBuffer())
-  return a[0] === 0x25 && a[1] === 0x50 && a[2] === 0x44 && a[3] === 0x46 && a[4] === 0x2d
-}
-// Extension checks are CASE-INSENSITIVE: a `.CBZ` / `.FB2` / `.FBZ` (uppercase off some
-// exporters/OSes) must match too. Lowercase the name before every .endsWith (the isTXT
-// regex already uses /i). The magic-byte branches (isZip/isPDF) are case-agnostic already.
-const isCBZ = ({ name, type }) =>
-  type === 'application/vnd.comicbook+zip' || String(name || '').toLowerCase().endsWith('.cbz')
-const isFB2 = ({ name, type }) =>
-  type === 'application/x-fictionbook+xml' || String(name || '').toLowerCase().endsWith('.fb2')
-const isFBZ = ({ name, type }) => {
-  const n = String(name || '').toLowerCase()
-  return type === 'application/x-zip-compressed-fb2'
-    || n.endsWith('.fb2.zip') || n.endsWith('.fbz')
-}
-// TXT is the one format the parser lacks — plain text has no magic bytes, so it can
-// only be identified by extension (checked last, after every magic-byte branch misses).
-const isTXT = ({ name }) => /\.txt$/i.test(name || '')
-
 const makeZipLoader = async file => {
   const { configure, ZipReader, BlobReader, TextWriter, BlobWriter } =
     await import('./vendor/zip.js')
@@ -66,54 +46,13 @@ const makeZipLoader = async file => {
   const getSize = name => map.get(name)?.uncompressedSize ?? 0
   return { entries, loadText, loadBlob, getSize, close:()=>reader.close() }
 }
-// Open the appropriate decoder only after identifying the file.
 const makeBook = async file => {
-  let book
-  if (window.bridge?.epubOnly && !(await isZip(file)))
-    throw new Error('Only EPUB books are supported on Android')
   if (!file.size) throw new Error('File not found')
-  else if (await isZip(file)) {
-    const loader = await makeZipLoader(file)
-    if (window.bridge?.epubOnly && !loader.getSize("META-INF/container.xml")) { loader.close(); throw Error("Invalid EPUB") }
-    if (isCBZ(file)) {
-
-      const {comic}=await import('./formats.js')
-      book=comic(loader,file)
-    } else if (isFBZ(file)) {
-
-      const {fiction}=await import('./formats.js')
-      const { entries } = loader
-      // Case-insensitive inner lookup: an FBZ packed with `BOOK.FB2` (uppercase off some
-      // exporters) must still find its FictionBook entry — same rule as the outer
-      // extension checks above (ratified constraint: extension matching is case-blind).
-      const entry = entries.find(e => e.filename.toLowerCase().endsWith('.fb2'))
-      const blob = await loader.loadBlob((entry ?? entries[0]).filename)
-
-      book=await fiction(blob)
-      loader.close()
-    } else {
-      const {EPUB}=await import('./epub.js')
-      book=await new EPUB(loader).init()
-    }
-  } else if (await isPDF(file)) {
-    const {makePDF}=await import('./pdf.js')
-    book=await makePDF(file)
-  } else {
-    if(await file.slice(60,68).text()==='BOOKMOBI') {
-      const {kindle}=await import('./formats.js')
-      book=await kindle(file)
-    } else if(isFB2(file)) {
-      const {fiction}=await import('./formats.js')
-      book=await fiction(file)
-    } else if (isTXT(file)) {
-      // OUR addition (not in the parser): synthesize a reflowable XHTML book from plain
-      // text so it reads with full appearance/pagination/selection. See paper_text.js.
-      const { makeTextBook } = await import('./paper_text.js')
-      book = await makeTextBook(file)
-    }
-  }
-  if (!book) throw new Error('File type not supported')
-  return book
+  if (!(await isZip(file))) throw new Error('Only EPUB books are supported')
+  const loader = await makeZipLoader(file)
+  if (!loader.getSize('META-INF/container.xml')) { loader.close(); throw new Error('Invalid EPUB') }
+  const { EPUB } = await import('./epub.js')
+  return new EPUB(loader).init()
 }
 
 // ---------------------------------------------------------------------------

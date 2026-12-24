@@ -225,6 +225,16 @@ function activeEbook(win) {
              reader: layer.status === Loader.Ready ? layer.item : null }
 }
 
+// Reader 4 reads; Read Along keeps its own page. Both answer the same questions here.
+function hasPlace(reader) {
+    return reader.bookReady && (reader.lanistaNative ? reader.lanistaNative.indexed : !!reader.lastCfi)
+}
+function contentsOf(reader) {
+    const native = reader.lanistaNative
+    return native ? Array.from(native.engine.toc).map((row, index) => Object.assign({ index: index }, row))
+                  : Array.from(reader.bookToc || [])
+}
+
 function readerState(win, args) {
     const range = pageRange(args)
     if (!range) return fail("INVALID_ARGUMENT", "Invalid contents page bounds.")
@@ -234,14 +244,16 @@ function readerState(win, args) {
     if (reader && reader.personalStateSealed) return { status: "inactive" }
     if (session.failed || (reader && reader.openErrorShown))
         return { status: "failed", sessionId: session.id }
-    if (!reader || !reader.bookReady || !reader.lastCfi)
+    if (!reader || !hasPlace(reader))
         return { status: "opening", sessionId: session.id }
 
-    const toc = Array.from(reader.bookToc || [])
+    const toc = contentsOf(reader), native = reader.lanistaNative
     return { status: "ready", sessionId: session.id, bookId: reader.bookId,
              title: label(reader.bookTitle), author: label(reader.bookAuthor),
              position: { fraction: reader.lastFraction, percent: reader.percent,
-                         chapterIndex: reader.currentTocIndex, chapterTitle: label(reader.chapterLabel),
+                         chapterIndex: native ? toc.reduce((at, row, i) => row.chapter >= 0 && row.chapter <= native.chapterIndex ? i : at, -1)
+                                              : reader.currentTocIndex,
+                         chapterTitle: label(reader.chapterLabel),
                          pageInChapter: reader.pageInChapter, pagesInChapter: reader.pagesInChapter },
              contents: toc.slice(range.offset, range.offset + range.limit).map(row => ({
                  index: row.index, title: label(row.label)
@@ -264,29 +276,34 @@ function navigate(win, args) {
     if (session.error) return session
     const reader = session.reader
     const paper = reader ? reader.lanistaPaper : null
-    if (!paper || !paper.glueUp || !reader.bookReady || !reader.lastCfi)
+    const native = reader ? reader.lanistaNative : null
+    if (!reader || !hasPlace(reader) || (!native && !paper.glueUp))
         return fail("UNAVAILABLE", "The reader has not reported its first position.")
     switch (args.action) {
     case "next":
-        paper.next()
+        if (native) native.step(1)
+        else paper.next()
         break
     case "previous":
-        paper.prev()
+        if (native) native.step(-1)
+        else paper.prev()
         break
     case "chapter": {
         if (!Number.isInteger(args.chapter) || args.chapter < 0)
             return fail("INVALID_ARGUMENT", "A contents chapter index is required.")
-        const row = Array.from(reader.bookToc || []).find(entry => entry.index === args.chapter)
+        const row = contentsOf(reader).find(entry => entry.index === args.chapter)
         const href = String(row && row.href || "")
         if (!href || /^[a-z][a-z0-9+.-]*:|^[\\/]/i.test(href))
             return fail("NOT_FOUND", "The ebook has no navigable internal target at that chapter index.")
-        paper.goTo(href)
+        if (native) native.jumpTo(row, false)
+        else paper.goTo(href)
         break
     }
     case "fraction":
         if (!Number.isFinite(args.fraction) || args.fraction < 0 || args.fraction > 1)
             return fail("INVALID_ARGUMENT", "A reading fraction from 0 to 1 is required.")
-        paper.goTo(args.fraction)
+        if (native) native.jumpTo(native.engine.destination(args.fraction), false)
+        else paper.goTo(args.fraction)
         break
     default:
         return fail("INVALID_ARGUMENT", "Choose next, previous, chapter or fraction.")

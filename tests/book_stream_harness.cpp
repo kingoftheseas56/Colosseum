@@ -44,7 +44,7 @@ int main(int argc, char **argv) {
     if (argc < 7) return 2;
     const QString hash = QString::fromLatin1(argv[2]), originals = QString::fromLocal8Bit(argv[3]);
     const QString library = "http://127.0.0.1:" + QString::fromLatin1(argv[5]), md5 = QString::fromLatin1(argv[6]);
-    QStringList pages{"down", "one", "two"};
+    QStringList pages{"slow", "down", "one", "two"};
     BookDownloader::setSource({
         [&](const QString &id) { QList<QUrl> out; for (const auto &p : pages) out.append(QUrl(library + "/page/" + p + "?" + id)); return out; },
         [&](const QByteArray &html, const QUrl &) { QStringList out; for (const auto &l : html.split(' ')) out.append(library + l); return out; }});
@@ -65,8 +65,11 @@ int main(int argc, char **argv) {
     const auto clear = [&] { done.clear(); path.clear(); refused.clear(); why.clear(); seen = 0; };
     const auto left = [&] { return QDir(root).entryList(QDir::Files); };
 
+    QElapsedTimer clock;
+    clock.start();
     stream.open(md5.toUpper(), "EPUB", "A Book", "Someone");
     expect(until([&] { return done == md5; }, 20000), "a LibGen book opens past a dead mirror, an error page, another book and a cut line");
+    expect(clock.elapsed() < 8000, "without waiting for the slowest address");
     expect(QCryptographicHash::hash(bytes(path), QCryptographicHash::Md5).toHex() == md5.toLatin1() && seen > 0, "it is that very edition");
     expect(path == stream.localBook(md5, "A Book") && stream.owns(md5, path) && !stream.owns(hash, path), "and is known by its edition");
     expect(left() == QStringList{md5 + ".epub"}, "nothing half fetched is left behind");
@@ -89,7 +92,6 @@ int main(int argc, char **argv) {
     expect(until([&] { return refused == "nonsense"; }, 1000), "an edition without an address is refused");
 
     clear();
-    QElapsedTimer clock;
     clock.start();
     stream.open(hash, {}, "Dune", "Frank Herbert");
     expect(until([&] { return done == hash; }, 25000), "a book opens out of a torrent");

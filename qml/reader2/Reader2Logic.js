@@ -202,7 +202,7 @@ function acceptReady(eventGen, currentGen) {
 //   • gen !== currentGen → 'drop': a superseded open's error (or a gen QML never issued) —
 //     never show book A's failure over book B, in any window.
 //   • gen === currentGen → this open: 'open-fail' before its 'ready' (show the failed-open
-//     surface), 'operational' after (failed search/highlight — trace, don't surface).
+//     surface), 'operational' after (trace, don't surface).
 //   • no finite gen → pre-gen/boot failure ('boot failed' carries no gen): surface pre-ready,
 //     trace when a book is up.
 function errorDisposition(eventGen, currentGen, bookReady) {
@@ -211,20 +211,8 @@ function errorDisposition(eventGen, currentGen, bookReady) {
     return bookReady ? "operational" : "open-fail"
 }
 
-// railState(relocated, tocLength) → the progress-rail view model for Task 7's chrome.
-// Pure derivation from a relocated event; kept simple and side-effect-free.
-function railState(relocated, tocLength) {
-    var r = relocated || {}
-    var pct = Number.isFinite(r.percent) ? r.percent : 0
-    var label = ""
-    var cur = r.pageInChapter, tot = r.pagesInChapter
-    if (Number.isFinite(cur) && Number.isFinite(tot) && tot > 0)
-        label = "Page " + cur + " of " + tot + " in chapter"
-    return { fillPct: pct, label: label }
-}
-
 // ---------------------------------------------------------------------------
-// TASK 7 — reveal state machine + rail ticks (pure; proven headless).
+// TASK 7 — reveal state machine (pure; proven headless).
 // ---------------------------------------------------------------------------
 
 // Chrome idle timeout (ms). MANUALLY kept in lock-step with Theme.idleMs (they are two
@@ -284,223 +272,6 @@ function revealReducer(state, event, nowMs) {
     }
 }
 
-// railTicks(toc, sections) → chapter-mark positions as fractions in (0,1), ascending.
-// Prefer explicit per-entry fractions when the toc carries them; otherwise fall back to
-// evenly-spaced interior marks (one between each pair of consecutive sections). Pure: no
-// engine, no Date, no side effects.
-//
-// ALL-OR-NOTHING (the fix): the glue (paper_glue.js `ready`) attaches a start `fraction`
-// per toc entry best-effort — but SOME entries can fail to resolve (an href the book
-// can't map, a book that exposes no section fractions). Taking only the RESOLVED subset
-// would draw a sparse/skewed rail (e.g. ticks only for the 3 of 12 chapters that mapped).
-// So the real-fraction fast-path fires ONLY when EVERY entry carries a finite fraction in
-// (0,1); if even one is missing/out-of-range we fall back to even spacing for the WHOLE
-// set. (The glue keeps its own per-entry guard; this is the whole-set gate.)
-function railTicks(toc, sections) {
-    var out = []
-    if (toc && toc.length) {
-        var n = toc.length
-        var all = []
-        var everyHasFraction = true
-        for (var i = 0; i < n; i++) {
-            var t = toc[i]
-            var f = (t && typeof t === "object") ? t.fraction : undefined
-            if (Number.isFinite(f) && f > 0 && f < 1) all.push(f)
-            else { everyHasFraction = false; break }   // one gap → whole set falls back
-        }
-        if (everyHasFraction && all.length === n) {
-            all.sort(function (a, b) { return a - b })
-            return all
-        }
-        for (var j = 1; j < n; j++) out.push(j / n)   // even interior marks by toc count
-        return out
-    }
-    var s = (Number.isFinite(sections) && sections > 1) ? Math.floor(sections) : 0
-    for (var k = 1; k < s; k++) out.push(k / s)
-    return out
-}
-
-// selectionMenuPos(sel, frameW, frameH, cardW, cardH, gap, margin) → { x, y } for the
-// selection menu CARD: horizontally centered on the selection and clamped inside the
-// frame; placed ABOVE the selection when there's room, else BELOW (also clamped). `sel`
-// is the paper's selection rect { x, y, w, h } in frame coordinates. Pure — no engine,
-// no Date; the SelectionMenu binds card.x/card.y to this so the popover never spills off
-// screen. (The actual on-screen feel is Hemanth's eyes-on; this just keeps it in-bounds.)
-function selectionMenuPos(sel, frameW, frameH, cardW, cardH, gap, margin) {
-    var s = sel || {}
-    var sx = Number.isFinite(s.x) ? s.x : 0
-    var sy = Number.isFinite(s.y) ? s.y : 0
-    var sw = Number.isFinite(s.w) ? s.w : 0
-    var sh = Number.isFinite(s.h) ? s.h : 0
-    var fw = Number.isFinite(frameW) ? frameW : 0
-    var fh = Number.isFinite(frameH) ? frameH : 0
-    var cw = Number.isFinite(cardW) ? cardW : 0
-    var ch = Number.isFinite(cardH) ? cardH : 0
-    var g = Number.isFinite(gap) ? gap : 10
-    var m = Number.isFinite(margin) ? margin : 8
-
-    // horizontal: center on the selection, clamp within [m, fw - cw - m].
-    var x = sx + sw / 2 - cw / 2
-    var maxX = fw - cw - m
-    if (maxX < m) maxX = m
-    if (x < m) x = m
-    else if (x > maxX) x = maxX
-
-    // vertical: prefer above the selection; if it won't fit, drop below. Clamp either way.
-    var above = sy - ch - g
-    var below = sy + sh + g
-    var y = (above >= m) ? above : below
-    var maxY = fh - ch - m
-    if (maxY < m) maxY = m
-    if (y < m) y = m
-    else if (y > maxY) y = maxY
-
-    return { x: x, y: y }
-}
-
-// ---------------------------------------------------------------------------
-// TASK 8 — left panel row shaping (pure; proven headless).
-// ---------------------------------------------------------------------------
-
-// tocRowState(index, currentIndex) → "read" | "current" | "unread" for a Contents
-// row. Index-based (relocated carries a flat tocIndex): rows BEFORE the current one
-// are dimmed as read, the current row gets the gold wash, the rest are normal. When
-// the current index is unknown (< 0, e.g. before the first relocate or an href the
-// engine couldn't map), every row is "unread" — no false "read" dimming.
-function tocRowState(index, currentIndex) {
-    var i = Number(index)
-    var c = Number(currentIndex)
-    if (!Number.isFinite(c) || c < 0) return "unread"
-    if (i === c) return "current"
-    if (i < c) return "read"
-    return "unread"
-}
-
-// bookmarkRow(bm) → { id, cfi, where, snippet } display row, tolerant of BOTH the
-// reader2 write shape AND the old reader's records (zero migration). The old reader
-// stores { locator:{cfi,...}, label, snippet } and stamps id; ours adds a `page`.
-//   cfi     : the jump target (locator.cfi, or a bare cfi field).
-//   where   : the uppercase "where" line — the chapter/label.
-//   snippet : the serif detail line — a real text quote if we ever capture one, else
-//             the stored snippet (only when it differs from `where`, so old records
-//             whose label==snippet don't render the same string twice), else a
-//             "Page N" hint. May be "" → the row shows the where line alone.
-function bookmarkRow(bm) {
-    var b = bm || {}
-    var loc = (b.locator && typeof b.locator === "object") ? b.locator : {}
-    var cfi = (loc.cfi !== undefined && loc.cfi !== null) ? String(loc.cfi)
-            : (b.cfi !== undefined && b.cfi !== null) ? String(b.cfi) : ""
-    var where = b.label ? String(b.label)
-              : b.chapterLabel ? String(b.chapterLabel)
-              : b.snippet ? String(b.snippet) : ""
-    var snippet = ""
-    if (b.text) snippet = String(b.text)
-    else if (b.snippet && String(b.snippet) !== where) snippet = String(b.snippet)
-    else if (b.page) snippet = "Page " + b.page
-    return { id: b.id !== undefined && b.id !== null ? String(b.id) : "",
-             cfi: cfi, where: where, snippet: snippet }
-}
-
-// highlightRow(h) → { id, cfi, where, text, note, color } display row. Tolerant of
-// the old annotations.json shape { id, cfi, text, color, note, chapterLabel } AND a
-// `value:cfi`/`locator.cfi` variant. Highlights are CREATED in Task 9; this only
-// renders + jumps to existing ones.
-//   cfi   : jump target (value, else cfi, else locator.cfi).
-//   where : uppercase "where" line — chapterLabel/label if present.
-//   text  : the serif quote (the highlighted text).
-//   note  : optional indented note.
-//   color : the left edge-rule color (the highlight's own color).
-function highlightRow(h) {
-    var a = h || {}
-    var loc = (a.locator && typeof a.locator === "object") ? a.locator : {}
-    var cfi = (a.value !== undefined && a.value !== null) ? String(a.value)
-            : (a.cfi !== undefined && a.cfi !== null) ? String(a.cfi)
-            : (loc.cfi !== undefined && loc.cfi !== null) ? String(loc.cfi) : ""
-    var where = a.chapterLabel ? String(a.chapterLabel)
-              : a.label ? String(a.label) : ""
-    return { id: a.id !== undefined && a.id !== null ? String(a.id) : "",
-             cfi: cfi, where: where,
-             text: a.text ? String(a.text) : "",
-             note: a.note ? String(a.note) : "",
-             color: a.color ? String(a.color) : "" }
-}
-
-// ---------------------------------------------------------------------------
-// TASK 9 (the pen — Round 2) — dictionary + footnote text shaping (pure; headless).
-// ---------------------------------------------------------------------------
-
-// stripTags(html) → plain text: drop tags, decode the handful of entities that show up
-// in Wiktionary definitions / footnote fragments, collapse whitespace. Pure — no DOM
-// (this runs in a .pragma library, where there is no `document`), so the DictCard and
-// FootnoteCard get clean strings without parsing HTML in QML.
-function stripTags(html) {
-    var s = String(html === undefined || html === null ? "" : html)
-    // Drop <style>/<script> blocks ENTIRELY (tag AND content) first — Wiktionary
-    // definitions embed a <style>.mw-parser-output .defdate{font-size:smaller}</style>,
-    // and a bare tag-strip removes the tags but leaves the CSS rules as visible text.
-    s = s.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
-    s = s.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
-    s = s.replace(/<[^>]*>/g, " ")           // drop every remaining tag
-    s = s.replace(/&nbsp;/g, " ")
-         .replace(/&lt;/g, "<")
-         .replace(/&gt;/g, ">")
-         .replace(/&quot;/g, '"')
-         .replace(/&#39;/g, "'")
-         .replace(/&apos;/g, "'")
-    s = s.replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(parseInt(n, 10)) })
-    s = s.replace(/&amp;/g, "&")              // last: so "&amp;lt;" → "&lt;" not "<"
-    s = s.replace(/\s+/g, " ").trim()
-    // A tag became a space, so text like "word</a>." collapses to "word ." — drop the space
-    // that now sits before closing punctuation so definitions/footnotes read clean.
-    s = s.replace(/\s+([.,;:!?)\]}])/g, "$1")
-    return s
-}
-
-// firstWord(text) → the word to define. Wiktionary's REST definition endpoint is
-// single-word, so a multi-word selection defines its FIRST token. Trims, takes the first
-// whitespace-delimited token, and strips surrounding punctuation/quotes while keeping
-// internal apostrophes/hyphens (don't, well-being). Pure; ASCII-punctuation only (V4's
-// regex has no reliable \p{L} unicode classes).
-function firstWord(text) {
-    var s = String(text === undefined || text === null ? "" : text).trim()
-    if (!s) return ""
-    var tok = s.split(/\s+/)[0]
-    tok = tok.replace(/^[\"'“”‘’(\[{.,;:!?¿¡…—–\-]+/, "")
-             .replace(/[\"'“”‘’)\]}.,;:!?…—–\-]+$/, "")
-    return tok
-}
-
-// dictParse(json) → normalized definition entries from Wiktionary REST JSON. The endpoint
-// returns { "en": [ { partOfSpeech, definitions:[{definition, ...}, ...] }, ... ], ... };
-// we read the English ("en") entries only, strip HTML from each definition string, and
-// drop empties. Tolerant of a JSON STRING (dictResult hands the raw body across the seam)
-// or an already-parsed object. Returns [] on bad/empty input → the DictCard shows its
-// "no definition" state. Pure.
-function dictParse(json) {
-    var data = json
-    if (typeof json === "string") {
-        try { data = JSON.parse(json) } catch (e) { return [] }
-    }
-    if (!data || typeof data !== "object") return []
-    var en = data.en
-    if (!Array.isArray(en)) return []
-    var out = []
-    for (var i = 0; i < en.length; i++) {
-        var entry = en[i] || {}
-        var defs = Array.isArray(entry.definitions) ? entry.definitions : []
-        var cleaned = []
-        for (var j = 0; j < defs.length; j++) {
-            var d = defs[j] || {}
-            var txt = stripTags(d.definition)
-            if (txt) cleaned.push(txt)
-        }
-        if (cleaned.length)
-            out.push({ partOfSpeech: entry.partOfSpeech ? String(entry.partOfSpeech) : "",
-                       definitions: cleaned })
-    }
-    return out
-}
-
 // authorText(metadata) → a display author string from publication metadata, whose
 // `author` field may be a plain string, an array of strings, or an array/one of
 // { name } objects. Pure normalizer so the chrome shows one clean line.
@@ -524,11 +295,8 @@ function authorText(metadata) {
 // ---------------------------------------------------------------------------
 // TASK 10 — appearance model (pure; proven headless).
 //
-// The APPEARANCE panel (right glass column) is a set of pure knobs over the paper:
-// theme swatch / typeface / size / line-spacing / margins / justify, plus the reading
-// ruler's CONTROLS (the overlay itself is Task 11). This block holds ALL of it as
-// data-in/data-out so ReaderShell can persist it (settings.json → `reader2` sub-object)
-// and hand the glue a payload without any QML/Date in the way.
+// The look of the Read Along page as data-in/data-out, so ReaderShell can persist it
+// (settings.json → `reader2` sub-object) and hand the glue a payload.
 // ---------------------------------------------------------------------------
 
 function clamp_(v, lo, hi) {
@@ -590,55 +358,6 @@ function isDarkAppearance(a) {
     var t = String((a || {}).theme || "").toLowerCase()
     if (t === "custom") return isDarkHex((a || {}).customPage || "#111214")
     return t === "slate" || t === "night" || t === "contrast"
-}
-
-// contrastRatio(hex1, hex2) → WCAG ratio (1..21) for the custom-colour low-contrast hint.
-function contrastRatio(hex1, hex2) {
-    function lum(hex) {
-        var h = String(hex || "").replace("#", "")
-        if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2]
-        if (h.length !== 6) return 0
-        function ch(i) {
-            var c = parseInt(h.slice(i, i + 2), 16) / 255
-            return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * ch(0) + 0.7152 * ch(2) + 0.0722 * ch(4)
-    }
-    var a = lum(hex1), b = lum(hex2)
-    var hi = Math.max(a, b), lo = Math.min(a, b)
-    return (hi + 0.05) / (lo + 0.05)
-}
-
-// hslToHex(h, s, l) / hexToHsl(hex) → the custom-colour sliders' unit conversions
-// (h 0..360, s/l 0..100).
-function hslToHex(h, s, l) {
-    h = ((Number(h) % 360) + 360) % 360; s = clamp_(s, 0, 100) / 100; l = clamp_(l, 0, 100) / 100
-    var c = (1 - Math.abs(2 * l - 1)) * s
-    var x = c * (1 - Math.abs(((h / 60) % 2) - 1))
-    var m = l - c / 2
-    var r = 0, g = 0, b = 0
-    if (h < 60) { r = c; g = x } else if (h < 120) { r = x; g = c }
-    else if (h < 180) { g = c; b = x } else if (h < 240) { g = x; b = c }
-    else if (h < 300) { r = x; b = c } else { r = c; b = x }
-    function hex2(v) { var n = Math.round((v + m) * 255); return (n < 16 ? "0" : "") + n.toString(16) }
-    return "#" + hex2(r) + hex2(g) + hex2(b)
-}
-function hexToHsl(hex) {
-    var h6 = String(hex || "").replace("#", "")
-    if (h6.length === 3) h6 = h6[0] + h6[0] + h6[1] + h6[1] + h6[2] + h6[2]
-    if (h6.length !== 6) return { h: 0, s: 0, l: 50 }
-    var r = parseInt(h6.slice(0, 2), 16) / 255, g = parseInt(h6.slice(2, 4), 16) / 255, b = parseInt(h6.slice(4, 6), 16) / 255
-    var max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min
-    var l = (max + min) / 2
-    var s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1))
-    var h = 0
-    if (d !== 0) {
-        if (max === r) h = 60 * (((g - b) / d) % 6)
-        else if (max === g) h = 60 * ((b - r) / d + 2)
-        else h = 60 * ((r - g) / d + 4)
-    }
-    if (h < 0) h += 360
-    return { h: Math.round(h), s: Math.round(s * 100), l: Math.round(l * 100) }
 }
 
 // fontFamilyFor(name) → the CSS family the glue applies. 'book' = publisher default,
@@ -784,71 +503,9 @@ function applyStorePatch(store, bookId, key, value) {
     return out
 }
 
-// useAsDefaultStore(store, bookId) → this book's effective appearance becomes the global
-// default; its own patch clears (it now IS the default). Other books keep their tuning.
-function useAsDefaultStore(store, bookId) {
-    var st = store || { defaults: appearanceDefaults(), books: {} }
-    var out = { defaults: effectiveAppearance(st, bookId), books: {} }
-    for (var b in (st.books || {})) if (b !== bookId) out.books[b] = mergeAppearance(st.books[b], {})
-    return out
-}
-
-// resetBookStore(store, bookId) → drop this book's patch; it falls back to the defaults.
-function resetBookStore(store, bookId) {
-    var st = store || { defaults: appearanceDefaults(), books: {} }
-    var out = { defaults: mergeAppearance(st.defaults, {}), books: {} }
-    for (var b in (st.books || {})) if (b !== bookId) out.books[b] = mergeAppearance(st.books[b], {})
-    return out
-}
-
-// initialAppearance(settings) → KEPT for existing callers/tests: the defaults-tier
-// appearance the store yields for this settings object (legacy flat reader2 included).
-function initialAppearance(settings) {
-    return effectiveAppearance(appearanceStore(settings), "")
-}
-
 // ---------------------------------------------------------------------------
-// TASK 11 — search-row shaping + reading-ruler geometry (pure; proven headless).
+// TASK 11 — reading-ruler geometry (pure; proven headless).
 // ---------------------------------------------------------------------------
-
-// escapeHtml_(s) → HTML-safe text so an excerpt piece can be dropped into a StyledText
-// string without a stray '<' or '&' breaking the markup. Order matters: '&' first.
-function escapeHtml_(s) {
-    return String(s === undefined || s === null ? "" : s)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-}
-
-// searchExcerpt(excerpt) → normalized { pre, match, post } strings. The glue passes the
-// publication excerpt shape { pre, match, post }; tolerate a missing/partial object or a bare
-// string (older shape) by putting the whole string in `match` so it still renders.
-function searchExcerpt(excerpt) {
-    var e = excerpt
-    if (e && typeof e === "object")
-        return { pre: String(e.pre || ""), match: String(e.match || ""), post: String(e.post || "") }
-    return { pre: "", match: String(e === undefined || e === null ? "" : e), post: "" }
-}
-
-// searchRowStyled(excerpt, goldHex) → a StyledText string: pre + the matched substring in
-// GOLD + post, every piece HTML-escaped. The accent color is PASSED IN from QML (Theme.gold)
-// so the gold token stays in QML, not hard-coded here. Pure — no engine, no DOM.
-function searchRowStyled(excerpt, goldHex) {
-    var e = searchExcerpt(excerpt)
-    var g = String(goldHex === undefined || goldHex === null ? "#F0C24A" : goldHex)
-    return escapeHtml_(e.pre)
-         + '<font color="' + g + '">' + escapeHtml_(e.match) + '</font>'
-         + escapeHtml_(e.post)
-}
-
-// searchCountText(count, capped) → the sheet's result-count label. Capped searches show
-// "300+ results" (we stopped collecting at the cap), else "N result(s)". Pure.
-function searchCountText(count, capped) {
-    var n = Number.isFinite(count) ? count : 0
-    if (capped) return n + "+ results"
-    return n + (n === 1 ? " result" : " results")
-}
 
 // rulerGeometry(yPct, heightPx, overlayH) → the reading-ruler band + scrim layout, in px.
 // The band is a horizontal focus stripe of height `heightPx` whose TOP sits at yPct% down
@@ -865,153 +522,6 @@ function rulerGeometry(yPct, heightPx, overlayH) {
     if (top < 0) top = 0
     var botTop = top + bh
     return { bandTop: top, bandHeight: bh, topScrimH: top, botScrimH: H - botTop }
-}
-
-// ---------------------------------------------------------------------------
-// TASK 13 — read-along chapter matching (pure; proven headless).
-//
-// The reader's Audio tab keeps a paired audiobook in step with the page. When
-// "Follow my reading" is on, every page turn asks: which AUDIOBOOK chapter matches
-// the BOOK chapter I'm now in? chapterFor answers it with ORIGINAL 3-tier matching
-// (title / roman / proportional) written for reader2 — inspired by the pairing concept,
-// NOT ported: TB-Max had only a manual chapter dropdown + a naive ordinal, no title or
-// roman-numeral matching and no proportional fallback. The three tiers:
-//   (1) title match  — normalize both titles and pair by text, else by a shared
-//        leading chapter NUMBER (so book "Chapter 3" ↔ audio "3. The Spouter-Inn");
-//   (2) ordinal      — book chapter N → audio chapter N, when that index exists;
-//   (3) proportional — bookTocIndex/bookToc.length scaled onto audioChapters.length,
-//        the safety net when the counts differ (a book with more chapters than the
-//        audiobook has files/chapters).
-// Returns -1 when there is nothing to sync to (no audio chapters) or the book
-// chapter is unknown (index < 0). PURE — no Date, no QML, no DOM.
-// ---------------------------------------------------------------------------
-
-var ROMAN_ = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 }
-
-// romanToArabic_("iv") → 4, or NaN for a non-roman token. Lowercase, subtractive.
-function romanToArabic_(s) {
-    var t = String(s || "").toLowerCase()
-    if (!t || !/^[ivxlcdm]+$/.test(t)) return NaN
-    var total = 0, prev = 0
-    for (var k = t.length - 1; k >= 0; k--) {
-        var v = ROMAN_[t[k]]
-        if (!v) return NaN
-        if (v < prev) total -= v
-        else { total += v; prev = v }
-    }
-    return total
-}
-
-// chapterLabelOf_(entry) → the display title of a toc/chapter entry, tolerating a
-// bare string OR an object with .label / .title (book toc uses label; the audiobook
-// session's chapterModel uses label too).
-function chapterLabelOf_(x) {
-    if (x === undefined || x === null) return ""
-    if (typeof x === "string") return x
-    if (typeof x === "object") return String(x.label || x.title || "")
-    return String(x)
-}
-
-// chapterKey_(title) → { text, num }. text = the fully normalized comparable string
-// (lowercase, a leading section word dropped, punctuation → spaces, whitespace
-// collapsed); num = the chapter's leading number as an integer (arabic digits, or a
-// leading roman numeral), or NaN when the title carries no leading number.
-function chapterKey_(title) {
-    var s = String(title === undefined || title === null ? "" : title).toLowerCase().trim()
-    // drop a single leading section word ("chapter"/"ch."/"part"/"book"/"section").
-    s = s.replace(/^(chapters?|chapitre|ch\.?|parts?|books?|sections?)\s+/, "")
-    var text = s.replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim()
-    var num = NaN
-    var mNum = text.match(/^(\d+)\b/)
-    if (mNum) num = parseInt(mNum[1], 10)
-    else {
-        var mRom = text.match(/^([ivxlcdm]+)\b/)
-        if (mRom) num = romanToArabic_(mRom[1])
-    }
-    return { text: text, num: num }
-}
-
-// chapterFor(bookTocIndex, bookToc, audioChapters) → the best-matching audiobook
-// chapter index (see the block header for the three tiers). Pure.
-function chapterFor(bookTocIndex, bookToc, audioChapters) {
-    var audio = (audioChapters && audioChapters.length) ? audioChapters : []
-    var toc = (bookToc && bookToc.length) ? bookToc : []
-    var n = audio.length
-    if (n === 0) return -1                                  // nothing to sync to
-    var i = Number(bookTocIndex)
-    if (!Number.isFinite(i) || i < 0) return -1            // unknown book chapter
-
-    // precompute the audio chapter keys once.
-    var akeys = []
-    for (var a = 0; a < n; a++) akeys.push(chapterKey_(chapterLabelOf_(audio[a])))
-
-    // (1) title match — by normalized text first, then by a shared leading number.
-    if (i < toc.length) {
-        var bk = chapterKey_(chapterLabelOf_(toc[i]))
-        if (bk.text) {
-            for (var t1 = 0; t1 < n; t1++)
-                if (akeys[t1].text && akeys[t1].text === bk.text) return t1
-        }
-        if (Number.isFinite(bk.num)) {
-            for (var t2 = 0; t2 < n; t2++)
-                if (akeys[t2].num === bk.num) return t2
-        }
-    }
-
-    // (2) ordinal — same position, when the audiobook has a chapter there.
-    if (i < n) return i
-
-    // (3) proportional — the book ran past the audiobook's chapter count.
-    var len = toc.length > 0 ? toc.length : (i + 1)
-    var idx = Math.floor(i / len * n)
-    if (idx < 0) idx = 0
-    if (idx >= n) idx = n - 1
-    return idx
-}
-
-// audiobookMetaLine(chapterCount, totalSeconds) → the card's subtitle. Always names
-// the chapter count; prepends an "N h MM m" (or "MM min") duration ONLY when a real
-// total is known (a single-file m4b exposes it; a multi-file set does not until every
-// file is probed, so we honestly omit it). Pure — the seconds come from the session.
-function audiobookMetaLine(chapterCount, totalSeconds) {
-    var c = Number(chapterCount)
-    if (!Number.isFinite(c) || c < 0) c = 0
-    var chapters = c + (c === 1 ? " chapter" : " chapters")
-    var t = Number(totalSeconds)
-    if (!Number.isFinite(t) || t <= 0) return chapters
-    var mins = Math.floor(t / 60)
-    var h = Math.floor(mins / 60)
-    var m = mins % 60
-    var dur = h > 0 ? (h + " h " + (m < 10 ? "0" : "") + m + " m") : (m + " min")
-    return dur + " · " + chapters
-}
-
-// audiobookTimeLine(chapterLabel, positionSec, durationSec) → the transport's info
-// line: "<chapter> · MM:SS / MM:SS". Omits the times until a duration is known, and
-// the chapter label when empty. Pure (its own hh:mm:ss formatter; no Date).
-function fmtClock_(sec) {
-    var t = Math.max(0, Math.floor(Number(sec) || 0))
-    var h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60
-    function pad(x) { return (x < 10 ? "0" : "") + x }
-    return (h > 0 ? (h + ":" + pad(m)) : m) + ":" + pad(s)
-}
-function audiobookTimeLine(chapterLabel, positionSec, durationSec) {
-    var label = String(chapterLabel === undefined || chapterLabel === null ? "" : chapterLabel).trim()
-    var d = Number(durationSec)
-    var times = (Number.isFinite(d) && d > 0)
-        ? (fmtClock_(positionSec) + " / " + fmtClock_(durationSec)) : ""
-    if (label && times) return label + " · " + times
-    return label || times
-}
-
-// speedLabel(rate) → the speed pill text, e.g. 1 → "1.0×", 1.25 → "1.25×". Trims a
-// trailing zero on the hundredths so 1.50 reads "1.5×" but 1.0 keeps one decimal. Pure.
-function speedLabel(rate) {
-    var r = Number(rate)
-    if (!Number.isFinite(r) || r <= 0) r = 1
-    var s = r.toFixed(2)
-    s = s.replace(/(\.\d)0$/, "$1")   // 1.50 -> 1.5, but 1.00 -> 1.0
-    return s + "×"
 }
 
 // ---------------------------------------------------------------------------
@@ -1106,16 +616,6 @@ function readAlongStyle(appearance) {
     return v
 }
 
-// scrubFractionToTimeMs(fraction, durationSec) → an absolute time IN THE CURRENT STREAM, in
-// ms, for previewTime/commitTime. The gold scrub rail's fraction is over the session's
-// current-stream duration (position/duration), so this stays in the same "per-current-stream
-// ms" convention as sessionToAbsMs below. Clamped; a zero/absent duration yields 0. Pure.
-function scrubFractionToTimeMs(fraction, durationSec) {
-    var f = clamp_(fraction, 0, 1)
-    var d = (Number.isFinite(durationSec) && durationSec > 0) ? durationSec : 0
-    return Math.round(f * d * 1000)
-}
-
 // sessionToAbsMs(index, positionSec, chapterBoundsMs) → the audiobook time to feed the
 // controller. When REAL chapter start offsets are known (Task 12 supplies chapterBoundsMs),
 // absolute = boundsMs[index] + position*1000. Absent them we pass position*1000 — exactly
@@ -1130,16 +630,6 @@ function sessionToAbsMs(index, positionSec, chapterBoundsMs) {
     return Math.round(base + pos * 1000)
 }
 
-// audioSeekTargetSec(chapter, timeMs, chapterBoundsMs) → the inverse of sessionToAbsMs: the
-// SECONDS to seek within the target chapter's stream when the controller's audioSeekRequested
-// asks for absolute `timeMs`. Never negative. Pure.
-function audioSeekTargetSec(chapter, timeMs, chapterBoundsMs) {
-    var c = Number(chapter)
-    var base = (chapterBoundsMs && Number.isFinite(chapterBoundsMs[c])) ? chapterBoundsMs[c] : 0
-    var t = Number.isFinite(timeMs) ? timeMs : 0
-    return Math.max(0, (t - base) / 1000)
-}
-
 // shouldEmitSetPlayhead(prev, next) → did the playhead-relevant identity change? prev/next
 // are { chapter, absMs }. Emit on the first playhead (prev null) or whenever the chapter or
 // the time moved — this suppresses ONLY true no-ops (a re-notify with an identical position,
@@ -1149,136 +639,4 @@ function shouldEmitSetPlayhead(prev, next) {
     if (!prev || typeof prev !== "object") return true
     var n = next || {}
     return prev.chapter !== n.chapter || prev.absMs !== n.absMs
-}
-
-// previewLabelFrom(previewMap) → the scrub-preview view model (timestamp + chapter + the
-// synced/located flags), shown while dragging the rail WITHOUT seeking. previewMap is the
-// controller's `preview`: { timeMs, chapter, synced, spineHref?, canonicalStart?, ... }.
-// Returns { line, time, chapter, synced, located }; `line` is the ready-to-render string.
-// Pure — no engine, its own clock formatter (fmtClock_).
-function previewLabelFrom(previewMap) {
-    var p = previewMap || {}
-    var time = Number.isFinite(p.timeMs) ? fmtClock_(p.timeMs / 1000) : ""
-    var chapter = Number.isFinite(p.chapter) ? ("Ch " + (Number(p.chapter) + 1)) : ""
-    var synced = !!p.synced
-    var located = (p.spineHref !== undefined && p.spineHref !== null && String(p.spineHref) !== "")
-    var parts = []
-    if (time) parts.push(time)
-    if (chapter) parts.push(chapter)
-    return { line: parts.join(" · "), time: time, chapter: chapter, synced: synced, located: located }
-}
-
-// readAlongScrubAction(phase, fraction, durationSec, available) → what the gold scrub rail
-// should DO for a hover/drag ("preview") or a release ("commit"). When read-along is
-// AVAILABLE: preview → { kind:"preview", timeMs } (NO seek), commit → { kind:"commit",
-// timeMs } (exactly one controller commit). When DORMANT: always { kind:"seek", fraction }
-// — the reader's existing direct-seek behavior, byte-for-byte. Pure — the ONE branch that
-// makes the rail an aligned timeline when available and an ordinary scrub when not.
-function readAlongScrubAction(phase, fraction, durationSec, available) {
-    if (!available) return { kind: "seek", fraction: clamp_(fraction, 0, 1) }
-    var timeMs = scrubFractionToTimeMs(fraction, durationSec)
-    if (phase === "commit") return { kind: "commit", timeMs: timeMs }
-    return { kind: "preview", timeMs: timeMs }
-}
-
-// navModeFor(pendingCommittedJump) → how to honor the controller's navigationRequested: a
-// jump we just committed (double-click / scrub release) is a hard "navigate"; a passive
-// follow move is a gentle "ensureVisible" (comfort zone). ReaderShell sets the pending flag
-// on a commit and clears it when the next navigationRequested consumes it. Pure.
-function navModeFor(pendingCommittedJump) { return pendingCommittedJump ? "navigate" : "ensureVisible" }
-
-// ---------------------------------------------------------------------------
-// TASK 7 — Text Sync status COPY (pure; proven headless).
-//
-// Honest presentation of the native AudioTextAlignmentService's OWN status. The LeftPanel
-// Text Sync block is a THIN renderer of these: it never re-derives stage or progress, it
-// only formats the numbers/codes the service already decided (statusFor -> {stage, ready,
-// total, paused}; chaptersFor -> [{index, stage, failureCode, ...}]). The stage and failure
-// WIRE CODES are the service's stable contract (design Task 3); QML maps them here to the
-// approved plain-language copy and never invents alternate meanings. Everything is data-in /
-// data-out so tests/alignment_activity_harness.qml proves the copy directly.
-// ---------------------------------------------------------------------------
-
-// stageLabel(stage) → the plain display label for a stage wire code. An unknown/absent code
-// falls back to a safe generic so a future or garbage stage never renders blank.
-function stageLabel(stage) {
-    switch (String(stage === undefined || stage === null ? "" : stage)) {
-    case "waiting":      return "Waiting"
-    case "preparing":    return "Preparing"
-    case "transcribing": return "Transcribing"
-    case "matching":     return "Matching"
-    case "aligning":     return "Aligning words"
-    case "ready":        return "Ready"
-    case "couldnt_sync": return "Couldn't sync"
-    default:             return "Syncing"
-    }
-}
-
-// chapterFailureCopy(code) → the approved plain-language line for a terminal failure wire
-// code (design Task 3's failure map). QML renders this verbatim on a failed chapter; an
-// empty/unknown code is the generic "Couldn't sync". Pure.
-function chapterFailureCopy(code) {
-    switch (String(code === undefined || code === null ? "" : code)) {
-    case "edition_mismatch":       return "Couldn't sync — edition may differ"
-    case "chapter_match_missing":  return "Couldn't sync — no matching passage found"
-    case "audio_decode_failed":    return "Couldn't sync — audio couldn't be read"
-    case "model_missing":          return "Couldn't sync — speech model missing"
-    case "model_checksum_failed":  return "Couldn't sync — speech model is damaged"
-    case "epub_index_failed":      return "Couldn't sync — book text couldn't be read"
-    case "alignment_failed":       return "Couldn't sync — words couldn't be timed"
-    default:                       return "Couldn't sync"
-    }
-}
-
-// textSyncAllReady(status) → is every chapter aligned? True when the overall stage is
-// 'ready' OR the ready count reached the total (and a total is known). Pure.
-function textSyncAllReady(status) {
-    var s = status || {}
-    var ready = Number.isFinite(s.ready) ? s.ready : 0
-    var total = Number.isFinite(s.total) ? s.total : 0
-    return s.stage === "ready" || (total > 0 && ready >= total)
-}
-
-// textSyncSummary(status) → the one-line honest summary. Every chapter aligned → "All N
-// chapters ready". Otherwise "Syncing chapter K of N · <stage>", where K = the chapter now
-// in flight (chapters completed + 1, clamped to N) and <stage> is its stage label; a PAUSED
-// job says "Paused" in place of "Syncing" (never claim work is happening while it isn't).
-// An unknown total (nothing discovered yet) → "Preparing text sync". Pure — reads only the
-// service's own {stage, ready, total, paused}.
-function textSyncSummary(status) {
-    var s = status || {}
-    var ready = Number.isFinite(s.ready) ? s.ready : 0
-    var total = Number.isFinite(s.total) ? s.total : 0
-    if (total <= 0) return "Preparing text sync"
-    if (textSyncAllReady(s)) return "All " + total + " chapters ready"
-    var current = ready + 1
-    if (current > total) current = total
-    var head = (s.paused ? "Paused" : "Syncing") + " chapter " + current + " of " + total
-    var label = stageLabel(s.stage)
-    return label ? (head + " · " + label) : head
-}
-
-// readyCountText(status) → "K chapters ready" (singular "1 chapter ready"). Pure.
-function readyCountText(status) {
-    var s = status || {}
-    var ready = Number.isFinite(s.ready) ? s.ready : 0
-    return ready + (ready === 1 ? " chapter ready" : " chapters ready")
-}
-
-// chapterFailed(chapter) → did this chapter's alignment fail terminally? True when its stage
-// is 'couldnt_sync' or it carries a non-empty failure code. A failed chapter stays playable
-// as ordinary audio — this only gates the failure copy + the Retry affordance. Pure.
-function chapterFailed(chapter) {
-    var c = chapter || {}
-    if (c.stage === "couldnt_sync") return true
-    return c.failureCode !== undefined && c.failureCode !== null && String(c.failureCode) !== ""
-}
-
-// chapterStateText(chapter) → the per-chapter row label: the plain failure line when it
-// failed, "Ready" when aligned, else its stage label. Pure. Renders any of the seven states.
-function chapterStateText(chapter) {
-    var c = chapter || {}
-    if (chapterFailed(c)) return chapterFailureCopy(c.failureCode)
-    if (c.stage === "ready") return "Ready"
-    return stageLabel(c.stage)
 }

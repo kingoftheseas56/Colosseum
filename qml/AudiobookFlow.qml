@@ -33,7 +33,6 @@ FocusScope {
     signal closePlayer()
     readonly property bool showingPlayer: currentPage?.objectName === "audiobookListenPage"
     property var ebookLibrary: []
-    property string returnSessionId: ""
     property Item backdrop: null
     property bool androidHost: Qt.platform.os === "android"
     property real dockClearance: 0
@@ -46,7 +45,6 @@ FocusScope {
     signal openExtensionsRequested()
     signal readRequested(string path, var book)
     signal readAlongRequested(var ebook, string recordingKey)
-    signal returnToReaderRequested(string id)
     signal returnToVaultRequested()
     signal minimizeRequested()
     signal fullscreenRequested()
@@ -214,12 +212,10 @@ FocusScope {
         const page = currentPage
         if (routeStack.depth > 1) routeStack.popCurrentItem(StackView.Immediate)
         else {
-            const reader = returnSessionId
             const vaultCopy = page && (page.vaultFileId || (page.route && page.route.vaultFileId))
-            clearStack(restore && flow.televisionMode && !reader && !vaultCopy)
+            clearStack(restore && flow.televisionMode && !vaultCopy)
             if (!restore) return
-            if (reader) returnToReaderRequested(reader)
-            else if (vaultCopy) returnToVaultRequested()
+            if (vaultCopy) returnToVaultRequested()
         }
     }
 
@@ -232,7 +228,6 @@ FocusScope {
         const restore = restoreOpener && flow.shellFocus && flow.shellFocus.openers.has(flow)
         if (currentPage && typeof currentPage.cancelSourceLookup === "function")
             currentPage.cancelSourceLookup()
-        returnSessionId = ""
         routeStack.clear(StackView.Immediate)
         if (restore) flow.shellFocus.restore(flow)
         else if (flow.shellFocus) flow.shellFocus.discard(flow)

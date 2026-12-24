@@ -258,9 +258,8 @@ test("openFor different key clears history", () => {
 
 test("cycleSpeed walks the ladder and wraps", () => {
     const { session: s, mpv } = harness();
-    const reader = fs.readFileSync(new URL("../../qml/reader2/ReaderShell.qml", import.meta.url), "utf8");
-    const expected = JSON.parse(reader.match(/audioSpeeds: (\[[^\]]+\])/)[1]);
-    assert.deepEqual(Array.from(s.speedLadder), expected, "preserve ReaderShell's exact list and order");
+    const expected = [1, 1.25, 1.5, 1.75, 2, 0.75];
+    assert.deepEqual(Array.from(s.speedLadder), expected);
     mpv.speed = expected[0];
     for (let i = 1; i <= expected.length; ++i) {
         s.cycleSpeed();

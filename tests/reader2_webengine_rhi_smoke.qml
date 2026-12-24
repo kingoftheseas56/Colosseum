@@ -7,8 +7,8 @@
 // "mpvqt and WebEngine require OpenGL" while Player 2 "REFUSES to initialise on any other RHI". Qt
 // picks the RHI once per process, so a Player 2 boot puts the whole app - including the reader - on
 // D3D11. If WebEngine cannot composite there, then flipping Player 2 on by default would cost
-// Hemanth his books to gain a video engine. Nobody had ever checked. tests/reader2_chrome_smoke.qml
-// deliberately excludes WebEngine ("NO WebEngine"), so this is the first look at the real thing.
+// Hemanth his books to gain a video engine. Nobody had ever checked, so this is the first look at the
+// real thing.
 //
 // HOW IT PROVES IT: load a page with known content, then grab the rendered surface to a PNG. Loading
 // is the first failure mode; compositing is the second and the sneaky one - a view can report a

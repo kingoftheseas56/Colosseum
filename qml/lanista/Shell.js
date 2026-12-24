@@ -135,11 +135,11 @@ function savedLocalPath(entry) {
         return resume.hostedPlayerId ? "" : resume.localPath
     if (entry.kind === "book") {
         const book = BiblioApi.bookForRoute(resume.book, entry)
-        const android = Qt.platform.os === "android"
         return book.editionId
             ? BiblioApi.downloadedEditionPath(book, typeof Books !== "undefined" ? Books : null,
-                typeof BookTorrents !== "undefined" ? BookTorrents : null, android)
-            : BiblioApi.readableDownloadedPath(resume.path, android) ? resume.path : ""
+                typeof BookTorrents !== "undefined" ? BookTorrents : null)
+                || (typeof BookStreams !== "undefined" ? BookStreams.localBook(book.editionId, book.title) : "")
+            : BiblioApi.readableDownloadedPath(resume.path) ? resume.path : ""
     }
     if ((entry.kind === "comic" || entry.kind === "manga") && /^(vault:|vault-file:)/.test(entry.id))
         return resume.path || resume.chapterId

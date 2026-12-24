@@ -1,28 +1,18 @@
-# Contract: the fresh book reader (reader2) can MINIMIZE to a taskbar tile, comic-reader
-# parity (Hemanth 2026-07-18: "books should minimize too" — the Task 16 swap had dropped
-# the affordance). The chain guarded here, link by link:
-#   TopBar minimize icon -> ReaderChrome.minimizeRequested -> ReaderShell.goMinimize()
-#   (flush BEFORE emit, same discipline as goBack) -> minimized() -> Main.qml
-#   minimizeBookReader -> Sessions.switchTo("") parks the session.
+# Contract: the book reader can MINIMIZE to a taskbar tile, like the comic readers
+# (Hemanth 2026-07-18: "books should minimize too"). The chain, link by link:
+#   Reader 4 onMinimize, or the Read Along bar -> ReaderChrome.minimizeRequested ->
+#   ReaderShell.goMinimize() (flush BEFORE emit, same discipline as goBack) -> minimized() ->
+#   Main.qml minimizeBookReader -> Sessions.switchTo("") parks the session.
 $ErrorActionPreference = 'Stop'
 $root   = Split-Path -Parent $PSScriptRoot
 $main   = Get-Content (Join-Path $root 'qml/Main.qml') -Raw
 $shell  = Get-Content (Join-Path $root 'qml/reader2/ReaderShell.qml') -Raw
 $chrome = Get-Content (Join-Path $root 'qml/reader2/ReaderChrome.qml') -Raw
-$topbar = Get-Content (Join-Path $root 'qml/reader2/TopBar.qml') -Raw
+$hud    = Get-Content (Join-Path $root 'qml/reader2/ReadAlongHud.qml') -Raw
 
-# TopBar: the icon exists and fires the signal.
-if ($topbar -notmatch 'signal minimizeRequested\(\)') { throw 'TopBar lost signal minimizeRequested()' }
-if ($topbar -notmatch 'reader2/minimize\.svg') { throw 'TopBar has no minimize icon — the verb has no button' }
-if (-not (Test-Path (Join-Path $root 'assets/icons/reader2/minimize.svg'))) {
-    throw 'assets/icons/reader2/minimize.svg missing — the minimize button renders blank'
-}
-
-# ReaderChrome: pass-through.
 if ($chrome -notmatch 'signal minimizeRequested\(\)') { throw 'ReaderChrome lost signal minimizeRequested()' }
-if ($chrome -notmatch 'onMinimizeRequested:\s*chrome\.minimizeRequested\(\)') {
-    throw 'ReaderChrome no longer forwards the TopBar minimize'
-}
+if ($hud -notmatch 'minimizeRequested\(\)') { throw 'The Read Along bar no longer minimizes' }
+if ($shell -notmatch 'function onMinimize\(\)\s*\{\s*shell\.goMinimize\(\)') { throw 'Reader 4 no longer minimizes through the shell' }
 
 # ReaderShell: flush-first verb + the minimized() signal the embedder listens on.
 if ($shell -notmatch 'signal minimized\(\)') { throw 'ReaderShell lost signal minimized()' }

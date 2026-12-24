@@ -99,9 +99,10 @@ void BookStream::open(const QString &edition, const QString &format, const QStri
         return;
     }
     if (torrent()) { ask(); return; }
-    if (BookDownloader::source().pages) m_pages = BookDownloader::source().pages(id);
+    if (BookDownloader::source().pages) askPages(BookDownloader::source().pages(id));
     // A caller hears of a failure after it asked, never while asking.
-    QMetaObject::invokeMethod(this, [this, run = m_run] { if (run == m_run) nextLink(); }, Qt::QueuedConnection);
+    if (m_pages.isEmpty())
+        QMetaObject::invokeMethod(this, [this, run = m_run] { if (run == m_run) nextLink(); }, Qt::QueuedConnection);
 }
 
 void BookStream::cancel(const QString &edition)
@@ -109,13 +110,17 @@ void BookStream::cancel(const QString &edition)
     if (!m_edition.isEmpty() && edition.toLower() == m_edition) stop();
 }
 
+void BookStream::forget(QNetworkReply *reply)
+{
+    if (!reply) return;
+    reply->disconnect(this);
+    reply->abort();
+    reply->deleteLater();
+}
+
 void BookStream::drop()
 {
-    if (auto *reply = std::exchange(m_reply, nullptr)) {
-        reply->disconnect(this);
-        reply->abort();
-        reply->deleteLater();
-    }
+    forget(std::exchange(m_reply, nullptr));
     if (m_file.isOpen()) m_file.close();
     if (!m_file.fileName().isEmpty()) m_file.remove();
 }
@@ -128,7 +133,7 @@ void BookStream::stop()
     drop();
     if (!m_token.isEmpty()) m_stream->cancelRequest(std::exchange(m_token, {}));
     m_edition.clear();
-    m_pages.clear();
+    for (auto *page : std::exchange(m_pages, {})) forget(page);
     m_links.clear();
     m_index = -1;
 }
@@ -170,22 +175,30 @@ void BookStream::choose(const QVariantList &manifest)
     fetch(QUrl(m_stream->streamUrl(m_edition, m_index)));
 }
 
+void BookStream::askPages(const QList<QUrl> &pages)
+{
+    // An address can take twenty seconds to answer while the next one takes one.
+    for (const auto &page : pages) {
+        QNetworkRequest request(page);
+        request.setTransferTimeout(20000);
+        request.setRawHeader("User-Agent", BookDownloader::userAgent());
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+        auto *reply = m_net->get(request);
+        m_pages.append(reply);
+        connect(reply, &QNetworkReply::finished, this, [this, reply] {
+            m_pages.removeOne(reply);
+            reply->deleteLater();
+            if (reply->error() == QNetworkReply::NoError) m_links += BookDownloader::source().links(reply->readAll(), reply->url());
+            else qWarning() << "BookStream:" << reply->url().host() << reply->errorString();
+            if (!m_reply) nextLink();
+        });
+    }
+}
+
 void BookStream::nextLink()
 {
-    if (!m_links.isEmpty()) { fetch(QUrl(m_links.takeFirst())); return; }
-    if (m_pages.isEmpty()) { fail(tr("LibGen could not hand over this edition. Try another one.")); return; }
-    const auto page = m_pages.takeFirst();
-    QNetworkRequest request(page);
-    request.setTransferTimeout(20000);
-    request.setRawHeader("User-Agent", BookDownloader::userAgent());
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
-    auto *reply = m_reply = m_net->get(request);
-    connect(reply, &QNetworkReply::finished, this, [this, reply] {
-        m_reply = nullptr;
-        reply->deleteLater();
-        if (reply->error() == QNetworkReply::NoError) m_links = BookDownloader::source().links(reply->readAll(), reply->url());
-        nextLink();
-    });
+    if (!m_links.isEmpty()) fetch(QUrl(m_links.takeFirst()));
+    else if (m_pages.isEmpty()) fail(tr("LibGen could not hand over this edition. Try another one."));
 }
 
 void BookStream::fetch(const QUrl &url)

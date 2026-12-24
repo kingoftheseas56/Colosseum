@@ -155,9 +155,9 @@ Window {
                                 url: "https://example.invalid/book", source: "external" })
     property string hash1: "1111111111111111111111111111111111111111"
     property string hash2: "2222222222222222222222222222222222222222"
-    property var tor1: ({ infoHash: hash1, title: "Arc 19 Book EPUB", format: "EPUB",
+    property var tor1: ({ infoHash: hash1, title: "Arc 19 Book EPUB - Test Author", format: "EPUB",
                           seeders: 42, size: "4 MB", pack: false })
-    property var tor2: ({ infoHash: hash2, title: "Arc 19 Book PDF", format: "PDF",
+    property var tor2: ({ infoHash: hash2, title: "Arc 19 Book PDF - Test Author", format: "PDF",
                           seeders: 18, size: "9 MB", pack: false })
 
     function ck(value, message) {
@@ -207,9 +207,9 @@ Window {
     function runChecks() {
         try {
             page = makePage()
-            ck(!page.androidHost && !page.androidBookFormats, "desktop starts with desktop presentation and formats")
+            ck(!page.androidHost, "desktop starts with desktop presentation")
             phonePreviewActive = true
-            ck(page.androidHost && !page.androidBookFormats && page.supportsEdition(ed2) && page.supportsTorrent(tor2),
+            ck(page.androidHost && page.supportsEdition(ed2) && page.supportsTorrent(tor2),
                "phone preview changes presentation and keeps desktop PDF support")
             ck(page.selectedEditionTransport === "", "phone preview does not set an edition transport")
             phonePreviewActive = false
@@ -381,7 +381,7 @@ Window {
             page.editions = [ed1]
             page.readBook()
             ck(page.pendingReadAcquisitionId === ed1.md5, "first generation must target edition one")
-            page.editions = [ed2]
+            page.editions = [Object.assign({}, ed2, {best: true})]
             page.readBook()
             ck(page.pendingReadAcquisitionId === ed2.md5, "new Read must supersede with edition two")
             books.finish(ed1.md5, "C:/arc19/stale.epub")
@@ -460,17 +460,16 @@ Window {
             ck(books.downloadCalls === bookCalls,
                "persisted EPUB recovery must not start a replacement download")
             books.downloadedRows = []
-            page.book = ({})
+            page.book = { title: "Arc 19 Book", author: "Test Author" }
 
-            // Android refuses a known unsupported acquisition and checks the completion path.
+            // A known unsupported acquisition is refused and checks the completion path.
             resetPageState()
-            page.androidBookFormats = true
-            ck(page.supportsEdition(ed2) && page.supportsTorrent(tor2), "Android admits PDF editions")
+            ck(page.supportsEdition(ed2) && page.supportsTorrent(tor2), "PDF editions are admitted")
             page.torrents = [tor2]
             torrents.setState(hash2, "none", "", 0, 0)
             page.readBook()
             torrents.finish(hash2, "C:/arc19/book.pdf")
-            ck(openedCount === 1, "PDF-only torrent result opens on Android")
+            ck(openedCount === 1, "a PDF-only torrent result opens")
             resetPageState()
             torrents.setState(hash2, "none", "", 0, 0)
             books.setState(ed2.md5, "none", "", 0, 0)
@@ -485,16 +484,15 @@ Window {
             page.readBook()
             ck(books.downloadCalls === bookCalls && torrents.downloadCalls === torrentCalls
                  && openedCount === 0 && page.readError.indexOf("EPUB") >= 0,
-               "Android must explain the unsupported formats without starting a job")
+               "the page must explain the unsupported formats without starting a job")
             resetPageState()
             page.editions = [ed2, ed1]
             books.setState(ed1.md5, "none", "", 0, 0)
             page.readBook()
-            ck(page.pendingReadAcquisitionId === ed1.md5, "Android must rank only readable editions")
+            ck(page.pendingReadAcquisitionId === ed1.md5, "the page must rank only readable editions")
             books.finish(ed1.md5, "C:/arc19/mislabeled.mobi")
             ck(openedCount === 0 && page.readError.indexOf("EPUB") >= 0,
-               "Android must refuse to open an unsupported completion")
-            page.androidBookFormats = false
+               "the page must refuse to open an unsupported completion")
             resetPageState()
             // Book-context identity is part of the completion guard, not just the acquisition id.
             resetPageState()

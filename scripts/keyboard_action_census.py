@@ -34,8 +34,6 @@ KEYBOARD_TOKENS = (
 # the reason each one is safe to leave without a duplicate action object.
 RESIDUAL_OWNERS = {
     "qml/reader2/ReaderChrome.qml": (16, "DELEGATED", "ReaderKeyboardArea owns focus, activation, context, and slider keys"),
-    "qml/reader2/BottomRail.qml": (4, "DELEGATED", "ReaderKeyboardArea owns focus, activation, context, and slider keys"),
-    "qml/reader2/TopBar.qml": (1, "DELEGATED", "ReaderKeyboardArea owns focus, activation, context, and slider keys"),
     "qml/comicreader/ComicReaderHud.qml": (14, "DELEGATED", "ComicReaderKeyboardArea owns focus, activation, context, and slider keys"),
     "qml/comicreader/ComicReaderLoupe.qml": (4, "DELEGATED", "ComicReaderKeyboardArea owns focus, activation, context, and slider keys"),
     "qml/comicreader/ComicReaderCommandBar.qml": (1, "DELEGATED", "ComicReaderKeyboardArea owns focus, activation, context, and slider keys"),
@@ -48,7 +46,6 @@ RESIDUAL_OWNERS = {
     "qml/WorldPage.qml": (1, "EXCEPTION", "Full-screen click catcher intentionally absorbs stray background input"),
     "qml/FullscreenTransitionShield.qml": (1, "EXCEPTION", "Transition shield intentionally absorbs input while the shell changes state"),
     "qml/player2/controls/PlaybackStatsCard.qml": (1, "EXCEPTION", "Stats card absorbs background clicks and exposes no command"),
-    "qml/reader2/HarnessShelf.qml": (2, "EXCEPTION", "Verification-only reader harness, not a shipped route"),
     "qml/player2/Harness.qml": (1, "EXCEPTION", "Verification-only player harness, not a shipped route"),
     "qml/MangaSeriesThumbnailMock.qml": (10, "EXCEPTION", "Retired WeebCentral route; live route is MangaSeries.qml"),
 }

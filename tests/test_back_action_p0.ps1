@@ -73,14 +73,6 @@ Assert-Contains $playerIcon 'case "minimizeToBar":  return "minus"' `
     "PlayerIcon must map minimizeToBar to the vendored minus glyph."
 Assert-Contains $pp 'root.minimizeRequested()' "Player top-left control must emit minimizeRequested."
 
-# --- fresh EPUB reader keeps a visible vector back action ---
-$readerTop = Read-File "qml/reader2/TopBar.qml"
-$readerBack = Read-File "assets/icons/reader2/back.svg"
-Assert-Contains $readerTop '../../assets/icons/reader2/back.svg' "Fresh reader top bar must use its vector back icon."
-Assert-Contains $readerTop 'onClicked: root.backRequested()' "Fresh reader back icon must emit backRequested()."
-Assert-Contains $readerBack 'points="12 19 5 12 12 5"' "Fresh reader back SVG must retain its left chevron geometry."
-
-
 # All three hosted comic readers forward Back to Main. Main owns the dock-picker
 # return when a reader was opened from a picker.
 foreach ($f in @("qml/MangaSeries.qml", "qml/ComicSeries.qml", "qml/ComicSeriesPage.qml")) {

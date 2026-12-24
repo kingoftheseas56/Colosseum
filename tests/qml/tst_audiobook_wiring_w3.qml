@@ -14,8 +14,6 @@ TestCase {
     readonly property var ebook: ({ title: "The Way of Kings", author: "Brandon Sanderson", path: "book.epub" })
     readonly property var chapters: [{ label: "Prologue", kind: "seek" },
         { label: "Chapter 1 — Stormblessed", kind: "seek" }, { label: "Chapter 2 — Honor", kind: "seek" }]
-    readonly property var toc: [{ label: "Prologue", href: "prologue.xhtml" },
-        { label: "Stormblessed", href: "storm.xhtml" }, { label: "Honor", href: "honor.xhtml" }]
 
     Window { id: surface; width: 1280; height: 720; visible: true }
     QtObject {
@@ -107,7 +105,6 @@ TestCase {
         }
     }
     Component { id: flowComponent; App.AudiobookFlow { width: 1280; height: 720 } }
-    SignalSpy { id: findSpy; signalName: "findAudiobookRequested" }
     SignalSpy { id: readSpy; signalName: "readAlongRequested" }
 
     function row(key) {
@@ -143,117 +140,14 @@ TestCase {
         wait(0)
     }
 
-    function test_reader_jump_is_once_and_requires_tap() {
-        const shell = loadShell([row(first)])
-        shell.openBook(ebook.path, first)
-        shell.bookToc = toc
-        shell.bookReady = true
-        shell.currentTocIndex = 0
-        tryCompare(shell, "followOn", true)
-        const paper = findChild(shell, "paperFixture")
-        compare(paper.destinations, [])
-        compare(shell.audioSession.calls, [])
-        verify(shell.readAlongJumpOffer.indexOf("Stormblessed") >= 0)
-        shell.acceptReadAlongJump()
-        compare(paper.destinations, ["storm.xhtml"])
-        compare(shell.audioSession.calls, [])
-        shell.acceptReadAlongJump()
-        compare(paper.destinations.length, 1)
-    }
-
-    function test_mismatched_chapters_keep_reading_position_and_disable_follow() {
-        const shell = loadShell([row(first)])
-        shell.audioSession.chapterModel = [{ label: "Track 1", kind: "file" }]
-        shell.openBook(ebook.path, first)
-        shell.bookToc = toc
-        shell.bookReady = true
-        shell.currentTocIndex = 0
-        verify(!shell.audioFollowAllowed)
-        shell.openAudioPanel()
-        verify(!findChild(shell, "readerFollowToggle").enabled)
-        compare(findChild(shell, "readerFollowExplanation").text,
-                "This recording's chapters don't line up with the book.")
-        shell.setFollow(true)
-        verify(!shell.followOn)
-        compare(shell.readAlongJumpOffer, "")
-        compare(findChild(shell, "paperFixture").destinations, [])
-        compare(shell.audioSession.calls, [])
-    }
-
-    function test_manual_sync_point_works_with_unmatched_chapters() {
-        const shell = loadShell([row(first), row(second)])
-        const originalCfi = "epubcfi(/6/4!/4/2:8)"
-        shell.audioSession.chapterModel = [{ label: "Track 1", kind: "file" }]
-        shell.openBook(ebook.path, first)
-        shell.bookReady = true
-        shell.lastCfi = originalCfi
-        shell.audioSession.currentIndex = 1
-        shell.audioSession.position = 71.25
-        verify(!shell.audioFollowAllowed)
-        shell.openAudioPanel()
-
-        const save = findChild(shell, "readerSaveManualSyncPoint")
-        verify(save !== null)
-        shell.audioSession.syncPositionReady = false
-        verify(!save.enabled)
-        shell.audioSession.syncPositionReady = true
-        verify(save.enabled)
-        save.picked()
-        compare(shell.audioPairingStore.saved.manualSyncPoints[first].cfi, originalCfi)
-        compare(shell.audioPairingStore.saved.manualSyncPoints[first].fileIndex, 1)
-        compare(shell.audioPairingStore.saved.manualSyncPoints[first].position, 71.25)
-
-        shell.openBook(ebook.path)
-        shell.bookReady = true
-        verify(!save.enabled)
-        shell.lastCfi = "epubcfi(/6/6!/4/2:4)"
-        shell.audioSession.currentIndex = 0
-        shell.audioSession.position = 19
-        const jump = findChild(shell, "readerJumpToManualSyncPoint")
-        verify(jump.enabled)
-        jump.picked()
-        compare(findChild(shell, "paperFixture").destinations, [originalCfi])
-        compare(shell.audioSession.calls, ["mark", "seek:1:71.25"])
-
-        shell.audioPairingStore.savePairing("ebook-path-key",
-            Object.assign({}, shell.audioPairingStore.saved, { recordingKey: second }))
-        tryCompare(shell.audioSession, "activePairKey", second)
-        verify(!jump.visible)
-        shell.jumpToManualSyncPoint()
-        compare(findChild(shell, "paperFixture").destinations, [originalCfi])
-    }
-
-    function test_audio_button_and_find_state() {
-        const shell = loadShell([])
-        shell.openBook(ebook.path)
-        findSpy.target = shell
-        const audioButton = findChild(shell, "readerAudioButton")
-        verify(audioButton.available)
-        shell.primaryAudiobookAction()
-        compare(findSpy.count, 1)
-        shell.openAudioPanel()
-        verify(findChild(shell, "readerFindAudiobook").visible)
-        shell.audiobookCatalogue.known = false
-        ++shell.audiobookCatalogue.revision
-        verify(!audioButton.available)
-    }
-
-    function test_which_narration_and_detach_attach() {
+    function test_which_narration() {
         const shell = loadShell([row(first), row(second)])
         shell.openBook(ebook.path)
         verify(shell.audioBridge.needsChoice)
-        shell.openAudioPanel()
-        verify(findChild(shell, "readerNarrationChoices").visible)
-        compare(findChild(shell, "readerAudioRecording_1").label, "Part 2 · Reading")
         shell.selectAudioRecording(first)
         compare(shell.audiobookDownloads.preferred, first)
         compare(shell.audioPairingStore.saved.recordingKey, first)
         tryVerify(() => shell.audioAttached)
-        shell.detachAudioRecording()
-        verify(!shell.audioAttached)
-        verify(shell.audioPairingStore.saved.detached)
-        shell.openBook(ebook.path)
-        verify(!shell.audioAttached)
         shell.selectAudioRecording(second)
         tryCompare(shell, "audioRecordingKey", second)
         tryCompare(shell.audioSession, "activePairKey", second)

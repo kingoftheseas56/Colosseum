@@ -3844,7 +3844,7 @@ Window {
     function openUniverseAudio(item, keepUniverse) {
         if (!item) return
         if (item.medium === "audiobook" && item.workId && item.recordingId) {
-            openAudiobookBridge(item, "", null, false, keepUniverse ? item : null)
+            openAudiobookBridge(item, "", null, keepUniverse ? item : null)
             return
         }
         const target = UniverseAudio.vinylItem(item)
@@ -4183,8 +4183,8 @@ Window {
     }
     function routeDownloadItem(item) {
         if (item.world === "biblio" && Qt.platform.os === "android"
-                && !BiblioApi.readableDownloadedPath(item.path, true)) {
-            localLaunchToast.flash(qsTr("This device supports EPUB and PDF editions."), false)
+                && !BiblioApi.readableDownloadedPath(item.path)) {
+            localLaunchToast.flash(qsTr("Colosseum reads EPUB and PDF books."), false)
             return
         }
         win.closeDownloadsPage(false)
@@ -4314,7 +4314,8 @@ Window {
             "title": item.title || "Book",
             "author": item.author || "",
             "pairKey": item.id || "",
-            "openAudio": true
+            // The dock's audiobook picker is for listening; "Open book" is for reading.
+            "resume": { readAlongKey: pickerIntent && item.recordingKey || "" }
         })
         if (pickerIntent && sessionId && Sessions.activeId === sessionId && bookReaderLayer.active
                 && bookReaderLayer.status !== Loader.Error)
@@ -4804,9 +4805,8 @@ Window {
         })
     }
 
-    // ---- the reader: the FRESH reader (reader2 — native QML chrome over the vendored Anx
-    //      foliate paper) over everything (download-fed, never a stream). bookMeta stays on
-    //      the layer for the session/Continue records; the shell itself needs only the path
+    // ---- the reader: ReaderShell (Reader 4 and Read Along), or BiblioPdfReader for a PDF. bookMeta
+    //      stays on the layer for the session/Continue records; the shell itself needs only the path
     //      (it derives identity + resumes through Reader2Bridge/BookStores). ----
     function openBookReader(path, book) {
         if (!path) return
@@ -4996,10 +4996,10 @@ Window {
             const streams = typeof BookStreams !== "undefined" ? BookStreams : null
             const path = book.editionId
                 ? BiblioApi.downloadedEditionPath(book, typeof Books !== "undefined" ? Books : null,
-                    typeof BookTorrents !== "undefined" ? BookTorrents : null, Qt.platform.os === "android")
+                    typeof BookTorrents !== "undefined" ? BookTorrents : null)
                     || (streams ? streams.localBook(book.editionId, book.title) : "")
                 : r.path
-            if (path && (Qt.platform.os !== "android" || BiblioApi.readableDownloadedPath(path, true)))
+            if (BiblioApi.readableDownloadedPath(path))
                 win.openBookSession(path, book)
             else {
                 win.openBook(book)
@@ -5386,11 +5386,9 @@ Window {
     function closeListenWindow() {
         const id = Sessions.activeId
         if (Sessions.get(id).contentKind !== "audiobook") return
-        const reader = audiobookFlow.returnSessionId
         const vault = audiobookFlow.currentPage?.backToVault
         win.closeSession(id)
-        if (reader && Sessions.get(reader).id) Sessions.switchTo(reader)
-        else if (vault) win.returnToVault("audiobook")
+        if (vault) win.returnToVault("audiobook")
     }
 
     function openReadAlong(ebook, recordingKey, fromBook) {
@@ -5404,20 +5402,14 @@ Window {
         return openBookSession(path, meta)
     }
 
-    function openAudiobookBridge(bridge, recordingKey, jump, fromReader, cataloguePin) {
+    function openAudiobookBridge(bridge, recordingKey, jump, cataloguePin) {
         if (!bridge || (!bridge.workId && !recordingKey)) return
-        const origin = fromReader ? Sessions.activeId : ""
         if (worldStack.current !== "Biblio") openWorld("Biblio")
-        const alreadyOpen = audiobookFlow.active
         if (recordingKey) {
             if (!audiobookFlow.openListen(recordingKey, {
                     workId: bridge.workId, recordingId: bridge.recordingId, pairKey: bridge.pairKey
                 }, jump)) return
         } else audiobookFlow.openWork(bridge.workId, bridge.recordingId, null, cataloguePin)
-        if (fromReader) {
-            if (!alreadyOpen) audiobookFlow.returnSessionId = origin
-            if (!recordingKey) minimizeBookReader()
-        }
     }
 
     // ── Vault launch pillar (execution plan Slice 8): hand the app a local file ──
@@ -5969,15 +5961,6 @@ Window {
             if (bookReaderLayer.reuses(t.path)) {
                 bookReaderLayer.item.bookMeta = bookReaderLayer.bookMeta
                 bookReaderLayer.item.openBook(t.path, bookReaderLayer.bookMeta.resume?.readAlongKey || "")
-                if (bookReaderLayer.bookMeta.openAudio) {
-                    var audioPanelGeneration = win.vinylShellGeneration
-                    var audioPanelSessionId = rec.id
-                    Qt.callLater(function() {
-                        if (win.vinylProfileActive && win.vinylShellGeneration === audioPanelGeneration
-                                && Sessions.activeId === audioPanelSessionId && bookReaderLayer.item)
-                            bookReaderLayer.item.openAudioPanel()
-                    })
-                }
             } else bookReaderLayer.active = true
             // book precision: the reader restores its own saved position on reopen (resume seam).
         }
@@ -7739,7 +7722,7 @@ Window {
                 return item ? AudiobookBridge.describe(catalogue, audiobookFlow.downloads, item.bookDetails) : null
             })
             item.audiobookBridgeRequested.connect(function(bridge) {
-                win.openAudiobookBridge(bridge, bridge.recordingKey, null, false)
+                win.openAudiobookBridge(bridge, bridge.recordingKey, null)
             })
             item.audiobookListenRequested.connect(function(request) { audiobookFlow.listenLive(request) })
             item.failedStreams = Qt.binding(() => audiobookFlow.failedStreams)
@@ -7799,7 +7782,6 @@ Window {
         onClosePlayer: win.closeListenWindow()
         onReadRequested: (path, book) => win.openBookSession(path, book)
         onReadAlongRequested: (ebook, key) => win.openReadAlong(ebook, key)
-        onReturnToReaderRequested: (id) => { if (Sessions.get(id).id) Sessions.switchTo(id) }
         onReturnToVaultRequested: win.returnToVault("audiobook")
         onMinimizeRequested: win.minimizeShell()
         onFullscreenRequested: win.toggleFullscreenShell()
@@ -7881,7 +7863,7 @@ Window {
         property string bookPath: ""
         property var bookMeta: ({})
         // Biblio PDFs read in the comic reader (Agent 1, 2026-12-16, Hemanth's call): fixed pages
-        // with page fit, spreads and the filmstrip, instead of reader2's reflowing paper. Same
+        // with page fit, spreads and the filmstrip. Same
         // slot, same verbs, so sessions/minimize/Escape/TV focus are untouched.
         readonly property bool pdfBook: (bookPath.startsWith("content://") && bookMeta?.format === "pdf") || /\.pdf([?#].*)?$/i.test(bookPath)
         // A format switch reloads the slot, and onLoaded opens the book; the caller that set
@@ -7892,11 +7874,6 @@ Window {
             if (freshLoadPath.length && freshLoadPath === path) { freshLoadPath = ""; return false }
             return true
         }
-        // The FRESH reader (Task 16 swap): reader2/ReaderShell replaces the imported TB2
-        // foliate web-app. Contract mapping per the ratified plan: open(path, meta) →
-        // openBook(path) (meta stays on this layer for session records), closed() → the same
-        // session-aware close. minimized() (restored 2026-07-18 on Hemanth's call) parks the
-        // book as a taskbar tile via minimizeBookReader — the resume seam reopens it in place.
         source: pdfBook ? "comicreader/BiblioPdfReader.qml" : "reader2/ReaderShell.qml"
         onLoaded: {
             bookReaderLayer.freshLoadPath = bookReaderLayer.bookPath
@@ -7920,20 +7897,10 @@ Window {
                 if (Sessions.activeId !== refused) win.closeSession(refused)
             }
             item.openBook(bookReaderLayer.bookPath, bookReaderLayer.bookMeta.resume?.readAlongKey || "")
-            if (bookReaderLayer.bookMeta.openAudio)
-                Qt.callLater(function() {
-                    if (bookReaderLayer.item) bookReaderLayer.item.openAudioPanel()
-                })
-            else shellLayerFocus.enter(item)
+            shellLayerFocus.enter(item)
             item.closed.connect(win.closeBookReaderSession)
             item.minimized.connect(win.minimizeBookReader)
             item.fullscreenRequested.connect(win.toggleFullscreenShell)
-            item.findAudiobookRequested.connect(function(bridge) {
-                win.openAudiobookBridge(bridge, "", null, true)
-            })
-            item.openAudiobookPlayerRequested.connect(function(key, bridge, jump) {
-                win.openAudiobookBridge(bridge, key, jump, true)
-            })
         }
     }
 

@@ -31,3 +31,10 @@ pages['a game of thrones george r. r. martin'] = [{ title: 'A Game of Thrones', 
 api.bookCatalogue('A Game of Thrones', author, null, () => {});
 assert.deepEqual(queries, ['a game of thrones george r. r. martin'], 'no retry once the first search matches');
 console.log('audiobook_releases_title_retry_test PASS');
+
+// Every release costs a page: the ones that look right are read first.
+const read = [];
+api.search = (_, page, cb) => { cb({ rows: ['Dune Messiah', 'Dune (Part 1)', 'Dune'].map((title, i) => ({ title, author, slug: 'r' + i })) }); return { cancel() {} }; };
+api.fetchDetail = (slug, cb) => { read.push(slug); cb(null, 'http-502'); return { cancel() {} }; };
+api.bookCatalogue('Dune', author, row => row.title === 'Dune', () => {});
+assert.deepEqual(read, ['r2', 'r0', 'r1']);

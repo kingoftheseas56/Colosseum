@@ -42,7 +42,8 @@ signals:
 private:
     void ask();                                  // the torrent for its files
     void choose(const QVariantList &files);
-    void nextLink();                             // LibGen: the next link, or the next page of links
+    void askPages(const QList<QUrl> &pages);     // LibGen: every address at once, for its links
+    void nextLink();
     void fetch(const QUrl &url);
     void landed();
     void missed(const QString &reason);          // this try; there may be another
@@ -50,6 +51,7 @@ private:
     void stop();
     void drop();
     void prune() const;
+    void forget(QNetworkReply *reply);
     static QString nameOf(const QString &edition, const QString &title);
     bool torrent() const { return m_edition.size() == 40; }
 
@@ -58,7 +60,7 @@ private:
     QString m_root;
     QTimer m_retry, m_patience;                  // patience: since something last arrived
     QString m_edition, m_format, m_title, m_author, m_token;
-    QList<QUrl> m_pages;
+    QList<QNetworkReply *> m_pages;              // still to answer
     QStringList m_links;
     int m_index = -1;
     QNetworkReply *m_reply = nullptr;

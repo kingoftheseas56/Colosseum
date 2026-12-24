@@ -25,9 +25,6 @@ Item {
     signal closed()
     signal minimized()
     signal fullscreenRequested()
-    signal findAudiobookRequested(var bridge)
-    signal openAudiobookPlayerRequested(string key, var bridge, var jump)
-    function openAudioPanel() {}   // PDFs have no text layer, so no Read Along
 
     readonly property string bookKey: (typeof Reader2Bridge !== "undefined" && bookPath.length)
         ? L.durableBookKey(Reader2Bridge.bookKey(bookPath), bookMeta, Qt.platform.os) : bookPath

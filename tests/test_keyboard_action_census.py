@@ -18,8 +18,6 @@ RESIDUAL_CENSUS = {
     # and slider keys for these controls; the shared type is intentionally the
     # owner rather than a duplicate KeyboardAction in every reader surface.
     "qml/reader2/ReaderChrome.qml": (16, "DELEGATED_READER_PRIMITIVE", ["ReaderKeyboardArea"]),
-    "qml/reader2/BottomRail.qml": (4, "DELEGATED_READER_PRIMITIVE", ["ReaderKeyboardArea"]),
-    "qml/reader2/TopBar.qml": (1, "DELEGATED_READER_PRIMITIVE", ["ReaderKeyboardArea"]),
 
     # ComicReader uses the analogous reader-local pointer/keyboard primitive.
     "qml/comicreader/ComicReaderHud.qml": (14, "DELEGATED_COMIC_READER_PRIMITIVE", ["ComicReaderKeyboardArea"]),
@@ -46,7 +44,6 @@ RESIDUAL_CENSUS = {
     "qml/player2/controls/PlaybackStatsCard.qml": (1, "INERT_CAPTURE_LAYER", ["Absorb background clicks"]),
 
     # These are verification-only harness surfaces, not shipped app routes.
-    "qml/reader2/HarnessShelf.qml": (2, "TEST_HARNESS", ["bookChosen"]),
     "qml/player2/Harness.qml": (1, "TEST_HARNESS", ["shellToggle"]),
 
     # Main.qml selects this component only for the retired legacy WeebCentral
@@ -56,7 +53,7 @@ RESIDUAL_CENSUS = {
 
 
 def test_residual_census_is_complete_and_evidenced():
-    assert sum(row_count for row_count, _classification, _markers in RESIDUAL_CENSUS.values()) == 65
+    assert sum(row_count for row_count, _classification, _markers in RESIDUAL_CENSUS.values()) == 58
     for relative, (_row_count, _classification, markers) in RESIDUAL_CENSUS.items():
         path = ROOT / relative
         assert path.exists(), f"census file disappeared: {relative}"

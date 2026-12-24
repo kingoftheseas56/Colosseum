@@ -130,14 +130,6 @@ QtObject {
             check(L.errorDisposition(undefined, 1, false) === "open-fail", "errorDisposition: unstamped pre-ready (boot failure) -> surface")
             check(L.errorDisposition(undefined, 1, true) === "operational", "errorDisposition: unstamped while ready -> trace")
 
-            // 4. railState — pure view model for Task 7's rail.
-            var rail = L.railState({ percent: 42, pageInChapter: 3, pagesInChapter: 10 }, 5)
-            check(rail.fillPct === 42, "railState: fillPct = percent")
-            check(rail.label.indexOf("3") >= 0 && rail.label.indexOf("10") >= 0, "railState: label carries page/total")
-            var rail2 = L.railState({}, 0)
-            check(rail2.fillPct === 0, "railState: empty -> fillPct 0")
-            check(rail2.label === "", "railState: empty -> no label")
-
             // 5. revealReducer — comic-reader doctrine. The chrome wakes ONLY on a
             // deliberate reach (edge band → enterBar), the book-open beat / a toggle, or a
             // panel; there is NO "move" event, so body movement can never wake it.
@@ -189,137 +181,11 @@ QtObject {
                   && sKey.pinned === sWake.pinned && sKey.frozen === sWake.frozen,
                   "reveal: unknown/key event leaves state unchanged")
 
-            // 6. railTicks — chapter marks: ascending fractions strictly inside (0,1).
-            var tk = L.railTicks(null, 5)
-            check(tk.length === 4, "railTicks: sections=5 -> 4 interior marks")
-            var asc = true, inRange = true, prevF = -1
-            for (var ti = 0; ti < tk.length; ti++) {
-                if (!(tk[ti] > 0 && tk[ti] < 1)) inRange = false
-                if (!(tk[ti] > prevF)) asc = false
-                prevF = tk[ti]
-            }
-            check(inRange, "railTicks: all fractions in (0,1)")
-            check(asc, "railTicks: strictly ascending")
-            var tkToc = L.railTicks([{ fraction: 0.6 }, { fraction: 0.2 }, { fraction: 0.9 }], 0)
-            check(tkToc.length === 3 && tkToc[0] === 0.2 && tkToc[2] === 0.9, "railTicks: explicit fractions sorted")
-            check(L.railTicks([], 0).length === 0, "railTicks: empty -> []")
-            // ALL-OR-NOTHING: a MIXED toc (some entries resolve a fraction, some don't) must
-            // NOT draw the sparse resolved subset — the whole set falls back to even spacing.
-            var tkMixed = L.railTicks([{ fraction: 0.3 }, { label: "x" }, { fraction: 0.7 }], 0)
-            check(tkMixed.length === 2 && Math.abs(tkMixed[0] - 1 / 3) < 1e-9 && Math.abs(tkMixed[1] - 2 / 3) < 1e-9,
-                  "railTicks: mixed toc -> even spacing for the whole set (not the resolved subset)")
-            // an out-of-range fraction (>=1) counts as a gap → whole set falls back too.
-            var tkBad = L.railTicks([{ fraction: 0.5 }, { fraction: 1.0 }], 0)
-            check(tkBad.length === 1 && Math.abs(tkBad[0] - 0.5) < 1e-9, "railTicks: out-of-range fraction -> even fallback")
-            // EVERY entry resolves → the true-fraction fast-path (sorted).
-            var tkAll = L.railTicks([{ fraction: 0.25 }, { fraction: 0.5 }, { fraction: 0.75 }], 0)
-            check(tkAll.length === 3 && tkAll[0] === 0.25 && tkAll[2] === 0.75, "railTicks: every entry has fraction -> real ticks")
-
-            // 6b. selectionMenuPos — clamp the popover card inside the frame; above else below.
-            // above the selection when there's room (sel high on the page):
-            var pA = L.selectionMenuPos({ x: 500, y: 400, w: 120, h: 20 }, 1280, 720, 180, 44, 12, 10)
-            check(pA.y === 400 - 44 - 12, "selMenuPos: placed ABOVE when room (y = sy - cardH - gap)")
-            check(pA.x === 500 + 60 - 90, "selMenuPos: horizontally centered on the selection")
-            // no room above (sel near the top) → placed BELOW.
-            var pB = L.selectionMenuPos({ x: 500, y: 4, w: 120, h: 20 }, 1280, 720, 180, 44, 12, 10)
-            check(pB.y === 4 + 20 + 12, "selMenuPos: placed BELOW when no room above")
-            // far-right selection → x clamped so the card never spills past the right margin.
-            var pC = L.selectionMenuPos({ x: 1270, y: 400, w: 8, h: 20 }, 1280, 720, 180, 44, 12, 10)
-            check(pC.x === 1280 - 180 - 10, "selMenuPos: right edge clamps x to frameW - cardW - margin")
-            // far-left selection → x clamped to the left margin.
-            var pD = L.selectionMenuPos({ x: 0, y: 400, w: 8, h: 20 }, 1280, 720, 180, 44, 12, 10)
-            check(pD.x === 10, "selMenuPos: left edge clamps x to margin")
-            var pNull = L.selectionMenuPos(null, 1280, 720, 180, 44, 12, 10)
-            check(Number.isFinite(pNull.x) && Number.isFinite(pNull.y), "selMenuPos: null-safe (finite x,y)")
-
             // 7. authorText — normalize foliate metadata.author shapes.
             check(L.authorText({ author: "Herman Melville" }) === "Herman Melville", "authorText: string")
             check(L.authorText({ author: [{ name: "A" }, { name: "B" }] }) === "A, B", "authorText: array of {name}")
             check(L.authorText({ author: ["X", "Y"] }) === "X, Y", "authorText: array of strings")
             check(L.authorText({}) === "", "authorText: missing -> ''")
-
-            // 8. tocRowState — Contents row dimming (index-based, from relocated.tocIndex).
-            check(L.tocRowState(0, 2) === "read", "tocRowState: before current -> read")
-            check(L.tocRowState(2, 2) === "current", "tocRowState: at current -> current")
-            check(L.tocRowState(3, 2) === "unread", "tocRowState: after current -> unread")
-            check(L.tocRowState(0, -1) === "unread", "tocRowState: unknown current (-1) -> all unread")
-            check(L.tocRowState(5, undefined) === "unread", "tocRowState: undefined current -> unread")
-
-            // 9. bookmarkRow — tolerant of the old-reader shape AND reader2's write shape.
-            var bmNew = L.bookmarkRow({ id: "b1", locator: { cfi: "epubcfi(/6/4)", href: "h", fraction: 0.2 },
-                                       label: "Loomings", snippet: "Page 4 of 18", page: 4 })
-            check(bmNew.id === "b1", "bookmarkRow: id")
-            check(bmNew.cfi === "epubcfi(/6/4)", "bookmarkRow: cfi from locator")
-            check(bmNew.where === "Loomings", "bookmarkRow: where = label")
-            check(bmNew.snippet === "Page 4 of 18", "bookmarkRow: snippet detail line")
-            // old-reader record where label === snippet: don't render the same string twice.
-            var bmOld = L.bookmarkRow({ id: "b2", locator: { cfi: "c" }, label: "Ch 1 · 41%", snippet: "Ch 1 · 41%" })
-            check(bmOld.where === "Ch 1 · 41%" && bmOld.snippet === "", "bookmarkRow: label==snippet -> no duplicate snippet")
-            var bmEmpty = L.bookmarkRow(null)
-            check(bmEmpty.cfi === "" && bmEmpty.where === "" && bmEmpty.snippet === "", "bookmarkRow: null-safe")
-
-            // 10. highlightRow — old annotations.json shape + a value/locator variant.
-            var hl = L.highlightRow({ id: "a1", cfi: "epubcfi(/6/8)", text: "Call me Ishmael.",
-                                     color: "#FEF3BD", note: "famous line", chapterLabel: "Loomings" })
-            check(hl.id === "a1", "highlightRow: id")
-            check(hl.cfi === "epubcfi(/6/8)", "highlightRow: cfi")
-            check(hl.where === "Loomings", "highlightRow: where = chapterLabel")
-            check(hl.text === "Call me Ishmael.", "highlightRow: text quote")
-            check(hl.note === "famous line", "highlightRow: note")
-            check(hl.color === "#FEF3BD", "highlightRow: color")
-            var hlValue = L.highlightRow({ id: "a2", value: "epubcfi(/6/9)", text: "t" })
-            check(hlValue.cfi === "epubcfi(/6/9)", "highlightRow: cfi from value field")
-            var hlEmpty = L.highlightRow(null)
-            check(hlEmpty.cfi === "" && hlEmpty.text === "" && hlEmpty.note === "", "highlightRow: null-safe")
-
-            // 11. stripTags — HTML → plain text (dict definitions + footnote fragments).
-            check(L.stripTags("<b>hello</b> <i>world</i>") === "hello world", "stripTags: drops tags")
-            check(L.stripTags("a&amp;b &lt;c&gt; &quot;d&quot;") === 'a&b <c> "d"', "stripTags: decodes entities")
-            check(L.stripTags("  spaced   \n out  ") === "spaced out", "stripTags: collapses whitespace")
-            check(L.stripTags("caf&#233;") === "café", "stripTags: numeric entity")
-            check(L.stripTags(null) === "", "stripTags: null-safe")
-            check(L.stripTags("<a href='x'>link</a> text") === "link text", "stripTags: anchor with attrs")
-            check(L.stripTags("suddenly<style>.mw-parser-output .defdate{font-size:smaller}</style>") === "suddenly",
-                  "stripTags: drops <style> block AND its CSS content (Wiktionary defdate)")
-            check(L.stripTags("a<script>var x=1<3;</script>b") === "a b",
-                  "stripTags: drops <script> block AND its content")
-
-            // 12. firstWord — the single word to define (Wiktionary REST is single-word).
-            check(L.firstWord("whale") === "whale", "firstWord: single word")
-            check(L.firstWord("  the great whale ") === "the", "firstWord: first of many, trimmed")
-            check(L.firstWord("“whale,”") === "whale", "firstWord: strips curly quotes + comma")
-            check(L.firstWord("(portentous)") === "portentous", "firstWord: strips parens")
-            check(L.firstWord("well-being of") === "well-being", "firstWord: keeps internal hyphen")
-            check(L.firstWord("don't") === "don't", "firstWord: keeps internal apostrophe")
-            check(L.firstWord("   ") === "", "firstWord: whitespace-only -> ''")
-            check(L.firstWord(null) === "", "firstWord: null-safe")
-
-            // 13. dictParse — Wiktionary REST JSON → normalized entries (HTML stripped).
-            var djson = JSON.stringify({
-                en: [
-                    { partOfSpeech: "Noun", definitions: [
-                        { definition: "A very large <a href='x'>marine mammal</a>." },
-                        { definition: "" },
-                        { definition: "Something &amp; big." } ] },
-                    { partOfSpeech: "Verb", definitions: [ { definition: "To hunt whales." } ] }
-                ]
-            })
-            var parsed = L.dictParse(djson)
-            check(parsed.length === 2, "dictParse: two POS entries")
-            check(parsed[0].partOfSpeech === "Noun", "dictParse: partOfSpeech")
-            check(parsed[0].definitions.length === 2, "dictParse: drops empty definition")
-            check(parsed[0].definitions[0] === "A very large marine mammal.", "dictParse: strips HTML in definition")
-            check(parsed[0].definitions[1] === "Something & big.", "dictParse: decodes entity in definition")
-            check(parsed[1].definitions[0] === "To hunt whales.", "dictParse: second entry")
-            // accepts an already-parsed object too, not just a JSON string.
-            check(L.dictParse({ en: [{ partOfSpeech: "Noun", definitions: [{ definition: "x" }] }] }).length === 1,
-                  "dictParse: accepts a parsed object")
-            check(L.dictParse("not json").length === 0, "dictParse: bad JSON -> []")
-            check(L.dictParse({ fr: [] }).length === 0, "dictParse: no 'en' -> []")
-            check(L.dictParse(null).length === 0, "dictParse: null -> []")
-            // an entry whose definitions are all empty is dropped entirely.
-            check(L.dictParse({ en: [{ partOfSpeech: "Noun", definitions: [{ definition: "" }] }] }).length === 0,
-                  "dictParse: entry with only-empty definitions dropped")
 
             // 14. appearance model (Task 10) — pure knobs over the paper.
             // defaults: the ratified starting point (Literata is the default typeface now).
@@ -411,21 +277,6 @@ QtObject {
             var stNoBook = L.applyStorePatch({ defaults: L.appearanceDefaults(), books: {} }, "", "sizePct", 130)
             check(stNoBook.defaults.sizePct === 130 && JSON.stringify(stNoBook.books) === "{}", "patch: empty bookId -> defaults, no book patch")
 
-            // useAsDefaultStore: effective becomes defaults; this book's patch clears; others keep theirs.
-            var stU = { defaults: L.appearanceDefaults(), books: { b1: { theme: "paper", sizePct: 150 }, b2: { justify: false } } }
-            var stU2 = L.useAsDefaultStore(stU, "b1")
-            check(stU2.defaults.theme === "paper" && stU2.defaults.sizePct === 150, "useAsDefault: effective -> defaults")
-            check(stU2.books.b1 === undefined, "useAsDefault: this book's patch cleared")
-            check(stU2.books.b2.justify === false, "useAsDefault: other books keep their tuning")
-
-            // resetBookStore: delete this book's patch only.
-            var stR = L.resetBookStore(stU, "b1")
-            check(stR.books.b1 === undefined && stR.books.b2.justify === false, "resetBook: only b1 cleared")
-            check(stR.defaults.theme === "night", "resetBook: defaults untouched")
-
-            // initialAppearance still works for old callers (routes through the store now).
-            check(L.initialAppearance({ reader2: { theme: "sepia" } }).theme === "sepia", "initialAppearance: legacy compat kept")
-
             // 15b. themes: contrast + custom; darkness; contrast ratio; HSL helpers.
             check(L.themeColors("contrast").bg === "#000000" && L.themeColors("contrast").fg === "#ffffff", "themeColors: contrast")
             var aCust = L.mergeAppearance(L.appearanceDefaults(), { theme: "custom", customPage: "#f0ead6", customInk: "#222222" })
@@ -438,17 +289,6 @@ QtObject {
             check(L.isDarkAppearance(L.mergeAppearance(L.appearanceDefaults(), { theme: "contrast" })) === true, "isDarkAppearance: contrast is dark")
             check(L.isDarkAppearance(aCust) === false, "isDarkAppearance: custom judged by page luminance (light page)")
             check(L.isDarkAppearance(L.mergeAppearance(aCust, { customPage: "#101014" })) === true, "isDarkAppearance: dark custom page")
-
-            // WCAG contrast ratio: black/white == 21; low-contrast pair flags under 4.5.
-            check(Math.round(L.contrastRatio("#000000", "#ffffff")) === 21, "contrastRatio: black on white == 21")
-            check(L.contrastRatio("#777777", "#888888") < 4.5, "contrastRatio: near-identical grays < 4.5")
-            check(L.contrastRatio("#111013", "#eee9de") >= 4.5, "contrastRatio: night pairing comfortable")
-
-            // HSL round-trip (for the custom-colour sliders).
-            check(L.hslToHex(0, 0, 100) === "#ffffff" && L.hslToHex(0, 0, 0) === "#000000", "hslToHex: extremes")
-            check(L.hslToHex(0, 100, 50) === "#ff0000", "hslToHex: pure red")
-            var hsl = L.hexToHsl("#ff0000")
-            check(hsl.h === 0 && hsl.s === 100 && hsl.l === 50, "hexToHsl: pure red round-trip")
 
             // 15c. appearanceToPaper: the parity payload.
             var pFull = L.appearanceToPaper(L.mergeAppearance(L.appearanceDefaults(), {
@@ -486,44 +326,8 @@ QtObject {
             check(mBase.theme === "night", "mergeAppearance: original not mutated (pure)")
             check(L.mergeAppearance(null, { sizePx: 22 }).sizePx === 22, "mergeAppearance: null prev -> patch only")
 
-            // initialAppearance: reads back settings.reader2, else courtesy-seeds theme from the
-            // old flat `theme`, else the ratified default — the store-boundary logic.
-            var iRead = L.initialAppearance({ theme: "sepia", reader2: { theme: "slate", sizePx: 22 } })
-            check(iRead.theme === "slate" && iRead.sizePct === 120, "initialAppearance: reader2 sub-object wins")
-            check(iRead.font === "literata", "initialAppearance: reader2 merged over defaults (missing key filled)")
-            var iSeed = L.initialAppearance({ theme: "sepia" })      // old flat key only, first run
-            check(iSeed.theme === "sepia", "initialAppearance: first run courtesy-seeds theme from old flat key")
-            check(iSeed.font === "literata" && iSeed.sizePct === 100, "initialAppearance: seed keeps the rest of the defaults")
-            check(L.initialAppearance({ theme: "not-a-theme" }).theme === "night", "initialAppearance: unknown old theme -> default night")
-            check(L.initialAppearance({}).theme === "night", "initialAppearance: empty settings -> default night")
-            check(L.initialAppearance(null).theme === "night", "initialAppearance: null-safe -> default night")
-
             // appearanceDefaults now carries the ruler band POSITION (Task 11).
             check(ad.rulerYPct === 40, "appearanceDefaults: rulerYPct default 40")
-
-            // 15. search-row shaping (Task 11) — escape + gold-mark the excerpt pieces.
-            var ex = { pre: "the great ", match: "whale", post: " himself" }
-            var se = L.searchExcerpt(ex)
-            check(se.pre === "the great " && se.match === "whale" && se.post === " himself", "searchExcerpt: passes {pre,match,post}")
-            var seBare = L.searchExcerpt("just a string")
-            check(seBare.pre === "" && seBare.match === "just a string" && seBare.post === "", "searchExcerpt: bare string -> all in match")
-            var seNull = L.searchExcerpt(null)
-            check(seNull.pre === "" && seNull.match === "" && seNull.post === "", "searchExcerpt: null-safe")
-            // searchRowStyled: order preserved, match wrapped in the passed-in gold color.
-            var styled = L.searchRowStyled(ex, "#F0C24A")
-            check(styled === 'the great <font color="#F0C24A">whale</font> himself', "searchRowStyled: pre + gold match + post")
-            // HTML in any piece is ESCAPED so it can't break the StyledText markup.
-            var styledEsc = L.searchRowStyled({ pre: "a < b & ", match: "<x>", post: ' "y"' }, "#F0C24A")
-            check(styledEsc === 'a &lt; b &amp; <font color="#F0C24A">&lt;x&gt;</font> &quot;y&quot;', "searchRowStyled: escapes < & > \" in every piece")
-            // gold color comes from the caller (QML passes Theme.gold); default when absent.
-            check(L.searchRowStyled({ pre: "", match: "m", post: "" }).indexOf('color="#F0C24A"') >= 0, "searchRowStyled: default gold when no color passed")
-            check(L.searchRowStyled({ pre: "", match: "m", post: "" }, "#abcdef") === '<font color="#abcdef">m</font>', "searchRowStyled: uses the passed color")
-
-            // searchCountText: "N results" / singular / "300+ results" when capped.
-            check(L.searchCountText(28, false) === "28 results", "searchCountText: plural")
-            check(L.searchCountText(1, false) === "1 result", "searchCountText: singular")
-            check(L.searchCountText(0, false) === "0 results", "searchCountText: zero")
-            check(L.searchCountText(300, true) === "300+ results", "searchCountText: capped -> N+ results")
 
             // 16. rulerGeometry (Task 11) — band + scrim layout, clamped on-screen.
             var g1 = L.rulerGeometry(40, 92, 720)
@@ -545,56 +349,6 @@ QtObject {
             // zero / non-finite height is null-safe (no NaN).
             var g5 = L.rulerGeometry(40, 92, 0)
             check(Number.isFinite(g5.bandTop) && Number.isFinite(g5.botScrimH), "rulerGeometry: zero height is finite-safe")
-
-            // 17. chapterFor (Task 13) — read-along chapter matching, three tiers.
-            var bToc = [ { label: "Chapter 1" }, { label: "Chapter 2" },
-                         { label: "Chapter 3" }, { label: "Chapter 4" } ]
-            var aCh  = [ { label: "1. Loomings" }, { label: "2. The Carpet-Bag" },
-                         { label: "3. The Spouter-Inn" }, { label: "4. The Counterpane" } ]
-            // exact chapter-NUMBER title match: book "Chapter 3" ↔ audio "3. The Spouter-Inn".
-            check(L.chapterFor(2, bToc, aCh) === 2, "chapterFor: number/title match (Chapter 3 -> '3. ...')")
-            check(L.chapterFor(0, bToc, aCh) === 0, "chapterFor: number/title match (Chapter 1 -> '1. ...')")
-            // TEXT title match — audio order swapped, paired by normalized title (no numbers).
-            var bToc2 = [ { label: "Loomings" }, { label: "The Spouter-Inn" } ]
-            var aCh2  = [ { label: "The Spouter-Inn" }, { label: "Loomings" } ]
-            check(L.chapterFor(0, bToc2, aCh2) === 1, "chapterFor: text title match finds swapped order (Loomings)")
-            check(L.chapterFor(1, bToc2, aCh2) === 0, "chapterFor: text title match (The Spouter-Inn -> idx 0)")
-            // ORDINAL fallback — titles share nothing, counts equal → same index.
-            var bToc3 = [ { label: "Alpha" }, { label: "Beta" }, { label: "Gamma" } ]
-            var aCh3  = [ { label: "Track One" }, { label: "Track Two" }, { label: "Track Three" } ]
-            check(L.chapterFor(1, bToc3, aCh3) === 1, "chapterFor: ordinal fallback (no title match, same index)")
-            check(L.chapterFor(2, bToc3, aCh3) === 2, "chapterFor: ordinal fallback (last index)")
-            // PROPORTIONAL fallback — book has MORE chapters than the audiobook.
-            var bToc4 = []; for (var bi = 0; bi < 10; bi++) bToc4.push({ label: "C" + bi })
-            var aCh4  = [ { label: "P1" }, { label: "P2" }, { label: "P3" }, { label: "P4" } ]
-            check(L.chapterFor(8, bToc4, aCh4) === 3, "chapterFor: proportional (book 8/10 -> audio 3/4)")
-            check(L.chapterFor(3, bToc4, aCh4) === 3, "chapterFor: ordinal wins while index is in audio range (book 3 -> audio 3)")
-            check(L.chapterFor(4, bToc4, aCh4) === 1, "chapterFor: proportional once past audio range (book 4/10 -> audio 1/4)")
-            // ROMAN numerals normalize: book "Chapter IV" ↔ audio "4 — ...".
-            check(L.chapterFor(0, [ { label: "Chapter IV" } ],
-                               [ { label: "1" }, { label: "2" }, { label: "3" }, { label: "4 — The Counterpane" } ]) === 3,
-                  "chapterFor: roman 'Chapter IV' -> audio '4 ...'")
-            // string entries (not objects) are tolerated.
-            check(L.chapterFor(1, [ "Chapter 1", "Chapter 2" ], [ "1 a", "2 b", "3 c" ]) === 1,
-                  "chapterFor: bare-string entries pair by number")
-            // degenerate / empty inputs are safe.
-            check(L.chapterFor(0, bToc, []) === -1, "chapterFor: no audio chapters -> -1")
-            check(L.chapterFor(-1, bToc, aCh) === -1, "chapterFor: unknown book chapter (-1) -> -1")
-            check(L.chapterFor(0, null, aCh) === 0, "chapterFor: null bookToc -> ordinal (index 0)")
-            check(L.chapterFor(5, [], aCh) === 3, "chapterFor: empty toc, i beyond audio -> proportional clamps to last")
-
-            // 18. Audio-card / transport text shapers (Task 13).
-            check(L.audiobookMetaLine(135, 0) === "135 chapters", "audiobookMetaLine: chapters only when no duration")
-            check(L.audiobookMetaLine(1, 0) === "1 chapter", "audiobookMetaLine: singular chapter")
-            check(L.audiobookMetaLine(135, 75840) === "21 h 04 m · 135 chapters", "audiobookMetaLine: duration + chapters")
-            check(L.audiobookMetaLine(3, 600) === "10 min · 3 chapters", "audiobookMetaLine: sub-hour duration")
-            check(L.audiobookTimeLine("Chapter 1 — Loomings", 252, 1350) === "Chapter 1 — Loomings · 4:12 / 22:30",
-                  "audiobookTimeLine: chapter + times")
-            check(L.audiobookTimeLine("", 0, 0) === "", "audiobookTimeLine: empty when nothing known")
-            check(L.audiobookTimeLine("Only label", 0, 0) === "Only label", "audiobookTimeLine: label alone when no duration")
-            check(L.speedLabel(1) === "1.0×", "speedLabel: 1 -> 1.0×")
-            check(L.speedLabel(1.5) === "1.5×", "speedLabel: 1.5 -> 1.5×")
-            check(L.speedLabel(1.25) === "1.25×", "speedLabel: 1.25 -> 1.25×")
 
             check(typeof L.durableBookKey === "function", "durable book identity helper exists")
             if (typeof L.durableBookKey === "function") {

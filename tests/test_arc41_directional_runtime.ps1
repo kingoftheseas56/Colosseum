@@ -30,13 +30,6 @@ $families = @(
         SettingsSeed = $false
     },
     [pscustomobject]@{
-        Name = "family2-reader-long-scroll"
-        Scenario = "tests\lanista_scenarios\arc41_reader_long_scroll.json"
-        Seed = "tests\lanista-seeds\biblio-long-epub-v1"
-        Scale = $null
-        SettingsSeed = $false
-    },
-    [pscustomobject]@{
         Name = "family3-biblio-poster-route-return"
         Scenario = "tests\lanista_scenarios\arc41_biblio_poster_route_return.json"
         Seed = "tests\lanista-seeds\biblio-downloaded-epub-v1"

@@ -11,7 +11,6 @@
   // The reading typefaces ship inside the QML runtime bundle, not beside this page.
   window.colosseumFontBase = '/assets/colosseum-runtime/assets/fonts/'
   window.bridge = {
-    epubOnly: true,
     touchTaps: true,
     paperEvent(name, json) {
       const payload = JSON.parse(json)

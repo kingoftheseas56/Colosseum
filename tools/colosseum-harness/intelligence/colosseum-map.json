@@ -7746,7 +7746,8 @@
         "qml/BiblioLocalCopies.qml",
         "qml/BiblioMatchPicker.qml",
         "qml/AudiobookBridgeData.js",
-        "qml/BiblioBookRail.qml"
+        "qml/BiblioBookRail.qml",
+        "qml/AudiobookReleases.js"
       ],
       "entry_points": [
         "qml/BiblioBook.qml",
@@ -10465,7 +10466,6 @@
         "book reader",
         "ebook reader",
         "EPUB reader",
-        "Foliate reader",
         "Android ebook reader",
         "reader chrome",
         "book bookmarks",
@@ -10480,25 +10480,12 @@
         "native/reader2",
         "native/reader",
         "native/platform/android/src/org/colosseum/reader",
-        "qml/reader2/AppearancePanel.qml",
-        "qml/reader2/AudioGlyph.qml",
-        "qml/reader2/BottomRail.qml",
-        "qml/reader2/DictCard.qml",
-        "qml/reader2/FootnoteCard.qml",
-        "qml/reader2/Harness.qml",
-        "qml/reader2/HarnessShelf.qml",
-        "qml/reader2/LeftPanel.qml",
         "qml/reader2/Paper.qml",
         "qml/reader2/ReaderChrome.qml",
         "qml/reader2/ReaderKeyboardArea.qml",
-        "qml/reader2/ReaderKeyboardCollectionController.qml",
-        "qml/reader2/ReaderKeyboardScrollController.qml",
         "qml/reader2/ReaderShell.qml",
         "qml/reader2/RulerOverlay.qml",
-        "qml/reader2/SearchSheet.qml",
-        "qml/reader2/SelectionMenu.qml",
-        "qml/reader2/Theme.qml",
-        "qml/reader2/TopBar.qml"
+        "qml/reader2/Theme.qml"
       ],
       "entry_points": [
         "qml/reader2/ReaderShell.qml",
@@ -10506,27 +10493,14 @@
       ],
       "qml_files": [
         "qml/reader2/AndroidPaper.qml",
-        "qml/reader2/AppearancePanel.qml",
-        "qml/reader2/AudioGlyph.qml",
-        "qml/reader2/BottomRail.qml",
-        "qml/reader2/DictCard.qml",
-        "qml/reader2/FootnoteCard.qml",
-        "qml/reader2/LeftPanel.qml",
         "qml/reader2/Paper.qml",
         "qml/reader2/ReaderChrome.qml",
         "qml/reader2/ReaderKeyboardArea.qml",
-        "qml/reader2/ReaderKeyboardCollectionController.qml",
-        "qml/reader2/ReaderKeyboardScrollController.qml",
         "qml/reader2/ReaderOverlay.qml",
         "qml/reader2/ReaderPaper.qml",
         "qml/reader2/ReaderShell.qml",
         "qml/reader2/RulerOverlay.qml",
-        "qml/reader2/SearchSheet.qml",
-        "qml/reader2/SelectionMenu.qml",
-        "qml/reader2/Theme.qml",
-        "qml/reader2/TopBar.qml",
-        "qml/reader2/Harness.qml",
-        "qml/reader2/HarnessShelf.qml"
+        "qml/reader2/Theme.qml"
       ],
       "host": {
         "path": "qml/Main.qml",
@@ -10539,7 +10513,7 @@
           "name": "ReaderShell",
           "path": "qml/reader2/ReaderShell.qml",
           "confidence": "observed",
-          "responsibility": "Production reader root: publication lifecycle, progress, reader state, pairing, read-along and manual sync points.",
+          "responsibility": "Production reader root: opens Reader 4 for reading, publication lifecycle, progress, pairing and Read Along.",
           "provenance": [
             {
               "path": "qml/reader2/ReaderShell.qml",
@@ -10547,7 +10521,7 @@
             },
             {
               "path": "qml/reader2/ReaderShell.qml",
-              "contains": "function saveManualSyncPoint()"
+              "contains": "function openNativeReader("
             }
           ]
         },
@@ -10591,23 +10565,11 @@
           "name": "ReaderChrome",
           "path": "qml/reader2/ReaderChrome.qml",
           "confidence": "observed",
-          "responsibility": "Owns chrome reveal, focus, sheet navigation and slim audiobook control bar.",
+          "responsibility": "Read Along's chrome: reveal, focus and the slim audiobook control bar.",
           "provenance": [
             {
               "path": "qml/reader2/ReaderChrome.qml",
-              "contains": "function leaveSheetOnPick()"
-            }
-          ]
-        },
-        {
-          "name": "LeftPanel",
-          "path": "qml/reader2/LeftPanel.qml",
-          "confidence": "observed",
-          "responsibility": "Contents, bookmark and Audio tab controls, recording selection, chapter scrubbing and manual sync point actions.",
-          "provenance": [
-            {
-              "path": "qml/reader2/LeftPanel.qml",
-              "contains": "signal saveManualSyncPointRequested()"
+              "contains": "function closeAnyPanel()"
             }
           ]
         },
@@ -10720,12 +10682,6 @@
         "tests/android_reader_boot_test.mjs",
         "tests/android_reader_fonts_test.mjs",
         "tests/android_reader_gesture_cancel_test.mjs",
-        "tests/android_reader_selection_touch_test.mjs",
-        "tests/reader2_paper_text_test.mjs",
-        "tests/reader2_pdf_location_test.mjs",
-        "tests/reader2_pdf_search_test.mjs",
-        "tests/qml/tst_android_reader_overlay_focus.qml",
-        "tests/qml/tst_android_beta_reader_touch.qml",
         "tests/qml/tst_reader_keyboard_area_events.qml",
         "tests/qml/tst_reader_keyboard_visibility.qml",
         "tests/qml/tst_reader_audiobook_bar.qml",
@@ -10733,13 +10689,12 @@
       ],
       "lanista_scenarios": [
         "tests/lanista_scenarios/biblio_downloaded_epub_read_journey.json",
-        "tests/lanista_scenarios/arc41_reader_long_scroll.json",
         "tests/lanista_scenarios/function0007_reader2_hot_switch.json",
         "tests/lanista_scenarios/function0007_reader2_ui_smoke.json"
       ],
       "context": [],
       "platform_constraints": [
-        "Desktop uses Paper.qml / Qt WebEngine; Android loads AndroidPaper.qml and native AndroidEbookRenderer rather than importing QtWebEngine.",
+        "Desktop reads in Reader 4 (native/reader4); Paper.qml / Qt WebEngine is only the Read Along page. Android loads AndroidPaper.qml and native AndroidEbookRenderer rather than importing QtWebEngine.",
         "Android native WebView overlays need native chrome windows; full-screen scene sheets hide the paper, while appearance uses a native overlay to keep the live page visible.",
         "Android touch selection targets and soft keyboard overlap differ from desktop; top bar hides desktop window actions and switches to compact layout below 600 logical pixels."
       ],
@@ -10752,8 +10707,6 @@
       ],
       "related_files": [
         "qml/reader2/qmldir",
-        "qml/reader2/Harness.qml",
-        "qml/reader2/HarnessShelf.qml",
         "native/reader2/Reader2Bridge.h",
         "native/reader2/AndroidEbookRenderer.h",
         "native/platform/android/src/org/colosseum/reader/AndroidEbookHost.java",
@@ -11039,14 +10992,12 @@
         "qml/audiobook/AudiobookControlBar.qml",
         "qml/audiobook/AudiobookJumpOffer.qml",
         "qml/audiobook/AudiobookChapterLabels.js",
-        "qml/audiobook/ChapterMatch.js",
         "qml/AudiobookBridgeData.js",
         "native/AudioPairingStore.h"
       ],
       "entry_points": [
         "qml/AudiobookSession.qml",
-        "qml/audiobook/AudiobookControlBar.qml",
-        "qml/audiobook/ChapterMatch.js"
+        "qml/audiobook/AudiobookControlBar.qml"
       ],
       "owners": [
         {
@@ -11082,18 +11033,6 @@
             {
               "path": "qml/AudiobookBridgeData.js",
               "contains": "function describe(catalogue, downloads, book, pairing)"
-            }
-          ]
-        },
-        {
-          "name": "ChapterMatch",
-          "path": "qml/audiobook/ChapterMatch.js",
-          "confidence": "observed",
-          "responsibility": "Conservative chapter-title sequence alignment; requires sufficient unique ordered matches, otherwise no automatic alignment.",
-          "provenance": [
-            {
-              "path": "qml/audiobook/ChapterMatch.js",
-              "contains": "function match(audioChapterModel, ebookTocRows)"
             }
           ]
         },
@@ -11143,7 +11082,6 @@
         "tests/qml/tst_audiobook_activity.qml",
         "tests/qml/tst_audiobook_player_polish.qml",
         "tests/qml/tst_audiobook_wiring_w3.qml",
-        "tests/audiobook_chapter_match_test.mjs",
         "tests/audiobook_bridge_data_test.mjs",
         "tests/audiobook_terminal_state_test.mjs",
         "tests/vinyl_audiobook_handoff_test.mjs"
@@ -13206,15 +13144,6 @@
       ],
       "ctests": [
         {
-          "name": "colosseum.qml.audiobook_book_page",
-          "labels": [
-            "unit",
-            "qml",
-            "audiobook",
-            "regression"
-          ]
-        },
-        {
           "name": "colosseum.qml.audiobook_flow",
           "labels": [
             "unit",
@@ -13611,14 +13540,14 @@
           ]
         },
         {
-          "name": "AudiobookFlow recovery",
+          "name": "AudiobookFlow",
           "path": "qml/AudiobookFlow.qml",
           "confidence": "observed",
-          "responsibility": "Tracks in-memory smart intent tokens and retries exact failed attempts or escalates to explicit choice.",
+          "responsibility": "Opens audiobook recordings, streams and the player from the book page.",
           "provenance": [
             {
               "path": "qml/AudiobookFlow.qml",
-              "contains": "function reconcileSmartDownloads()"
+              "contains": "function listenLive(request)"
             }
           ]
         }

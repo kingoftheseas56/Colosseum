@@ -9,10 +9,6 @@ Rectangle {
     id: root
     required property var session
     property bool compact: false
-    property bool readerMode: false
-    property Item readerBackdrop: null
-    property bool settingsOpen: false
-    signal settingsRequested()
     readonly property bool interacting: scrubbing || moreMenu.visible || sleepMenu.visible || volumePopup.visible
     property bool wide: false
     property bool playbackAvailable: true
@@ -20,7 +16,7 @@ Rectangle {
     property url coverSource
     readonly property bool wideLayout: wide && !compact
     // Leave room between the centered chapter controls and the tools when Return appears.
-    readonly property bool stackedWide: wideLayout && width < (readerMode ? 766 : 656)
+    readonly property bool stackedWide: wideLayout && width < 656
     readonly property int timelineY: wideLayout ? (stackedWide ? 116 : 70) : 39
     readonly property int wideButtonSize: width < 340 ? 28 : 34
     property bool awake: true
@@ -34,25 +30,13 @@ Rectangle {
     implicitWidth: compact ? 380 : wideLayout ? 1172 : 780
     implicitHeight: compact ? 50 : wideLayout ? (stackedWide ? 150 : 104) : 126
     radius: compact ? 25 : wideLayout ? 21 : 20
-    color: readerMode ? "transparent" : wideLayout ? "#19ffffff" : "#d911151e"
-    border.width: readerMode ? 0 : 1
+    color: wideLayout ? "#19ffffff" : "#d911151e"
+    border.width: 1
     border.color: wideLayout ? "#30ffffff" : "#38ffffff"
-    opacity: (!compact && !readerMode) || awake ? 1 : 0
+    opacity: !compact || awake ? 1 : 0
     visible: opacity > 0
     Behavior on opacity { NumberAnimation { duration: 160 } }
     Theme { id: theme }
-    Loader {
-        anchors.fill: parent
-        active: root.readerMode && root.visible
-        sourceComponent: Glass {
-            backdrop: root.readerBackdrop
-            track: root.parent ? root.parent.x + root.parent.y : 0
-            radius: root.radius
-            tint: 0.15
-            scrim: 0.59
-            edge: "#6dffffff"
-        }
-    }
 
     readonly property real chapterDuration: Math.max(0, Number(session.chapterDuration) || 0)
     readonly property real chapterPosition: Math.max(0, Math.min(chapterDuration, Number(session.chapterPosition) || 0))
@@ -105,7 +89,6 @@ Rectangle {
     function commitFraction(f) {
         f = clamp(f)
         scrubCommitted(f)
-        if (readerMode) return // ReaderShell commits the seek, history and live alignment together.
         session.markJumpOrigin()
         session.seekInChapter(f)
     }
@@ -197,7 +180,7 @@ Rectangle {
             anchors.right: parent.right
             anchors.rightMargin: root.wideLayout ? -15 : 0
             y: root.wideLayout ? -implicitHeight - 13 : (parent.height - height) / 2
-            visible: !root.readerMode && root.playbackAvailable && root.chapterDuration > 0
+            visible: root.playbackAvailable && root.chapterDuration > 0
             font.pixelSize: 11; font.letterSpacing: root.wideLayout ? 0 : .6; color: theme.inkDimmer
             text: "chapter ends " + Qt.formatTime(new Date(root.nowMs + root.remaining / Math.max(.01, root.session.speed) * 1000), "h:mm AP")
         }
@@ -301,14 +284,6 @@ Rectangle {
         Item {
             visible: root.wideLayout
             clip: true
-            KeyboardAction {
-                anchors.fill: parent
-                visible: root.readerMode
-                objectName: "abReaderChapters"
-                accessibleName: qsTr("Audiobook chapters")
-                onTriggered: root.chaptersRequested()
-                z: 2
-            }
             width: Math.max(0, root.stackedWide ? tools.x - 10 : controls.x - 10)
             height: 44
             RoundedPosterImage {
@@ -387,15 +362,6 @@ Rectangle {
             }
             BarButton { objectName: "abBarUndo"; visible: root.playbackAvailable && root.session.canGoBack; icon: "undo"; returnDot: true; accessibleName: "Back to where I was"; onTriggered: root.session.backToPrevious() }
             BarButton { objectName: "abBarChapters"; visible: !root.compact && !root.wideLayout; icon: "list"; accessibleName: "Chapters"; onTriggered: root.chaptersRequested() }
-            BarButton {
-                objectName: "abReaderSettings"
-                enabled: true
-                visible: root.readerMode
-                icon: "narration"
-                ink: root.settingsOpen ? theme.gold : "#f4d685"
-                accessibleName: qsTr("Narration settings")
-                onTriggered: root.settingsRequested()
-            }
             Item {
                 id: volume
                 objectName: "abBarVolume"

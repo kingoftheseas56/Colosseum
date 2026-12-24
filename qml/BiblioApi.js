@@ -290,6 +290,9 @@ function bookForRoute(book, fallback) {
     out.title = supplied.title || base.title || "";
     out.author = supplied.author || base.author || "";
     out.cover = supplied.cover || supplied.coverUrl || base.cover || base.coverUrl || "";
+    // The house catalogue keeps {average, count}; everything that shows a book wants the number.
+    if (out.rating && typeof out.rating === "object")
+        out.rating = Number(out.rating.average) > 0 ? Number(out.rating.average).toFixed(1) : "";
     return out;
 }
 
@@ -490,22 +493,14 @@ function loadAudiobookChart(done) {
 // (searchLibgen, below); the native Books downloader fetches the chosen one.
 // ───────────────────────────────────────────────────────────────────────────
 
-// Format policy (shared): the reader renders epub/mobi/fb2/azw3/pdf (getEngineCandidates).
-// Arc 14 D6 ground-truth (2026-08-21): AZW3 is KF8 in a PalmDB container — the vendored
-// engine's mobi.js detects it by content (PalmDB 'BOOKMOBI' magic, not extension) and opens
-// it through the same reflowable MOBI/KF8 path as .mobi, so it TTS's the same as mobi/fb2.
-// Preference is TTS-aware — reflowable + read-aloud-capable formats (epub, then mobi/fb2/azw3)
-// beat fixed-layout PDF, which the reader can't TTS. djvu/cbz and anything else the reader
-// can't open (no engine path exists for DJVU at all) score 0 and are hidden. LibGen shows
-// only the best-available tier.
-var LIBGEN_FORMAT_TIER = { epub: 3, mobi: 2, fb2: 2, azw3: 2, pdf: 1 };   // absent = not renderable → hidden
-function libgenFormatTier(fmt, androidBookFormats) {
-    var ext = String(fmt || '').toLowerCase().trim();
-    return androidBookFormats && ext !== 'epub' && ext !== 'pdf' ? 0 : (LIBGEN_FORMAT_TIER[ext] || 0);
+// Colosseum reads EPUB and PDF. EPUB comes first: a PDF's pages are fixed and Read Along can't follow
+// them. Anything else scores 0 and is hidden. LibGen shows only the best tier it has.
+function libgenFormatTier(fmt) {
+    return { epub: 2, pdf: 1 }[String(fmt || '').toLowerCase().trim()] || 0;
 }
 
-function readableDownloadedPath(path, androidBookFormats) {
-    return !!path && (!androidBookFormats || /\.(epub|pdf)(?:[?#].*)?$/i.test(String(path)));
+function readableDownloadedPath(path) {
+    return /\.(epub|pdf)(?:[?#].*)?$/i.test(String(path || ""));
 }
 
 // Derived from the native inventories. Never join on a search hit, pairKey,
@@ -577,25 +572,52 @@ function copiesForSelection(groups, selection) {
             && e.editionTransport === selection.editionTransport)) || null
 }
 
-function downloadedEditionPath(book, books, torrents, androidBookFormats) {
+function downloadedEditionPath(book, books, torrents) {
     if (!book || !book.editionId) return '';
     var path = book.editionTransport === 'books' && books ? books.localBook(book.editionId)
         : book.editionTransport === 'torrent' && torrents ? torrents.localFile(book.editionId) : '';
-    return readableDownloadedPath(path, androidBookFormats) ? String(path) : '';
+    return readableDownloadedPath(path) ? String(path) : '';
 }
-// Keep only the highest-preference tier present (epub → mobi/fb2 → pdf), dropping the rest
-// and every non-renderable format. Returns [] when nothing is readable.
-function cascadeEditions(editions, androidBookFormats) {
+// Keep only the highest-preference tier present (epub → pdf), dropping the rest
+// and every format Colosseum can't read. Returns [] when nothing is readable.
+function cascadeEditions(editions) {
     var renderable = [];
     for (var i = 0; i < editions.length; i++)
-        if (libgenFormatTier(editions[i].format, androidBookFormats) > 0) renderable.push(editions[i]);
+        if (libgenFormatTier(editions[i].format) > 0) renderable.push(editions[i]);
     if (!renderable.length) return [];
     var top = 0;
     for (var j = 0; j < renderable.length; j++) {
-        var t = libgenFormatTier(renderable[j].format, androidBookFormats);
+        var t = libgenFormatTier(renderable[j].format);
         if (t > top) top = t;
     }
-    return renderable.filter(function (e) { return libgenFormatTier(e.format, androidBookFormats) === top; });
+    return renderable.filter(function (e) { return libgenFormatTier(e.format) === top; });
+}
+
+// Whether a release clearly is this book: its name holds the title, and nothing beyond the author, the
+// format and the year. "Pride and Prejudice: Jane Austen" is it, "Pride and Prejudice and Kitties" is not.
+function isThisBook(name, by, title, author) {
+    function words(text) {
+        return titleKey(String(text || "").replace(/&/g, " and ").replace(/[;/_+|"“”()[\]]+/g, " "))
+            .split(" ").filter(function(word) { return word && !/^(a|an|the)$/.test(word); });
+    }
+    function plain(text) { return String(text || "").replace(/[([][^)\]]*[)\]]/g, " "); }
+    var have = words(plain(name)), full = words(plain(title));
+    var main = words(plain(title).split(/:| - /)[0]);
+    var credit = words(author + " " + (by || "")), signed = words(name + " " + (by || ""));
+    var known = words(author).filter(function(word) { return word.length > 2; });
+    return main.length > 0 && main.every(function(word) { return have.indexOf(word) >= 0; })
+        && have.every(function(word) {
+            return full.indexOf(word) >= 0 || credit.indexOf(word) >= 0
+                || /^(by|epub|mobi|azw3?|pdf|fb2|ebooks?|retail|novel|audiobooks?|unabridged|m4b|mp3|(1[5-9]|20)\d\d)$/.test(word);
+        })
+        && (!known.length || known.some(function(word) { return signed.indexOf(word) >= 0; }));
+}
+
+// Whether an audiobook release clearly is all of this book, so it may start by itself. An adaptation
+// has other words than the book, and Read Along could not follow it.
+function isThisRecording(row, title, author) {
+    var other = /graphic\s*audio|dramati[sz]|(^|[^n])abridged|\b(part|disc|cd)\s*\d/i;
+    return isThisBook(row.title, row.author, title, author) && (!other.test(row.title) || other.test(title));
 }
 
 // search libgen for a book → its available editions (one row = one downloadable file)
@@ -612,7 +634,7 @@ function libgenSizeText(bytes) {
 // LibGen editions come from its Tankorent site file (sites/libgen.json): the
 // site's addresses and its results table live there, so a moved mirror is an
 // add-on update. `sites` is the TankorentSites service; returns a canceller.
-function searchLibgen(title, author, done, androidBookFormats, sites) {
+function searchLibgen(title, author, done, sites) {
     var term = (title || "") + (author ? " " + author : "");
     if (!term.trim() || !sites) { done([]); return { cancel: function() {} }; }
     var request = sites.search("libgen", term, "books", function(rows, error) {
@@ -631,13 +653,19 @@ function searchLibgen(title, author, done, androidBookFormats, sites) {
                 year: facts.year || "",
                 language: facts.language || "",
                 detailUrl: row.detailsUrl,
+                title: row.title || "",
+                exact: isThisBook(row.title, facts.author, title, author),
                 best: false
             });
         }
-        // Cascade to the best-available renderable tier, then recommend the first of it.
-        var shown = cascadeEditions(out, androidBookFormats).slice(0, 12);
-        for (var k = 0; k < shown.length; k++) shown[k].best = (k === 0);
-        done(shown, !!androidBookFormats && shown.length === 0 && out.length > 0);
+        // Cascade to the best-available renderable tier, then recommend the first that is this book, in English.
+        // LibGen answers with related titles too, in any order.
+        var tier = cascadeEditions(out);
+        var clear = tier.filter(function(e) { return e.exact && /^(en|$)/i.test(e.language); });
+        var same = tier.filter(function(e) { return e.exact && clear.indexOf(e) < 0; });
+        var shown = clear.concat(same, tier.filter(function(e) { return !e.exact; })).slice(0, 12);
+        if (clear.length) shown[0].best = true;
+        done(shown, shown.length === 0 && out.length > 0);
     });
     return { cancel: function() { sites.cancel(request); } };
 }

@@ -53,7 +53,7 @@ SearchSurface {
             if (!service?.downloadedBooks)
                 continue;
             for (const row of service.downloadedBooks()) {
-                if (row.author && !row.missing && BiblioApi.readableDownloadedPath(row.path, androidHost))
+                if (row.author && !row.missing && BiblioApi.readableDownloadedPath(row.path))
                     local[BiblioApi.pairKey(row.title, row.author)] = true;
             }
         }

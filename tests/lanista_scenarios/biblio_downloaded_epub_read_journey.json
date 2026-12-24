@@ -74,8 +74,8 @@
                   { "path": "props.bookPath", "op": "matches", "value": "tiny-book\\.epub$" },
                   { "path": "props.bookReady", "op": "==", "value": "true" } ] },
 
-    { "cmd": "ui-click", "label": "close the reader via its own back control (goBack -> closed -> closeBookReaderSession -> closeSession, so the Downloads Read starts a fresh session instead of no-op switching to an already-active one)",
-      "payload": { "target": "bookReaderBack" } },
+    { "cmd": "ui-keypress", "label": "close the reader with Escape (goBack -> closed -> closeBookReaderSession -> closeSession, so the Downloads Read starts a fresh session instead of no-op switching to an already-active one)",
+      "payload": { "key": "Escape" } },
 
     { "cmd": "ui-click", "label": "open the taskbar dock",
       "payload": { "target": "colosseumTaskbarHomeButton" } },

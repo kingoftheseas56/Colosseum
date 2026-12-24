@@ -1,7 +1,7 @@
 """python book_stream.py <book_stream_harness> <colosseum-stream>
 Opens made-up books without downloading them: from a made-up LibGen, and out of a torrent shared from this
 computer only, through the real engine."""
-import hashlib, io, os, random, subprocess, sys, tempfile, threading, zipfile
+import hashlib, io, os, random, subprocess, sys, tempfile, threading, time, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import streamengine_next_files as net
@@ -31,6 +31,8 @@ class Library(BaseHTTPRequestHandler):
     def do_GET(self):
         asked.append(self.path)
         what = self.path.split("?")[0]
+        if what == "/page/slow":
+            time.sleep(12)
         code, body = {
             "/page/down": (503, b"busy"),
             "/page/one": (200, b"/get/error /get/other"),         # an error page, then another book
@@ -40,10 +42,13 @@ class Library(BaseHTTPRequestHandler):
             "/get/short": (200, good),
             "/get/good": (200, good),
         }.get(what, (404, b""))
-        self.send_response(code)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body[:1000] if what == "/get/short" else body)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body[:1000] if what == "/get/short" else body)
+        except OSError:
+            pass            # the reader stopped waiting
 
     def log_message(self, *a):
         pass

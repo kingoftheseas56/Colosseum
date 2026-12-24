@@ -6,7 +6,6 @@ AUDIOBOOK = (ROOT / "qml" / "AudiobookSession.qml").read_text(encoding="utf-8")
 MPV_HEADER = (ROOT / "native" / "player" / "mpvitem.h").read_text(encoding="utf-8")
 BACKEND_CONTRACT = (ROOT / "native" / "player" / "playerbackendcontract.h").read_text(encoding="utf-8")
 MAIN = (ROOT / "native" / "main.cpp").read_text(encoding="utf-8")
-READER_HARNESS = (ROOT / "native" / "reader2" / "reader2_harness_main.cpp").read_text(encoding="utf-8")
 
 
 def require(text: str, needle: str, reason: str) -> None:
@@ -23,7 +22,6 @@ def test_neutral_qml_type() -> None:
     require(MAIN, '"PlayerItem"', "desktop must register the neutral player type")
     require(PLAYER_PAGE, "PlayerItem {", "video player must instantiate the neutral type")
     require(AUDIOBOOK, "PlayerItem {", "audiobook playback must instantiate the neutral type")
-    require(READER_HARNESS, '"PlayerItem"', "reader harness must register the neutral player type")
 
 
 def test_neutral_operations() -> None:

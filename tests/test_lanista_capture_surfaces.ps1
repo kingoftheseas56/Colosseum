@@ -29,8 +29,4 @@ Has $tabs 'readonly property bool activeState: !!entry && tabs.currentTab === en
 $account = Read "qml/account/AccountCenter.qml"
 Has $account 'objectName: "accountCenterRail_" + modelData.id' "Account Centre rail"
 
-$reader = Read "qml/reader2/Harness.qml"
-Has $reader 'objectName: "reader2HarnessShell"' "Reader2 capture shell"
-$shelf = Read "qml/reader2/HarnessShelf.qml"
-Has $shelf 'objectName: "reader2HarnessBook_" + index' "Reader2 capture book"
 Write-Host "LANISTA_CAPTURE_SURFACES_OK"

@@ -1,53 +1,45 @@
-// ReaderShell.qml — the reader component Biblio embeds on swap day (Task 16).
+// ReaderShell.qml — the one door every EPUB opens through.
 //
-// Composition: the web Paper on the bottom, the native ReaderChrome (glass over
-// paper — TASK 7) on top. The chrome stays hidden while you read and returns only when
-// you reach for the top/bottom edge (or double-click / the book-open orientation beat),
-// turns pages at the edges, and scrubs the gold rail; ReaderShell owns the wiring to
-// the paper + the native stores. Keyboard turns (Right/Space/PageDown → next,
-// Left/PageUp → prev, Esc → back) are handled IN-PAGE by the glue — the web view owns
-// focus + keyboard (old-reader model) — and arrive here as semantic paper events
-// ('escape', 'selectionCleared'); they NEVER wake the chrome (the naked surface's point).
-//
-// The RESUME SEAM (Task 6) is unchanged: every 'relocated' persists position to the
-// SAME progress.json the old reader uses, and reopening returns to where you left off.
+// Reading is Reader 4 (native/reader4), loaded by nativePaper. Read Along is the publication page
+// (ReaderPaper) under ReaderChrome, painted by the narration. The shell owns what both share: the
+// book's identity, its saved place, the audiobook pairing and the way out. PDFs use BiblioPdfReader.
 //
 // [Agent 2 (Claude), biblio]
 import QtQuick
 import "Reader2Logic.js" as L
 import "../BiblioApi.js" as BiblioApi
 import "../AudiobookBridgeData.js" as Bridge
-import "../audiobook/ChapterMatch.js" as ChapterMatch
-import "../audiobook/AudiobookChapterLabels.js" as ChapterLabels
 import "../Reader2ActivityHelpers.js" as AH   // Your Colosseum reading activity (Slice D8, CPP-PORT-CONTRACT.md §9 Lane D)
 
 FocusScope {
     id: shell
     objectName: "bookReaderShell"   // test-only seam: Lanista qml-get reads bookPath/bookReady
     readonly property bool tvReader: shell.Window.window?.televisionMode === true
-    readonly property string automationFocusedObject: paper.automationFocused ? paper.objectName : ""
+    readonly property string automationFocusedObject: nativePaper.item?.activeFocus ? "nativeReader"
+        : paper.automationFocused ? paper.objectName : ""
     function focusTvTitleEntry() {
-        if (!tvReader || !paper.visible || !paper.enabled) return false
-        paper.focusPaper()
+        if (!tvReader) return false
+        if (nativePaper.item) nativePaper.item.forceActiveFocus()
+        else if (paper.visible && paper.enabled) paper.focusPaper()
+        else return false
         return true
     }
     Keys.onPressed: event => {
-        if (!tvReader || !paper.activeFocus || (event.modifiers & ~Qt.KeypadModifier)
-                || chrome.anyPanelOpen || shell.dictShown || shell.footnoteShown || shell.selMenuShown) return
+        if (!tvReader || !paper.activeFocus || (event.modifiers & ~Qt.KeypadModifier) || chrome.anyPanelOpen) return
         switch (event.key) {
-        case Qt.Key_Right: paper.next(); break
-        case Qt.Key_Left: paper.prev(); break
-        case Qt.Key_Down: if (appearance.flow === "scrolled") paper.next(); break
-        case Qt.Key_Up: if (appearance.flow === "scrolled") paper.prev(); break
+        case Qt.Key_Right:
+        case Qt.Key_Down: paper.next(); break
+        case Qt.Key_Left:
+        case Qt.Key_Up: paper.prev(); break
         case Qt.Key_Select:
         case Qt.Key_Enter:
-        case Qt.Key_Return: if (!event.isAutoRepeat) chrome.focusTvControls(); break
+        case Qt.Key_Return: if (!event.isAutoRepeat) chrome.toggle(); break
         default: return
         }
         event.accepted = true
     }
-    readonly property bool automationFocusedObjectFullyVisible:
-        paper.automationFocused && paper.visible && paper.enabled
+    readonly property bool automationFocusedObjectFullyVisible: !!nativePaper.item?.activeFocus
+        || paper.automationFocused && paper.visible && paper.enabled
         && paper.width > 0 && paper.height > 0
     property string bookPath: ""
     readonly property bool shellWindowed:
@@ -66,14 +58,13 @@ FocusScope {
     signal fullscreenRequested()
     focus: true
 
-    // ---- debug logging (Part C5) — OFF by default so a shipped embedding stays quiet; the
-    // standalone harness flips it on. Gates the [shell]/[paper] event tracing (never ships spam).
+    // ---- debug logging (Part C5) — OFF by default so the app stays
+    // quiet. Gates the [shell]/[paper] event tracing (never ships spam).
     property bool readerDebug: false
 
     // ---- cross-book generation guard (Part B1; reworked in re-review #2) — QML ISSUES the
     // per-open `gen`: openAtResume bumps currentGen and passes it into paper.open, and the glue
-    // echoes it on every book-scoped emit ('ready'/'relocated'/'error'/'searchResults'/
-    // 'footnote'/'selection'/'highlightTapped'). Gates: 'ready' is honored only on EXACT gen
+    // echoes it on every book-scoped emit ('ready'/'relocated'/'error'). Gates: 'ready' is honored only on EXACT gen
     // match (L.acceptReady — the old adopt-a-newer-ready rule let a queued superseded 'ready'
     // re-arm bookReady mid-switch); display/save events need bookReady AND a non-stale gen
     // (L.acceptBookEvent); 'error' routes through L.errorDisposition. A late event from book A
@@ -116,217 +107,25 @@ FocusScope {
     property int percent: 0
     property int pageInChapter: 0
     property int pagesInChapter: 0
-    property var chapterTicks: []
-    // remembered position for the "Return to page N" ghost chip after a scrub/jump.
     property string lastCfi: ""
-    property int lastPageInChapter: 0
-    property string rememberedCfi: ""
-    property bool returnVisible: false
-    property string returnPageLabel: ""
-
-    // ---- left-panel view-model (Task 8) ----
-    // The raw toc array from 'ready' (each entry {index,label,href,fraction?}); the panel
-    // renders it and the rail derives ticks from it. currentTocIndex tracks relocated so
-    // the Contents pane can dim read rows + gold the current one. bookmarks/highlights are
-    // loaded from the SHARED stores through Reader2Bridge (zero migration).
+    // Read Along's contents ({index,label,href,fraction?}) and where it is in them.
     property var bookToc: []
     property int currentTocIndex: -1
     property real lastFraction: 0
+    // Test-only seams for qml/lanista/Biblio.js.
     readonly property alias lanistaPaper: paper
-    // Is the current page real prose (vs a cover / full-image page)? From relocated.textPage.
-    // The reading ruler only shows on text pages — a focus band over a cover image is a bug.
-    property bool currentPageIsText: true
-    property var bookmarks: []
-    property var highlights: []
+    readonly property alias lanistaNative: nativePaper.item
 
-    // ---- selection / highlight view-model (Task 9, the pen) ----
-    // Stashed from the paper's 'selection' / 'highlightTapped' event; drive the native
-    // SelectionMenu popover. selMenuMode = "select" (a fresh selection: color/note/define/copy)
-    // or "existing" (a tapped highlight: delete + re-color); existingHlId is the tapped
-    // highlight's id in "existing" mode.
-    property var selRect: ({ x: 0, y: 0, w: 0, h: 0 })
-    property string selText: ""
-    property string selCfi: ""
-    property bool selMenuShown: false
-    property string selMenuMode: "select"
-    property string existingHlId: ""
-
-    // ---- Define (dictionary) card view-model (Round 2) ----
-    property bool dictShown: false
-    property var dictRect: ({ x: 0, y: 0, w: 0, h: 0 })
-    property string dictWord: ""
-    property var dictEntries: []
-    property string dictState: "loading"   // "loading" | "ok" | "empty"
-
-    // ---- footnote card view-model (Round 2) ----
-    property bool footnoteShown: false
-    property var footnoteRect: ({ x: 0, y: 0, w: 0, h: 0 })
-    property string footnoteText: ""
-    // Keep the web view focused while the popover is up. QtWebEngine only DRAWS the selection
-    // while the view has focus — on blur it hides the visual selection but keeps the DOM
-    // selection (so no selectionchange fires, and the menu would float over an invisible
-    // selection: the exact "selection gone but pop-up isn't" bug). Re-assert focus when the
-    // menu opens; callLater beats any async focus-steal from the overlay arming.
-    // Arc 41: once the native selection menu is shown it owns keyboard focus. ReaderShell
-    // restores the paper only when that popover is dismissed.
-
-    // Reload marks from the shared stores (on ready, on panel open, and after any change).
-    function refreshMarks() {
-        if (shell.bookPath === "" || shell.personalStateSealed) return
-        var id = shell.bookId
-        shell.bookmarks = Reader2Bridge.bookmarksGet(id)
-        shell.highlights = Reader2Bridge.annotationsGet(id)
-    }
-
-    // Re-paint every stored highlight onto the paper (called after 'ready', once the
-    // shared annotations are loaded). The glue's addHighlight is idempotent by id, so a
-    // section reload / a repeat call never doubles a highlight. L.highlightRow normalizes
-    // both reader2's write shape and the old annotations.json into { id, cfi, color }.
-    function reapplyHighlights() {
-        var list = shell.highlights || []
-        for (var i = 0; i < list.length; i++) {
-            var r = L.highlightRow(list[i])
-            if (r.id !== "" && r.cfi !== "")
-                paper.addHighlight({ id: r.id, cfi: r.cfi, color: r.color })
-        }
-    }
-
-    // Dismiss the selection popover and drop the paper's live selection. Always hand
-    // keyboard focus BACK to the web view: the Note editor grabs Qt focus (a TextEdit),
-    // and hiding it doesn't return focus on its own — so without this, page-turn keys +
-    // Esc silently die after using Note until you click the text. (The color/Copy/Delete
-    // paths use MouseAreas, which never take focus, so there this is a harmless no-op.)
-    function dismissSelectionMenu(restoreFocus) {
-        shell.selMenuShown = false
-        shell.selMenuMode = "select"
-        shell.existingHlId = ""
-        paper.clearSelection()
-        if (restoreFocus !== false) Qt.callLater(function () { paper.focusPaper() })
-    }
-
-    // Persist a highlight for the CURRENT selection in `color`, with an optional `note`, and
-    // paint it on the paper. The record shape satisfies BOTH readers: LeftPanel.highlightRow
-    // reads cfi from value|cfi|locator.cfi, plus color/text/note/chapterLabel; the glue's
-    // addHighlight needs { id, cfi, color }. annotationsSave (→ BookStores::listSave) STAMPS a
-    // fresh id when absent AND returns the stored record, so we don't double-stamp — we read
-    // the id back and hand that SAME id to the paper so re-apply/remove stay consistent across
-    // a reopen. The Highlights pane renders `note` indented under the quote.
-    function saveSelectionAnnotation(color, note) {
-        if (shell.bookPath === "" || shell.selCfi === "") { shell.dismissSelectionMenu(); return }
-        var rec = {
-            cfi: shell.selCfi,          // read by highlightRow (and by us for addHighlight)
-            value: shell.selCfi,        // the glue's annotation identity field (belt + suspenders)
-            color: color,
-            text: shell.selText,
-            note: note,
-            chapterLabel: shell.chapterLabel
-        }
-        var saved = Reader2Bridge.annotationsSaveForGeneration(
-            shell.bookId, rec, Number(Reader2Bridge.personalStateGeneration))
-        var id = (saved && saved.id !== undefined && saved.id !== null) ? String(saved.id) : ""
-        if (id !== "") paper.addHighlight({ id: id, cfi: shell.selCfi, color: color })
-        shell.refreshMarks()                                          // Highlights pane picks it up
-        shell.dismissSelectionMenu()
-    }
-    // A color dot on a fresh selection → highlight in that color (no note).
-    function applyHighlight(color) { shell.saveSelectionAnnotation(color, "") }
-    // The Note editor's Save → a gold highlight carrying the note. (Picking a color closes the
-    // menu, so Note always defaults to gold; the note is what the user came for.)
-    function applyNote(note) { shell.saveSelectionAnnotation("#F0C24A", note) }
-
-    // ---- existing-highlight actions (SelectionMenu mode "existing") ----
-    // Re-color a tapped highlight: update its stored color in place (listSave replaces by id),
-    // then repaint (remove + re-add so the overlayer re-draws in the new color).
-    function recolorHighlight(color) {
-        if (shell.existingHlId === "") { shell.dismissSelectionMenu(); return }
-        var list = shell.highlights || []
-        var rec = null
-        for (var i = 0; i < list.length; i++) {
-            if (String(L.highlightRow(list[i]).id) === shell.existingHlId) { rec = list[i]; break }
-        }
-        if (!rec) { shell.dismissSelectionMenu(); return }
-        var cfi = L.highlightRow(rec).cfi
-        var updated = {}
-        for (var k in rec) updated[k] = rec[k]     // preserve every field
-        updated.color = color
-        Reader2Bridge.annotationsSaveForGeneration(
-            shell.bookId, updated, Number(Reader2Bridge.personalStateGeneration))
-        if (cfi !== "") {
-            paper.removeHighlight(shell.existingHlId)
-            paper.addHighlight({ id: shell.existingHlId, cfi: cfi, color: color })
-        }
-        shell.refreshMarks()
-        shell.dismissSelectionMenu()
-    }
-    // Delete a tapped highlight from the store AND the paper. The empty-id guard matters:
-    // BookStores::listDelete treats an empty id as "clear ALL for this book", so we only ever
-    // call it with a real id.
-    function deleteHighlight() {
-        if (shell.existingHlId !== "") {
-            Reader2Bridge.annotationsDeleteForGeneration(
-                shell.bookId, shell.existingHlId, Number(Reader2Bridge.personalStateGeneration))
-            paper.removeHighlight(shell.existingHlId)
-            shell.refreshMarks()
-        }
-        shell.dismissSelectionMenu()
-    }
-
-    // ---- Define (dictionary) ----
-    // Extract the first word of the selection and look it up (Wiktionary REST, C++ side). The
-    // card opens in the loading state anchored at the selection; dictResult (below) fills it.
-    function openDict() {
-        var word = L.firstWord(shell.selText)
-        if (word === "") { shell.dismissSelectionMenu(); return }
-        shell.dictWord = word
-        shell.dictEntries = []
-        shell.dictState = "loading"
-        shell.dictRect = shell.selRect
-        shell.dictShown = true
-        shell.dismissSelectionMenu(false)     // dictionary now owns focus; do not race it back to paper
-        Reader2Bridge.dictLookup(word)
-    }
-    function dismissDict() {
-        shell.dictShown = false
-        Qt.callLater(function () { paper.focusPaper() })
-    }
-    function dismissFootnote() {
-        shell.footnoteShown = false
-        Qt.callLater(function () { paper.focusPaper() })
-    }
-
-    // ---- appearance (Task 10) ----
-    // The CURRENT reader2 appearance (theme/font/size/lineHeight/margins/justify + the ruler
-    // CONTROLS). Loaded from the SHARED settings.json `reader2` sub-object on 'ready' (courtesy-
-    // seeded from the old reader's flat `theme` on first run), pushed to the paper as the first
-    // paint, and re-pushed LIVE on every panel edit. Seeded to the ratified defaults until 'ready'.
+    // The reader2 appearance store holds the Read Along look (`readAlong`); its other fields are kept.
     property var appearance: L.appearanceDefaults()
     // The WHOLE appearance store (PARITY 2026-07-24): { defaults, books } — per-book sparse
     // patches over a global default. `appearance` above stays THE effective object for this
     // book (what the panel binds and the paper renders); the store is the persistence truth.
     property var appearanceStore: ({ defaults: L.appearanceDefaults(), books: {} })
 
-    // ---- search view-model (Task 11) ----
-    // Fed by the paper's 'searchResults' event and handed to the SearchSheet through the
-    // chrome. searchLastQuery is set only when results ARRIVE (not at submit), so the sheet's
-    // empty state reads "Type to search" until a search returns, then "No results" if empty.
-    property var searchResults: []
-    property int searchCount: 0
-    property bool searchCapped: false
-    property string searchLastQuery: ""
-
-    // Reset the search view-model (used when the sheet opens and when it closes).
-    function resetSearch() {
-        shell.searchResults = []
-        shell.searchCount = 0
-        shell.searchCapped = false
-        shell.searchLastQuery = ""
-    }
-
-    // ---- read-along (Task 13) — the Audio tab + page/chapter sync ----
-    // The ONE app-wide AudiobookSession is INJECTED by the embedder (Harness.qml here,
-    // Main.qml on swap day): "one engine, many faces" (Hemanth 2026-07-13) — the reader is
-    // a REMOTE that drives the shared session, never a second player. Null in a bare
-    // instance; every read/drive below is guarded.
+    // ---- the book's audiobook ----
+    // The ONE app-wide AudiobookSession is injected by Main: the reader drives it, and never owns a
+    // second player.
     property var audioSession: null
     property var audiobookCatalogue: typeof AudiobookCatalog !== "undefined" ? AudiobookCatalog : null
     property var audiobookDownloads: typeof Audiobooks !== "undefined" ? Audiobooks : null
@@ -338,8 +137,6 @@ FocusScope {
             || (!!audiobookStreams && audiobookStreams.has(key)))
     }
     property var audioPairingStore: typeof AudioPairing !== "undefined" ? AudioPairing : null
-    signal findAudiobookRequested(var bridge)
-    signal openAudiobookPlayerRequested(string key, var bridge, var jump)
     property int audiobookRevision: 0
     readonly property var audioBridge: {
         audiobookRevision
@@ -349,29 +146,6 @@ FocusScope {
             Object.assign({}, meta, { title: meta.title || bookTitle, author: meta.author || bookAuthor }),
             audioPairing, audiobookStreams)
     }
-    readonly property bool readerAudioAvailable: audioAttached || !!audioBridge.workId || audioBridge.recordings.length > 0
-    readonly property bool chapterBridgeEnabled: !!audiobookCatalogue
-    readonly property var chapterAlignment: audioSessionLive && chapterBridgeEnabled
-        ? ChapterMatch.match(audioSession.chapterModel, bookToc) : { aligned: false }
-    readonly property bool audioFollowAllowed: readAlongAvailable || !chapterBridgeEnabled || chapterAlignment.aligned
-    property string readAlongArrivalKey: ""
-    property var readAlongJump: null
-    readonly property string readAlongJumpOffer: readAlongJump
-        ? qsTr("Jump to %1, where you're listening?").arg(readAlongJump.label) : ""
-    readonly property var manualSyncPoint: {
-        const points = audioPairing.manualSyncPoints || {}
-        const point = points[audioRecordingKey]
-        return point && typeof point.cfi === "string" && point.cfi.length > 0
-            && Number.isInteger(point.fileIndex) && point.fileIndex >= 0
-            && Number.isFinite(point.position) && point.position >= 0 ? point : null
-    }
-    readonly property bool canSaveManualSyncPoint: !personalStateSealed && bookReady && lastCfi !== ""
-        && !!audioPairingStore && audioSessionLive && !!audioSession.syncPositionReady
-    readonly property bool canJumpToManualSyncPoint: !personalStateSealed && bookReady && audioSessionLive
-        && !!manualSyncPoint && manualSyncPoint.fileIndex < audioSession.files.length
-    onChapterAlignmentChanged: applyReadAlongArrival()
-    onCurrentTocIndexChanged: applyReadAlongArrival()
-    onAudioFollowAllowedChanged: if (!audioFollowAllowed && followOn) setFollow(false)
 
     Connections {
         target: shell.audiobookDownloads && shell.audiobookDownloads.finished !== undefined
@@ -391,64 +165,6 @@ FocusScope {
         function onChanged() { ++shell.audiobookRevision }
     }
 
-    function applyReadAlongArrival() {
-        if (!readAlongArrivalKey || !bookReady || currentTocIndex < 0 || !audioSessionLive
-                || readAlongArrivalKey !== audioRecordingKey || !chapterAlignment.aligned) return
-        readAlongArrivalKey = ""
-        followOn = true
-        const index = chapterAlignment.audioToEbook[audioSession.chapterIndex]
-        const row = index !== currentTocIndex && bookToc[index]
-        if (row && row.href) readAlongJump = { href: row.href, label: row.label, audioIndex: audioSession.chapterIndex }
-    }
-
-    function acceptReadAlongJump() {
-        const jump = readAlongJump
-        readAlongJump = null
-        if (jump && audioFollowAllowed) {
-            lastSyncedAudioChapter = jump.audioIndex
-            paper.goTo(jump.href)
-        }
-    }
-
-    function saveManualSyncPoint() {
-        if (!canSaveManualSyncPoint) return
-        const state = audioSession.captureState()
-        if (!Number.isInteger(state.fileIndex) || state.fileIndex < 0 || state.fileIndex >= audioSession.files.length
-                || !Number.isFinite(state.position) || state.position < 0) return
-        const points = Object.assign({}, audioPairing.manualSyncPoints)
-        points[audioRecordingKey] = { cfi: lastCfi, fileIndex: state.fileIndex, position: state.position }
-        audioPairingStore.savePairing(bookId, Object.assign({}, audioPairing, { manualSyncPoints: points }))
-    }
-
-    function jumpToManualSyncPoint() {
-        if (!canJumpToManualSyncPoint) return
-        const point = manualSyncPoint
-        // A chapter-follow seek would replace the manual timestamp after the page jump.
-        followSyncTimer.stop()
-        readAlongArrivalKey = ""
-        setFollow(false)
-        audioSession.markJumpOrigin()
-        if (audioSession.seekToFilePosition(point.fileIndex, point.position))
-            paper.goTo(point.cfi)
-    }
-
-    function primaryAudiobookAction() {
-        if (audioAttached || audioBridge.recordings.length) chrome.openPanelTo("audio", "audioButton")
-        else if (audioBridge.workId) findAudiobookRequested(audioBridge)
-    }
-
-    function openAudiobookPlayer() {
-        if (!audioAttached) return
-        let jump = null
-        if (chapterAlignment.aligned) {
-            const index = chapterAlignment.ebookToAudio[currentTocIndex]
-            if (index !== undefined && index !== audioSession.chapterIndex)
-                jump = { index: index, label: ChapterLabels.display(audioSession.chapterModel[index],
-                                                                    index, qsTr("Chapter %1")) }
-        }
-        openAudiobookPlayerRequested(audioRecordingKey, audioBridge, jump)
-    }
-
     function selectAudioRecording(key, remember) {
         const entry = audioBridge.recordings.find(row => row.recordingKey === key)
         if (!entry || !audioPairingStore || !bookId) return false
@@ -461,18 +177,7 @@ FocusScope {
         return true
     }
 
-    function detachAudioRecording() {
-        if (!audioAttached || !audioPairingStore || !bookId) return
-        setFollow(false)
-        readAlongArrivalKey = ""
-        readAlongJump = null
-        audioPairingStore.savePairing(bookId, { pairKey: audioPairKey, detached: true })
-    }
-    // "Follow my reading" — OFF by default; each book open resets it (set on 'ready').
     property bool followOn: false
-    // Remember the last audiobook chapter we synced to, so a debounced page turn that maps
-    // to the SAME chapter is a no-op (an m4b's currentIndex stays 0, so we can't rely on it).
-    property int lastSyncedAudioChapter: -1
 
     // ---- read-along (Task 6): sentence/word alignment driven by the native engine ----
     readonly property bool canReadAndListen: audioAttached && !!audioSession && !personalStateSealed
@@ -485,26 +190,6 @@ FocusScope {
     onPairRefusedChanged: if (pairRefused) Qt.callLater(function() {
         if (pairRefused && anotherRecording && !ReadAlong.hasSavedTiming(bookPath, syncFile)) anotherRecording(syncRecording)
     })
-    function rememberNarration(enabled) {
-        if (!audioPairingStore || !bookId || personalStateSealed || !audioRecordingKey) return
-        const key = enabled ? audioRecordingKey : ""
-        if (audioPairing.resumeNarration === key) return
-        audioPairingStore.savePairing(bookId, Object.assign({}, audioPairing, {
-            pairKey: audioPairKey, recordingKey: audioRecordingKey, resumeNarration: key
-        }))
-    }
-    function shouldResumeNarration() {
-        if (!canReadAndListen || audioPairing.recordingKey !== audioRecordingKey) return false
-        if (audioPairing.resumeNarration !== undefined)
-            return audioPairing.resumeNarration === audioRecordingKey
-        // Legacy pairing alone only proves the recording was downloaded.
-        if (typeof ReadAlong.hasSavedTiming !== "function" || typeof Progress === "undefined") return false
-        const progress = Progress.get("audiobook", audioRecordingKey)
-        const index = Number(progress?.resume?.fileIndex)
-        if (!Number.isInteger(index) || index < 0 || progress.finished || progress.progress >= 1) return false
-        const file = audiobookDownloads.localFiles(audioRecordingKey)[index]
-        return !!file && ReadAlong.hasSavedTiming(bookPath, file)
-    }
     onWidthChanged: if (chrome.cinema && bookReady) resizeNarration.restart()
     Timer {
         id: resizeNarration
@@ -514,29 +199,12 @@ FocusScope {
                 paper.setAppearance(L.appearanceToPaper(shell.appearance, true, true, shell.width))
         }
     }
-    onReadAlongAvailableChanged: {
-        if (bookReady && !personalStateSealed && bookPath)
-            paper.setAppearance(L.appearanceToPaper(appearance, readAlongAvailable, chrome.cinema, shell.width))
-    }
     property var switchReaderWindow: null
+    // Reading and Read Along are two windows of the same book.
     function toggleReadAndListen() {
-        if (!canReadAndListen) return
-        if (switchReaderWindow) {
-            switchReaderWindow(readAlongAvailable ? "" : audioRecordingKey)
-            return
-        }
-        if (readAlongAvailable) {
-            rememberNarration(false)
-            stopSync()
-            if (audioSessionLive && !audioSession.paused && !audioSession.loadError)
-                audioSession.togglePlay()
-        } else {
-            syncRecording = audioRecordingKey
-            if (!audioSessionLive) ensureAudioLoaded(true)
-            else if (audioSession.loadError) audioSession.retryPlayback(true)
-            Qt.callLater(startSync)
-        }
-        paper.focusPaper()
+        if (!canReadAndListen || !switchReaderWindow) return
+        flushProgressSave()
+        switchReaderWindow(readAlongAvailable ? "" : audioRecordingKey)
     }
     property string syncRecording: ""
     property string syncFile: ""
@@ -596,7 +264,6 @@ FocusScope {
         syncPausePending = false
         resumeSyncPlayback = syncFile ? !audioSession.paused : !bookMeta?.parked
         syncFile = file
-        rememberNarration(true)
         syncSpine = ""
         followOn = true
         lastPlayhead = null
@@ -638,14 +305,10 @@ FocusScope {
         buffered: shell.readAlongAvailable ? ReadAlong.buffered : 0
         error: shell.readAlongAvailable ? ReadAlong.error || shell.audioSession?.loadError || "" : ""
         onCancel: {
-            shell.rememberNarration(false)
             shell.exitNarration()
-            paper.focusPaper()
+            shell.openNativeReader()
         }
     }
-    // The persisted mode/enlargement ride in the SAME reader2 appearance store (appearance.readAlong).
-    readonly property string readAlongMode: L.readAlongFrom(shell.appearance).mode
-    readonly property real readAlongWordScale: L.readAlongFrom(shell.appearance).wordScale
     // Controller follow state mirror ("following"|"detached"); updated by followStateChanged.
     property string readAlongFollowState: "following"
     readonly property bool readAlongFollowDetached: shell.readAlongAvailable && shell.readAlongFollowState === "detached"
@@ -654,9 +317,6 @@ FocusScope {
     // A committed seek's follow-up navigationRequested is a hard jump (navigate); a passive
     // follow move is a comfort-zone ensureVisible. This one-shot flag distinguishes them.
     property bool pendingReadAlongJump: false
-    // Scrub-preview read-out (the aligned rail): active while dragging + the controller's label.
-    property bool readAlongPreviewActive: false
-    property string readAlongPreviewLabel: ""
     // Real audiobook chapter start offsets (ms) arrive in Task 12; null → nominal (position-as-
     // absolute, correct for the single-file m4b read-along case). Pure conversions consume it.
     property var audioChapterBoundsMs: null
@@ -702,7 +362,10 @@ FocusScope {
     // Prepare this recording paused so it cannot control a different book's live session.
     onAudioAttachedChanged: prepareAudioTimer.restart()
     onAudioRecordingKeyChanged: {
-        if (syncFile && audioRecordingKey !== syncRecording) stopSync()
+        if (syncFile && audioRecordingKey !== syncRecording) {
+            stopSync()
+            openNativeReader()
+        }
         prepareAudioTimer.restart()
     }
     onAudioSessionChanged: prepareAudioTimer.restart()
@@ -730,7 +393,6 @@ FocusScope {
                                                 && shell.audioSession.activePairKey === shell.audioRecordingKey
                                                 && shell.audioPairKey !== "")
 
-    // ---- card + transport props (fed to the chrome → LeftPanel Audio pane) ----
     readonly property string audioTitle:
         (shell.audioSessionLive && shell.audioSession.book && shell.audioSession.book.title)
             ? String(shell.audioSession.book.title)
@@ -739,40 +401,6 @@ FocusScope {
     readonly property url audioCover:
         (shell.audioSessionLive && shell.audioSession.book && shell.audioSession.book.cover)
             ? shell.audioSession.book.cover : ""
-    readonly property int audioChapterCount:
-        (shell.audioSessionLive && shell.audioSession.chapterModel)
-            ? shell.audioSession.chapterModel.length
-        : (shell.audioEntry && Number.isFinite(shell.audioEntry.fileCount)) ? shell.audioEntry.fileCount : 0
-    // A total duration is only trustworthy for a single-file m4b (mpv knows the whole
-    // book); a multi-file set would need every file probed, so we omit hours there.
-    readonly property real audioTotalSec:
-        (shell.audioSessionLive && !shell.audioSession.multiFile && shell.audioSession.duration > 0)
-            ? shell.audioSession.duration : 0
-    readonly property string audioMetaLine: L.audiobookMetaLine(shell.audioChapterCount, shell.audioTotalSec)
-
-    readonly property string currentAudioChapterLabel:
-        (shell.audioSessionLive && shell.audioSession.chapterModel
-         && shell.audioSession.chapterIndex >= 0
-         && shell.audioSession.chapterIndex < shell.audioSession.chapterModel.length)
-            ? ChapterLabels.display(shell.audioSession.chapterModel[shell.audioSession.chapterIndex],
-                                     shell.audioSession.chapterIndex, qsTr("Chapter %1"))
-            : ""
-    readonly property bool audioPlaying: shell.audioSessionLive && !shell.audioSession.paused
-    readonly property string audioTimeLine: shell.audioSessionLive
-        ? L.audiobookTimeLine(shell.currentAudioChapterLabel, shell.audioSession.position, shell.audioSession.duration)
-        : "Press play to listen along"
-    readonly property real audioProgress: (shell.audioSessionLive && shell.audioSession.duration > 0)
-        ? shell.audioSession.position / shell.audioSession.duration : 0
-    // The pill's scrub-rail flanks (TB2 parity): elapsed / total of the CURRENT stream.
-    readonly property string audioPosLabel: shell.audioSessionLive ? L.fmtClock_(shell.audioSession.position) : ""
-    readonly property string audioDurLabel: (shell.audioSessionLive && shell.audioSession.duration > 0)
-        ? L.fmtClock_(shell.audioSession.duration) : ""
-    // Numeric total (seconds) for the HUD scrub-tooltip's time readout (same source as audioDurLabel).
-    readonly property real audioDurationSec: (shell.audioSessionLive && shell.audioSession.duration > 0)
-        ? shell.audioSession.duration : 0
-    // The shared session is the only speed owner, including before playback starts.
-    readonly property real audioChosenSpeed: shell.audioSession ? shell.audioSession.speed : 1.0
-    readonly property string audioSpeedLabel: L.speedLabel(shell.audioChosenSpeed)
 
     // ---- driving the shared session ----
     // A light book object for the session's Continue record (title/author).
@@ -793,65 +421,6 @@ FocusScope {
         if (!audioPlayable(shell.audioRecordingKey)) return false
         shell.audioSession.openFor(shell.audioRecordingKey, shell.audioSessionBook(), startPaused === true)
         return !!shell.audioSession.ready
-    }
-
-
-    // Legacy ladder declaration retained for the engine's exact-order regression contract.
-    // Runtime speed reads/cycling are owned exclusively by audioSession.
-    readonly property var audioSpeeds: [1.0, 1.25, 1.5, 1.75, 2.0, 0.75]
-
-    // Debounced read-along sync: a page turn restarts this; on fire it snaps the audiobook
-    // to the chapter matching the current page (once, not per intermediate flip).
-    Timer {
-        id: followSyncTimer
-        interval: 400
-        onTriggered: shell.syncAudioToPage(false)
-    }
-    // Snap the audiobook to the chapter matching the current book page. Guards: Follow must
-    // be on and the session live for this book; an unknown/degenerate match (-1) is skipped;
-    // a match equal to the last-synced chapter is a no-op (no redundant seek). Preserves the
-    // play/pause state (goToChapterKeepState) so following never force-plays a paused stream.
-    function syncAudioToPage(immediate) {
-        if (!shell.followOn || !shell.audioSessionLive) return
-        if (chapterBridgeEnabled) {
-            if (readAlongJump || !chapterAlignment.aligned) return
-            const target = chapterAlignment.ebookToAudio[currentTocIndex]
-            if (target === undefined || target === lastSyncedAudioChapter) return
-            lastSyncedAudioChapter = target
-            if (target !== audioSession.chapterIndex) audioSession.goToChapterKeepState(target)
-            return
-        }
-        var chapters = shell.audioSession.chapterModel || []
-        var ch = L.chapterFor(shell.currentTocIndex, shell.bookToc, chapters)
-        if (ch < 0) return
-        if (ch === shell.lastSyncedAudioChapter && !immediate) return
-        shell.lastSyncedAudioChapter = ch
-        shell.audioSession.goToChapterKeepState(ch)
-    }
-    // Follow switch → set state; turning ON loads (paused at last spot). When read-along is
-    // AVAILABLE the direction inverts (Task 6): the PAGE follows the AUDIO via the controller
-    // (feedPlayhead → paint), so we attach the controller instead of the old chapter-sync.
-    // DORMANT keeps today's behavior exactly (audio follows the page: syncAudioToPage).
-    function setFollow(on) {
-        if (readAlongAvailable && !on) return
-        if (chapterBridgeEnabled && !readAlongAvailable) {
-            followOn = on && audioFollowAllowed
-            if (!followOn) readAlongJump = null
-            return
-        }
-        shell.followOn = on
-        if (on) {
-            shell.lastSyncedAudioChapter = -1        // force the first sync through (dormant path)
-            shell.ensureAudioLoaded(true)
-            if (shell.readAlongAvailable) {
-                ReadAlong.returnToNarration()        // attach the controller to the live narration
-                shell.readAlongFollowState = "following"
-                shell.lastPlayhead = null
-                shell.feedPlayhead()                 // seed it with the current audio position
-            } else {
-                shell.syncAudioToPage(true)          // dormant: audio follows the page (today)
-            }
-        }
     }
 
     // ---- read-along wiring (Task 6) — all gated on readAlongAvailable (dormant = untouched) ----
@@ -875,8 +444,6 @@ FocusScope {
         ReadAlong.setPlayhead(shell.bookId, idx, absMs)
     }
 
-    // The Audio-tab rail previews without seeking. Release owns the single seek;
-    // preserve alignment/navigation hooks without reapplying the controller's echo.
     property bool audioCommitInProgress: false
     // LiveNarration.commitTime emits audioSeekRequested synchronously. If we
     // already moved the player, acknowledge the time without replaying the seek.
@@ -885,23 +452,16 @@ FocusScope {
         try { ReadAlong.commitTime(bookId, file, ms) }
         finally { audioCommitInProgress = false }
     }
-    function dispatchScrub(phase, f) {
+    // The bar's rail: one seek, on release.
+    function commitScrub(f) {
         if (!shell.audioSessionLive) return
         var session = shell.audioSession
         var fraction = Math.max(0, Math.min(1, f))
         var timeMs = L.sessionToAbsMs(session.currentIndex,
             session.position - session.chapterPosition + fraction * session.chapterDuration,
             shell.audioChapterBoundsMs)
-        if (phase === "preview") {
-            if (shell.readAlongAvailable) {
-                ReadAlong.previewTime(shell.bookId, session.currentIndex, timeMs)
-                shell.readAlongPreviewActive = true
-            }
-            return
-        }
         session.markJumpOrigin()
         session.seekInChapter(fraction)
-        shell.readAlongPreviewActive = false
         if (shell.readAlongAvailable) {
             shell.pendingReadAlongJump = true
             shell.commitPlayerTime(session.currentIndex, timeMs)
@@ -1042,7 +602,6 @@ FocusScope {
             if (!shell.audioCommitInProgress) shell.performControllerSeek(chapter, timeMs, play)
         }
         function onFollowStateChanged() { shell.readAlongFollowState = ReadAlong.followState }
-        function onPreviewChanged() { shell.readAlongPreviewLabel = L.previewLabelFrom(ReadAlong.preview).line }
     }
     // Playback → controller: feed the playhead as the audio position/chapter/pause changes.
     Connections {
@@ -1067,136 +626,12 @@ FocusScope {
         if (shell.audioSessionLive) shell.audioSession.togglePlay()
         else shell.ensureAudioLoaded(false)          // load + play
     }
-    // Cycle the playback speed — works BEFORE play too (the choice persists shell-side
-    // and is applied when the stream loads; live streams re-rate immediately).
-    function audioCycleSpeed() {
-        if (shell.audioSession) shell.audioSession.cycleSpeed()
-    }
-    // Chapter transport (the pill's ⏮ ⏭): live → clamped jump keeping play/pause state;
-    // not live yet → load the stream (the jump lands via the pending-index seam below).
-    function audioPrevChapter() {
-        if (!shell.audioSessionLive) { shell.ensureAudioLoaded(false); return }
-        var i = shell.audioSession.chapterIndex
-        if (i <= 0) return
-        shell.audioSession.markJumpOrigin()
-        // While SYNCING (read-along on + following), a chapter skip converges on a controller
-        // commit — one seek, and the page jumps to the new chapter's narration. Else: today.
-        shell.audioSession.goToChapterKeepState(i - 1)
-    }
-    function audioNextChapter() {
-        if (!shell.audioSessionLive) { shell.ensureAudioLoaded(false); return }
-        var i = shell.audioSession.chapterIndex
-        var n = (shell.audioSession.chapterModel || []).length
-        if (i >= n - 1) return
-        shell.audioSession.markJumpOrigin()
-        shell.audioSession.goToChapterKeepState(i + 1)
-    }
-    // ---- the playlist (Audio tab lists every chapter/file like Contents lists chapters) ----
-    // Live session → its chapterModel labels (m4b embedded chapters or the file set).
-    // Not live → the downloaded set's FILENAMES (Hemanth: "with the filenames"), so the
-    // list is there before the first play. audioPairingRev keeps it fresh across heals.
-    readonly property var audioPlaylist: (shell.audioPairingRev, shell.audiobookRevision, (function() {
-        if (shell.audioSessionLive) {
-            var ch = shell.audioSession.chapterModel || []
-            return ch.map(function(c, index) { return ChapterLabels.display(c, index, qsTr("Chapter %1")) })
-        }
-        if (!shell.audioAttached || !audiobookDownloads) return []
-        const local = audiobookDownloads.localFiles(shell.audioRecordingKey)
-        const names = local.length || !audiobookStreams ? local : audiobookStreams.names(shell.audioRecordingKey)
-        return names.map(function(p, index) {
-            return ChapterLabels.display({ kind: "file", label: p }, index, qsTr("Chapter %1"))
-        })
-    })())
-    readonly property int audioCurrentIndex: shell.audioSessionLive ? shell.audioSession.chapterIndex : -1
-    // Tap a playlist row: live → jump-and-play; cold → load, then the pending index lands
-    // once the session reports ready (openFor is async — a blind jump would race it).
-    property int audioPendingJump: -1
-    function audioPlayAt(i) {
-        if (shell.audioSessionLive) {
-            if (i < 0 || i >= shell.audioSession.chapterModel.length) return
-            shell.audioSession.markJumpOrigin()
-            shell.audioSession.goToChapter(i)
-            return
-        }
-        shell.audioPendingJump = i
-        shell.ensureAudioLoaded(false)
-    }
-    Connections {
-        target: shell.audioSession
-        function onReadyChanged() {
-            if (shell.audioPendingJump >= 0 && shell.audioSessionLive) {
-                var i = shell.audioPendingJump
-                shell.audioPendingJump = -1
-                shell.audioSession.markJumpOrigin()
-                if (i > 0) shell.audioSession.goToChapter(i)   // 0 = where openFor already landed
-            }
-        }
-    }
-    // Scrub the mini rail (fraction 0..1 → absolute seek).
-    function audioSeekFraction(f) {
-        if (shell.audioSessionLive && shell.audioSession.duration > 0)
-            shell.audioSession.seekTo(shell.audioSession.duration * Math.max(0, Math.min(1, f)))
-    }
-    // volume rides the session's mpv (0..100 linear, player-house rule); the chrome speaks 0..1.
-    // Dragging the rail above zero also unmutes — the player's "volume > 0 clears mute" manner.
-    readonly property real audioVolume: shell.audioSessionLive
-        ? Math.max(0, Math.min(1, shell.audioSession.volume / 100)) : 1
-    readonly property bool audioMuted: shell.audioSessionLive ? !!shell.audioSession.mute : false
-    function audioSetVolume(f) {
-        if (!shell.audioSessionLive) return
-        shell.audioSession.volume = Math.round(Math.max(0, Math.min(1, f)) * 100)
-        if (shell.audioSession.volume > 0) shell.audioSession.mute = false
-    }
-    function audioToggleMute() {
-        if (shell.audioSessionLive) shell.audioSession.mute = !shell.audioSession.mute
-    }
-    // Relative skip (±seconds) from the HUD transport pill. While syncing it converges on a
-    // controller commit (the paint follows); dormant / not-following keeps today's direct seek.
-    function audioSkip(sec) {
-        if (!shell.audioSessionLive) return
-        if (shell.readAlongAvailable && shell.followOn) {
-            var absMs = L.sessionToAbsMs(shell.audioSession.currentIndex,
-                                         Math.max(0, shell.audioSession.position + sec),
-                                         shell.audioChapterBoundsMs)
-            ReadAlong.commitTime(shell.bookId, shell.audioSession.currentIndex, absMs)
-        } else {
-            shell.audioSession.seekTo(Math.max(0, shell.audioSession.position + sec))
-        }
-    }
 
-    // Commit a new store: recompute this book's effective appearance, persist, and paint.
-    // The single sync point for the three appearance actions (patch / use-as-default / reset).
     function bookAppearance(store, settings) {
         const base = L.effectiveAppearance(store, shell.bookId)
         const entry = Reader2Bridge.progressGet(shell.bookId)
         return L.withBookPaper(base, entry?.reader4, settings?.reader4Defaults)
     }
-    function commitAppearanceStore(newStore) {
-        if (shell.bookPath === "" || shell.personalStateSealed) return
-        shell.appearanceStore = newStore
-        shell.appearance = bookAppearance(newStore, Reader2Bridge.settingsGet())
-        persistAppearanceStore()
-        paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable, chrome.cinema, shell.width))
-    }
-
-    // A single appearance edit from the panel: route it through the STORE (applyStorePatch
-    // tiers GLOBAL keys → defaults, others → this book's sparse patch), then commit. The ruler
-    // fields ride along in the store but are ignored by appearanceToPaper — their overlay is Task 11.
-    function applyAppearancePatch(key, value) {
-        commitAppearanceStore(L.applyStorePatch(shell.appearanceStore, shell.bookId, key, value))
-    }
-
-    // "Use as default for all books": this book's look becomes the global default; books
-    // Hemanth personally tuned keep their own patches.
-    function applyUseAsDefault() {
-        commitAppearanceStore(L.useAsDefaultStore(shell.appearanceStore, shell.bookId))
-    }
-
-    // "Reset appearance": drop this book's patch — it falls back to the default look.
-    function applyResetBook() {
-        commitAppearanceStore(L.resetBookStore(shell.appearanceStore, shell.bookId))
-    }
-
     // Persist the whole store under settings.reader2 (READ-MODIFY-WRITE — the OLD reader's
     // flat keys elsewhere in settings.json are never clobbered).
     function persistAppearanceStore() {
@@ -1205,30 +640,6 @@ FocusScope {
         all.reader2 = shell.appearanceStore
         Reader2Bridge.settingsSaveForGeneration(
             all, Number(Reader2Bridge.personalStateGeneration))
-    }
-
-    // Keyboard now lives IN-PAGE (paper_glue.js): the web view owns focus + keys, so a key
-    // turns the page from inside the paper and never fights QML focus. Page-turn keys arrive
-    // as nothing to route here (the glue calls the renderer directly); Esc and an
-    // arrow-key-cleared selection arrive as the 'escape' / 'selectionCleared' paper events
-    // handled in onPaperEvent below. (The old QML Keys.onPressed page-turn + selection-guard
-    // handler was removed with this move.)
-
-    // Refresh marks whenever the panel opens, so a change made elsewhere shows up.
-    Connections {
-        target: chrome
-        function onPanelOpenChanged() { if (chrome.panelOpen) shell.refreshMarks() }
-        // When the search sheet closes (Esc, toggle, tap a panel), drop the paper's search
-        // highlight, reset the view-model, and hand keyboard focus BACK to the web view — the
-        // sheet's TextInput held Qt focus (like the Note editor), so without this, page-turn
-        // keys + Esc would silently die until you click the page.
-        function onSearchOpenChanged() {
-            if (!chrome.searchOpen) {
-                paper.clearSearch()
-                shell.resetSearch()
-                Qt.callLater(function () { if (!chrome.restorePanelFocus()) paper.focusPaper() })
-            }
-        }
     }
 
     // Debounce that coalesces rapid page-turn saves (Part B4): restarted on each relocated,
@@ -1373,48 +784,19 @@ FocusScope {
         shell.percent = 0
         shell.pageInChapter = 0
         shell.pagesInChapter = 0
-        shell.chapterTicks = []
         shell.lastCfi = ""
-        shell.lastPageInChapter = 0
-        shell.rememberedCfi = ""
-        shell.returnVisible = false
-        shell.returnPageLabel = ""
         shell.bookToc = []
         shell.currentTocIndex = -1
         shell.lastFraction = 0
-        shell.currentPageIsText = true
-        shell.bookmarks = []
-        shell.highlights = []
-        shell.selRect = ({ x: 0, y: 0, w: 0, h: 0 })
-        shell.selText = ""
-        shell.selCfi = ""
-        shell.selMenuShown = false
-        shell.selMenuMode = "select"
-        shell.existingHlId = ""
-        shell.dictShown = false
-        shell.dictRect = ({ x: 0, y: 0, w: 0, h: 0 })
-        shell.dictWord = ""
-        shell.dictEntries = []
-        shell.dictState = "loading"
-        shell.footnoteShown = false
-        shell.footnoteRect = ({ x: 0, y: 0, w: 0, h: 0 })
-        shell.footnoteText = ""
         shell.appearanceStore = ({ defaults: L.appearanceDefaults(), books: {} })
         shell.appearance = L.appearanceDefaults()
-        shell.resetSearch()
         shell.activitySessionId = ""
         shell.activityState = AH.freshState()
         shell.followOn = false
-        shell.lastSyncedAudioChapter = -1
         shell.readAlongFollowState = "following"
         shell.lastPlayhead = null
-        shell.readAlongPreviewActive = false
-        shell.readAlongPreviewLabel = ""
         shell.pendingReadAlongJump = false
-        shell.readAlongArrivalKey = ""
-        shell.readAlongJump = null
         shell.audioChapterBoundsMs = null
-        shell.audioPendingJump = -1
         if (chrome.anyPanelOpen) chrome.closeAnyPanel()
         paper.scrub()
         shell.visible = false
@@ -1441,18 +823,11 @@ FocusScope {
     }
     function goBack() { shell.exitNarration(); shell.flushProgressSave(); shell.closed() }
     // One Escape cascade shared by the web paper and the application-level shell shortcut.
-    // Reader-local cards/panels always get the first press; only a clean reader leaves,
-    // through goBack(), so the pending progress write is flushed before the session closes.
+    // An open panel gets the first press; only a clean reader leaves.
     function requestEscape() {
         if (nativePaper.item) { nativePaper.item.handleEscape(); return }
-        if (shell.dictShown) shell.dismissDict()
-        else if (shell.footnoteShown) shell.dismissFootnote()
-        else if (shell.selMenuShown) shell.dismissSelectionMenu()
-        else if (chrome.anyPanelOpen) chrome.closeAnyPanel()
-        else if (shell.tvReader && chrome.awake) {
-            chrome.hideTvControls()
-            paper.focusPaper()
-        } else shell.goBack()
+        if (chrome.anyPanelOpen) chrome.closeAnyPanel()
+        else shell.goBack()
     }
     // Minimize: flush the position, then let the embedder park the session (the resume seam
     // brings the book back to this exact page when the taskbar tile reopens it).
@@ -1461,14 +836,25 @@ FocusScope {
 
     // Windows loads a plugin. Android registers the same type in the application.
     readonly property var nativeModule: (Qt.platform.os === "windows" || Qt.platform.os === "android"
-        || typeof BuiltinReader4 !== "undefined") && !tvReader
+        || typeof BuiltinReader4 !== "undefined")
         ? Qt.createComponent("Reader4", "NativeReader", Component.PreferSynchronous, shell) : null
     readonly property bool nativeAvailable: nativeModule?.status === Component.Ready
         && (/[.]epub$/i.test(bookPath) || (Qt.platform.os === "android" && bookPath.startsWith("content://")))
         && !personalStateSealed && !readAlongAvailable
     readonly property bool nativeReaderActive: nativePaper.active && !!nativePaper.item
+    function showOpenError(text) {
+        openErrorText = text
+        openErrorShown = true
+    }
     function openNativeReader() {
-        if (!nativeAvailable || nativePaper.active) return
+        if (nativePaper.active || !bookPath || personalStateSealed) return
+        if (!nativeAvailable) {
+            showOpenError(nativeModule?.status === Component.Ready
+                ? qsTr("Colosseum reads EPUB and PDF books. This one is in another format.")
+                : qsTr("This copy of Colosseum is missing its reader. Install Colosseum again to get it back."))
+            return
+        }
+        bookReady = false
         flushProgressSave()
         chrome.closeAnyPanel()
         nativePaper.context = L.progressSaveContext(bookId, bookPath, bookMeta)
@@ -1476,15 +862,6 @@ FocusScope {
         nativePaper.context.personalStateGeneration = personalStateGeneration
         nativePaper.context.bridgeStateGeneration = Number(Reader2Bridge.personalStateGeneration)
         nativePaper.active = true
-    }
-    function startNativeReadAlong() {
-        if (!nativePaper.active || !canReadAndListen) return
-        if (switchReaderWindow) { flushProgressSave(); switchReaderWindow(audioRecordingKey); return }
-        flushProgressSave()
-        bookReady = false
-        nativePaper.active = false
-        toggleReadAndListen()
-        if (paper.glueUp) openAtResume(bookPath)
     }
     Component { id: nativeRuler; RulerOverlay {} }
     Loader {
@@ -1499,17 +876,16 @@ FocusScope {
             item.rulerComponent = nativeRuler
             item.bookDefaults = Reader2Bridge.settingsGet()?.reader4Defaults || {}
             item.bookPath = context.bookPath
-            const previous = Reader2Bridge.progressGet(context.bookId)
-            item.initialState = previous?.reader4 || {}
-            if (Qt.platform.os === "android" && !previous?.reader4) {
-                const old = previous?.locator || Reader2Bridge.progressGet(context.bookPath)?.locator
-                item.resumeFraction = Number(old?.fraction || 0)
-            }
+            const previous = shell.savedProgress(context.bookPath)
+            item.initialState = previous.reader4 || {}
+            // A place from before Reader 4, or from Read Along, carries over as a share of the book.
+            if (!previous.reader4) item.resumeFraction = Number(previous.locator?.fraction || 0)
             item.audioIcon = Qt.resolvedUrl("../../assets/icons/reader2/headphones.svg")
             item.paired = Qt.binding(() => shell.canReadAndListen)
             if (!item.openBook()) {
-                console.warn("Reader 4 could not open EPUB. Trying the shared publication view.")
+                console.warn("Reader 4 could not open EPUB")
                 active = false
+                shell.showOpenError(qsTr("The file looks damaged. Try another edition from Sources."))
                 return
             }
             shell.bookReady = true
@@ -1530,12 +906,15 @@ FocusScope {
                 settings.reader4Defaults = values
                 Reader2Bridge.settingsSaveForGeneration(settings, ctx.bridgeStateGeneration)
             }
-            function onListen() { shell.startNativeReadAlong() }
+            function onListen() { shell.toggleReadAndListen() }
             function onUpdated(data, fraction, chapter) {
                 const ctx = nativePaper.context
                 if (!nativePaper.active || shell.personalStateSealed || ctx.bookPath !== shell.bookPath
                         || !L.saveContextMatches(ctx, shell.personalStateGeneration,
                                                  Number(Reader2Bridge.personalStateGeneration))) return
+                shell.lastFraction = fraction
+                shell.percent = Math.floor(fraction*100)
+                shell.chapterLabel = chapter
                 shell.pendingSaveContext = ctx
                 shell.pendingSave = {reader4:Object.assign({},data,{active:true}), fraction:fraction,
                     chapterTitle:chapter, percent:Math.floor(fraction*100), updatedAt:Date.now()}
@@ -1546,21 +925,19 @@ FocusScope {
 
     ReaderPaper {
         id: paper
-        running: shell.bookPath !== "" && !nativePaper.active && !shell.personalStateSealed
+        running: shell.readAlongAvailable && shell.bookPath !== "" && !shell.personalStateSealed
         visible: !nativePaper.active
         enabled: !nativePaper.active
         anchors.fill: parent
         opacity: pluto.item?.visible ? 0 : 1
         readerDebug: shell.readerDebug
-        // Android: scene-based sheets need the foreign WebView hidden. Appearance uses
-        // its own native overlay so the live page stays visible while settings change.
-        covered: Qt.platform.os === "android" && (chrome.panelOpen || chrome.searchOpen
-                 || chrome.narrationOpen || (shell.bookReady && syncBuffer.visible) || shell.openErrorShown)
-        onGlueUpChanged: if (!nativePaper.active && glueUp && shell.bookPath !== "" && !shell.personalStateSealed)
+        // Android: scene-based sheets need the foreign WebView hidden.
+        covered: Qt.platform.os === "android" && (chrome.narrationOpen
+                 || (shell.bookReady && syncBuffer.visible) || shell.openErrorShown)
+        onGlueUpChanged: if (shell.readAlongAvailable && glueUp && shell.bookPath !== "" && !shell.personalStateSealed)
                               shell.openAtResume(shell.bookPath)
         onPaperEvent: (name, p) => {
-            if (nativePaper.active) return
-            if (shell.bookPath === "" || shell.personalStateSealed) return
+            if (!shell.readAlongAvailable || shell.bookPath === "" || shell.personalStateSealed) return
             if (shell.readerDebug) console.log("[shell]", name, JSON.stringify(p).slice(0, 160))
 
             if (name === "ready") {
@@ -1578,17 +955,13 @@ FocusScope {
                 shell.bookAuthor = L.authorText(p.metadata)
                 shell.bookToc = (p.toc && Array.isArray(p.toc)) ? p.toc : []
                 shell.currentTocIndex = -1                        // unknown until the first relocate
-                shell.chapterTicks = L.railTicks(p.toc, (p.toc && p.toc.length) ? p.toc.length : 0)
-                shell.refreshMarks()                              // load bookmarks/highlights from the shared stores
-                shell.reapplyHighlights()                         // re-paint stored highlights onto the fresh paper
                 // PARITY: adopt the store (legacy flat reader2 migrates silently), then paint
                 // THIS book's effective appearance — defaults overlaid by its own patch.
                 const readerSettings = Reader2Bridge.settingsGet()
                 shell.appearanceStore = L.appearanceStore(readerSettings)
                 shell.appearance = shell.bookAppearance(shell.appearanceStore, readerSettings)
                 paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable, chrome.cinema, shell.width))           // first paint = the persisted appearance
-                shell.followOn = shell.readAlongAvailable
-                shell.lastSyncedAudioChapter = -1                 // fresh book → no prior audio-chapter sync
+                shell.followOn = true
                 // Your Colosseum reading activity (Slice D8) — a fresh session + bookkeeping
                 // per book open. The FIRST relocate after 'ready' (the resume/initial position)
                 // always carries cause "programmatic" (paper_glue.js wraps view.init() in its
@@ -1597,15 +970,11 @@ FocusScope {
                 var actSink = (typeof ProfileActivity !== "undefined") ? ProfileActivity : null
                 shell.activitySessionId = (actSink && actSink.newSessionId) ? actSink.newSessionId() : ""
                 shell.activityState = AH.freshState()
-                // read-along per-book reset (Task 6) — all no-ops when dormant.
                 shell.readAlongFollowState = "following"
                 shell.lastPlayhead = null
-                shell.readAlongPreviewActive = false
                 shell.pendingReadAlongJump = false
-                if (shell.readAlongAvailable) {
-                    shell.refreshNarrationStyle()
-                    Qt.callLater(shell.startSync)
-                }
+                shell.refreshNarrationStyle()
+                Qt.callLater(shell.startSync)
                 chrome.wake()                                     // orientation beat: show briefly on open, recede after 3s idle
                 paper.focusPaper()                                // the web view owns keys — focus it so keys work immediately
             } else if (name === "wakeNarration" || name === "toggleNarration") {
@@ -1613,71 +982,11 @@ FocusScope {
                 if (name === "wakeNarration") chrome.wake()
                 else if (!chrome.anyPanelOpen && !ReadAlong.buffering) shell.audioPlayToggle()
             } else if (name === "toggleChrome") {
-                // double-click on EMPTY paper space (glue). If an overlay is open, dismiss it
-                // first (same cascade as Esc: pen cards → selection popover → panel/search),
-                // so a double-click also hides the search sheet / a panel. Otherwise toggle
-                // the chrome reveal.
-                if (shell.dictShown) shell.dismissDict()
-                else if (shell.footnoteShown) shell.dismissFootnote()
-                else if (shell.selMenuShown) shell.dismissSelectionMenu()
-                else if (chrome.anyPanelOpen) chrome.closeAnyPanel()
+                // double-click on EMPTY paper space (glue): an open overlay closes first.
+                if (chrome.anyPanelOpen) chrome.closeAnyPanel()
                 else chrome.toggle()
             } else if (name === "escape") {
                 shell.requestEscape()
-            } else if (name === "footnote") {
-                // Superseded open OR the pre-ready window (openBook fired, new 'ready' not yet
-                // adopted — currentGen still the OLD book's, so the gen check alone can't tell)
-                // → drop. (Codex re-review fix; see L.acceptBookEvent.)
-                if (!shell.acceptPaperBookEvent(p)) return
-                // A footnote/endnote link was tapped (the glue extracted its text). Show the
-                // FootnoteCard near the anchor; the page does NOT navigate to the note.
-                shell.footnoteText = (p.html !== undefined && p.html !== null) ? String(p.html) : ""
-                shell.footnoteRect = (p.rect && typeof p.rect === "object") ? p.rect : ({ x: 0, y: 0, w: 0, h: 0 })
-                if (shell.footnoteText !== "") shell.footnoteShown = true
-                else if (shell.readerDebug) console.log("[shell] footnote had no extractable text — skipping card")
-            } else if (name === "highlightTapped") {
-                if (!shell.acceptPaperBookEvent(p)) return  // pre-ready / stale — no popover over the wrong book
-                // An existing highlight was tapped (the glue guards against a selection-ending
-                // click also firing this). Open the SelectionMenu in "existing" mode at its
-                // rect: Delete (+ re-color dots). p.id is the annotation id; p.rect the anchor.
-                var hid = (p.id !== undefined && p.id !== null) ? String(p.id) : ""
-                if (hid !== "") {
-                    shell.existingHlId = hid
-                    shell.selText = ""
-                    shell.selCfi = ""
-                    shell.selRect = (p.rect && typeof p.rect === "object") ? p.rect : ({ x: 0, y: 0, w: 0, h: 0 })
-                    shell.selMenuMode = "existing"
-                    shell.selMenuShown = true
-                }
-            } else if (name === "selectionCleared") {
-                // The underlying selection went away (clicked elsewhere, an arrow key turned
-                // the page out from under the menu). Dismiss the popover so it never floats
-                // over a stale/empty selection. Gen-gated too (re-review #3): a queued clear
-                // from the PREVIOUS book must not dismiss a menu the current book just opened.
-                if (!shell.acceptPaperBookEvent(p)) return
-                // Android clears the DOM selection when the native note editor takes focus.
-                // Keep its stashed text/CFI until Save or Cancel owns the draft's outcome.
-                if (shell.selMenuShown && !(selectionMenu.nativeOverlay && selectionMenu.noteEditing))
-                    shell.dismissSelectionMenu()
-            } else if (name === "selection") {
-                if (!shell.acceptPaperBookEvent(p)) return  // pre-ready / stale — no popover over the wrong book
-                // text selected in the paper → stash it + open the SelectionMenu at its rect.
-                // A new selection while the menu is up simply re-stashes (the menu repositions).
-                shell.selText = (p.text !== undefined && p.text !== null) ? String(p.text) : ""
-                shell.selCfi = (p.cfi !== undefined && p.cfi !== null) ? String(p.cfi) : ""
-                shell.selRect = (p.rect && typeof p.rect === "object") ? p.rect : ({ x: 0, y: 0, w: 0, h: 0 })
-                shell.selMenuMode = "select"
-                shell.existingHlId = ""
-                shell.selMenuShown = (shell.selText !== "")
-            } else if (name === "searchResults") {
-                if (!shell.acceptPaperBookEvent(p)) return  // superseded open or pre-ready window — drop
-                // Hits from paper.search (the glue caps the payload at 300 + flags `capped`).
-                // Stash them for the SearchSheet; set searchLastQuery HERE (on arrival) so the
-                // sheet only shows "No results" once a search actually came back empty.
-                shell.searchResults = (p.results && Array.isArray(p.results)) ? p.results : []
-                shell.searchCount = Number.isFinite(p.count) ? p.count : shell.searchResults.length
-                shell.searchCapped = !!p.capped
-                shell.searchLastQuery = (p.query !== undefined && p.query !== null) ? String(p.query) : ""
             } else if (name === "error") {
                 if (p.code === "renderer_lost" && Number(p.gen) === shell.currentGen)
                     shell.bookReady = false
@@ -1688,8 +997,7 @@ FocusScope {
                 var emsg = (p.message !== undefined && p.message !== null) ? String(p.message) : ""
                 var disp = shell.paperErrorDisposition(p)
                 if (disp === "open-fail") {
-                    shell.openErrorText = emsg
-                    shell.openErrorShown = true
+                    shell.showOpenError(emsg)
                 } else if (disp === "operational" && shell.readerDebug) {
                     console.log("[shell] operational error:", emsg)
                 }   // 'drop' → the superseded book's error; ignore
@@ -1703,11 +1011,9 @@ FocusScope {
                 if (p.cfi !== undefined && p.cfi !== null) shell.lastCfi = String(p.cfi)
                 if (p.chapterTitle !== undefined) shell.chapterLabel = String(p.chapterTitle)
                 if (Number.isFinite(p.percent)) shell.percent = p.percent
-                var previousToc = shell.currentTocIndex
                 if (Number.isFinite(p.tocIndex)) shell.currentTocIndex = p.tocIndex
                 if (Number.isFinite(p.fraction)) shell.lastFraction = p.fraction
-                if (typeof p.textPage === "boolean") shell.currentPageIsText = p.textPage
-                if (Number.isFinite(p.pageInChapter)) { shell.pageInChapter = p.pageInChapter; shell.lastPageInChapter = p.pageInChapter }
+                if (Number.isFinite(p.pageInChapter)) shell.pageInChapter = p.pageInChapter
                 if (Number.isFinite(p.pagesInChapter)) shell.pagesInChapter = p.pagesInChapter
 
                 // --- Your Colosseum reading activity (Slice D8) — BEFORE the persistence
@@ -1730,36 +1036,19 @@ FocusScope {
                 shell.pendingSaveContext.personalStateGeneration = shell.personalStateGeneration
                 shell.pendingSaveContext.bridgeStateGeneration = Number(Reader2Bridge.personalStateGeneration)
                 progressSaveTimer.restart()
-
-                // --- chapter-level follow (Task 13) — DORMANT-ONLY now (Task 6) ---
-                // When read-along is available the direction inverts: the PAGE follows the
-                // AUDIO via the controller (feedPlayhead), and USER page turns emit the paper's
-                // 'manualNavigation' event → detachFollow. So the old "audio follows the page"
-                // chapter-snap runs ONLY when read-along is absent — today's behavior, untouched.
-                if (shell.chapterBridgeEnabled && !shell.readAlongAvailable) {
-                    if (shell.followOn && previousToc >= 0 && previousToc !== shell.currentTocIndex
-                            && (p.cause === "sequential" || p.cause === "jump")) {
-                        if (shell.readAlongJump) shell.readAlongJump = null
-                        else followSyncTimer.restart()
-                    }
-                } else if (!shell.readAlongAvailable && shell.followOn && shell.audioSessionLive) {
-                    followSyncTimer.restart()
-                }
             } else if (name === "alignedDoubleClick") {
-                if (!shell.readAlongAvailable || !shell.acceptPaperBookEvent(p)) return
+                if (!shell.acceptPaperBookEvent(p)) return
                 shell.seekWord(p.location)
             } else if (name === "manualNavigation") {
                 // A READER-initiated move (wheel/drag/page-turn/TOC/search/bookmark). Detach the
                 // audio follow WITHOUT pausing — the paint freezes at the last trusted spot and
                 // the "Return to narration" chip appears. Programmatic (controller) moves are
                 // tagged in the glue and never emit this, so return-to-narration can't detach itself.
-                if (!shell.readAlongAvailable) return
                 if (!shell.acceptPaperBookEvent(p)) return
                 ReadAlong.detachFollow()
             } else if (name === "readAlongRangeMissing") {
                 // The painted cue's range isn't in the live DOM (the reader turned away). Clear
                 // the stale paint; the controller re-navigates/repaints when following resumes.
-                if (!shell.readAlongAvailable) return
                 paper.clearReadAlong()
             }
         }
@@ -1783,104 +1072,22 @@ FocusScope {
         }
     }
 
-    // The reading-ruler overlay (Task 11) sits BETWEEN the paper and the chrome: over the
-    // page (dims it), under the interactive chrome. PURE PAINT — no MouseArea — so it can
-    // never block text selection; its props come straight from shell.appearance's ruler
-    // controls, and it repositions via the Appearance panel's "Band position" slider (yPct).
-    RulerOverlay {
-        id: rulerOverlay
-        anchors.fill: parent
-        // On only when the setting is enabled, the current page is real TEXT (not a cover /
-        // full-image page — a focus band over a cover is a bug), AND no overlay is up (the
-        // ruler recedes behind an open search sheet / panel / selection popover / pen card).
-        on: !chrome.cinema && (shell.appearance ? !!shell.appearance.rulerOn : false)
-            && shell.currentPageIsText
-            && !chrome.anyPanelOpen && !shell.selMenuShown && !shell.dictShown && !shell.footnoteShown
-        heightPx: (shell.appearance && Number.isFinite(shell.appearance.rulerHeightPx)) ? shell.appearance.rulerHeightPx : 92
-        dimPct: (shell.appearance && Number.isFinite(shell.appearance.rulerDimPct)) ? shell.appearance.rulerDimPct : 42
-        yPct: (shell.appearance && Number.isFinite(shell.appearance.rulerYPct)) ? shell.appearance.rulerYPct : 40
-    }
-
     ReaderChrome {
         id: chrome
         visible: !nativePaper.active
         enabled: !nativePaper.active
-        nativeReaderAvailable: shell.nativeAvailable && shell.bookReady
-        onNativeReaderRequested: shell.openNativeReader()
-        onTvBackRequested: shell.requestEscape()
-        paperBackdrop: pluto.item?.visible ? pluto.item : paper
         anchors.fill: parent
         title: shell.bookTitle
-        author: shell.bookAuthor
         chapterLabel: shell.chapterLabel
-        percent: shell.percent
-        pageInChapter: shell.pageInChapter
-        pagesInChapter: shell.pagesInChapter
-        ticks: shell.chapterTicks
-        returnVisible: shell.returnVisible
-        returnPageLabel: shell.returnPageLabel
         shellWindowed: shell.shellWindowed
 
-        // left-panel data (Task 8)
-        tocModel: shell.bookToc
-        currentTocIndex: shell.currentTocIndex
-        bookmarks: shell.bookmarks
-        highlights: shell.highlights
-
-        // Audio pane data (Task 13)
         audioSession: shell.audioSession
         audioAttached: shell.audioAttached
-        ordinaryEpub: /[.]epub($|[?#])/i.test(shell.bookPath) && !shell.readAlongAvailable
-        canReadAndListen: shell.canReadAndListen
-        onReadAndListenToggled: shell.toggleReadAndListen()
-        audiobookAvailable: shell.readerAudioAvailable
-        audiobookDiscoverable: !!shell.audioBridge.workId
-        audioFollowAllowed: shell.audioFollowAllowed
-        audioDetached: !!shell.audioPairing.detached
-        audioRecordings: shell.audioBridge.recordings
-        audioRecordingKey: shell.audioRecordingKey
-        readAlongJumpOffer: shell.readAlongJumpOffer
-        manualSyncPointLabel: shell.manualSyncPoint
-            ? qsTr("Jump to sync point (%1)").arg(L.fmtClock_(shell.manualSyncPoint.position)) : ""
-        canSaveManualSyncPoint: shell.canSaveManualSyncPoint
-        canJumpToManualSyncPoint: shell.canJumpToManualSyncPoint
         audioTitle: shell.audioTitle
-        audioCover: shell.bookMeta?.cover || shell.audioCover
-        audioMetaLine: shell.audioMetaLine
-        followOn: shell.followOn
-        audioPlaying: shell.audioPlaying
-        audioTimeLine: shell.audioTimeLine
-        audioProgress: shell.audioProgress
-        audioSpeedLabel: shell.audioSpeedLabel
-        audioPlaylist: shell.audioPlaylist
-        audioCurrentIndex: shell.audioCurrentIndex
-        audioPosLabel: shell.audioPosLabel
-        audioDurLabel: shell.audioDurLabel
-        audioDurationSec: shell.audioDurationSec
-        audioVolume: shell.audioVolume
-        audioMuted: shell.audioMuted
-
-        // read-along Text Sync data (Task 6) — all inert while dormant (readAlongAvailable false)
         readAlongAvailable: shell.readAlongAvailable
-        bookId: shell.bookId                       // resolves the Sync-status card to this book (Task 7)
         narrationPage: L.readAlongFrom(shell.plutoAppearance)
-        readAlongMode: shell.readAlongMode
-        readAlongWordScale: shell.readAlongWordScale
-        readAlongEffect: L.readAlongFrom(shell.appearance).effect
-        readAlongColour: L.readAlongFrom(shell.appearance).colour
         onReadAlongOptionPicked: (key, value) => shell.applyReadAlongPatch(key, value)
-        readAlongPreviewActive: shell.readAlongPreviewActive
-        readAlongPreviewLabel: shell.readAlongPreviewLabel
         readAlongFollowDetached: shell.readAlongFollowDetached
-
-        // appearance panel data (Task 10)
-        appearance: shell.plutoAppearance
-
-        // search sheet data (Task 11)
-        searchResults: shell.searchResults
-        searchCount: shell.searchCount
-        searchCapped: shell.searchCapped
-        searchLastQuery: shell.searchLastQuery
 
         onBackRequested: shell.goBack()
         onMinimizeRequested: shell.goMinimize()
@@ -1888,148 +1095,8 @@ FocusScope {
         onCloseRequested: shell.goBack()   // the X = same session-aware close as Back (flush + closed)
         onPrevRequested: paper.prev()
         onNextRequested: paper.next()
-        onScrubbed: (f) => {
-            // remember where we jumped FROM so the ghost chip can bring us back.
-            shell.rememberedCfi = shell.lastCfi
-            shell.returnPageLabel = String(shell.lastPageInChapter)
-            shell.returnVisible = true
-            paper.goTo(f)                                 // number → goToFraction
-        }
-        onReturnRequested: {
-            if (shell.rememberedCfi !== "") paper.goTo(shell.rememberedCfi)   // cfi → goTo
-            shell.returnVisible = false
-        }
-        // --- left panel (Task 8) ---
-        // TOC / bookmark / highlight jumps go straight to the paper; the panel STAYS open.
-        onTocActivated: (href) => paper.goTo(href)
-        onBookmarkActivated: (cfi) => { if (cfi !== "") paper.goTo(cfi) }
-        onHighlightActivated: (cfi) => { if (cfi !== "") paper.goTo(cfi) }
-        onBookmarkDeleted: (id) => {
-            // GUARD: an empty itemId means "CLEAR ALL bookmarks for this book" to
-            // BookStores::listDelete — a malformed id-less record must never wipe the whole
-            // set. Only delete a real id (siblings guard cfi !== "" the same way).
-            if (id !== "") {
-                Reader2Bridge.bookmarksDeleteForGeneration(
-                    shell.bookId, id, Number(Reader2Bridge.personalStateGeneration))
-                shell.refreshMarks()
-            }
-        }
-        onTabSelected: (tab) => shell.refreshMarks()
-
-        // --- Audio pane (Task 13): the reader drives the shared AudiobookSession ---
-        onFollowToggled: (on) => shell.setFollow(on)
-        onAudiobookRequested: shell.primaryAudiobookAction()
-        onFindAudiobookRequested: if (shell.audioBridge.workId) shell.findAudiobookRequested(shell.audioBridge)
-        onOpenAudiobookPlayerRequested: shell.openAudiobookPlayer()
-        onDetachAudioRecordingRequested: shell.detachAudioRecording()
-        onAudioRecordingPicked: (key) => shell.selectAudioRecording(key)
-        onReadAlongJumpAccepted: shell.acceptReadAlongJump()
-        onReadAlongJumpDismissed: shell.readAlongJump = null
-        onSaveManualSyncPointRequested: shell.saveManualSyncPoint()
-        onJumpToManualSyncPointRequested: shell.jumpToManualSyncPoint()
-        onAudioPlayToggled: shell.audioPlayToggle()
-        onAudioSpeedCycled: shell.audioCycleSpeed()
-        onAudioSeekRequested: (f) => shell.audioSeekFraction(f)
-        onAudioSkipRequested: (s) => shell.audioSkip(s)
-        onAudioPrevChapterRequested: shell.audioPrevChapter()
-        onAudioNextChapterRequested: shell.audioNextChapter()
-        onAudioChapterPicked: (i) => shell.audioPlayAt(i)
-        onAudioVolumeRequested: (f) => shell.audioSetVolume(f)
-        onAudioMuteToggled: shell.audioToggleMute()
-
-        // --- read-along (Task 6): the aligned scrub rail + Text Sync + Return to narration ---
-        // The rail is split: hover/drag PREVIEWS (no seek), release COMMITS once. dispatchScrub
-        // routes to the controller when available, a plain seek when dormant.
-        onAudioScrubPreviewed: (f) => shell.dispatchScrub("preview", f)
-        onAudioScrubCommitted: (f) => shell.dispatchScrub("commit", f)
+        onAudioScrubCommitted: (f) => shell.commitScrub(f)
         onReturnToNarrationRequested: shell.returnToNarration()
-        onReadAlongModePicked: (m) => shell.applyReadAlongPatch("mode", m)
-        onReadAlongScaleChanged: (s) => shell.applyReadAlongPatch("wordScale", s)
-
-        // The bookmark icon = "bookmark THIS page" (per the mock). Write the SAME shape the
-        // old reader's reader_bookmarks.js uses (locator{cfi,href,fraction} + label + snippet)
-        // so marks survive the swap. No text snippet yet — that needs a paper round-trip to
-        // pull the page's opening words; we use a "Page N of M" detail line for now (Task 9
-        // area can enrich it). href comes from the current toc entry when known.
-        onBookmarkRequested: {
-            if (shell.bookPath === "" || shell.lastCfi === "") return
-            var href = (shell.bookToc && shell.currentTocIndex >= 0 && shell.bookToc[shell.currentTocIndex])
-                       ? String(shell.bookToc[shell.currentTocIndex].href || "") : ""
-            var detail = shell.pagesInChapter > 0
-                       ? ("Page " + shell.pageInChapter + " of " + shell.pagesInChapter) : ""
-            var rec = {
-                locator: { cfi: shell.lastCfi, href: href, fraction: shell.lastFraction },
-                label: shell.chapterLabel,
-                snippet: detail,
-                page: shell.pageInChapter
-            }
-            Reader2Bridge.bookmarksSaveForGeneration(
-                shell.bookId, rec, Number(Reader2Bridge.personalStateGeneration))
-            shell.refreshMarks()
-        }
-
-        // Search sheet (Task 11). The icon click opens/toggles it; searchRequested fires as it
-        // opens, so we reset the view-model + drop any prior search-highlight for a fresh sheet.
-        onSearchRequested: { shell.resetSearch(); paper.clearSearch() }
-        // Enter in the sheet → search the book; the glue caps the payload + flags `capped`,
-        // and the hits arrive as the 'searchResults' paper event handled above.
-        onSearchSubmitted: (q) => { if (q !== "") paper.search(q); else { shell.resetSearch(); paper.clearSearch() } }
-        // A hit was clicked → jump there; the sheet STAYS OPEN so you can click through hits.
-        onSearchResultActivated: (cfi) => { if (cfi !== "") paper.goTo(cfi) }
-        // Appearance panel (Task 10): the chrome owns the right panel; each control edit lands
-        // here → merge + persist (reader2 sub-object) + live-apply to the paper.
-        onAppearanceEdited: (key, value) => shell.applyAppearancePatch(key, value)
-        onAppearanceDefaultRequested: shell.applyUseAsDefault()
-        onAppearanceResetRequested: shell.applyResetBook()
-    }
-
-    // The selection popover (Task 9, the pen). Declared near-LAST so it floats above the
-    // chrome; bridge-free, driven by shell.sel* and reporting back via signals. Its own
-    // backdrop dismisses on tap-outside; ReaderShell does the save/paint/copy/delete.
-    SelectionMenu {
-        id: selectionMenu
-        anchors.fill: parent
-        shown: shell.selMenuShown
-        sel: shell.selRect
-        mode: shell.selMenuMode
-        // a color dot: highlight-in-color on a fresh selection, or re-color an existing one.
-        onColorPicked: (color) => shell.selMenuMode === "existing"
-                       ? shell.recolorHighlight(color) : shell.applyHighlight(color)
-        onNoteSaved: (note) => shell.applyNote(note)
-        onDefineRequested: shell.openDict()
-        onDeleteRequested: shell.deleteHighlight()
-        onCopyRequested: {
-            if (shell.selText !== "") Clipboard.copy(shell.selText)   // exposed by main.cpp + the harness
-            shell.dismissSelectionMenu()
-        }
-        onDismissed: shell.dismissSelectionMenu()
-    }
-
-    // The Define (dictionary) card. dictLookup is C++-side; dictResult (below) parses the
-    // Wiktionary JSON into entries and flips the card to "ok"/"empty".
-    DictCard {
-        id: dictCard
-        anchors.fill: parent
-        shown: shell.dictShown
-        anchorRect: shell.dictRect
-        word: shell.dictWord
-        entries: shell.dictEntries
-        dictState: shell.dictState
-        onDismissed: shell.dismissDict()
-        onOpenExternal: {
-            Qt.openUrlExternally("https://en.wiktionary.org/wiki/" + encodeURIComponent(shell.dictWord))
-            shell.dismissDict()
-        }
-    }
-
-    // The footnote/endnote peek card — text extracted by the glue, shown near the tap.
-    FootnoteCard {
-        id: footnoteCard
-        anchors.fill: parent
-        shown: shell.footnoteShown
-        anchorRect: shell.footnoteRect
-        text: shell.footnoteText
-        onDismissed: shell.dismissFootnote()
     }
 
     // Failed-open surface (Part B3). A quiet centered message over the dead (black) paper when
@@ -2103,18 +1170,6 @@ FocusScope {
 
     }
 
-    // Dictionary result from the native seam (Wiktionary REST). Parse the JSON to entries;
-    // empty / not-ok → the card's quiet "no definition" state (with Open-in-Wiktionary).
-    Connections {
-        target: Reader2Bridge
-        function onDictResult(word, json, ok) {
-            if (word !== shell.dictWord) return          // ignore a stale/late reply
-            var entries = ok ? L.dictParse(json) : []
-            shell.dictEntries = entries
-            shell.dictState = (entries && entries.length > 0) ? "ok" : "empty"
-        }
-    }
-
     // Streamed, then downloaded, or the other way round: the same edition is the same book, and its
     // place is where it was read last.
     function otherCopyProgress(path) {
@@ -2138,7 +1193,7 @@ FocusScope {
         const location = LocalDownloads && LocalDownloads.location
         if (!location) return ({})
         const indexedPath = BiblioApi.downloadedEditionPath(book, typeof Books !== "undefined" ? Books : null,
-            typeof BookTorrents !== "undefined" ? BookTorrents : null, Qt.platform.os === "android")
+            typeof BookTorrents !== "undefined" ? BookTorrents : null)
         const oldPath = L.movedEditionResumePath(book, Progress.get("book", book.editionId), path, indexedPath,
             function(previousPath) { return location.resolveLocalPath(previousPath) })
         if (!oldPath) return ({})
@@ -2146,19 +1201,19 @@ FocusScope {
         return entry && Object.keys(entry).length ? entry : Reader2Bridge.progressGet(oldPath)
     }
 
-    // Resolve the saved resume position and open the book there. Read by the derived
-    // key first; if that's empty, fall back to the RAW PATH key — the old reader wrote
-    // some legacy entries under the literal path (get(book.id) then get(book.path)), so
-    // mirroring that fallback lets those still resume. "" cfi = open at the start.
+    // The place kept for this book: by its own key, by the raw path older records used, or from
+    // another copy of the same edition.
+    function savedProgress(path) {
+        const kept = entry => entry && Object.keys(entry).length > 0
+        for (const read of [() => shell.otherCopyProgress(path), () => Reader2Bridge.progressGet(shell.bookId),
+                            () => Reader2Bridge.progressGet(path), () => shell.movedEditionProgress(path)]) {
+            const entry = read()
+            if (kept(entry)) return entry
+        }
+        return ({})
+    }
     function openAtResume(path) {
         if (path === "" || shell.personalStateSealed) return
-        var entry = shell.otherCopyProgress(path)
-        if (Object.keys(entry).length === 0)
-            entry = Reader2Bridge.progressGet(shell.bookId)
-        if (!entry || Object.keys(entry).length === 0)
-            entry = Reader2Bridge.progressGet(path)       // raw-path fallback (old-reader parity)
-        if (!entry || Object.keys(entry).length === 0)
-            entry = shell.movedEditionProgress(path)
         // ISSUE this open's generation (re-review #2 rework): QML owns the counter and hands it
         // to the glue, which echoes it on every book-scoped emit. From this line on, the only
         // 'ready' this shell will honor is one stamped with exactly this gen — a queued 'ready'
@@ -2169,10 +1224,7 @@ FocusScope {
         // Authorize the paper to read ONLY this book (hardening) BEFORE handing it the path —
         // the untrusted paper can then pull this book's bytes and nothing else off disk.
         Reader2Bridge.setAuthorizedBook(path)
-        const resume = shell.bookMeta?.resume
-        const readingCfi = !shell.readAlongAvailable && resume?.readOnly && resume.path === path
-                ? resume.readingCfi : ""
-        paper.open(path, readingCfi || L.resumeCfiOf(entry), shell.currentGen)
+        paper.open(path, L.resumeCfiOf(shell.savedProgress(path)), shell.currentGen)
     }
 
     // Catalog metadata for the open book ({title, author, pairKey?…}), injected by the host
@@ -2205,39 +1257,20 @@ FocusScope {
         shell.lastCfi = ""
         shell.currentTocIndex = -1
         shell.followOn = false
-        shell.readAlongJump = null
         shell.exitNarration()
         const resume = shell.bookMeta?.resume
         if (!readAlongKey && resume?.readAlongKey && audioPlayable(resume.readAlongKey))
             readAlongKey = resume.readAlongKey
         if (readAlongKey && typeof ReadAlong !== "undefined" && ReadAlong.available && /[.]epub$/i.test(path))
             shell.syncRecording = readAlongKey
-        shell.readAlongArrivalKey = shell.readAlongAvailable ? "" : readAlongKey || ""
-        followSyncTimer.stop()
         shell.openErrorShown = false       // drop any prior failed-open surface
         shell.openErrorText = ""
         bookPath = path
         if (!readAlongKey || !selectAudioRecording(readAlongKey, false)) shell.healAudioPairing()
-        // A missing recording must not start another narrator. Legacy opens
-        // without an explicit mode keep the remembered pairing behavior.
+        // A missing recording must not start another narrator.
         if (resume?.readAlongKey && syncRecording && audioRecordingKey !== syncRecording)
             stopSync()
-        if (!switchReaderWindow && !readAlongKey && !resume?.readOnly && !resume?.readAlongKey && shouldResumeNarration())
-            syncRecording = audioRecordingKey
-        if (!readAlongKey && !shell.readAlongAvailable && !bookMeta?.openAudio
-                && nativeAvailable) {
-            // Android transfers legacy reading progress by fraction. Windows
-            // retains the exact CFI on its existing surface until an explicit switch.
-            const entry = Reader2Bridge.progressGet(shell.bookId)
-            if (Qt.platform.os === "android" || entry?.reader4 || !(resume?.readingCfi || L.resumeCfiOf(entry)
-                    || L.resumeCfiOf(shell.otherCopyProgress(path)) || L.resumeCfiOf(Reader2Bridge.progressGet(path)) || L.resumeCfiOf(shell.movedEditionProgress(path))))
-                openNativeReader()
-            if (nativePaper.active) return
-        }
-        if (paper.glueUp) shell.openAtResume(path)
-    }
-
-    function openAudioPanel() {
-        chrome.openPanelTo("audio")
+        if (!shell.readAlongAvailable) openNativeReader()
+        else if (paper.glueUp) shell.openAtResume(path)
     }
 }

@@ -10,7 +10,6 @@ $audioC = Get-Content (Join-Path $root 'native/engine/AudiobookDownloader.cpp') 
 $bookPage = Get-Content (Join-Path $root 'qml/BiblioBook.qml') -Raw
 $downloadsPage = Get-Content (Join-Path $root 'qml/DownloadsPage.qml') -Raw
 $main = Get-Content (Join-Path $root 'qml/Main.qml') -Raw
-$reader = Get-Content (Join-Path $root 'qml/reader2/ReaderShell.qml') -Raw
 
 function Require-Text($text, $needle, $message) {
     if ($text -notlike "*$needle*") { throw $message }
@@ -48,7 +47,6 @@ Reject-Pattern $downloadsPage 'LocalDownloads\.retry\(' 'DownloadsPage must not 
 # Narrow completed-audiobook route.
 Require-Text $main 'routeDownloadedAudiobook' 'Main must route a completed audiobook into its paired book.'
 Require-Text $main 'openAudiobookRequested.connect' 'DownloadsPage audiobook open signal is not connected.'
-Require-Text $reader 'function openAudioPanel' 'ReaderShell needs the narrow Audio-panel entry point.'
 
 # Arc 41 keyboard-only contract: the old anti-keyboard scope is superseded.
 Require-Text $downloadsPage 'KeyboardScrollController' 'Downloads must expose keyboard scrolling.'
