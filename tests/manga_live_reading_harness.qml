@@ -362,6 +362,24 @@ TestCase {
         compare(view.openChapterId, "first")
         verify(!view.cinematic)
     }
+    function test_nextIsTheNewerChapterWhicheverWayTheSourceLists() {
+        backend.reset()
+        const view = createTemporaryObject(Qt.createComponent("../qml/MangaSeries.qml"), test, {
+            width: 1280, height: 850, mangaEngineRef: manga, downloadsRef: backend,
+            tankobanVolumesRef: volumeStore, extensionsRef: extensions, progressRef: progress })
+        view.seriesTitle = "Fixture"
+        view.seriesId = "fixture-series"
+        view._enterChapterMode()
+        const up = [{id: "a", number: 1}, {id: "b", number: 2}, {id: "c", number: 3}, {id: "s2a", number: 1}, {id: "s2b", number: 2}]
+        for (const rows of [up, up.slice().reverse()]) {
+            view.chaptersModel = rows
+            view.readCinematic("b", "Chapter 2")
+            compare(find(view, "cinematicPlayer").nextEntry.id, "c")
+            view._cinematicCross("c")
+            compare(find(view, "cinematicPlayer").nextEntry.id, "s2a")      // on into the next season
+            view.openChapterId = ""
+        }
+    }
     function cleanup() {
         if (page) { page.destroy(); page=null }
     }

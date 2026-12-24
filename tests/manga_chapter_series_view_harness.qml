@@ -7,6 +7,7 @@ Item {
     QtObject {
         id: downloads
         property var requested: []
+        property string firstPage: ""
         signal progress(string chapterId, int done, int total)
         signal finished(string chapterId)
         signal failed(string chapterId, string reason)
@@ -16,7 +17,7 @@ Item {
         function localPages(id) { return [] }
         function fetchThumb(seriesId, chapterId) {
             var rows = requested.slice(); rows.push(String(chapterId)); requested = rows
-            thumbReady(String(chapterId), "")
+            thumbReady(String(chapterId), firstPage)
         }
         function downloadChapter(id, sid, title, label) {}
         function cancelDownload(id) {}
@@ -135,8 +136,23 @@ Item {
         view.volumeMetadata = ({})
         view.selectedChapterLanguage = "fr"
         check(view.title(view.chapters[5]) === "Chapter 6", "English enrichment does not replace other languages")
-        console.log("MANGA_CHAPTER_VIEW_OK")
-        Qt.exit(0)
+        view.selectedChapterLanguage = "en"
+        downloads.firstPage = Qt.resolvedUrl("../assets/icons/lucide/play.svg")
+        view.chapterFacts = ({"1": { image: "file:///refused.png" }})
+        scroll.positionViewAtBeginning()
+        refusedPicture.start()
+    }
+    // A wiki picture that will not load gives way to the chapter's own first page.
+    Timer {
+        id: refusedPicture
+        interval: 1500
+        onTriggered: {
+            const row = findNamed(findNamed(view, "mangaChapterScroll"), "mangaChapterRow_ch-1")
+            const picture = findNamed(row.parent, "mangaChapterPicture")
+            check(String(picture.source) === downloads.firstPage && picture.status === Image.Ready, "a refused picture shows the first page")
+            console.log("MANGA_CHAPTER_VIEW_OK")
+            Qt.exit(0)
+        }
     }
 
     Component.onCompleted: {

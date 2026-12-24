@@ -44,6 +44,14 @@ Item {
     readonly property bool fromVault: vaultMangaGroupKey.length > 0
     readonly property bool fromVaultVolumes: vaultMangaGroupKey.startsWith("manga::volumes::")
     readonly property var chapterRows: fromVault ? vaultSources.chapters : chaptersModel
+    // The readers take the newest first, and sources list either way. Turned round whole, never sorted:
+    // chapter numbers start over with each season.
+    readonly property var readerChapters: {
+        const rows = page.chapterRows || []
+        let up = 0
+        for (let i = 1; i < rows.length; ++i) up += Math.sign(Number(rows[i].number) - Number(rows[i - 1].number)) || 0
+        return up > 0 ? rows.slice().reverse() : rows
+    }
     signal vaultChapterRequested(string path)
     signal vaultFilesRequested()
     onVaultMangaGroupKeyChanged: if (fromVault) chapterMode = !fromVaultVolumes
@@ -1774,7 +1782,7 @@ Item {
         // openEntryKind is never "manga" from a live route any more, so the reader's
         // chapters prop only ever needs the tankoban entries; [] covers the defensive
         // "manga" branch without an undefined chaptersModel reference.
-        chapters: page.openEntryKind === "tankoban" ? page.tankobanReaderEntries : page.chapterRows
+        chapters: page.openEntryKind === "tankoban" ? page.tankobanReaderEntries : page.readerChapters
         chapterId: page.cinematic ? "" : page.openChapterId
         chapterLabel: page.openChapterLabel
         openAtLast: page._readerAtLast
@@ -1823,7 +1831,7 @@ Item {
                 ? readingRoom.library.coverFor(page._volumeRow(page.openChapterId))
                 : Vol.chapterCover(page.mangaMetadata.volumes, page.volumeCovers, number, store.localPages(page.openChapterId))) || page.cover
             entryKind: page.openEntryKind
-            chapters: page.openEntryKind === "tankoban" ? page.tankobanReaderEntries : page.chapterRows
+            chapters: page.openEntryKind === "tankoban" ? page.tankobanReaderEntries : page.readerChapters
             chapterLabel: page.openChapterLabel
             chapterHeading: named ? named[1] : page.openChapterLabel
             chapterTitle: named ? named[2]

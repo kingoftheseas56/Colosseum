@@ -621,7 +621,9 @@ Item {
                     id: page
                     // The wiki's own picture, else the chapter's first page once the row settles on screen.
                     property string firstPage: ""
-                    readonly property string picture: String(row.fact.image || "") || firstPage
+                    property string refused: ""         // a wiki picture that would not load
+                    readonly property string wiki: String(row.fact.image || "")
+                    readonly property string picture: wiki && wiki !== refused ? wiki : firstPage
                     x: row.side; y: root.phoneNarrow ? 14 : 13
                     width: root.phoneNarrow ? 56 : 72; height: Math.round(width * 1.5)
                     radius: 4; clip: true; color: "#4b333239"
@@ -634,13 +636,14 @@ Item {
                         objectName: "mangaChapterPicture"
                         anchors.fill: parent; source: page.picture
                         sourceSize: Qt.size(216, 0); asynchronous: true; fillMode: Image.PreserveAspectFit
+                        onStatusChanged: if (status === Image.Error && page.picture === page.wiki) page.refused = page.wiki
                         opacity: status === Image.Ready ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 400 } }
                     }
                     Timer {
                         interval: 500
                         running: !row.heading && row.reachable && !!root.downloader && !page.firstPage
-                            && (!row.fact.image || picture.status === Image.Error)
+                            && (!page.wiki || page.wiki === page.refused)
                         onTriggered: if (root.downloader.fetchThumb)
                             root.downloader.fetchThumb(root.sourceSeriesId || root.seriesId, row.chapterId)
                     }
