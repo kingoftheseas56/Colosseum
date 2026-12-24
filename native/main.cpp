@@ -104,6 +104,7 @@ void installPlutoPaper(QQmlEngine &, LiveNarration *);
 #include "engine/AudiobookRecordingMatch.h"
 #ifndef Q_OS_ANDROID
 #include "engine/AudiobookStream.h"
+#include "engine/BookStream.h"
 #endif
 #if defined(Q_OS_ANDROID) || defined(Q_OS_WIN)
 #include "engine/AudiobookTorrentTransport.h"
@@ -1592,6 +1593,9 @@ int main(int argc, char *argv[]) {
     // Listen to an audiobook out of its torrent, before (and without) downloading it.
     engine.rootContext()->setContextProperty(QStringLiteral("AudiobookStreams"), new AudiobookStream(stream,
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/audiobooks/streams.json"), &backendServices));
+    // Read a book without keeping it: from LibGen, or out of its torrent.
+    engine.rootContext()->setContextProperty(QStringLiteral("BookStreams"), new BookStream(stream, dlNam,
+        QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/books"), &backendServices));
 #endif
 #ifdef COLOSSEUM_CAVAALIGN
     auto *narration = new LiveNarration(&backendServices);

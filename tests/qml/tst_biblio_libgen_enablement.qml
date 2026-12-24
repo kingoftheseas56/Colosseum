@@ -860,6 +860,173 @@ TestCase {
         item.failedStreams = { live: true }
         compare(item.streamRecording, null)
     }
+    Component {
+        id: bookStore
+        QtObject {
+            property var asked: []
+            property var cancelled: []
+            property var kept: ({})
+            signal progress(string edition, real received, real total)
+            signal finished(string edition, string path)
+            signal failed(string edition, string reason)
+            function open(edition, format, title, author) { asked = asked.concat([{ edition, format, title, author }]) }
+            function cancel(edition) { cancelled = cancelled.concat([edition]) }
+            function localBook(edition, title) { return kept[edition] || "" }
+            function owns(edition, path) { return path.includes(edition) }
+        }
+    }
+    readonly property string md5: "a".repeat(32)
+    function streamingPage(rows, progressRef) {
+        enable(true)
+        const item = page(extensions, promptHost.contentItem)
+        item.bookStreamsRef = createTemporaryObject(bookStore, suite)
+        if (progressRef) item.progressRef = progressRef
+        callbacks[callbacks.length - 1](rows || [edition()])
+        torrents.searchFinished()
+        tryVerify(() => !item.edLoading && !item.torLoading)
+        return item
+    }
+    function test_read_opens_the_book_without_downloading_it() {
+        const item = streamingPage()
+        const store = item.bookStreamsRef
+        let added = 0
+        item.collectionRef = { has: () => false, add: () => ++added }
+        verify(item.primaryReadStatus().startsWith("Book streams from LibGen."))
+        item.readBook()
+        compare(store.asked, [{ edition: md5, format: "epub", title: "Offline fixture", author: "Author" }])
+        compare(item.primaryReadStatus(), "Opening your book…")
+        store.progress(md5, 25, 100)
+        compare(item.primaryReadStatus(), "Opening your book… 25%")
+        item.readBook()                                        // a second press waits for the first
+        compare(store.asked.length, 1)
+        compare(store.cancelled.length, 0)
+        store.finished(md5, "/cache/books/" + md5 + ".epub")
+        compare(reads.count, 1)
+        compare(reads.signalArguments[0][0], "/cache/books/" + md5 + ".epub")
+        compare(reads.signalArguments[0][1].editionId, md5)
+        compare(reads.signalArguments[0][1].editionTransport, "books")
+        verify(!item.pendingReadActive)
+        compare(books.downloads, 0)
+        compare(added, 0)
+        verify(!item.localPath && item.primaryReadStatus().startsWith("Book streams from LibGen."))
+    }
+    function test_a_book_that_does_not_open_leads_to_sources() {
+        const item = streamingPage()
+        item.readBook()
+        item.bookStreamsRef.failed(md5, "LibGen is not answering.")
+        compare(item.sourceMode, "book")
+        compare(item.readError, "LibGen is not answering.")
+        verify(!item.pendingReadActive)
+        compare(reads.count, 0)
+    }
+    function test_leaving_the_title_stops_the_opening_book() {
+        const item = streamingPage()
+        const store = item.bookStreamsRef
+        item.readBook()
+        item.book = { title: "Another", author: "Author" }
+        compare(store.cancelled, [md5])
+        store.finished(md5, "/cache/books/late.epub")
+        compare(reads.count, 0)
+    }
+    function test_source_rows_read_or_download() {
+        const item = streamingPage()
+        const store = item.bookStreamsRef
+        item.showSources("book")
+        const row = findChild(item, "biblioEdition_" + md5)
+        const read = findChild(row, "sourceLive_0")
+        const arrow = findChild(row, "biblioSourceDownload_LibGen_0")
+        tryVerify(() => read.visible && arrow.visible)
+        compare(read.symbol, "read")
+        verify(read.marked && arrow.quiet)
+        mouseClick(arrow)
+        compare(books.downloads, 1)
+        verify(!item.pendingReadActive)                        // it is only kept, not opened
+        read.triggered()
+        compare(store.asked.length, 1)
+        tryVerify(() => !read.visible)                         // the row shows how far it is
+        store.progress(md5, 40, 100)
+        const result = row.children[row.children.length - 1]
+        compare(result.note, "40%")
+        verify(result.cancelAvailable)
+        result.cancelRequested()
+        compare(store.cancelled, [md5])
+        verify(!item.pendingReadActive)
+        compare(books.cancels, 0)
+        compare(books.downloads, 1)
+    }
+    function test_downloaded_book_never_streams() {
+        books.state = "done"
+        const item = streamingPage()
+        item.readBook()
+        compare(reads.signalArguments[0][0], "/fixture/book.epub")
+        compare(item.bookStreamsRef.asked.length, 0)
+        verify(item.primaryReadStatus().startsWith("Book on this device."))
+    }
+    function test_the_edition_read_last_is_streamed_again() {
+        const last = "b".repeat(32)
+        const saved = { id: last, title: "Offline fixture", author: "Author", progress: 0.4,
+                        resume: { path: "/cache/books/" + last + ".mobi",
+                                  book: { title: "Offline fixture", author: "Author", editionId: last, editionTransport: "books" } } }
+        const progress = { get: (kind, id) => kind === "book" && id === last ? saved : {}, recent: () => [saved] }
+        const item = streamingPage([edition()], progress)
+        compare(item.primaryReadLabel(), "Continue")
+        verify(item.primaryReadStatus().startsWith("40% read."))
+        item.readBook()
+        compare(item.bookStreamsRef.asked[0].edition, last)
+        compare(item.bookStreamsRef.asked[0].format, "mobi")
+        // Opened before, it needs no source at all.
+        item._invalidateReadIntent()
+        enable(false)
+        item.bookStreamsRef.kept = { [last]: saved.resume.path }
+        item.readBook()
+        compare(item.bookStreamsRef.asked.length, 2)
+        compare(item.readError, "")
+    }
+    function test_read_along_takes_an_epub() {
+        const item = streamingPage([{ md5: "c".repeat(32), format: "pdf", best: true }, { md5: md5, format: "epub" }])
+        item.readBook()
+        compare(item.bookStreamsRef.asked[0].format, "pdf")
+        item.readBook("narration")
+        compare(item.bookStreamsRef.asked[1].edition, md5)
+        alongs.target = item
+        alongs.clear()
+        item.bookStreamsRef.finished(md5, "/cache/books/" + md5 + ".epub")
+        compare(alongs.count, 1)
+        compare(alongs.signalArguments[0][1], "narration")
+        compare(reads.count, 0)
+
+        const other = streamingPage([{ md5: "c".repeat(32), format: "pdf", best: true }])
+        other.readBook("narration")
+        compare(other.sourceMode, "book")
+        compare(other.readError, "Read Along needs an EPUB, and none was found.")
+        compare(other.bookStreamsRef.asked.length, 0)
+    }
+    SignalSpy { id: alongs; signalName: "readAlongRequested" }
+    function test_read_along_moves_on_from_a_wrong_recording() {
+        const item = streamingPage()
+        item.audioStreamsRef = createTemporaryObject(streamStore, suite)
+        const key = letter => item.pairKey + "#src:" + letter.repeat(40)
+        item.abRows = ["a", "b", "c", "d"].map(letter => ({ slug: letter, infoHash: letter.repeat(40), title: letter,
+            narrators: [], request: { sourceKind: "abb", infoHash: letter.repeat(40), recordingKey: key(letter), pairKey: item.pairKey } }))
+        item.abLoading = false
+        tryVerify(() => item.audioResults.length === 4 && !!item.bestAudio())
+        const heard = [item.audiobookRequest(item.bestAudio()).recordingKey]
+        for (let i = 0; i < 2; ++i) heard.push(item.recordingAfter(heard[heard.length - 1]))
+        verify(heard.every(Boolean))
+        compare(new Set(heard).size, 3)
+        compare(item.streamRecording.recordingKey, heard[2])   // the next press starts with the one still standing
+        compare(item.recordingAfter(heard[2]), "")             // three are enough
+        item.book = { title: "Another", author: "Author" }
+        compare(item.mismatched, {})
+    }
+    function test_read_along_keeps_a_narrator_picked_by_hand() {
+        const item = streamingPage()
+        item.localRecordings = [{ recordingKey: "one" }, { recordingKey: "two" }]
+        item.audioRecordingKey = "one"
+        compare(item.recordingAfter("one"), "")
+        item.audioRecordingKey = ""
+        compare(item.recordingAfter("one"), "two")
+    }
     function test_missing_audiobook_opens_the_audiobook_sources() {
         enable(true)
         const item = page(extensions, promptHost.contentItem)

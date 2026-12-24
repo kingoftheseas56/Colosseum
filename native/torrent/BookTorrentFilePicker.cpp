@@ -40,24 +40,27 @@ PickedFile BookTorrentFilePicker::pick(const QString& title, const QString& auth
     const QStringList titleToks  = wantTitle.split(' ', Qt::SkipEmptyParts);
     const QStringList authorToks = normName(author).split(' ', Qt::SkipEmptyParts);
     PickedFile best;                 // idx == -1 by default
-    int bestWhole=-1, bestTitleCov=-1, bestFmt=-1, bestAuthorCov=-1;
+    int bestWhole=-1, bestTitleCov=-1, bestFmt=-1, bestAuthorCov=-1, bestOther=0;
     for (const auto& f : files) {
         if (!isEbook(f.name)) continue;
         const QString stem = normName(QFileInfo(f.name).completeBaseName());  // ext stripped
         const int whole = (!wantTitle.isEmpty() && stem == wantTitle) ? 1 : 0;
+        int other = 0;     // "Dune - Frank Herbert" is Dune, "Dune Messiah - Frank Herbert" is not
+        for (const auto& w : stem.split(' ', Qt::SkipEmptyParts)) if (!titleToks.contains(w) && !authorToks.contains(w)) ++other;
         int titleCov = 0;  for (const auto& w : titleToks)  if (stem.contains(w)) ++titleCov;
         int authorCov = 0; for (const auto& w : authorToks) if (stem.contains(w)) ++authorCov;
         const int fmt = formatRank(extOf(f.name));
         // lexicographic: exact whole-title stem, then title-token coverage,
-        // then format preference, then author tokens ONLY as a final tie-break.
+        // then the fewest other words, then format preference, then author tokens as a final tie-break.
         const bool better =
             whole > bestWhole ||
             (whole==bestWhole && titleCov > bestTitleCov) ||
-            (whole==bestWhole && titleCov==bestTitleCov && fmt > bestFmt) ||
-            (whole==bestWhole && titleCov==bestTitleCov && fmt==bestFmt && authorCov > bestAuthorCov);
+            (whole==bestWhole && titleCov==bestTitleCov && other < bestOther) ||
+            (whole==bestWhole && titleCov==bestTitleCov && other==bestOther && fmt > bestFmt) ||
+            (whole==bestWhole && titleCov==bestTitleCov && other==bestOther && fmt==bestFmt && authorCov > bestAuthorCov);
         if (best.idx < 0 || better) {
             best.idx=f.idx; best.name=f.name; best.ext=extOf(f.name);
-            bestWhole=whole; bestTitleCov=titleCov; bestFmt=fmt; bestAuthorCov=authorCov;
+            bestWhole=whole; bestTitleCov=titleCov; bestFmt=fmt; bestAuthorCov=authorCov; bestOther=other;
         }
     }
     return best;

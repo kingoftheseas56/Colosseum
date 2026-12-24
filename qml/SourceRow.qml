@@ -43,6 +43,7 @@ Item {
     property bool liveFirst: false
     property bool liveColumn: false      // a singleAction list, headings too, keeps room for the live button
     property string liveLabel: ""
+    property string liveIcon: "play"
     signal liveRequested()
 
     signal activated()
@@ -429,7 +430,7 @@ Item {
                     implicitHeight: 40
                     marked: row.liveFirst
                     label: row.liveLabel
-                    symbol: "play"
+                    symbol: row.liveIcon
                     onTriggered: row.liveRequested()
                 }
                 Rectangle {

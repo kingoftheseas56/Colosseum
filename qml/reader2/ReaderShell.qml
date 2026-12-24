@@ -331,6 +331,7 @@ FocusScope {
     property var audiobookCatalogue: typeof AudiobookCatalog !== "undefined" ? AudiobookCatalog : null
     property var audiobookDownloads: typeof Audiobooks !== "undefined" ? Audiobooks : null
     property var audiobookStreams: typeof AudiobookStreams !== "undefined" ? AudiobookStreams : null
+    property var bookStreams: typeof BookStreams !== "undefined" ? BookStreams : null
     // On disk, or known to play from its torrent.
     function audioPlayable(key) {
         return !!key && ((!!audiobookDownloads && audiobookDownloads.isDownloaded(key))
@@ -476,6 +477,14 @@ FocusScope {
     // ---- read-along (Task 6): sentence/word alignment driven by the native engine ----
     readonly property bool canReadAndListen: audioAttached && !!audioSession && !personalStateSealed
         && /[.]epub$/i.test(bookPath) && typeof ReadAlong !== "undefined" && ReadAlong.available
+    // A recording that was heard and is not this text, or that does not play, gives way to the next
+    // one the host has. Kept timing means it matched before: that narrator stays.
+    property var anotherRecording: null
+    readonly property bool pairRefused: readAlongAvailable && audioSession?.activePairKey === syncRecording
+        && (!!audioSession.loadError || (ReadAlong.error !== "" && ReadAlong.scanned > 0 && ReadAlong.buffered === 0))
+    onPairRefusedChanged: if (pairRefused) Qt.callLater(function() {
+        if (pairRefused && anotherRecording && !ReadAlong.hasSavedTiming(bookPath, syncFile)) anotherRecording(syncRecording)
+    })
     function rememberNarration(enabled) {
         if (!audioPairingStore || !bookId || personalStateSealed || !audioRecordingKey) return
         const key = enabled ? audioRecordingKey : ""
@@ -2106,6 +2115,22 @@ FocusScope {
         }
     }
 
+    // Streamed, then downloaded, or the other way round: the same edition is the same book, and its
+    // place is where it was read last.
+    function otherCopyProgress(path) {
+        const book = shell.bookMeta
+        if (!book?.editionId || typeof Progress === "undefined") return ({})
+        const last = [Progress.get("book", book.editionId), Progress.get("book", "read-along:" + book.editionId)]
+            .filter(row => row?.resume?.path).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0]?.resume
+        const streams = shell.bookStreams
+        // One torrent can hold several titles.
+        const sameTitle = book.editionTransport === "books" || BiblioApi.titleKey(last?.book?.title) === BiblioApi.titleKey(book.title)
+        if (streams && sameTitle && last?.path && last.path !== path && last.book?.editionId === book.editionId
+                && (streams.owns(book.editionId, last.path) || streams.owns(book.editionId, path))
+                && last.path.split(".").pop() === path.split(".").pop())
+            return Reader2Bridge.progressGet(Reader2Bridge.bookKey(last.path)) || ({})
+        return ({})
+    }
     function movedEditionProgress(path) {
         const book = shell.bookMeta
         if (!book || !book.editionId || typeof Progress === "undefined" || typeof LocalDownloads === "undefined")
@@ -2127,7 +2152,9 @@ FocusScope {
     // mirroring that fallback lets those still resume. "" cfi = open at the start.
     function openAtResume(path) {
         if (path === "" || shell.personalStateSealed) return
-        var entry = Reader2Bridge.progressGet(shell.bookId)
+        var entry = shell.otherCopyProgress(path)
+        if (Object.keys(entry).length === 0)
+            entry = Reader2Bridge.progressGet(shell.bookId)
         if (!entry || Object.keys(entry).length === 0)
             entry = Reader2Bridge.progressGet(path)       // raw-path fallback (old-reader parity)
         if (!entry || Object.keys(entry).length === 0)
@@ -2203,7 +2230,7 @@ FocusScope {
             // retains the exact CFI on its existing surface until an explicit switch.
             const entry = Reader2Bridge.progressGet(shell.bookId)
             if (Qt.platform.os === "android" || entry?.reader4 || !(resume?.readingCfi || L.resumeCfiOf(entry)
-                    || L.resumeCfiOf(Reader2Bridge.progressGet(path)) || L.resumeCfiOf(shell.movedEditionProgress(path))))
+                    || L.resumeCfiOf(shell.otherCopyProgress(path)) || L.resumeCfiOf(Reader2Bridge.progressGet(path)) || L.resumeCfiOf(shell.movedEditionProgress(path))))
                 openNativeReader()
             if (nativePaper.active) return
         }

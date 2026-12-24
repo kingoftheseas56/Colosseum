@@ -56,5 +56,16 @@ int main(){
     auto p8 = BookTorrentFilePicker::pick("Dune","",h);
     require(p8.idx==1 && p8.ext=="epub", "epub picked over azw3");
 
+    // 9) the author in the name does not hide an exact title from its sequel, whatever the order or format
+    QList<ManifestFile> i{ mf(0,"Dune Messiah - Frank Herbert.epub"), mf(1,"Dune - Frank Herbert.epub") };
+    require(BookTorrentFilePicker::pick("Dune","Frank Herbert",i).idx==1, "title with its author beats the sequel");
+    require(BookTorrentFilePicker::pick("Dune Messiah","Frank Herbert",i).idx==0, "and the sequel is still itself");
+    QList<ManifestFile> j{ mf(0,"Dune Messiah - Frank Herbert.epub"), mf(1,"Herbert, Frank - Dune.pdf") };
+    require(BookTorrentFilePicker::pick("Dune","Frank Herbert",j).idx==1, "the right book as a pdf beats the wrong epub");
+
+    // 10) otherwise alike, the name with the fewest other words
+    QList<ManifestFile> k{ mf(0,"02 Dune Messiah - Frank Herbert.epub"), mf(1,"01 Dune - Frank Herbert.epub") };
+    require(BookTorrentFilePicker::pick("Dune","Frank Herbert",k).idx==1, "a numbered title beats its longer sequel");
+
     std::cout<<"book_torrent_filepicker_harness PASS\n"; return 0;
 }

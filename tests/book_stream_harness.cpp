@@ -1,0 +1,125 @@
+// A book opened without downloading it. Run by book_stream.py, which plays LibGen and shares a torrent.
+//   book_stream_harness <engine port> <hash> <folder of the original files> <magnet> <library port> <md5>
+#include "engine/BookDownloader.h"
+#include "engine/BookStream.h"
+#include "player/streamserver.h"
+
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QNetworkAccessManager>
+#include <QTemporaryDir>
+#include <cstdio>
+
+static int failures = 0;
+static void expect(bool ok, const char *what) {
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", what);
+    std::fflush(stdout);
+    failures += !ok;
+}
+template <typename Done> static bool until(Done done, int ms) {
+    QElapsedTimer clock;
+    clock.start();
+    while (!done() && clock.elapsed() < ms) QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
+    return done();
+}
+static QByteArray bytes(const QString &path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+class LocalEngine : public StreamServer {
+public:
+    using StreamServer::StreamServer;
+    void requestMagnetManifest(const QString &token, const QString &hash, const QString &) override
+    { StreamServer::requestMagnetManifest(token, hash, magnet); }
+    QString magnet;
+};
+
+int main(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    if (argc < 7) return 2;
+    const QString hash = QString::fromLatin1(argv[2]), originals = QString::fromLocal8Bit(argv[3]);
+    const QString library = "http://127.0.0.1:" + QString::fromLatin1(argv[5]), md5 = QString::fromLatin1(argv[6]);
+    QStringList pages{"down", "one", "two"};
+    BookDownloader::setSource({
+        [&](const QString &id) { QList<QUrl> out; for (const auto &p : pages) out.append(QUrl(library + "/page/" + p + "?" + id)); return out; },
+        [&](const QByteArray &html, const QUrl &) { QStringList out; for (const auto &l : html.split(' ')) out.append(library + l); return out; }});
+    LocalEngine engine(quint16(atoi(argv[1])), nullptr);
+    engine.magnet = QString::fromLatin1(argv[4]);
+    engine.warmUp();
+    until([&] { return engine.ready(); }, 5000);
+
+    QTemporaryDir home;
+    const QString root = home.filePath("books");
+    QNetworkAccessManager net;
+    BookStream stream(&engine, &net, root);
+    QString done, path, refused, why;
+    double seen = 0;
+    QObject::connect(&stream, &BookStream::finished, &app, [&](const QString &id, const QString &p) { done = id; path = p; });
+    QObject::connect(&stream, &BookStream::failed, &app, [&](const QString &id, const QString &w) { refused = id; why = w; });
+    QObject::connect(&stream, &BookStream::progress, &app, [&](const QString &, double got, double) { seen = got; });
+    const auto clear = [&] { done.clear(); path.clear(); refused.clear(); why.clear(); seen = 0; };
+    const auto left = [&] { return QDir(root).entryList(QDir::Files); };
+
+    stream.open(md5.toUpper(), "EPUB", "A Book", "Someone");
+    expect(until([&] { return done == md5; }, 20000), "a LibGen book opens past a dead mirror, an error page, another book and a cut line");
+    expect(QCryptographicHash::hash(bytes(path), QCryptographicHash::Md5).toHex() == md5.toLatin1() && seen > 0, "it is that very edition");
+    expect(path == stream.localBook(md5, "A Book") && stream.owns(md5, path) && !stream.owns(hash, path), "and is known by its edition");
+    expect(left() == QStringList{md5 + ".epub"}, "nothing half fetched is left behind");
+    const QString first = path;
+    clear();
+    pages.clear();
+    stream.open(md5, "epub", "A Book", "Someone");
+    expect(done.isEmpty() && until([&] { return done == md5; }, 1000) && path == first, "the second time it is already here");
+    QFile::remove(first);
+    expect(stream.localBook(md5, "A Book").isEmpty() && stream.owns(md5, first), "a cleared copy is gone, but its place is still known");
+    clear();
+    stream.open(md5, "epub", "A Book", "Someone");
+    expect(refused.isEmpty() && until([&] { return refused == md5; }, 1000) && !why.isEmpty(), "with no mirror left it says so, and not while being asked");
+    pages = {"two"};
+    clear();
+    stream.open(md5, "epub", "A Book", "Someone");
+    expect(until([&] { return done == md5; }, 20000) && path == first, "fetched again it is at the same path");
+    clear();
+    stream.open("nonsense", "epub", "A Book", "Someone");
+    expect(until([&] { return refused == "nonsense"; }, 1000), "an edition without an address is refused");
+
+    clear();
+    QElapsedTimer clock;
+    clock.start();
+    stream.open(hash, {}, "Dune", "Frank Herbert");
+    expect(until([&] { return done == hash; }, 25000), "a book opens out of a torrent");
+    std::printf("torrent %lld ms\n", clock.elapsed());
+    expect(!path.isEmpty() && bytes(path) == bytes(originals + "/Dune - Frank Herbert.epub"), "the EPUB of that title");
+    const QString dune = path;
+    clear();
+    expect(stream.localBook(hash, "Dune Messiah").isEmpty(), "another book of the same torrent is not mistaken for it");
+    stream.open(hash, {}, "Dune Messiah", "Frank Herbert");
+    expect(until([&] { return done == hash; }, 25000) && path != dune
+           && bytes(path) == bytes(originals + "/Dune Messiah - Frank Herbert.epub"), "it opens as itself");
+    expect(stream.owns(hash, path) && stream.owns(hash, dune), "both belong to that torrent");
+
+    clear();
+    QFile::remove(dune);
+    stream.open(hash, {}, "Dune", "Frank Herbert");
+    stream.cancel(hash);
+    until([] { return false; }, 1500);
+    expect(done.isEmpty() && refused.isEmpty(), "a cancelled book says nothing more");
+    stream.open(hash, {}, "Dune", "Frank Herbert");
+    stream.open(md5, "epub", "A Book", "Someone");
+    expect(until([&] { return done == md5; }, 5000) && !QFile::exists(dune), "the last one asked for is the one that opens");
+    for (int i = 0; i < 45; ++i) {
+        QFile old(root + QStringLiteral("/%1.epub").arg(i, 32, 16, QLatin1Char('0')));
+        if (!old.open(QIODevice::ReadWrite)) return 3;
+        old.setFileTime(QDateTime::currentDateTime().addDays(-1 - i), QFileDevice::FileModificationTime);
+    }
+    clear();
+    stream.open(hash, {}, "Dune", "Frank Herbert");
+    until([&] { return done == hash; }, 25000);
+    expect(left().size() == 40 && QFile::exists(dune) && QFile::exists(first), "old copies make room, the latest stay");
+    return failures;
+}

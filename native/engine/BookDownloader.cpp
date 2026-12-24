@@ -490,6 +490,9 @@ void BookDownloader::downloadBook(const QString& md5In, const QString& suggested
     startQueuedDownload();
 }
 
+const BookDownloader::Source &BookDownloader::source() { return librarySource(); }
+QByteArray BookDownloader::userAgent() { return kUserAgent; }
+
 void BookDownloader::setSource(Source source)
 {
     librarySource() = std::move(source);

@@ -68,6 +68,7 @@ const detail = {
     audiobooksRef: {downloadRecording(r) {request = r; return true;}, isDownloaded: () => true},
     audiobookRequest: row => invoke('audiobookRequest', detail, row),
     refreshLocal() {}, collectBook() {}, _invalidateReadIntent() {}, loadAudiobookSources() {},
+    mismatched: {},
     readBook(recording) {opened = recording;}
 };
 invoke('activateAudiobookRow', detail, rows[0]);

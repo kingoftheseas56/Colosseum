@@ -1248,6 +1248,14 @@ if(NOT ANDROID)
         player/streamserver.cpp player/streamserver.h)
     target_include_directories(audiobook_stream_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(audiobook_stream_harness PRIVATE Qt6::Core Qt6::Network)
+    target_sources(colosseum PRIVATE engine/BookStream.cpp engine/BookStream.h)
+    # Run it with tests/book_stream.py.
+    add_executable(book_stream_harness EXCLUDE_FROM_ALL
+        ../tests/book_stream_harness.cpp engine/BookStream.cpp engine/BookStream.h
+        engine/BookDownloader.cpp engine/BookDownloader.h torrent/BookTorrentFilePicker.cpp
+        player/streamserver.cpp player/streamserver.h third_party/miniz/miniz.c)
+    target_include_directories(book_stream_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(book_stream_harness PRIVATE Qt6::Core Qt6::Network)
     # MediaAdmissionProbe.cpp uses the raw <mpv/client.h> C API only on desktop.
     target_include_directories(colosseum PRIVATE ${Libmpv_INCLUDE_DIRS})
 endif()

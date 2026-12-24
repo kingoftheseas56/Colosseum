@@ -206,6 +206,56 @@ TestCase {
         shell.openBook("one.epub")
         verify(!shell.readAlongAvailable)
     }
+    function pairedReader(path) {
+        const reader = shell
+        const saved = { [path]: { pairKey: "test-work", recordingKey: "test-recording" } }
+        audiobooks.localAudiobook = () => ""
+        reader.audioPairingStore = {
+            revision: 0, getPairing: id => saved[id] || {},
+            savePairing: (id, record) => { saved[id] = record; ++reader.audioPairingRev }
+        }
+        reader.audioPairing = Qt.binding(() => reader.lookupPairing(reader.bookId, reader.audioPairingRev))
+        reader.openBook(path, "test-recording")
+        compare(reader.syncRecording, "test-recording")
+        reader.syncFile = "speech.m4b"
+        const refused = []
+        reader.anotherRecording = key => refused.push(key)
+        return refused
+    }
+    function test_wrongRecordingGivesWay() {
+        const refused = pairedReader("new.epub")
+        controller.error = "Couldn’t read this EPUB."
+        wait(1)
+        compare(refused, [])                       // that is not the recording's fault
+        controller.scanned = 180
+        wait(1)
+        compare(refused, ["test-recording"])
+        controller.error = ""; controller.scanned = 0
+    }
+    function test_provenPairStays() {
+        const refused = pairedReader("legacy.epub")      // its timing was kept
+        controller.scanned = 180; controller.error = "No reliable match here."
+        wait(1)
+        compare(refused, [])
+        controller.error = ""; controller.scanned = 0
+    }
+    function test_placeFollowsTheEdition() {
+        const last = (path, title) => ({ resume: { path: path, book: { editionId: "hash", title: title } }, updatedAt: 5 })
+        const read = {}
+        const old = tc.progress
+        tc.progress = { get: (kind, id) => read[id] || {} }
+        shell.bookStreams = { owns: (id, path) => path.startsWith("cache/" + id) }
+        shell.bookMeta = { editionId: "hash", editionTransport: "torrent", title: "Dune" }
+        const found = path => Object.keys(shell.otherCopyProgress(path)).length > 0
+        verify(!found("cache/hash-dune.epub"))
+        read["read-along:hash"] = last("downloads/dune.epub", "Dune")
+        verify(found("cache/hash-dune.epub"))
+        verify(!found("cache/hash-dune.pdf"))
+        verify(!found("downloads/dune.epub"))      // it is that copy
+        read["hash"] = Object.assign(last("cache/hash-messiah.epub", "Dune Messiah"), { updatedAt: 9 })
+        verify(!found("cache/hash-dune.epub"))     // another title of the same torrent
+        tc.progress = old
+    }
     function test_separateContinueModes() {
         var ctx = Logic.progressSaveContext("legacy", "legacy.epub", {editionId:"edition", title:"Book"})
         ctx.readAlongKey = ""

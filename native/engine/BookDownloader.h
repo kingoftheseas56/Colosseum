@@ -62,6 +62,8 @@ public:
         std::function<QStringList(const QByteArray& html, const QUrl& page)> links;
     };
     static void setSource(Source source);
+    static const Source &source();
+    static QByteArray userAgent();      // some of its mirrors turn a bare Qt away
 
     void setCoverLookup(std::function<QString(const QString&, const QString&)> lookup) {
         m_coverLookup = std::move(lookup);

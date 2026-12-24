@@ -122,12 +122,10 @@ Item {
         property bool seeking: false // a running torrent nobody is sending to
         property var extra: []
         signal chosen()
-        signal cancelled()
         signal deleted()
         width: parent.width
         cancelAvailable: status === "downloading" || status === "queued" || status === "resolving"
         deleteAvailable: status === "done"
-        onCancelRequested: cancelled()
         onDeleteRequested: deleted()
         bookSource: true
         singleAction: true
@@ -136,10 +134,11 @@ Item {
         keyboardSelected: list.activeFocus && list.currentIndex === rowIndex
         activationEnabled: !detail.audiobookBusy(status)
         primaryObjectName: "biblioSourceDownload_" + providerName + "_" + rowIndex
-        primaryIcon: status === "failed" ? "reset" : detail.sourceMode === "book" ? "read"
-            : status === "done" ? "play" : "arrowDown"
+        readonly property bool downloads: detail.sourceMode === "audio" || !!detail.bookStreamsRef
+        primaryIcon: status === "failed" ? "reset" : status === "done" || !downloads
+            ? (detail.sourceMode === "audio" ? "play" : "read") : "arrowDown"
         primaryLabel: status === "done" ? (detail.sourceMode === "audio" ? qsTr("Listen") : qsTr("Read"))
-                                        : note || (detail.sourceMode === "audio" ? qsTr("Download") : qsTr("Read"))
+                                        : note || (downloads ? qsTr("Download") : qsTr("Read"))
         note: status === "done" ? (selectedCopy ? qsTr("Selected") : qsTr("Downloaded"))
             : seeking && progress > 0 ? qsTr("%1% · Looking for seeders…").arg(Math.round(progress * 100))
             : seeking ? qsTr("Looking for seeders…")
@@ -161,6 +160,25 @@ Item {
             list.forceActiveFocus(Qt.MouseFocusReason)
             chosen()
         }
+    }
+    // An ebook: Read opens it, the arrow beside it downloads it to keep.
+    component BookSource: BiblioSource {
+        required property string editionId
+        required property string transport
+        required property bool supported
+        required property string dlState
+        required property real dlPct
+        signal cancelled()
+        readonly property bool opening: detail.pendingReadLive && detail.pendingReadAcquisitionId === editionId.toLowerCase()
+        status: opening ? detail.pendingReadState : dlState
+        progress: !opening ? dlPct : detail.pendingReadTotal > 0 ? detail.pendingReadReceived / detail.pendingReadTotal : 0
+        onCancelRequested: if (opening) detail._invalidateReadIntent(); else cancelled()
+        liveColumn: !!detail.bookStreamsRef
+        liveAvailable: liveColumn && supported && !!editionId && !opening && status !== "done"
+        liveFirst: Number(entry.seeders ?? 1) > 0
+        liveIcon: "read"
+        liveLabel: qsTr("Read without downloading")
+        onLiveRequested: detail.readSource(transport, editionId, entry)
     }
     property real bookScroll: 0
     property var localRecordings: []
@@ -201,10 +219,24 @@ Item {
     property var audioCopies: []          // audiobooks in the Vault
     signal audioCopyRequested(var copy)
     property var failedStreams: ({})
+    property var mismatched: ({})         // recordings that Read Along heard, and that are not this text
+    onPairKeyChanged: mismatched = ({})
     readonly property var streamRecording: {
         if (!audioStreamsRef?.recordingsForWork) return null
         audioStreamsRef.revision
-        return audioStreamsRef.recordingsForWork(pairKey).find(row => !failedStreams[row.recordingKey]) || null
+        return audioStreamsRef.recordingsForWork(pairKey).find(
+            row => !failedStreams[row.recordingKey] && !mismatched[row.recordingKey]) || null
+    }
+    // Read Along could not use this recording: the next one to try, or "". A narrator picked by hand stays.
+    function recordingAfter(key) {
+        if (key === audioRecordingKey) return ""
+        mismatched = Object.assign({}, mismatched, { [key]: true })
+        if (Object.keys(mismatched).length >= 3) return ""
+        const own = localRecordings.find(row => !mismatched[row.recordingKey])
+        if (own) return own.recordingKey
+        const row = bestAudio()
+        const request = streamRecording || (row && audiobookRequest(row))
+        return request && audioStreamsRef?.remember(request) ? request.recordingKey : ""
     }
     readonly property bool audioSearching: abLoading || !!audioTorToken
     readonly property bool bookMissing: !!book.title && !localPath && !localReadCopies.length && !pendingReadActive
@@ -248,7 +280,8 @@ Item {
         detail.audioIntent = ""
         detail.readError = ""
         if (detail.audioLocal && !detail.audiobooksRef?.isDownloaded(detail.audioRecordingKey)) detail.loadAudiobookSources()
-        const own = detail.selectedRecording || detail.localRecordings[0]?.recordingKey
+        const own = [detail.selectedRecording].concat(detail.localRecordings.map(row => row.recordingKey))
+            .find(key => key && (intent === "listen" || !detail.mismatched[key]))
         if (own) {
             if (intent === "along") detail.readBook(own)
             else detail.openRecording(own)
@@ -277,6 +310,7 @@ Item {
         const matcher = typeof AudiobookRecordingMatcher !== "undefined" ? AudiobookRecordingMatcher : null
         const rows = audioResults.filter(row => canListenLive(row) && row.seeders !== 0
             && (!row.language || /^en/i.test(row.language)) && !failedStreams[audiobookRequest(row).recordingKey]
+            && !mismatched[audiobookRequest(row).recordingKey]
             && (row.request || Releases.workMatches(matcher, book.title, book.author, row.title, row.author)))
         return rows.find(row => !/^(abridged|dramat)/i.test(row.abridgement || ""))
             || (audioSearching ? null : rows[0]) || null
@@ -394,6 +428,7 @@ Item {
             detail._resolvePendingLookup(detail.pendingReadGeneration)
     }
     property var booksRef: (typeof Books !== "undefined") ? Books : null
+    property var bookStreamsRef: typeof BookStreams !== "undefined" ? BookStreams : null   // opens a book without keeping it
     property var bookTorrentsRef: (typeof BookTorrents !== "undefined") ? BookTorrents : null
     property var audiobooksRef: (typeof Audiobooks !== "undefined") ? Audiobooks : null
     property var audioSessionRef: null
@@ -423,6 +458,7 @@ Item {
     property string pendingReadAcquisitionId: "" // md5 or infoHash
     property string pendingReadBookIdentity: ""  // pairKey at the instant Read was asserted
     property string pendingReadState: ""
+    property bool pendingReadLive: false         // coming from bookStreamsRef, not a download
     property real pendingReadReceived: 0
     property real pendingReadTotal: 0
     property string readError: ""
@@ -872,9 +908,11 @@ Item {
         const format = String(row.format || "").toLowerCase()
         return !detail.androidBookFormats || row.pack || BiblioApi.libgenFormatTier(format, true) > 0 || format === "ebook" || !format
     }
+    // Read Along needs an EPUB. A torrent that names no format may still hold one.
+    function fits(name) { return !detail.alongKey || !name || /(epub|ebook)$/i.test(name) }
     function unsupportedBookMessage() { return qsTr("This device supports EPUB and PDF editions.") }
     function bestEdition() {
-        const supported = detail.editions.filter(row => detail.supportsEdition(row))
+        const supported = detail.editions.filter(row => detail.supportsEdition(row) && detail.fits(row.format))
         return supported.find(row => row.best) || supported[0] || null
     }
     function collectionEntry() {
@@ -890,9 +928,10 @@ Item {
     }
     function _bookIdentity() { return String(detail.pairKey || "") }
     function readingProgress() {
-        if (!detail.progressRef || !detail.progressRef.get || !detail.localPath.length) return -1
+        const streamed = detail.bookStreamsRef && !detail.localPath.length ? detail.selectedEditionId : ""
+        if (!detail.progressRef || !detail.progressRef.get || !(detail.localPath || streamed)) return -1
         const copy = detail.localReadCopy
-        const rec = detail.progressRef.get("book", copy ? copy.id : detail._progressIdentity()) || ({})
+        const rec = detail.progressRef.get("book", copy ? copy.id : streamed || detail._progressIdentity()) || ({})
         if (Number.isFinite(rec.progress)) return rec.progress
         const legacyPath = detail.progressRef.get("book", detail.localPath) || ({})
         if (Number.isFinite(legacyPath.progress)) return legacyPath.progress
@@ -905,18 +944,18 @@ Item {
     }
     function primaryReadLabel() {
         if (detail.pendingReadTransport === "books" || detail.pendingReadTransport === "torrent")
-            return "Read when ready"
-        if (detail.localPath.length) {
-            var p = detail.readingProgress()
-            if (p > 0 && p < 1) return "Continue"
-        }
-        return "Read"
+            return detail.pendingReadLive ? "Opening…" : "Read when ready"
+        var p = detail.readingProgress()
+        return p > 0 && p < 1 ? "Continue" : "Read"
     }
     function primaryReadStatus() {
         if (detail.readError.length) return detail.readError
         if (detail.audioIntent) return qsTr("Finding an audiobook…")
         if (detail.pendingReadTransport === "lookup") return qsTr("Finding a readable edition…")
         if (detail.pendingReadTransport === "books" || detail.pendingReadTransport === "torrent") {
+            if (detail.pendingReadLive)
+                return detail.pendingReadTotal > 0 ? qsTr("Opening your book… %1%")
+                    .arg(Math.round(detail.pendingReadReceived / detail.pendingReadTotal * 100)) : qsTr("Opening your book…")
             if (detail.pendingReadState === "resolving") return qsTr("Preparing your book…")
             if (detail.pendingReadState === "queued") return qsTr("Queued. Your book opens when it is ready.")
             if (detail.pendingReadTotal > 0)
@@ -930,8 +969,8 @@ Item {
         if (progress > 0 && progress < 1) parts.push(qsTr("%1% read.").arg(Math.round(progress * 100)))
         if (detail.localPath && ownAudio) return parts.concat(qsTr("Book and audiobook on this device.")).join(" ")
         if (detail.localPath || detail.localReadCopies.length) parts.push(qsTr("Book on this device."))
-        else if (detail.bestEdition()?.md5) parts.push(qsTr("Book from LibGen."))
-        else if (detail.torrents.length) parts.push(qsTr("Book from Tankorent."))
+        else if (detail.bestEdition()?.md5) parts.push(detail.bookStreamsRef ? qsTr("Book streams from LibGen.") : qsTr("Book from LibGen."))
+        else if (detail.torrents.length) parts.push(detail.bookStreamsRef ? qsTr("Book streams from Tankorent.") : qsTr("Book from Tankorent."))
         const live = detail.streamRecording || detail.bestAudio()
         const release = live || detail.audioResults[0]
         if (ownAudio) parts.push(qsTr("Audiobook on this device."))
@@ -943,7 +982,12 @@ Item {
         return detail.edLoading || detail.torLoading || detail.audioSearching ? qsTr("Looking for sources…")
             : qsTr("No sources found yet.")
     }
+    function _stopLiveRead() {
+        if (detail.pendingReadLive) detail.bookStreamsRef?.cancel(detail.pendingReadAcquisitionId)
+        detail.pendingReadLive = false
+    }
     function _clearReadIntent() {
+        detail._stopLiveRead()
         detail.pendingReadTransport = ""
         detail.pendingReadAcquisitionId = ""
         detail.pendingReadBookIdentity = ""
@@ -957,6 +1001,7 @@ Item {
         detail._clearReadIntent()
     }
     function _beginReadIntent() {
+        detail._stopLiveRead()
         detail.pendingReadGeneration += 1
         detail.pendingReadBookIdentity = detail._bookIdentity()
         detail.pendingReadTransport = "lookup"
@@ -990,7 +1035,7 @@ Item {
             for (var i = 0; i < detail.editions.length; i++) {
                 var ed = detail.editions[i]
                 var md5 = String(ed.md5 || "")
-                if (!md5.length || !detail.supportsEdition(ed)) continue
+                if (!md5.length || !detail.supportsEdition(ed) || !detail.fits(ed.format)) continue
                 var bs = detail._status(books, md5)
                 if (detail._inFlight(String(bs.state || "")))
                     out.push(detail._candidate("books", md5, detail.fmtLabel(ed), detail.edMeta(ed), ed))
@@ -1001,7 +1046,7 @@ Item {
             for (var j = 0; j < detail.torrents.length; j++) {
                 var tor = detail.torrents[j]
                 var hash = String(tor.infoHash || "").toLowerCase()
-                if (!hash.length || !detail.supportsTorrent(tor)) continue
+                if (!hash.length || !detail.supportsTorrent(tor) || !detail.fits(tor.format)) continue
                 var ts = detail._status(torrents, hash)
                 if (detail._inFlight(String(ts.state || "")))
                     out.push(detail._candidate("torrent", hash, tor.format || "EBOOK",
@@ -1026,13 +1071,15 @@ Item {
         if (transport === "torrent") id = id.toLowerCase()
         var state = detail._status(service, id)
         var stateName = String(state.state || "none")
-        if (transport === "books" && stateName !== "done" && !detail._inFlight(stateName)
+        const title = detail.book.title || ""
+        const here = !!detail.bookStreamsRef?.localBook(id, title)      // opened before: no source is needed
+        if (!here && transport === "books" && stateName !== "done" && !detail._inFlight(stateName)
                 && !detail.libgenEnabled) {
             detail._invalidateReadIntent()
             detail.readError = qsTr("LibGen is off. Turn it on in Tankorent.")
             return false
         }
-        if (transport === "torrent" && stateName !== "done" && !detail._inFlight(stateName)
+        if (!here && transport === "torrent" && stateName !== "done" && !detail._inFlight(stateName)
                 && !detail.tankorentEnabled) {
             detail._invalidateReadIntent()
             detail.readError = "Tankorent is disabled in Extensions"
@@ -1044,7 +1091,13 @@ Item {
         detail.pendingReadReceived = Number(state.received || 0)
         detail.pendingReadTotal = Number(state.total || 0)
         if (stateName === "done") return detail._finishRead(transport, id, gen)
-        if (detail._inFlight(stateName)) return true
+        if (!here && detail._inFlight(stateName)) return true
+        if (detail.bookStreamsRef) {
+            detail.pendingReadLive = true
+            detail.pendingReadState = "resolving"
+            detail.bookStreamsRef.open(id, candidate.payload?.format || "", title, detail.book.author || "")
+            return true
+        }
 
         detail.collectBook()
         if (transport === "books") {
@@ -1089,18 +1142,20 @@ Item {
     }
     function _resolvePendingLookup(gen) {
         if (!detail._readIntentCurrent(gen) || detail.pendingReadTransport !== "lookup") return false
-        if (!detail.selectedEditionId && detail.preferredVaultCopy && detail.preferredVaultCopy.available) {
-            detail.readVaultCopy(detail.preferredVaultCopy)
+        const vault = detail.vaultCopyToRead()
+        if (vault) {
+            detail.readVaultCopy(vault)
             return true
         }
         detail.refreshLocal()
-        if (detail.localPath.length) {
+        if (detail.localReadCopy && detail.fits(detail.localPath)) {
             detail.openDownloadedCopy(detail.localReadCopy)
             return true
         }
 
-        if (detail.localReadCopies.length) {
-            detail.openDownloadedCopy(detail.localReadCopies[0])
+        const other = detail.localReadCopies.find(copy => detail.fits(copy.path))
+        if (other) {
+            detail.openDownloadedCopy(other)
             return true
         }
         var active = detail._activeReadCandidates()
@@ -1123,7 +1178,7 @@ Item {
 
         // No LibGen edition exists. The torrent list is already ranked by BookTorrentRanker,
         // so its first row is the current product policy rather than a new QML heuristic.
-        var tor = detail.torrents.find(row => detail.supportsTorrent(row))
+        var tor = detail.torrents.find(row => detail.supportsTorrent(row) && detail.fits(row.format))
         if (detail.bookTorrentsRef && tor) {
             return detail._targetReadCandidate(
                 detail._candidate("torrent", String(tor.infoHash || "").toLowerCase(),
@@ -1133,6 +1188,8 @@ Item {
                 || (detail.androidBookFormats && (detail.editions.length || detail.torrents.length)))
             return detail._pickSource(detail.unsupportedBookMessage())
         const along = detail.alongKey
+        if (along && (detail.editions.length || detail.torrents.length || detail.localReadCopies.length))
+            return detail._pickSource(qsTr("Read Along needs an EPUB, and none was found."))
         if (!detail.libgenEnabled && detail.booksRef) {
             detail._invalidateReadIntent()
             if (detail.enableLibgen(() => detail.readBook(along))) return true
@@ -1153,31 +1210,51 @@ Item {
         detail.readRequested(path, Object.assign({}, metadata, { resume: resume, openAudio: false }))
     }
     function readBook(along) {
+        if (detail.pendingReadLive && detail.alongKey === (along || "")) return      // already opening
         detail.explicitEditionMd5 = ""
         detail.audioIntent = ""
         detail.alongKey = along || ""
-        const local = detail.preferredVaultCopy
-        if (!detail.selectedEditionId && local && local.available) {
-            detail.readVaultCopy(local)
+        const vault = detail.vaultCopyToRead()
+        if (vault) {
+            detail.readVaultCopy(vault)
             return
         }
-        if (detail.selectedVaultFileId) {
+        if (detail.selectedVaultFileId && !detail.preferredVaultCopy?.available) {
             detail._invalidateReadIntent()
             detail.readError = qsTr("This copy is unavailable. Choose another source or reconnect its drive.")
             return
         }
         const chosen = detail.selectedEditionId      // refreshing forgets an edition that is gone
+        const transport = detail.selectedEditionTransport
         detail.refreshLocal()
-        if (detail.localPath.length) {
+        if (detail.localReadCopy && detail.fits(detail.localPath)) {
             detail.openDownloadedCopy(detail.localReadCopy)
             return
         }
         var gen = detail._beginReadIntent()
-        if (chosen) {
-            detail._pickSource(qsTr("This edition is unavailable. Reconnect its drive or choose another edition."))
+        const edition = chosen || (detail.bookStreamsRef ? detail.selectedEditionId : "")
+        const format = detail.editionFormat(edition)
+        if (edition && !detail.localReadCopy && detail.fits(format)) {
+            const from = chosen ? transport : detail.selectedEditionTransport
+            if (detail.bookStreamsRef && (format || from === "torrent"))      // the edition read last is still the one to read
+                detail._targetReadCandidate(detail._candidate(from, edition, "", "", { format: format }), gen)
+            else detail._pickSource(qsTr("This edition is unavailable. Reconnect its drive or choose another edition."))
             return
         }
         detail._resolvePendingLookup(gen)
+    }
+
+    function editionFormat(id) {
+        if (!id) return ""
+        const row = detail.editions.find(edition => edition.md5 === id)
+        const read = detail.progressRef?.get?.("book", id)?.resume?.path
+        return String(row?.format || String(read || "").split(".").pop() || "").toLowerCase()
+    }
+    function vaultCopyToRead() {
+        if (detail.selectedEditionId) return null
+        const usable = copy => copy && copy.available && detail.fits(copy.path)
+        if (usable(detail.preferredVaultCopy)) return detail.preferredVaultCopy
+        return detail.alongKey ? detail.vaultCopies.find(usable) || null : null
     }
 
     function currentVaultCopies() {
@@ -1288,7 +1365,12 @@ Item {
             return
         }
         if (!detail._inFlight(String(st.state || ""))) detail.downloadTorrent(row)
-        detail.followRead("torrent", String(row.infoHash || "").toLowerCase())
+        if (!detail.bookStreamsRef) detail.followRead("torrent", String(row.infoHash || "").toLowerCase())
+    }
+    // Read on a source row, beside its download arrow.
+    function readSource(transport, id, row) {
+        detail.alongKey = detail.audioIntent = detail.readError = ""
+        detail._targetReadCandidate(detail._candidate(transport, id, "", "", row), detail._beginReadIntent())
     }
     // Read on a source row: the book opens as soon as its download is ready.
     function followRead(transport, id) {
@@ -1304,7 +1386,7 @@ Item {
             return
         }
         if (!detail._inFlight(String(st.state || ""))) detail.downloadEdition(row)
-        detail.followRead("books", String(row.md5 || ""))
+        if (!detail.bookStreamsRef) detail.followRead("books", String(row.md5 || ""))
     }
     // Sources page: a finished copy opens in place; cancel and delete act on
     // the same download the Downloads page shows.
@@ -1408,11 +1490,15 @@ Item {
         detail.selectedEditionTransport = copy.transport
         detail.localReadCopy = copy
         detail.localPath = copy.path
+        detail.openEdition(copy.transport, copy.id, copy.path)
+    }
+    function openEdition(transport, id, path) {
         const along = detail.alongKey
+        detail.pendingReadLive = false        // it has arrived
         detail._invalidateReadIntent()
         detail.readError = ""
-        detail.requestReading(copy.path, Object.assign({}, detail.book, {
-            editionId: copy.id, editionTransport: copy.transport
+        detail.requestReading(path, Object.assign({}, detail.book, {
+            editionId: id, editionTransport: transport
         }), along)
     }
     function refreshLocal(selecting) {
@@ -1486,6 +1572,28 @@ Item {
         detail.localReadCopies = copies
         detail.localPath = detail.localReadCopy ? detail.localReadCopy.path
             : (!detail.selectedEditionId && local && local.available ? local.path : "")
+    }
+    Connections {
+        target: detail.pendingReadLive ? detail.bookStreamsRef : null
+        ignoreUnknownSignals: true
+        function onProgress(edition, received, total) {
+            if (edition !== detail.pendingReadAcquisitionId) return
+            detail.pendingReadState = "downloading"
+            detail.pendingReadReceived = received
+            detail.pendingReadTotal = total
+        }
+        function onFinished(edition, path) {
+            if (edition !== detail.pendingReadAcquisitionId || !detail._readIntentCurrent(detail.pendingReadGeneration)) return
+            const transport = detail.pendingReadTransport
+            detail.selectedEditionId = edition
+            detail.selectedEditionTransport = transport
+            detail.openEdition(transport, edition, path)
+        }
+        function onFailed(edition, reason) {
+            if (edition !== detail.pendingReadAcquisitionId) return
+            detail.pendingReadLive = false
+            detail._pickSource(reason)
+        }
     }
     Connections {
         target: detail.booksRef
@@ -2265,6 +2373,7 @@ Item {
                             headings: true
                             bookSource: true
                             singleAction: true
+                            liveColumn: !!detail.bookStreamsRef
                             visible: width >= 620 && detail.sourceCount > 0
                             width: parent.width
                         }
@@ -2329,15 +2438,18 @@ Item {
                                             function onFailed(md5, why) { if (md5 === edRow.modelData.md5) edRow.dlState = "failed" }
                                             function onRemoved(md5) { if (md5 === edRow.modelData.md5) { edRow.dlState = "idle"; edRow.dlPct = 0 } }
                                         }
-                                        BiblioSource {
+                                        BookSource {
                                             id: editionResult
                                             entry: edRow.modelData
                                             rowIndex: edRow.index
                                             list: editionList
                                             providerName: entry.source || "LibGen"
                                             formatLabel: detail.fmtLabel(entry)
-                                            status: edRow.dlState
-                                            progress: edRow.dlPct
+                                            editionId: entry.md5 || ""
+                                            transport: "books"
+                                            supported: detail.supportsEdition(entry)
+                                            dlState: edRow.dlState
+                                            dlPct: edRow.dlPct
                                             selectedCopy: detail.selectedEditionTransport === "books" && detail.selectedEditionId === entry.md5
                                             extra: [entry.year, entry.best ? qsTr("Best match") : ""]
                                             onChosen: detail.activateEditionRow(entry)
@@ -2402,14 +2514,17 @@ Item {
                                             function onFailed(h, why) { if (h === torRow.modelData.infoHash) { torRow.dlState = why === "cancelled by user" ? "idle" : "failed"; if (torRow.dlState === "idle") torRow.dlPct = 0 } }
                                             function onRemoved(h) { if (h === torRow.modelData.infoHash) { torRow.dlState = "idle"; torRow.dlPct = 0 } }
                                         }
-                                        BiblioSource {
+                                        BookSource {
                                             id: torrentResult
                                             entry: torRow.modelData
                                             rowIndex: torRow.index
                                             list: torrentList
                                             providerName: "Tankorent"
-                                            status: torRow.dlState
-                                            progress: torRow.dlPct
+                                            editionId: entry.infoHash || ""
+                                            transport: "torrent"
+                                            supported: detail.supportsTorrent(entry)
+                                            dlState: torRow.dlState
+                                            dlPct: torRow.dlPct
                                             selectedCopy: detail.selectedEditionTransport === "torrent" && detail.selectedEditionId === entry.infoHash
                                             extra: [entry.pack ? qsTr("Collection") : "", rowIndex === 0 ? qsTr("Best match") : ""]
                                             onChosen: detail.activateTorrentRow(entry)
@@ -2662,7 +2777,7 @@ Item {
                                     liveLabel: qsTr("Listen without downloading")
                                     onLiveRequested: detail.audiobookListenRequested(detail.audiobookRequest(entry))
                                     onChosen: detail.activateAudiobookRow(entry)
-                                    onCancelled: detail.cancelAudiobookSource()
+                                    onCancelRequested: detail.cancelAudiobookSource()
                                     onDeleted: detail.deleteAudiobookSource(entry)
                                 }
                             }

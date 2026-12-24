@@ -4993,13 +4993,18 @@ Window {
             else win.openComicSession(title, r.cinematic ? r.seriesId : entry.id || "", r.chapterId || "", "", r.cinematic === true)
         } else if (entry.kind === "book") {
             const book = BiblioApi.bookForRoute(r.book, entry)
+            const streams = typeof BookStreams !== "undefined" ? BookStreams : null
             const path = book.editionId
                 ? BiblioApi.downloadedEditionPath(book, typeof Books !== "undefined" ? Books : null,
                     typeof BookTorrents !== "undefined" ? BookTorrents : null, Qt.platform.os === "android")
+                    || (streams ? streams.localBook(book.editionId, book.title) : "")
                 : r.path
             if (path && (Qt.platform.os !== "android" || BiblioApi.readableDownloadedPath(path, true)))
                 win.openBookSession(path, book)
-            else win.openBook(book)
+            else {
+                win.openBook(book)
+                if (book.editionId && streams) bookLayer.item?.readBook(r.readAlongKey)      // fetches it again
+            }
         }
     }
     //  detail (click anywhere else on the card): the series / movie / book page.
@@ -7898,6 +7903,17 @@ Window {
                 const meta = Object.assign({}, bookReaderLayer.bookMeta)
                 meta.resume = Object.assign({}, meta.resume, {readOnly: !key, readAlongKey: key})
                 win.openBookSession(bookReaderLayer.bookPath, meta)
+            }
+            // The book page beneath knows the title's other recordings.
+            if (item.anotherRecording !== undefined) item.anotherRecording = function(key) {
+                const meta = bookReaderLayer.bookMeta
+                const title = meta.pairKey || BiblioApi.pairKey(meta.title, meta.author)
+                const page = [bookLayer.item, audiobookFlow.currentPage].find(p => p?.recordingAfter && p.pairKey === title)
+                const next = page ? page.recordingAfter(key) : ""
+                if (!next) return
+                const refused = Sessions.activeId
+                item.switchReaderWindow(next)
+                if (Sessions.activeId !== refused) win.closeSession(refused)
             }
             item.openBook(bookReaderLayer.bookPath, bookReaderLayer.bookMeta.resume?.readAlongKey || "")
             if (bookReaderLayer.bookMeta.openAudio)
