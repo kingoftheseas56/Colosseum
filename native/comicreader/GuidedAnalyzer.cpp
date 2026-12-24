@@ -1285,7 +1285,20 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening, bool left
             if (std::any_of(balloons.begin(), balloons.end(), [&](const Box &b) {
                     return mid(regions[g], 0) > b[0] && mid(regions[g], 0) < b[2] && mid(regions[g], 1) > b[1] && mid(regions[g], 1) < b[3]; }))
                 talk.insert(talk.end(), found[g].begin(), found[g].end());
-        const Paper paper = n ? paperOf(print, talk) : Paper{};
+        Paper paper = n ? paperOf(print, talk) : Paper{};
+        // A caption box that touches the white page has no edge there, and its paper runs on into the page's.
+        bool open = false;
+        for (int g = 0; g < n; ++g) {
+            if (loose.count(regions[g]) || strips.count(regions[g]) || found[g].empty() || insideOf(print, paper, regions, g).balloon) continue;
+            for (const Box &b : balloons) if (mid(regions[g], 0) > b[0] && mid(regions[g], 0) < b[2] && mid(regions[g], 1) > b[1] && mid(regions[g], 1) < b[3]) {
+                const Edges e = edgesOf(im, b); const int thick = std::max(3, nearest(H / 500.));
+                for (int y = e[1]; y < e[3]; ++y) for (int x = e[0]; x < e[2]; ++x)
+                    if (std::min({x - e[0], e[2] - 1 - x, y - e[1], e[3] - 1 - y}) < thick) print.at(x, y) = 0;
+                open = true;
+                break;
+            }
+        }
+        if (open) paper = paperOf(print, talk);
         std::vector<Inside> insides;
         std::vector<double> heights;
         for (const auto &f : found) for (const Item &w : f) heights.push_back(w.h);
@@ -1376,6 +1389,14 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening, bool left
                     for (const Item &w : found[g]) line.words.push_back({QRectF(w.x, w.y, w.w, w.h), w.text});
                     pace(line.words);
                     line.cut = cutOut(rgb, print, paper, insides[g], regions, g, found[g], tints[g]);
+                    // Joined balloons overlap: this one must not carry a piece of its neighbour's words.
+                    if (QImage &own = line.cut.paper; line.cut.bubble && !own.isNull()) for (int q : insides[g].mates) for (const Item &w : found[q]) {
+                        const int ox = nearest(line.cut.box.x() * W), oy = nearest(line.cut.box.y() * H);
+                        for (int y = std::max(0, w.y - 2 - oy); y < std::min(own.height(), w.y + w.h + 2 - oy); ++y)
+                            for (int x = std::max(0, w.x - 2 - ox); x < std::min(own.width(), w.x + w.w + 2 - ox); ++x)
+                                if (std::none_of(found[g].begin(), found[g].end(), [&](const Item &m) { return ox + x >= m.x - 2 && ox + x < m.x + m.w + 2 && oy + y >= m.y - 2 && oy + y < m.y + m.h + 2; }))
+                                    own.setPixel(x, y, 0);
+                    }
                     // White artwork can be spiked too: only a shape the bubble model also found is a bubble.
                     line.cut.ragged = line.cut.ragged && std::any_of(balloons.begin(), balloons.end(), [&](const Box &b) {
                         const QRectF found = rect(b), both = found & line.cut.box;
