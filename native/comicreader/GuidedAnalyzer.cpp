@@ -410,7 +410,14 @@ Plane mirrored(Plane im) {
     return im;
 }
 
-// Panels: cut along whole gutters, right side first; a tangle starts from its top right corner.
+// Whether `a` sits over `b`, one below the other, even where their edges overlap.
+bool above(const Box &a, const Box &b) {
+    return a[1] < b[1] && a[3] - b[1] < .5 * std::min(a[3] - a[1], b[3] - b[1])
+        && std::min(a[2], b[2]) - std::max(a[0], b[0]) > .25 * std::min(a[2] - a[0], b[2] - b[0]);
+}
+
+// Panels: cut along whole gutters, right side first; a tangle starts from its top right corner, but a strip
+// laid over the seam between two panels comes before the lower one.
 std::vector<Box> orderPanels(std::vector<Box> a, bool wide = false) {
     if (a.size() < 2) return a;
     for (int d : wide ? std::array{0, 1} : std::array{1, 0}) {
@@ -431,7 +438,7 @@ std::vector<Box> orderPanels(std::vector<Box> a, bool wide = false) {
     for (const Box &b : a) top = std::min(top, b[1]);
     int first = -1;
     for (int i = 0; i < int(a.size()); ++i)
-        if (a[i][1] < top + .085 && (first < 0 || a[i][2] > a[first][2])) first = i;
+        if (a[i][1] < top + .085 && std::none_of(a.begin(), a.end(), [&](const Box &b) { return above(b, a[i]); }) && (first < 0 || a[i][2] > a[first][2])) first = i;
     const Box lead = a[first];
     a.erase(a.begin() + first);
     a = orderPanels(a);
@@ -527,11 +534,7 @@ private:
         auto top = [&](const std::set<int> &g) { double y = 1e9; for (int j : g) y = std::min(y, m_boxes[j][1]); return y; };
         auto right = [&](const std::set<int> &g) { double x = -1; for (int j : g) x = std::max(x, m_boxes[j][2]); return x; };
         // In a western panel, of two balloons one above the other the higher speaks first.
-        auto waits = [&](int j, int k) {
-            const Box &a = m_boxes[j], &b = m_boxes[k];
-            return m_western && m_panel[j] == m_panel[k] && b[1] < a[1] && b[3] - a[1] < .5 * std::min(a[3] - a[1], b[3] - b[1])
-                && std::min(a[2], b[2]) - std::max(a[0], b[0]) > .25 * std::min(a[2] - a[0], b[2] - b[0]);
-        };
+        auto waits = [&](int j, int k) { return m_western && m_panel[j] == m_panel[k] && above(m_boxes[k], m_boxes[j]); };
         auto lead = [&](const std::set<int> &g) { return *std::min_element(g.begin(), g.end(), [&](int j, int k) { return m_boxes[j][1] < m_boxes[k][1]; }); };
         std::vector<int> answer;
         while (!groups.empty()) {
