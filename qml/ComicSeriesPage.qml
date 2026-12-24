@@ -59,8 +59,16 @@ Item {
         usingLiveIssue = false
         issueLive.stop()
         issueAtLast = !!atLast
+        cinematicLayer.claim(id)
         openChapterLabel = label
         openChapterId = id
+    }
+    // Cinematic Reading plays downloads only: an issue that is not here yet opens once it is.
+    function readCinematic(issue) {
+        const id = savedIssueId(issue) || String(issue.id)
+        cinematicLayer.target = id
+        const state = issueDownloader?.statusOf?.(id)?.state
+        if (state !== "queued" && state !== "downloading") requestIssue(issue, false, false)
     }
     function requestIssue(issue, live, atLast, remainingSources) {
         const info = issueInfo(issue)
@@ -132,6 +140,8 @@ Item {
         target: page.issueLibrary
         ignoreUnknownSignals: true
         function onFinished(id) {
+            if (id === cinematicLayer.target && !page.openChapterId.length)
+                page.openSaved(id, page.findIssue(id)?.title || "", false)
             if (page.findIssue(id) && typeof Collection !== "undefined") Collection.add("tankoban", page.collectionEntry())
         }
         // An old download carries its old name. Once it is gone the row goes back to the League issue.
@@ -225,6 +235,7 @@ Item {
         pendingIssue = null
         if (issueLive) issueLive.stop()
         usingLiveIssue = false
+        cinematicLayer.target = ""
         issueMessage = ""
         if (torrentSources.open) torrentSources.hide()
         attach()
@@ -306,6 +317,11 @@ Item {
         torrentSources.show(context)
     }
 
+    function readRow(row) {
+        if (page.issueLibrary?.statusOf(row.id)?.state === "done") page.openSaved(row.id, row.name, false)
+        else page.showEditionSources(row)
+    }
+
     function showEditionSources(row) {
         const edition = row.edition
         showTorrentSources({
@@ -361,10 +377,16 @@ Item {
         titleNavigator: titleNav
         contentBottomInset: Math.max(page.contentBottomInset, titleNav.tvDockBottomInset)
         onSetupRequested: page.requestTankorent(page)
+        cinematicAvailable: cinematicLayer.available
+        onCinematicRequested: row => {
+            if (row.issue) { page.readCinematic(row.issue); return }
+            cinematicLayer.target = row.id
+            page.readRow(row)
+        }
         onReadRequested: row => {
+            cinematicLayer.target = ""
             if (row.issue) page.requestIssue(row.issue, true, false)
-            else if (page.issueLibrary?.statusOf(row.id)?.state === "done") page.openSaved(row.id, row.name, false)
-            else page.showEditionSources(row)
+            else page.readRow(row)
         }
         onDownloadRequested: row => row.issue ? page.requestIssue(row.issue, false, false) : page.showEditionSources(row)
         onResumeRequested: {
@@ -388,12 +410,13 @@ Item {
     property string openChapterLabel: ""
     readonly property alias lanistaReader: readerLayer
     function requestReaderEscape() {
-        if (readerLayer.visible) readerLayer.closeTop()
+        if (page.cinematic) page.readerBackRequested()
+        else if (readerLayer.visible) readerLayer.closeTop()
     }
     MangaReader {
         id: readerLayer
         anchors.fill: parent; z: 60
-        visible: page.openChapterId.length > 0
+        visible: page.openChapterId.length > 0 && !page.cinematic
         western: true                           // GetComics content: page/download store is Comics
         pageStore: page.usingLiveIssue ? issueLive : page.issueLibrary
         liveReadingEnabled: !!page.findIssue(page.openChapterId)
@@ -407,7 +430,7 @@ Item {
         seriesId: "gc:" + page.gcTag
         seriesCover: page.cover
         chapters: page.chaptersModel
-        chapterId: page.openChapterId
+        chapterId: page.cinematic ? "" : page.openChapterId
         chapterLabel: page.openChapterLabel
         // Do NOT clear openChapterId here — Main.qml's closeComicReader() reads it (still live)
         // to pick the right teardown lane. Clearing it first would make that routing fall
@@ -418,6 +441,19 @@ Item {
         onCloseRequested: page.readerCloseRequested()
     }
 
+    property alias cinematic: cinematicLayer.shown
+    ComicCinematic {
+        id: cinematicLayer
+        anchors.fill: parent; z: 60
+        owner: page
+        store: page.issueLibrary
+        progress: typeof Progress !== "undefined" ? Progress : null
+        seriesId: "gc:" + page.gcTag
+        cover: page.cover
+        chapters: page.chaptersModel
+        onNextRequested: id => page.readCinematic(page.findIssue(id))
+    }
+
     // ---- alternate torrent sources: full-screen picker opened from a ledger row.
     //      A sibling of the reader (they're mutually-exclusive overlays); acquisition
     //      rides the global Comics object under the same edition chId. ----
@@ -425,10 +461,7 @@ Item {
         id: torrentSources
         extensionsRef: page.extensionsRef
         onDirectStarted: Collection.add("tankoban", page.collectionEntry())
-        onOpenRequested: (issueId, label) => {
-            page.openChapterId = issueId
-            page.openChapterLabel = label
-        }
+        onOpenRequested: (issueId, label) => page.openSaved(issueId, label, false)
         anchors.fill: parent
         z: 70
         backdrop: page.backdrop

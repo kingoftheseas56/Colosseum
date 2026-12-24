@@ -386,6 +386,7 @@ Item {
             page.soloChapters = [ { "id": snap.id, "name": snap.name } ]
         else
             page.soloChapters = null
+        cinematicLayer.claim(snap.id)
         page.openChapterId = snap.id
         page.openChapterLabel = snap.name
         return true
@@ -445,6 +446,14 @@ Item {
         return false
     }
 
+    function releaseOf(row) {
+        return row.release || page.issueMatches[row.issue.id] || {id: row.id, name: row.issue.title}
+    }
+    function readCinematic(release) {
+        cinematicLayer.target = String(release.id)
+        page.readRelease(release)
+    }
+
     function downloadRelease(release, stateHint) {
         var snap = page._releaseSnapshot(release)
         if (!snap || !snap.id.length) return false
@@ -502,8 +511,10 @@ Item {
         contentBottomInset: Math.max(page.contentBottomInset, titleNav.tvDockBottomInset)
         onSeeDownloadedToggled: page.seeDownloaded = !page.seeDownloaded
         onSetupRequested: page.requestTankorent()
-        onReadRequested: row => page.readRelease(row.release || page.issueMatches[row.issue.id] || {id: row.id, name: row.issue.title})
-        onDownloadRequested: row => page.downloadRelease(row.release || page.issueMatches[row.issue.id] || {id: row.id, name: row.issue.title})
+        onReadRequested: row => { cinematicLayer.target = ""; page.readRelease(page.releaseOf(row)) }
+        onDownloadRequested: row => page.downloadRelease(page.releaseOf(row))
+        cinematicAvailable: cinematicLayer.available
+        onCinematicRequested: row => page.readCinematic(page.releaseOf(row))
         onResumeRequested: page._openRelease({id: page.resumeRec.resume.chapterId, name: page.resumeRec.resume.chapterLabel || ""})
         onBackRequested: { page._invalidateReadIntent(); page.backRequested() }
         onMinimizeRequested: { page._invalidateReadIntent(); page.minimizeRequested() }
@@ -545,7 +556,8 @@ Item {
     property string openChapterLabel: ""
     readonly property alias lanistaReader: readerLayer
     function requestReaderEscape() {
-        if (readerLayer.visible) readerLayer.closeTop()
+        if (page.cinematic) page.readerBackRequested()
+        else if (readerLayer.visible) readerLayer.closeTop()
     }
     // Transient: when non-null, the reader binds THIS as its chapters array instead of
     // chaptersModel. Set by _openRelease() when an extra is clicked (single-entry — no crossing).
@@ -554,7 +566,7 @@ Item {
     MangaReader {
         id: readerLayer
         anchors.fill: parent; z: 60
-        visible: page.openChapterId.length > 0
+        visible: page.openChapterId.length > 0 && !page.cinematic
         western: true
         backdrop: page.backdrop
         seriesTitle: page.seriesTitle
@@ -564,7 +576,7 @@ Item {
             ? issueCatalogue.issues.slice().reverse().map(issue => ({
                 id: issue.id, name: issue.title, cover: issue.cover
             })) : page.chaptersModel)
-        chapterId: page.openChapterId
+        chapterId: page.cinematic ? "" : page.openChapterId
         chapterLabel: page.openChapterLabel
         // Do NOT clear openChapterId here — Main.qml's closeComicReader() reads it (still live)
         // to pick the right teardown lane. Clearing it first would make that routing fall
@@ -573,6 +585,22 @@ Item {
         onMinimizeRequested: page.readerMinimizeRequested()
         onFullscreenRequested: page.readerFullscreenRequested()
         onCloseRequested: page.readerCloseRequested()
+    }
+
+    property alias cinematic: cinematicLayer.shown
+    ComicCinematic {
+        id: cinematicLayer
+        anchors.fill: parent; z: 60
+        owner: page
+        store: page.comicsRef
+        progress: page.progressRef
+        seriesId: page.seriesId
+        cover: page.poster
+        chapters: readerLayer.chapters
+        onNextRequested: id => {
+            const row = issueCatalogue.issueRows.find(row => row.id === id)
+            page.readCinematic(row ? page.releaseOf(row) : chapters.find(entry => String(entry.id) === id))
+        }
     }
 
     ComicTorrentSourcesPage {

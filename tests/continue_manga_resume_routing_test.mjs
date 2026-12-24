@@ -92,6 +92,15 @@ check(result.route.length===0 && result.details.length===1,
 result=visit({id:"gc:comic",kind:"comic",title:"Western issue",resume:{chapterId:"issue-2"}});
 check(result.route.length===1 && result.route[0].args[2]==="issue-2",
       "western comic routing stays unchanged");
+// A comic's Cinematic entry: its own player, from a download only.
+const comicCinematic={id:"cinematic:gc:hulk",kind:"comic",title:"Hulk",
+    resume:{chapterId:"locg:1",cinematic:true,seriesId:"gc:hulk"}};
+ctx.Comics={statusOf:id=>({state:id==="locg:1"?"done":"none"})};
+result=visit(comicCinematic);
+check(result.route.length===1 && result.route[0].args[1]==="gc:hulk" && result.route[0].args[2]==="locg:1"
+      && result.route[0].args[4]===true, "a comic's Cinematic entry reopens its own player under the real series ID");
+result=visit({...comicCinematic,resume:{...comicCinematic.resume,chapterId:"locg:2"}});
+check(result.route.length===0 && result.details.length===1, "an issue that is gone opens the comic's page");
 result=visit({id:"vault:comic:1",kind:"manga",title:"Loose archive",
               resume:{chapterId:"C:/Fixtures/Comic.cbz"}});
 check(result.route.length===1 && result.route[0].kind==="vault",
@@ -327,7 +336,7 @@ const configurationId = "colosseum.well.tankoyomi";
 
 console.log("PASS " + extensionChecks + " production Main.qml Extensions navigation checks");
 
-const backStart = main.indexOf("    function backFromMangaReader() {");
+const backStart = main.indexOf("    function returnFromCinematic(page) {");
 const backEnd = main.indexOf("    // Vault comic", backStart);
 assert(backStart >= 0 && backEnd > backStart, "production manga reader Back route exists");
 const backSource = main.slice(backStart, backEnd);
@@ -345,7 +354,15 @@ for (const legacy of [false, true]) {
         openSeries(...args) { calls.push({route: "series", args}); },
         openWeebCentralSeries(...args) { calls.push({route: "legacy", args}); }
     }};
+    ctx.Sessions = {activeId: "", get: () => null};
     runInNewContext(backSource, ctx);
+    ctx.win.returnFromCinematic = ctx.returnFromCinematic;
+    const cinematic = {cinematic: true, openChapterId: "issue"};
+    checkBack(ctx.returnFromCinematic(cinematic) && cinematic.openChapterId === "",
+              "Cinematic Reading goes back to the page it was started from");
+    ctx.Sessions.get = () => ({contentKind: "comic"});
+    checkBack(!ctx.returnFromCinematic({cinematic: true, openChapterId: "issue"}),
+              "one opened from Continue closes its session instead");
     ctx.backFromMangaReader();
     checkBack(calls[0] === "close" && calls.length === 2,
               "Back closes/flushed reader before reopening its series");

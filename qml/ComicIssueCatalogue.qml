@@ -50,6 +50,8 @@ Item {
     readonly property var titleSections: view.titleKeyboardSections
     signal readRequested(var row)
     signal downloadRequested(var row)
+    property bool cinematicAvailable: false
+    signal cinematicRequested(var row)
     signal resumeRequested()
     signal setupRequested()
     signal seeDownloadedToggled()
@@ -206,6 +208,8 @@ Item {
         onSeeDownloadedToggled: catalogue.seeDownloadedToggled()
         titleNavigator: catalogue.titleNavigator
         contentBottomInset: catalogue.contentBottomInset
+        cinematicAvailable: catalogue.cinematicAvailable && catalogue.chapterMode
+        onCinematicRequested: id => catalogue.cinematicRequested(catalogue.rowOf(id))
         onReadChapterRequested: id => catalogue.readRequested(catalogue.rowOf(id))
         onContinueChapterRequested: catalogue.resumeRequested()
         onBackRequested: catalogue.backRequested()

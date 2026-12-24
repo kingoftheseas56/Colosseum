@@ -2681,7 +2681,12 @@ Window {
         if (!westernLayer.tagSlug.length && westernLayer.item) westernLayer.item.resolve()
     }
     // open a western series AND jump straight into the reader (Continue / session resume)
-    function openWesternAt(title, tagSlug, chapterId) { win.cancelCatalogueRoute();
+    // The layer's saved issue, in the reader it was left in.
+    function resumeWestern(item) {
+        item.cinematic = westernLayer.resumeCinematic && westernLayer.resumeChapterId.length > 0
+        item.openChapterId = westernLayer.resumeChapterId
+    }
+    function openWesternAt(title, tagSlug, chapterId, cinematic) { win.cancelCatalogueRoute();
         if (!westernLayer.active) shellLayerFocus.remember(westernLayer)
         westernLayer.baked = null
         if (westernLayer.active && westernLayer.item) westernLayer.item.bakedReleases = null
@@ -2689,10 +2694,11 @@ Window {
         westernLayer.tagId = 0
         westernLayer.tagSlug = tagSlug || ""
         westernLayer.resumeChapterId = chapterId || ""
+        westernLayer.resumeCinematic = cinematic === true
         if (westernLayer.active && westernLayer.item) {
             westernLayer.item.seriesTitle = title || ""
             westernLayer.item.tagSlug = tagSlug || ""
-            westernLayer.item.openChapterId = chapterId || ""
+            win.resumeWestern(westernLayer.item)
         } else westernLayer.active = true
     }
     function closeWestern() {
@@ -2718,6 +2724,7 @@ Window {
         westernLayer.title = (d && d.title) || ""
         westernLayer.tagSlug = ""; westernLayer.tagId = 0
         westernLayer.resumeChapterId = (d && d.resumeChapterId) || ""
+        westernLayer.resumeCinematic = !!(d && d.cinematic)
         if (westernLayer.active && westernLayer.item) {
             var it = westernLayer.item
             it.bakedReleases = null
@@ -2727,7 +2734,7 @@ Window {
             it.gcdId = gcdId
             it.bakedReleases = rel
             it.tagId = 0; it.tagSlug = ""
-            it.openChapterId = westernLayer.resumeChapterId || ""
+            win.resumeWestern(it)
         } else westernLayer.active = true
         return true
     }
@@ -2785,6 +2792,7 @@ Window {
         westernLayer.title = s.title + (s.year ? " (" + s.year + ")" : "")
         westernLayer.tagSlug = ""; westernLayer.tagId = 0
         westernLayer.resumeChapterId = (d && d.resumeChapterId) || ""
+        westernLayer.resumeCinematic = !!(d && d.cinematic)
         if (westernLayer.active && westernLayer.item) {
             var it = westernLayer.item
             it.bakedReleases = null                 // reset first so re-injection repaints
@@ -2802,7 +2810,7 @@ Window {
             it.gcdId = westernLayer.baked.gcdId
             it.bakedReleases = westernLayer.baked.releases   // seriesId now "gcd:<id>" (non-null baked)
             it.tagId = 0; it.tagSlug = ""                    // resolve() guard true (baked non-null), no stray live lookup
-            it.openChapterId = westernLayer.resumeChapterId || ""   // open the reader LAST — identity fully stable
+            win.resumeWestern(it)   // open the reader LAST — identity fully stable
         } else westernLayer.active = true
     }
 
@@ -2843,6 +2851,7 @@ Window {
         westernLayer.title = (d && d.seriesTitle) || ""
         westernLayer.tagSlug = ""; westernLayer.tagId = 0
         westernLayer.resumeChapterId = (d && d.resumeChapterId) || ""
+        westernLayer.resumeCinematic = !!(d && d.cinematic)
         if (westernLayer.active && westernLayer.item) {
             var it = westernLayer.item
             it.bakedReleases = null                 // reset first so re-injection repaints
@@ -2850,7 +2859,7 @@ Window {
             it.packSeriesId = westernLayer.baked.packSeriesId   // identity FIRST (df003eb)
             it.bakedReleases = westernLayer.baked.releases      // seriesId now stable
             it.tagId = 0; it.tagSlug = ""                       // resolve() guard: baked, no live lookup
-            it.openChapterId = westernLayer.resumeChapterId || ""   // open reader LAST — identity stable
+            win.resumeWestern(it)   // open reader LAST — identity stable
         } else westernLayer.active = true
     }
 
@@ -4909,6 +4918,9 @@ Window {
                 if (String(volumeState.state || "") !== "ready") { win.detailContinue(entry); return }
             }
         }
+        if (entry.kind === "comic" && r.cinematic && Comics.statusOf(r.chapterId)?.state !== "done") {
+            win.detailContinue(entry); return      // it plays downloads only
+        }
         var presentation = VideoPresentation.forEntry(entry,
             typeof ImdbCatalog !== "undefined" ? ImdbCatalog : null)
         var title = entry.title || entry.caption || presentation.title || ""
@@ -5655,16 +5667,17 @@ Window {
     }
     function minimizeComicReader() {
         var rec = Sessions.get(Sessions.activeId)
-        const cinematic = seriesLayer.active && !!seriesLayer.item && seriesLayer.item.cinematic === true
+        const cinematic = [comicSeriesLayer, westernLayer, seriesLayer].some(layer =>
+            layer.item?.cinematic === true && layer.item.openChapterId.length > 0)
         if (!(rec && rec.contentKind === "comic") || cinematic) {
             // reading began from a browse (no session yet) — register it from the live reader.
             // Check every comic lane (LOCG-catalogue / western / manga) — the reader chrome is shared.
             var x = comicSeriesLayer.active ? comicSeriesLayer.item : null
             var w = westernLayer.active ? westernLayer.item : null
             if (x && x.openChapterId) {
-                win.openComicSession(x.seriesTitle, "gc:" + x.gcTag, x.openChapterId)   // LOCG page reads GetComics content
+                win.openComicSession(x.seriesTitle, "gc:" + x.gcTag, x.openChapterId, "", cinematic)   // LOCG page reads GetComics content
             } else if (w && w.openChapterId) {
-                win.openComicSession(w.seriesTitle, w.seriesId, w.openChapterId)   // seriesId = "gc:<slug>" (live) or "gcd:<id>" (baked catalogue run)
+                win.openComicSession(w.seriesTitle, w.seriesId, w.openChapterId, "", cinematic)   // seriesId = "gc:<slug>" (live) or "gcd:<id>" (baked catalogue run)
             } else {
                 var s = seriesLayer.item
                 if (!s || !s.openChapterId) { win.closeSeries(false); return }
@@ -5701,14 +5714,17 @@ Window {
         shellLayerFocus.restore(reader, () => page.focusTvTitleEntry())
         return true
     }
+    // Started from a series page, Cinematic Reading goes back to it: the page is right underneath.
+    function returnFromCinematic(page) {
+        if (page?.cinematic !== true || Sessions.get(Sessions.activeId)?.contentKind === "comic") return false
+        page.openChapterId = ""
+        return true
+    }
     function backFromMangaReader() {
         if (win.returnDockComicDetail(seriesLayer) || win.returnFromTvEmbeddedReader(seriesLayer)) return
         var page = seriesLayer.item
         if (!page || !page.openChapterId) { win.closeComicReader(); return }
-        if (page.cinematic === true && Sessions.get(Sessions.activeId)?.contentKind !== "comic") {
-            page.openChapterId = ""     // the manga page is right underneath
-            return
-        }
+        if (win.returnFromCinematic(page)) return
         var title = page.seriesTitle
         var legacy = seriesLayer.legacyWeebCentral
         var profile = {
@@ -5851,7 +5867,7 @@ Window {
             if (String(t.seriesId || "").indexOf("gc:") === 0) {
                 // GetComics content (western shelf OR LOCG-catalogue page) restores via the
                 // GetComics shelf — same tag, same reader, resumed at the chapter.
-                win.openWesternAt(t.title, String(t.seriesId).slice(3), (st.chapterId || t.chapterId || ""))
+                win.openWesternAt(t.title, String(t.seriesId).slice(3), (st.chapterId || t.chapterId || ""), t.cinematic === true)
                 if (westernLayer.item && westernLayer.item.restoreState) westernLayer.item.restoreState(st)
                 return
             }
@@ -5859,7 +5875,7 @@ Window {
                 // catalogue run page (baked mode, spec 2026-07-17) restores via the same
                 // western shelf, baked branch — same run, same reader, resumed at the chapter.
                 win.openGcdSeries({ gcdId: Number(String(t.seriesId).slice(4)), title: t.title,
-                                    resumeChapterId: (st.chapterId || t.chapterId || "") })
+                                    resumeChapterId: (st.chapterId || t.chapterId || ""), cinematic: t.cinematic === true })
                 if (westernLayer.item && westernLayer.item.restoreState) westernLayer.item.restoreState(st)
                 return
             }
@@ -7226,6 +7242,7 @@ Window {
         property string tagSlug: ""
         property int    tagId: 0
         property string resumeChapterId: ""   // Continue/session resume: straight into the reader
+        property bool   resumeCinematic: false // …the Cinematic Reading player
         property var    baked: null           // catalogue run {gcdId,releases,cover} OR pack {packSeriesId,releases,cover} OR universe {gcdId:0,releases,cover}
         source: "ComicSeries.qml"
         onLoaded: {
@@ -7253,7 +7270,7 @@ Window {
                 item.bakedReleases = westernLayer.baked.releases   // seriesId now stable (gcd:<id> or pack id)
             }
             item.tagSlug = westernLayer.tagSlug        // triggers resolve() (no-op when baked); live-mode identity
-            if (westernLayer.resumeChapterId) item.openChapterId = westernLayer.resumeChapterId   // open reader LAST — identity stable
+            win.resumeWestern(item)   // open reader LAST — identity stable
             item.backRequested.connect(win.closeWestern)
             item.minimizeRequested.connect(win.minimizeShell)
             item.fullscreenRequested.connect(win.toggleFullscreenShell)
@@ -7262,7 +7279,7 @@ Window {
             item.readerFullscreenRequested.connect(win.toggleFullscreenShell)
             item.readerCloseRequested.connect(win.closeComicReader)
             item.readerBackRequested.connect(function() {
-                if (!win.returnFromTvEmbeddedReader(westernLayer)) win.closeComicReader()
+                if (!win.returnFromTvEmbeddedReader(westernLayer) && !win.returnFromCinematic(item)) win.closeComicReader()
             })
             if (!item.openChapterId.length) shellLayerFocus.enter(item)
         }
@@ -7301,7 +7318,8 @@ Window {
             item.readerFullscreenRequested.connect(win.toggleFullscreenShell)
             item.readerCloseRequested.connect(win.closeComicReader)
             item.readerBackRequested.connect(function() {
-                if (!win.returnDockComicDetail(comicSeriesLayer) && !win.returnFromTvEmbeddedReader(comicSeriesLayer))
+                if (!win.returnDockComicDetail(comicSeriesLayer) && !win.returnFromTvEmbeddedReader(comicSeriesLayer)
+                        && !win.returnFromCinematic(item))
                     win.closeComicReader()
             })
             item.locgMeta = comicSeriesLayer.locgMeta

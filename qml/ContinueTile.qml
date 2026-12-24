@@ -63,7 +63,7 @@ Item {
     readonly property bool isHome: variant === "home"
     readonly property string kind: entry.kind !== undefined ? entry.kind : ""
     readonly property bool isReadAlong: kind === "book" && !!entry.resume?.readAlongKey
-    readonly property bool isCinematic: isMangaReading && entry.resume?.cinematic === true
+    readonly property bool isCinematic: (isMangaReading || kind === "comic") && entry.resume?.cinematic === true
     readonly property bool isMangaReading: kind === "manga" || kind === "tankoban"
     readonly property var videoPresentation: {
         var catalog = typeof ImdbCatalog !== "undefined" ? ImdbCatalog : null;

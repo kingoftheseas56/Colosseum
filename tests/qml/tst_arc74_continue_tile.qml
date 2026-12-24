@@ -47,6 +47,17 @@ TestCase {
         tryCompare(tile, "displayedCover", local)
     }
 
+    // Cinematic Reading keeps its own tile beside the reader's, for comics as for manga.
+    function test_cinematic_tile() {
+        for (const kind of ["manga", "tankoban", "comic"]) {
+            spawn(kind, "")
+            compare(tile.isCinematic, false)
+            tile.entry = {id: "cinematic:gc:hulk", kind: kind, resume: {cinematic: true, seriesId: "gc:hulk"}}
+            compare(tile.isCinematic, true)
+            tile.destroy(); tile = null
+        }
+    }
+
     function test_shared_pointer_contract_data() {
         var rows = []
         for (var kind of ["manga", "tankoban", "video", "book", "comic", "music"])
