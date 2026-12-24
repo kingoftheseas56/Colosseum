@@ -67,7 +67,7 @@ QSize sizeOf(QByteArray bytes) {
     return reader.transformation() & QImageIOHandler::TransformationRotate90 ? size.transposed() : size;
 }
 
-QVariantList layout(const QVector<CinematicSource> &sources, int token) {
+QVariantList layout(const QVector<CinematicSource> &sources, int token, bool leftToRight) {
     QVector<PageMeta> metas(sources.size());
     QVariantList out;
     QVector<double> widths;
@@ -83,10 +83,11 @@ QVariantList layout(const QVector<CinematicSource> &sources, int token) {
         const bool pair = unit.leftIndex >= 0 && unit.rightIndex >= 0;
         const int first = pair ? qMin(unit.leftIndex, unit.rightIndex) : qMax(unit.leftIndex, unit.rightIndex);
         const int last = pair ? first + 1 : first;
-        for (int i = first; i <= last; ++i)   // right to left: the first page read sits on the right
+        const int right = leftToRight ? last : first;   // manga's first page read sits on the right
+        for (int i = first; i <= last; ++i)
             out.append(QVariantMap{{"src", QStringLiteral("image://cinematic/%1/%2").arg(token).arg(i)},
                                    {"w", widths[i]}, {"start", first}, {"end", last},
-                                   {"x", pair && i == first ? widths[last] : 0.}});
+                                   {"x", pair && i == right ? widths[first + last - i] : 0.}});
     }
     return out;
 }
@@ -125,11 +126,12 @@ QVariantList panelsOf(const GuidedPage &page, const QDir &home) {
 }
 
 // Where a page's result is remembered. A changed file gets a new place.
-QString homeOf(const QString &cache, const CinematicSource &page) {
+QString homeOf(const QString &cache, const CinematicSource &page, bool leftToRight) {
     const QFileInfo info(page.file);
-    const QString key = QStringList{QLatin1String(kVersion), info.absoluteFilePath(), page.entry,
+    QString key = QStringList{QLatin1String(kVersion), info.absoluteFilePath(), page.entry,
                                     QString::number(info.size()),
                                     QString::number(info.lastModified().toMSecsSinceEpoch())}.join('\n');
+    if (leftToRight) key += QLatin1String("\nltr");
     return cache + '/' + QString::fromLatin1(QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha1).toHex());
 }
 
@@ -195,7 +197,7 @@ CinematicReader::~CinematicReader() {
 
 QQuickImageProvider *CinematicReader::createProvider() const { return new Provider(m_book); }
 
-int CinematicReader::open(const QVariantList &pages, int focus) {
+int CinematicReader::open(const QVariantList &pages, int focus, bool leftToRight) {
     QVector<CinematicSource> sources;
     for (const QVariant &p : pages) {
         const QVariantMap page = p.toMap();
@@ -213,10 +215,11 @@ int CinematicReader::open(const QVariantList &pages, int focus) {
     m_opening = 0;
     m_pages = 0;
     m_focus = focus;
-    m_worker.start([this, sources, token] {
+    m_leftToRight = leftToRight;
+    m_worker.start([this, sources, token, leftToRight] {
         QDir().mkpath(m_cache);
         forgetOldest(m_cache);
-        const QVariantList spreads = layout(sources, token);
+        const QVariantList spreads = layout(sources, token, leftToRight);
         QMetaObject::invokeMethod(this, [this, token, spreads] {
             if (token != m_token) return;
             m_pages = int(spreads.size());
@@ -255,8 +258,8 @@ void CinematicReader::next() {
         source = m_book->pages.value(page);
     }
     m_busy = true;
-    m_worker.start([this, page, source, token = m_token, opening = page == m_opening] {
-        const QString home = homeOf(m_cache, source), index = home + "/page.json";
+    m_worker.start([this, page, source, token = m_token, opening = page == m_opening, leftToRight = m_leftToRight] {
+        const QString home = homeOf(m_cache, source, leftToRight), index = home + "/page.json";
         QVariantList panels;
         QFile saved(index);
         if (saved.open(QIODevice::ReadOnly)) panels = QJsonDocument::fromJson(saved.readAll()).array().toVariantList();
@@ -266,7 +269,7 @@ void CinematicReader::next() {
                 if (!m_analyzer) m_analyzer = std::make_shared<GuidedAnalyzer>(m_pack, m_runtime);
                 const QImage image = decode(bytesOf(source));
                 if (image.isNull()) result.error = QStringLiteral("the page could not be decoded");
-                else result = m_analyzer->analyze(image, opening);
+                else result = m_analyzer->analyze(image, opening, leftToRight);
             } catch (const QString &message) {
                 result.error = message;
             }

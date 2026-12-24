@@ -36,7 +36,8 @@ public:
 
     // `pages` is a page store's localPages(). Answers with opened(), then pageReady() as pages finish.
     // Returns the ticket close() needs, so a player on its way out cannot close its successor's chapter.
-    Q_INVOKABLE int open(const QVariantList &pages, int focus);
+    // `leftToRight` is for western comics.
+    Q_INVOKABLE int open(const QVariantList &pages, int focus, bool leftToRight = false);
     Q_INVOKABLE void setFocus(int page);
     Q_INVOKABLE void close(int ticket);
 
@@ -59,6 +60,7 @@ private:
     std::shared_ptr<CinematicBook> m_book;
     int m_token = 0;
     int m_pages = 0, m_focus = 0;
+    bool m_leftToRight = false;
     bool m_busy = false;
     QSet<int> m_done;
     int m_opening = 0;   // how many pages from the first look like covers, contents or credits

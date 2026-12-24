@@ -189,6 +189,10 @@ function pageX(pages, n) {
     var page = pages[n]
     return (sheetWidth(page, pages) - spreadWidth(page, pages)) / 2 + page.x
 }
+// Where the two pages of a spread meet.
+function seam(pages, spread) {
+    return pages[spread] ? Math.max(pageX(pages, spread), pageX(pages, pages[spread].end)) : 0
+}
 function inside(centre, scale, view, length) {
     var half = view / (2 * scale)
     return 2 * half >= length ? length / 2 : clamp(centre, half, length - half)

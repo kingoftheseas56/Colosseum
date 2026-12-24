@@ -24,7 +24,9 @@ FocusScope {
     property string seriesId: ""
     property string seriesCover: ""
     property url volumeCover: seriesCover        // the volume being read, on the loading screen
-    property string entryKind: "manga"          // "manga" chapters | "tankoban" volumes
+    property string entryKind: "manga"          // "manga" chapters | "tankoban" volumes | "comic" issues
+    property bool leftToRight: entryKind === "comic"
+    readonly property int onward: leftToRight ? 1 : -1   // the way the pages run on: 1 is to the right
     property var chapters: []                   // newest first, as the manga reader takes them
     property string chapterId: ""
     property string chapterLabel: ""            // as Continue shows it
@@ -120,7 +122,7 @@ FocusScope {
         if (here) maxSeen = Number(saved.maxSeen) || 0
         const entry = chapters[ComicReaderState.entryIndex(chapters, chapterId)]
         held = {
-            ticket: core && local.length ? core.open(local, startPage) : -1,
+            ticket: core && local.length ? core.open(local, startPage, leftToRight) : -1,
             chapterId: chapterId, label: chapterLabel, kind: entryKind,
             number: entry && /^[0-9]+(?:\.[0-9]+)?$/.test(String(entry.number)) ? String(entry.number) : ""
         }
@@ -286,8 +288,8 @@ FocusScope {
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Space || event.key === Qt.Key_MediaTogglePlayPause) { if (!event.isAutoRepeat) toggle() }
         // Paused, the arrows turn the leaf the way it lies: manga reads to the left.
-        else if (event.key === Qt.Key_Right) { if (paused) turn(-1); else step(1) }
-        else if (event.key === Qt.Key_Left) { if (paused) turn(1); else step(-1) }
+        else if (event.key === Qt.Key_Right) { if (paused) turn(onward); else step(1) }
+        else if (event.key === Qt.Key_Left) { if (paused) turn(-onward); else step(-1) }
         else if (event.key === Qt.Key_F11 || event.key === Qt.Key_F) fullscreenRequested()
         else if (event.key === Qt.Key_Escape || event.key === Qt.Key_Back) { if (choosing) choosing = false; else leave() }
         else return
@@ -454,9 +456,9 @@ FocusScope {
                 Rectangle {
                     required property int index
                     readonly property int at: root.spread + index
-                    readonly property real seam: root.sheet ? Timeline.pageX(root.pages, root.spread) : 0
+                    readonly property real seam: Timeline.seam(root.pages, root.spread)
                     function shade(b) { return b && !b.whole && b.page !== at ? .5 : 0 }
-                    x: index ? seam - 3000 : seam
+                    x: Timeline.pageX(root.pages, at) < seam ? seam - 3000 : seam
                     y: -1500; width: 3000; height: 3900
                     color: "black"
                     opacity: (shade(stage.previous) * (1 - stage.mix) + shade(root.beat) * stage.mix) * (1 - root.pull)
@@ -465,7 +467,7 @@ FocusScope {
             }
             Rectangle {   // the spine
                 visible: !!root.sheet && root.sheet.end > root.sheet.start
-                x: (visible ? Timeline.pageX(root.pages, root.spread) : 0) - 60
+                x: (visible ? Timeline.seam(root.pages, root.spread) : 0) - 60
                 y: -1500 * (1 - root.pull); width: 120; height: 900 - 2 * y
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
@@ -501,19 +503,19 @@ FocusScope {
                     }
                 }
                 component Lip: Rectangle {   // the edge a page is turned by
-                    property int by: 1
+                    property int side: -1        // -1 the left edge, 1 the right
                     width: hand.lip; height: 900
-                    x: by > 0 ? 0 : book.width - width
-                    opacity: hand.edge === by ? 1 : 0
+                    x: side < 0 ? 0 : book.width - width
+                    opacity: hand.edge === side ? 1 : 0
                     Behavior on opacity { NumberAnimation { duration: 180 } }
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: by > 0 ? "#80ffffff" : "transparent" }
-                        GradientStop { position: 1; color: by > 0 ? "transparent" : "#80ffffff" }
+                        GradientStop { position: 0; color: side < 0 ? "#80ffffff" : "transparent" }
+                        GradientStop { position: 1; color: side < 0 ? "transparent" : "#80ffffff" }
                     }
                 }
-                Lip { by: 1 }
-                Lip { by: -1 }
+                Lip { side: -1 }
+                Lip { side: 1 }
                 MouseArea {
                     id: hand
                     objectName: "cinematicBook"
@@ -522,10 +524,10 @@ FocusScope {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     readonly property real lip: 46
-                    readonly property int edge: !containsMouse ? 0 : mouseX < lip && root.turnable(1) ? 1
-                        : mouseX > width - lip && root.turnable(-1) ? -1 : 0
+                    readonly property int edge: !containsMouse ? 0 : mouseX < lip && root.turnable(-root.onward) ? -1
+                        : mouseX > width - lip && root.turnable(root.onward) ? 1 : 0
                     readonly property int over: containsMouse ? Timeline.spotAt(root.spots, book.x + mouseX, mouseY) : -1
-                    onClicked: { if (edge) root.turn(edge); else root.playFrom(root.spots[over]) }
+                    onClicked: { if (edge) root.turn(edge * root.onward); else root.playFrom(root.spots[over]) }
                 }
             }
 
@@ -661,7 +663,7 @@ FocusScope {
                 property var bLeft: h3
                 property var bRight: h4
                 property real progress: stage.turned
-                property real direction: -1   // manga: the left leaf travels to the right
+                property real direction: root.onward   // manga: the left leaf travels to the right
                 property real gloss: 0
                 property real aspect: 900 / turner.leaf
                 property real corner: 1

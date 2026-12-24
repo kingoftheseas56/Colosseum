@@ -16,7 +16,8 @@ TestCase {
         property int focus: -1
         signal opened(var pages)
         signal pageReady(int page, var panels)
-        function open(pages, at) { focus = at; return ++ticket }
+        property bool leftToRight: false
+        function open(pages, at, western) { focus = at; leftToRight = western; return ++ticket }
         function setFocus(page) { focus = page }
         function close(which) { closed = closed.concat([which]) }
     }
@@ -237,6 +238,28 @@ TestCase {
         mouseWheel(p, 640, 360, 0, 120)
         tryCompare(p, "spread", 0, 3000)
         p.pageTurn = true
+    }
+    function test_comics_read_left_to_right() {
+        const p = createTemporaryObject(player, test, { entryKind: "comic" })
+        verify(engine.leftToRight, "the engine is told")
+        engine.opened(spreads.map((s, n) => Object.assign({}, s, { x: n === 3 ? 600 : 0 })))
+        for (let i = 0; i < 4; ++i) engine.pageReady(i, panels)
+        p.opening = 0
+        p.playing = false
+        const book = findChild(p, "cinematicBook")
+        settled(p)
+        mouseClick(book, book.width - 10, 400)
+        tryCompare(p, "spread", 1, 3000)
+        p.forceActiveFocus()
+        keyClick(Qt.Key_Right)
+        tryCompare(p, "spread", 2, 3000)
+        verify(p.spots[0].page === 2 && p.spots[0].x < p.spots[p.spots.length - 1].x, "the first page is on the left")
+        mouseClick(book, 10, 400)
+        tryCompare(p, "spread", 1, 3000)
+        keyClick(Qt.Key_Left)
+        tryCompare(p, "spread", 0, 3000)
+        start()
+        verify(!engine.leftToRight, "manga is not")
     }
     function test_pausing_mid_turn_lets_the_leaf_land() {
         const p = start()

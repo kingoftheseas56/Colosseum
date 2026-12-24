@@ -132,6 +132,12 @@ TestCase {
         compare(T.camera(pages, b, b.duration, 1280, 720, true), T.pose(pages, b, 1280, 720))
     }
 
+    function test_the_seam_is_between_the_pages_either_way() {
+        const facing = (w1, w2, x1, x2) => [{ w: w1, start: 0, end: 1, x: x1 }, { w: w2, start: 0, end: 1, x: x2 }]
+        compare(T.seam(facing(600, 640, 640, 0), 0), 640, "manga")
+        compare(T.seam(facing(600, 640, 0, 600), 0), 600, "a comic")
+        compare(T.seam([], 0), 0)
+    }
     function test_word_motions_follow_the_word_being_read() {
         const spans = [[0, 300], [300, 700], [1200, 1500]]
         compare(T.wordAt(spans, -1000), -1)

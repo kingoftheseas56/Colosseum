@@ -2,7 +2,7 @@
 // and each bubble cut out along its drawn outline. Runs on the device; nothing leaves the machine.
 //
 // Pure and synchronous. One analyzer belongs to one worker thread (CinematicReader owns that thread).
-// Right-to-left manga with English lettering only: the ordering rules and the word model assume both.
+// English lettering only. Manga reads right to left; western comics go through the same rules in a mirror.
 #pragma once
 
 #include <QImage>
@@ -58,7 +58,7 @@ public:
     ~GuidedAnalyzer();
     // `opening`: every page before this one was a front page. Another one is then only ever shown, so its
     // words are not read, which is most of the work.
-    GuidedPage analyze(const QImage &page, bool opening = false);
+    GuidedPage analyze(const QImage &page, bool opening = false, bool leftToRight = false);
 
     static bool available(const QString &pack, const QString &runtime);
     // Word timings from the pace formula fitted on natural speech (659 lines, four chapters).

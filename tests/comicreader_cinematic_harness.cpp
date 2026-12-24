@@ -86,6 +86,17 @@ int main(int argc, char **argv) {
             std::printf("again in %lld ms\n", clock.elapsed());
             expect(clock.elapsed() < first / 4, "a second visit uses the remembered results");
         }
+        if (round) {   // the same chapter as a western comic
+            spreads.clear(); ready.clear();
+            reader.close(ticket);
+            const int western = reader.open(pages, 2, true);
+            expect(until([&] { return ready.contains(2); }, 240000), "a comic's page is analysed for itself");
+            const QVariantMap left = spreads.value(2).toMap(), right = spreads.value(3).toMap();
+            expect(left.value("end").toInt() == 3 && left.value("x").toDouble() == 0 && right.value("x") == left.value("w"),
+                   "a comic's first page is on the left");
+            reader.close(western);
+            break;
+        }
         std::unique_ptr<QQuickImageProvider> provider(reader.createProvider());
         const QString id = spreads.value(0).toMap().value("src").toString().section("cinematic/", 1);
         QSize size;

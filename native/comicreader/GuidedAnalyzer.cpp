@@ -399,6 +399,16 @@ Plane outlined(const Plane &im, const Box &box, int &l, int &t) {
 }
 
 // ---- reading order -----------------------------------------------------------------------------
+// The rules below are for manga, right to left. A western page is put in order by its mirror image.
+
+std::vector<Box> mirrored(std::vector<Box> a) {
+    for (Box &b : a) b = {1 - b[2], b[1], 1 - b[0], b[3]};
+    return a;
+}
+Plane mirrored(Plane im) {
+    for (int y = 0; y < im.h; ++y) std::reverse(im.px.begin() + size_t(y) * im.w, im.px.begin() + size_t(y + 1) * im.w);
+    return im;
+}
 
 // Panels: cut along whole gutters, right side first; a tangle starts from its top right corner.
 std::vector<Box> orderPanels(std::vector<Box> a, bool wide = false) {
@@ -432,8 +442,8 @@ std::vector<Box> orderPanels(std::vector<Box> a, bool wide = false) {
 // Speech across the whole page, by white gutters first and joined balloons second.
 class Router {
 public:
-    Router(const Plane &im, const std::vector<Box> &boxes, const std::vector<Box> &balloons, std::vector<int> panels)
-        : m_boxes(boxes), m_panel(std::move(panels)) {
+    Router(const Plane &im, const std::vector<Box> &boxes, const std::vector<Box> &balloons, std::vector<int> panels, bool western)
+        : m_boxes(boxes), m_panel(std::move(panels)), m_western(western) {
         W = 720; H = nearest(720. * im.h / im.w);
         const auto small = resample(im.px.data(), im.w, im.w, im.h, 1, W, H, Filter::Area);
         m_white = Plane(W, H);
@@ -516,18 +526,25 @@ private:
         }
         auto top = [&](const std::set<int> &g) { double y = 1e9; for (int j : g) y = std::min(y, m_boxes[j][1]); return y; };
         auto right = [&](const std::set<int> &g) { double x = -1; for (int j : g) x = std::max(x, m_boxes[j][2]); return x; };
+        // In a western panel, of two balloons one above the other the higher speaks first.
+        auto waits = [&](int j, int k) {
+            const Box &a = m_boxes[j], &b = m_boxes[k];
+            return m_western && m_panel[j] == m_panel[k] && b[1] < a[1] && b[3] - a[1] < .5 * std::min(a[3] - a[1], b[3] - b[1])
+                && std::min(a[2], b[2]) - std::max(a[0], b[0]) > .25 * std::min(a[2] - a[0], b[2] - b[0]);
+        };
+        auto lead = [&](const std::set<int> &g) { return *std::min_element(g.begin(), g.end(), [&](int j, int k) { return m_boxes[j][1] < m_boxes[k][1]; }); };
         std::vector<int> answer;
         while (!groups.empty()) {
             double y = 1e9;
             for (const auto &g : groups) y = std::min(y, top(g));
             size_t pick = groups.size();
             for (size_t i = 0; i < groups.size(); ++i)
-                if (top(groups[i]) <= y + .068 && (pick == groups.size() || right(groups[i]) > right(groups[pick]))) pick = i;
+                if (top(groups[i]) <= y + .068 && std::none_of(groups.begin(), groups.end(), [&](const auto &o) { return waits(lead(groups[i]), lead(o)); }) && (pick == groups.size() || right(groups[i]) > right(groups[pick]))) pick = i;
             auto g = groups[pick];
             groups.erase(groups.begin() + pick);
             while (!g.empty()) {
                 const double line = top(g); int next = -1;
-                for (int j : g) if (m_boxes[j][1] < line + .055 && (next < 0 || mid(m_boxes[j], 0) > mid(m_boxes[next], 0))) next = j;
+                for (int j : g) if (m_boxes[j][1] < line + .055 && std::none_of(g.begin(), g.end(), [&](int k) { return waits(j, k); }) && (next < 0 || mid(m_boxes[j], 0) > mid(m_boxes[next], 0))) next = j;
                 answer.push_back(next);
                 g.erase(next);
             }
@@ -541,6 +558,7 @@ private:
     std::vector<int> m_fill;
     std::vector<bool> m_held;
     std::vector<int> m_panel;
+    bool m_western;
 };
 
 // "I WAS..." is finished by the balloon that opens "...HERE", even when another lies between them.
@@ -1107,7 +1125,7 @@ void GuidedAnalyzer::pace(QVector<GuidedWord> &words) {
     }
 }
 
-GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening) {
+GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening, bool leftToRight) {
     GuidedPage page;
     try {
         if (source.isNull()) throw QStringLiteral("The page has no picture.");
@@ -1121,7 +1139,7 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening) {
         const int W = im.w, H = im.h;
         page.size = rgb.size();
         std::stable_sort(regions.begin(), regions.end(), [](const Box &a, const Box &b) { return a[1] < b[1]; });
-        panels = orderPanels(panels, W > H);
+        panels = leftToRight ? mirrored(orderPanels(mirrored(panels), W > H)) : orderPanels(panels, W > H);
         {   // Story lettering sits in balloons; titles, contents and credits do not. Fitted on 13 manga.
             const int drawn = int(panels.size()), texts = int(regions.size());
             const int inside = int(std::count_if(regions.begin(), regions.end(), [&](const Box &r) {
@@ -1181,11 +1199,12 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening) {
         std::vector<int> path;
         std::vector<int> home;
         for (const Box &r : regions) home.push_back(bestPanel(panels, r));
-        if (n) for (int g : Router(im, regions, balloons, home).route()) if (!found[g].empty()) path.push_back(g);
+        const std::vector<Box> lie = leftToRight ? mirrored(regions) : regions;
+        if (n) for (int g : (leftToRight ? Router(mirrored(im), lie, mirrored(balloons), home, true) : Router(im, lie, balloons, home, false)).route()) if (!found[g].empty()) path.push_back(g);
         joinTrailing(path, regions, spoken);
         std::vector<std::vector<int>> stops(panels.size());
         for (int g : path) stops[bestPanel(panels, regions[g])].push_back(g);
-        for (auto &ids : stops) settleRows(ids, regions);
+        for (auto &ids : stops) settleRows(ids, lie);
 
         // Second chance for lettering the first read could not make out: usually words over the art.
         for (int g = 0; g < n; ++g) {
