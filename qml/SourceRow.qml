@@ -37,6 +37,13 @@ Item {
     property bool deleteArmed: false
     onDeleteAvailableChanged: deleteArmed = false
 
+    // A torrent that can be read without downloading it: a bolt beside the main button. Gold is on the
+    // one to press first.
+    property bool liveAvailable: false
+    property bool liveFirst: false
+    property string liveLabel: ""
+    signal liveRequested()
+
     signal activated()
     signal copyRequested()
     signal downloadRequested()
@@ -410,19 +417,38 @@ Item {
                     confirmed: row.copied
                     onClicked: row.copyRequested()
                 }
+                RoundIconButton {
+                    id: liveButton
+                    objectName: "sourceLive" + row.suffix
+                    visible: row.liveAvailable && playButton.visible
+                    focusEnabled: visible && (row.keyboardSelected || playButton.activeFocus || activeFocus)
+                    anchors.right: playButton.left; anchors.rightMargin: parent.gap
+                    anchors.verticalCenter: parent.verticalCenter
+                    implicitHeight: 40
+                    marked: row.liveFirst
+                    label: row.liveLabel
+                    iconSource: "../assets/icons/lucide/zap.svg"
+                    onTriggered: row.liveRequested()
+                }
                 Rectangle {
                     id: playButton
                     objectName: row.primaryObjectName
                     visible: !row.primaryReplacement
                     enabled: row.activationEnabled
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    readonly property bool quiet: liveButton.visible && row.liveFirst
                     width: 40; height: 40; radius: 20
-                    color: theme.gold
+                    color: quiet ? Qt.rgba(1, 1, 1, 0.10) : theme.gold
+                    border.width: activeFocus ? 2 : quiet ? 1 : 0
+                    border.color: activeFocus ? theme.gold : theme.edge
+                    activeFocusOnTab: liveButton.visible && (row.keyboardSelected || liveButton.activeFocus || activeFocus)
+                    Keys.onReturnPressed: row.activated()
+                    Keys.onEnterPressed: row.activated()
                     MediaControlIcon {
                         anchors.centerIn: parent
                         width: 18; height: 18
                         symbol: row.primaryIcon
-                        color: theme.worldTileInk
+                        color: playButton.quiet ? theme.ink : theme.worldTileInk
                     }
                     MouseArea { anchors.fill: parent; onClicked: row.activated() }
                     Accessible.role: Accessible.Button

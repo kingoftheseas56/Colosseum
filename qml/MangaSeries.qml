@@ -673,6 +673,7 @@ Item {
     }
     function _streamVolume(id, hash, release) {
         page._invalidateReadIntent()
+        page._streamRefused = ""
         page.streamedVolumeId = id
         page._streamHash = hash
         page._cinematicTarget = id
@@ -1794,7 +1795,8 @@ Item {
         anchors.fill: parent
         z: 70
         backdrop: page.backdrop
-        streaming: !!page.volumeStreamRef && String(context?.intent || "") === "consume"
+        liveAvailable: !!page.volumeStreamRef
+        liveFirst: String(context?.intent || "") === "consume"
             && page._cinematicTarget === String(context?.volumeId || "") && page._streamRefused !== page._cinematicTarget
         onStreamRequested: (volumeId, infoHash, release) => page._streamVolume(volumeId, infoHash, release)
         onConsumeReady: (volumeId, generation) => page._completePendingRead(volumeId, generation)

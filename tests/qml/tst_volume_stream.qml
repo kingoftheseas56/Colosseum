@@ -78,12 +78,26 @@ TestCase {
         tryVerify(() => page._volumeRow(volume(2)))
         return page
     }
-    function pick(page, hash) { page.sourcesPage.pickNyaa({ infoHash: hash, releaseTitle: "One Piece v01-03" }) }
+    function bolt(page, row) {     // the column heads are a row 0 as well
+        const line = findChild(page, "tankobanSourceRow_" + row)
+        return line ? findChild(line, "sourceLive_" + row) : null
+    }
+    function offer(page, rows) {
+        page.sourcesPage.applySources(page.sourcesPage.context.volumeId, rows.map(r => Object.assign({
+            kind: "nyaa", releaseTitle: "One Piece v01-03 (Digital)", uploader: "1r0n", coverageLo: 1, coverageHi: 3, sizeBytes: 9e8, seeders: 60 }, r)))
+        tryVerify(() => bolt(page, rows.length - 1) !== null)
+        tryCompare(page.sourcesPage, "opacity", 1)
+    }
+    function pick(page, hash) {
+        offer(page, [{ infoHash: hash }])
+        verify(bolt(page, 0).visible)
+        mouseClick(bolt(page, 0))
+    }
 
     function test_a_picked_source_plays_instead_of_downloading() {
         const page = open()
         page.readCinematic(volume(2))
-        verify(page.sourcesPage.open && page.sourcesPage.streaming)
+        verify(page.sourcesPage.open && page.sourcesPage.liveFirst)
         pick(page, "aa")
         compare(river.log, ["open 2 aa"])
         compare(service.downloads, [])
@@ -100,10 +114,48 @@ TestCase {
     function test_plain_reading_and_download_still_download() {
         const page = open()
         page._readVolume(volume(2))
-        verify(page.sourcesPage.open && !page.sourcesPage.streaming)
-        pick(page, "bb")
+        verify(page.sourcesPage.open && !page.sourcesPage.liveFirst)
+        offer(page, [{ infoHash: "bb" }])
+        verify(!bolt(page, 0).marked)
+        mouseClick(findChild(page, "tankobanSourceDownload_0"))
         compare(service.downloads, [volume(2) + "<bb"])
         compare(river.log, [])
+    }
+    function test_the_arrow_downloads_even_from_cinematic() {
+        const page = open()
+        page.readCinematic(volume(2))
+        offer(page, [{ infoHash: "aa" }])
+        mouseClick(findChild(page, "tankobanSourceDownload_0"))
+        compare(service.downloads, [volume(2) + "<aa"])
+        compare(river.log, [])
+        tryVerify(() => !bolt(page, 0).visible)          // that row now shows its download
+    }
+    function test_seeders_choose_the_gold_one() {
+        const page = open()
+        page.readCinematic(volume(2))
+        offer(page, [{ infoHash: "a", seeders: 60 }, { infoHash: "b", seeders: 2 }, { infoHash: "c", releaseTitle: "One Piece v02 (CBR)" }])
+        verify(bolt(page, 0).marked)
+        verify(bolt(page, 1).visible && !bolt(page, 1).marked)
+        verify(!bolt(page, 2).visible, "a CBR is read whole")
+        const list = findChild(page, "tankobanSourcesList")
+        list.forceActiveFocus(Qt.TabFocusReason)
+        list.currentIndex = 1
+        keyClick(Qt.Key_Return)                     // Enter takes the gold one
+        compare(service.downloads, [volume(2) + "<b"])
+    }
+    function test_both_are_reachable_by_keyboard() {
+        const page = open()
+        page.readCinematic(volume(2))
+        offer(page, [{ infoHash: "a" }, { infoHash: "b" }])
+        const list = findChild(page, "tankobanSourcesList")
+        list.forceActiveFocus(Qt.TabFocusReason)
+        list.currentIndex = 0
+        keyClick(Qt.Key_Tab)
+        verify(bolt(page, 0).activeFocus)
+        keyClick(Qt.Key_Tab)
+        verify(findChild(page, "tankobanSourceDownload_0").activeFocus)
+        keyClick(Qt.Key_Return)
+        compare(service.downloads, [volume(2) + "<a"])
     }
     function test_a_source_that_cannot_stream_is_downloaded() {
         const page = open()
