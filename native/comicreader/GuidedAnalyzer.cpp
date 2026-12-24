@@ -162,7 +162,8 @@ Plane spread(const Plane &m, int radius, bool shrink, bool square = false) {
     return out;
 }
 
-// Whether the shape inside `f` has three or more deep dents: the gaps between it and its convex hull.
+// Whether the shape inside `f` has six or more deep dents: the gaps between it and its convex hull. A tail,
+// a neighbour or a cut edge makes up to five on an ordinary balloon.
 bool spiked(const Plane &m, const Blob &f) {
     const int k = std::max(1, std::max(f.w, f.h) / 160), w = f.w / k, h = f.h / k;
     auto in = [&](int x, int y) { return m.at(f.x + x * k, f.y + y * k) != 0; };
@@ -197,7 +198,7 @@ bool spiked(const Plane &m, const Blob &f) {
     }
     const Blobs gaps = blobs(gap); std::vector<double> deepest(gaps.stat.size(), 0);
     for (size_t i = 0; i < depth.size(); ++i) deepest[gaps.id[i]] = std::max(deepest[gaps.id[i]], depth[i]);
-    return std::count_if(deepest.begin(), deepest.end(), [&](double d) { return d > .035 * std::sqrt(area); }) >= 3;
+    return std::count_if(deepest.begin(), deepest.end(), [&](double d) { return d > .035 * std::sqrt(area); }) >= 6;
 }
 
 double brightShare(const Plane &p) {
@@ -978,9 +979,9 @@ struct GuidedAnalyzer::Models {
         }
     }
     // Drawn sound effects: looks at the page and then closer at each panel, as it was examined, and gives
-    // each panel's share of the page in percent. The threshold and sizes come from that exam.
+    // the share of the page, in percent, of each panel's biggest one outside the balloons. The threshold and sizes come from that exam.
     // `top` and `bottom` are where on the page they start and end.
-    std::vector<double> loudness(const Plane &im, const std::vector<Box> &panels, double &top, double &bottom) {
+    std::vector<double> loudness(const Plane &im, const std::vector<Box> &panels, const std::vector<Box> &balloons, double &top, double &bottom) {
         constexpr int H = 600;
         std::vector<double> loud(panels.size(), 0);
         if (!sounds) return loud;
@@ -1009,9 +1010,15 @@ struct GuidedAnalyzer::Models {
             look(x, y, u, v, std::min(768. / im.h, 384. / std::max(u - x, v - y)), int(l * W), int(t * H), int(r * W), int(b * H));
         }
         for (size_t k = 0; k < panels.size(); ++k) {
-            const Box &p = panels[k]; int n = 0;
-            for (int y = int(p[1] * H); y < int(p[3] * H); ++y) for (int x = int(p[0] * W); x < int(p[2] * W); ++x) n += sound[size_t(y) * W + x];
-            loud[k] = n / (400. * H) * 100;
+            const Box &p = panels[k]; Plane drawn(W, H);
+            for (int y = int(p[1] * H); y < int(p[3] * H); ++y) for (int x = int(p[0] * W); x < int(p[2] * W); ++x) {
+                const double u = (x + .5) / W, v = (y + .5) / H;
+                drawn.at(x, y) = sound[size_t(y) * W + x] && std::none_of(balloons.begin(), balloons.end(), [&](const Box &b) {
+                    return u > b[0] && u < b[2] && v > b[1] && v < b[3]; });
+            }
+            const Blobs pieces = blobs(drawn); int most = 0;
+            for (size_t i = 1; i < pieces.stat.size(); ++i) most = std::max(most, int(pieces.stat[i].area));
+            loud[k] = most / (400. * H) * 100;
         }
         const auto first = std::find(sound.begin(), sound.end(), 1);
         const auto last = std::find(sound.rbegin(), sound.rend(), 1);
@@ -1136,7 +1143,7 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening) {
         const bool card = opening && page.front;
         if (card) regions.clear();
         double top = 0, bottom = 0;
-        auto loud = card ? std::vector<double>(panels.size(), 0) : m->loudness(im, panels, top, bottom);
+        auto loud = card ? std::vector<double>(panels.size(), 0) : m->loudness(im, panels, balloons, top, bottom);
         // A chapter's title page inside the story: its logo is as big as any drawn sound, but it is silent.
         if (panels.size() == 1 && loud[0] >= 2 && m->titled(rgb, top, bottom)) loud[0] = 0;
 
