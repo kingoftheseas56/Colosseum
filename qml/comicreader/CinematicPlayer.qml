@@ -200,7 +200,7 @@ FocusScope {
                 if (!root.nextIsHere || root.ending === 0) return   // ask once
                 root.ending = Math.max(0, root.ending - d)
                 if (root.ending === 0) root.playNext()
-            } else if (root.playing && root.loaded && root.artReady && !root.waiting && root.pull === 0) {
+            } else if (root.playing && root.loaded && root.artReady && !root.waiting && !root.awaited && root.pull === 0) {
                 const on = root.elapsed + d * root.rate
                 root.elapsed = root.nextRead ? on : Math.min(on, root.beat.travel + 400)   // just before the leaf lifts
                 // Without the turning leaf there is nothing to wait for: rest on the spread, then cut.
@@ -209,6 +209,7 @@ FocusScope {
         }
     }
     function advance() {
+        leap = null
         const was = beat, last = index === timeline.beats.length - 1
         if (last || timeline.beats[index + 1].page !== was.page) seen(was.page)
         if (last) {
@@ -223,7 +224,9 @@ FocusScope {
         if (halting) { halting = false; playing = false }
     }
     function go(at) {
+        leap = null
         index = Timeline.clamp(at, 0, timeline.beats.length - 1)
+        awaited = null                          // only now: until it is turned to, this keeps its page drawn
         elapsed = 0
     }
     function toggle() {
@@ -237,10 +240,29 @@ FocusScope {
     // One line of speech, or one silent panel, at a time.
     function step(by) {
         if (opening > 0 || ended || !loaded) return
-        let k = by < 0 && elapsed > beat.travel + 900 ? index + 1 : index
+        // Asked again while a page is still being fetched: from there.
+        let k = awaited ? Timeline.relocate(timeline, awaited) : by < 0 && elapsed > beat.travel + 900 ? index + 1 : index
         do k += by
         while (timeline.beats[k] && timeline.beats[k].whole && !timeline.beats[k].waiting && timeline.beats[k + by])
-        go(k)
+        awaited = timeline.beats[Timeline.clamp(k, 0, timeline.beats.length - 1)]
+        if (reachable) jump()
+    }
+    // A step moves the camera from wherever it is, or from the whole of a spread it had to open.
+    property var leap: null                     // { beat, view } the camera left, until it has arrived
+    property var awaited: null                  // the stop asked for, while its page is fetched
+    readonly property bool reachable: {
+        if (!awaited) return false
+        const to = pages[awaited.page].start
+        return to === spread || (flipTo < 0 && stage.upcoming.first === to && stage.upcoming.ready)
+    }
+    onReachableChanged: if (reachable) Qt.callLater(jump)
+    function jump() {
+        if (!reachable) return
+        const at = Timeline.relocate(timeline, awaited), to = pages[awaited.page].start, left = beat, view = stage.framed
+        const open = timeline.beats[timeline.first[to]], stay = to === spread
+        go(at)
+        leap = stay ? { beat: left, view: view } : { beat: open, view: Timeline.camera(pages, open, 0, stage.width, stage.height, !drift) }
+        if (stay && left.panel === beat.panel) elapsed = beat.travel   // already there
     }
     // Settled on its panel with the speech about to start, so the pull-in lands where the reading begins.
     function rest(at) { go(at); elapsed = beat.travel; ending = -1 }
@@ -397,10 +419,11 @@ FocusScope {
 
         readonly property var target: root.sheet ? Timeline.camera(root.pages, root.beat, root.elapsed, width, height, !root.drift) : [600, 450, height / 900]
         readonly property var previous: {
+            if (root.leap) return root.leap.beat
             const b = root.index > 0 ? root.timeline.beats[root.index - 1] : null
             return b && root.sheet && root.pages[b.page].start === root.spread ? b : null
         }
-        readonly property var from: previous ? Timeline.camera(root.pages, previous, previous.duration, width, height, !root.drift) : null
+        readonly property var from: root.leap ? root.leap.view : previous ? Timeline.camera(root.pages, previous, previous.duration, width, height, !root.drift) : null
         readonly property real mix: root.beat && root.beat.travel ? Timeline.settle(Math.min(1, root.elapsed / root.beat.travel)) : 1
         readonly property var framed: {
             const v = from && mix < 1 ? Timeline.path(from, target).at(mix) : target
@@ -413,7 +436,8 @@ FocusScope {
         readonly property SpreadArt upcoming: leaves === sheetA ? sheetB : sheetA
         // Both at once: told of the next spread first, the waiting one would drop what it just loaded.
         readonly property var seats: {
-            const s = root.sheet, next = !s ? -1 : root.flipTo >= 0 ? root.flipTo : s.end + 1
+            const s = root.sheet, next = !s ? -1 : root.flipTo >= 0 ? root.flipTo
+                : root.awaited && root.pages[root.awaited.page].start !== s.start ? root.pages[root.awaited.page].start : s.end + 1
             return [s ? s.start : -1, next < root.pages.length ? next : -1]
         }
         onSeatsChanged: {
@@ -441,6 +465,7 @@ FocusScope {
 
         Item {
             id: world
+            objectName: "cinematicWorld"
             visible: !(root.flipping && root.pageTurn)   // the turning leaf draws the whole book itself
             transformOrigin: Item.TopLeft
             scale: stage.zoom

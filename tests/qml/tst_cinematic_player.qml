@@ -129,7 +129,40 @@ TestCase {
         p.step(1); compare(p.beat.key, "0:0:0")
         p.step(1); compare(p.beat.key, "0:1:0")
         p.step(1); compare(p.beat.key, "1:0:0")
-        p.step(-1); compare(p.beat.key, "0:1:0")
+        p.step(-1); tryVerify(() => p.beat.key === "0:1:0")
+    }
+    function test_stepping_back_never_shows_an_empty_page() {
+        const ink = n => "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='" + (600 + n) + "' height='900'><rect width='600' height='900'/></svg>"
+        const p = createTemporaryObject(player, test)
+        engine.opened(spreads.map((s, n) => Object.assign({}, s, { src: ink(n) })))
+        for (let i = 0; i < 4; ++i) engine.pageReady(i, panels)
+        p.opening = 0
+        p.go(p.timeline.beats.findIndex(b => b.key === "2:0:0"))
+        tryVerify(() => p.artReady && drawn(p, []).length === 2)
+        p.step(-1)
+        compare(p.beat.key, "2:0:0")       // stays until the page before is drawn
+        p.step(-1)                          // asked twice: two stops back
+        for (let i = 0; i < 40 && p.current === 2; ++i) { verify(drawn(p, []).length > 0); wait(16) }
+        compare(p.beat.key, "1:0:0")
+        verify(drawn(p, []).length > 0)
+    }
+    function test_stepping_back_does_not_bounce() {
+        const p = start(), world = findChild(p, "cinematicWorld")
+        p.go(p.timeline.beats.findIndex(b => b.key === "0:1:0"))
+        p.elapsed = p.beat.travel + 500
+        const low = world.y
+        p.step(-1)
+        compare(p.beat.key, "0:0:0")
+        fuzzyCompare(world.y, low, 1)       // from where it was
+        let last = low
+        for (let k = 0; k <= 20; ++k) { p.elapsed = p.beat.travel * k / 20; verify(world.y >= last - 1, "only ever towards it"); last = world.y }
+        verify(last > low + 100)
+        // Hearing the same line again leaves the camera on its panel.
+        p.elapsed = p.beat.travel + 1000
+        const there = world.y
+        p.step(-1)
+        compare(p.beat.key, "0:0:0")
+        fuzzyCompare(world.y, there, 12)
     }
     function test_next_chapter_saves_the_old_one_under_its_own_name() {
         const p = start(), ticket = engine.ticket
