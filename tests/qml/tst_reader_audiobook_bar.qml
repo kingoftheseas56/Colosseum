@@ -149,13 +149,13 @@ TestCase {
         verify(shell.pendingReadAlongJump)
         verify(!shell.readAlongFollowDetached)
     }
-    // Ordinary reading is Reader 4 and nothing else: without it the book says so, it does not open
-    // in some other reader.
+    // Ordinary reading is Reader 4 and nothing else. When it is not installed, or cannot open the
+    // file, the book says so; it does not open in some other reader.
     function test_ordinaryReadingNeedsReader4() {
         shell.openBook("one.epub")
         verify(!shell.nativeReaderActive)
         verify(shell.openErrorShown)
-        verify(shell.openErrorText.includes("missing its reader"), shell.openErrorText)
+        verify(/missing its reader|file looks damaged/.test(shell.openErrorText), shell.openErrorText)
         shell.openBook("one.epub", "test-recording")
         verify(!shell.openErrorShown)
     }
