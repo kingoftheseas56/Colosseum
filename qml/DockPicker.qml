@@ -12,9 +12,6 @@ FocusScope {
     property bool mediaAvailable: true
     property string activityLabel: qsTr("Your Colosseum")
     property int deckPage: firstPage
-    property bool showingMap: false
-    property bool focusHeaderOnArrival: false
-    property Component mapSlide
     property Item activityControl
     property int focusColumn: 0
     property bool focusOnArrival: false
@@ -56,7 +53,7 @@ FocusScope {
     Theme { id: theme }
 
     function selectDeckPage(index, keyboard) {
-        if (showingMap || index < firstPage || index >= deckPageNames.length || index === deckPage)
+        if (index < firstPage || index >= deckPageNames.length || index === deckPage)
             return
         focusOnArrival = !!keyboard || focusOnArrival || viewport.activeFocus || railArea.activeFocus
         if (focusOnArrival)
@@ -64,26 +61,10 @@ FocusScope {
         deckPage = index
         Qt.callLater(picker.restorePageFocus)
     }
-    function showMap(show, keyboard) {
-        if (show === showingMap || (show && !mapSlide))
-            return
-        if (deckPane.activeFocus || mapPane.activeFocus)
-            focusEntry()
-        focusOnArrival = false
-        focusHeaderOnArrival = !!keyboard
-        wheelQuiet.stop()
-        clearWheel()
-        showingMap = show
-        Qt.callLater(picker.restorePageFocus)
-    }
     function restorePageFocus() {
-        if (slideMotion.running || pageMotion.running)
+        if (pageMotion.running)
             return
-        if (focusHeaderOnArrival) {
-            focusHeaderOnArrival = false
-            if (entryFocus.activeFocus)
-                (showingMap ? mapHeading : pickHeading).focusArrow()
-        } else if (focusActivityOnArrival) {
+        if (focusActivityOnArrival) {
             focusActivityOnArrival = false
             focusOnArrival = false
             if (activityControl) activityControl.forceActiveFocus(Qt.TabFocusReason)
@@ -124,7 +105,7 @@ FocusScope {
         wheelStepTaken = false
     }
     function pageWheel(deltaX, deltaY, phase) {
-        if (showingMap || phase === Qt.ScrollMomentum)
+        if (phase === Qt.ScrollMomentum)
             return
         if (phase === Qt.ScrollBegin || phase === Qt.ScrollEnd) {
             wheelQuiet.stop()
@@ -148,7 +129,6 @@ FocusScope {
         if (Math.abs(dy) >= 48)
             selectDeckPage(deckPage + (dy < 0 ? 1 : -1))
     }
-    onMapSlideChanged: if (!mapSlide) showMap(false, false)
     onFirstPageChanged: {
         if (!visible || deckPage < firstPage)
             deckPage = firstPage
@@ -160,8 +140,6 @@ FocusScope {
         focusOnArrival = false
         focusActivityOnArrival = false
         focusColumn = 0
-        focusHeaderOnArrival = false
-        showingMap = false
         deckPage = firstPage
         if (narrowPortrait) shortcutRail.contentY = 0
         restoredPick = null
@@ -201,7 +179,7 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
-        if (picker.showingMap || (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)))
+        if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
             return
         const vertical = viewport.activeFocus || entryFocus.activeFocus || pageDots.activeFocus
         const up = event.key === Qt.Key_PageUp || (vertical && event.key === Qt.Key_Up)
@@ -219,7 +197,7 @@ FocusScope {
     }
 
     function focusTvEntry() {
-        if (picker.visible && entryFocus.activeFocus && !focusOnArrival && !focusHeaderOnArrival)
+        if (picker.visible && entryFocus.activeFocus && !focusOnArrival)
             picker.focusTvShortcut(0, 1)
     }
 
@@ -236,7 +214,6 @@ FocusScope {
 
     function focusActivity() {
         if (narrowPortrait && deckPage !== firstPage) {
-            showMap(false, false)
             selectDeckPage(firstPage, true)
             focusActivityOnArrival = true
         } else if (activityControl) {
@@ -262,12 +239,12 @@ FocusScope {
         id: railArea
         parent: picker
         z: 1
-        x: picker.inset - (picker.narrowPortrait ? slides.position * picker.width : 0)
+        x: picker.inset
         y: picker.narrowPortrait ? picker.inset - (deckPane.pagePosition + 1) * picker.height : picker.inset
         width: picker.narrowPortrait ? picker.width - 2 * picker.inset : picker.railWidth - x
         height: picker.narrowPortrait ? picker.height - 2 * picker.inset - pageDots.height : picker.height - 2 * y
         visible: !picker.narrowPortrait || deckPane.pagePosition < 0
-        enabled: !picker.narrowPortrait || (picker.deckPage === picker.firstPage && !picker.showingMap && !pageMotion.running)
+        enabled: !picker.narrowPortrait || (picker.deckPage === picker.firstPage && !pageMotion.running)
 
         PageGesture {
             anchors.fill: parent
@@ -436,24 +413,9 @@ FocusScope {
         height: picker.height
         clip: true
 
-        property real position: picker.showingMap ? 1 : 0
-        Behavior on position {
-            enabled: picker.visible && !picker.reducedMotion && !!picker.mapSlide
-            NumberAnimation {
-                id: slideMotion
-                duration: 230
-                easing.type: Easing.OutCubic
-                onRunningChanged: if (!running) Qt.callLater(picker.restorePageFocus)
-            }
-        }
-
         FocusScope {
             id: deckPane
-            x: -slides.position * width
-            width: slides.width
-            height: slides.height
-            visible: x + width > 0
-            enabled: !picker.showingMap && !slideMotion.running
+            anchors.fill: parent
 
             property real pagePosition: picker.deckPage
             Behavior on pagePosition {
@@ -486,16 +448,23 @@ FocusScope {
                 visible: !picker.narrowPortrait || deckPane.pagePosition > -1
                 enabled: picker.deckPage >= 0 && (!picker.narrowPortrait || !pageMotion.running)
 
-                SlideHeading {
+                Text {
                     id: pickHeading
                     objectName: "dockPickHeading"
                     width: parent.width
+                    height: Math.ceil(implicitHeight)
                     text: qsTr("Pick Something")
-                    forward: true
-                    hasArrow: !!picker.mapSlide
-                    arrowName: "dockMapNext"
-                    arrowLabel: qsTr("Open World Map")
-                    onNavigate: keyboard => picker.showMap(true, keyboard)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                    color: "#fff5e6"
+                    font.family: theme.display
+                    font.weight: Font.DemiBold
+                    font.pixelSize: theme.fontSize(Math.round(Math.max(24, Math.min(40, width / 24, widgetArea.height / 13))))
+                    wrapMode: picker.narrowPortrait ? Text.WordWrap : Text.NoWrap
+                    fontSizeMode: picker.narrowPortrait ? Text.FixedSize : Text.HorizontalFit
+                    minimumPixelSize: theme.fontSize(16)
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: text
                 }
 
                 FocusScope {
@@ -565,114 +534,6 @@ FocusScope {
             }
         }
 
-        FocusScope {
-            id: mapPane
-            x: (1 - slides.position) * width
-            width: slides.width
-            height: slides.height
-            visible: !!picker.mapSlide && x < width
-            enabled: picker.showingMap && !slideMotion.running
-
-            Loader {
-                id: mapPage
-                objectName: "dockPickMapPage"
-                anchors.fill: parent
-                active: picker.visible && mapPane.visible
-                sourceComponent: picker.mapSlide
-            }
-
-            SlideHeading {
-                id: mapHeading
-                objectName: "dockMapHeading"
-                x: widgetArea.x
-                y: widgetArea.y
-                width: widgetArea.width
-                text: qsTr("World Map")
-                arrowName: "dockMapBack"
-                arrowLabel: qsTr("Back to Pick Something")
-                onNavigate: keyboard => picker.showMap(false, keyboard)
-            }
-        }
-    }
-
-    component SlideHeading: Text {
-        id: heading
-        property bool forward: false
-        property bool hasArrow: true
-        property string arrowName
-        property string arrowLabel
-        signal navigate(bool keyboard)
-
-        function focusArrow() { arrow.forceActiveFocus(Qt.TabFocusReason) }
-
-        height: Math.ceil(implicitHeight)
-        horizontalAlignment: Text.AlignHCenter
-        leftPadding: hasArrow ? arrow.width + 3 : 0
-        rightPadding: leftPadding
-        elide: Text.ElideRight
-        color: "#fff5e6"
-        font.family: theme.display
-        font.weight: Font.DemiBold
-        font.pixelSize: theme.fontSize(Math.round(Math.max(24, Math.min(40, width / 24, widgetArea.height / 13))))
-        wrapMode: picker.narrowPortrait ? Text.WordWrap : Text.NoWrap
-        fontSizeMode: picker.narrowPortrait ? Text.FixedSize : Text.HorizontalFit
-        minimumPixelSize: theme.fontSize(16)
-        Accessible.role: Accessible.Heading
-        Accessible.name: text
-
-        TextMetrics {
-            id: titleMetrics
-            font: heading.font
-            text: heading.text
-        }
-
-        KeyboardAction {
-            id: arrow
-            objectName: heading.arrowName
-            accessibleName: heading.arrowLabel
-            visible: heading.hasArrow
-            width: 44
-            height: width
-            x: heading.forward ? (heading.width + heading.contentWidth) / 2
-                               : (heading.width - heading.contentWidth) / 2 - width
-            anchors.verticalCenter: parent.verticalCenter
-            // Centre the forward chevron on the lettering, including descenders.
-            anchors.verticalCenterOffset: heading.forward
-                ? heading.baselineOffset + titleMetrics.tightBoundingRect.y
-                    + titleMetrics.tightBoundingRect.height / 2 - heading.height / 2
-                : -1
-            focusRadius: width / 2
-            focusOnPointer: false
-            spaceActivates: true
-            onTriggered: heading.navigate(activeFocus)
-
-            Rectangle {
-                anchors.centerIn: parent
-                width: 32
-                height: width
-                radius: width / 2
-                color: "#25ffffff"
-                border.color: "#30ffffff"
-                opacity: arrow.interactionActive ? 1 : 0
-                Behavior on opacity {
-                    enabled: !picker.reducedMotion
-                    NumberAnimation { duration: 120 }
-                }
-            }
-            Image {
-                anchors.centerIn: parent
-                width: 28
-                height: width
-                sourceSize: Qt.size(56, 56)
-                source: heading.forward ? "../assets/icons/lucide/chevron-right.svg"
-                                        : "../assets/icons/lucide/chevron-left.svg"
-                layer.enabled: true
-                layer.effect: MultiEffect {
-                    colorization: 1
-                    colorizationColor: theme.gold
-                }
-            }
-        }
     }
 
     component PageGesture: MouseArea {

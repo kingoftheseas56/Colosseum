@@ -6,10 +6,8 @@ import "DockWorldMapGeometry.js" as Geometry
 
 Item {
     id: atlas
-    objectName: prefix + "WorldMap"
+    objectName: "homeWorldMap"
 
-    property string prefix: "dock" // Home shows a second map under its own names
-    property bool sea: true         // the stone slab behind the lands
     property bool portrait: false   // tall arrangement, readable at phone width
     readonly property real aspect: chart.height / chart.width
 
@@ -40,8 +38,6 @@ Item {
         if (firstWorldAction)
             firstWorldAction.forceActiveFocus(Qt.TabFocusReason)
     }
-
-    DockWorldMapMaterial { anchors.fill: parent; visible: atlas.sea }
 
     Item {
         id: chart
@@ -90,7 +86,7 @@ Item {
 
                 Column {
                     id: lettering
-                    objectName: atlas.prefix + "WorldLabel_" + island.modelData.key
+                    objectName: "homeWorldLabel_" + island.modelData.key
                     x: island.geography.labelX - width / 2
                     y: island.geography.labelY - height / 2
                     width: island.modelData.labelWidth
@@ -162,7 +158,7 @@ Item {
 
                 KeyboardAction {
                     id: action
-                    objectName: atlas.prefix + "World_" + island.modelData.key
+                    objectName: "homeWorld_" + island.modelData.key
                     anchors.fill: coast
                     containmentMask: QtObject {
                         function contains(point: point): bool {

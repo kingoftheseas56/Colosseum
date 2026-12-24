@@ -6504,8 +6504,6 @@ Window {
             // ---- THE WORLD MAP opens Home: every destination by name (Hemanth 2026-12-24) ----
             DockWorldMap {
                 id: homeWorldMap
-                prefix: "home"
-                sea: false
                 portrait: win.narrowPortrait
                 x: win.narrowPortrait ? 14 - contentCol.x : 0
                 width: win.narrowPortrait ? Math.max(0, page.width - 2 * 14) : parent.width
@@ -8980,11 +8978,6 @@ Window {
             if (shortcut.key === "sync") return win.desktopPickerUtilities || win.portraitPickerUtilities
             return win.desktopPickerUtilities && (shortcut.key !== "developerTools" || win.dockScreenshot !== null)
         }))
-        pickerMapSlide: Component {
-            DockWorldMap {
-                onWorldRequested: world => win.switchWorldFromDockMap(world)
-            }
-        }
         pickerReducedMotion: win.reducedMotion
         onPickerPickRequested: (medium, entry, returnState) => {
             const open = () => {

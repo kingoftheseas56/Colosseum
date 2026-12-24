@@ -20,7 +20,6 @@ Item {
         App.DeveloperToolsPage { backdrop: scene }
     }
     Component { id: screenshotSpy; SignalSpy { signalName: "screenshotRequested" } }
-    Component { id: mapComponent; Item {} }
     Component { id: collectionsComponent; Collections.CollectionsPanel { nativeStore: null } }
     Component { id: nativeMapComponent; App.DockWorldMap {} }
     App.DockPickerCatalog { id: catalogue }
@@ -249,14 +248,13 @@ Item {
             tryVerify(() => state.picks.universes && state.picks.universes.length > 1)
         }
 
-        function test_pickerOnlyRefreshesTheSelectedPageAndStopsOnMap() {
+        function test_pickerOnlyRefreshesTheSelectedPage() {
             const source = createTemporaryObject(vinylSourceComponent, root)
             const state = createTemporaryObject(catalogueComponent, root, { vinylSourceOverride: source })
             state.page = Qt.binding(() => bar ? bar.pickerCataloguePage : -1)
             // Supply completed base rows in place of a real Theatre request.
             state.theatreRows = { movies: [{ id: "film", title: "Film" }], series: [], anime: [] }
             bar.pickerReducedMotion = true
-            bar.pickerMapSlide = mapComponent
             bar.open = true
             const picker = findChild(bar, "dockPicker")
             tryVerify(() => state.picks.movies && state.picks.movies[0].id === "film")
@@ -264,14 +262,6 @@ Item {
             compare(source.requests.length, 0, "The video page does not consume the song chart")
             verify(!state.picks.universes, "The video page does not consume the franchise deck")
 
-            mouseClick(findChild(picker, "dockMapNext"))
-            tryCompare(picker, "showingMap", true)
-            wait(400)
-            compare(source.requests.length, 0)
-            verify(!state.picks.universes)
-
-            mouseClick(findChild(picker, "dockMapBack"))
-            tryCompare(picker, "showingMap", false)
             mouseClick(findChild(picker, "dockDeckDot_1"))
             tryCompare(picker, "deckPage", 1)
             tryVerify(() => source.requests.length === 1)
@@ -287,22 +277,21 @@ Item {
             state.page = Qt.binding(() => bar ? bar.pickerCataloguePage : -1)
             state.theatreRefreshedAt = Date.now()
             bar.pickerReducedMotion = true
-            bar.pickerMapSlide = mapComponent
             bar.pickerPicks = Qt.binding(() => state.picks)
             bar.open = true
             const picker = findChild(bar, "dockPicker")
             picker.selectDeckPage(1)
             tryVerify(() => source.requests.length === 1)
             const list = source.requests[0]
-            mouseClick(findChild(picker, "dockMapNext"))
-            tryCompare(picker, "showingMap", true)
+            picker.selectDeckPage(0)
+            tryCompare(picker, "deckPage", 0)
             const first = { id: "first", kind: "songs", catalogueCard: true, title: "First" }
             source.completed(list.lane, list.id, { items: [first] }, "")
-            compare(source.requests.length, 1, "A Map-only visit must not admit the follow-up art job")
+            compare(source.requests.length, 1, "Another page must not admit the follow-up art job")
             compare(state.picks.songs[0].id, first.id)
 
-            mouseClick(findChild(picker, "dockMapBack"))
-            tryCompare(picker, "showingMap", false)
+            picker.selectDeckPage(1)
+            tryCompare(picker, "deckPage", 1)
             tryVerify(() => source.requests.length === 2)
             const art = source.requests[1]
             compare(art.lane, "dock-song-art")
@@ -542,71 +531,20 @@ Item {
 
             mouseWheel(viewport, viewport.width / 2, viewport.height / 2, 0, -120)
             tryCompare(picker, "deckPage", 2)
-            verify(!findChild(picker, "dockMapNext").visible)
+            verify(!findChild(picker, "dockMapNext"), "The World Map lives on Home, not in the tray")
         }
 
-        function test_headerArrowsOpenMapAndRetainDeckPage() {
-            bar.pickerMapSlide = mapComponent
-            bar.open = true
-            const picker = findChild(bar, "dockPicker")
-            const next = findChild(picker, "dockMapNext")
-            const back = findChild(picker, "dockMapBack")
-            const heading = findChild(picker, "dockPickHeading")
-            const mapHeading = findChild(picker, "dockMapHeading")
-            const viewport = findChild(picker, "dockPickViewport")
-            const map = findChild(picker, "dockPickMapPage")
-            const lastDot = findChild(picker, "dockDeckDot_2")
-            verify(waitForRendering(picker))
-            verify(next.visible && !back.visible)
-            const homePosition = heading.mapToItem(picker, 0, 0)
-
-            // Keyboard activation works from the first row and hands focus to Back.
-            next.forceActiveFocus(Qt.TabFocusReason)
-            keyClick(Qt.Key_Return)
-            tryVerify(() => back.activeFocus)
-            compare(picker.deckPage, 0)
-            verify(map.visible)
-            keyClick(Qt.Key_Return)
-            tryVerify(() => next.activeFocus)
-            verify(!map.visible)
-
-            mouseClick(lastDot)
-            tryVerify(() => findChild(picker, "dockDeck_books").enabled)
-            mouseWheel(viewport, viewport.width / 2, viewport.height / 2, 0, -120)
-            compare(picker.deckPage, 2)
-            verify(!picker.showingMap && !map.visible)
-
-            mouseClick(next)
-            tryVerify(() => back.visible && back.enabled)
-            verify(!next.visible && !lastDot.visible)
-            compare(mapHeading.mapToItem(picker, 0, 0), homePosition)
-            mouseWheel(map, map.width / 2, map.height / 2, 0, 120)
-            verify(picker.showingMap)
-            compare(picker.deckPage, 2)
-
-            mouseClick(back)
-            tryVerify(() => next.visible && next.enabled)
-            compare(picker.deckPage, 2)
-            verify(findChild(picker, "dockDeck_books").visible && !map.visible)
-            compare(heading.mapToItem(picker, 0, 0), homePosition)
+        function test_homeMapRoutesOnlyAvailableLand_data() {
+            return [{ tag: "wide", width: 932, height: 544, portrait: false },
+                    { tag: "phone", width: 362, height: 754, portrait: true }]
         }
 
-        function test_nativeMapUsesFullPaneAndRoutesOnlyAvailableLand() {
+        function test_homeMapRoutesOnlyAvailableLand(data) {
             root.width = 1264
-            root.height = 656
-            bar.pickerReducedMotion = true
-            bar.pickerMapSlide = nativeMapComponent
-            bar.open = true
-            const picker = findChild(bar, "dockPicker")
-            verify(waitForRendering(picker))
-            mouseClick(findChild(picker, "dockMapNext"))
-            tryCompare(picker, "showingMap", true)
-            const loader = findChild(picker, "dockPickMapPage")
-            tryCompare(loader, "status", Loader.Ready)
-            const map = loader.item
-            compare(map.height, picker.height)
-            compare(map.width + map.mapToItem(picker, 0, 0).x, picker.width)
-            compare(map.mapToItem(picker, 0, 0).y, 0)
+            root.height = 800
+            const map = createTemporaryObject(nativeMapComponent, root,
+                                              { width: data.width, height: data.height, portrait: data.portrait, z: 1000 })
+            verify(waitForRendering(map))
             const destinations = createTemporaryObject(worldSpy, map, { target: map })
             verify(destinations.valid)
 
@@ -617,7 +555,7 @@ Item {
             let expected = 0
             for (let i = 0; i < keys.length; ++i) {
                 const key = keys[i]
-                const label = findChild(map, "dockWorldLabel_" + key)
+                const label = findChild(map, "homeWorldLabel_" + key)
                 const point = label.mapToItem(map, label.width / 2, label.height / 2)
                 mouseClick(map, point.x, point.y)
                 if (open.indexOf(key) >= 0) {
@@ -631,9 +569,6 @@ Item {
             map.focusFirstWorld()
             keyClick(Qt.Key_Return)
             compare(destinations.signalArguments[open.length][0], "tankoban")
-            mouseWheel(map, map.width / 2, 12, 0, 120)
-            compare(picker.showingMap, true)
-            compare(picker.deckPage, 0)
         }
 
         Component {

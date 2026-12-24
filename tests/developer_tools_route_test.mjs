@@ -51,7 +51,7 @@ test('Developer Tools is available from the Windows app tray with the camera off
         vm.runInContext(fn[0], ctx);
     }
 
-    const trayBinding = /^        pickerUtilityShortcuts: ([\s\S]*?)^        pickerMapSlide:/m.exec(main);
+    const trayBinding = /^        pickerUtilityShortcuts: ([\s\S]*?)^        pickerReducedMotion:/m.exec(main);
     assert.ok(trayBinding, 'Missing app tray shortcuts');
     vm.runInContext(`function shortcuts() { return (${trayBinding[1]}); }`, ctx);
     const developerShortcut = () => ctx.shortcuts().find(item => item.key === 'developerTools');

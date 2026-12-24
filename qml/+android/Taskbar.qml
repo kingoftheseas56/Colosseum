@@ -12,7 +12,6 @@ Item {
     property Item pickerScene
     property var pickerPicks: ({})
     property var pickerUtilityShortcuts: []
-    property Component pickerMapSlide
     property bool pickerReducedMotion: false
     readonly property bool pickerShown: false
     property bool collectionsActive: false
