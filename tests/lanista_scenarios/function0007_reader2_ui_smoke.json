@@ -40,7 +40,7 @@
       "payload": { "object": "biblioBookDetail", "prop": "visible", "value": true, "timeout_ms": 60000 },
       "expect": [ { "path": "matched", "op": "==", "value": "true" } ] },
     { "cmd": "ui-wait-for", "label": "the downloaded book is ready locally",
-      "payload": { "object": "biblioPrimaryReadStatus", "prop": "text", "value": "Ready on this device", "timeout_ms": 60000 },
+      "payload": { "object": "biblioPrimaryReadStatus", "prop": "text", "value": "Book on this device.", "timeout_ms": 60000 },
       "expect": [ { "path": "matched", "op": "==", "value": "true" } ] },
     { "cmd": "qml-get", "label": "the detail route resolves the seeded local EPUB without acquisition",
       "payload": { "object": "biblioBookDetail", "props": ["localPath", "readError", "pendingReadTransport"] },

@@ -7684,6 +7684,9 @@ Window {
                 win.openAudiobookBridge(bridge, bridge.recordingKey, null, false)
             })
             item.audiobookListenRequested.connect(function(request) { audiobookFlow.listenLive(request) })
+            item.failedStreams = Qt.binding(() => audiobookFlow.failedStreams)
+            item.audioCopies = Qt.binding(() => audiobookFlow.vaultCopiesFor(item?.audiobookBridge?.workId))
+            item.audioCopyRequested.connect(function(copy) { audiobookFlow.openVaultListen(copy) })
             item.book = Qt.binding(function() { return bookLayer.book })
             item.backRequested.connect(win.closeBook)
             item.minimizeRequested.connect(win.minimizeShell)
@@ -7717,7 +7720,6 @@ Window {
         backdrop: wall
         androidHost: win.androidHost
         dockClearance: win.androidHost ? win.browseBottomInset : taskbar.contentBottomInset
-        dockExpanded: taskbar.open
         session: audioSession
         onTitleMatchRequested: (book) => win.resolveBiblioTitle(book, true, null)
         ebookLibrary: {
@@ -7737,6 +7739,7 @@ Window {
         openPlayerWindow: (route, book, jump, direct) => win.openListenWindow(route, book, jump, direct)
         onParkPlayer: if (Sessions.get(Sessions.activeId).contentKind === "audiobook") win.parkSession()
         onClosePlayer: win.closeListenWindow()
+        onReadRequested: (path, book) => win.openBookSession(path, book)
         onReadAlongRequested: (ebook, key) => win.openReadAlong(ebook, key)
         onReturnToReaderRequested: (id) => { if (Sessions.get(id).id) Sessions.switchTo(id) }
         onReturnToVaultRequested: win.returnToVault("audiobook")

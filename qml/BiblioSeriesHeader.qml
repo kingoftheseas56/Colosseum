@@ -5,43 +5,32 @@ import QtQuick.Controls
 Column {
     id: shelf
     property string heading
-    property string author
     property string currentId
+    property string currentWorkId
+    readonly property int currentIndex: volumes.findIndex(v => String(v.id) === currentId
+        || currentWorkId !== "" && v.audiobookWorkId === currentWorkId)
     property var volumes: []
+    // Audiobook covers are square; one book jacket makes the whole row tall.
+    readonly property real coverRatio: volumes.every(v => String(v.id).startsWith("audio:")) ? 1 : 1.5
+    readonly property int coverWidth: width < 700 ? 121 : 148
     signal chosen(var volume)
-    spacing: 10
+    spacing: 16
     Theme {
         id: theme
     }
     Text {
-        text: qsTr("SERIES   /   %1 TITLES").arg(shelf.volumes.length)
-        font.family: theme.ui
-        font.pixelSize: 12
-        font.letterSpacing: 1.7
-        color: theme.gold
-    }
-    Text {
         width: parent.width
-        text: shelf.heading
+        text: /^the\s|\bseries$/i.test(shelf.heading) ? shelf.heading : qsTr("The %1 series").arg(shelf.heading)
         textFormat: Text.PlainText
         font.family: theme.display
-        font.pixelSize: width < 700 ? 38 : 65
+        font.pixelSize: 30
         color: theme.ink
         wrapMode: Text.Wrap
-    }
-    Text {
-        width: parent.width
-        text: shelf.author
-        textFormat: Text.PlainText
-        font.family: theme.ui
-        font.pixelSize: 19
-        color: theme.inkDim
-        elide: Text.ElideRight
     }
     ListView {
         id: rail
         width: parent.width
-        height: width < 700 ? 224 : 283
+        height: Math.ceil(shelf.coverWidth * shelf.coverRatio) + 34
         orientation: ListView.Horizontal
         clip: true
         // On TV the title navigator lands each volume face. Do not let the
@@ -49,21 +38,21 @@ Column {
         keyNavigationEnabled: shelf.Window.window?.televisionMode !== true
         spacing: width < 700 ? 14 : 26
         model: shelf.volumes
-        currentIndex: shelf.volumes.findIndex(v => String(v.id) === shelf.currentId)
+        currentIndex: shelf.currentIndex
         ScrollBar.horizontal: ScrollBar {}
         delegate: Column {
             id: slot
             required property var modelData
             required property int index
-            width: rail.width < 700 ? 121 : 159
+            width: shelf.coverWidth
             spacing: 8
             Rectangle {
                 width: slot.width
-                height: width * 1.43
+                height: width * shelf.coverRatio
                 radius: 5
                 color: "#243243"
                 border.width: 2
-                border.color: String(slot.modelData.id) === shelf.currentId ? theme.gold : "transparent"
+                border.color: slot.index === shelf.currentIndex ? theme.gold : "transparent"
                 Text {
                     anchors.centerIn: parent
                     width: parent.width - 20
@@ -80,7 +69,7 @@ Column {
                 Image {
                     id: jacket
                     anchors.fill: parent
-                    anchors.margins: 5
+                    anchors.margins: 2
                     source: slot.modelData.cover || ""
                     asynchronous: true
                     fillMode: Image.PreserveAspectFit
@@ -98,7 +87,7 @@ Column {
                 width: parent.width
                 elide: Text.ElideRight
                 text: slot.modelData.volumeNumber ? qsTr("Book %1").arg(slot.modelData.volumeNumber) : slot.modelData.title
-                color: String(slot.modelData.id) === shelf.currentId ? theme.gold : theme.inkDim
+                color: slot.index === shelf.currentIndex ? theme.gold : theme.inkDim
                 font.family: theme.ui
                 font.pixelSize: 14
             }

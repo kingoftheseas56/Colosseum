@@ -178,8 +178,7 @@ Window {
         page.torLoading = false
         page.editions = []
         page.torrents = []
-        page.readChoiceOpen = false
-        page.readChoiceRows = []
+        page.sourceMode = ""
         clearOpen()
     }
     function makePage() {
@@ -225,9 +224,8 @@ Window {
             books.setState(ed1.md5, "done", oldEpub, 100, 100)
             torrents.setState(hash1, "done", oldTorrent, 100, 100)
             page.readBook()
-            ck(page.readChoiceRows.length === 2 && openedCount === 0,
-               "multiple available copies without a saved selection must require a choice")
-            page.cancelReadChoice()
+            ck(openedCount === 1 && !page.sourceMode, "Read opens an available copy without asking")
+            clearOpen()
             page.activateEditionRow(ed1)
             ck(openedCount === 1 && openedPath === oldEpub, "a ready edition row opens that exact copy")
             clearOpen()
@@ -252,7 +250,8 @@ Window {
             ck(torrents.localFile(hash2) === newTorrent && books.localBook(ed1.md5) === oldEpub
                && torrents.localFile(hash1) === oldTorrent && books.deleteCalls === 0 && torrents.deleteCalls === 0,
                "retry must acquire the new edition without deleting existing results")
-            ck(openedCount === 0, "explicit edition downloads must not open Reader2")
+            ck(openedCount === 1 && openedPath === newTorrent, "Read on a source row opens the book when it is ready")
+            clearOpen()
             page.activateTorrentRow(tor2)
             ck(openedCount === 1 && openedPath === newTorrent && page.selectedEditionId === hash2,
                "a ready torrent selects and opens the exact copy")
@@ -264,9 +263,8 @@ Window {
             clearOpen()
             torrents.setState(hash2, "none", "", 0, 0)
             page.readBook()
-            ck(page.readChoiceOpen && openedCount === 0,
+            ck(page.sourceMode === "book" && page.readError.length > 0 && openedCount === 0,
                "a missing selected edition must not silently switch to another local copy")
-            page.cancelReadChoice()
             torrents.setState(hash1, "none", "", 0, 0)
             torrents.setState(hash2, "none", "", 0, 0)
 
@@ -402,37 +400,21 @@ Window {
             ck(page.readError.indexOf("temporary network failure") >= 0,
                "failed foreground Read must retain the actual failure reason")
 
-            // External preferred edition forces an intent-aware tracked source choice.
+            // A page-only preferred edition opens Sources; Read on a row there opens the book when ready.
             resetPageState()
             page.editions = [externalEd]
             page.torrents = [tor1]
             torrents.setState(hash1, "none", "", 0, 0)
-            page.readBook()
-            ck(page.pendingReadTransport === "choice" && page.readChoiceOpen,
-               "untracked preferred edition must ask for a tracked Read source")
-            ck(page.readChoiceRows.length === 1 && page.readChoiceRows[0].id === hash1,
-               "source choice must expose the ranked tracked torrent")
             torrentCalls = torrents.downloadCalls
-            page.chooseReadSource(page.readChoiceRows[0])
-            ck(torrents.downloadCalls === torrentCalls + 1,
-               "choosing a tracked source from Read must start that exact acquisition")
-            ck(page.pendingReadTransport === "torrent" && page.pendingReadAcquisitionId === hash1,
-               "choice must retain the original Read intent through exact infoHash")
+            page.readBook()
+            ck(page.sourceMode === "book" && !page.pendingReadActive && torrents.downloadCalls === torrentCalls,
+               "an untracked preferred edition must open Sources and start nothing")
+            page.activateTorrentRow(tor1)
+            ck(torrents.downloadCalls === torrentCalls + 1 && page.pendingReadTransport === "torrent"
+               && page.pendingReadAcquisitionId === hash1, "Read on a source row must bind the exact infoHash")
             torrents.finish(hash1, "C:/arc19/chosen.epub")
             ck(openedCount === 1 && openedPath === "C:/arc19/chosen.epub",
-               "chosen tracked source must finish in Reader2")
-            // Cancelling the source chooser cancels auto-open and starts no acquisition.
-            resetPageState()
-            page.editions = [externalEd]
-            page.torrents = [tor2]
-            torrents.setState(hash2, "none", "", 0, 0)
-            page.readBook()
-            torrentCalls = torrents.downloadCalls
-            page.cancelReadChoice()
-            ck(!page.pendingReadActive && !page.readChoiceOpen,
-               "cancelling source choice must clear foreground Read")
-            ck(torrents.downloadCalls === torrentCalls,
-               "cancelling source choice must not start a download")
+               "the chosen source must finish in Reader2")
 
             // Do not start LibGen while the torrent inventory is still loading.
             resetPageState()
@@ -462,8 +444,8 @@ Window {
                "no-source Read must not leave a fake pending intent")
             ck(books.downloadCalls === bookCalls && torrents.downloadCalls === torrentCalls,
                "no-source Read must not invent an acquisition")
-            ck(page.readError.indexOf("No tracked readable source") >= 0,
-               "no-source Read must expose an honest recovery state")
+            ck(page.sourceMode === "book" && page.sourcesEmpty,
+               "no-source Read must say on Sources that nothing was found")
 
             // A completed EPUB remains readable from the book page even when live source lookup
             // no longer returns its old md5. Downloads is durable state; source search is not.

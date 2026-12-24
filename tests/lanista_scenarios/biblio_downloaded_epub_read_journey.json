@@ -51,8 +51,8 @@
       "payload": { "object": "biblioBookDetail", "prop": "visible", "value": true, "timeout_ms": 20000 },
       "expect": [ { "path": "matched", "op": "==", "value": "true" } ] },
 
-    { "cmd": "ui-wait-for", "label": "durable-fallback proof: the primary Read status becomes \"Ready on this device\" (localPath recovered from Books.downloadedBooks() while live sources are irrelevant — the exact-value wait that fails when the downloadedBooks fallback is removed)",
-      "payload": { "object": "biblioPrimaryReadStatus", "prop": "text", "value": "Ready on this device", "timeout_ms": 60000 },
+    { "cmd": "ui-wait-for", "label": "durable-fallback proof: the primary Read status becomes \"Book on this device.\" (localPath recovered from Books.downloadedBooks() while live sources are irrelevant — the exact-value wait that fails when the downloadedBooks fallback is removed)",
+      "payload": { "object": "biblioPrimaryReadStatus", "prop": "text", "value": "Book on this device.", "timeout_ms": 60000 },
       "expect": [ { "path": "matched", "op": "==", "value": "true" } ] },
     { "cmd": "qml-get", "label": "authoritative detail state: localPath points at the seeded copy in the tagged books dir, no error, no pending acquisition",
       "payload": { "object": "biblioBookDetail", "props": ["localPath", "readError", "pendingReadTransport"] },

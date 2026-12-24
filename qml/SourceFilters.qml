@@ -4,6 +4,7 @@ Flow {
     id: pills
     property int currentIndex: 0
     property bool phoneLayout: false
+    property bool outlined: false   // the chosen pill gets a gold ring instead of a gold fill
     required property var options
     required property string selected
     required property var countFor
@@ -29,20 +30,20 @@ Flow {
             visible: n > 0 || pill.modelData === "all"
             width: pillRow.implicitWidth + (pills.phoneLayout ? 24 : 36)
             height: pills.phoneLayout ? 40 : 38; radius: height / 2
-            color: pill.on ? theme.gold : (pMa.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.05))
-            border.width: pills.activeFocus && pills.currentIndex === index ? 2 : (pill.on ? 0 : 1)
-            border.color: pills.activeFocus && pills.currentIndex === index ? theme.gold : theme.edge
+            color: pill.on && !pills.outlined ? theme.gold : (pMa.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.05))
+            border.width: pills.activeFocus && pills.currentIndex === index ? 2 : (pill.on && !pills.outlined ? 0 : 1)
+            border.color: pills.activeFocus && pills.currentIndex === index || pill.on && pills.outlined ? theme.gold : theme.edge
             Row {
                 id: pillRow; anchors.centerIn: parent; spacing: 8
                 Text {
                     text: pills.labelFor(pill.modelData)
-                    color: pill.on ? "#1a1306" : theme.inkDim
-                    font.family: theme.ui; font.pixelSize: 15; font.weight: pill.on ? Font.Bold : Font.Normal
+                    color: !pill.on ? theme.inkDim : pills.outlined ? theme.ink : "#1a1306"
+                    font.family: theme.ui; font.pixelSize: 15; font.weight: pill.on && !pills.outlined ? Font.Bold : Font.Normal
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Text {
                     text: pill.n
-                    color: pill.on ? Qt.rgba(0.10, 0.075, 0.02, 0.7) : theme.inkDimmer
+                    color: pill.on && !pills.outlined ? Qt.rgba(0.10, 0.075, 0.02, 0.7) : theme.inkDimmer
                     font.family: theme.ui; font.pixelSize: 12
                     anchors.verticalCenter: parent.verticalCenter
                 }

@@ -14,6 +14,23 @@ function authorFor(work) {
         : authors.slice(0, -1).join(", ") + " & " + authors[authors.length - 1]
 }
 
+// Author names as links; only people the catalogue knows by id can be opened.
+function authorMarkup(people, color) {
+    function html(value) { return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
+    var links = Array.prototype.slice.call(people || []).map(function(person) {
+        return person.id ? '<a style="color:' + color + '" href="' + encodeURIComponent(person.id) + '">'
+            + html(person.name) + "</a>" : html(person.name || String(person))
+    })
+    return links.length < 2 ? links[0] || "" : links.slice(0, -1).join(", ") + " &amp; " + links[links.length - 1]
+}
+
+function runtimeText(minutes) {
+    var total = Math.round(Number(minutes))
+    if (!isFinite(total) || total <= 0) return ""
+    var hours = Math.floor(total / 60), rest = total % 60
+    return hours ? hours + " h" + (rest ? " " + rest + " min" : "") : rest + " min"
+}
+
 function pairFor(work) {
     return work.title ? Biblio.pairKey(work.title, authorFor(work)) : ""
 }

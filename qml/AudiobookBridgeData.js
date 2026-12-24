@@ -151,6 +151,8 @@ function describe(catalogue, downloads, book, pairing, streams) {
         workId: workId, pairKey: pairKey,
         recordingKey: local ? local.recordingKey : "",
         recordingId: edition.id || "",
+        coverUrl: work.coverUrl || edition.coverUrl || "",
+        runtimeMin: edition.runtimeMin || 0,
         narrators: FlowData.names(edition.narrators || (local && local.narrators)).join(" & "),
         recordings: recordings,
         needsChoice: !local && (streamed.length > 0 || owned > 1)

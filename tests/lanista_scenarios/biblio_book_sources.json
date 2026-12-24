@@ -30,8 +30,7 @@
     {"cmd": "__runner_local_presentation__", "label": "Allow the catalogue match picker to populate", "presentation_wait_ms": 5500},
     {"cmd": "ui-keypress", "label": "Accept the focused catalogue match", "payload": {"key": "Return"}},
     {"cmd": "ui-wait-for", "label": "Check biblioBookDetail visible", "payload": {"object": "biblioBookDetail", "prop": "visible", "value": true, "timeout_ms": 12000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
-    {"cmd": "ui-wait-for", "label": "Check biblioDownloadBook visible", "payload": {"object": "biblioDownloadBook", "prop": "visible", "value": true, "timeout_ms": 12000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
-    {"cmd": "ui-wait-for", "label": "Check biblioDownloadAudiobook visible", "payload": {"object": "biblioDownloadAudiobook", "prop": "visible", "value": true, "timeout_ms": 12000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
+    {"cmd": "ui-wait-for", "label": "Check biblioSources visible", "payload": {"object": "biblioSources", "prop": "visible", "value": true, "timeout_ms": 12000}, "expect": [{"path": "matched", "op": "==", "value": true}]},
     {"cmd": "qml-get", "label": "Detail opens on the book without showing remote editions", "payload": {"object": "biblioBookDetail", "props": ["sourceMode", "bookTitle"]}, "expect": [{"path": "props.sourceMode", "op": "==", "value": ""}, {"path": "props.bookTitle", "op": "matches", "value": ".+"}]},
     {"cmd": "ui-keypress", "label": "Shell Back exits the book when no source view is open", "payload": {"key": "Escape"}},
     {"cmd": "ui-wait-for", "label": "Book closed", "payload": {"object": "biblioBookRouteState", "prop": "active", "value": false, "timeout_ms": 5000}, "expect": [{"path": "matched", "op": "==", "value": true}]}

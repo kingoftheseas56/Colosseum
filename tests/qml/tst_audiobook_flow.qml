@@ -161,7 +161,8 @@ TestCase {
         row.itemRequested(row.items[0])
         tryCompare(view.flow, "active", true)
         const page = view.flow.currentPage
-        compare(findChild(page, "audiobookTitle").text, "First Book")
+        compare(page.objectName, "biblioBookDetail")
+        compare(page.bookTitle, "First Book")
         return page
     }
 
@@ -172,12 +173,11 @@ TestCase {
         view.flow.openWork(pin.workId, pin.recordingId, null, pin)
         tryCompare(view.flow, "active", true)
         const page = view.flow.currentPage
-        compare(page.built.title, "First Book")
-        compare(page.shownRecording.id, pin.recordingId)
-        compare(page.shownRecording.narrators, "Reader Two")
+        compare(page.bookTitle, "First Book")
+        verify(page.narratorLine.includes("Reader Two"))
         view.catalog.revision = 2
-        tryVerify(() => page.recordings.length === 2)
-        compare(page.shownRecording.id, pin.recordingId)
+        tryVerify(() => page.seriesContext !== null)
+        verify(page.narratorLine.includes("Reader Two"))
     }
 
     function visualChild(root, name) {
@@ -206,7 +206,7 @@ TestCase {
 
         flow.openWork("first", "edition-first")
         const book = flow.currentPage
-        const scroll = findChild(book, "audiobookScroll")
+        const scroll = visualChild(book, "biblioBookBody").parent.parent
         compare(book.height, height)
         compare(scroll.y + scroll.height, height)
         verify(waitForRendering(book))
@@ -215,8 +215,8 @@ TestCase {
         verify(waitForRendering(previous))
         compare(grabImage(viewport.contentItem).pixel(width - 24, height - 2), pagePixel)
 
-        const lastBook = visualChild(book, "audiobookSeries_second")
-        verify(lastBook)
+        tryVerify(() => !!findChild(book, "seriesVolume_1"))
+        const lastBook = findChild(book, "seriesVolume_1")
         scroll.contentY = scroll.contentHeight - scroll.height
         verify(lastBook.mapToItem(book, 0, lastBook.height).y <= height - dockInset)
 
@@ -246,17 +246,10 @@ TestCase {
     function test_tab_item_opens_work() {
         const view = setup()
         const page = openFirst(view)
-        compare(page.work.id, "first")
-        compare(findChild(page, "audiobookNarrator").text, "Reader One")
-        compare(page.shownRecording.facts.find(fact => fact.key === "language").text, "English")
-        const heart = findChild(page, "audiobookSave")
-        verify(heart.visible)
-        heart.triggered()
-        compare(view.collection.entry.payload.workId, "first")
-        compare(view.collection.entry.type, "audiobook")
-        verify(page.saved)
-        heart.triggered()
-        compare(view.collection.entry, null)
+        compare(page.workId, "first")
+        verify(page.narratorLine.includes("Reader One"))
+        compare(page.libraryEntry().payload.workId, "first")
+        compare(page.libraryEntry().type, "audiobook")
     }
 
     Component {
@@ -420,171 +413,18 @@ TestCase {
         compare(flow.currentPage.providerStates.abb.message, "This stalled download is no longer in Downloads.")
     }
 
-    function smartFixture() {
+    function test_book_page_reserves_the_dock_inside_its_content() {
         const view = setup()
-        const flow = view.flow
-        flow.extensions = make(sourceExtensionsFixture, { sourceIds: ["colosseum.well.indexers"] })
-        const downloads = make(sourceDownloadsFixture, { simulateJobs: true })
-        flow.downloads = downloads
-        flow.matcher = { matchSource: (source, editions) => source.narrators.includes("Reader One")
-            ? { verdict: "probable", recordingKey: editions[0].recordingKey } : { verdict: "none" } }
-        const provider = { lookups: 0, choices: ["a"] }
-        function resolveChoices(done) {
-            done({ rows: provider.choices.map(choice => ({ slug: choice, title: "First Book", author: "Alex Writer" })) })
-        }
-        flow.abb = {
-            search: (term, page, done) => {
-                ++provider.lookups
-                if (provider.hold) {
-                    provider.reply = () => resolveChoices(done)
-                    return { cancel: () => { provider.cancelled = true } }
-                }
-                resolveChoices(done)
-                return { cancel: () => {} }
-            },
-            detail: (slug, done) => {
-                const hash = slug === "first-alias" ? "a" : slug
-                done({ infoHash: hash.repeat(40), author: "Alex Writer",
-                    narrator: [slug === "d" && provider.different ? "Other Reader" : "Reader One"],
-                    language: "English", abridgement: "unabridged", audioFileCount: 1 })
-                return { cancel: () => {} }
-            }
-        }
-        flow.openWork("first", "edition-first")
-        const detail = flow.currentPage
-        findChild(detail, "audiobookPrimaryAction").triggered()
-        compare(downloads.captured.length, 1)
-        verify(downloads.activeJob.smartIntent)
-        return { flow: flow, downloads: downloads, provider: provider, detail: detail }
-    }
-
-    function test_smart_stall_retry_limit_and_no_navigation() {
-        const { flow, downloads, provider } = smartFixture()
-        flow.clear()
-        provider.choices = ["first-alias", "b"]
-        downloads.fail("1", "file-list")
-        tryVerify(() => downloads.replacements.length === 1)
-        compare(downloads.replacements[0][2].infoHash, "b".repeat(40))
-        verify(!flow.active)
-        flow.openWork("second")
-        const other = flow.currentPage
-        provider.choices = ["first-alias", "c"]
-        downloads.fail("2", "audio-data")
-        tryVerify(() => downloads.replacements.length === 2)
-        compare(downloads.replacements[1][2].infoHash, "c".repeat(40))
-        compare(flow.currentPage, other)
-        provider.choices = ["d"]
-        downloads.fail("3", "file-list")
-        flow.openWork("first", "edition-first")
-        tryVerify(() => flow.currentPage.primary.label === "Choose another release")
-        compare(provider.lookups, 3)
-        compare(downloads.replacements.length, 2)
-        compare(downloads.activeJob, null)
-    }
-
-    function test_smart_stall_explicit_choice() {
-        const { flow, detail, downloads, provider } = smartFixture()
-        provider.choices = ["d"]
-        provider.different = true
-        downloads.fail("1", "audio-data")
-        tryCompare(detail, "smartRecoveryRequired", true)
-        compare(flow.currentPage, detail)
-        compare(detail.primary.label, "Choose another release")
-        compare(downloads.replacements.length, 0)
-        findChild(detail, "audiobookPrimaryAction").triggered()
-        const picker = flow.currentPage
-        compare(picker.backTip, "Back to audiobook details")
-        compare(downloads.replacements.length, 0)
-        verify(findChild(picker, "audiobookSourceOption_abb_0").activate())
-        compare(downloads.replacements.length, 1)
-        verify(!downloads.activeJob.smartIntent)
-        compare(flow.currentPage, detail)
-        downloads.fail("2", "file-list")
-        wait(25)
-        compare(provider.lookups, 3)
-        compare(downloads.replacements.length, 1)
-    }
-
-    function test_smart_stall_stops_data() {
-        return [{ tag: "cancel" }, { tag: "dismiss" }, { tag: "replacement" },
-                { tag: "provider-disabled" }, { tag: "non-stall" }]
-    }
-
-    function test_smart_stall_stops(data) {
-        const { flow, downloads, provider } = smartFixture()
-        provider.choices = ["b"]
-        if (data.tag === "cancel") downloads.cancel()
-        else if (data.tag === "non-stall") downloads.fail("1", "")
-        else {
-            provider.hold = true
-            downloads.fail("1", "file-list")
-            tryVerify(() => !!provider.reply)
-            const lateReply = provider.reply
-            if (data.tag === "dismiss") downloads.failures = []
-            else if (data.tag === "replacement") {
-                verify(flow.openReplacement(downloads.failures[0].id, "1"))
-                flow.back()
-            } else {
-                flow.extensions.sourceIds = []
-                ++flow.extensions.revision
-            }
-            tryVerify(() => provider.cancelled)
-            lateReply()
-        }
-        wait(25)
-        compare(downloads.replacements.length, 0)
-        if (data.tag === "cancel" || data.tag === "non-stall") compare(provider.lookups, 1)
-    }
-
-    function test_tankorent_abb_switch_controls_catalogue_lookup() {
-        const view = setup()
-        const extensions = make(sourceExtensionsFixture, { sourceIds: ["colosseum.well.indexers"] })
-        extensions.tankorentAbbSelected = false
-        view.flow.extensions = extensions
-        view.flow.abb = make(stalledAbbFixture)
-        view.flow.matcher = {}
-        view.flow.downloads = make(sourceDownloadsFixture)
-        view.flow.openWork("the-time-machine")
-        const detail = view.flow.currentPage
-        const action = findChild(detail, "audiobookPrimaryAction")
-        compare(detail.primary.kind, "extensions")
-        // The button turns AudioBookBay back on in Tankorent and carries on with the lookup.
-        action.triggered()
-        verify(extensions.tankorentAbbSelected)
-        compare(view.flow.currentPage, detail)
-        compare(detail.primary.kind, "lookup")
-        compare(view.flow.abb.requests, 1)
-
-        extensions.tankorentAbbSelected = false
-        compare(view.flow.abb.cancellations, 1)
-        compare(detail.primary.kind, "extensions")
-        compare(view.flow.downloads.captured.length, 0)
-    }
-
-    function test_catalogue_edition_flag_has_a_readable_label() {
-        const page = openFirst(setup())
-        compare(page.shownRecording.facts.find(fact => fact.key === "edition").text, "Unabridged")
-    }
-
-    function test_desktop_detail_uses_space_beside_collapsed_dock() {
-        const view = setup()
-        const page = openFirst(view)
-        compare(page.height, height - view.flow.dockClearance)
-        view.flow.dockExpanded = false
-        tryCompare(page, "height", height)
-        view.flow.dockExpanded = true
-        tryCompare(page, "height", height - view.flow.dockClearance)
-        compare(findChild(page, "audiobookDetailBackdrop").height, height)
+        compare(openFirst(view).height, height)
     }
 
     function test_series_cover_swaps_work() {
         const view = setup()
         const page = openFirst(view)
-        const cover = visualChild(page, "audiobookSeries_second")
-        verify(cover !== null)
-        cover.triggered()
+        tryVerify(() => !!findChild(page, "seriesVolume_1"))
+        findChild(page, "seriesVolume_1").triggered()
         compare(view.flow.currentPage, page)
-        tryCompare(findChild(page, "audiobookTitle"), "text", "Second Book")
+        tryCompare(page, "bookTitle", "Second Book")
     }
 
     function test_back_returns_to_retained_tab_and_scroll() {
@@ -593,7 +433,7 @@ TestCase {
         tryVerify(() => flick.contentHeight - flick.height >= 190)
         flick.contentY = 190
         const page = openFirst(view)
-        findChild(page, "audiobookBack").triggered()
+        page.backRequested()
         tryCompare(view.flow, "active", false)
         compare(view.world.activeTab, "books")
         compare(flick.contentY, 190)
@@ -602,9 +442,8 @@ TestCase {
             downloaded: true
         })
         const localPage = view.flow.currentPage
-        compare(localPage.built.title, "Local Audiobook")
-        compare(localPage.built.workId, "")
-        compare(localPage.primary.kind, "listen")
+        compare(localPage.bookTitle, "Local Audiobook")
+        compare(localPage.workId, "")
     }
 
     function test_catalogue_browse_data() {
@@ -635,7 +474,7 @@ TestCase {
         verify(!grid.squareArtwork)
         verify(grid.fitArtwork)
         grid.itemRequested(grid.items[1])
-        tryCompare(findChild(view.flow.currentPage, "audiobookTitle"), "text", data.second)
+        tryCompare(view.flow.currentPage, "bookTitle", data.second)
         view.flow.back()
         compare(view.flow.currentPage, browser)
         compare(browser.items.length, 2)
@@ -644,7 +483,7 @@ TestCase {
     function test_author_opens_works_and_back_returns_to_book() {
         const view = setup()
         const page = openFirst(view)
-        const author = findChild(page, "audiobookAuthor")
+        const author = findChild(page, "biblioBookAuthor")
         const y = Math.round(author.height / 2)
         let x = 0
         while (x < author.width && author.linkAt(x, y) !== "writer") ++x
@@ -667,7 +506,7 @@ TestCase {
         const page = view.flow.currentPage
         compare(page.catalogueStatus, "Loading audiobook…")
         view.catalog.revision = 2
-        tryCompare(findChild(page, "audiobookTitle"), "text", "First Book")
+        tryCompare(page, "bookTitle", "First Book")
         compare(browser.loading, false)
         compare(browser.items[0].title, "Second Book")
     }
@@ -675,7 +514,7 @@ TestCase {
     function test_missing_cover_uses_house_placeholder() {
         const view = setup()
         const page = openFirst(view)
-        const cover = findChild(page, "audiobookCover").children[0]
+        const cover = findChild(page, "biblioAudiobookSleeve")
         verify(cover.placeholderVisible)
         compare(cover.activeSource.toString(), "")
         const placeholder = findChild(cover, "biblioCoverPlaceholder")
@@ -755,16 +594,7 @@ TestCase {
             catalog: make(catalogComponent), downloads: downloads, vaultLibrary: null, collectionStore: null })
         flow.openWork("first", "edition-first", null)
         const page = flow.currentPage
-        compare(page.objectName, "audiobookBookPage")
-        page.canStream = true
-        page.sourceEnabled = true
-        compare(page.primary.kind, "stream")
-        const primary = findChild(page, "audiobookPrimaryAction")
-        const second = findChild(page, "audiobookSecondaryAction")
-        compare(primary.accessibleName, "Listen")
-        verify(second.visible)
-        compare(second.text, "Download")
-
+        compare(page.objectName, "biblioBookDetail")
         const release = { recordingKey: "a", pairKey: page.pairKey, infoHash: "1", sourceKind: "abb", workId: "first" }
         verify(!flow.listenLive(Object.assign({}, release, { bundle: true })))
         verify(flow.listenLive(release))
@@ -777,8 +607,9 @@ TestCase {
         session.loadError = ""
         flow.back()
 
-        compare(page.streamKey, "a")
-        mouseClick(primary)                       // the same recording again
+        streams.remember(release)
+        compare(page.streamRecording.recordingKey, "a")
+        findChild(page, "biblioPrimaryListen").clicked()   // the same recording again
         compare(session.opens, 1)
         compare(flow.currentPage.objectName, "audiobookListenPage")
         flow.back()

@@ -67,8 +67,8 @@ const detail = {
     audiobookBridge: {workId: 'silo'}, audiobookBusy: () => false, localPath: 'book.epub',
     audiobooksRef: {downloadRecording(r) {request = r; return true;}, isDownloaded: () => true},
     audiobookRequest: row => invoke('audiobookRequest', detail, row),
-    refreshLocal() {}, _invalidateReadIntent() {}, loadAudiobookSources() {},
-    readAlongRequested(book, recording) {opened = [book.path, recording];}
+    refreshLocal() {}, collectBook() {}, _invalidateReadIntent() {}, loadAudiobookSources() {},
+    readBook(recording) {opened = recording;}
 };
 invoke('activateAudiobookRow', detail, rows[0]);
 assert.equal(request, undefined);
@@ -77,11 +77,8 @@ assert.equal(request.workId, 'silo');
 assert.equal(request.narrators[0], facts.narrator[0]);
 assert.equal(request.recordingKey, 'work#src:' + facts.infoHash);
 detail.selectedRecording = request.recordingKey;
-detail.canReadAndListen = true;
-detail.audiobooksRef.isDownloaded = () => false;
-invoke('readAndListen', detail);
-assert.equal(opened, undefined);
-detail.audiobooksRef.isDownloaded = () => true;
-invoke('readAndListen', detail);
-assert.deepEqual(opened, ['book.epub', request.recordingKey]);
+detail.audioLocal = true;
+detail.audioRecordingKey = request.recordingKey;
+invoke('startAudio', detail, 'along');
+assert.equal(opened, request.recordingKey);
 console.log('PASS: Verity, conflicting metadata, stale/cancelled lookups, retry, editions, recording intake and paired opening');

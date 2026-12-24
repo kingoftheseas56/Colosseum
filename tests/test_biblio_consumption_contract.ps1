@@ -15,7 +15,7 @@ Require 'property int pendingReadGeneration:' "foreground generation guard exist
 Require 'property string pendingReadTransport:' "transport identity is retained"
 Require 'property string pendingReadAcquisitionId:' "exact md5/infoHash is retained"
 Require 'property string pendingReadBookIdentity:' "book context identity is retained"
-Require 'function readBook()' "primary Read orchestration exists"
+Require 'function readBook(along)' "primary Read orchestration exists"
 Require 'function _resolvePendingLookup(gen)' "source discovery continuation exists"
 Require 'if (detail.edLoading || detail.torLoading)' "new acquisition waits for both inventories"
 Require 'function _finishRead(transport, id, gen)' "exact completion gate exists"
@@ -25,22 +25,22 @@ Require 'detail._finishRead("books", String(md5)' "Books completion funnels thro
 Require 'detail._finishRead("torrent", String(hash).toLowerCase()' "torrent completion funnels through exact gate"
 Require 'function downloadEdition(ed)' "explicit edition Download is separate"
 Require 'function downloadTorrent(row)' "explicit torrent Download is separate"
-Require 'onTriggered: { detail._invalidateReadIntent(); detail.backRequested() }' "Back clears foreground Read only"
+Require '{ detail._invalidateReadIntent(); detail.backRequested() }' "Back clears foreground Read only"
 Require 'text: detail.primaryReadLabel()' "hero CTA uses consumption-first label"
 Require 'onClicked: detail.readBook()' "hero CTA asserts Read, not Download"
-Require 'detail.activateEditionRow(edRow.modelData)' "edition rows use the source action handler"
-Require 'detail.activateTorrentRow(torRow.modelData)' "torrent rows use the source action handler"
+Require 'detail.activateEditionRow(entry)' "edition rows use the source action handler"
+Require 'detail.activateTorrentRow(entry)' "torrent rows use the source action handler"
 Require 'detail.openSourceCopy("books", row.md5)' "ready direct editions open their exact copy"
 Require 'detail.openSourceCopy("torrent", row.infoHash)' "ready torrents open their exact copy"
 Require 'detail.selectDownloadedCopy(transport, id)' "opening a source copy also selects it for Read"
-Require 'detail.chooseReadSource(modelData)' "Read source chooser preserves intent"
-Require 'detail.cancelReadChoice()' "source chooser can abandon foreground intent"
+Require 'detail.followRead(' "Read on a source row opens the book when it is ready"
+Require 'function _pickSource(message)' "a Read that cannot open by itself lands on Sources"
 
 if ($qml -match 'Get the book|Find the book') {
     Write-Host "FAIL: acquisition-first hero wording remains"
     exit 1
 }
-if ($qml -match 'TODO|PLACEHOLDER') {
+if ($qml -cmatch 'TODO|PLACEHOLDER') {
     Write-Host "FAIL: draft contains TODO/PLACEHOLDER scaffolding"
     exit 1
 }

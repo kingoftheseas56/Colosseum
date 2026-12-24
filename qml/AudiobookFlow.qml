@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import "audiobook" as Audiobook
 import "AudiobookShelfApi.js" as ShelfApi
+import "BiblioApi.js" as BiblioApi
 import "AudiobookFlowData.js" as FlowData
 import "AudiobookBridgeData.js" as Bridge
 import "AudiobookSmartDownload.js" as SmartDownload
@@ -37,13 +38,13 @@ FocusScope {
     property bool androidHost: Qt.platform.os === "android"
     property real dockClearance: 0
     readonly property real androidDockInset: androidHost ? dockClearance : 0
-    property bool dockExpanded: true
     readonly property bool abbEnabled: ExtensionCatalog.abbEnabled(extensions)
     readonly property bool active: routeStack.depth > 0
     readonly property alias currentPage: routeStack.currentItem
     readonly property bool replacingDownload: !!currentPage && currentPage.replacesStalledDownload === true
 
     signal openExtensionsRequested()
+    signal readRequested(string path, var book)
     signal readAlongRequested(var ebook, string recordingKey)
     signal returnToReaderRequested(string id)
     signal returnToVaultRequested()
@@ -65,10 +66,6 @@ FocusScope {
     }
 
     property int downloadsRevision: 0
-    property var failedKeys: ({})
-    property var smartDownloads: ({})
-    property int smartDownloadSequence: 0
-    property int smartDownloadRevision: 0
     readonly property var activeDownloads: (downloadsRevision, downloads ? downloads.activeDownloads() : [])
 
     visible: active
@@ -82,7 +79,7 @@ FocusScope {
         if (!workId && !download) return
         if (flow.televisionMode && !flow.active && flow.shellFocus)
             flow.shellFocus.remember(flow)
-        routeStack.pushItem(bookPage, { workId: String(workId || ""), selectedRecording: String(recordingId || ""),
+        routeStack.pushItem(bookPage, { workId: String(workId || ""), recordingId: String(recordingId || ""),
                             download: download, cataloguePin: pin }, StackView.Immediate)
     }
 
@@ -94,12 +91,18 @@ FocusScope {
         }, StackView.Immediate)
     }
 
-    function openVaultListen(item, page) {
-        if (!vaultLibrary || !item) return
-        const fileId = item.fileId || page.vaultFileId
-        const copy = vaultLibrary.audiobookCopy(fileId)
-        if (copy.recordingKey !== item.recordingKey) return
-        playVaultCopy(fileId, copy, page.work, page.coverSources[0] || "", false)
+    function openVaultListen(item, fallbackCover) {
+        const copy = vaultLibrary && item ? vaultLibrary.audiobookCopy(item.fileId) : null
+        if (!copy || copy.recordingKey !== item.recordingKey) return
+        const work = Bridge.findVaultWork(catalog, copy)
+        playVaultCopy(item.fileId, copy, work, Bridge.vaultCoverSources(work, copy, fallbackCover)[0] || "", false)
+    }
+
+    function vaultCopiesFor(workId) {
+        if (!workId || !vaultLibrary || !catalog) return []
+        vaultLibrary.revision
+        catalog.revision
+        return Bridge.vaultCopiesForWork(catalog, vaultLibrary, catalog.work(workId) || {})
     }
 
     function playVaultFromHero(fileId, copy, fallbackCover) {
@@ -119,94 +122,14 @@ FocusScope {
         return requestPlayer(route, FlowData.playerBook(route, context), null, direct)
     }
 
-    function openReplacement(key, attempt, bookDetail) {
+    function openReplacement(key, attempt) {
         if (!downloads || replacingDownload || !attempt) return false
         const row = downloads.activeDownloads().find(job => job.state === "failed"
             && job.id === key && job.attempt === attempt)
         if (!row || !row.pairKey || !row.title || (!row.author && !row.workId)) return false
-        const intent = smartDownloads[key]
-        if (intent && row.smartIntent === intent.token) stopSmartRecovery(intent)
-        routeStack.pushItem(replacementPage, { stalled: row, bookDetail: bookDetail || null }, StackView.Immediate)
+        routeStack.pushItem(replacementPage, { stalled: row }, StackView.Immediate)
         return true
     }
-
-    function startSmartDownload(request, context) {
-        const key = request.recordingKey
-        const token = String(++smartDownloadSequence)
-        if (downloads.downloadRecording(request, token)) {
-            smartDownloads[key] = { token: token, context: context, original: request,
-                                    triedHashes: [request.infoHash], attempt: "",
-                                    needsChoice: false, cancel: null }
-            ++smartDownloadRevision
-            Qt.callLater(reconcileSmartDownloads)
-        }
-    }
-
-    function stopSmartRecovery(intent) {
-        intent.needsChoice = true
-        const cancel = intent.cancel
-        intent.cancel = null
-        if (cancel) cancel()
-        ++smartDownloadRevision
-    }
-
-    function reconcileSmartDownloads() {
-        const keys = Object.keys(smartDownloads)
-        if (!keys.length) return
-        const rows = downloads ? downloads.activeDownloads() : []
-        for (const key of keys) {
-            const intent = smartDownloads[key]
-            const row = rows.find(job => job.id === key && job.smartIntent === intent.token)
-            if (!row) {
-                delete smartDownloads[key]
-                if (intent.cancel) intent.cancel()
-                ++smartDownloadRevision
-            } else if (row.state === "failed" && row.attempt && row.attempt !== intent.attempt
-                       && !intent.needsChoice) {
-                retrySmartDownload(key, intent, row)
-            }
-        }
-    }
-
-    function retrySmartDownload(key, intent, stalled) {
-        intent.attempt = stalled.attempt
-        ++smartDownloadRevision
-        if (!abbEnabled || !abb || !matcher || intent.triedHashes.length >= 3) {
-            stopSmartRecovery(intent)
-            return
-        }
-
-        const context = Object.assign({}, intent.context, {
-            alternateTo: stalled, fallback: { original: intent.original, triedHashes: intent.triedHashes }
-        })
-        let completed = false
-        const cancel = SmartDownload.resolve(abb, matcher, context, function(result) {
-            completed = true
-            intent.cancel = null
-            if (smartDownloads[key] !== intent || intent.needsChoice || !abbEnabled || !downloads) return
-            const stillStalled = downloads.activeDownloads().some(job => job.id === key
-                && job.attempt === stalled.attempt && job.smartIntent === intent.token)
-            if (!stillStalled) return
-            const request = result.automatic && result.automatic.request
-            if (!request || request.recordingKey !== key || intent.triedHashes.includes(request.infoHash)) {
-                stopSmartRecovery(intent)
-                return
-            }
-
-            intent.triedHashes.push(request.infoHash)
-            if (!downloads.replaceStalledDownload(key, stalled.attempt, request, intent.token))
-                stopSmartRecovery(intent)
-        })
-        if (!completed) intent.cancel = cancel
-    }
-
-    onAbbEnabledChanged: {
-        if (!abbEnabled) Object.values(smartDownloads).forEach(intent => stopSmartRecovery(intent))
-    }
-    onDownloadsChanged: Qt.callLater(reconcileSmartDownloads)
-    Component.onDestruction: Object.values(smartDownloads).forEach(intent => {
-        if (intent.cancel) intent.cancel()
-    })
 
     function playable(key) {
         return !!key && ((!!downloads && downloads.isDownloaded(key)) || (!!streams && streams.has(key)))
@@ -259,12 +182,6 @@ FocusScope {
             openListen(session.activePairKey)
     }
 
-    function downloadStatus(key) {
-        const failed = failedKeys[key] || activeDownloads.some(job =>
-            job.state === "failed" && (job.recordingKey || job.id) === key)
-        return FlowData.status(downloads, key, failed)
-    }
-
     function toggleSaved(workId, recordingId, title, author, cover) {
         if (!collectionStore || !workId) return
         const id = "audiobook:" + workId
@@ -284,6 +201,7 @@ FocusScope {
 
     function back() {
         const page = currentPage
+        if (page?.sourceMode && page.closeSources()) return
         if (page && page.objectName === "audiobookListenPage" && page.chaptersOpen) {
             page.chaptersOpen = false
             return
@@ -323,30 +241,14 @@ FocusScope {
     Connections {
         target: flow.downloads
         ignoreUnknownSignals: true
-        function onActiveCountChanged() {
-            ++flow.downloadsRevision
-            Qt.callLater(flow.reconcileSmartDownloads)
-        }
+        function onActiveCountChanged() { ++flow.downloadsRevision }
         function onDownloadPathsChanged() { ++flow.downloadsRevision }
-        function onFailuresChanged() {
-            ++flow.downloadsRevision
-            Qt.callLater(flow.reconcileSmartDownloads)
-        }
+        function onFailuresChanged() { ++flow.downloadsRevision }
         function onResolving(key) { ++flow.downloadsRevision }
         function onProgress(key, received, total) { ++flow.downloadsRevision }
         function onRemoved(key) { ++flow.downloadsRevision }
-        function onFinished(key, path) {
-            const failures = Object.assign({}, flow.failedKeys)
-            delete failures[key]
-            flow.failedKeys = failures
-            ++flow.downloadsRevision
-        }
-        function onFailed(key, reason) {
-            const failures = Object.assign({}, flow.failedKeys)
-            failures[key] = reason || true
-            flow.failedKeys = failures
-            ++flow.downloadsRevision
-        }
+        function onFinished(key, path) { ++flow.downloadsRevision }
+        function onFailed(key, reason) { ++flow.downloadsRevision }
     }
 
     Connections {
@@ -388,18 +290,20 @@ FocusScope {
     StackView {
         id: routeStack
         anchors.fill: parent
-        // Android pages reserve the dock inside their content. On desktop the
-        // collapsed dock fits beside the wide book page's series shelf.
-        anchors.bottomMargin: flow.androidHost || (!flow.dockExpanded && flow.width >= 760
-            && flow.height >= 700 && currentItem && currentItem.objectName === "audiobookBookPage")
+        // Android pages and the book page reserve the dock inside their content.
+        anchors.bottomMargin: flow.androidHost || currentItem?.objectName === "biblioBookDetail"
                 ? 0 : flow.dockClearance
     }
 
+    // The same page a book opens on, fed from the audiobook catalogue.
     Component {
         id: bookPage
-        Audiobook.AudiobookBookPage {
+        BiblioBook {
             id: detail
-            required property string workId
+            property string workId
+            property string recordingId
+            property var download: null
+            property var cataloguePin: null
             property string vaultFileId
             property string vaultTitle
             property string vaultAuthor
@@ -407,192 +311,60 @@ FocusScope {
             property string vaultSynopsis
             readonly property var vaultCopy: vaultFileId && flow.vaultLibrary
                 ? (flow.vaultLibrary.revision, flow.vaultLibrary.audiobookCopy(vaultFileId)) : ({})
-            localRecordingContext: !!vaultFileId
-            localCopies: {
-                if (vaultFileId) return vaultCopy.recordingKey ? [vaultCopy] : []
-                if (!flow.vaultLibrary || !flow.catalog) return []
-                flow.vaultLibrary.revision
-                flow.catalog.revision
-                return Bridge.vaultCopiesForWork(flow.catalog, flow.vaultLibrary, work)
-            }
-            property string selectedRecording
-            property var download: null
-            property var cataloguePin: null
             property string catalogueStatus
-            property bool cataloguePending: false
-            titleDataReady: !cataloguePending
-            property var chosenUpload: null
-            property var cancelLookup: null
-            property int lookupGeneration: 0
-            property bool submitting: false
-            readonly property string collectionId: workId ? "audiobook:" + workId : ""
-            readonly property string pairKey: FlowData.pairFor(work)
-            readonly property var ownedSources: (flow.downloadsRevision, flow.downloads && pairKey
-                ? Array.prototype.slice.call(flow.downloads.recordingsForWork(pairKey))
-                    .concat(flow.activeDownloads.filter(job => job.workId && job.workId === workId))
-                : [])
-            selectedDownloadKey: chosenUpload ? chosenUpload.recordingKey : ""
-            sourceEnabled: flow.abbEnabled
-            canStream: !!flow.streams
-            readonly property var streamRecording: flow.streams
-                ? (flow.streams.revision, flow.streams.recordingsForWork(pairKey)[0] || ({})) : ({})
-            streamKey: streamRecording.recordingKey || ""
-            function listenNow() {
-                // A release nobody shares any more must not be the only one offered.
-                if (streamKey && !(flow.failedStreams[streamKey] && flow.abbEnabled)) flow.listenLive(streamRecording)
-                else findSources(true)
-            }
-            readonly property var stalledSmartDownload: {
-                flow.smartDownloadRevision
-                const key = selectedDownloadKey || shownRecording.key
-                const intent = flow.smartDownloads[key]
-                const row = intent && intent.context.workId === workId && flow.activeDownloads.find(job =>
-                    job.state === "failed" && job.id === key && job.smartIntent === intent.token)
-                return row ? { key: key, attempt: row.attempt, needsChoice: intent.needsChoice } : null
-            }
-            smartRecoveryPending: !!stalledSmartDownload && !stalledSmartDownload.needsChoice
-            smartRecoveryRequired: !!stalledSmartDownload && stalledSmartDownload.needsChoice
-            recordings: localCopies.length ? [Bridge.vaultRecordingFacts(work, localCopies[0])]
-                : FlowData.recordingsFor(work, selectedRecording, chosenUpload || download, ownedSources, !flow.downloads)
-            localCoverSources: localRecordingContext || localCopies.length
-                ? Bridge.vaultCoverSources(work, localCopies[0], vaultCover) : null
-            downloadState: {
-                flow.downloadsRevision
-                const states = ({})
-                recordings.forEach(record => {
-                    if (record.recordingKey) states[record.recordingKey] = flow.downloadStatus(record.recordingKey)
-                })
-                if (selectedDownloadKey) states[selectedDownloadKey] = flow.downloadStatus(selectedDownloadKey)
-                return states
-            }
-            canSave: !!flow.collectionStore && collectionId.length > 0 && built.workId === workId
-            saved: canSave && (flow.collectionStore.revision, flow.collectionStore.has("biblio", collectionId))
-            backdropBottomInset: routeStack.anchors.bottomMargin
-            contentBottomInset: flow.androidDockInset
             androidHost: flow.androidHost
-            onMinimizeRequested: flow.minimizeRequested()
-            onFullscreenRequested: flow.fullscreenRequested()
-            onQuitRequested: flow.quitRequested()
+            backdrop: flow.backdrop
+            contentBottomInset: flow.dockClearance
+            extensionsRef: flow.extensions
+            audiobooksRef: flow.downloads
+            audioStreamsRef: flow.streams
+            audioSessionRef: flow.session
+            audiobookCatalog: flow.catalog
+            vaultLibrary: flow.vaultLibrary
+            collectionRef: flow.collectionStore
+            failedStreams: flow.failedStreams
+            audioCopies: vaultFileId ? (vaultCopy.recordingKey ? [vaultCopy] : []) : flow.vaultCopiesFor(workId)
+            audiobookBridge: {
+                flow.downloadsRevision
+                if (flow.catalog) flow.catalog.revision
+                return Bridge.describe(flow.catalog, flow.downloads, book, { recordingKey: download?.recordingKey || "" })
+            }
 
             function refresh() {
+                if (!workId && !download && !vaultFileId) return
                 const catalog = flow.catalog
-                let next
+                let work
                 if (vaultFileId) {
                     const matched = Bridge.findVaultWork(catalog, vaultCopy)
                     workId = matched.id || matched.workId || ""
-                    next = workId ? matched : {
-                        title: vaultTitle, authors: vaultAuthor ? [vaultAuthor] : [],
-                        coverUrl: vaultCover, description: vaultSynopsis
-                    }
+                    work = workId ? matched : { title: vaultTitle, authors: vaultAuthor ? [vaultAuthor] : [],
+                                                description: vaultSynopsis }
                 } else {
-                    const catalogueWork = catalog && workId ? catalog.work(workId) : {}
-                    next = catalogueWork.id || catalogueWork.workId || !download ? catalogueWork : {
-                        id: workId, title: download.title, authors: download.author ? [download.author] : [],
-                        coverUrl: download.coverUrl || download.cover
-                    }
+                    const found = catalog && workId ? catalog.work(workId) || {} : {}
+                    work = found.id || found.workId ? found : download || cataloguePin || {}
                 }
-                if (cataloguePin) {
-                    const editions = Array.prototype.slice.call(next.recordings || [])
-                    if (!editions.some(edition => edition.id === selectedRecording)) {
-                        editions.unshift({ id: selectedRecording, narrators: cataloguePin.narrators,
-                            coverUrl: cataloguePin.cover, language: cataloguePin.language,
-                            runtimeMin: cataloguePin.durationMinutes })
-                        next = Object.assign({ id: workId, title: cataloguePin.title,
-                            authors: cataloguePin.authors, coverUrl: cataloguePin.cover },
-                            next, { recordings: editions })
-                    }
+                const editions = Array.from(work.recordings || [])
+                const edition = editions.find(row => row.id === recordingId) || cataloguePin || editions[0] || download || {}
+                const cover = vaultFileId ? Bridge.vaultCoverSources(work, vaultCopy, vaultCover)[0] || ""
+                    : work.coverUrl || work.cover || edition.coverUrl || edition.cover || ""
+                const series = work.series?.[0]
+                const next = {
+                    id: "audio:" + (workId || vaultFileId || download?.recordingKey || ""),
+                    audiobookWorkId: workId, title: work.title || "", author: FlowData.authorFor(work),
+                    pairKey: work === download && download.pairKey || FlowData.pairFor(work),
+                    cover: cover, audioCover: cover, synopsis: work.description || "",
+                    narrators: FlowData.names(vaultCopy.workEvidence?.narrator || edition.narrators),
+                    volumeNumber: series?.numberText || "",
+                    seriesContext: series?.id ? { id: series.id, name: series.name, volumes: [] } : null
                 }
-                const membership = next.series && next.series.length ? next.series[0] : null
-                const series = membership && membership.id ? catalog.series(membership.id) : {}
-                if (JSON.stringify(work) !== JSON.stringify(next)) work = next
-                const works = series.works || []
-                if (JSON.stringify(seriesWorks) !== JSON.stringify(works)) seriesWorks = works
-                const state = catalog && workId && typeof catalog.remoteQueryState === "function"
-                    ? catalog.remoteQueryState("work", [workId]) : null
-                const pending = state ? state.pending : catalog && catalog.remotePending && catalog.remotePending()
-                cataloguePending = !vaultFileId && !next.id && !next.workId && !download && !!pending
-                catalogueStatus = vaultFileId || next.id || next.workId || download ? ""
-                    : cataloguePending ? qsTr("Loading audiobook…") : qsTr("This audiobook is unavailable right now.")
-            }
-
-            function submitUpload(request, smartContext) {
-                if (!request || request.sourceKind !== "abb" || !flow.abbEnabled || !flow.downloads || submitting) return
-                chosenUpload = request
-                const state = flow.downloadStatus(request.recordingKey).state
-                if (state === "done") { flow.openListen(request.recordingKey, request); return }
-                if (state && state !== "none" && state !== "failed") return
-                const failures = Object.assign({}, flow.failedKeys)
-                delete failures[request.recordingKey]
-                flow.failedKeys = failures
-                lookupError = ""
-                lookupMessage = ""
-                submitting = true
-                if (smartContext) flow.startSmartDownload(request, smartContext)
-                else flow.downloads.downloadRecording(request)
-                submitting = false
-            }
-
-            function cancelSourceLookup() {
-                ++lookupGeneration
-                const cancel = cancelLookup
-                cancelLookup = null
-                lookupPending = false
-                if (cancel) cancel()
-            }
-
-            function findSources(listen) {
-                if (flow.currentPage !== detail || lookupPending || submitting || !["download", "stream"].includes(primary.kind)
-                        || !primary.enabled || !pairKey) return
-                if (stalledSmartDownload) {
-                    flow.openReplacement(stalledSmartDownload.key, stalledSmartDownload.attempt, detail)
-                    return
-                }
-                if (!flow.downloads || !flow.abb || !flow.matcher) {
-                    lookupError = qsTr("AudioBookBay is unavailable right now.")
-                    return
-                }
-                if (!listen && streamKey && !flow.failedStreams[streamKey]) {
-                    submitUpload(streamRecording)      // the one being listened to
-                    return
-                }
-                if (!listen && chosenUpload && flow.downloadStatus(chosenUpload.recordingKey).state === "failed") {
-                    submitUpload(chosenUpload)
-                    return
-                }
-
-                lookupError = ""
-                lookupMessage = ""
-                lookupPending = true
-                lookupForListening = !!listen
-                const generation = ++lookupGeneration
-                const context = {
-                    workId: workId, title: built.title, author: built.authors, pairKey: pairKey,
-                    targetRecordingId: shownRecording.id, recordings: work.recordings || [], series: work.series || []
-                }
-                const cancel = SmartDownload.resolve(flow.abb, flow.matcher, context, function(result) {
-                    if (generation !== detail.lookupGeneration || flow.currentPage !== detail || !flow.abbEnabled) return
-                    detail.cancelLookup = null
-                    detail.lookupPending = false
-                    const found = result.automatic?.request
-                    if (found && listen && !found.bundle && !flow.failedStreams[found.recordingKey]) {
-                        flow.listenLive(found)
-                    } else if (found && !listen) {
-                        detail.submitUpload(found, context)
-                    } else if (result.rows.length) {
-                        routeStack.pushItem(sourcesPage, { detail: detail, options: result.rows, listenFirst: !!listen },
-                                            StackView.Immediate)
-                    } else if (result.error) {
-                        detail.lookupError = result.error === "timeout" ? qsTr("AudioBookBay took too long to respond.")
-                            : qsTr("AudioBookBay is unavailable right now.")
-                    } else {
-                        detail.lookupMessage = qsTr("No AudioBookBay matches found.")
-                    }
-                })
-                if (generation === lookupGeneration && lookupPending) cancelLookup = cancel
+                if (JSON.stringify(next) !== JSON.stringify(book)) book = next
+                authorPeople = Array.from(work.authors || []).filter(person => person?.name)
+                const state = workId && catalog?.remoteQueryState?.("work", [workId])
+                catalogueStatus = next.title ? "" : (state ? state.pending : catalog?.remotePending?.())
+                    ? qsTr("Loading audiobook…") : qsTr("This audiobook is unavailable right now.")
             }
 
             Component.onCompleted: refresh()
-            Component.onDestruction: cancelSourceLookup()
             onVaultCopyChanged: if (vaultFileId) refresh()
             property bool tvEntryVisited: false
             StackView.onActivated: {
@@ -602,8 +374,6 @@ FocusScope {
                     flow.shellFocus.enter(detail)
                 }
             }
-            StackView.onDeactivating: cancelSourceLookup()
-            onSourceEnabledChanged: if (!sourceEnabled) cancelSourceLookup()
             Connections {
                 target: flow.catalog && flow.catalog.revisionChanged !== undefined ? flow.catalog : null
                 ignoreUnknownSignals: true
@@ -611,40 +381,31 @@ FocusScope {
                 function onReadyChanged() { detail.refresh() }
                 function onRequestFailed() { if (detail.catalogueStatus.length) detail.refresh() }
             }
-            onSeriesBookRequested: (id) => {
-                if (id === detail.workId) return
-                if (detail.vaultFileId) {
-                    flow.openWork(id)
-                    return
-                }
-                detail.cancelSourceLookup()
-                detail.chosenUpload = null
-                detail.lookupError = ""
-                detail.lookupMessage = ""
-                detail.download = null
-                detail.selectedRecording = ""
-                detail.workId = id
-                detail.refresh()
+            onVolumeRequested: volume => {
+                const id = volume.audiobookWorkId || ""
+                if (id && id === workId) return
+                if (vaultFileId && id) { flow.openWork(id); return }
+                download = null
+                cataloguePin = null
+                recordingId = ""
+                workId = id
+                if (id) refresh()
+                else { authorPeople = []; book = BiblioApi.bookForRoute(volume) }
             }
             onAuthorRequested: (personId, name) => flow.browse("byPerson", personId, name)
-            onSaveRequested: if (canSave) flow.toggleSaved(workId, shownRecording.id, built.title, built.authors, coverUrl)
-            onBackRequested: flow.back()
-            onDownloadRequested: findSources()
-            onStreamRequested: listenNow()
-            onEnableSourceRequested: {
-                const work = detail.workId
-                const recording = detail.shownRecording.id
-                flow.requestAudioBookBay(detail, function() {
-                    if (flow.currentPage === detail && detail.workId === work
-                            && detail.shownRecording.id === recording) detail.findSources()
-                })
-            }
-            onCancelLookupRequested: cancelSourceLookup()
-            onLocalCopyRequested: (copy) => flow.openVaultListen(copy, detail)
-            onListenRequested: (key) => flow.openListen(key, detail.chosenUpload || {
-                workId: detail.workId, recordingId: detail.shownRecording.id, title: detail.built.title,
-                author: detail.built.authors, coverUrl: detail.coverUrl
+            onAudiobookBridgeRequested: bridge => flow.openListen(bridge.recordingKey, {
+                workId: bridge.workId, recordingId: bridge.recordingId, pairKey: bridge.pairKey,
+                title: book.title, author: book.author, coverUrl: sleeveCover
             })
+            onAudiobookListenRequested: request => flow.listenLive(request)
+            onAudioCopyRequested: copy => flow.openVaultListen(copy, vaultCover)
+            onReadRequested: (path, book) => flow.readRequested(path, book)
+            onReadAlongRequested: (ebook, key) => flow.readAlongRequested(ebook, key)
+            onOpenExtensionsRequested: flow.openExtensionsRequested()
+            onBackRequested: flow.back()
+            onMinimizeRequested: flow.minimizeRequested()
+            onFullscreenRequested: flow.fullscreenRequested()
+            onCloseRequested: flow.quitRequested()
 
             Text {
                 anchors.centerIn: parent
@@ -657,45 +418,12 @@ FocusScope {
     }
 
     Component {
-        id: sourcesPage
-        Audiobook.AudiobookSourcesPage {
-            id: sources
-            contentBottomInset: flow.androidDockInset
-            required property Item detail
-            required property var options
-            workTitle: detail.built.title
-            workAuthor: detail.built.authors
-            artwork: detail.coverUrl
-            backdrop: flow.backdrop
-            providerStates: ({ abb: flow.abbEnabled ? { state: "results", rows: options }
-                                                   : { state: "disabled", rows: [] } })
-            recordingStatus: key => { flow.downloadsRevision; return flow.downloadStatus(key).state }
-            onBackRequested: flow.back()
-            onExtensionsRequested: flow.requestAudioBookBay(sources)
-            canListen: !!flow.streams
-            onListenPicked: row => {
-                if (flow.currentPage !== sources || !row.request || !flow.abbEnabled) return
-                flow.back()
-                flow.listenLive(row.request)
-            }
-            onSourcePicked: row => {
-                const request = row.request
-                if (flow.currentPage !== sources || !request || request.sourceKind !== "abb" || !flow.abbEnabled) return
-                const book = detail
-                flow.back()
-                book.submitUpload(request)
-            }
-        }
-    }
-
-    Component {
         id: replacementPage
         Audiobook.AudiobookSourcesPage {
             id: replacement
             contentBottomInset: flow.androidDockInset
             required property var stalled
-            property Item bookDetail: null
-            readonly property bool replacesStalledDownload: !bookDetail
+            readonly property bool replacesStalledDownload: true
             readonly property bool currentFailure: flow.activeDownloads.some(job => job.state === "failed"
                 && job.id === stalled.id && job.attempt === stalled.attempt)
             readonly property bool canSearch: currentFailure && flow.abbEnabled
@@ -712,7 +440,7 @@ FocusScope {
             workTitle: work.title || stalled.title
             workAuthor: FlowData.authorFor(work) || stalled.author
             artwork: work.coverUrl || work.cover || ""
-            backTip: bookDetail ? qsTr("Back to audiobook details") : qsTr("Back to Downloads")
+            backTip: qsTr("Back to Downloads")
             backdrop: flow.backdrop
             providerStates: ({ abb: !currentFailure
                 ? { state: "empty", message: qsTr("This stalled download is no longer in Downloads."), rows: [] }
@@ -777,10 +505,8 @@ FocusScope {
             onExtensionsRequested: flow.requestAudioBookBay(replacement)
             onSourcePicked: row => {
                 if (flow.currentPage !== replacement || !canSearch || !row.request) return
-                if (flow.downloads.replaceStalledDownload(stalled.id, stalled.attempt, row.request)) {
-                    if (bookDetail && !row.request.bundle) bookDetail.chosenUpload = row.request
-                    flow.back()
-                } else selectionError = qsTr("This release could not be queued.")
+                if (flow.downloads.replaceStalledDownload(stalled.id, stalled.attempt, row.request)) flow.back()
+                else selectionError = qsTr("This release could not be queued.")
             }
         }
     }

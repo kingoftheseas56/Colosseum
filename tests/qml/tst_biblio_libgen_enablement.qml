@@ -237,7 +237,7 @@ TestCase {
         compare(item.book.audiobookWorkId, "b")
         compare(item.volumes.length, 2)
         compare(item.localPath, "")
-        compare(item.canReadAndListen, false)
+        compare(item.selectedRecording, "")
     }
     function test_vault_source_keeps_selected_edition_and_checks_availability() {
         const item = page(extensions)
@@ -528,29 +528,26 @@ TestCase {
         const audio = findChild(item, "biblioAudioResults")
         const ebook = findChild(item, "biblioEbookResults")
         const torrents = findChild(item, "biblioTorrentResults")
-        const bookButton = findChild(item, "biblioDownloadBook")
-        const audioButton = findChild(item, "biblioDownloadAudiobook")
+        const button = findChild(item, "biblioSources")
         for (const w of [960, 392]) {
             item.width = w
             wait(40)
-            verify(bookButton.visible && audioButton.visible && !ebook.visible && !audio.visible && !torrents.visible)
-            verify(bookButton.width >= 190 && audioButton.height >= 48)
-            if (w === 392) verify(audioButton.y >= bookButton.height)
-            item.ensureBookItemVisible(bookButton)
+            verify(button.visible && !ebook.visible && !audio.visible && !torrents.visible)
+            item.ensureBookItemVisible(button)
             wait(50)
-            mouseClick(bookButton, bookButton.width / 2, bookButton.height / 2)
-            verify(ebook.visible && torrents.visible && !audio.visible && !bookButton.visible)
+            mouseClick(button, button.width / 2, button.height / 2)
+            verify(ebook.visible && torrents.visible && !audio.visible && !button.visible)
             compare(ebook.width, torrents.width)
             compare(item.providerOptions.join(","), "all,LibGen,Tankorent")
             tryVerify(() => ebook.height > 0 && ebook.y + ebook.height <= torrents.y)
+            findChild(item, "biblioSources_audio").clicked()
+            compare(item.sourceMode, "audio")
+            verify(!ebook.visible && !torrents.visible)
+            findChild(item, "biblioSources_book").clicked()
+            verify(ebook.visible)
             const back = findChild(item, "biblioBookBack")
             mouseClick(back, back.width / 2, back.height / 2)
-            verify(bookButton.visible)
-            item.ensureBookItemVisible(audioButton)
-            wait(50)
-            mouseClick(audioButton, audioButton.width / 2, audioButton.height / 2)
-            verify(audio.visible && !ebook.visible && !torrents.visible)
-            verify(item.closeSources())
+            verify(button.visible)
             verify(!item.closeSources())
         }
     }
@@ -619,7 +616,7 @@ TestCase {
         compare(again.selectedRecording, second.recordingKey)
         pairs.target = again
         pairs.clear()
-        again.readAndListen()
+        findChild(again, "biblioReadAlong").clicked()
         compare(pairs.count, 1)
         compare(pairs.signalArguments[0][0].path, "/fixture/torrent.epub")
         compare(pairs.signalArguments[0][1], second.recordingKey)
@@ -831,61 +828,63 @@ TestCase {
         compare(hashCallbacks.length, 0)
         compare(audiobooks.downloads, 1)
     }
-    function test_audiobook_bridge_line_can_be_activated_by_keyboard() {
+    function test_listen_and_read_along_use_the_known_recording() {
         const item = page(extensions, promptHost.contentItem)
-        const action = findChild(item, "biblioAudiobookBridge")
-        verify(action !== null)
-        verify(!action.visible)
-
         bridgeRoutes.target = item
         bridgeRoutes.clear()
-        item.audiobookBridge = { available: true, workId: "catalogue-work", recordingId: "catalogue-recording",
-                                narrators: "Narrator One and Narrator Two" }
-        compare(action.accessibleName, "Also an audiobook · narrated by Narrator One and Narrator Two")
-        verify(action.visible)
-        compare(action.focusPolicy, Qt.TabFocus)
-        promptHost.requestActivate()
-        tryVerify(function() { return promptHost.active })
-        action.forceActiveFocus(Qt.TabFocusReason)
-        tryVerify(function() { return action.activeFocus })
-        keyClick(Qt.Key_Return)
+        item.audiobookBridge = { workId: "work", recordingKey: "downloaded", narrators: [{ name: "Kate Reading" }, "Michael Kramer"] }
+        compare(findChild(item, "biblioNarrator").text, "Narrated by Kate Reading & Michael Kramer")
+        findChild(item, "biblioPrimaryListen").clicked()
         compare(bridgeRoutes.count, 1)
-        compare(bridgeRoutes.signalArguments[0][0].workId, "catalogue-work")
-        compare(bridgeRoutes.signalArguments[0][0].recordingId, "catalogue-recording")
+        compare(bridgeRoutes.signalArguments[0][0].recordingKey, "downloaded")
     }
-    function test_downloaded_and_legacy_audiobooks_offer_listen() {
-        const item = page(extensions, promptHost.contentItem)
-        const action = findChild(item, "biblioAudiobookBridge")
-        verify(action !== null)
-        bridgeRoutes.target = item
-        bridgeRoutes.clear()
-
-        item.audiobookBridge = { workId: "catalogue-work", recordingKey: "downloaded-recording" }
-        compare(action.accessibleName, "Listen")
-        verify(action.visible)
-        verify(waitForRendering(action))
-        mouseClick(action, action.width / 2, action.height / 2)
-        compare(bridgeRoutes.count, 1)
-        compare(bridgeRoutes.signalArguments[0][0].recordingKey, "downloaded-recording")
-
-        item.audiobookBridge = { recordingKey: "legacy-title-author-key" }
-        compare(action.accessibleName, "Listen")
-        verify(action.visible)
-        verify(waitForRendering(action))
-        mouseClick(action, action.width / 2, action.height / 2)
-        compare(bridgeRoutes.count, 2)
-        compare(bridgeRoutes.signalArguments[1][0].recordingKey, "legacy-title-author-key")
+    Component {
+        id: streamStore
+        QtObject {
+            property int revision: 0
+            property var rows: []
+            function recordingsForWork(key) { return rows }
+            function remember(request) { rows = [request]; ++revision; return true }
+        }
     }
-    function test_catalogue_recording_without_a_narrator_still_has_a_detail_link() {
+    SignalSpy { id: listens; signalName: "audiobookListenRequested" }
+    function test_listen_returns_to_the_last_stream_and_skips_a_failed_one() {
         const item = page(extensions, promptHost.contentItem)
-        const action = findChild(item, "biblioAudiobookBridge")
-        verify(action !== null)
-        item.audiobookBridge = { workId: "catalogue-work", needsChoice: true,
-                                recordings: [{ recordingKey: "first" }, { recordingKey: "second" }] }
-        verify(action.visible)
-        compare(action.accessibleName, "Also an audiobook")
-        item.audiobookBridge = { workId: "catalogue-work", narrators: [{ name: "Kate Reading" }, "Michael Kramer"] }
-        compare(action.accessibleName, "Also an audiobook · narrated by Kate Reading, Michael Kramer")
+        listens.target = item
+        listens.clear()
+        item.audioStreamsRef = createTemporaryObject(streamStore, suite, { rows: [{ recordingKey: "live" }] })
+        findChild(item, "biblioPrimaryListen").clicked()
+        compare(listens.count, 1)
+        compare(listens.signalArguments[0][0].recordingKey, "live")
+        compare(audiobooks.downloads, 0)
+        item.failedStreams = { live: true }
+        compare(item.streamRecording, null)
+    }
+    function test_missing_audiobook_opens_the_audiobook_sources() {
+        enable(true)
+        const item = page(extensions, promptHost.contentItem)
+        item.audioResults
+        item.abLoading = false
+        tryVerify(() => !item.audioSearching)
+        verify(item.audioMissing)
+        const listen = findChild(item, "biblioPrimaryListen")
+        verify(listen.missing && listen.enabled && findChild(item, "biblioReadAlong").missing)
+        listen.clicked()
+        compare(item.sourceMode, "audio")
+    }
+    function test_library_treats_both_halves_as_one_title() {
+        const item = page(extensions)
+        item.book = { id: "audio:work", audiobookWorkId: "work", title: "Offline fixture", author: "Author", cover: "square.jpg" }
+        compare(item.libraryEntry().id, "audiobook:work")
+        compare(item.libraryEntry().type, "audiobook")
+        const saved = [item.pairKey]
+        let added = 0
+        item.collectionRef = { has: (world, id) => saved.includes(id), add: () => ++added }
+        item.collectBook()
+        compare(added, 0)
+        saved.pop()
+        item.collectBook()
+        compare(added, 1)
     }
     function test_tankorent_missing_or_disabled_does_not_search() {
         const item = page(extensions)
@@ -1093,17 +1092,6 @@ TestCase {
         compare(reads.count, 1)
         compare(books.downloads, 0)
         compare(books.deletions, 0)
-    }
-    function test_disabled_stale_choice_cannot_start_download() {
-        enable(true)
-        const item = page(extensions)
-        const gen = item._beginReadIntent()
-        item._openReadChoice([item._candidate("books", edition().md5, "EPUB", "", edition())], gen)
-        enable(false)
-        item.chooseReadSource(item.readChoiceRows[0])
-        compare(books.downloads, 0)
-        compare(books.deletions, 0)
-        verify(!item.pendingReadActive)
     }
     function test_disable_settles_pending_lookup_without_retiring_other_searches() {
         enable(true)

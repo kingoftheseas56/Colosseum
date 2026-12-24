@@ -14,14 +14,18 @@ Rectangle {
     property bool quiet: false
     property string world: ""
     property var entry: null
+    property string twinId: ""      // the same title saved under another id: shows as saved, and goes with it
     signal removeRequested(var entry)
     readonly property bool saved: (Collection.revision,
-        entry && entry.id ? Collection.has(world, String(entry.id)) : false)
+        entry && entry.id ? Collection.has(world, String(entry.id)) || twinId !== "" && Collection.has(world, twinId) : false)
 
     function toggleLibrary() {
         if (!lib.entry || !lib.entry.id) return
         if (lib.saved && lib.world === "theatre") lib.removeRequested(lib.entry)
-        else if (lib.saved) Collection.remove(lib.world, String(lib.entry.id))
+        else if (lib.saved) {
+            for (const id of [String(lib.entry.id), lib.twinId])
+                if (id && Collection.has(lib.world, id)) Collection.remove(lib.world, id)
+        }
         else Collection.add(lib.world, lib.entry)
     }
 

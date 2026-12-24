@@ -198,177 +198,35 @@ TestCase {
     function book(view) {
         view.world.audiobookRequested({ workId: "the-way-of-kings", recordingId: "kramer" })
         const page = view.flow.currentPage
-        compare(page.objectName, "audiobookBookPage")
+        compare(page.objectName, "biblioBookDetail")
         return page
     }
 
-    function sources(view) {
-        const current = view.flow.currentPage
-        compare(current.objectName, "audiobookSourcesPage")
-        return current
-    }
-
-    function rows(view, count) {
-        const page = sources(view)
-        tryVerify(() => page.providerStates.abb.rows.length === count
-            && page.providerStates.abb.state !== "searching")
-        return page.providerStates.abb.rows
-    }
-
-    function pick(view) {
-        const result = rows(view, 1)[0]
-        sources(view).sourcePicked(result)
-    }
-
-    function press(page) { findChild(page, "audiobookPrimaryAction").triggered() }
-
-    function test_download_stays_on_detail_during_lookup_and_can_cancel() {
-        const view = setup([upload(exactHash)])
-        const detail = book(view)
-        view.abb.delaySearch = true
-        press(detail)
-        compare(view.flow.currentPage, detail)
-        compare(detail.primary.label, "Finding downloads…")
-        compare(view.downloads.requests.length, 0)
-        tryCompare(view.abb, "requests", 1)
-        findChild(detail, "audiobookCancelLookup").clicked()
-        compare(view.flow.currentPage, detail)
-        compare(detail.primary.label, "Download")
-        compare(view.abb.cancellations, 1)
-    }
-
-    function test_single_confident_match_downloads_from_detail() {
-        const view = setup([upload(exactHash)])
-        const detail = book(view)
-        press(detail)
-        compare(view.downloads.requests.length, 1)
-        compare(view.downloads.requests[0].recordingKey, recordingKey)
-        compare(view.downloads.requests[0].sourceKind, "abb")
-        compare(view.flow.currentPage, detail)
-    }
-
-    function test_two_matches_recommend_exact_without_downloading() {
-        const view = setup([upload(probableHash, { seeders: 500 }), upload(exactHash, { fileCount: 4 })])
-        press(book(view))
-        const choices = rows(view, 2)
-        compare(view.downloads.requests.length, 0)
-        verify(choices[0].recommended)
-        compare(choices[0].verdict, "exact")
-        compare(choices.filter(row => row.recommended).length, 1)
-        compare(Object.keys(sources(view).providerStates), ["abb"])
-        verify(!sources(view).showTankorent)
-        sources(view).sourcePicked({ request: { sourceKind: "tankorent", recordingKey: recordingKey } })
-        compare(view.downloads.requests.length, 0)
-    }
-
-    function test_uncertain_upload_reports_reason_and_requires_a_tap() {
-        const view = setup([upload(unknownHash, { narrators: ["Another Narrator"] })])
-        press(book(view))
-        verify(rows(view, 1)[0].reason.length > 0)
-        compare(view.downloads.requests.length, 0)
-        pick(view)
-        compare(view.downloads.requests.length, 1)
-        verify(view.downloads.requests[0].recordingKey.endsWith("#src:" + unknownHash))
-    }
-
-    function test_bundle_is_labelled_and_never_automatic() {
-        const view = setup([upload(bundleHash, { bundle: true, bundleCount: 3 })])
-        press(book(view))
-        const row = rows(view, 1)[0]
-        compare(view.downloads.requests.length, 0)
-        verify(row.bundle)
-        compare(row.bundleCount, 3)
-    }
-
-    function test_empty_search_reports_no_matches() {
+    function test_download_completion_and_listen_route() {
         const view = setup([])
         const detail = book(view)
-        press(detail)
-        compare(view.flow.currentPage, detail)
-        compare(findChild(detail, "audiobookLocalStatus").text, "No AudioBookBay matches found.")
-        compare(detail.primary.label, "Download")
-        compare(view.downloads.requests.length, 0)
-    }
-
-    function test_disabled_audiobookbay_opens_extensions_without_lookup() {
-        const view = setup([upload(exactHash)], false)
-        const detail = book(view)
-        compare(detail.primary.label, "Find downloads")
-        press(detail)
-        compare(view.flow.currentPage, detail)
-        compare(view.abb.requests, 0)
-        compare(extensionsSpy.count, 1)
-    }
-
-    function test_back_ignores_old_result_and_error_can_retry() {
-        const view = setup([upload(exactHash)])
-        const detail = book(view)
-        view.abb.delaySearch = true
-        press(detail)
-        tryCompare(view.abb, "requests", 1)
-        const late = view.abb.onSearchDone
-        view.flow.back()
-        verify(!view.flow.active)
-        compare(view.abb.cancellations, 1)
-        const retryDetail = book(view)
-        press(retryDetail)
-        tryCompare(view.abb, "requests", 2)
-        late({ rows: view.abb.rows, page: 1, hasMore: false })
-        compare(retryDetail.primary.kind, "lookup")
-        view.abb.onSearchDone(null, "timeout")
-        compare(retryDetail.primary.label, "Retry")
-        compare(findChild(retryDetail, "audiobookLocalStatus").text, "AudioBookBay took too long to respond.")
-        view.abb.delaySearch = false
-        press(retryDetail)
-        compare(view.downloads.requests.length, 1)
-    }
-
-    function test_download_progress_completion_and_listen_route() {
-        const view = setup([upload(exactHash)])
-        const detail = book(view)
-        press(detail)
-        compare(view.downloads.requests.length, 1)
-        view.downloads.move(recordingKey, 43, 100)
-        compare(detail.primary.label, "Downloading 43%")
-        compare(findChild(detail, "audiobookLocalStatus").text, "")
-        view.downloads.complete(recordingKey, view.downloads.requests[0])
-        compare(detail.primary.label, "Listen")
-        press(detail)
+        view.downloads.complete(recordingKey, { workId: "the-way-of-kings", recordingId: "kramer",
+            pairKey: "the way of kings|brandon sanderson", local: true })
+        tryVerify(() => detail.localRecordings.length === 1)
+        findChild(detail, "biblioPrimaryListen").clicked()
         compare(view.session.opens, [recordingKey])
         const player = view.flow.currentPage
         compare(player.objectName, "audiobookListenPage")
         compare(player.book.title, "The Way of Kings")
-        compare(player.book.seriesLine, "The Stormlight Archive · Book 1")
         compare(player.book.narrators, ["Michael Kramer"])
-        compare(findChild(player, "audiobookPlayerSeries").text, "The Stormlight Archive · Book 1")
         view.flow.back()
         compare(view.flow.currentPage, detail)
     }
 
-    function test_double_press_and_delivery_retry_reuse_the_chosen_upload() {
-        const view = setup([upload(exactHash)])
+    function test_back_leaves_sources_before_the_book() {
+        const view = setup([])
         const detail = book(view)
-        press(detail)
-        press(detail)
-        compare(view.abb.requests, 1)
-        compare(view.downloads.requests.length, 1)
-        view.downloads.fail(recordingKey)
-        compare(detail.primary.label, "Retry")
-        press(detail)
-        compare(view.downloads.requests.length, 2)
-        compare(view.abb.requests, 1)
-        compare(view.downloads.requests[1], view.downloads.requests[0])
-    }
-
-    function test_reopened_detail_uses_native_failure_snapshot() {
-        const view = setup([upload(exactHash)])
-        view.downloads.failureRows = [{ id: recordingKey, workId: "the-way-of-kings", state: "failed" }]
-        view.downloads.failuresChanged()
-        const detail = book(view)
-        compare(detail.primary.label, "Retry")
-        press(detail)
-        compare(view.downloads.requests.length, 1)
-        compare(detail.primary.label, "Downloading")
+        detail.showSources("audio")
+        view.flow.back()
+        compare(view.flow.currentPage, detail)
+        compare(detail.sourceMode, "")
+        view.flow.back()
+        verify(!view.flow.active)
     }
 
     function test_library_routes_downloads_and_bundles_to_player() {
@@ -383,7 +241,7 @@ TestCase {
         view.flow.back()
         compare(view.flow.active, false)
         view.world.audiobookRequested({ workId: local.workId, recordingId: "cast", downloaded: false })
-        compare(view.flow.currentPage.objectName, "audiobookBookPage")
+        compare(view.flow.currentPage.objectName, "biblioBookDetail")
         view.flow.back()
         const key = "bundle#src:" + bundleHash
         const bundle = { recordingKey: key, title: "The Fantasy Bundle", bundle: true, downloaded: true }

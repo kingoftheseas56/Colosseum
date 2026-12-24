@@ -452,8 +452,6 @@ TestCase {
             { tag: "ComicSeriesPage", action: "comicSeries", entry: "mangaChapterContinueKeyboardAction", list: "mangaChapterRow_" },
             { tag: "ComicSeries", action: "western", entry: "mangaChapterContinueKeyboardAction", list: "mangaChapterRow_" },
             { tag: "BiblioBook", action: "book", entry: "biblioPrimaryRead", list: "seriesVolume_" },
-            { tag: "AudiobookBookPage", file: "audiobook/AudiobookBookPage", action: "audiobook",
-                entry: "audiobookPrimaryAction", list: "audiobookSeries_" },
             { tag: "TheatreSeries", action: "theatreSeries", entry: "theatreWatchAction", list: "theatreEpisodeVirtualSpace" },
             { tag: "TheatreSeriesView", action: "theatreSeries", entry: "theatreWatchAction", list: "theatreEpisodeVirtualSpace" },
             { tag: "TheatreSeries-movie", file: "TheatreSeries", action: "theatreSeries", movie: true,
@@ -637,12 +635,13 @@ TestCase {
                 }
             }
             verify(inList(), "Down must reach " + data.list + ", got " + label(focused))
-            if (data.action === "audiobook" || data.action === "book") {
-                keyClick(Qt.Key_Right)
+            if (data.action === "book") {
+                // Down lands on the nearest cover, which can be the last one.
+                keyClick(focused.objectName === data.list + (titles.length - 1) ? Qt.Key_Left : Qt.Key_Right)
                 settle()
                 verify(tv.activeFocusItem !== focused)
                 focused = tv.activeFocusItem
-                verify(inList(), "Right must stay in the series shelf")
+                verify(inList(), "Left and Right must stay in the series shelf")
             }
             if (volumeFlow) {
                 const before = volumeFlow.currentIndex
@@ -659,16 +658,14 @@ TestCase {
                 verify(world.requestEscape(), "close nested Sources before returning to the card")
             } else {
                 const signal = createTemporaryObject(titleActivationSpy, suite, {
-                    target: data.action === "book" || data.action === "audiobook" ? world
+                    target: data.action === "book" ? world
                         : data.volumeMode ? findChild(world, "readingRoomLibrary") : focused,
-                    signalName: { book: "volumeRequested", audiobook: "seriesBookRequested" }[data.action]
-                        || (data.volumeMode ? "readVolumeRequested" : "triggered")
+                    signalName: data.action === "book" ? "volumeRequested" : (data.volumeMode ? "readVolumeRequested" : "triggered")
                 })
                 verify(signal.valid)
                 const selected = focused.objectName.slice(data.list.length)
                 keyClick(Qt.Key_Select)
                 tryCompare(signal, "count", 1)
-                if (data.action === "audiobook") compare(world.workId, selected)
                 if (data.action === "book") compare(signal.signalArguments[0][0].id, titles[Number(selected)].id)
                 if (data.action === "series") {
                     if (volumeFlow) compare(world.openChapterId, "volume-" + (volumeFlow.currentIndex + 1))
@@ -682,8 +679,7 @@ TestCase {
             keyClick(Qt.Key_Back)
             tryCompare(tv, "activeFocusItem", opener)
             compare(route.card.currentIndex, 1)
-            if (data.action === "audiobook") compare(route.titlePage, null)
-            else compare(world.visible, false)
+            compare(world.visible, false)
         } finally { route.destroy() }
     }
 

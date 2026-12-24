@@ -223,7 +223,7 @@ Popup {
                 width: parent.width; height: 30
                 Caption {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: host.readAlongAvailable ? qsTr("Read & Listen") : qsTr("Audiobook")
+                    text: host.readAlongAvailable ? qsTr("Read Along") : qsTr("Audiobook")
                     font.pixelSize: 20; font.weight: Font.DemiBold; color: "#f5f1e9"
                 }
                 Pick {
@@ -236,7 +236,7 @@ Popup {
                 targetName: "readerStartNarration"
                 width: parent.width
                 visible: host.canReadAndListen && !host.readAlongAvailable
-                label: qsTr("Read & Listen")
+                label: qsTr("Read Along")
                 onPicked: { sheet.close(); host.readAndListenToggled() }
             }
             Rectangle {

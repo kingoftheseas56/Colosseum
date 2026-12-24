@@ -92,6 +92,8 @@ Item {
             return "<path d=\"M19 12H5M12 19l-7-7 7-7\"/>";
         case "arrowUp":
             return "<path d=\"M12 19V5M5 12l7-7 7 7\"/>";
+        case "read":
+            return "<path d=\"M3 5c3-1 6-1 9 1 3-2 6-2 9-1v15c-3-1-6-1-9 1-3-2-6-2-9-1Z\"/><path d=\"M12 6v15M6 9h3m-3 4h3m6-4h3m-3 4h3\"/>";
         case "arrowDown":
             return "<path d=\"M12 5v14M19 12l-7 7-7-7\"/>";
         default:

@@ -272,11 +272,11 @@
     },
     {
       "cmd": "ui-wait-for",
-      "label": "durable-fallback proof: the primary Read status becomes \"Ready on this device\" (localPath recovered from Books.downloadedBooks() while live sources are irrelevant \u00e2\u20ac\u201d the exact-value wait that fails when the downloadedBooks fallback is removed)",
+      "label": "durable-fallback proof: the primary Read status becomes \"Book on this device.\" (localPath recovered from Books.downloadedBooks() while live sources are irrelevant \u00e2\u20ac\u201d the exact-value wait that fails when the downloadedBooks fallback is removed)",
       "payload": {
         "object": "biblioPrimaryReadStatus",
         "prop": "text",
-        "value": "Ready on this device",
+        "value": "Book on this device.",
         "timeout_ms": 60000
       },
       "expect": [

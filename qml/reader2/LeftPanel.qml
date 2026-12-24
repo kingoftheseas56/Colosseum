@@ -734,7 +734,7 @@ ReaderOverlay {
                         objectName: "readerReadAndListen"
                         visible: panel.canReadAndListen
                         width: parent.width
-                        label: panel.readAlongAvailable ? qsTr("Read only") : qsTr("Read & Listen")
+                        label: panel.readAlongAvailable ? qsTr("Read only") : qsTr("Read Along")
                         onPicked: panel.readAndListenToggled()
                     }
                     AudioAction {
