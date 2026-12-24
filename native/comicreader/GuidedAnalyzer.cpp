@@ -609,6 +609,19 @@ double belongs(const Box &p, const Box &r) {
     const double overlap = std::max(0., std::min(p[2], r[2]) - std::max(p[0], r[0])) * std::max(0., std::min(p[3], r[3]) - std::max(p[1], r[1]));
     return overlap / ((r[2] - r[0]) * (r[3] - r[1])) - .05 * (std::pow(p[0] + p[2] - r[0] - r[2], 2) + std::pow(p[1] + p[3] - r[1] - r[3], 2));
 }
+// How much of `inner` lies in `outer`.
+double inside(const Box &inner, const Box &outer) {
+    return std::max(0., std::min(inner[2], outer[2]) - std::max(inner[0], outer[0])) * std::max(0., std::min(inner[3], outer[3]) - std::max(inner[1], outer[1]))
+        / ((inner[2] - inner[0]) * (inner[3] - inner[1]));
+}
+// A whole row can be marked as one more panel over the panels in it: it is those panels.
+void dropRows(std::vector<Box> &panels) {
+    for (size_t k = 0; k < panels.size();) {
+        int within = 0; double covered = 0;
+        for (size_t j = 0; j < panels.size(); ++j) if (j != k && inside(panels[j], panels[k]) > .9) { ++within; covered += inside(panels[k], panels[j]); }
+        if (within > 1 && covered > .85) panels.erase(panels.begin() + k); else ++k;
+    }
+}
 int bestPanel(const std::vector<Box> &panels, const Box &region) {
     int best = 0;
     for (int p = 1; p < int(panels.size()); ++p) if (belongs(panels[p], region) > belongs(panels[best], region)) best = p;
@@ -1208,6 +1221,7 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening, bool left
         if (source.isNull()) throw QStringLiteral("The page has no picture.");
         QImage rgb = source.convertToFormat(QImage::Format_RGB888);
         auto panels = m->findPanels(rgb);
+        dropRows(panels);
         std::vector<Box> regions, balloons; std::set<Box> loose;
         m->findLettering(rgb, regions, balloons, loose);
         // The model can mark one block of lettering twice, or a part of it again. Found in a balloon and out of
@@ -1332,6 +1346,18 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening, bool left
         joinTrailing(path, regions, spoken);
         std::vector<std::vector<int>> stops(panels.size());
         for (int g : path) stops[bestPanel(panels, regions[g])].push_back(g);
+        // The last words hanging out over the edge of a silent inset are spoken there, not in the picture around it.
+        // Only the last: the camera would leave a conversation halfway for any others.
+        for (size_t p = 0; p < panels.size(); ++p) if (stops[p].empty()) for (size_t q = 0; q < panels.size(); ++q) {
+            const Box &in = panels[p];
+            if (p == q || inside(in, panels[q]) < .9 || inside(panels[q], in) > .4) continue;
+            while (!stops[q].empty()) {
+                const int g = stops[q].back(); const Box &r = regions[g];
+                if (inside(r, in) < .3 || r[0] < in[0] || r[2] > in[2]) break;
+                stops[p].insert(stops[p].begin(), g);
+                stops[q].pop_back();
+            }
+        }
         for (auto &ids : stops) settleRows(ids, lie);
 
         // Second chance for lettering the first read could not make out: usually words over the art.
