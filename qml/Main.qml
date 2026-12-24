@@ -7596,7 +7596,9 @@ Window {
         visible: win.playerOpen && (!win.nativePlayerControlsAvailable || presentationReady)
         // Spread first construction across event-loop turns. After the first load this Loader stays
         // active forever, preserving the existing warm player/minimize behavior and avoiding churn.
-        asynchronous: true
+        // Except on the native path: a page built over several frames gets drawn before it
+        // can opt in, and mpv will not move to its own window after that.
+        asynchronous: !win.nativePlayerControlsAvailable
         // The ONE production line that selects the backend. Player2Page.qml deliberately exposes the
         // same interface as PlayerPage.qml, so every playerLayer.item.* call site below stays as-is.
         source: win.usePlayer2 ? "player2host/Player2Page.qml" : "PlayerPage.qml"
