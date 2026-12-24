@@ -63,6 +63,13 @@ function colosseumPicks() {
     });
 }
 
+// Whether a resolved wallpaper is one of ours: Silk, Folds or Tide.
+function isColosseum(source, contentStore) {
+    return !!source && colosseumPicks().some(function(pick) {
+        return imageSource(pick, contentStore) === String(source);
+    });
+}
+
 function defaultQueryFor(world) {
     if (world === "Tankoban")
         return "one piece";

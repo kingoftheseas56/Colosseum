@@ -214,7 +214,7 @@ Item {
                 }
             }
 
-            // The poster under the pointer colours the default wallpaper, or it stays still.
+            // The poster under the pointer colours Colosseum's wallpapers, or they stay still.
             Item {
                 id: ambientRow
                 objectName: "wallpaperAmbientToggle"
@@ -238,7 +238,7 @@ Item {
                     }
                     Text {
                         width: parent.width
-                        text: qsTr("Tide takes on the colours of the poster you're on.")
+                        text: qsTr("Silk, Folds and Tide take on the poster's colours.")
                         color: "#b8b2a8"
                         font.pixelSize: 12
                         elide: Text.ElideRight

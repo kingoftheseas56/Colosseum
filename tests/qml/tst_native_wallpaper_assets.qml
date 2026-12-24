@@ -70,6 +70,18 @@ TestCase {
         if (view) { view.destroy(); view = null }
         if (pickerWindow) { pickerWindow.close(); pickerWindow.destroy(); pickerWindow = null }
     }
+    function test_ambient_covers_every_house_wallpaper_and_no_other() {
+        const urls = {}
+        for (const pick of Wallpapers.colosseumPicks()) urls[pick.image_url.substring(3)] = "file:///" + pick.source_id
+        content.assets = urls
+        for (const pick of Wallpapers.colosseumPicks())
+            verify(Wallpapers.isColosseum(Wallpapers.imageSource(pick, content), content), pick.title)
+        verify(Wallpapers.isColosseum(Wallpapers.imageSource(null, content), content))
+        verify(!Wallpapers.isColosseum("https://w.wallhaven.cc/full/x.jpg", content))
+        verify(!Wallpapers.isColosseum("", content))
+        content.assets = ({})
+        verify(!Wallpapers.isColosseum("", content))
+    }
     function test_gallery_uses_content_owner_and_refreshes_on_publication_change() {
         view = gallery.createObject(testCase)
         verify(view !== null)

@@ -503,15 +503,16 @@ Window {
     property bool reducedMotion: false     // single shell motion preference seam for Update surfaces
     readonly property string defaultWallpaperSource: typeof Content !== "undefined"
         ? (Content.generation, Wallpapers.imageSource(null, Content)) : ""
-    property alias ambientPosters: wallpaperSettings.ambientPosters
+    property alias ambientPosters: wallpaperSettings.ambient
     // Only artwork in hand lights the shell. A carousel turning by itself does not.
     function cueArtwork(item, cover) {
         if (!item.highlighted && !item.keyboardSelected && artworkTracker.watchedImage !== item) return
         if (cover && artworkTracker.presented(item)) followPoster(Qt.resolvedUrl(cover, item), item)
     }
-    // The poster in hand lights the default wallpaper everywhere. A wallpaper someone
-    // picked for a world stays as they picked it.
-    readonly property bool ambientOn: ambientPosters && wallpaperSource === defaultWallpaperSource
+    // The poster in hand lights Colosseum's own wallpapers everywhere. One found through
+    // search stays as it was picked.
+    readonly property bool ambientOn: ambientPosters
+        && Wallpapers.isColosseum(wallpaperSource, typeof Content !== "undefined" ? (Content.generation, Content) : null)
     readonly property bool ambientLit: ambientOn && wall.lit
     // Universe artwork lights the page's own painting. Leave the shell's
     // previous poster intact for the return trip.
@@ -875,7 +876,8 @@ Window {
         id: wallpaperSettings
         location: win.profileSettings ? win.phonePreviewSettingsRoot + "wallpapers.ini" : Qt.resolvedUrl("../wallpapers.ini")
         category: "wallpapers"
-        property bool ambientPosters: false
+        // Not "ambientPosters": that key was written as false into settings nobody had changed.
+        property bool ambient: true
         property string homePick: ""
         property string tankobanPick: ""
         property string biblioPick: ""
