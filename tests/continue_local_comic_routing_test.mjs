@@ -15,7 +15,8 @@ const calls = [];
 const context = {
     Sessions: { openOrSwitch: value => calls.push(JSON.parse(JSON.stringify(value))) },
     VideoPresentation: { forEntry: () => ({}) },
-    cancelPendingVinylContinueOpen() {}
+    cancelPendingVinylContinueOpen() {},
+    qsTr: text => text
 };
 context.win = context;
 runInNewContext(functions, context);
@@ -86,4 +87,15 @@ for (const initialLoad of [true, false]) {
         `${initialLoad ? 'Initial load' : 'Active replacement'} must set Vault identity before archivePath triggers resume`);
     count++;
 }
+// Cinematic rolls into the next chapter by itself and keeps its one dock title; reading does not.
+function session(chapter, entryKind, cinematic) {
+    calls.length = 0;
+    context.openComicSession('Spy', 'mal:1', chapter, entryKind, cinematic);
+    return calls[0].target;
+}
+assert.equal(session('c1', '', true).showKey, session('c2', 'manga', true).showKey);
+assert.ok(session('c1', '', true).showKey);
+assert.equal(session('c1', '', false).showKey, undefined);
+assert.equal(session('c1', 'manga', false).entryKind, session('c1', '', false).entryKind);
+count++;
 console.log(`PASS ${count} production Continue routing and initialization cases`);

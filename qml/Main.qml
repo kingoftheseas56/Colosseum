@@ -5320,7 +5320,8 @@ Window {
     function openComicSession(title, seriesId, chapterId, entryKind, cinematic, seriesPage, cover) {
         const target = { "title": title || "", "seriesId": seriesId || "", "chapterId": chapterId || "",
                          "entryKind": entryKind === "tankoban" ? "tankoban" : "" }
-        if (cinematic === true) target.cinematic = true
+        // Cinematic keeps one title a series: it rolls on into the next chapter by itself.
+        if (cinematic === true) Object.assign(target, { cinematic: true, showKey: "cinematic:" + (seriesId || title) })
         if (seriesPage) Object.assign(target, { seriesPage: seriesPage, cover: cover || "" })
         Sessions.openOrSwitch({
             "appType": "tankoban", "contentKind": "comic",
