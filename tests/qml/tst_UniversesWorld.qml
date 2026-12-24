@@ -49,7 +49,7 @@ Item {
             const first = ledger.children[0], next = ledger.children[1]
             compare(first.entry.name, "Attack on Titan")
             compare(first.height, 64)
-            verifyLedgerGeometry(ledger, first, next, 24)
+            verifyLedgerGeometry(ledger, first, next)
 
             revealRow(first)
             const title = findChild(first, "universeLedgerName")
@@ -72,13 +72,13 @@ Item {
             compare(opened.count, 1)
             compare(opened.signalArguments[0][0].name, first.entry.name)
         }
-        function verifyLedgerGeometry(ledger, first, next, inset) {
+        function verifyLedgerGeometry(ledger, first, next) {
             const surface = findChild(world, "universesLedgerSurface")
             compare(ledger.parent, surface)
-            compare(ledger.x, inset)
-            compare(ledger.y, inset)
-            compare(surface.width - ledger.x - ledger.width, inset)
-            compare(surface.height - ledger.y - ledger.height, inset)
+            compare(ledger.x, 0)
+            compare(ledger.y, 0)
+            compare(ledger.width, surface.width)
+            compare(ledger.height, surface.height)
             compare(next.y - first.y - first.height, 24)
             compare(first.width, ledger.width)
             compare(first.height, 64)
@@ -89,7 +89,7 @@ Item {
             const ledger = findChild(world, "universesLedger")
             const row = ledger.children[1]
             verify(waitForRendering(world))
-            verifyLedgerGeometry(ledger, ledger.children[0], row, 16)
+            verifyLedgerGeometry(ledger, ledger.children[0], row)
             revealRow(row, 208)
             const flick = world.pageFlickable
             const pos = row.mapToItem(flick, row.width * 0.5, row.height * 0.5)

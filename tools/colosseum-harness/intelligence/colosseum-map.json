@@ -4773,11 +4773,11 @@
           "name": "Main",
           "path": "qml/Main.qml",
           "confidence": "observed",
-          "responsibility": "Home layout, sequential idle-loaded intro widgets, unified Continue rail and feedback routing.",
+          "responsibility": "Home layout: World Map, unified Continue rail, Universes and feedback routing.",
           "provenance": [
             {
               "path": "qml/Main.qml",
-              "contains": "HomeWidgetCarousel {"
+              "contains": "id: homeWorldMap"
             }
           ]
         },
@@ -7941,10 +7941,10 @@
         "qml/CoverFan.qml"
       ],
       "host": {
-        "path": "qml/Main.qml",
-        "anchor": "HomeWidgetCarousel {",
+        "path": "qml/HomeWidgetCarousel.qml",
+        "anchor": "Bookshelf {",
         "route": "direct",
-        "note": "Bookshelf is one of the Home widget carousel slides (qml/HomeWidgetCarousel.qml); opens Tankoban on title or cover click."
+        "note": "Bookshelf is one of the widget carousel slides. Home opens with the World Map since 2026-12-24 and no longer shows the carousel."
       },
       "related_files": [
         "qml/CatalogueVisualMetrics.js",

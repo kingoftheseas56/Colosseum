@@ -172,7 +172,7 @@ Item {
             const ledger = findChild(shelf, "universesLedger")
             const tabs = findChild(shelf, "homeUniversesTabs")
             const search = findChild(shelf, "universesSearchRow")
-            tryCompare(ledger, "width", data.width - 2 * data.gutter - 32)
+            tryCompare(ledger, "width", data.width - 2 * data.gutter)
             ledger.forceLayout()
             const spines = ledger.children.filter(item => item.entry !== undefined)
             compare(spines.length, shelf.shown.length)

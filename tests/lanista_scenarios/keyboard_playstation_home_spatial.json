@@ -1,6 +1,6 @@
 {
   "name": "keyboard-playstation-home-spatial",
-  "comment": "Isolated fresh-profile keyboard journey through the Home widget, shared Universes and Tributes tabs, ledger and Back.",
+  "comment": "Isolated fresh-profile keyboard journey through the World Map, shared Universes and Tributes tabs, ledger and Back.",
   "steps": [
     {"cmd": "ping", "label": "isolated drive session answers", "expect": [{"path": "gates.drive", "op": "==", "value": "true"}]},
     {"cmd": "ui-wait-for", "label": "boot splash leaves", "payload": {"object": "bootSplash", "prop": "visible", "value": false, "timeout_ms": 60000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
@@ -8,9 +8,11 @@
     {"cmd": "ui-click", "label": "continue locally if the sign-in form is shown", "payload": {"target": "accountSignInContinueLocal"}},
     {"cmd": "ui-wait-for", "label": "Home shell is live", "payload": {"object": "accountHost", "prop": "visible", "value": false, "timeout_ms": 30000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
     {"cmd": "ui-wait-for", "label": "shell holds keyboard ignition at rest", "payload": {"object": "keyboardIgnition", "prop": "activeFocus", "value": true, "timeout_ms": 15000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
-    {"cmd": "ui-wait-for", "label": "the Home widget pager has loaded", "payload": {"object": "homeWidgetPage_0", "prop": "visible", "value": true, "timeout_ms": 30000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
-    {"cmd": "ui-keypress", "label": "Down enters the Home widget", "payload": {"key": "Down"}},
-    {"cmd": "ui-wait-for", "label": "the carousel pager owns focus", "payload": {"object": "homeWidgetPage_0", "prop": "activeFocus", "value": true, "timeout_ms": 15000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
+    {"cmd": "ui-wait-for", "label": "the World Map has loaded", "payload": {"object": "homeWorld_tankoban", "prop": "visible", "value": true, "timeout_ms": 30000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
+    {"cmd": "ui-keypress", "label": "Down enters the World Map", "payload": {"key": "Down"}},
+    {"cmd": "ui-wait-for", "label": "the first land owns focus", "payload": {"object": "homeWorld_tankoban", "prop": "activeFocus", "value": true, "timeout_ms": 15000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
+    {"cmd": "ui-keypress", "label": "Down crosses the map to Vault", "payload": {"key": "Down"}},
+    {"cmd": "ui-wait-for", "label": "Vault owns focus", "payload": {"object": "homeWorld_vault", "prop": "activeFocus", "value": true, "timeout_ms": 15000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
     {"cmd": "ui-keypress", "label": "Down enters the Home section tabs", "payload": {"key": "Down"}},
     {"cmd": "ui-wait-for", "label": "the section tab bar owns focus", "payload": {"object": "homeUniversesTabs", "prop": "activeFocus", "value": true, "timeout_ms": 15000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
     {"cmd": "ui-wait-for", "label": "Universes is selected by default", "payload": {"object": "homeUniverses", "prop": "currentTab", "value": "universes", "timeout_ms": 15000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},

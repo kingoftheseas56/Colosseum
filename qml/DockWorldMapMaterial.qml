@@ -6,8 +6,8 @@ Canvas {
 
     // The chart keeps its own logical coordinates across dock resizes.
     property var lands: null
-    readonly property int chartWidth: 932
-    readonly property int chartHeight: 544
+    property int chartWidth: 932
+    property int chartHeight: 544
 
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()

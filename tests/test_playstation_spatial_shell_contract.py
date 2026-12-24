@@ -14,7 +14,7 @@ def test_home_shell_bridges_topbar_and_content_directionally():
         "homeTopSpatialNav.moveFrom(fromItem, key)",
         "homePageSpatialNav.handle(event)",
         "function focusHomePrimary()",
-        'homePageSpatialNav.focusNamed("homeWidgetPage_"',
+        'focusNamed("homeWorld_tankoban"',
         "keyboardIgnition.ignite(event.key, event.modifiers)",
     ]
     missing = [needle for needle in required if needle not in main]

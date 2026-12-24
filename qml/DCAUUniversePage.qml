@@ -123,8 +123,6 @@ Item {
                             required property var modelData
                             variant: "home"
                             entry: modelData
-                            backdrop: pageBackdrop
-                            track: continueFlick.contentX
                             onResumeRequested: root.continueResumeRequested(modelData)
                             onDetailRequested: root.continueDetailRequested(modelData)
                             onRemoveRequested: if (typeof Progress !== "undefined")
