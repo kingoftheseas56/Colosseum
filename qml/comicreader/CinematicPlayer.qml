@@ -51,12 +51,14 @@ FocusScope {
     property bool bubbles: true                 // speech rises off the page
     property bool drift: true                   // the camera keeps closing in on a held panel
     property bool pageTurn: true                // the leaf turns between spreads
+    property bool shake: true                   // a big drawn sound shakes the camera
     Settings {
         category: "cinematicReading"
         property alias lettering: root.motion
         property alias bubbles: root.bubbles
         property alias drift: root.drift
         property alias pageTurn: root.pageTurn
+        property alias shake: root.shake
     }
     property real opening: 1800                 // ms of loading screen left
     property real ending: -1                    // ms until the next chapter; -1 while reading
@@ -412,7 +414,8 @@ FocusScope {
         }
         readonly property real sheetWidth: leaves.sheetWidth
         readonly property real fit: Math.min(width / sheetWidth, height / 900)
-        readonly property real zoom: view[2]
+        readonly property var blow: Timeline.blow(root.shake && root.pull === 0 ? root.beat : null, root.elapsed)
+        readonly property real zoom: view[2] * blow.scale
         readonly property bool backwards: root.flipTo >= 0 && root.flipTo < root.spread   // the same turn, undone
         readonly property real turned: root.flipTo >= 0 ? (!root.flipping ? 0 : backwards ? 1 - root.flown : root.flown)
             : root.beat && root.beat.turn && root.pageTurn && root.pull === 0
@@ -432,8 +435,8 @@ FocusScope {
             visible: !(root.flipping && root.pageTurn)   // the turning leaf draws the whole book itself
             transformOrigin: Item.TopLeft
             scale: stage.zoom
-            x: stage.width / 2 - scale * Timeline.inside(stage.view[0], scale, stage.width, stage.sheetWidth)
-            y: stage.height / 2 - scale * Timeline.inside(stage.view[1], scale, stage.height, 900)
+            x: stage.width / 2 - scale * Timeline.inside(stage.view[0], scale, stage.width, stage.sheetWidth) + stage.height * stage.blow.x
+            y: stage.height / 2 - scale * Timeline.inside(stage.view[1], scale, stage.height, 900) + stage.height * stage.blow.y
 
             Rectangle {
                 x: (stage.sheetWidth - width) / 2
@@ -545,14 +548,14 @@ FocusScope {
                                                                : sinking ? 1 - Math.min(1, root.elapsed / 240) : 0))
                     readonly property real raised: root.bubbles ? lift : 0
                     visible: lift > 0
-                    x: b && root.sheet ? Timeline.pageX(root.pages, b.page) + cut.box[0] : 0
-                    y: cut.box[1] - height * .03 * raised
+                    x: b && root.sheet ? Timeline.pageX(root.pages, b.page) + cut.box[0] + jolt.x * height : 0
+                    y: cut.box[1] - height * .03 * raised + jolt.y * height
                     width: cut.box[2]; height: cut.box[3]
                     transform: Scale {
                         origin.x: balloon.width / 2
                         // A bubble near the top or bottom grows into the page, not off it.
                         origin.y: balloon.height * Timeline.clamp((balloon.cut.box[1] + balloon.height / 2) / 900, 0, 1)
-                        xScale: (1 + balloon.breath) * (1 + balloon.raised * (.08 + balloon.swell * (Timeline.clamp(420 / balloon.height, 1.1, 1.75) - 1.08)))
+                        xScale: (1 + balloon.jolt.scale) * (1 + balloon.raised * (.08 + balloon.swell * (Timeline.clamp(420 / balloon.height, 1.1, 1.75) - 1.08)))
                         yScale: xScale
                     }
                     Image { id: bubble; anchors.fill: parent; source: balloon.cut.paper; asynchronous: true; mipmap: true; visible: false }
@@ -579,7 +582,7 @@ FocusScope {
                     readonly property real whole: said ? 1 : shown ? 0 : cut.bubble === false ? 1 : root.pull
                     readonly property real faint: Math.max(whole, motion === "Blank" ? 0 : .17 * filled)
                     readonly property real filled: said || shown ? 1 : Timeline.clamp(spoken / 120 + 1, 0, 1)
-                    readonly property real breath: root.bubbles && !said ? Timeline.swell(motion, spans, word, spoken, loud) : 0
+                    readonly property var jolt: root.bubbles && root.shake && !said ? Timeline.jolt(motion, spans, word, spoken, loud) : ({ scale: 0, x: 0, y: 0 })
                     Image { id: lettering; source: balloon.cut.ink; asynchronous: true; mipmap: true; visible: false }
                     Repeater {
                         model: lettering.status === Image.Ready ? balloon.cut.words.length : 0
@@ -801,6 +804,11 @@ FocusScope {
                     objectName: "cinematicPageTurn"
                     kind: "pageTurn"; on: root.pageTurn; accessibleName: qsTr("Turning pages")
                     onTriggered: root.pageTurn = !root.pageTurn
+                }
+                Switch {
+                    objectName: "cinematicShake"
+                    kind: "shake"; on: root.shake; accessibleName: qsTr("Shaking on big sounds")
+                    onTriggered: root.shake = !root.shake
                 }
             }
         }
