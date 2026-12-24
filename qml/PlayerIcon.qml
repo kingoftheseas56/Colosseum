@@ -36,7 +36,8 @@ Item {
         case "mute":           return "volume-x"
         // toolbar actions (semantic audit 2026-07-19): each maps to its true meaning, and the
         // download states + episodes/speed that used to fall through to circle-alert are covered.
-        case "stream":         return "replace"            // switch source
+        case "stream":         return "arrow-left-right"   // switch source ("replace" read as picture-in-picture)
+        case "pip":            return "picture-in-picture-2"
         case "download":       return "download"           // download (idle)
         case "check":          return "circle-check"       // download complete
         case "warning":        return "triangle-alert"     // download error

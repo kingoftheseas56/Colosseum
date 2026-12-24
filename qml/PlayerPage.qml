@@ -5376,6 +5376,12 @@ Item {
         hoverEnabled: true
         // Stays true over the buttons, unlike containsMouse.
         HoverHandler { id: pipHover }
+        // Keeps the buttons readable over a bright scene.
+        Rectangle {
+            anchors.fill: parent
+            color: Qt.rgba(0, 0, 0, 0.45)
+            visible: pipHover.hovered || mpv.pause
+        }
 
         RoundButton {
             anchors.left: parent.left
@@ -7330,6 +7336,17 @@ Item {
                         objectName: "playerSpeedButton"
                         anchors.verticalCenter: parent.verticalCenter
                         visible: !root.barTiny || speedMenu.panelOpen
+                    }
+
+                    RoundButton {
+                        objectName: "playerPipButton"
+                        visible: root.desktopWindowControls && !root.barSnug
+                                 && root.supportsPlayerCapability("pictureInPicture")
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: 40
+                        icon: "pip"
+                        actionLabel: "Picture-in-picture"
+                        onClicked: root.activateOverflowKind("pip")
                     }
 
                     // Fullscreen — relocated here from the top window group so it exists ONCE,

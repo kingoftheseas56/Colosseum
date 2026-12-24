@@ -7603,7 +7603,7 @@ Window {
     WindowContainer {
         // Always there (one pixel, off screen, while idle): mpv needs the window to exist
         // when the player page loads, and a window made on demand arrives a frame too late.
-        readonly property bool playing: win.playerOpen
+        readonly property bool playing: win.playerOpen && win.nativePlayerControlsActive
         visible: win.nativePlayerControlsAvailable && Qt.platform.os === "windows"
         x: !playing ? -1 : win.playerMini ? win.playerMiniRect.x : 0
         y: !playing ? -1 : win.playerMini ? win.playerMiniRect.y : 0
@@ -7668,7 +7668,11 @@ Window {
                 item.miniRequested.connect(function() { win.playerMiniShift = Qt.point(0, 0); win.playerMini = true })
                 item.miniExpandRequested.connect(function() { win.playerMini = false })
                 item.miniDragged.connect(function(dx, dy) {
-                    win.playerMiniShift = Qt.point(win.playerMiniShift.x + dx, win.playerMiniShift.y + dy)
+                    // Stop at the edges, so the next drag moves the card straight away.
+                    const r = win.playerMiniRect, at = win.playerMiniShift
+                    win.playerMiniShift = Qt.point(
+                        at.x + Math.max(-r.x, Math.min(win.width - r.width - r.x, dx)),
+                        at.y + Math.max(-r.y, Math.min(win.height - r.height - r.y, dy)))
                 })
             }
             if (item.playbackRequested)
