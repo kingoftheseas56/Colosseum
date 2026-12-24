@@ -68,7 +68,6 @@ Item {
         case "bubbles":        return "message-circle"
         case "drift":          return "video"
         case "pageTurn":       return "book-open"
-        case "shake":          return "vibrate"
         case "Blank":          return "file"
         case "Voice":          return "audio-lines"
         case "Brush":          return "brush"
