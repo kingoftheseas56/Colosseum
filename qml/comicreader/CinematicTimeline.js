@@ -127,9 +127,9 @@ function build(pages, analysed, was) {
     var known = 0, spent = 0, n, b, cards = titleCards(pages, analysed), fresh = []
     var t = { beats: [], at: [], first: [], total: 0, pages: pages, analysed: analysed, cards: cards, spent: [] }
     function kept(n) {
-        if (!was || was.pages !== pages) return false
+        if (!was || was.pages.length !== pages.length) return false
         for (var q = pages[n].start; q <= pages[n].end; ++q)
-            if (!analysed[q] || was.analysed[q] !== analysed[q] || was.cards[q] !== cards[q]) return false
+            if (was.pages[q].start !== pages[q].start || was.pages[q].end !== pages[q].end || was.pages[q].w !== pages[q].w || !analysed[q] || was.analysed[q] !== analysed[q] || was.cards[q] !== cards[q]) return false
         return true
     }
     for (n = 0; n < pages.length; ++n) {

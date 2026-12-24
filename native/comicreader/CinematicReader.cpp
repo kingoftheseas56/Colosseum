@@ -77,16 +77,21 @@ QSize sizeOf(const CinematicSource &page) {
     return size.isEmpty() ? sizeOf(bytesOf(page)) : size;
 }
 
-QVariantList layout(const QVector<CinematicSource> &sources, int token, bool leftToRight) {
-    QVector<PageMeta> metas(sources.size());
+QVariantList layout(const QVector<QSize> &sizes, const QSet<int> &pending, int token, bool leftToRight) {
+    QVector<PageMeta> metas(sizes.size());
+    double usual = 600;   // the book's own single page, once one is here
+    for (const QSize &size : sizes) if (!size.isEmpty() && !spreadRatioExceeded(size)) {
+        usual = kPageHeight * size.width() / size.height();
+        break;
+    }
     QVariantList out;
     QVector<double> widths;
-    for (int i = 0; i < sources.size(); ++i) {
-        const QSize size = sizeOf(sources[i]);
+    for (int i = 0; i < sizes.size(); ++i) {
+        const QSize size = sizes[i];
         metas[i].index = i;
         metas[i].sourceSize = size;
         metas[i].detectedSpread = !size.isEmpty() && spreadRatioExceeded(size);
-        widths.push_back(size.isEmpty() ? 600 : kPageHeight * size.width() / size.height());
+        widths.push_back(size.isEmpty() ? usual : kPageHeight * size.width() / size.height());
     }
     // The same pairing law the manga reader opens with.
     for (const PairUnit &unit : buildUnits(metas, CouplingPhase::Normal)) {
@@ -95,8 +100,8 @@ QVariantList layout(const QVector<CinematicSource> &sources, int token, bool lef
         const int last = pair ? first + 1 : first;
         const int right = leftToRight ? last : first;   // manga's first page read sits on the right
         for (int i = first; i <= last; ++i)
-            out.append(QVariantMap{{"src", QStringLiteral("image://cinematic/%1/%2").arg(token).arg(i)},
-                                   {"w", widths[i]}, {"start", first}, {"end", last},
+            out.append(QVariantMap{{"src", pending.contains(i) ? QString() : QStringLiteral("image://cinematic/%1/%2").arg(token).arg(i)},
+                                   {"w", widths[i]}, {"start", first}, {"end", last}, {"pending", pending.contains(i)},
                                    {"x", pair && i == right ? widths[first + last - i] : 0.}});
     }
     return out;
@@ -209,8 +214,11 @@ QQuickImageProvider *CinematicReader::createProvider() const { return new Provid
 
 int CinematicReader::open(const QVariantList &pages, int focus, bool leftToRight) {
     QVector<CinematicSource> sources;
+    m_pending.clear();
+    m_sizes.clear();
     for (const QVariant &p : pages) {
         const QVariantMap page = p.toMap();
+        if (page.value("pending").toBool()) m_pending.insert(int(sources.size()));
         const QString archive = page.value("archive").toString(), entry = page.value("entry").toString();
         if (!archive.isEmpty() && !entry.isEmpty()) sources.push_back({archive, entry});
         else sources.push_back({QUrl(page.value("url").toString()).toLocalFile(), {}});
@@ -226,18 +234,33 @@ int CinematicReader::open(const QVariantList &pages, int focus, bool leftToRight
     m_pages = 0;
     m_focus = focus;
     m_leftToRight = leftToRight;
-    m_worker.start([this, sources, token, leftToRight] {
+    m_worker.start([this, sources, token, pending = m_pending] {
         QDir().mkpath(m_cache);
         forgetOldest(m_cache);
-        const QVariantList spreads = layout(sources, token, leftToRight);
-        QMetaObject::invokeMethod(this, [this, token, spreads] {
+        QVector<QSize> sizes(sources.size());
+        for (int i = 0; i < sources.size(); ++i) if (!pending.contains(i)) sizes[i] = sizeOf(sources[i]);
+        QMetaObject::invokeMethod(this, [this, token, sources, sizes, pending] {
             if (token != m_token) return;
-            m_pages = int(spreads.size());
-            emit opened(spreads);
+            m_sizes = sizes;
+            for (int late : pending) if (!m_pending.contains(late)) m_sizes[late] = sizeOf(sources[late]);
+            m_pages = int(sizes.size());
+            emit opened(layout(m_sizes, m_pending, token, m_leftToRight));
             next();
         }, Qt::QueuedConnection);
     });
     return token;
+}
+
+void CinematicReader::arrived(int page) {
+    if (!m_pending.remove(page) || m_sizes.isEmpty()) return;
+    CinematicSource source;
+    {
+        QMutexLocker held(&m_book->lock);
+        source = m_book->pages.value(page);
+    }
+    m_sizes[page] = sizeOf(source);
+    emit laidOut(layout(m_sizes, m_pending, m_token, m_leftToRight));
+    next();
 }
 
 void CinematicReader::setFocus(int page) {
@@ -261,7 +284,7 @@ void CinematicReader::next() {
     if (m_busy) return;
     int page = qMax(0, m_focus);
     while (page < m_pages && m_done.contains(page)) ++page;
-    if (page >= m_pages || page > m_focus + kAhead) return;
+    if (page >= m_pages || page > m_focus + kAhead || m_pending.contains(page)) return;
     CinematicSource source;
     {
         QMutexLocker held(&m_book->lock);

@@ -5,12 +5,17 @@
 #include <QStringList>
 #include <QVector>
 
+class QIODevice;
+
 namespace MangaTankoban {
 
 struct CbzPageEntry
 {
     QString name;
     quint64 uncompressedBytes = 0;
+    quint64 compressedBytes = 0;
+    quint64 offset = 0;        // of the page's own header in the archive
+    bool readable = false;     // stored or deflated, and not encrypted
 };
 
 // imageEntries() proves a file is a well-formed ZIP whose central directory lists
@@ -35,6 +40,9 @@ public:
     static QByteArray readEntry(const QString& archivePath,
                                 const QString& entryName,
                                 QString* error = nullptr);
+    // The same, from an archive that is not a file: an open, random-access device.
+    static QVector<CbzPageEntry> imageEntries(QIODevice& archive, QString* error = nullptr);
+    static QByteArray readEntry(QIODevice& archive, const QString& entryName, QString* error = nullptr);
     static bool writeImagesAtomic(const QString& archivePath,
                                   const QString& sourceDir,
                                   const QStringList& orderedRelativeFiles,

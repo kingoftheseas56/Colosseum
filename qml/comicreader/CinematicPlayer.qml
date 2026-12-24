@@ -19,6 +19,7 @@ FocusScope {
 
     property var core: (typeof CinematicReader !== "undefined") ? CinematicReader : null
     property var store: null                    // hands back a chapter's local pages
+    property var stream: null                   // the store too, when its pages are still arriving
     property var progress: null
     property string seriesTitle: ""
     property string seriesId: ""
@@ -90,6 +91,7 @@ FocusScope {
     readonly property var nextEntry: ComicReaderState.nextEntry(chapters, ComicReaderState.entryIndex(chapters, chapterId))
     readonly property bool nextIsHere: {
         if (!nextEntry || !store) return false
+        if (stream) return stream.holds(String(nextEntry.number))
         const local = store.localPages(String(nextEntry.id))
         return !!local && local.length > 0
     }
@@ -127,8 +129,18 @@ FocusScope {
             chapterId: chapterId, label: chapterLabel, kind: entryKind,
             number: entry && /^[0-9]+(?:\.[0-9]+)?$/.test(String(entry.number)) ? String(entry.number) : ""
         }
+        if (stream) stream.setFocus(startPage)
     }
     property int startPage: 0
+    // Pages still on their way are fetched from the one asked for on.
+    readonly property int wanted: flipTo >= 0 ? flipTo : awaited ? awaited.page : current
+    onWantedChanged: if (stream && loaded) stream.setFocus(wanted)
+    Connections {
+        target: root.stream
+        ignoreUnknownSignals: true
+        function onListed(id) { if (id === root.chapterId) root.load() }
+        function onArrived(id, page) { if (id === root.chapterId && root.core) root.core.arrived(page) }
+    }
     // Its own Continue entry beside the manga reader's, as Read Along keeps one beside the book's.
     readonly property string progressId: "cinematic:" + seriesId
 
@@ -139,6 +151,17 @@ FocusScope {
             root.timeline = Timeline.build(pages, root.analysed)
             root.index = root.timeline.first[pages[root.startPage].start]
             root.core.setFocus(root.current)
+        }
+        // A page arrived. The pairs around a double page move, and what is on screen with them.
+        function onLaidOut(pages) {
+            const held = root.beat, was = root.spread
+            root.pages = pages
+            const fresh = Timeline.build(pages, root.analysed, root.timeline), at = Timeline.relocate(fresh, held)
+            if (fresh.beats[at].key !== held.key) root.elapsed = 0
+            root.timeline = fresh
+            root.index = at
+            if (root.spread !== was) root.leap = null
+            if (root.flipTo >= 0 && !root.flipping) root.flipTo = pages[root.flipTo].start === root.spread ? -1 : pages[root.flipTo].start
         }
         function onPageReady(page, panels) {
             const known = Object.assign({}, root.analysed)
@@ -368,6 +391,7 @@ FocusScope {
         height: 900
         x: page ? Timeline.pageX(root.pages, at) : 0
         source: page ? page.src : ""
+        readonly property bool here: !page || (page.pending !== true && (String(page.src) === "" || status === Image.Ready || status === Image.Error))
     }
     component SpreadArt: Item {
         id: art
@@ -376,7 +400,7 @@ FocusScope {
         readonly property int last: lead ? lead.end : -1
         readonly property real sheetWidth: lead ? Timeline.sheetWidth(lead, root.pages) : 1200
         readonly property real bookWidth: lead ? Timeline.spreadWidth(lead, root.pages) : 1200
-        readonly property bool ready: !lead || (one.status !== Image.Loading && two.status !== Image.Loading)
+        readonly property bool ready: !lead || (one.here && two.here)
         width: sheetWidth
         height: 900
         PageArt { id: one; at: art.lead ? art.first : -1 }
@@ -1020,6 +1044,34 @@ FocusScope {
                     c.stroke()
                 }
             }
+        }
+    }
+
+    // The show, or a leaf being turned, has caught up with the download.
+    readonly property bool starved: !!stream && opening <= 0 && loaded && !ended
+        && (paused ? flipTo >= 0 && !flipping : !stage.leaves.ready || !!awaited || waiting
+            || (!nextRead && elapsed >= beat.travel + 400) || (beat.turn && !stage.upcoming.ready))
+    Rectangle {
+        objectName: "cinematicStarved"
+        anchors.centerIn: parent
+        width: 72; height: 72; radius: 36
+        color: "#b814151a"
+        opacity: root.starved && !hungry.running ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 260 } }
+        Timer { id: hungry; interval: 900 }
+        Connections { target: root; function onStarvedChanged() { if (root.starved) hungry.restart() } }
+        Canvas {
+            anchors.centerIn: parent
+            width: 40; height: 40
+            onPaint: {
+                const c = getContext("2d")
+                c.reset()
+                c.lineWidth = 3; c.lineCap = "round"; c.strokeStyle = "white"
+                c.arc(20, 20, 17, 0, 1.5 * Math.PI)
+                c.stroke()
+            }
+            RotationAnimator on rotation { running: root.starved; from: 0; to: 360; duration: 1100; loops: Animation.Infinite }
         }
     }
 

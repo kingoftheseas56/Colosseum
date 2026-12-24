@@ -16,6 +16,9 @@ TestCase {
         property int focus: -1
         signal opened(var pages)
         signal pageReady(int page, var panels)
+        signal laidOut(var pages)
+        property var came: []
+        function arrived(page) { came = came.concat([page]) }
         property bool leftToRight: false
         function open(pages, at, western) { focus = at; leftToRight = western; return ++ticket }
         function setFocus(page) { focus = page }
@@ -42,6 +45,90 @@ TestCase {
         }
     }
     SignalSpy { id: next; signalName: "nextRequested" }
+    // A volume whose pages are still arriving.
+    QtObject {
+        id: river
+        property bool known: false
+        property int focus: -1
+        signal listed(string id)
+        signal arrived(string id, int page)
+        function localPages(id) { return known ? [{ pending: true }, { pending: true }, { pending: true }, { pending: true }, { pending: true }] : [] }
+        function setFocus(page) { focus = page }
+        function holds(number) { return number === "2" }
+    }
+    // Five single pages, those in `here` with a picture; `wide` is a double page.
+    function flow(here, wide) {
+        const ink = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='900'/>"
+        const units = wide === 1 ? [[0, 0], [1, 1], [2, 3], [4, 4]] : [[0, 0], [1, 2], [3, 4]], out = []
+        for (const [a, b] of units) for (let n = a; n <= b; ++n)
+            out.push({ src: here.includes(n) ? ink : "", w: n === wide ? 1200 : 600, start: a, end: b, x: b > a && n === a ? 600 : 0, pending: !here.includes(n) })
+        return out
+    }
+    function streamed() {
+        river.known = false; river.focus = -1; engine.came = []
+        const p = createTemporaryObject(player, test, { stream: river, store: river })
+        verify(p.opening > 0 && !p.loaded, "the loading screen is up before anything is here")
+        wait(60)
+        river.known = true
+        river.listed("another")
+        verify(!p.loaded, "another volume's list is not this one's")
+        river.listed("c1")
+        engine.opened(flow([]))
+        return p
+    }
+    function test_a_streamed_volume_waits_for_its_pages() {
+        const p = streamed()
+        const starved = findChild(p, "cinematicStarved")
+        compare(p.pages.length, 5)
+        p.opening = 20
+        wait(150)
+        verify(p.opening > 0, "nothing plays while the first page is on its way")
+        compare(starved.opacity, 0)                 // the loading screen says it already
+        river.arrived("c1", 0)
+        compare(engine.came, [0])
+        engine.laidOut(flow([0])); engine.pageReady(0, panels)
+        tryCompare(p, "opening", 0)
+        p.go(p.timeline.first[1] - 1)               // the first page is done and the leaf wants to turn
+        p.elapsed = p.beat.travel + 380
+        tryCompare(p, "starved", true)
+        tryVerify(() => starved.opacity === 1, 3000, "it says it is waiting")
+        compare(p.current, 0)
+        engine.laidOut(flow([0, 1])); engine.pageReady(1, panels)
+        compare(p.current, 0)
+        engine.laidOut(flow([0, 1, 2])); engine.pageReady(2, panels)
+        tryCompare(p, "current", 1, 8000)
+        tryCompare(p, "starved", false)
+        compare(river.focus, 1)
+    }
+    function test_a_jump_fetches_from_there() {
+        const p = streamed()
+        engine.laidOut(flow([0])); engine.pageReady(0, panels)
+        p.opening = 0
+        p.playing = false
+        tryCompare(p, "pull", 1)
+        p.seek(3)
+        compare(river.focus, 3)                     // asked for at once, though the leaf cannot turn yet
+        wait(300)
+        compare(p.current, 0)
+        verify(p.starved)
+        engine.laidOut(flow([0, 3, 4]))
+        tryCompare(p, "current", 3, 4000)
+        compare(p.starved, false)
+    }
+    function test_a_double_page_that_arrives_moves_the_pairs() {
+        const p = streamed()
+        engine.laidOut(flow([0, 1, 2])); for (const n of [0, 1, 2]) engine.pageReady(n, panels)
+        p.opening = 0
+        p.playing = false
+        tryCompare(p, "pull", 1)
+        p.go(p.timeline.first[2])
+        compare(p.spread, 1)
+        engine.laidOut(flow([0, 1, 2], 1))
+        compare(p.current, 2)
+        compare(p.spread, 2)
+        compare(p.timeline.beats.length, p.timeline.at.length)
+        verify(p.nextIsHere, "the pack holds the next volume")
+    }
     readonly property var spreads: [{ src: "", w: 600, start: 0, end: 0, x: 0 }, { src: "", w: 600, start: 1, end: 1, x: 0 },
         { src: "", w: 600, start: 2, end: 3, x: 600 }, { src: "", w: 600, start: 2, end: 3, x: 0 }]
     readonly property var panels: [{ box: [0, 0, 600, 450], lines: [{ words: [[0, 300]], trails: false }] }, { box: [0, 450, 600, 450], lines: [] }]

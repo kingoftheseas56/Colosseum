@@ -62,15 +62,15 @@ QString zipError(mz_zip_archive& zip)
 
 // Qt's file engines also open Android content:// documents and Qt resources.
 // Keep the authorized source open for this operation; no permanent copy is needed.
-bool openReader(mz_zip_archive& zip, QFile& source)
+bool openReader(mz_zip_archive& zip, QIODevice& source)
 {
-    if (!source.open(QIODevice::ReadOnly) || source.isSequential() || source.size() < 0) {
+    if ((!source.isOpen() && !source.open(QIODevice::ReadOnly)) || source.isSequential() || source.size() < 0) {
         mz_zip_set_last_error(&zip, MZ_ZIP_FILE_OPEN_FAILED);
         return false;
     }
     zip.m_pIO_opaque = &source;
     zip.m_pRead = [](void* opaque, mz_uint64 offset, void* buffer, size_t count) -> size_t {
-        auto& file = *static_cast<QFile*>(opaque);
+        auto& file = *static_cast<QIODevice*>(opaque);
         if (offset > mz_uint64(std::numeric_limits<qint64>::max())
             || count > size_t(std::numeric_limits<qint64>::max())
             || !file.seek(qint64(offset)))
@@ -132,9 +132,14 @@ bool CbzArchive::isAcceptedImageEntryName(const QString& name)
 
 QVector<CbzPageEntry> CbzArchive::imageEntries(const QString& archivePath, QString* error)
 {
+    QFile source(archivePath);
+    return imageEntries(source, error);
+}
+
+QVector<CbzPageEntry> CbzArchive::imageEntries(QIODevice& source, QString* error)
+{
     QVector<CbzPageEntry> result;
     mz_zip_archive zip{};
-    QFile source(archivePath);
     if (!openReader(zip, source)) {
         setError(error, QStringLiteral("cannot open CBZ: %1").arg(zipError(zip)));
         return result;
@@ -151,7 +156,8 @@ QVector<CbzPageEntry> CbzArchive::imageEntries(const QString& archivePath, QStri
         const QString name = QString::fromUtf8(stat.m_filename);
         if (!imageNameAccepted(name))
             continue;
-        result.append(CbzPageEntry{name, static_cast<quint64>(stat.m_uncomp_size)});
+        result.append(CbzPageEntry{name, stat.m_uncomp_size, stat.m_comp_size, stat.m_local_header_ofs,
+                                   stat.m_is_supported && !stat.m_is_encrypted});
     }
     mz_zip_reader_end(&zip);
 
@@ -173,8 +179,13 @@ QByteArray CbzArchive::readEntry(const QString& archivePath,
                                  const QString& entryName,
                                  QString* error)
 {
-    mz_zip_archive zip{};
     QFile source(archivePath);
+    return readEntry(source, entryName, error);
+}
+
+QByteArray CbzArchive::readEntry(QIODevice& source, const QString& entryName, QString* error)
+{
+    mz_zip_archive zip{};
     if (!openReader(zip, source)) {
         setError(error, QStringLiteral("cannot open CBZ: %1").arg(zipError(zip)));
         return {};

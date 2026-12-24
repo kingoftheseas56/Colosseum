@@ -1215,6 +1215,7 @@ find_path(COLOSSEUM_ONNX_HEADER onnxruntime_c_api.h NO_DEFAULT_PATH
     PATHS "${CMAKE_CURRENT_BINARY_DIR}/readalong" "${CMAKE_CURRENT_BINARY_DIR}/cinematic")
 if(WIN32 AND COLOSSEUM_ONNX_HEADER)
     target_sources(colosseum PRIVATE
+        engine/MangaVolumeStream.cpp engine/MangaVolumeStream.h
         comicreader/CinematicReader.cpp comicreader/CinematicReader.h
         comicreader/GuidedAnalyzer.cpp comicreader/GuidedAnalyzer.h)
     set_property(SOURCE main.cpp APPEND PROPERTY COMPILE_DEFINITIONS COLOSSEUM_CINEMATIC)
@@ -1223,6 +1224,13 @@ if(WIN32 AND COLOSSEUM_ONNX_HEADER)
         ../tests/comicreader_guided_harness.cpp comicreader/GuidedAnalyzer.cpp comicreader/GuidedAnalyzer.h)
     target_include_directories(comicreader_guided_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(comicreader_guided_harness PRIVATE Qt6::Core Qt6::Gui)
+    # Run it with tests/manga_volume_stream.py.
+    add_executable(manga_volume_stream_harness EXCLUDE_FROM_ALL
+        ../tests/manga_volume_stream_harness.cpp engine/MangaVolumeStream.cpp engine/MangaVolumeStream.h
+        engine/CbzArchive.cpp torrent/MangaVolumeFilePicker.cpp torrent/MangaVolumeIdentity.cpp player/streamserver.cpp player/streamserver.h
+        third_party/miniz/miniz.c)
+    target_include_directories(manga_volume_stream_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(manga_volume_stream_harness PRIVATE Qt6::Core Qt6::Network)
     add_executable(comicreader_cinematic_harness EXCLUDE_FROM_ALL
         ../tests/comicreader_cinematic_harness.cpp
         comicreader/CinematicReader.cpp comicreader/CinematicReader.h

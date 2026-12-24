@@ -141,6 +141,9 @@ void installPlutoPaper(QQmlEngine &, LiveNarration *);
 #endif
 #endif
 #include "engine/MangaTankobanService.h"
+#ifdef COLOSSEUM_CINEMATIC
+#include "engine/MangaVolumeStream.h"
+#endif
 #include "engine/LocalLaunch.h"
 #include "engine/VaultPageStore.h"
 #include "comicreader/ComicReaderPdf.h"
@@ -1563,6 +1566,12 @@ int main(int argc, char *argv[]) {
     stream->setForegroundProbe([platformRuntime]() { return platformRuntime->foreground(); });
 #endif
     engine.rootContext()->setContextProperty(QStringLiteral("Stream"), stream);
+#ifdef COLOSSEUM_CINEMATIC
+    // Cinematic Reading plays a volume out of its torrent, page by page.
+    engine.rootContext()->setContextProperty(QStringLiteral("VolumeStream"),
+        new MangaTankoban::MangaVolumeStream(stream,
+            QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/cinematic-volumes"), &backendServices));
+#endif
     // Warm the torrent engine shortly AFTER the window is up -- not during launch, and no longer
     // lazily on the first play. Lazy-on-play made every session pay the engine's cold start (DHT
     // bootstrap + tracker announce + handshake + unchoke) at the exact moment Play was pressed, which

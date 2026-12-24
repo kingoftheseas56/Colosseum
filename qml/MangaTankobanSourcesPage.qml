@@ -203,6 +203,9 @@ Item {
     // Arc 19: a consume-originated pick hands its exact identity back to MangaSeries;
     // user dismissal cancels only the auto-open intent, never the native acquisition.
     signal consumeReady(string volumeId, int intentGeneration)
+    // Set by a page that can read a volume straight out of its torrent: a pick is handed over, not downloaded.
+    property bool streaming: false
+    signal streamRequested(string volumeId, string infoHash, string release)
     // A finished pick opens from its row (the series page opens the volume).
     signal openRequested(string volumeId)
     signal consumeAbandoned(string volumeId, int intentGeneration)
@@ -546,6 +549,12 @@ Item {
         if (!sheet.sourcesEnabled || !modelData || modelData.enabled === false) return
         var hash = String(modelData.infoHash || "")
         if (!hash || hash === pickedHash) return
+        if (sheet.streaming && !sheet.isBatch) {
+            const volumeId = String(context.volumeId)
+            hide(false)
+            streamRequested(volumeId, hash, String(modelData.releaseTitle || ""))
+            return
+        }
         var s = sheet.serviceObject
         // Detach before cancelling: native cancel emits removed synchronously. That
         // signal must not start a failure beat for the pick we're replacing.

@@ -661,8 +661,54 @@ Item {
         else page.readPrimary()
         page.cinematicNext = false
     }
+    // A volume that is not on this device plays out of its torrent, its pages arriving behind the player.
+    // One that cannot be read that way is downloaded whole, as before.
+    property var volumeStreamRef: (typeof VolumeStream !== "undefined") ? VolumeStream : null
+    property string streamedVolumeId: ""
+    property string _streamHash: ""
+    property string _streamRefused: ""          // the volume that has to be downloaded
+    function _volumeNumber(id) {
+        const row = page._volumeRow(id)
+        return row ? String(row.number) : (/:volume:([^:]+)$/.exec(id) || ["", ""])[1]
+    }
+    function _streamVolume(id, hash, release) {
+        page._invalidateReadIntent()
+        page.streamedVolumeId = id
+        page._streamHash = hash
+        page._cinematicTarget = id
+        page.volumeStreamRef.open(id, page._volumeNumber(id), hash, release || "")
+        page._openVolume(id)
+        if (typeof Collection !== "undefined") Collection.add("tankoban", page.collectionEntry())
+    }
+    // Where this volume can be streamed from without asking: the torrent it was last read from, or the
+    // pack being read now.
+    function _knownStream(id) {
+        if (!page.volumeStreamRef || page._streamRefused === id || page._inFlightVolumeState(page._volumeState(id))) return ""
+        return page.volumeStreamRef.source(id)
+            || (page._streamHash.length && page.volumeStreamRef.holds(page._volumeNumber(id)) ? page._streamHash : "")
+    }
+    Connections {
+        target: page.volumeStreamRef
+        ignoreUnknownSignals: true
+        function onFailed(volumeId, reason) {
+            const id = String(volumeId)
+            if (id !== page.streamedVolumeId || page.openChapterId !== id) return
+            const hash = page._streamHash
+            page.openChapterId = ""
+            page._streamRefused = id
+            page._cinematicTarget = id
+            page._beginReadIntent(id, false)
+            page.tankobanVolumesRef.downloadNyaa(id, hash)
+            if (page._inFlightVolumeState(page._volumeState(id))) return
+            page.cinematicNext = true           // a source remembered from another day: pick one again
+            page._readVolume(id)
+            page.cinematicNext = false
+        }
+    }
+    Component.onDestruction: if (page.volumeStreamRef && page.streamedVolumeId.length) page.volumeStreamRef.close(page.streamedVolumeId)
+
     function _cinematicCross(id) {
-        const here = page.openEntryKind === "tankoban" ? page._volumeState(id) === "ready"
+        const here = page.openEntryKind === "tankoban" ? page._volumeState(id) === "ready" || !!page._knownStream(id)
             : String((page.downloadsRef.statusOf(id) || ({})).state || "") === "done"
         if (!here) page.openChapterId = ""      // back to the list while it downloads
         page.cinematicNext = true
@@ -976,6 +1022,9 @@ Item {
             return
         }
 
+        const stream = page._cinematicTarget === id ? page._knownStream(id) : ""
+        if (stream) { page._streamVolume(id, stream, ""); return }
+
         var generation = page._beginReadIntent(id, false)
         // A volume waiting for its file to be picked opens its sources to ask.
         if (state !== "choosing" && page._inFlightVolumeState(state)) return
@@ -1032,7 +1081,7 @@ Item {
         for (var i = 0; i < ents.length; i++)
             if (String(ents[i].id) === id) { lbl = ents[i].name; break }
         page.openEntryKind = "tankoban"                       // set BEFORE the id (store/model bind on it)
-        page.openChapterLabel = lbl.length ? lbl : ("Vol. " + id)
+        page.openChapterLabel = lbl.length ? lbl : ("Vol. " + (page._volumeNumber(id) || id))
         page._chooseReader(id)
         page.openChapterId = id
     }
@@ -1059,10 +1108,13 @@ Item {
             page._invalidateReadIntent()
             page._openVolume(id)
         } else if (page._volumeRow(id) || page._inFlightVolumeState(state)) {
+            page.cinematicNext = page._cinematicTarget === id   // asked for once more in there
             page._readVolume(id)
         } else {
             const match = /^tankoban:.+:volume:([^:]+)$/.exec(id)
             if (!match) return
+            const stream = page._cinematicTarget === id ? page._knownStream(id) : ""
+            if (stream) { page._streamVolume(id, stream, ""); return }
             page._invalidateReadIntent()
             page._openSources({ volumeId: id, number: match[1], title: "", cover: page.cover })
         }
@@ -1634,6 +1686,10 @@ Item {
     property string openChapterLabel: ""
     onOpenChapterIdChanged: {
         if (!page.openChapterId.length) page.cinematic = false
+        if (page.streamedVolumeId.length && page.openChapterId !== page.streamedVolumeId) {
+            page.volumeStreamRef.close(page.streamedVolumeId)
+            page.streamedVolumeId = ""
+        }
         if (!page.openChapterId.length && page._usingLiveReader && !page.pendingReadChapterId.length)
             page._clearPendingChapterRead()
     }
@@ -1700,7 +1756,8 @@ Item {
             // "Chapter 5: Name" splits into its two lines; otherwise the catalogue may know the name.
             readonly property var named: /^(.*?\d[\d.]*)\s*[:\u2013\u2014-]\s*(.+)$/.exec(page.openChapterLabel)
             focus: true
-            store: page.openEntryKind === "tankoban" ? page.tankobanVolumesRef : page.downloadsRef
+            stream: page.streamedVolumeId.length && page.streamedVolumeId === page.openChapterId ? page.volumeStreamRef : null
+            store: stream || (page.openEntryKind === "tankoban" ? page.tankobanVolumesRef : page.downloadsRef)
             progress: page.progressRef
             seriesTitle: page.seriesTitle
             seriesId: page.seriesId
@@ -1737,6 +1794,9 @@ Item {
         anchors.fill: parent
         z: 70
         backdrop: page.backdrop
+        streaming: !!page.volumeStreamRef && String(context?.intent || "") === "consume"
+            && page._cinematicTarget === String(context?.volumeId || "") && page._streamRefused !== page._cinematicTarget
+        onStreamRequested: (volumeId, infoHash, release) => page._streamVolume(volumeId, infoHash, release)
         onConsumeReady: (volumeId, generation) => page._completePendingRead(volumeId, generation)
         onOpenRequested: volumeId => page._readVolume(volumeId)
         onConsumeAbandoned: (volumeId, generation) => {

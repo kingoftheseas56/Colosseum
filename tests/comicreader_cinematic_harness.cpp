@@ -107,5 +107,35 @@ int main(int argc, char **argv) {
         reader.close(ticket);
         expect(provider->requestImage(id, &size, {}).isNull(), "a closed chapter's pictures are not served");
     }
+    {   // pages still arriving: the third one turns out to be a double page
+        QTemporaryDir coming;
+        const QImage art(QUrl(pages[0].toMap().value("url").toString()).toLocalFile());
+        QVariantList late;
+        for (int i = 0; i < 6; ++i)
+            late.append(QVariantMap{{"url", QUrl::fromLocalFile(coming.filePath(QString::number(i) + ".png")).toString()}, {"pending", true}});
+        const auto deliver = [&](int i) { art.scaled(i == 2 ? 1400 : 640, 960).save(coming.filePath(QString::number(i) + ".png")); };
+        CinematicReader reader(pack, runtime, cache.path());
+        QVariantList spreads;
+        QList<int> ready;
+        QObject::connect(&reader, &CinematicReader::opened, &app, [&](const QVariantList &s) { spreads = s; });
+        QObject::connect(&reader, &CinematicReader::laidOut, &app, [&](const QVariantList &s) { spreads = s; });
+        QObject::connect(&reader, &CinematicReader::pageReady, &app, [&](int p, const QVariantList &) { ready.append(p); });
+        const int ticket = reader.open(late, 0);
+        deliver(1);
+        reader.arrived(1);   // before the chapter was even laid out
+        expect(until([&] { return !spreads.isEmpty(); }, 20000) && spreads[0].toMap().value("pending").toBool()
+               && !spreads[1].toMap().value("pending").toBool() && spreads[0].toMap().value("src").toString().isEmpty(), "a page that is not here has no picture");
+        until([] { return false; }, 400);
+        expect(ready.isEmpty() && spreads[2].toMap().value("end").toInt() == 3, "nothing is read before the first page is here");
+        deliver(0); reader.arrived(0);
+        expect(until([&] { return ready.size() == 2; }, 60000) && ready == QList<int>({0, 1}), "pages are read as they come, in order, up to the missing one");
+        deliver(2); reader.arrived(2);
+        expect(spreads[2].toMap().value("end").toInt() == 2
+               && spreads[2].toMap().value("w").toDouble() > 1200, "a double page that arrives stands alone and moves the pairs");
+        reader.arrived(2);
+        reader.arrived(99);
+        expect(until([&] { return ready.contains(2); }, 60000), "and is read");
+        reader.close(ticket);
+    }
     return failures;
 }
