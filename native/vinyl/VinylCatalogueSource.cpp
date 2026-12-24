@@ -1,4 +1,5 @@
 #include "VinylCatalogueSource.h"
+#include "torrent/MusicTorrentMatcher.h"
 #include "VinylPlaybackRecording.h"
 #include "CollectionStore.h"
 #include <QJsonDocument>
@@ -70,9 +71,13 @@ namespace {
 QVariantMap musicIntent(const QVariantMap &album,const QVariantMap &track,int number){
     const auto artists=track.value("artists",album.value("artists")).toStringList();
     const auto type=album.value("type").toString();
-    return {{"artist",artists.value(0)},{"album",type=="Song"||type=="Playlist"?QVariant(QString()):album.value("title")},{"title",track.value("title")},
-        {"trackNumber",track.value("trackNumber",number)},{"discNumber",track.value("discNumber",0)},
-        {"durationMs",qRound64(track.value("seconds").toDouble()*1000)},{"releaseYear",album.value("year").toInt()}};
+    // A song or playlist card isn't the release: its name and row order say nothing about the album.
+    const bool release=type!="Song"&&type!="Playlist";
+    auto name=(release?album.value("title"):track.value("albumName")).toString();
+    if(!release&&MusicTorrentMatcher::sameTitle(name,track.value("title").toString()))name.clear(); // a single
+    return {{"artist",artists.value(0)},{"album",name},{"title",track.value("title")},
+        {"trackNumber",track.value("trackNumber",release?number:0)},{"discNumber",track.value("discNumber",0)},
+        {"durationMs",qRound64(track.value("seconds").toDouble()*1000)},{"releaseYear",release?album.value("year").toInt():0}};
 }
 bool validArtistContinuation(const QVariant &value,bool requireParams){
     if(value.metaType().id()!=QMetaType::QVariantMap)return false;
@@ -250,7 +255,9 @@ int VinylCatalogueSource::request(const QString &lane,const QString &operation,c
         local=false;remoteValue=options.value("videoId").toString();
         if(!QRegularExpression("^[A-Za-z0-9_-]{11}$").match(remoteValue).hasMatch())return -1;
     }
-    if(operation=="resolve"&&lane=="play"&&!local&&selectedSource.toString()=="torrent"&&m_torrent&&m_remoteTracks.contains(value)){
+    const bool preparing=operation=="resolve"&&lane=="prepare-next"&&selectedSource.toString()=="torrent";
+    if(preparing&&(local||!m_torrent||!m_remoteTracks.contains(value)))return -1;
+    if(operation=="resolve"&&(lane=="play"||preparing)&&!local&&selectedSource.toString()=="torrent"&&m_torrent&&m_remoteTracks.contains(value)){
         auto intent=m_remoteTracks.value(value);
         const auto browseId=options.value("browseId").toString();
         if(!browseId.isEmpty()){
@@ -261,9 +268,11 @@ int VinylCatalogueSource::request(const QString &lane,const QString &operation,c
             }
             if(!found)return -1;
         }
+        if(preparing)intent["prepare"]=true;
         int transport=-1;
         if(!QMetaObject::invokeMethod(m_torrent,"resolve",Qt::DirectConnection,Q_RETURN_ARG(int,transport),Q_ARG(QVariantMap,intent))||transport<0)return -1;
         m_pending.insert(lane,{id,transport,false,operation,value,true,{}});
+        if(preparing)return id; // YouTube resolves as always if this song is not ready in time
         // Resolve, but do not play, YouTube while the preferred torrent gets its
         // short head start. Playback URLs remain ephemeral and request-scoped.
         const int fallback=m_provider->requestPayload("playFallback","resolve",remoteValue,remoteOptions);
@@ -349,20 +358,22 @@ void VinylCatalogueSource::accept(const QString &lane,int id,const QVariant &dat
     emit completed(lane,pending.id,result,error);
 }
 void VinylCatalogueSource::torrentCompleted(int requestId,const QVariantMap &data,const QString &error){
-    const auto it=m_pending.find("play");
+    const QString lane=m_pending.value("prepare-next").torrent&&m_pending.value("prepare-next").transportId==requestId?"prepare-next":"play";
+    const auto it=m_pending.find(lane);
     if(sender()!=m_torrent||it==m_pending.end()||!it->torrent||it->transportId!=requestId)return;
     if(error.isEmpty()&&data.value("provider")=="torrent"&&!data.value("url").toString().isEmpty()){
         const auto pending=*it;m_pending.erase(it);auto result=data;result["trackId"]=pending.value;
         m_provider->cancel("playFallback");
-        emit completed("play",pending.id,result,{});return;
+        emit completed(lane,pending.id,result,{});return;
     }
+    if(lane=="prepare-next"){const auto id=it->id;m_pending.erase(it);emit completed(lane,id,{},error);return;}
     it->torrent=false;it->fallbackReason=error.isEmpty()?QStringLiteral("The torrent source returned no playable file."):error;
     it->transportId=it->fallbackTransportId;
     if(it->transportId<0){const auto pending=*it;m_pending.erase(it);emit completed("play",pending.id,{},"The fallback source is unavailable.");}
     else if(it->fallbackReady){const auto pending=*it;accept("play",pending.transportId,pending.fallbackData,pending.fallbackError,false);}
 }
 void VinylCatalogueSource::cancel(const QString &lane){
-    m_pending.remove(lane);if(lane=="play"&&m_torrent)QMetaObject::invokeMethod(m_torrent,"cancel",Qt::DirectConnection);
+    const bool torrent=m_pending.take(lane).torrent;if(torrent&&m_torrent)QMetaObject::invokeMethod(m_torrent,"cancel",Qt::DirectConnection);
     if(lane=="play")m_provider->cancel("playFallback");
     m_local->cancel(lane);m_provider->cancel(lane);
 }

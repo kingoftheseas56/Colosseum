@@ -50,7 +50,10 @@ private:
     QElapsedTimer m_elapsed;
     int m_deadlineMs = 4000;
     int m_serial = 0, m_active = -1, m_queryIndex = 0, m_attempted = 0;
+    bool m_prepare = false;       // for the next song: take longer, and only report one that really delivers
     MusicTorrentTrack m_track;
+    struct KnownTorrent { TorrentResult torrent; QList<MusicTorrentFile> files; };
+    QList<KnownTorrent> m_known;  // recently opened: an album's next song needs no new search
     QStringList m_queries;
     QString m_searchHandle;
     QList<TorrentResult> m_candidates;

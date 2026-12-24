@@ -99,7 +99,11 @@ public:
     virtual void requestManifest(const QString &token, const QString &infoHash);
     virtual void requestMagnetManifest(const QString &token, const QString &infoHash, const QString &magnet);
     virtual void requestFile(const QString &token, const QString &infoHash, int fileIdx);
+    // Like requestFile, but the reply waits until the file's opening is here, and the rest keeps
+    // arriving behind whatever is playing. One file at a time: preparing another lets the last one go.
+    virtual void prepareFile(const QString &token, const QString &infoHash, int fileIdx);
     virtual void cancelRequest(const QString &token);
+    void queueFiles(const QString &infoHash, const QList<int> &files);   // what plays next in this torrent
 #endif
 
     // Bring the engine up BEFORE anything is played. It used to spawn lazily on the first play(), so
@@ -202,6 +206,7 @@ private:
     bool m_warmOnlyStartup = false;
 
     QHash<QString, ScopedRequest> m_scoped;
+    QString m_preparedHash;
     quint64 m_requestGeneration = 0;
     QPair<QString, QVariantList> m_readySubtitles;
     quint64 m_playGeneration = 0;

@@ -22,7 +22,7 @@ class AndroidStreamServerStubTests(unittest.TestCase):
         guard = r"#if !defined\(Q_OS_ANDROID\) && !defined\(COLOSSEUM_ANDROID_NUVIO_BACKEND\)"
         block = re.search(guard + r"\n(?=[^#]*virtual void requestManifest)(.*?)#endif", HEADER, re.S)
         self.assertIsNotNone(block)
-        self.assertEqual({"requestManifest", "requestMagnetManifest", "requestFile", "cancelRequest"},
+        self.assertEqual({"requestManifest", "requestMagnetManifest", "requestFile", "prepareFile", "cancelRequest"},
                          set(re.findall(r"virtual void (\w+)\(", block[1])))
         for name in re.findall(r"virtual void (\w+)\(", block[1]):
             self.assertNotIn(f"StreamServer::{name}(", ANDROID)

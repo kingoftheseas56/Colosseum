@@ -46,6 +46,7 @@ void VinylTorrentProvider::wire()
             for (auto row : rows) {
                 row.infoHash = canonicalizeInfoHash(row.infoHash);
                 if (row.infoHash.isEmpty() || m_seen.contains(row.infoHash)) continue;
+                if (!MusicTorrentMatcher::names(row.title, m_track.artist)) continue;   // some sites answer with anything
                 const auto duplicate = std::find_if(m_candidates.cbegin(), m_candidates.cend(),
                     [&row](const TorrentResult &other) { return other.infoHash == row.infoHash; });
                 if (duplicate == m_candidates.cend()) m_candidates.append(row);
@@ -78,11 +79,15 @@ void VinylTorrentProvider::wire()
                 // Transport metadata is a file manifest, never authoritative ID3 tags.
                 files.append(file);
             }
-            pending->match = MusicTorrentMatcher::pick(m_track, files);
+            m_known.removeIf([&hash](const KnownTorrent &known) { return known.torrent.infoHash == hash; });
+            m_known.prepend({pending->torrent, files});
+            if (m_known.size() > 8) m_known.removeLast();
+            pending->match = MusicTorrentMatcher::pick(m_track, files, pending->torrent.title);
             const auto match = pending->match;
             trace("match",{{"fileIdx",match.index},{"reason",match.error},{"path",match.path}});
             if (match.index < 0) { retireCandidate(token); tryNextCandidate(); return; }
-            m_stream->requestFile(token, hash, match.index);
+            if (m_prepare) m_stream->prepareFile(token, hash, match.index);
+            else m_stream->requestFile(token, hash, match.index);
         });
         connect(m_stream, &StreamServer::torrentStreamReady, this,
                 [this](const QString &token, const QString &url, const QString &hash, int index) {
@@ -124,7 +129,10 @@ int VinylTorrentProvider::resolve(const QVariantMap &track)
     m_queryIndex = m_attempted = 0;
     m_seen.clear();
     m_candidates.clear();
-    m_deadline.start(m_deadlineMs);
+    m_prepare = track.value(QStringLiteral("prepare")).toBool();
+    for (const auto &known : std::as_const(m_known))
+        if (MusicTorrentMatcher::pick(m_track, known.files, known.torrent.title).index >= 0) m_candidates.append(known.torrent);
+    m_deadline.start(m_prepare ? m_deadlineMs * 15 : m_deadlineMs);
     // Public completion is always asynchronous, including validation failure.
     QTimer::singleShot(0, this, [this, id] {
         if (m_active != id) return;
@@ -132,7 +140,8 @@ int VinylTorrentProvider::resolve(const QVariantMap &track)
             finish({}, QStringLiteral("No exact music torrent query is available."));
             return;
         }
-        startNextQuery();
+        if (m_candidates.isEmpty()) startNextQuery();
+        else tryNextCandidate();
     });
     return id;
 }
@@ -140,7 +149,7 @@ int VinylTorrentProvider::resolve(const QVariantMap &track)
 void VinylTorrentProvider::startNextQuery()
 {
     if (m_active < 0 || !m_searchHandle.isEmpty()) return;
-    if (!m_search || m_queryIndex >= m_queries.size() || m_attempted >= 3) {
+    if (!m_search || m_queryIndex >= m_queries.size() || m_attempted >= (m_prepare ? 6 : 3)) {
         if (m_pending.isEmpty()) finish({}, QStringLiteral("No exact music torrent file was found."));
         return;
     }
@@ -173,7 +182,7 @@ void VinylTorrentProvider::tryNextCandidate()
 {
     if (m_active < 0) return;
     if (!m_stream) { finish({}, QStringLiteral("Music torrent stream service is unavailable.")); return; }
-    if (m_attempted >= 3) {
+    if (m_attempted >= (m_prepare ? 6 : 3)) {
         if (m_pending.isEmpty()) finish({}, QStringLiteral("No exact music torrent file was found."));
         return;
     }
@@ -200,7 +209,7 @@ void VinylTorrentProvider::tryNextCandidate()
     QTimer::singleShot(1000, Qt::PreciseTimer, this, [this, request, token] {
         if (m_active == request && m_pending.contains(token)) tryNextCandidate();
     });
-    QTimer::singleShot(qMin(3000, m_deadlineMs), this, [this, request, token] {
+    QTimer::singleShot(m_prepare ? m_deadlineMs * 8 : qMin(3000, m_deadlineMs), this, [this, request, token] {
         if (m_active != request || !m_pending.contains(token)) return;
         retireCandidate(token);
         tryNextCandidate();

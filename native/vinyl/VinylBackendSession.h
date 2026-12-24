@@ -28,6 +28,7 @@ struct PlaybackRequestHeader;
 // One transient command/event owner. Persistence and identity remain host-owned.
 class VinylBackendSession : public QObject {
     Q_OBJECT
+    Q_PROPERTY(bool nextFromTorrents READ nextFromTorrents WRITE setNextFromTorrents NOTIFY preparationChanged)
     Q_PROPERTY(bool nextPreparationEnabled READ nextPreparationEnabled WRITE setNextPreparationEnabled NOTIFY preparationChanged)
     Q_PROPERTY(QVariantMap preparationState READ preparationState NOTIFY preparationChanged)
     Q_PROPERTY(QObject *source READ source WRITE setSource NOTIFY sourceChanged)
@@ -73,6 +74,8 @@ public:
     ~VinylBackendSession() override;
     bool nextPreparationEnabled() const { return m_preparationEnabled; }
     void setNextPreparationEnabled(bool enabled);
+    bool nextFromTorrents() const { return m_nextFromTorrents; }
+    void setNextFromTorrents(bool enabled) { if(m_nextFromTorrents==enabled)return;m_nextFromTorrents=enabled;discardPreparation();emit preparationChanged(); }
     QVariantMap preparationState() const;
     QObject *source() const { return m_source; }
     void setSource(QObject *source);
@@ -202,7 +205,7 @@ private:
     void acceptAudioResource(const QVariantMap &resource,const QString &error);
     bool retryPreparedAudio();
     bool m_preparedAudioActive=false;
-    bool m_preparationEnabled=false;
+    bool m_preparationEnabled=false,m_nextFromTorrents=false;
     int m_preparationRequest=-1;
     quint64 m_preparationGeneration=0;
     QPointer<QObject> m_preparationSource;

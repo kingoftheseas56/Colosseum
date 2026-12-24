@@ -19,4 +19,5 @@ void StreamServer::stopDemand() {}
 void StreamServer::requestManifest(const QString&,const QString&) {}
 void StreamServer::requestMagnetManifest(const QString&,const QString&,const QString&) {}
 void StreamServer::requestFile(const QString&,const QString&,int) {}
+void StreamServer::prepareFile(const QString&,const QString&,int) {}
 void StreamServer::cancelRequest(const QString&) {}

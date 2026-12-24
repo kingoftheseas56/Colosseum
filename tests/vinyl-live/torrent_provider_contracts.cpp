@@ -78,6 +78,13 @@ public:
         fileId = id; fileIndex = index;
         emit torrentStreamReady(id, QStringLiteral("http://127.0.0.1:11470/%1/%2").arg(hash).arg(index), hash, index);
     }
+    int preparedIndex = -1;
+    bool prepareFails = false;
+    void prepareFile(const QString &id, const QString &hash, int index) override {
+        preparedIndex = index;
+        if (prepareFails) emit torrentRequestError(id, QStringLiteral("The torrent file did not start."));
+        else emit torrentStreamReady(id, QStringLiteral("http://127.0.0.1:11470/%1/%2").arg(hash).arg(index), hash, index);
+    }
     void cancelRequest(const QString &id) override { cancelled.append(id); }
     void manifest(int attempt, const QVariantList &files) {
         emit torrentManifestReady(manifestIds.at(attempt), hashes.at(attempt), files);
@@ -354,6 +361,67 @@ private slots:
         QCOMPARE(completed.count(), 1);
         QVERIFY(!completed.first().at(2).toString().isEmpty());
         QVERIFY(completed.first().at(1).toMap().isEmpty());
+    }
+    void nextSongOfAnOpenAlbumNeedsNoSearch() {
+        QNetworkAccessManager network; MusicMockSearch search(&network); MusicMockStream stream;
+        search.rows = {candidate(1)};
+        VinylTorrentProvider provider(&search, &stream, nullptr, 2000);
+        QSignalSpy done(&provider, &VinylTorrentProvider::completed);
+        const QVariantList album{file(7), QVariantMap{{"fileIdx", 8}, {"path", "Artist/Album/02 Next.flac"}, {"length", 100000}}};
+        auto next = track(); next["title"] = "Next"; next["trackNumber"] = 2; next["prepare"] = true;
+        auto first = track(); first["prepare"] = true;
+        provider.resolve(first);
+        QTRY_COMPARE(stream.manifestIds.size(), 1);
+        stream.manifest(0, album);
+        QTRY_COMPARE(done.size(), 1);
+        QCOMPARE(stream.preparedIndex, 7);
+        QCOMPARE(stream.fileIndex, -1);            // never the unproven route
+        const int searches = search.queryCount;
+        provider.resolve(next);
+        QTRY_COMPARE(stream.manifestIds.size(), 2);
+        stream.manifest(1, album);
+        QTRY_COMPARE(done.size(), 2);
+        QCOMPARE(stream.preparedIndex, 8);
+        QCOMPARE(search.queryCount, searches);
+        QCOMPARE(done.at(1).at(1).toMap().value("provider").toString(), QStringLiteral("torrent"));
+    }
+    void torrentThatDoesNotDeliverIsPassedOver() {
+        QNetworkAccessManager network; MusicMockSearch search(&network); MusicMockStream stream;
+        search.rows = {candidate(1), candidate(2)};
+        VinylTorrentProvider provider(&search, &stream, nullptr, 2000);
+        QSignalSpy done(&provider, &VinylTorrentProvider::completed);
+        auto song = track(); song["prepare"] = true;
+        provider.resolve(song);
+        QTRY_COMPARE(stream.manifestIds.size(), 1);
+        stream.prepareFails = true;
+        stream.manifest(0, {file()});
+        QTRY_COMPARE(stream.manifestIds.size(), 2);
+        QCOMPARE(done.size(), 0);
+        stream.prepareFails = false;
+        stream.manifest(1, {file()});
+        QTRY_COMPARE(done.size(), 1);
+        QCOMPARE(done.at(0).at(1).toMap().value("infoHash").toString(), candidate(2).infoHash);
+    }
+    // Real search and real swarms, only when asked: COLOSSEUM_LIVE_SONGS="artist|album|title|number|year;..."
+    // beside a colosseum-stream on COLOSSEUM_LIVE_PORT. COLOSSEUM_LIVE_PREPARE=1 also fetches each song's opening.
+    void liveSongs() {
+        const auto songs = qEnvironmentVariable("COLOSSEUM_LIVE_SONGS");
+        if (songs.isEmpty()) QSKIP("live songs not requested");
+        QNetworkAccessManager network; StreamServer stream(quint16(qEnvironmentVariableIntValue("COLOSSEUM_LIVE_PORT")), nullptr);
+        VinylTorrentProvider provider(&network, &stream, nullptr, qEnvironmentVariableIntValue("COLOSSEUM_LIVE_PREPARE") == 1 ? 4000 : 20000);
+        QSignalSpy done(&provider, &VinylTorrentProvider::completed);
+        const bool prepare = qEnvironmentVariableIntValue("COLOSSEUM_LIVE_PREPARE") == 1;
+        for (const auto &line : songs.split(';', Qt::SkipEmptyParts)) {
+            const auto f = line.split('|');
+            QCOMPARE(f.size(), 5);
+            QElapsedTimer time; time.start(); done.clear();
+            provider.resolve({{"artist", f[0]}, {"album", f[1]}, {"title", f[2]}, {"trackNumber", f[3].toInt()},
+                              {"releaseYear", f[4].toInt()}, {"prepare", prepare}});
+            QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 70000);
+            const auto r = done.at(0).at(1).toMap();
+            qInfo().noquote() << "LIVE" << f[0] << "-" << f[2] << time.elapsed() << "ms"
+                              << (r.isEmpty() ? "NONE " + done.at(0).at(2).toString() : r.value("filePath").toString());
+        }
     }
     void stalledSearchHasOneTerminalDeadline() {
         QNetworkAccessManager network; MusicMockSearch search(&network); MusicMockStream stream;

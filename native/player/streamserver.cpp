@@ -471,6 +471,55 @@ void StreamServer::requestFile(const QString &token, const QString &infoHash, in
     Q_EMIT torrentStreamReady(token, url, hash, fileIdx);
 }
 
+void StreamServer::prepareFile(const QString &token, const QString &infoHash, int fileIdx)
+{
+    const auto it = m_scoped.find(token);
+    if (it == m_scoped.end() || it->hash != infoHash.toLower() || fileIdx < 0
+        || fileIdx >= it->files.size() || it->port != m_port || !ready()) {
+        Q_EMIT torrentRequestError(token, QStringLiteral("The selected torrent file was not admitted for this request."));
+        return;
+    }
+    const auto hash = it->hash;
+    const auto generation = it->generation;
+    const auto url = streamUrl(hash, fileIdx);
+    const qint64 opening = qMin<qint64>(1024 * 1024, it->files[fileIdx].toMap().value(QStringLiteral("length")).toLongLong());
+    QNetworkRequest request{QUrl(url)};
+    request.setRawHeader("Range", "bytes=0-" + QByteArray::number(opening - 1));
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    request.setTransferTimeout(20000);         // silence, not slowness
+    auto *reply = m_nam->get(request);
+    it->reply = reply;
+    auto got = std::make_shared<qint64>(0);
+    connect(reply, &QNetworkReply::readyRead, this, [reply, got] { *got += reply->readAll().size(); });
+    connect(reply, &QNetworkReply::finished, this, [this, token, generation, reply, got, opening, hash, url, fileIdx] {
+        const auto current = m_scoped.find(token);
+        if (current == m_scoped.end() || current->generation != generation || current->reply != reply) return;
+        *got += reply->readAll().size();
+        current->reply = nullptr;
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError || *got != opening) {
+            failRequest(token, generation, QStringLiteral("The torrent file did not start."));
+            return;
+        }
+        if (!m_preparedHash.isEmpty() && m_preparedHash != hash) queueFiles(m_preparedHash, {});
+        m_preparedHash = hash;
+        queueFiles(hash, {fileIdx});
+        Q_EMIT torrentStreamReady(token, url, hash, fileIdx);
+    });
+}
+
+void StreamServer::queueFiles(const QString &infoHash, const QList<int> &files)
+{
+    if (!ready()) return;
+    QJsonArray list;
+    for (int file : files) list.append(file);
+    QNetworkRequest request{QUrl(QStringLiteral("http://127.0.0.1:%1/%2/next").arg(m_port).arg(infoHash))};
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setTransferTimeout(5000);
+    auto *reply = m_nam->post(request, QJsonDocument(QJsonObject{{"files", list}}).toJson(QJsonDocument::Compact));
+    connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+}
+
 void StreamServer::ensureStarted()
 {
     if (m_proc || m_starting || m_port > 0)

@@ -883,6 +883,18 @@ private slots:
         source.cancel("play");
         QVERIFY(source.request("play","resolve","shared-song",{{"browseId","MPRE_other"},{"source","torrent"}})>0);
         QCOMPARE(torrent.last.value("album").toString(),QString("Compilation"));
+        source.cancel("play");
+        auto listed=track;listed["id"]="listed-song";listed["albumName"]="Original";
+        auto single=track;single["id"]="single-song";single["albumName"]="Song";
+        source.setAlbums({QVariantMap{{"id","mix"},{"browseId","VL_mix"},{"title","My Mix"},{"type","Playlist"},{"year",2026},{"tracks",QVariantList{single,listed}}}});
+        QVERIFY(source.request("play","resolve","listed-song",{{"source","torrent"}})>0);
+        QCOMPARE(torrent.last.value("album").toString(),QString("Original"));
+        QCOMPARE(torrent.last.value("trackNumber").toInt(),0);
+        QCOMPARE(torrent.last.value("releaseYear").toInt(),0);
+        source.cancel("play");
+        QVERIFY(source.request("play","resolve","single-song",{{"source","torrent"}})>0);
+        QVERIFY(torrent.last.value("album").toString().isEmpty());
+        source.cancel("play");
     }
     void remotePlaybackDefaultsToYoutube_data(){
         QTest::addColumn<QVariantMap>("options");

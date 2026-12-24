@@ -9,8 +9,8 @@ struct MusicTorrentTrack {
     int releaseYear = 0;
 };
 
-// Exact tags or an exact artist/album/title path identify the recording;
-// combined release roots may carry a bounded year/audio-format suffix.
+// The title must be the same song. Release naming may differ (formats, years, editions,
+// uploaders); a live, remix, demo or other different recording never matches.
 struct MusicTorrentFile {
     int index = -1;
     QString path, artist, album, title;
@@ -26,5 +26,9 @@ struct MusicTorrentMatch {
 class MusicTorrentMatcher {
 public:
     static MusicTorrentMatch pick(const MusicTorrentTrack& track,
-                                  const QList<MusicTorrentFile>& files);
+                                  const QList<MusicTorrentFile>& files, const QString& releaseName = {});
+    static QString plainTitle(QString title);   // without guest credits and remaster notes
+    static bool sameTitle(const QString& a, const QString& b);
+    static bool names(const QString& text, const QString& artist);
+    static bool releaseOf(QString folder, const QString& artist, const QString& album);
 };

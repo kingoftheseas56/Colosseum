@@ -1,4 +1,5 @@
 #include "VinylBackendSession.h"
+#include "torrent/MusicTorrentMatcher.h"
 #include "QueueSessionCoordinator.h"
 #include "ColosseumMpvBridge.h"
 #include "MpvSidecarReference.h"
@@ -600,6 +601,8 @@ void VinylBackendSession::discardPreparation(const QString &retainReadyOccurrenc
 }
 bool VinylBackendSession::validPreparedResource(const QVariantMap &resource,const QVariantMap &row) const {
     const auto text=resource.value("url").toString();
+    if(m_nextFromTorrents)return resource.value("provider")=="torrent"&&resource.value("trackId")==row.value("trackId")
+        &&PlaybackLoadInput::create(text,{}).ok();
     bool ok=false;const auto expires=QUrlQuery(QUrl(text)).queryItemValue("expire").toLongLong(&ok);
     const auto track=selectedTrack(row);
     const auto source=track.value("videoId").toString(),audio=track.value("audioVideoId").toString();
@@ -630,7 +633,7 @@ void VinylBackendSession::updatePreparation() {
     if(row.value("track").toMap().value("available",true)==false||edition.value("origin","local")=="local"||!QRegularExpression("^[A-Za-z0-9_-]{11}$").match(selectedTrack(row).value("videoId").toString()).hasMatch())return;
     m_preparationRow=row;m_preparationSource=m_source;m_preparationProfile=m_profile;
     m_preparationGeneration=m_epoch;m_preparationStarted=monotonicMs();m_preparationElapsed=0;
-    QVariantMap options{{"source","youtube"}};
+    QVariantMap options{{"source",m_nextFromTorrents?"torrent":"youtube"}};
     const auto browseId=playbackBrowseId(row);
     if(!browseId.isEmpty())options["browseId"]=browseId;
     ++m_preparationStarts;m_preparationStatus="preparing";
@@ -943,9 +946,15 @@ void VinylBackendSession::loadFileWithHeaders(const PlaybackWorkToken &token,con
                 auto expectedArtist=track.value("artists").toStringList();
                 if(expectedArtist.isEmpty())expectedArtist=track.value("artist").toString().split(" · ",Qt::SkipEmptyParts);
                 const bool artistMismatch=!artist.isEmpty()&&!expectedArtist.isEmpty()
-                    &&std::none_of(expectedArtist.cbegin(),expectedArtist.cend(),[&artist](const QString &value){return musicIdentity(value)==musicIdentity(artist);});
-                const bool mismatch=(!title.isEmpty()&&musicIdentity(title)!=musicIdentity(track.value("title").toString()))
-                    ||(!album.isEmpty()&&musicIdentity(album)!=musicIdentity(edition.value("name").toString()))||artistMismatch
+                    &&std::none_of(expectedArtist.cbegin(),expectedArtist.cend(),[&artist](const QString &value){return MusicTorrentMatcher::names(artist,value);});
+                const auto release=edition.value("sourceAlbum").toMap();
+                auto expectedAlbum=edition.value("name").toString();
+                if(release.value("type")=="Song"||release.value("type")=="Playlist") {
+                    expectedAlbum=track.value("albumName").toString();
+                    if(MusicTorrentMatcher::sameTitle(expectedAlbum,track.value("title").toString()))expectedAlbum.clear(); // a single
+                }
+                const bool mismatch=(!title.isEmpty()&&!MusicTorrentMatcher::sameTitle(title,track.value("title").toString()))
+                    ||(!album.isEmpty()&&!expectedAlbum.isEmpty()&&!MusicTorrentMatcher::releaseOf(album,expectedArtist.value(0),expectedAlbum))||artistMismatch
                     ||(duration>0&&row.value("seconds").toDouble()>0&&std::abs(duration-row.value("seconds").toDouble())>2.0);
                 if(mismatch){
                     QTimer::singleShot(0,this,[this,item,generation,serial]{

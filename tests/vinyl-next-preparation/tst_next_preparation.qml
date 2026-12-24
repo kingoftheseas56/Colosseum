@@ -20,7 +20,7 @@ TestCase {
   source.cancelled.connect(function(lane){cancelled.push(lane);});
   source.requested.connect(function(lane,id,operation,value,options){
    if(lane==="play"){plays++;Qt.callLater(function(){source.reply(lane,id,{trackId:value,url:audioUrl,provider:"youtube"},"");});}
-   if(lane==="prepare-next"){compare(operation,"resolve");compare(options.source,"youtube");pending={id:id,trackId:value};}
+   if(lane==="prepare-next"){compare(operation,"resolve");compare(options.source,session&&session.nextFromTorrents?"torrent":"youtube");pending={id:id,trackId:value};}
   });
   session=sessionFactory.createObject(test,{source:source,surface:test,profileScope:"guest:next-preparation",nextPreparationEnabled:true});
   verify(session.replaceRows([row("one"),row("two"),row("three")],0,false));
@@ -46,5 +46,20 @@ TestCase {
  function test_suspend_profile_reject_stale(data){awaitPreparation();var old=pending,r=resource(Math.floor(Date.now()/1000)+3600);if(data.profile)session.profileScope="guest:other";else session.suspend();source.reply("prepare-next",old.id,r,"");wait(100);verify(!session.preparationState.ready);}
  function test_invalid_falls_back_data(){return [{tag:"expired",kind:0},{tag:"identity",kind:1},{tag:"headers",kind:2}];}
  function test_invalid_falls_back(data){awaitPreparation();var r=resource(Math.floor(Date.now()/1000)+(data.kind===0?60:3600));if(data.kind===1)r.videoId="wrongwrong1";if(data.kind===2)r.headers={"Bad\nHeader":"bad"};source.reply("prepare-next",pending.id,r,"");tryVerify(function(){return session.preparationState.status==="failed";});session.next(1);tryCompare(test,"plays",2);compare(session.preparationState.hits,0);}
+ function torrent(id){return {trackId:id,provider:"torrent",url:audioUrl,qualityLabel:"Torrent audio"};}
+ function test_torrent_takes_over_between_songs(){
+  session.nextFromTorrents=true;pending=null;awaitPreparation();var player=session.player;
+  source.reply("prepare-next",pending.id,torrent(pending.trackId),"");tryVerify(function(){return session.preparationState.ready;});
+  compare(session.sourceKind,"youtube");compare(session.player,player);
+  session.next(1);compare(session.preparationState.hits,1);tryCompare(session,"loaded",true,10000);
+  compare(session.sourceKind,"torrent");compare(plays,1);compare(session.error,"");
+ }
+ function test_torrent_not_ready_plays_youtube(){
+  session.nextFromTorrents=true;pending=null;awaitPreparation();
+  source.reply("prepare-next",pending.id,{},"No exact music torrent file was found.");
+  tryVerify(function(){return session.preparationState.status==="failed";});
+  session.next(1);tryCompare(test,"plays",2);tryCompare(session,"loaded",true,10000);
+  compare(session.sourceKind,"youtube");compare(session.error,"");
+ }
  function test_failure_keeps_audio(){awaitPreparation();var player=session.player,occ=session.rows[session.activeIndex].queueId;source.reply("prepare-next",pending.id,{},"provider failure");tryVerify(function(){return session.preparationState.status==="failed";});compare(session.player,player);compare(session.rows[session.activeIndex].queueId,occ);verify(session.loaded);compare(session.error,"");}
 }

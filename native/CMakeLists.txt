@@ -1452,13 +1452,13 @@ target_sources(colosseum PRIVATE
     vinyl/VinylCatalogueSource.h vinyl/VinylCatalogueSource.cpp
     vinyl/VinylProvider.h
     vinyl/VinylResolverAddon.h vinyl/VinylResolverAddon.cpp
-    torrent/MusicTorrentMatcher.h torrent/MusicTorrentMatcher.cpp
     torrent/MusicTorrentQueryPlanner.h torrent/MusicTorrentQueryPlanner.cpp)
 if(NOT ANDROID)
     target_sources(colosseum PRIVATE vinyl/VinylTorrentProvider.h vinyl/VinylTorrentProvider.cpp)
 endif()
 include("${CMAKE_CURRENT_SOURCE_DIR}/vinyl/backend/CMakeLists.txt")
-target_sources(colosseum_vinyl_backend PRIVATE vinyl/VinylSourcePool.cpp)
+target_sources(colosseum_vinyl_backend PRIVATE vinyl/VinylSourcePool.cpp
+    torrent/MusicTorrentMatcher.h torrent/MusicTorrentMatcher.cpp)
 add_library(colosseum_vinyl_app STATIC
     vinyl/VinylGeniusService.h vinyl/VinylGeniusService.cpp
     vinyl/VinylLyricsService.h vinyl/VinylLyricsService.cpp
