@@ -107,6 +107,7 @@ Item {
     signal batchRequested(var numbers, string label)
     signal readVolumeRequested(string volumeId)
     property bool cinematicAvailable: false
+    property var sourcePicker: null         // the sources page: Smart Pick, and colour or not
     signal cinematicVolumeRequested(string volumeId)
     signal sourcesRequested(var context)
 
@@ -853,6 +854,30 @@ Item {
                             onTriggered: {
                                 if (root.selecting) root.clearSelection()
                                 else root.selecting = true
+                            }
+                        }
+                    }
+                    Row {
+                        spacing: 6
+                        height: 38                          // the switch is 44 with its touch area
+                        visible: root.showVolumes && root.sourcePicker !== null
+                        RoundIconButton {
+                            objectName: "volumeColour"
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: root.sourcePicker?.smartPick === true
+                            label: marked ? qsTr("Colour first") : qsTr("Black and white first")
+                            iconSource: "../assets/icons/lucide/brush.svg"
+                            marked: root.sourcePicker?.colour === true
+                            onTriggered: root.sourcePicker.setColour(!marked)
+                        }
+                        Loader {
+                            anchors.verticalCenter: parent.verticalCenter
+                            active: root.sourcePicker !== null
+                            sourceComponent: SmartPickToggle {
+                                objectName: "volumeSmartPick"
+                                sourcePicker: root.sourcePicker
+                                fitContent: true
+                                explanationText: qsTr("Smart Pick opens the best source for a volume. Turn it off to choose a source yourself.")
                             }
                         }
                     }

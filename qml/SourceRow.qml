@@ -37,8 +37,8 @@ Item {
     property bool deleteArmed: false
     onDeleteAvailableChanged: deleteArmed = false
 
-    // A torrent that can be read without downloading it: a bolt beside the main button. Gold is on the
-    // one to press first.
+    // A torrent that can be read without downloading it: play beside the download arrow. Gold is on
+    // the one to press first.
     property bool liveAvailable: false
     property bool liveFirst: false
     property string liveLabel: ""
@@ -427,7 +427,7 @@ Item {
                     implicitHeight: 40
                     marked: row.liveFirst
                     label: row.liveLabel
-                    iconSource: "../assets/icons/lucide/zap.svg"
+                    symbol: "play"
                     onTriggered: row.liveRequested()
                 }
                 Rectangle {

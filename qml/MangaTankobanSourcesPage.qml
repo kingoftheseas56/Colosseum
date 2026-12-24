@@ -30,7 +30,9 @@
 // kicking the native download; it never reaches into MangaReader itself.
 import QtQuick
 import QtQuick.Controls
+import QtCore
 import "ExtensionsCatalog.js" as ExtensionsCatalog
+import "MangaSmartPick.js" as MangaSmartPick
 
 Item {
     id: sheet
@@ -203,28 +205,74 @@ Item {
     // Arc 19: a consume-originated pick hands its exact identity back to MangaSeries;
     // user dismissal cancels only the auto-open intent, never the native acquisition.
     signal consumeReady(string volumeId, int intentGeneration)
-    // Set by a page that can play a volume straight out of its torrent: every release that allows it gets a
-    // bolt beside the download arrow. `liveFirst`: playing is what was asked for, so a release with enough
-    // seeders to keep up offers the bolt first.
+    // Set while the page wants to play a volume straight out of its torrent: every release that allows it
+    // gets a play button beside the download arrow, gold when it has the seeders to keep up.
+    // `tries` is Smart Pick's list, this release first; empty when the reader chose it.
     property bool liveAvailable: false
-    property bool liveFirst: false
     property int liveSeeders: 5
-    signal streamRequested(string volumeId, string infoHash, string release)
+    signal streamRequested(string volumeId, string infoHash, string release, var tries)
+
+    // Smart Pick: asked to read a volume, open the best release without asking, and the next best when
+    // that one fails. A press on any row takes over.
+    property int seriesVolumes: 0
+    property url settingsLocation: Qt.resolvedUrl("../player.ini")
+    property bool smartPick: true
+    property bool colour: false
+    property bool smartArmed: false
+    property var smartQueue: []
+    readonly property string smartPlayQuality: smartPick ? "on" : "off"      // SmartPickToggle's contract
+    Settings { id: pickSettings; location: sheet.settingsLocation; category: "tankoban" }
+    Component.onCompleted: {
+        smartPick = String(pickSettings.value("smartPick", "true")) !== "false"
+        colour = String(pickSettings.value("colour", "false")) === "true"
+        misnumbered = String(pickSettings.value("misnumbered", "")).split(" ").filter(h => h.length)
+    }
+    function setSmartPickEnabled(enabled) { smartPick = enabled; pickSettings.setValue("smartPick", enabled) }
+    function setColour(enabled) { colour = enabled; pickSettings.setValue("colour", enabled) }
+    // Packs caught numbering their volumes another way. Kept, or the same one would be back tomorrow;
+    // the reader choosing one by hand clears it.
+    property var misnumbered: []
+    function setMisnumbered(hash, wrong) {
+        const rest = misnumbered.filter(h => h !== hash)
+        if (!wrong && rest.length === misnumbered.length) return
+        misnumbered = wrong ? rest.concat([hash]).slice(-60) : rest
+        pickSettings.setValue("misnumbered", misnumbered.join(" "))
+    }
+    function _smartStart() {
+        if (!smartArmed || livePhase.length || choosing) return
+        const wish = { colour: colour, seriesVolumes: seriesVolumes, streaming: liveAvailable }
+        const fit = rows.filter(row => misnumbered.indexOf(String(row.infoHash).toLowerCase()) < 0)
+        let picks = MangaSmartPick.pick(fit, wish)
+        const live = liveAvailable && picks.length > 0
+        if (!live && liveAvailable) picks = MangaSmartPick.pick(fit, Object.assign(wish, { streaming: false }))
+        if (!picks.length) return
+        smartArmed = false
+        if (live) { playLive(picks[0].row, picks); return }
+        smartQueue = picks.slice(1)
+        pickNyaa(picks[0].row, true)
+    }
+    function _smartNext() {
+        if (!smartQueue.length) return false
+        const next = smartQueue[0].row
+        smartQueue = smartQueue.slice(1)
+        pickNyaa(next, true)
+        return true
+    }
     function canPlayLive(release) {
         if (!sheet.liveAvailable || sheet.isBatch || context.seriesMode || sheet.narrowPortrait || !release || release.enabled === false) return false
-        const words = [release.format, release.filePath, release.releaseTitle].join(" ")
-        return /\bcbz\b/i.test(words) || !/\b(cbr|rar|7z|cb7|pdf|epub|mobi)\b/i.test(words)   // those are read whole
+        return MangaSmartPick.streams(release)
     }
     function playsLiveFirst(release) {
-        return sheet.liveFirst && sheet.canPlayLive(release) && Number(release.seeders || 0) >= sheet.liveSeeders
+        return sheet.canPlayLive(release) && Number(release.seeders || 0) >= sheet.liveSeeders
     }
-    function playLive(release) {
+    function playLive(release, tries) {
         const hash = String((release && release.infoHash) || "")
         if (!sheet.sourcesEnabled || !hash || !sheet.canPlayLive(release)) return
         const volumeId = String(context.volumeId)
         if (livePhase === "live") cancelPick()
+        if (!tries) setMisnumbered(hash.toLowerCase(), false)
         hide(false)
-        streamRequested(volumeId, hash, String(release.releaseTitle || ""))
+        streamRequested(volumeId, hash, String(release.releaseTitle || ""), tries || [])
     }
     // A finished pick opens from its row (the series page opens the volume).
     signal openRequested(string volumeId)
@@ -264,6 +312,9 @@ Item {
         sheet.focusReturnItem = w ? w.activeFocusItem : null
         context = contextObject
         open = true
+        smartQueue = []
+        smartArmed = smartPick && String(context.intent || "") === "consume" && !isBatch
+            && context.seriesMode !== true && context.smart !== false
         Qt.callLater(function() {
             if (!sheet.open) return
             if (sheet.tvMode) sourcesBack.focusControl(Qt.PopupFocusReason)
@@ -274,6 +325,7 @@ Item {
         var waiting = (sheet.isBatch ? sheet.batchIds.map(String) : [String(context.volumeId || "")])
             .filter(function(id) { return id.length && sheet._status(id).state === "choosing" })
         if (waiting.length) {
+            smartArmed = false
             pickedHash = String(_status(waiting[0]).infoHash || "")
             liveIds = waiting
             livePhase = "live"
@@ -345,6 +397,7 @@ Item {
         var volumeId = String(context.volumeId || "")
         var generation = Number(context.intentGeneration || 0)
         open = false
+        smartArmed = false; smartQueue = []
         rows = []
         loading = false; complete = false; failureText = ""
         _resetLive()
@@ -378,6 +431,7 @@ Item {
 
     function _failLive(reason) {
         if (livePhase === "failed") return // Later batch ticks must not postpone the unlock.
+        if (_smartNext()) return
         livePhase = "failed"
         choosingId = ""; choosingFiles = []
         _liveCloseTimer.stop()
@@ -555,6 +609,7 @@ Item {
         // — a single-volume pick is untouched and still sees the service's order.
         rows = sheet.isBatch ? sheet.rowsForBatch(nyaaOnly) : nyaaOnly
         loading = false; complete = true
+        _smartStart()
     }
     function applyFailure(vid, reason) {
         if (String(vid) !== String(context.volumeId)) return
@@ -565,7 +620,8 @@ Item {
     // row (status disc + recede + toast) instead of vanishing. A pick that can't
     // isolate the volume reports why through the service's own `failed` reason —
     // no auto-fallback here.
-    function pickNyaa(modelData) {
+    function pickNyaa(modelData, smart) {
+        if (smart !== true) { smartArmed = false; smartQueue = [] }
         if (!sheet.sourcesEnabled || !modelData || modelData.enabled === false) return
         var hash = String(modelData.infoHash || "")
         if (!hash || hash === pickedHash) return
@@ -703,6 +759,7 @@ Item {
         id: _liveStallTimer
         interval: sheet.stallInterval
         onTriggered: {
+            if (sheet.liveFraction <= 0 && sheet._smartNext()) return
             sheet.liveStalled = true
             sheet._refreshLive() // Recheck the service in case it has moved on to ingestion.
         }
@@ -1084,7 +1141,7 @@ Item {
                         deleteAvailable: row.pickDone
                         liveAvailable: !row.isPickRow && sheet.canPlayLive(row.modelData)
                         liveFirst: sheet.playsLiveFirst(row.modelData)
-                        liveLabel: qsTr("Read Live in Cinematic")
+                        liveLabel: qsTr("Cinematic Reading")
                         onLiveRequested: sheet.playLive(row.modelData)
                         onActivated: row.pick()
                         onCancelRequested: sheet.cancelPick()

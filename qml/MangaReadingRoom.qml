@@ -57,6 +57,7 @@ Item {
     property bool cinematicAvailable: false
     signal cinematicRequested()
     signal cinematicVolumeRequested(string volumeId)
+    property var sourcePicker: null
     signal primaryRequested()
     signal readVolumeRequested(string volumeId)
     signal sourcesRequested(var context)
@@ -89,6 +90,7 @@ Item {
         downloadedVolumeRows: root.downloadedVolumeRows
         onVaultFilesRequested: root.vaultFilesRequested()
         onReadVolumeRequested: volumeId => root.readVolumeRequested(volumeId)
+        sourcePicker: root.sourcePicker
         cinematicAvailable: root.cinematicAvailable
         onCinematicVolumeRequested: volumeId => root.cinematicVolumeRequested(volumeId)
         onSourcesRequested: context => root.sourcesRequested(context)

@@ -671,8 +671,37 @@ Item {
         const row = page._volumeRow(id)
         return row ? String(row.number) : (/:volume:([^:]+)$/.exec(id) || ["", ""])[1]
     }
-    function _streamVolume(id, hash, release) {
+    // Smart Pick's releases still to try, the one playing first. A release has this long to show a page.
+    property var _tries: []
+    property var _sinceColour: null                 // releases opened since colour was switched on or off
+    property alias smartPatience: tryTimer.interval
+    Timer {
+        id: tryTimer
+        interval: 20000
+        onTriggered: page._tryNext(qsTr("No source answered. Choose one."))
+    }
+    function _tryNext(whyNot) {
+        const id = page.streamedVolumeId, left = page._tries.slice(1)
+        if (!id.length || page.openChapterId !== id || !page._tries.length) return
+        page.openChapterId = ""
+        if (left.length) {
+            page._streamVolume(id, String(left[0].row.infoHash), String(left[0].row.releaseTitle || ""), left)
+            return
+        }
+        page._streamRefused = id
+        page._askSource = whyNot.length > 0         // nothing said: download the best one instead
+        page.cinematicNext = true
+        page._readVolume(id)
+        page.cinematicNext = false
+        page._askSource = false
+        if (whyNot.length) sourcesPage.toast(whyNot, true)
+    }
+    property bool _askSource: false
+    function _streamVolume(id, hash, release, tries) {
         page._invalidateReadIntent()
+        page._tries = tries || []
+        if (page._tries.length) tryTimer.restart(); else tryTimer.stop()
+        if (page._sinceColour) page._sinceColour[hash] = true
         page._streamRefused = ""
         page.streamedVolumeId = id
         page._streamHash = hash
@@ -685,15 +714,27 @@ Item {
     // pack being read now.
     function _knownStream(id) {
         if (!page.volumeStreamRef || page._streamRefused === id || page._inFlightVolumeState(page._volumeState(id))) return ""
-        return page.volumeStreamRef.source(id)
+        const hash = page.volumeStreamRef.source(id)
             || (page._streamHash.length && page.volumeStreamRef.holds(page._volumeNumber(id)) ? page._streamHash : "")
+        if (sourcesPage.misnumbered.indexOf(hash.toLowerCase()) >= 0) return ""
+        return page._sinceColour && !page._sinceColour[hash] ? "" : hash
     }
     Connections {
         target: page.volumeStreamRef
         ignoreUnknownSignals: true
+        function onArrived(volumeId) { if (String(volumeId) === page.streamedVolumeId) tryTimer.stop() }
+        function onListed(volumeId) {
+            // Twice the pages of a normal volume: an omnibus that did not say so, numbered its own way.
+            if (String(volumeId) === page.streamedVolumeId && page._tries.length && page._tries[0].thick
+                    && page.volumeStreamRef.localPages(String(volumeId)).length >= 330) {
+                sourcesPage.setMisnumbered(page._streamHash.toLowerCase(), true)
+                Qt.callLater(page._tryNext, qsTr("Only omnibus editions found. Their volume numbers differ."))
+            }
+        }
         function onFailed(volumeId, reason) {
             const id = String(volumeId)
             if (id !== page.streamedVolumeId || page.openChapterId !== id) return
+            if (page._tries.length) { page._tryNext(""); return }
             const hash = page._streamHash
             page.openChapterId = ""
             page._streamRefused = id
@@ -1035,6 +1076,7 @@ Item {
         page._pendingReadViaSources = true
         var ctx = readingRoom.library.sourceContext(id, "consume")
         ctx.intentGeneration = generation
+        ctx.smart = !page._askSource
         page._openSources(ctx)
     }
 
@@ -1529,6 +1571,7 @@ Item {
         opacity: (page.loading || page.chapterMode) ? 0.0 : 1.0
         Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
         backdrop: page.backdrop
+        sourcePicker: page.volumeStreamRef ? sourcesPage : null
         seriesId: page.seriesId
         seriesTitle: page.seriesTitle
         malId: page.resolvedMalId > 0 ? String(page.resolvedMalId) : ""
@@ -1795,10 +1838,11 @@ Item {
         anchors.fill: parent
         z: 70
         backdrop: page.backdrop
-        liveAvailable: !!page.volumeStreamRef
-        liveFirst: String(context?.intent || "") === "consume"
+        seriesVolumes: (readingRoom.library.volumeRows || []).length
+        onColourChanged: page._sinceColour = ({})
+        liveAvailable: !!page.volumeStreamRef && String(context?.intent || "") === "consume"
             && page._cinematicTarget === String(context?.volumeId || "") && page._streamRefused !== page._cinematicTarget
-        onStreamRequested: (volumeId, infoHash, release) => page._streamVolume(volumeId, infoHash, release)
+        onStreamRequested: (volumeId, infoHash, release, tries) => page._streamVolume(volumeId, infoHash, release, tries)
         onConsumeReady: (volumeId, generation) => page._completePendingRead(volumeId, generation)
         onOpenRequested: volumeId => page._readVolume(volumeId)
         onConsumeAbandoned: (volumeId, generation) => {

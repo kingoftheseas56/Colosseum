@@ -35,7 +35,7 @@ $icons = @(
   'sun','moon','type','audio-lines',
   'highlighter','wind','waves','keyboard','underline','focus','magnet',
   # Cinematic Reading's effects: raised bubbles, drifting camera, turning page
-  'message-circle','video','book-open','file','brush','vibrate', 'zap'
+  'message-circle','video','book-open','file','brush','vibrate'
 )
 
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("lucide_vendor_" + [System.Guid]::NewGuid().ToString("N"))

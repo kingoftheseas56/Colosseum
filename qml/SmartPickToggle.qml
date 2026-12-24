@@ -7,7 +7,7 @@ Item {
     property bool fitContent: false
     property real touchTargetSize: 44
     readonly property bool checked: sourcePicker.smartPlayQuality !== "off"
-    readonly property string explanationText: qsTr("Smart Pick starts a streaming source automatically at your preferred quality. Turn it off to choose a source yourself.")
+    property string explanationText: qsTr("Smart Pick starts a streaming source automatically at your preferred quality. Turn it off to choose a source yourself.")
     readonly property real actionSize: Math.max(44, touchTargetSize)
     readonly property real qualityWidth: Math.ceil(Math.max(qualityMetrics.advanceWidth(qsTr("1080p")),
         qualityMetrics.advanceWidth(qsTr("4K")), qualityMetrics.advanceWidth(qsTr("Off"))))
@@ -42,7 +42,8 @@ Item {
             }
             Text {
                 id: qualityLabel
-                text: !control.checked ? qsTr("Off") : control.sourcePicker.smartPlayQuality === "4k" ? qsTr("4K") : qsTr("1080p")
+                text: !control.checked ? qsTr("Off") : control.sourcePicker.smartPlayQuality === "4k" ? qsTr("4K")
+                    : control.sourcePicker.smartPlayQuality === "on" ? qsTr("On") : qsTr("1080p")
                 horizontalAlignment: Text.AlignHCenter
                 Binding on width {
                     when: control.fitContent
