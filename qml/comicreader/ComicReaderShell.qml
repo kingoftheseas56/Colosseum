@@ -461,6 +461,10 @@ Item {
     property var _clearedResume: null
     property string _entryChapterNumber: ""
     property bool _pendingAtLast: false         // open the entry at its last page (previous-crossing)
+    // The host can play what is open here in Cinematic Reading. What is open is said in full: a
+    // crossing inside this reader moves on without the host's own chapterId following.
+    property bool cinematicAvailable: false
+    signal cinematicRequested(string id, string label, int page)
     property bool _suspendRecord: false         // mutating state during load() must not emit records
     // Remote Progress import may switch entries without turning the imported winner
     // into a fresh local opening write. The imported record remains the authority.
@@ -1558,6 +1562,7 @@ Item {
         // meant the pointer never slept again for the rest of the session. The shell gate caught it.)
         _pokeCursor()
         if (visible) {
+            _suspendRecord = false              // held while Cinematic Reading had the book
             rememberTvTitleOpener()
             forceActiveFocus()
             return
@@ -2249,6 +2254,11 @@ Item {
         onOpenLoupe:  reader.openOverlay("loupe")
         onOpenImage:  reader.openOverlay("image")
         onOpenLayout: reader.openOverlay("layout")
+        onOpenCinematic: {
+            reader.recordProgress()
+            reader.activeOverlay = ""
+            reader.cinematicRequested(reader.curChapterId, reader.curLabel, reader.currentPage)
+        }
         onToggleOrder: reader.setOrder(reader.order === "rtl" ? "ltr" : "rtl")
         onToggleBookmark: reader.bookmarkToggleRequested()
         // window verbs -> the shell's existing session-window signals

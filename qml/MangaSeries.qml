@@ -648,6 +648,8 @@ Item {
     // openChapterId names what is open either way, so Back, Escape, minimize and close work as they
     // do for the manga reader; `cinematic` says which of the two is showing it.
     property bool cinematic: false
+    onCinematicChanged: if (!cinematic) _cinematicFrom = null
+    property var _cinematicFrom: null           // the reader's place, when it handed the chapter over
     property bool cinematicNext: false          // the next read asked for belongs to the player
     property string _cinematicTarget: ""        // held while that read downloads
     readonly property bool cinematicAvailable: typeof CinematicReader !== "undefined" && CinematicReader.available
@@ -1804,6 +1806,14 @@ Item {
         onMinimizeRequested: page.readerMinimizeRequested()
         onFullscreenRequested: page.readerFullscreenRequested()
         onCloseRequested: page.readerCloseRequested()
+        cinematicAvailable: page.cinematicAvailable
+        onCinematicRequested: (id, label, at) => {
+            page._cinematicFrom = { id: id, page: at }
+            if (page.openChapterId !== id) page.openChapterLabel = label
+            page.openChapterId = id
+            page.cinematic = true
+            readerLayer._suspendRecord = true
+        }
     }
     Loader {
         anchors.fill: parent; z: 60
@@ -1837,6 +1847,7 @@ Item {
             chapterTitle: named ? named[2]
                 : page.openEntryKind === "manga" ? String((page.mangaMetadata.chapters || ({}))[String(number)] || "") : ""
             chapterId: page.openChapterId
+            from: page._cinematicFrom
             onBackRequested: page.readerBackRequested()
             onMinimizeRequested: page.readerMinimizeRequested()
             onFullscreenRequested: page.readerFullscreenRequested()

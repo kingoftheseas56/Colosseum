@@ -77,6 +77,7 @@ Item {
     signal openImage()                          // Image    -> the compact image panel (Task 7)
     signal openLayout()                         // Layout   -> the compact anchored layout menu (Task 8)
     signal toggleOrder()                        // Order    -> Manga RTL <-> Comic LTR, no surface
+    signal openCinematic()                      // Cinematic -> the same page in Cinematic Reading
     signal toggleBookmark()                     // Bookmark -> this page's bookmark
     // --- the gold rail ---
     signal seekRequested(int page)              // paged scrub -> snapped/exact page
@@ -443,10 +444,11 @@ Item {
                 order: hud.order
                 activeOverlay: hud.activeOverlay
                 bookmarked: hud.bookmarkedHere
-                hiddenCommands: (hud.reader && hud.reader.documentMode) ? ["order"] : []
+                hiddenCommands: [hud.reader?.documentMode ? "order" : "", hud.reader?.cinematicAvailable ? "" : "cinematic"]
                 // the chrome RAISES intents; the shell's coordinator decides what opens
                 onCommandTriggered: function (command) {
                     switch (command) {
+                    case "cinematic": hud.openCinematic(); break
                     case "bookmark": hud.toggleBookmark(); break
                     case "pages":    hud.openPages();      break
                     case "loupe":    hud.openLoupe();      break

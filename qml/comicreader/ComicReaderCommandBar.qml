@@ -42,9 +42,10 @@ Item {
 
     // The approved six, in the approved order. Fixed, not configurable: this is the shallow layer,
     // and a seventh command is a design decision, not a runtime one.
+    // Cinematic stands before them where the host can play the book (Hemanth, 2026-12-25).
     // A host may hide commands that mean nothing for its content (a PDF has no reading order).
     property var hiddenCommands: []
-    readonly property var commands: ["bookmark", "pages", "loupe", "image", "layout", "order"]
+    readonly property var commands: ["cinematic", "bookmark", "pages", "loupe", "image", "layout", "order"]
         .filter(function (c) { return bar.hiddenCommands.indexOf(c) < 0 })
 
     signal commandTriggered(string command)
@@ -59,6 +60,7 @@ Item {
     // of putting them in the bar: "The current layout name is a direct toolbar command."
     function labelFor(command) {
         switch (command) {
+        case "cinematic": return "Cinematic"
         case "bookmark": return "Bookmark"
         case "pages":    return "Pages"
         case "loupe":    return "Loupe"
@@ -73,6 +75,7 @@ Item {
     // ...and which ComicReaderIcon glyph it wears (see ComicReaderIcon.fileForKind).
     function glyphFor(command) {
         switch (command) {
+        case "cinematic": return "cinematic"
         case "bookmark": return "bookmark"
         case "pages":    return "pages"
         case "loupe":    return "loupe"

@@ -15,6 +15,7 @@ Loader {
     property string cover: ""
     property var chapters: []
     property bool shown: false
+    property var from: null                     // where the reader was, when it handed the issue over
     property string target: ""                  // the issue asked for, until it opens
     readonly property bool available: typeof CinematicReader !== "undefined" && CinematicReader.available
     signal nextRequested(string id)
@@ -25,8 +26,14 @@ Loader {
         shown = target.length > 0 && target === String(id)
         target = ""
     }
+    function takeOver(id, label, page) {
+        from = {id: id, page: page}
+        if (owner.openChapterId !== id) owner.openChapterLabel = label
+        owner.openChapterId = id
+        shown = true
+    }
     // The hidden reader may still hold an older issue; it must not save over this one.
-    onShownChanged: if (shown) owner.lanistaReader._suspendRecord = true
+    onShownChanged: if (shown) owner.lanistaReader._suspendRecord = true; else from = null
     Connections {
         target: host.owner
         function onOpenChapterIdChanged() { if (!host.owner.openChapterId.length) host.shown = false }
@@ -52,6 +59,7 @@ Loader {
         volumeCover: store?.localPages(chapterId)?.[0]?.url || entry.cover || host.cover     // an issue opens on its own cover
         chapters: host.chapters || []
         chapterId: host.owner.openChapterId
+        from: host.from
         // Continue opens an issue before its list has arrived; the saved place still knows its name.
         chapterLabel: host.owner.openChapterLabel || entry.name
             || (saved.resume?.chapterId === chapterId ? saved.sub : "") || ""

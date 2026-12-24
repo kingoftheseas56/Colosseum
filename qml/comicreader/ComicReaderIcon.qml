@@ -48,6 +48,7 @@ Item {
         case "layoutStrip":  return "layout-strip"   // current layout: Long Strip
         case "orderRtl":     return "order-rtl"      // current order: Manga, right-to-left
         case "orderLtr":     return "order-ltr"      // current order: Comic, left-to-right
+        case "cinematic":    return "cinematic"      // command bar: play from here in Cinematic Reading
         default:
             console.warn("ComicReaderIcon: unmapped kind '" + k + "' -> x")
             return "x"

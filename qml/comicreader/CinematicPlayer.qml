@@ -32,6 +32,7 @@ FocusScope {
     readonly property int onward: leftToRight ? 1 : -1   // the way the pages run on: 1 is to the right
     property var chapters: []                   // newest first, as the manga reader takes them
     property string chapterId: ""
+    property var from: null                     // { id, page }: the reader's place, when it sent us here
     property string chapterLabel: ""            // as Continue shows it
     property string chapterHeading: chapterLabel   // the loading screen: "Chapter 5"
     property string chapterTitle: ""
@@ -125,7 +126,8 @@ FocusScope {
         // Pick up where this chapter was left in this player. A finished chapter starts over.
         const saved = progress && seriesId.length ? ((progress.get(entryKind, progressId) || {}).resume || {}) : {}
         const here = String(saved.chapterId || "") === chapterId && saved.finished !== true
-        startPage = here ? Timeline.clamp((Number(saved.page) || 1) - 1, 0, Math.max(0, local.length - 1)) : 0
+        const page = from?.id === chapterId ? from.page : here ? Number(saved.page) || 1 : 1
+        startPage = Timeline.clamp(page - 1, 0, Math.max(0, local.length - 1))
         if (here) maxSeen = Number(saved.maxSeen) || 0
         const entry = chapters[ComicReaderState.entryIndex(chapters, chapterId)]
         held = {

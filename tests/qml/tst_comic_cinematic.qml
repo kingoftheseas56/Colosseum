@@ -115,6 +115,48 @@ Item {
             compare(page.cinematic, false)
             verify(page.lanistaReader.visible)
         }
+        function test_fromTheReader() {
+            const shelf = createTemporaryObject(shelfMaker, this)
+            shelf.done = {"1": true, "2": true}
+            const page = createTemporaryObject(western, parent, {comicsRef: shelf})
+            const reader = page.lanistaReader
+            findChild(page, "comicIssueCatalogue").readRequested({release: release(page, "1")})
+            verify(reader.visible)
+            reader.goNext()                                         // its own crossing: the page is not told
+            compare(reader.curChapterId, "2")
+            reader.cinematicRequested(reader.curChapterId, reader.curLabel, 2)
+            verify(page.cinematic)
+            compare(reader.visible, false)
+            compare(reader._suspendRecord, true)
+            const on = player(page)
+            compare(on.chapterId, "2")
+            compare(on.chapterLabel, "Hulk #2")
+            compare(on.from.page, 2)
+            compare(on.startPage, Math.min(1, shelf.localPages("2").length - 1))
+
+            // Back in the reader for the same issue, places are kept again; Cinematic keeps its own.
+            page.openChapterId = ""
+            findChild(page, "comicIssueCatalogue").readRequested({release: release(page, "2")})
+            verify(reader.visible)
+            compare(reader._suspendRecord, false)
+            page.openChapterId = ""
+            page.readCinematic(release(page, "2"))
+            compare(player(page).from, null)
+            compare(player(page).startPage, 0)
+        }
+        function test_buttonInTheReader() {
+            const page = createTemporaryObject(western, parent, {comicsRef: createTemporaryObject(shelfMaker, this, {done: {"1": true}})})
+            page.openChapterId = "1"
+            const reader = page.lanistaReader, bar = findChild(reader, "readerCommandBar")
+            reader.cinematicAvailable = false
+            compare(bar.commands.indexOf("cinematic"), -1)
+            reader.cinematicAvailable = true
+            compare(bar.commands[0], "cinematic")
+            reader.activeOverlay = "pages"
+            bar.trigger("cinematic")
+            verify(page.cinematic)
+            compare(reader.activeOverlay, "")
+        }
         function test_readAfterAskingForCinematic() {
             const shelf = createTemporaryObject(shelfMaker, this)
             const page = createTemporaryObject(western, parent, {comicsRef: shelf})

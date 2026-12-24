@@ -362,6 +362,30 @@ TestCase {
         compare(view.openChapterId, "first")
         verify(!view.cinematic)
     }
+    function test_cinematicFromTheReader() {
+        backend.reset()
+        const view = createTemporaryObject(Qt.createComponent("../qml/MangaSeries.qml"), test, {
+            width: 1280, height: 850, mangaEngineRef: manga, downloadsRef: backend,
+            tankobanVolumesRef: volumeStore, extensionsRef: extensions, progressRef: progress })
+        view.seriesTitle = "Fixture"
+        view.seriesId = "fixture-series"
+        view._enterChapterMode()
+        view.chaptersModel = [{id: "second", number: 2, name: "Chapter 2"}, {id: "first", number: 1, name: "Chapter 1"}]
+        view._readFromList("first", "Chapter 1")            // from the web
+        backend.manifest(); backend.deliver(0); backend.deliver(1)
+        const reader = view.lanistaReader
+        verify(reader.visible)
+        reader.cinematicRequested(reader.curChapterId, reader.curLabel, 2)
+        verify(view.cinematic)
+        verify(!reader.visible)
+        compare(view.openChapterId, "first")
+        compare(backend.currentId, "first")                 // the same pages keep coming
+        const player = find(view, "cinematicPlayer")
+        compare(player.startPage, 1)
+        verify(player.stream)
+        view.openChapterId = ""
+        verify(!view._cinematicFrom)
+    }
     function test_nextIsTheNewerChapterWhicheverWayTheSourceLists() {
         backend.reset()
         const view = createTemporaryObject(Qt.createComponent("../qml/MangaSeries.qml"), test, {

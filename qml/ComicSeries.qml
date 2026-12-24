@@ -585,6 +585,8 @@ Item {
         onMinimizeRequested: page.readerMinimizeRequested()
         onFullscreenRequested: page.readerFullscreenRequested()
         onCloseRequested: page.readerCloseRequested()
+        cinematicAvailable: cinematicLayer.available && issueCatalogue.issueRows.some(row => String(row.id) === curChapterId)
+        onCinematicRequested: (id, label, at) => cinematicLayer.takeOver(id, label, at)
     }
 
     property alias cinematic: cinematicLayer.shown
