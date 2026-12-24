@@ -119,7 +119,8 @@ function withPartNumber(recording) {
     return Object.assign({}, recording, { partNumber: part ? part[1] : "" });
 }
 
-function describe(catalogue, downloads, book, pairing) {
+// `streams` (optional) adds recordings that play from their torrent; those are never chosen on their own.
+function describe(catalogue, downloads, book, pairing, streams) {
     book = book || {};
     pairing = pairing || {};
     var suppliedPair = pairFor(book);
@@ -131,6 +132,13 @@ function describe(catalogue, downloads, book, pairing) {
         return !row.bundle && !row.missing && (!row.workId || !workId || row.workId === workId)
             && downloads.isDownloaded(row.recordingKey);
     }).map(withPartNumber);
+    var streamed = (pairKey && streams ? Array.prototype.slice.call(streams.recordingsForWork(pairKey) || []) : [])
+        .filter(function(row) {
+            return (!row.workId || !workId || row.workId === workId)
+                && !recordings.some(function(own) { return own.recordingKey === row.recordingKey; });
+        }).map(withPartNumber);
+    var owned = recordings.length;
+    recordings = recordings.concat(streamed);
     var local = recordings.find(function(row) { return row.recordingKey === pairing.recordingKey; });
     if (!local && pairKey && downloads && downloads.resolveRecordingKey) {
         var preferred = downloads.resolveRecordingKey(pairKey);
@@ -145,7 +153,7 @@ function describe(catalogue, downloads, book, pairing) {
         recordingId: edition.id || "",
         narrators: FlowData.names(edition.narrators || (local && local.narrators)).join(" & "),
         recordings: recordings,
-        needsChoice: recordings.length > 1 && !local
+        needsChoice: !local && (streamed.length > 0 || owned > 1)
     };
 }
 

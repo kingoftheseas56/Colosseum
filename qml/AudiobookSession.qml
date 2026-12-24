@@ -32,6 +32,11 @@ Item {
     property bool fileReady: false
     property string loadError: ""
     property bool vaultSource: false
+    // Playing out of a torrent (AudiobookStreams): `files` are addresses, or just the names while connecting.
+    property bool streamed: false
+    property bool connecting: false
+    readonly property bool waiting: session.streamed && !session.loadError && !session.completed
+        && (session.connecting || !session.fileReady || (!mpv.pause && mpv.cacheBufferingState < 100))
     // ready keeps the selected book available to reader controls; completed means
     // its final file has unloaded and Play must explicitly load a fresh session.
     property bool completed: false
@@ -161,8 +166,9 @@ Item {
     function rebuildChapters() {
         var out = []
         if (session.multiFile) {
+            var names = session.streamed ? AudiobookStreams.names(session.activePairKey) : session.files
             for (var i = 0; i < session.files.length; i++) {
-                var base = String(session.files[i]).split(/[\\/]/).pop().replace(/\.[^.]+$/, "")
+                var base = String(names[i]).split(/[\\/]/).pop().replace(/\.[^.]+$/, "")
                 out.push({ label: base, kind: "file", index: i, time: 0 })
             }
         } else {
@@ -199,12 +205,17 @@ Item {
         // recording before touching the current session or its saved progress.
         var key = (!filesFromVault && typeof Audiobooks !== 'undefined' && Audiobooks.resolveRecordingKey)
             ? Audiobooks.resolveRecordingKey(pk) : pk
+        if (!key && typeof AudiobookStreams !== 'undefined' && AudiobookStreams.has(pk)) key = pk
         if (!key) return                  // ambiguous work: never resume an arbitrary narration
         if (session.ready && session.activePairKey === key
                 && (!filesFromVault || JSON.stringify(session.files) === JSON.stringify(filesFromVault)))
             return session.loadError ? session.retryPlayback(startPaused) : true
         var nextFiles = filesFromVault || ((typeof Audiobooks !== 'undefined') ? Audiobooks.localFiles(key) : [])
-        if (!nextFiles || nextFiles.length === 0) return false
+        // A downloaded copy always wins over its stream.
+        var stream = !filesFromVault && (!nextFiles || nextFiles.length === 0)
+            && typeof AudiobookStreams !== 'undefined' && AudiobookStreams.has(key)
+        if (stream) nextFiles = AudiobookStreams.names(key)
+        if (!stream && (!nextFiles || nextFiles.length === 0)) return false
         session.recordProgress()
         // The stored index refers to the original ordered manifest. Refuse an invalid
         // slot before making any changes to the selected recording or reusing its offset.
@@ -216,13 +227,16 @@ Item {
                 pos = Number(pg.resume.position) || 0
             }
         }
-        if (!Number.isInteger(idx) || idx < 0 || idx >= nextFiles.length) return false
+        if (!Number.isInteger(idx) || idx < 0 || (nextFiles.length > 0 && idx >= nextFiles.length)) return false
+        if (session.streamed) AudiobookStreams.close(session.activePairKey)
         if (session.activePairKey !== key) session.jumpHistory = []
         session.fileReady = false
         session.activePairKey = key
         session.book = b || ({})
         session.files = nextFiles
         session.vaultSource = !!filesFromVault
+        session.streamed = stream
+        session.connecting = stream
         session.ready = true
         session.rebuildChapters()
         if (!filesFromVault && typeof Audiobooks !== 'undefined' && Audiobooks.markRecordingPlayed)
@@ -230,7 +244,29 @@ Item {
         session.activityBeginIfNeeded()
         if (startPaused !== true) session.requestAudioPlayback()
         session.loadIndex(idx, startPaused === true, pos > 0 ? pos : -1, -1)
+        if (stream) AudiobookStreams.open(key)
         return true
+    }
+    Connections {
+        target: typeof AudiobookStreams !== 'undefined' ? AudiobookStreams : null
+        function onReady(key) {
+            if (!session.connecting || key !== session.activePairKey) return
+            const files = AudiobookStreams.files(key)
+            if (files.length === 0) { onFailed(key, qsTr("Couldn’t play this audiobook.")); return }
+            session.connecting = false
+            session.files = files
+            session.rebuildChapters()
+            // Whatever was chosen or pressed while it connected still holds.
+            const known = session.currentIndex < files.length
+            session.loadIndex(known ? session.currentIndex : 0, mpv.pause, known ? session.pendingResumeSec : -1,
+                              known ? session.pendingResumeFromEndSec : -1)
+        }
+        function onFailed(key, reason) {
+            if (!session.connecting || key !== session.activePairKey) return
+            session.connecting = false
+            session.loadError = reason
+            mpv.pause = true
+        }
     }
     function loadIndex(index, paused, resumeSec, resumeFromEndSec) {
         session.fileReady = false
@@ -243,6 +279,12 @@ Item {
         session.pendingResumeFromEndSec = resumeFromEndSec
         session.currentIndex = index
         session.activityDiscontinuity(0)
+        if (session.connecting) {         // onReady loads it
+            mpv.stopPlayback()
+            mpv.pause = paused
+            return
+        }
+        if (session.streamed) AudiobookStreams.playing(session.activePairKey, index)
         // Media3 normally autoplays on load. Prepare silently in one operation
         // so a delayed pause cannot let narration escape before alignment.
         if (paused && typeof mpv.preparePaused === "function")
@@ -253,7 +295,15 @@ Item {
     }
     function retryPlayback(startPaused) {
         if (!session.ready || !session.loadError) return false
-        if (!session.vaultSource && typeof Audiobooks !== 'undefined') {
+        if (session.streamed) {
+            const local = Audiobooks.localFiles(session.activePairKey)     // downloaded meanwhile?
+            if (local.length > session.currentIndex) {
+                AudiobookStreams.close(session.activePairKey)
+                session.streamed = false
+                session.files = local
+                session.rebuildChapters()
+            } else session.connecting = true
+        } else if (!session.vaultSource && typeof Audiobooks !== 'undefined') {
             const nextFiles = Audiobooks.localFiles(session.activePairKey)
             if (nextFiles.length !== session.files.length
                     || nextFiles[session.currentIndex] !== session.files[session.currentIndex]) {
@@ -265,6 +315,7 @@ Item {
             : session.resumeSeekTarget >= 0 ? session.resumeSeekTarget : session.confirmedPosition
         if (startPaused !== true) session.requestAudioPlayback()
         session.loadIndex(session.currentIndex, startPaused === true, resumeSec, session.pendingResumeFromEndSec)
+        if (session.connecting) AudiobookStreams.open(session.activePairKey)
         return true
     }
     function playIndex(i, automatic) {
@@ -418,6 +469,9 @@ Item {
         if (session.ready) session.recordProgress()          // save the spot before the stream dies
         session.activityEndSession()   // Activity (Lane E): real close ends the session
         mpv.stopPlayback()
+        if (session.streamed) AudiobookStreams.close(session.activePairKey)
+        session.streamed = false
+        session.connecting = false
         session.pendingResumeSec = -1
         session.pendingResumeFromEndSec = -1
         session.resumeSeekTarget = -1

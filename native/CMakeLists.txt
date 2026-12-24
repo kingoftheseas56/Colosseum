@@ -1241,6 +1241,13 @@ if(WIN32 AND COLOSSEUM_ONNX_HEADER)
     target_link_libraries(comicreader_cinematic_harness PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick)
 endif()
 if(NOT ANDROID)
+    target_sources(colosseum PRIVATE engine/AudiobookStream.cpp engine/AudiobookStream.h)
+    # Run it with tests/audiobook_stream.py.
+    add_executable(audiobook_stream_harness EXCLUDE_FROM_ALL
+        ../tests/audiobook_stream_harness.cpp engine/AudiobookStream.cpp engine/AudiobookStream.h
+        player/streamserver.cpp player/streamserver.h)
+    target_include_directories(audiobook_stream_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(audiobook_stream_harness PRIVATE Qt6::Core Qt6::Network)
     # MediaAdmissionProbe.cpp uses the raw <mpv/client.h> C API only on desktop.
     target_include_directories(colosseum PRIVATE ${Libmpv_INCLUDE_DIRS})
 endif()

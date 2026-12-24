@@ -21,7 +21,11 @@ FocusScope {
     // {recordingKey (or workId): "none"|"done"|"failed"|{state, progress: 0..1}}
     property var downloadState: ({})
     property bool sourceEnabled: true
+    // Listening straight from a source; streamKey is the recording already listened to that way.
+    property bool canStream: false
+    property string streamKey: ""
     property bool lookupPending: false
+    property bool lookupForListening: false
     property bool smartRecoveryPending: false
     property bool smartRecoveryRequired: false
     property string lookupError: ""
@@ -30,6 +34,7 @@ FocusScope {
     property bool saved: false
     property string selectedDownloadKey: ""
     signal downloadRequested(string workId)
+    signal streamRequested()
     signal enableSourceRequested()
     signal cancelLookupRequested()
     signal listenRequested(string recordingKey)
@@ -58,11 +63,14 @@ FocusScope {
         if (localCopies.length || localRecordingContext)
             return { kind: "local", label: qsTr("Listen"), enabled: !!localCopies[0]?.available, progress: -1 }
         if (lookupPending)
-            return { kind: "lookup", label: qsTr("Finding downloads…"), enabled: false, progress: -1 }
+            return { kind: "lookup", label: lookupForListening ? qsTr("Finding audiobook…") : qsTr("Finding downloads…"), enabled: false, progress: -1 }
         if (smartRecoveryPending)
             return { kind: "lookup", label: qsTr("Finding another release…"), enabled: false, progress: -1 }
         const action = BookData.primaryAction(built, actionRecording, local, downloadState)
         if (action.kind !== "download" || !action.enabled) return action
+        if (canStream && (sourceEnabled || streamKey) && !smartRecoveryRequired
+                && BookData.stateOf(downloadState, actionRecording.key).state !== "failed")
+            return { kind: "stream", label: qsTr("Listen"), enabled: true, progress: -1 }
         if (!sourceEnabled)
             return { kind: "extensions", label: qsTr("Find downloads"), enabled: true, progress: -1 }
         if (smartRecoveryRequired)
@@ -235,6 +243,7 @@ FocusScope {
                         onTriggered: {
                             if (root.primary.kind === "local") root.localCopyRequested(root.localCopies[0])
                             else if (root.primary.kind === "listen") root.listenRequested(root.actionRecording.key)
+                            else if (root.primary.kind === "stream") root.streamRequested()
                             else if (root.primary.kind === "download") root.downloadRequested(root.built.workId)
                             else if (root.primary.kind === "extensions") root.enableSourceRequested()
                         }
@@ -246,12 +255,12 @@ FocusScope {
                         Row {
                             anchors.centerIn: parent
                             readonly property int iconSpace:
-                                root.primary.kind === "listen" || root.primary.kind === "local" || root.primary.kind === "download" ? 28 : 0
+                                ["listen", "local", "stream", "download"].includes(root.primary.kind) ? 28 : 0
                             width: Math.min(primaryLabel.implicitWidth + iconSpace, parent.width - 16)
                             spacing: 10
                             MediaControlIcon {
                                 width: 18; height: 18; anchors.verticalCenter: parent.verticalCenter
-                                visible: root.primary.kind === "listen" || root.primary.kind === "local"
+                                visible: ["listen", "local", "stream"].includes(root.primary.kind)
                                 symbol: "play"; color: "#181408"
                             }
                             Image {
@@ -288,6 +297,15 @@ FocusScope {
                             color: theme.gold
                         }
                     }
+                }
+                ExtensionsActionButton {
+                    objectName: "audiobookSecondaryAction"
+                    readonly property bool downloads: root.primary.kind === "stream"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: (downloads && root.sourceEnabled)
+                        || (root.primary.kind === "progress" && root.canStream && root.streamKey !== "")
+                    text: downloads ? qsTr("Download") : qsTr("Listen")
+                    onClicked: if (downloads) root.downloadRequested(root.built.workId); else root.streamRequested()
                 }
                 ExtensionsActionButton {
                     objectName: "audiobookCancelLookup"

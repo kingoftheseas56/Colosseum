@@ -32,6 +32,7 @@ Item {
 
     readonly property bool playbackReady: !!session && session.ready
     readonly property string playbackError: session && session.loadError ? session.loadError : ""
+    readonly property bool playbackWaiting: playbackReady && session.waiting === true
     readonly property var chapterList: session && session.chapterModel ? session.chapterModel : []
     readonly property bool hasChapters: chapterList.length > 0
     readonly property int chapterIndex: playbackReady && hasChapters ? session.chapterIndex : -1
@@ -366,14 +367,17 @@ Item {
         anchors.bottomMargin: 26
         spacing: 12
         width: Math.min(parent.width - 32, playbackErrorLabel.implicitWidth + retryPlayback.width + spacing)
-        visible: !!root.playbackError
+        visible: !!root.playbackError || root.playbackWaiting
         z: 2
 
         Text {
             id: playbackErrorLabel
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(0, parent.width - retryPlayback.width - playbackRecovery.spacing)
-            text: root.playbackError
+            width: retryPlayback.visible ? Math.max(0, parent.width - retryPlayback.width - playbackRecovery.spacing)
+                : parent.width
+            horizontalAlignment: retryPlayback.visible ? Text.AlignLeft : Text.AlignHCenter
+            text: root.playbackError || (!root.playbackWaiting ? ""
+                : root.session.connecting ? qsTr("Connecting…") : qsTr("Buffering…"))
             wrapMode: Text.WordWrap
             color: theme.ink
             font.family: theme.ui
@@ -382,6 +386,7 @@ Item {
         PageAction {
             id: retryPlayback
             objectName: "audiobookRetryPlayback"
+            visible: !!root.playbackError
             anchors.verticalCenter: parent.verticalCenter
             label: qsTr("Retry")
             path: "M3 12a9 9 0 1 1 2.7 6.4M3 12V6m0 6h6"

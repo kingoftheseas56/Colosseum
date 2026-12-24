@@ -281,3 +281,82 @@ test("sleep expiry pauses and records once", () => {
     assert.deepEqual(h.records, [328]);
     assert.equal(h.session.sleepMinutes, 0);
 });
+
+function streaming(names = ["1.mp3", "2.mp3", "3.mp3"]) {
+    const h = harness();
+    const calls = [];
+    const run = (code, more) => vm.runInNewContext(code, Object.assign({}, {
+        session: h.session, mpv: h.mpv, Math, Date, Number, JSON, String, qsTr: t => t,
+        Audiobooks: { resolveRecordingKey: () => "", localFiles: () => h.local || [] },
+        AudiobookStreams: {
+            has: k => k === "s", names: () => names, files: () => h.addresses,
+            open: k => calls.push("open " + k), close: k => calls.push("close " + k),
+            playing: (k, i) => calls.push("playing " + i)
+        },
+        Progress: { get: () => h.saved }
+    }, more));
+    h.addresses = ["http://a/0", "http://a/1", "http://a/2"];
+    h.mpv.stopPlayback = () => calls.push("silence");
+    for (const name of ["openFor", "loadIndex", "retryPlayback", "rebuildChapters", "playIndex"])
+        h.session[name] = (...args) => run(qmlFunction(name))(...args);
+    h.connected = key => run(qmlFunction("onReady", 8))(key);
+    h.refused = key => run(qmlFunction("onFailed", 8))(key, "Nobody");
+    return Object.assign(h, { calls });
+}
+
+test("a streamed book connects, then resumes at its saved place", () => {
+    const h = streaming();
+    h.saved = { resume: { fileIndex: 1, position: 42 } };
+    assert.equal(h.session.openFor("s", {}, true), true);
+    assert.deepEqual([h.loads, h.calls], [[], ["silence", "open s"]]);
+    assert.equal(h.session.chapterModel.map(c => c.label).join(), "1,2,3");
+    h.connected("other");
+    assert.deepEqual(h.loads, []);
+    h.connected("s");
+    assert.deepEqual(h.loads, ["http://a/1"]);
+    assert.equal(h.mpv.pause, true);
+    h.loaded();
+    assert.deepEqual(h.seeks, [42]);
+    assert.equal(h.calls.at(-1), "playing 1");
+});
+
+test("a chapter picked while connecting is the one that plays", () => {
+    const h = streaming();
+    h.session.openFor("s", {});
+    h.session.playIndex(2);
+    assert.deepEqual(h.loads, []);
+    h.connected("s");
+    assert.deepEqual(h.loads, ["http://a/2"]);
+    assert.equal(h.mpv.pause, false);
+});
+
+test("a stream nobody shares says so, and Retry asks again from the same place", () => {
+    const h = streaming([]);                 // its files are not known yet
+    h.saved = { resume: { fileIndex: 2, position: 9 } };
+    h.session.openFor("s", {});
+    h.refused("s");
+    assert.equal(h.session.loadError, "Nobody");
+    assert.equal(h.session.retryPlayback(), true);
+    assert.equal(h.calls.at(-1), "open s");
+    h.addresses = h.addresses.map(a => a.replace("/a/", "/b/"));     // the engine came back elsewhere
+    h.connected("s");
+    assert.deepEqual(h.loads, ["http://b/2"]);
+    h.loaded();
+    assert.deepEqual(h.seeks, [9]);
+});
+
+test("a downloaded copy wins over the stream", () => {
+    const h = streaming();
+    h.local = ["C:/1.mp3", "C:/2.mp3", "C:/3.mp3"];
+    h.session.openFor("s", {});
+    assert.deepEqual(h.loads, ["C:/1.mp3"]);
+    assert.ok(!h.calls.includes("open s"));
+    const later = streaming();
+    later.session.openFor("s", {});
+    later.connected("s");
+    later.session.loadError = "x";
+    later.local = h.local;
+    later.session.retryPlayback();
+    assert.equal(later.loads.at(-1), "C:/1.mp3");
+    assert.equal(later.session.streamed, false);
+});

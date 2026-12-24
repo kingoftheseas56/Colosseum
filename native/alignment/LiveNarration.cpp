@@ -8,6 +8,7 @@
 #include <QProcess>
 #endif
 #include <QTimer>
+#include <QUrl>
 #include <QLibrary>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -31,7 +32,7 @@ QString pack() {
 
 struct Word { int doc, start, end, sentenceStart, sentenceEnd; };
 struct Cue { int word, from, to; };
-struct Slice { QVector<Cue> cues; QString error; bool end = false; };
+struct Slice { QVector<Cue> cues; QString error; bool end = false; bool waiting = false; };   // waiting: for a stream
 using Frame = std::array<float, 29>;
 struct Model {
 #ifdef Q_OS_WIN
@@ -289,9 +290,14 @@ struct SessionData {
     std::unique_ptr<Model> model;
     Corpus corpus;
 };
+bool streamed(const QString &audio) { return audio.startsWith(QStringLiteral("http://127.0.0.1:")); }
 QString timingDirectory(const QString &epub, const QString &audio) {
     QCryptographicHash hash(QCryptographicHash::Sha256);
     for (auto path : {epub,audio}) {
+        if (streamed(path)) {   // out of a torrent: its hash and file number name it, whatever the engine's port
+            hash.addData(QUrl(path).path().toUtf8());
+            continue;
+        }
         QFile f(path);
         if (!f.open(QFile::ReadOnly)) throw QStringLiteral("The local file is unavailable.");
         hash.addData(QByteArray::number(f.size()));
@@ -372,6 +378,7 @@ struct Worker {
             QByteArray pcm=alignment::decodeNarration(audio,origin,start+hop+2000-origin,stale);
             if (stale()) return {};
 #else
+            result.waiting=streamed(audio);   // a decode that fails may only be waiting for the torrent
             QProcess ff;
             ff.start(decoder(),{"-v","error","-nostdin","-ss",QString::number(origin/1000),
                 "-i",audio,"-map","0:a:0","-t",QString::number((start+hop+2000-origin)/1000),
@@ -379,14 +386,18 @@ struct Worker {
             if (!ff.waitForStarted()) throw QStringLiteral("The audio decoder is unavailable.");
             QElapsedTimer clock; clock.start();
             while (!ff.waitForFinished(100) && ff.state()!=QProcess::NotRunning) {
-                if (stale() || clock.elapsed()>20000) {
+                if (stale() || clock.elapsed()>(streamed(audio) ? 60000 : 20000)) {   // a torrent may have to fetch it first
                     ff.kill(); ff.waitForFinished();
                     throw QStringLiteral("Audio decoding stopped.");
                 }
             }
             if (ff.exitStatus()!=QProcess::NormalExit || ff.exitCode()!=0)
                 throw QStringLiteral("Couldn’t decode this recording.");
+            // A stream cut short looks like the end of the recording, but isn't.
+            if (streamed(audio) && ff.readAllStandardError().contains("prematurely"))
+                throw QStringLiteral("The recording stopped arriving.");
             QByteArray pcm=ff.readAllStandardOutput();
+            result.waiting=false;
 #endif
             int samples=pcm.size()/4;
             result.end=samples<(start+hop-origin)*16;
@@ -636,7 +647,7 @@ void LiveNarration::schedule(const std::shared_ptr<State>& s,int next) {
             // Keep the initial setup error visible for an unreadable book.
             // Once playing, never latch an error or restart the audio. Retry
             // from the latest position, even if position notifications stop.
-            if (m_buffering && !s->seeking && s->failures>=3) {
+            if (m_buffering && !s->seeking && s->failures>=3 && !slice.waiting) {
                 m_error=slice.error;
                 emit changed();
                 return;

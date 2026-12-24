@@ -698,4 +698,90 @@ TestCase {
         }
         verify(tab.genreTiles.length > 0)
     }
+
+    Component {
+        id: streamsComponent
+        QtObject {
+            property int revision: 0
+            property var known: ({})
+            signal ready(string recordingKey)
+            signal failed(string recordingKey, string reason)
+            function has(key) { return !!known[key] }
+            function entry(key) { return known[key] || ({}) }
+            function remember(request) {
+                if (request.bundle) return false
+                known = Object.assign({}, known, { [request.recordingKey]: request })
+                ++revision
+                return true
+            }
+            function recordingsForWork(pair) { return Object.values(known).filter(row => row.pairKey === pair) }
+        }
+    }
+    Component {
+        id: streamSession
+        QtObject {
+            property string activePairKey: ""
+            property var book: ({})
+            property var files: []
+            property var chapterModel: []
+            property int chapterIndex: 0
+            property real volume: 100
+            property bool ready: false
+            property bool waiting: true
+            property bool connecting: true
+            property string loadError: ""
+            property int opens: 0
+            function openFor(key, metadata) { activePairKey = key; book = metadata; ready = true; ++opens; return true }
+            function play() {}
+        }
+    }
+    Component {
+        id: streamDownloads
+        QtObject {
+            property var asked: []
+            function isDownloaded(key) { return false }
+            function downloadedAudiobooks() { return [] }
+            function recordingsForWork(pair) { return [] }
+            function statusOf(key) { return { state: "none" } }
+            function downloadRecording(request) { asked = asked.concat([request.recordingKey]) }
+        }
+    }
+
+    function test_listenStreamsFirstAndDownloadStaysOptional() {
+        const session = make(streamSession)
+        const streams = make(streamsComponent)
+        const downloads = make(streamDownloads)
+        const flow = make(flowComponent, { width: width, height: height, session: session, streams: streams,
+            catalog: make(catalogComponent), downloads: downloads, vaultLibrary: null, collectionStore: null })
+        flow.openWork("first", "edition-first", null)
+        const page = flow.currentPage
+        compare(page.objectName, "audiobookBookPage")
+        page.canStream = true
+        page.sourceEnabled = true
+        compare(page.primary.kind, "stream")
+        const primary = findChild(page, "audiobookPrimaryAction")
+        const second = findChild(page, "audiobookSecondaryAction")
+        compare(primary.accessibleName, "Listen")
+        verify(second.visible)
+        compare(second.text, "Download")
+
+        const release = { recordingKey: "a", pairKey: page.pairKey, infoHash: "1", sourceKind: "abb", workId: "first" }
+        verify(!flow.listenLive(Object.assign({}, release, { bundle: true })))
+        verify(flow.listenLive(release))
+        compare(flow.currentPage.objectName, "audiobookListenPage")
+        compare(session.activePairKey, "a")
+        verify(flow.currentPage.playbackWaiting)
+        verify(!findChild(flow.currentPage, "audiobookRetryPlayback").visible)
+        session.loadError = "Nobody"
+        verify(findChild(flow.currentPage, "audiobookRetryPlayback").visible)
+        session.loadError = ""
+        flow.back()
+
+        compare(page.streamKey, "a")
+        mouseClick(primary)                       // the same recording again
+        compare(session.opens, 1)
+        compare(flow.currentPage.objectName, "audiobookListenPage")
+        flow.back()
+        compare(downloads.asked, [])              // listening never downloads
+    }
 }

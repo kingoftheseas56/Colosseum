@@ -140,4 +140,28 @@ TestCase {
         keyClick(Qt.Key_Escape)
         compare(returns, 2)
     }
+
+    function test_listen_without_downloading() {
+        const page = make([{ title: "One", request: { recordingKey: "a" } },
+                           { title: "Three books", bundle: true, request: { recordingKey: "b", bundle: true } }])
+        const heard = [], picked = []
+        page.listenPicked.connect(row => heard.push(row.title))
+        page.sourcePicked.connect(row => picked.push(row.title))
+        verify(!visual(page, "audiobookSourceOption_abb_0_listen").visible)      // off unless asked for
+        page.canListen = true
+        const bolt = visual(page, "audiobookSourceOption_abb_0_listen")
+        verify(bolt.visible && !bolt.marked)
+        verify(!visual(page, "audiobookSourceOption_abb_1_listen").visible)
+        waitForRendering(page)
+        mouseClick(bolt)
+        compare([heard, picked], [["One"], []])
+        page.listenFirst = true
+        waitForRendering(page)
+        verify(bolt.marked)
+        mouseClick(visual(page, "audiobookSourceOption_abb_0"), 60, 40)
+        mouseClick(visual(page, "audiobookSourceOption_abb_0_download"))
+        mouseClick(visual(page, "audiobookSourceOption_abb_1"), 60, 40)
+        compare(heard, ["One", "One"])
+        compare(picked, ["One", "Three books"])
+    }
 }

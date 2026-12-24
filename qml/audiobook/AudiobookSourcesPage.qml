@@ -16,6 +16,9 @@ FocusScope {
     property bool showTankorent: false
     property string backTip: qsTr("Back to audiobook details")
     property string selectionError
+    // Offers to play a release straight from its source; listenFirst makes that the main choice.
+    property bool canListen: false
+    property bool listenFirst: false
     property var providerStates: ({})
     property var recordingStatus: key => "none"
 
@@ -36,6 +39,7 @@ FocusScope {
     signal extensionsRequested()
     signal retryRequested(string provider)
     signal sourcePicked(var row)
+    signal listenPicked(var row)
 
     Keys.onEscapePressed: page.backRequested()
     Keys.onBackPressed: page.backRequested()
@@ -318,14 +322,18 @@ FocusScope {
                                     : status === "downloaded" ? qsTr("Downloaded")
                                     : status === "done" ? qsTr("Listen") : status === "failed" ? qsTr("Retry")
                                     : enabled ? qsTr("Download") : qsTr("Downloading…")
+                                readonly property bool live: page.canListen && !!modelData.request && !modelData.bundle
+                                    && !modelData.request.bundle && status !== "done" && status !== "downloaded"
+                                readonly property bool liveFirst: live && page.listenFirst
                                 readonly property string sourceName: modelData.sourceLabel || section.modelData.name
                                 enabled: !!modelData.request && (status === "none" || status === "failed" || status === "done")
                                 spaceActivates: true
-                                accessibleName: qsTr("%1 · %2 · %3").arg(sourceName).arg(modelData.title || "").arg(action)
+                                accessibleName: qsTr("%1 · %2 · %3").arg(sourceName).arg(modelData.title || "")
+                                    .arg(liveFirst ? qsTr("Listen") : action)
                                 accessibleDescription: [description.text, confidence.text].filter(Boolean).join(" · ")
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: Math.max(page.releaseHeight, row.implicitHeight + 24)
-                                onTriggered: page.sourcePicked(modelData)
+                                onTriggered: if (liveFirst) page.listenPicked(modelData); else page.sourcePicked(modelData)
                                 onActiveFocusChanged: if (activeFocus) {
                                     const yInList = mapToItem(scroll.contentItem, 0, 0).y
                                     if (yInList < scroll.contentY) scroll.contentY = yInList
@@ -415,8 +423,27 @@ FocusScope {
                                         }
                                     }
 
+                                    RoundIconButton {
+                                        objectName: option.objectName + "_listen"
+                                        visible: option.live
+                                        Layout.preferredWidth: page.narrow ? 44 : 56
+                                        Layout.preferredHeight: page.narrow ? 44 : 56
+                                        marked: option.liveFirst
+                                        label: qsTr("Listen without downloading")
+                                        symbol: "play"
+                                        onTriggered: page.listenPicked(option.modelData)
+                                    }
+                                    RoundIconButton {
+                                        objectName: option.objectName + "_download"
+                                        visible: option.liveFirst && option.enabled
+                                        Layout.preferredWidth: page.narrow ? 44 : 56
+                                        Layout.preferredHeight: page.narrow ? 44 : 56
+                                        label: option.action
+                                        iconSource: "../assets/icons/lucide/download.svg"
+                                        onTriggered: page.sourcePicked(option.modelData)
+                                    }
                                     Rectangle {
-                                        visible: option.enabled
+                                        visible: option.enabled && !option.liveFirst
                                         Layout.preferredWidth: page.narrow ? 44 : 56
                                         Layout.preferredHeight: page.narrow ? 44 : 56
                                         radius: width / 2

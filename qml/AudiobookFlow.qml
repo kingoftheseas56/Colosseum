@@ -20,6 +20,8 @@ FocusScope {
     property var collectionStore: (typeof Collection !== "undefined") ? Collection : null
     property var extensions: (typeof Extensions !== "undefined") ? Extensions : null
     property var downloads: (typeof Audiobooks !== "undefined") ? Audiobooks : null
+    property var streams: (typeof AudiobookStreams !== "undefined") ? AudiobookStreams : null
+    property var failedStreams: ({})
     property var matcher: (typeof AudiobookRecordingMatcher !== "undefined") ? AudiobookRecordingMatcher : null
     property var abb: Releases.adapter(typeof TankorentSites !== "undefined" ? TankorentSites : null)
     property var session: null
@@ -206,9 +208,19 @@ FocusScope {
         if (intent.cancel) intent.cancel()
     })
 
+    function playable(key) {
+        return !!key && ((!!downloads && downloads.isDownloaded(key)) || (!!streams && streams.has(key)))
+    }
+
+    // Plays a release out of its torrent; nothing is downloaded to the library.
+    function listenLive(request) {
+        return !!streams && streams.remember(request) && openListen(request.recordingKey, request)
+    }
+
     function openListen(recordingKey, item, jump) {
-        if (!session || !downloads || !recordingKey || !downloads.isDownloaded(recordingKey)) return false
+        if (!session || !downloads || !playable(recordingKey)) return false
         const owned = downloads.downloadedAudiobooks().find(row => row.recordingKey === recordingKey)
+            || (streams ? streams.entry(recordingKey) : null)
         const route = Object.assign({}, item || {}, owned || {}, { recordingKey: recordingKey })
         const work = !route.bundle && route.workId && catalog ? catalog.work(route.workId) : {}
         return requestPlayer(route, FlowData.playerBook(route, work), jump, false)
@@ -221,7 +233,7 @@ FocusScope {
 
     function showPlayer(route, book, jump, direct, parked) {
         const recordingKey = route.recordingKey
-        if (!route.vaultFileId && (!downloads || !downloads.isDownloaded(recordingKey))) return false
+        if (!route.vaultFileId && !playable(recordingKey)) return false
         if (route.vaultFileId) {
             if (!session.openFor(recordingKey, book, parked, route.files)) return false
         } else if (!session.ready || session.activePairKey !== recordingKey || session.loadError) {
@@ -338,6 +350,13 @@ FocusScope {
     }
 
     Connections {
+        target: flow.streams
+        ignoreUnknownSignals: true
+        function onReady(key) { flow.failedStreams = Object.assign({}, flow.failedStreams, { [key]: false }) }
+        function onFailed(key) { flow.failedStreams = Object.assign({}, flow.failedStreams, { [key]: true }) }
+    }
+
+    Connections {
         target: flow.world
         function onAudiobookRequested(item) {
             if (!item) return
@@ -414,6 +433,15 @@ FocusScope {
                 : [])
             selectedDownloadKey: chosenUpload ? chosenUpload.recordingKey : ""
             sourceEnabled: flow.abbEnabled
+            canStream: !!flow.streams
+            readonly property var streamRecording: flow.streams
+                ? (flow.streams.revision, flow.streams.recordingsForWork(pairKey)[0] || ({})) : ({})
+            streamKey: streamRecording.recordingKey || ""
+            function listenNow() {
+                // A release nobody shares any more must not be the only one offered.
+                if (streamKey && !(flow.failedStreams[streamKey] && flow.abbEnabled)) flow.listenLive(streamRecording)
+                else findSources(true)
+            }
             readonly property var stalledSmartDownload: {
                 flow.smartDownloadRevision
                 const key = selectedDownloadKey || shownRecording.key
@@ -512,8 +540,8 @@ FocusScope {
                 if (cancel) cancel()
             }
 
-            function findSources() {
-                if (flow.currentPage !== detail || lookupPending || submitting || primary.kind !== "download"
+            function findSources(listen) {
+                if (flow.currentPage !== detail || lookupPending || submitting || !["download", "stream"].includes(primary.kind)
                         || !primary.enabled || !pairKey) return
                 if (stalledSmartDownload) {
                     flow.openReplacement(stalledSmartDownload.key, stalledSmartDownload.attempt, detail)
@@ -523,7 +551,11 @@ FocusScope {
                     lookupError = qsTr("AudioBookBay is unavailable right now.")
                     return
                 }
-                if (chosenUpload && flow.downloadStatus(chosenUpload.recordingKey).state === "failed") {
+                if (!listen && streamKey && !flow.failedStreams[streamKey]) {
+                    submitUpload(streamRecording)      // the one being listened to
+                    return
+                }
+                if (!listen && chosenUpload && flow.downloadStatus(chosenUpload.recordingKey).state === "failed") {
                     submitUpload(chosenUpload)
                     return
                 }
@@ -531,6 +563,7 @@ FocusScope {
                 lookupError = ""
                 lookupMessage = ""
                 lookupPending = true
+                lookupForListening = !!listen
                 const generation = ++lookupGeneration
                 const context = {
                     workId: workId, title: built.title, author: built.authors, pairKey: pairKey,
@@ -540,10 +573,14 @@ FocusScope {
                     if (generation !== detail.lookupGeneration || flow.currentPage !== detail || !flow.abbEnabled) return
                     detail.cancelLookup = null
                     detail.lookupPending = false
-                    if (result.automatic) {
-                        detail.submitUpload(result.automatic.request, context)
+                    const found = result.automatic?.request
+                    if (found && listen && !found.bundle && !flow.failedStreams[found.recordingKey]) {
+                        flow.listenLive(found)
+                    } else if (found && !listen) {
+                        detail.submitUpload(found, context)
                     } else if (result.rows.length) {
-                        routeStack.pushItem(sourcesPage, { detail: detail, options: result.rows }, StackView.Immediate)
+                        routeStack.pushItem(sourcesPage, { detail: detail, options: result.rows, listenFirst: !!listen },
+                                            StackView.Immediate)
                     } else if (result.error) {
                         detail.lookupError = result.error === "timeout" ? qsTr("AudioBookBay took too long to respond.")
                             : qsTr("AudioBookBay is unavailable right now.")
@@ -593,6 +630,7 @@ FocusScope {
             onSaveRequested: if (canSave) flow.toggleSaved(workId, shownRecording.id, built.title, built.authors, coverUrl)
             onBackRequested: flow.back()
             onDownloadRequested: findSources()
+            onStreamRequested: listenNow()
             onEnableSourceRequested: {
                 const work = detail.workId
                 const recording = detail.shownRecording.id
@@ -634,6 +672,12 @@ FocusScope {
             recordingStatus: key => { flow.downloadsRevision; return flow.downloadStatus(key).state }
             onBackRequested: flow.back()
             onExtensionsRequested: flow.requestAudioBookBay(sources)
+            canListen: !!flow.streams
+            onListenPicked: row => {
+                if (flow.currentPage !== sources || !row.request || !flow.abbEnabled) return
+                flow.back()
+                flow.listenLive(row.request)
+            }
             onSourcePicked: row => {
                 const request = row.request
                 if (flow.currentPage !== sources || !request || request.sourceKind !== "abb" || !flow.abbEnabled) return

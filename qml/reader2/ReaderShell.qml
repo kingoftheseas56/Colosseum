@@ -330,6 +330,12 @@ FocusScope {
     property var audioSession: null
     property var audiobookCatalogue: typeof AudiobookCatalog !== "undefined" ? AudiobookCatalog : null
     property var audiobookDownloads: typeof Audiobooks !== "undefined" ? Audiobooks : null
+    property var audiobookStreams: typeof AudiobookStreams !== "undefined" ? AudiobookStreams : null
+    // On disk, or known to play from its torrent.
+    function audioPlayable(key) {
+        return !!key && ((!!audiobookDownloads && audiobookDownloads.isDownloaded(key))
+            || (!!audiobookStreams && audiobookStreams.has(key)))
+    }
     property var audioPairingStore: typeof AudioPairing !== "undefined" ? AudioPairing : null
     signal findAudiobookRequested(var bridge)
     signal openAudiobookPlayerRequested(string key, var bridge, var jump)
@@ -340,7 +346,7 @@ FocusScope {
         const meta = bookMeta || {}
         return Bridge.describe(audiobookCatalogue, audiobookDownloads,
             Object.assign({}, meta, { title: meta.title || bookTitle, author: meta.author || bookAuthor }),
-            audioPairing)
+            audioPairing, audiobookStreams)
     }
     readonly property bool readerAudioAvailable: audioAttached || !!audioBridge.workId || audioBridge.recordings.length > 0
     readonly property bool chapterBridgeEnabled: !!audiobookCatalogue
@@ -377,6 +383,11 @@ FocusScope {
         target: shell.audiobookCatalogue
         ignoreUnknownSignals: true
         function onReadyChanged() { ++shell.audiobookRevision }
+    }
+    Connections {
+        target: shell.audiobookStreams
+        ignoreUnknownSignals: true
+        function onChanged() { ++shell.audiobookRevision }
     }
 
     function applyReadAlongArrival() {
@@ -539,6 +550,7 @@ FocusScope {
         }
         onTriggered: {
             const session = shell.audioSession
+            if (session.streamed) return      // it is waiting for the torrent, not stuck
             if (!shell.canStartSync || ReadAlong.buffering || session.paused
                     || session.files[session.currentIndex] !== file || session.loadError
                     || session.duration - session.position < 0.5) return
@@ -671,13 +683,12 @@ FocusScope {
     }
     readonly property string audioPairKey: audioBridge.pairKey
     readonly property string audioRecordingKey: audioPairing.detached ? ""
-        : audioPairing.recordingKey && audiobookDownloads && audiobookDownloads.isDownloaded(audioPairing.recordingKey)
+        : audioPlayable(audioPairing.recordingKey)
           ? String(audioPairing.recordingKey)
           : audioBridge.recordingKey
-    // Attached = a pairing exists AND its audiobook is actually on disk (a stale pairing
+    // Attached = a pairing exists AND its audiobook can actually be played (a stale pairing
     // whose files were deleted must fall back to the unattached state, never a dead card).
-    readonly property bool audioAttached: (audiobookRevision, shell.audioRecordingKey !== ""
-        && !!audiobookDownloads && audiobookDownloads.isDownloaded(shell.audioRecordingKey))
+    readonly property bool audioAttached: (audiobookRevision, shell.audioPlayable(shell.audioRecordingKey))
     // The bar talks directly to the session, unlike the old HUD's load-on-play signal.
     // Prepare this recording paused so it cannot control a different book's live session.
     onAudioAttachedChanged: prepareAudioTimer.restart()
@@ -700,7 +711,7 @@ FocusScope {
         var list = audiobookDownloads.downloadedAudiobooks() || []
         for (var i = 0; i < list.length; i++)
             if (String(list[i].recordingKey || list[i].id) === pk) return list[i]
-        return ({})
+        return audiobookStreams ? audiobookStreams.entry(pk) : ({})
     }
 
     // The session is LIVE for THIS book when it's loaded and streaming our pairKey (it may
@@ -770,7 +781,7 @@ FocusScope {
     // startPaused=true lands at the last spot paused (the Follow-on summon); false plays.
     function ensureAudioLoaded(startPaused) {
         if (!shell.audioSession || shell.audioRecordingKey === "") return false
-        if (!audiobookDownloads || !audiobookDownloads.isDownloaded(shell.audioRecordingKey)) return false
+        if (!audioPlayable(shell.audioRecordingKey)) return false
         shell.audioSession.openFor(shell.audioRecordingKey, shell.audioSessionBook(), startPaused === true)
         return !!shell.audioSession.ready
     }
@@ -1081,7 +1092,9 @@ FocusScope {
             return ch.map(function(c, index) { return ChapterLabels.display(c, index, qsTr("Chapter %1")) })
         }
         if (!shell.audioAttached || !audiobookDownloads) return []
-        return audiobookDownloads.localFiles(shell.audioRecordingKey).map(function(p, index) {
+        const local = audiobookDownloads.localFiles(shell.audioRecordingKey)
+        const names = local.length || !audiobookStreams ? local : audiobookStreams.names(shell.audioRecordingKey)
+        return names.map(function(p, index) {
             return ChapterLabels.display({ kind: "file", label: p }, index, qsTr("Chapter %1"))
         })
     })())
@@ -2168,7 +2181,7 @@ FocusScope {
         shell.readAlongJump = null
         shell.exitNarration()
         const resume = shell.bookMeta?.resume
-        if (!readAlongKey && resume?.readAlongKey && audiobookDownloads?.isDownloaded(resume.readAlongKey))
+        if (!readAlongKey && resume?.readAlongKey && audioPlayable(resume.readAlongKey))
             readAlongKey = resume.readAlongKey
         if (readAlongKey && typeof ReadAlong !== "undefined" && ReadAlong.available && /[.]epub$/i.test(path))
             shell.syncRecording = readAlongKey

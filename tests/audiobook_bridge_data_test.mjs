@@ -152,3 +152,15 @@ test('embedded chapter rows keep the positions exposed by the native player', ()
     vm.runInNewContext(method + '\nrebuildChapters()', { session, mpv });
     assert.deepEqual(Array.from(session.chapterModel, row => row.time), [0, 40, 80]);
 });
+
+test('a streamed recording is offered, but only an explicit pairing attaches it', () => {
+    const streams = { recordingsForWork: pair => pair === pairKey ? [{ ...record, recordingKey: 'streamed' }] : [] };
+    const offered = bridge.describe(catalog, downloader([]), ebook, {}, streams);
+    assert.equal(offered.recordingKey, '');
+    assert.equal(offered.needsChoice, true);
+    assert.deepEqual(Array.from(offered.recordings, row => row.recordingKey), ['streamed']);
+    assert.equal(bridge.describe(catalog, downloader([]), ebook, { recordingKey: 'streamed' }, streams).recordingKey, 'streamed');
+    const owned = bridge.describe(catalog, downloader([record], record.recordingKey), ebook, {}, streams);
+    assert.equal(owned.recordingKey, record.recordingKey);
+    assert.equal(owned.needsChoice, false);
+});

@@ -102,6 +102,9 @@ void installPlutoPaper(QQmlEngine &, LiveNarration *);
 #include "engine/BookDownloader.h"
 #include "engine/AudiobookDownloader.h"
 #include "engine/AudiobookRecordingMatch.h"
+#ifndef Q_OS_ANDROID
+#include "engine/AudiobookStream.h"
+#endif
 #if defined(Q_OS_ANDROID) || defined(Q_OS_WIN)
 #include "engine/AudiobookTorrentTransport.h"
 #endif
@@ -1585,6 +1588,11 @@ int main(int argc, char *argv[]) {
 
     auto *audiobooks = new AudiobookDownloader(dlNam, stream, &backendServices);
     engine.rootContext()->setContextProperty(QStringLiteral("Audiobooks"), audiobooks);
+#ifndef Q_OS_ANDROID
+    // Listen to an audiobook out of its torrent, before (and without) downloading it.
+    engine.rootContext()->setContextProperty(QStringLiteral("AudiobookStreams"), new AudiobookStream(stream,
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/audiobooks/streams.json"), &backendServices));
+#endif
 #ifdef COLOSSEUM_CAVAALIGN
     auto *narration = new LiveNarration(&backendServices);
     engine.rootContext()->setContextProperty(QStringLiteral("ReadAlong"), narration);
