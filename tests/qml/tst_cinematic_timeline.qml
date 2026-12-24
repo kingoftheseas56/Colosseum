@@ -78,6 +78,21 @@ TestCase {
         const before = T.build(book, {}), after = T.build(book, { 0: cover })
         compare(after.beats[T.relocate(after, before.beats[1])].key, "0:card")
     }
+    // Silence: still art lingers, busy art flies past, a run of quiet panels rests on its last.
+    function test_silence() {
+        const quiet = (busy, box) => ({ box: box || [0, 0, 600, 300], lines: [], loud: 0, busy: busy })
+        verify(T.silence(quiet(.5), false) > 1.6 * T.silence(quiet(.9), false), "a still face against speed lines")
+        verify(T.silence(quiet(.05), false) < T.silence(quiet(.9), false), "a plain strip is a glance")
+        verify(T.silence(quiet(.5, [0, 0, 600, 900]), false) > T.silence(quiet(.5), false), "a bigger picture still earns more")
+        verify(T.silence(quiet(.5), true) < T.silence(quiet(.5), false))
+        verify(T.silence(quiet(.3, [0, 0, 1200, 900]), false) <= 4500, "nothing holds forever")
+        verify(T.silence({ box: [0, 0, 600, 300], lines: [] }, false) > 0, "a panel analysed before this still has a length")
+        const pages = [1, 2, 3].map((w, i) => ({ w: 600, x: 0, start: i, end: i }))
+        const talk = { box: [0, 600, 600, 300], loud: 0, busy: .5, lines: [{ words: [[0, 400]], trails: false }] }
+        const held = T.build(pages, { 1: [quiet(.5), quiet(.5), talk] }).beats.filter(b => b.panel).map(b => b.duration - b.travel)
+        verify(held[1] > held[0], "it rests on the last before somebody speaks")
+    }
+
     // One big sound a spread may shake it: the loudest, seen before anyone speaks over it.
     function test_big_sounds_hit() {
         const loud = (...v) => panels.map((p, i) => Object.assign({}, p, { loud: v[i] || 0 }))

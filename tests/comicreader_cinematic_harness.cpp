@@ -51,13 +51,13 @@ int main(int argc, char **argv) {
         bool told = true;
         for (const QVariantList &page : ready) for (const QVariant &p : page) {
             const QVariantMap panel = p.toMap();
-            told &= panel.contains("loud");
+            told &= panel.contains("loud") && panel.value("busy").toDouble() >= 0 && panel.value("busy").toDouble() <= 1;
             for (const QVariant &l : panel.value("lines").toList()) {
                 const QVariantMap cut = l.toMap().value("cut").toMap();
                 told &= cut.isEmpty() || (cut.contains("ragged") && cut.contains("bubble"));
             }
         }
-        expect(told, "every panel says how loud it is, every bubble whether it is spiked");
+        expect(told, "every panel says how loud and how busy it is, every bubble whether it is spiked");
         for (int p = 0; p < ready.size(); ++p) {
             double loud = 0;
             for (const QVariant &panel : ready.value(p)) loud = qMax(loud, panel.toMap().value("loud").toDouble());

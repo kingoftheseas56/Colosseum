@@ -50,6 +50,16 @@ function boomOn(pages, analysed, n, cards) {
     return best
 }
 
+// How long a panel without words is held. A bigger picture earns a longer look; so does a still one, a face or
+// an empty field, while speed lines and crowds fly past and a plain strip is a glance. Quiet panels in a row
+// keep moving and rest on the last. Fitted by eye on three manga and a comic; a chapter runs within about 6% of what it did.
+function silence(panel, more) {
+    var busy = panel.busy === undefined ? .7 : panel.busy
+    var look = busy < .15 ? .6 : clamp(1.4 - (busy - .45) * .7 / .45, .7, 1.4)
+    var size = Math.sqrt(panel.box[2] * panel.box[3] / (600 * 900))
+    return Math.round(clamp((900 + 2600 * size) * look * (more ? .9 : 1.1), 700, 4500))
+}
+
 // `panels` is undefined until the page is analysed, and empty when that failed.
 function pageBeats(pages, n, panels, guess, card, boom) {
     var page = pages[n], out = []
@@ -70,8 +80,7 @@ function pageBeats(pages, n, panels, guess, card, boom) {
                                             travel: 540, duration: 540 + 850, hit: hit })
         for (var l = 0; l < Math.max(1, lines.length); ++l) {
             var line = lines[l] || null, hold
-            // Speech says nothing about wordless art: a bigger picture earns a longer look.
-            if (!line) hold = Math.round(900 + 2600 * Math.sqrt(box[2] * box[3] / (600 * 900)))
+            if (!line) hold = silence(panels[p], !!panels[p + 1] && !panels[p + 1].lines.length)
             else if (!line.words.length) hold = 900
             else hold = line.words[line.words.length - 1][1] + 320 + (line.trails ? 200 : 0)
             var travel = l || hit ? 200 : 540

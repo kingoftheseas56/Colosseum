@@ -39,6 +39,7 @@ struct GuidedPanel {
     QRectF box;        // fractions of the page
     QVector<GuidedLine> lines;
     double loud = 0;   // drawn sound effects in this panel, as a percentage of a page
+    double busy = 0;   // how much of it is drawn on, 0 to 1: speed lines and crowds near 1, a still face near .5
 };
 
 struct GuidedPage {

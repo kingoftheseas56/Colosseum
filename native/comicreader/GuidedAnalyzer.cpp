@@ -50,6 +50,27 @@ Plane grey(const QImage &rgb) {
     return p;
 }
 
+// How much of a panel has something drawn in it, 0 to 1. Looked at small, as if the page were 300 pixels
+// tall, so tone and fine hatching blur away; then in cells of 6 by 6 such pixels.
+double busyness(const Plane &im, const std::array<double, 4> &panel) {
+    const int s = std::max(1, nearest(im.h / 300.)), cell = 6 * s;
+    const int l = int(panel[0] * im.w) + 3 * s, r = int(panel[2] * im.w) - 3 * s;
+    const int t = int(panel[1] * im.h) + 3 * s, b = int(panel[3] * im.h) - 3 * s;
+    int cells = 0, drawn = 0;
+    for (int top = t; top + cell <= b; top += cell) for (int left = l; left + cell <= r; left += cell) {
+        double sum = 0, squares = 0;
+        for (int v = 0; v < 6; ++v) for (int u = 0; u < 6; ++u) {
+            int dot = 0;
+            for (int y = 0; y < s; ++y) for (int x = 0; x < s; ++x) dot += im.at(left + u * s + x, top + v * s + y);
+            const double mean = double(dot) / (s * s);
+            sum += mean; squares += mean * mean;
+        }
+        ++cells;
+        drawn += squares / 36 - sum * sum / 1296 > 22 * 22;
+    }
+    return cells ? double(drawn) / cells : 1;
+}
+
 Plane crop(const Plane &p, int l, int t, int r, int b) {
     Plane c(r - l, b - t);
     for (int y = t; y < b; ++y)
@@ -1296,7 +1317,7 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening, bool left
 
         auto rect = [](const Box &b) { return QRectF(b[0], b[1], b[2] - b[0], b[3] - b[1]); };
         for (size_t p = 0; p < panels.size(); ++p) {
-            GuidedPanel panel{rect(panels[p]), {}, loud[p]};
+            GuidedPanel panel{rect(panels[p]), {}, loud[p], busyness(im, panels[p])};
             for (int g : stops[p]) {
                 GuidedLine line; line.box = rect(regions[g]);
                 // An unread word in a balloon is still spoken, for about as long as it is wide.
