@@ -47,7 +47,7 @@ TestCase {
             'import "../../qml/SmartPlayPreferences.js" as SmartPlayPreferences',
             'import "../../qml/SystemFocusContainment.js" as FocusContainment',
             'Window { id: win; width: 1280; height: 720',
-            'property bool televisionMode: false; property bool playerOpen: false',
+            'property bool televisionMode: false; property bool playerOpen: false; property bool playerMini: false',
             'property Item shellActivationItem: null',
             'property bool namedCollectionsRouteBypass: false; property var namedCollectionsReturn: null',
             'property alias playerItem: root; property alias hudButton: playPauseButton.keyboardFace',

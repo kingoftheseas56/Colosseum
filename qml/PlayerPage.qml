@@ -508,7 +508,7 @@ Item {
     }
     property string currentDvrId: ""
     property Window nativeVideoHost: null
-    readonly property Window playbackHost: root.nativeVideoHost || root.Window.window
+    readonly property Window playbackHost: root.shellWindow || root.nativeVideoHost || root.Window.window
     readonly property bool nativeX11Video: Qt.platform.os === "linux" && root.nativeVideoHost !== null
 
     function enableNativeVideo(host) {
@@ -1255,6 +1255,11 @@ Item {
     signal minimizeRequested()
     signal fullscreenRequested()
     signal closeRequested()
+    // The small player inside the app. Main owns where it sits; pipMode says we are in it.
+    signal miniRequested()
+    signal miniExpandRequested()
+    signal miniDragged(real dx, real dy)
+    property Window shellWindow: null
 
     function directStreamUrl(candidate) {
         var c = candidate || ({})
@@ -4346,11 +4351,7 @@ Item {
         if (kind === "touch") { root.touchOptionsOpen = true; root.wakeChrome(); return }
         if (kind === "shortcuts") { root.shortcutsOpen = true; return }
         if (kind === "pip") {
-            if (typeof WindowMode === "undefined") return
-            var w = root.playbackHost
-            if (!w) return
-            if (root.pipMode) WindowMode.exitPip(w)
-            else WindowMode.enterPip(w)
+            root.miniRequested()
             return
         }
         if (kind === "audio") audioMenu.panelOpen = true
@@ -5351,6 +5352,61 @@ Item {
     // The old title-card + status Column was folded into PlayerLoadingScreen (Task 5) — the loader
     // now owns the title/logo, episode line, status text, and the indeterminate bar.
 
+    // Picture-in-picture: the full chrome does not fit, so the card carries only what it needs.
+    // Drag to move it, click to pause.
+    MouseArea {
+        id: pipOverlay
+        objectName: "playerPipOverlay"
+        anchors.fill: parent
+        z: 100000
+        visible: root.pipMode
+        property point last
+        property bool moved: false
+        onPressed: mouse => { pipOverlay.last = pipOverlay.mapToGlobal(mouse.x, mouse.y); pipOverlay.moved = false }
+        onPositionChanged: mouse => {
+            if (!pressed) return
+            const at = pipOverlay.mapToGlobal(mouse.x, mouse.y)
+            const dx = at.x - pipOverlay.last.x, dy = at.y - pipOverlay.last.y
+            if (!pipOverlay.moved && Math.abs(dx) + Math.abs(dy) < 6) return
+            pipOverlay.moved = true
+            pipOverlay.last = at
+            root.miniDragged(dx, dy)
+        }
+        onClicked: if (!pipOverlay.moved) root.togglePlayPause()
+        hoverEnabled: true
+        // Stays true over the buttons, unlike containsMouse.
+        HoverHandler { id: pipHover }
+
+        RoundButton {
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.margins: 8
+            size: 38
+            icon: "fullscreen"
+            actionLabel: "Back to the full player"
+            visible: pipHover.hovered || mpv.pause
+            onClicked: root.miniExpandRequested()
+        }
+        RoundButton {
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 8
+            size: 38
+            icon: "cancel"
+            actionLabel: "Close"
+            visible: pipHover.hovered || mpv.pause
+            onClicked: root.closeRequested()
+        }
+        RoundButton {
+            anchors.centerIn: parent
+            size: 48
+            icon: mpv.pause ? "play" : "pause"
+            actionLabel: mpv.pause ? "Play" : "Pause"
+            visible: pipHover.hovered || mpv.pause
+            onClicked: root.togglePlayPause()
+        }
+    }
+
     Rectangle {
         id: chrome
         enabled: !root.touchLocked && (!root.tvPlayer || root.controlsShown)
@@ -5367,7 +5423,7 @@ Item {
         // Gate on `starting` only — the error state keeps the chrome up because retry
         // lives in the control bar. Chrome fades back in the instant playback begins.
         opacity: (root.controlsShown && !root.starting) ? 1 : 0
-        visible: opacity > 0.01
+        visible: opacity > 0.01 && !root.pipMode
         Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
         // Harbor-parity top overlay (approved 2026-07-19): no fused bar. A restrained

@@ -1683,7 +1683,7 @@ Window {
             collectionsActive: collectionsPanel.showing,
             stremioSyncOpen: stremioPanel.shown,
             activeSessionKind: rec && rec.contentKind ? String(rec.contentKind) : "",
-            playerOpen: win.playerOpen,
+            playerOpen: win.playerOpen && !win.playerMini,
             bookReaderActive: bookReaderLayer.active,
             vaultComicActive: vaultComicLayer.active,
             comicReaderActive: win.embeddedComicReaderOpen(),
@@ -2086,7 +2086,7 @@ Window {
         // A focused HUD control disappears when the video player hides its chrome.
         // Keep playback keys in the player until the player itself closes.
         const player = playerLayer.item
-        if (win.playerOpen && player && player.visible && player.enabled)
+        if (win.playerOpen && !win.playerMini && player && player.visible && player.enabled)
             player.forceActiveFocus(Qt.OtherFocusReason)
         else if (!(win.televisionMode && !boot.visible && win.tvBrowseFocusAvailable
                    && !taskbar.pickerShown && win.focusHomePrimary()))
@@ -3135,6 +3135,17 @@ Window {
     // ---- video player: a fullscreen layer over everything; kept alive once opened so mpv
     //      isn't torn down/recreated each play (avoids the use-after-free teardown trap). ----
     property bool playerOpen: false
+    // Picture-in-picture is a small player inside the app: the video keeps playing in a corner
+    // while everything underneath works as usual.
+    property bool playerMini: false
+    property point playerMiniShift: Qt.point(0, 0)
+    readonly property rect playerMiniRect: {
+        const w = Math.min(420, win.width / 2), h = Math.round(w * 9 / 16)
+        return Qt.rect(Math.max(0, Math.min(win.width - w, win.width - w - 24 + playerMiniShift.x)),
+                       Math.max(0, Math.min(win.height - h, win.height - h - 110 + playerMiniShift.y)), w, h)
+    }
+    onPlayerMiniChanged: if (playerMini) keyboardIgnition.forceActiveFocus(Qt.OtherFocusReason)
+        else if (playerLayer.item) playerLayer.item.forceActiveFocus(Qt.OtherFocusReason)
     // No session is created until Smart Pick returns a playable source.
     property bool smartPickPlayerPending: false
     // The movie session the player minimized while still loaded. Reopening it from the
@@ -3255,7 +3266,7 @@ Window {
     // A Tankoban series detail is itself an immersive Reading Room now: the fixed rail and
     // volume pane own the whole window before a reader is opened, so the taskbar must not
     // remain visible underneath that surface.
-    readonly property bool immersiveSurfaceOpen: win.playerOpen
+    readonly property bool immersiveSurfaceOpen: win.playerOpen && !win.playerMini
         || bookReaderLayer.active
         || vaultComicLayer.active
         || seriesLayer.active
@@ -4389,9 +4400,11 @@ Window {
     function showPlayer() {
         if (win.televisionMode && !win.playerOpen && !shellLayerFocus.openers.has(playerLayer))
             shellLayerFocus.remember(playerLayer)
+        win.playerMini = false
         win.playerOpen = true
     }
     onPlayerOpenChanged: {
+        if (!playerOpen) playerMini = false
         if (playerOpen || !win.televisionMode || !shellLayerFocus.openers.has(playerLayer)) return
         shellLayerFocus.restore(playerLayer, () => vaultLayer.open && vaultLayer.item?.focusTvTitleEntry())
     }
@@ -7556,12 +7569,12 @@ Window {
             flags: Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint
             color: Qt.rgba(0, 0, 0, 1 / 255)
             title: qsTr("Colosseum player controls")
-            x: win.x
-            y: win.y
+            x: win.x + (win.playerMini ? win.playerMiniRect.x : 0)
+            y: win.y + (win.playerMini ? win.playerMiniRect.y : 0)
             // A monitor-sized translucent controls surface can be occluded by
             // D3D11 presentation. Keep a one-pixel inset on the controls only.
-            width: Math.max(1, win.width - (Qt.platform.os === "windows" && win.width === win.screen?.width ? 1 : 0))
-            height: win.height
+            width: win.playerMini ? win.playerMiniRect.width : Math.max(1, win.width - (Qt.platform.os === "windows" && win.width === win.screen?.width ? 1 : 0))
+            height: win.playerMini ? win.playerMiniRect.height : win.height
             visible: win.nativePlayerControlsActive && win.playerOpen
                      && win.visible && win.visibility !== Window.Minimized
             onVisibleChanged: {
@@ -7580,6 +7593,24 @@ Window {
         }
     }
 
+    // The window mpv draws into. A child of the shell, so it can shrink to the small player;
+    // mpv always fills whichever window it was given.
+    WindowContainer {
+        // Always there (one pixel, off screen, while idle): mpv needs the window to exist
+        // when the player page loads, and a window made on demand arrives a frame too late.
+        readonly property bool playing: win.playerOpen
+        visible: win.nativePlayerControlsAvailable && Qt.platform.os === "windows"
+        x: !playing ? -1 : win.playerMini ? win.playerMiniRect.x : 0
+        y: !playing ? -1 : win.playerMini ? win.playerMiniRect.y : 0
+        width: !playing ? 1 : win.playerMini ? win.playerMiniRect.width : win.width
+        height: !playing ? 1 : win.playerMini ? win.playerMiniRect.height : win.height
+        window: Window {
+            id: playerVideoHost
+            flags: Qt.FramelessWindowHint
+            color: "black"
+        }
+    }
+
     // ---- video player layer: above every detail/series layer (mpv under house glass) ----
     Loader {
         id: playerLayer
@@ -7588,7 +7619,12 @@ Window {
         parent: win.nativePlayerControlsActive && nativePlayerControls.status === Loader.Ready
                 ? nativePlayerControls.item.contentItem : dockScene
         objectName: "playerPageLoader"
-        anchors.fill: parent
+        // On the native path the controls window is already card-sized.
+        readonly property bool carded: win.playerMini && !win.nativePlayerControlsActive
+        x: carded ? win.playerMiniRect.x : 0
+        y: carded ? win.playerMiniRect.y : 0
+        width: carded ? win.playerMiniRect.width : (parent ? parent.width : 0)
+        height: carded ? win.playerMiniRect.height : (parent ? parent.height : 0)
         z: 60
         active: false
         property bool presentationReady: false
@@ -7613,7 +7649,7 @@ Window {
         onLoaded: {
             if (win.nativePlayerControlsAvailable && nativePlayerControls.status === Loader.Ready
                     && item.enableNativeVideo)
-                win.nativePlayerControlsActive = item.enableNativeVideo(win)
+                win.nativePlayerControlsActive = item.enableNativeVideo(Qt.platform.os === "windows" ? playerVideoHost : win)
             presentationReady = true
             // Say which engine is driving, every time the player opens. Without this, telling the two
             // apart means reading process paths after the fact - which is exactly what happened on the
@@ -7621,6 +7657,15 @@ Window {
             console.log("[player] backend = " + (win.usePlayer2 ? "PLAYER 2" : "mpv (player 1)")
                         + "  (booted=" + Player2Available + ")")
             item.backdrop = wall
+            if (item.miniRequested) {
+                item.shellWindow = win
+                item.pipMode = Qt.binding(() => win.playerMini)
+                item.miniRequested.connect(function() { win.playerMiniShift = Qt.point(0, 0); win.playerMini = true })
+                item.miniExpandRequested.connect(function() { win.playerMini = false })
+                item.miniDragged.connect(function(dx, dy) {
+                    win.playerMiniShift = Qt.point(win.playerMiniShift.x + dx, win.playerMiniShift.y + dy)
+                })
+            }
             if (item.playbackRequested)
                 item.playbackRequested.connect(function() { win.claimAudio("theatre") })
             item.backRequested.connect(win.minimizePlayer)
