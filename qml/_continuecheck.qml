@@ -1,11 +1,13 @@
 // PROTOTYPE harness: qml.exe qml/_continuecheck.qml — instantiates both ContinueTile variants
-// (home, world with watched + remove states) and quits. Proves the
-// component compiles and the cover pipeline degrades to gradient.
+// (home over a dummy backdrop, world with watched + remove states) and quits. Proves the
+// component compiles, the Glass loader wires, and the cover pipeline degrades to gradient.
 import QtQuick
 
 Rectangle {
     id: root
     width: 700; height: 400; color: "#101014"
+
+    Rectangle { id: fakeWall; anchors.fill: parent; color: "#1a1a22"; z: -1 }
 
     property var sampleVideo: ({ id: "t1", kind: "video", title: "The Wire", sub: "S1 · E4 · 12:34 left",
                                  cover: "", c1: "#2c5f7c", c2: "#0d1f2a", progress: 0.76 })
@@ -17,7 +19,7 @@ Rectangle {
     Row {
         anchors.centerIn: parent; spacing: 24
         ContinueTile {
-            variant: "home"; entry: root.sampleVideo
+            variant: "home"; entry: root.sampleVideo; backdrop: fakeWall
             onResumeRequested: console.log("home resume ok")
         }
         ContinueTile { variant: "world"; entry: root.sampleWatched }

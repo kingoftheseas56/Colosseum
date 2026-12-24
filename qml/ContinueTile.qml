@@ -2,8 +2,8 @@
 // specs/2026-07-05-colosseum-continue-tiles-design.md · ratified mock
 // agents/colosseum-continue-tiles-mock.html, rev 2):
 //
-//   "home"   340×148 landscape — badge + info column beside a 112px cover, straight on the
-//            wallpaper with no card behind it (Hemanth 2026-12-24).
+//   "home"   340×148 landscape glass — badge + info column beside a 112px art slot.
+//            Needs `backdrop` (+`track`) for the live Glass blur.
 //   "world"  132×196 portrait cover — ALL metadata inside the tile over a bottom scrim
 //            (Hemanth 2026-07-05: nothing floats outside a card).
 //
@@ -38,6 +38,8 @@ Item {
     property string variant: "world"      // "home" | "world"
     property var entry: ({})              // Progress record: id/kind/title|caption/sub/cover/c1/c2/progress/watched
     property bool primaryMangaResumeEnabled: true // false for Collection bookmarks
+    property Item backdrop: null          // home only (Glass requires a backdrop)
+    property real track: 0                // home only — scroll offset for the live blur
     // Arc 41 collection owners and Android/TV composite rails use different public seams.
     // Keep both source-compatible and collapse them to one effective focus contract here.
     property bool collectionManaged: false
@@ -103,12 +105,11 @@ Item {
     onEntryChanged: coverRefresh.restart()
 
     // "world" tiles share the catalogue gallery poster geometry (148x222) so Continue reads as one
-    // family with the shelves below it; "home" keeps its 340x148 landscape tile.
+    // family with the shelves below it; "home" keeps its 340x148 landscape glass card.
     readonly property int worldW: Metrics.gallery.posterWidth
     readonly property int worldH: Math.round(Metrics.gallery.posterWidth * Metrics.gallery.posterRatio)
     width: isHome ? 340 : worldW
     height: isHome ? 148 : worldH
-    readonly property int faceWidth: isHome ? 112 : width   // the cover; a home tile's words sit beside it
 
     Theme { id: theme }
 
@@ -190,16 +191,24 @@ Item {
         }
     }
 
-    // ═════════════════ HOME variant — cover with its words beside it ═════════════════
+    // ═════════════════ HOME variant — landscape glass card ═════════════════
+    Loader {
+        anchors.fill: parent
+        active: tile.isHome && tile.backdrop !== null
+        sourceComponent: Glass { backdrop: tile.backdrop; track: tile.track; radius: 14 }
+    }
     Item {
         visible: tile.isHome
         anchors.fill: parent
+        // art slot — masked so the cover honors the card's 14px left corners (audit fix: Home art
+        // was unclipped). Same mask pattern Glass uses; right edge extends past the mask radius
+        // so only the outer corners round.
         Item {
             id: homeArtMask
             width: 112; height: tile.height
             visible: false
             layer.enabled: true
-            Rectangle { anchors.fill: parent; radius: 14; color: "white" }
+            Rectangle { anchors.fill: parent; anchors.rightMargin: -14; radius: 14; color: "white" }
         }
         Item {
             width: 112; height: parent.height
@@ -321,9 +330,8 @@ Item {
 
     // ── shared: whole-tile hover / remote focus (film + gold edge) ──
     Rectangle {
-        readonly property int grow: tile.effectiveKeyboardFocused ? 4 : 0
-        x: -grow; y: -grow
-        width: tile.faceWidth + grow * 2; height: tile.height + grow * 2
+        anchors.fill: parent
+        anchors.margins: tile.effectiveKeyboardFocused ? -4 : 0
         radius: tile.isHome ? 14 : 12
         color: rootMa.containsMouse ? Qt.rgba(1, 1, 1, tile.isHome ? 0.05 : 0.10) : "transparent"
         border.width: tile.effectiveKeyboardFocused ? 4 : (tile.isHome ? 1 : 2)
@@ -372,7 +380,7 @@ Item {
         }
     }
     Rectangle {
-        width: tile.faceWidth; height: tile.height
+        anchors.fill: parent
         radius: tile.isHome ? 14 : 12
         visible: tile.effectiveCollectionManaged && tile.effectiveKeyboardFocused && !tile.keyboardContextOpen
         color: "transparent"; border.width: 2; border.color: theme.gold; z: 9000

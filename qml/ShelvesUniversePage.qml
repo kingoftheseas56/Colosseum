@@ -520,6 +520,8 @@ Item {
                             required property var modelData
                             variant: "home"
                             entry: continueTile.modelData
+                            backdrop: wall
+                            track: page.contentY
                             onResumeRequested: root.continueResumeRequested(continueTile.modelData)
                             onDetailRequested: root.continueDetailRequested(continueTile.modelData)
                         }

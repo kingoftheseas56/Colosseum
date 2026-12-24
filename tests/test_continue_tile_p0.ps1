@@ -35,7 +35,7 @@ Assert-Contains $ct 'CatalogueVisualMetrics.js' "World tile geometry must derive
 # --- Home migrated, inline card dead ---
 $main = Read-File "qml/Main.qml"
 Assert-Lacks $main 'component ContinueCard' "Main.qml must not keep the inline ContinueCard (ContinueTile owns it)."
-Assert-Contains $main 'variant: "world"' "Home Continue row must use the same cover tiles as the worlds."
+Assert-Contains $main 'variant: "home"' "Home Continue row must use the ContinueTile home variant."
 Assert-Contains $main 'onRemoveRequested: Progress.dismissContinue' "Home tiles must wire remove to Progress.dismissContinue."
 Assert-Contains $main 'e.watched !== true' "Home row must sink watched entries below unfinished."
 

@@ -6377,7 +6377,7 @@ Window {
             }
             Flickable {
                 id: contFlick
-                width: parent.width; height: 222
+                width: parent.width; height: 148
                 contentWidth: contRow.width; contentHeight: height
                 clip: true
                 flickableDirection: Flickable.HorizontalFlick
@@ -6408,7 +6408,9 @@ Window {
                         delegate: ContinueTile {
                             required property var modelData
                             required property int index
-                            variant: "world"
+                            variant: "home"
+                            backdrop: wall
+                            track: page.contentY + contFlick.contentX
                             entry: modelData
                             detailOpenState: win.vinylContinueOpenState(modelData, false)
                             resumeOpenState: win.vinylContinueOpenState(modelData, true)
