@@ -979,7 +979,8 @@ struct GuidedAnalyzer::Models {
     }
     // Drawn sound effects: looks at the page and then closer at each panel, as it was examined, and gives
     // each panel's share of the page in percent. The threshold and sizes come from that exam.
-    std::vector<double> loudness(const Plane &im, const std::vector<Box> &panels) {
+    // `top` and `bottom` are where on the page they start and end.
+    std::vector<double> loudness(const Plane &im, const std::vector<Box> &panels, double &top, double &bottom) {
         constexpr int H = 600;
         std::vector<double> loud(panels.size(), 0);
         if (!sounds) return loud;
@@ -1012,7 +1013,29 @@ struct GuidedAnalyzer::Models {
             for (int y = int(p[1] * H); y < int(p[3] * H); ++y) for (int x = int(p[0] * W); x < int(p[2] * W); ++x) n += sound[size_t(y) * W + x];
             loud[k] = n / (400. * H) * 100;
         }
+        const auto first = std::find(sound.begin(), sound.end(), 1);
+        const auto last = std::find(sound.rbegin(), sound.rend(), 1);
+        top = double((first - sound.begin()) / W) / H;
+        bottom = 1 - double((last - sound.rbegin()) / W) / H;
         return loud;
+    }
+    // Is "CHAPTER" printed just above or below the big lettering? Titles over the art are not found as
+    // lettering, so read there in strips.
+    bool titled(const QImage &rgb, double top, double bottom) {
+        const int W = rgb.width(), h = rgb.height() / 45;
+        std::vector<Row> strips;
+        for (int y = 0; h > 1 && y + h <= rgb.height(); y += h / 2) {
+            const double at = (y + h / 2.) / rgb.height();
+            if (at < top - .12 || at > bottom + .12 || (at > top && at < bottom)) continue;
+            for (int x : {0, W / 4, W / 2}) strips.push_back({x, y, std::min(W, x + W / 2), y + h, {}});
+        }
+        if (strips.empty()) return false;
+        for (const auto &row : read(rgb, strips)) {
+            QString text;
+            for (const Peak &p : row) text += p.ch;
+            if (text.contains(QLatin1String("chapter"), Qt::CaseInsensitive)) return true;
+        }
+        return false;
     }
     // Read each row of lettering. Rows of similar length share a run.
     std::vector<std::vector<Peak>> read(const QImage &rgb, const std::vector<Row> &rows) {
@@ -1112,7 +1135,10 @@ GuidedPage GuidedAnalyzer::analyze(const QImage &source, bool opening) {
         std::stable_sort(regions.begin(), regions.end(), [](const Box &a, const Box &b) { return a[1] < b[1]; });
         const bool card = opening && page.front;
         if (card) regions.clear();
-        const auto loud = card ? std::vector<double>(panels.size(), 0) : m->loudness(im, panels);
+        double top = 0, bottom = 0;
+        auto loud = card ? std::vector<double>(panels.size(), 0) : m->loudness(im, panels, top, bottom);
+        // A chapter's title page inside the story: its logo is as big as any drawn sound, but it is silent.
+        if (panels.size() == 1 && loud[0] >= 2 && m->titled(rgb, top, bottom)) loud[0] = 0;
 
         const int n = int(regions.size());
         std::vector<std::vector<Item>> found(n);
