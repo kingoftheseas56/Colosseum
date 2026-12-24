@@ -367,7 +367,7 @@ Item {
 
         function test_continueGeometryDoesNotShiftAfterReveal_data() {
             return [{ tag: "empty", rows: [], height: 0 },
-                    { tag: "populated", rows: [{ id: "book-a" }], height: 192 }]
+                    { tag: "populated", rows: [{ id: "book-a" }], height: 266 }]
         }
 
         function test_continueGeometryDoesNotShiftAfterReveal(data) {
@@ -379,7 +379,7 @@ Item {
             profile.homeContinueSnapshotRevision = profile.revision
             tryCompare(board.rail, "layoutReady", true)
             compare(board.rail.height, data.height)
-            tryCompare(board.hall, "y", data.height ? 356 : 132)
+            tryCompare(board.hall, "y", data.height ? 430 : 132)
             const revealedHallY = board.hall.y
             board.rail.revealed = true
             if (data.height)
@@ -399,7 +399,7 @@ Item {
             const profile = createTemporaryObject(continueProfile, root)
             board.rail.progressOwner = profile
             tryCompare(board.rail, "layoutReady", true, 1100)
-            tryCompare(board.hall, "y", 356)
+            tryCompare(board.hall, "y", 430)
             board.rail.revealed = true
             profile.homeContinueRows = data.rows
             profile.homeContinueSnapshotRevision = profile.revision
@@ -407,7 +407,7 @@ Item {
                 tryVerify(() => !!board.rail.item, 900)
             else
                 compare(board.rail.item, null)
-            compare(board.hall.y, 356)
+            compare(board.hall.y, 430)
         }
 
         function test_continueWaitsForForegroundAndReservesOnALateHomeEntry() {
@@ -419,9 +419,9 @@ Item {
             compare(profile.requests, 0)
             board.rail.foreground = true
             compare(profile.requests, 1)
-            tryCompare(board.hall, "y", 356)
+            tryCompare(board.hall, "y", 430)
             profile.homeContinueSnapshotRevision = profile.revision
-            compare(board.hall.y, 356)
+            compare(board.hall.y, 430)
 
             board.rail.foreground = false
             board.rail.foreground = true
@@ -439,7 +439,7 @@ Item {
                 { homeContinueSnapshotRevision: 0, homeContinueRows: data.initial })
             board.rail.progressOwner = profile
             board.rail.revealed = true
-            tryCompare(board.hall, "y", data.initial.length ? 356 : 132)
+            tryCompare(board.hall, "y", data.initial.length ? 430 : 132)
 
             board.rail.foreground = false
             const previousRequests = profile.requests
@@ -449,17 +449,17 @@ Item {
             board.rail.foreground = true
             compare(profile.requests, previousRequests + 1)
             compare(board.rail.rows.length, data.initial.length)
-            tryCompare(board.hall, "y", 356)
+            tryCompare(board.hall, "y", 430)
 
             profile.homeContinueRows = data.refreshed
             profile.homeContinueSnapshotRevision = profile.revision
             board.forceLayout()
-            compare(board.hall.y, data.refreshed.length ? 356 : 132)   // an empty result collapses at once
+            compare(board.hall.y, data.refreshed.length ? 430 : 132)   // an empty result collapses at once
             compare(board.rail.rows.length, data.refreshed.length)
 
             board.rail.foreground = false
             board.rail.foreground = true
-            tryCompare(board.hall, "y", data.refreshed.length ? 356 : 132)
+            tryCompare(board.hall, "y", data.refreshed.length ? 430 : 132)
         }
 
         function test_continueIgnoresResultsUntilHomeReturns_data() {
@@ -494,7 +494,7 @@ Item {
             if (data.refreshed.length)
                 compare(board.rail.rows[0].id, "new-title")
             board.forceLayout()
-            compare(board.hall.y, data.refreshed.length ? 356 : 132)
+            compare(board.hall.y, data.refreshed.length ? 430 : 132)
         }
 
         function test_activeContinueChangesUpdateTheRail() {
@@ -509,7 +509,7 @@ Item {
             compare(board.hall.y, 132)
             profile.homeContinueRows = [{ id: "new-title" }]
             profile.homeContinueSnapshotRevision = profile.revision
-            tryCompare(board.hall, "y", 356)
+            tryCompare(board.hall, "y", 430)
 
             profile.revision++
             profile.changed()
