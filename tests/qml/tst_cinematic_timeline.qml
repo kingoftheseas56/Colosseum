@@ -78,7 +78,7 @@ TestCase {
         const before = T.build(book, {}), after = T.build(book, { 0: cover })
         compare(after.beats[T.relocate(after, before.beats[1])].key, "0:card")
     }
-    // One big sound a page may shake it: the loudest, seen before anyone speaks over it.
+    // One big sound a spread may shake it: the loudest, seen before anyone speaks over it.
     function test_big_sounds_hit() {
         const loud = (...v) => panels.map((p, i) => Object.assign({}, p, { loud: v[i] || 0 }))
         const hits = l => T.build(pages, { 1: l }).beats.filter(b => b.hit)
@@ -88,7 +88,9 @@ TestCase {
         compare(one.length, 1); verify(one[0].key.startsWith("1:1:")); compare(one[0].hit, 1)
         const t = T.build(pages, { 1: loud(3) }), at = t.beats.findIndex(b => b.hit)
         compare(t.beats[at].key, "1:0:hit"); verify(!t.beats[at].line && t.beats[at + 1].line)
-        fuzzyCompare(t.beats[at].hit, .5 + .5 / 6, 1e-6)
+        fuzzyCompare(t.beats[at].hit, .3 + .7 / 6, 1e-6)
+        const spread = T.build(pages, { 1: loud(3), 2: loud(0, 7) }).beats.filter(b => b.hit)
+        compare(spread.length, 1, "facing pages share one shake"); compare(spread[0].page, 2)
         const b = t.beats[at], moved = T.blow(b, b.travel * .9 + 50)
         verify(moved.scale > 1.01 && Math.abs(moved.y) > .001)
         for (const quiet of [T.blow(b, 0), T.blow(null, 500), T.blow(t.beats[at + 1], 500)]) compare([quiet.scale, quiet.x, quiet.y], [1, 0, 0])
@@ -146,6 +148,7 @@ TestCase {
         verify(T.lettering("Voice", spans, 0, spans[0][0] + 20, 0).scale < 1.05, "talk does not")
         compare(T.jolt("Blank", spans, 0, spans[0][0] + 60, 0).scale, 0, "talk leaves the bubble still")
         verify(T.jolt("Blank", spans, 0, spans[0][0] + 60, 1).scale > 0)
+        compare(T.jolt("Blank", spans, 1, spans[1][0] + 60, 1).scale, 0, "a shout knocks its bubble once")
         compare(T.loudness([[0, 0, 9, 10]], 10), 0)
         fuzzyCompare(T.loudness([[0, 0, 9, 15]], 10), 1, .001)
         compare(T.loudness([[0, 0, 9, 90]], 10), 1.6)

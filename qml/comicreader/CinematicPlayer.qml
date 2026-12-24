@@ -582,7 +582,7 @@ FocusScope {
                     readonly property real whole: said ? 1 : shown ? 0 : cut.bubble === false ? 1 : root.pull
                     readonly property real faint: Math.max(whole, motion === "Blank" ? 0 : .17 * filled)
                     readonly property real filled: said || shown ? 1 : Timeline.clamp(spoken / 120 + 1, 0, 1)
-                    readonly property var jolt: root.bubbles && !said ? Timeline.jolt(motion, spans, word, spoken, loud) : ({ scale: 0, x: 0, y: 0 })
+                    readonly property var jolt: root.bubbles && root.shake && !said ? Timeline.jolt(motion, spans, word, spoken, loud) : ({ scale: 0, x: 0, y: 0 })
                     Image { id: lettering; source: balloon.cut.ink; asynchronous: true; mipmap: true; visible: false }
                     Repeater {
                         model: lettering.status === Image.Ready ? balloon.cut.words.length : 0

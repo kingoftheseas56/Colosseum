@@ -40,8 +40,18 @@ function loudest(panels) {
     return best
 }
 
+// The panel of page `n` that shakes the camera, or -1. An open spread shakes once, on its loudest sound.
+function boomOn(pages, analysed, n, cards) {
+    var best = -1, most = 0
+    for (var q = pages[n].start; q <= pages[n].end; ++q) {
+        var own = analysed[q] && !cards[q] ? loudest(analysed[q]) : -1
+        if (own >= 0 && analysed[q][own].loud > most) { most = analysed[q][own].loud; best = q === n ? own : -1 }
+    }
+    return best
+}
+
 // `panels` is undefined until the page is analysed, and empty when that failed.
-function pageBeats(pages, n, panels, guess, card) {
+function pageBeats(pages, n, panels, guess, card, boom) {
     var page = pages[n], out = []
     if (n === page.start) out.push(whole(n, "open", 0, page.w > 900 ? 1300 : 1000))
     if (!panels) {
@@ -52,9 +62,9 @@ function pageBeats(pages, n, panels, guess, card) {
         out.push(whole(n, "card", 0, 300))
     } else if (!panels.length) {
         out.push(whole(n, "page", 540, 5000))
-    } else for (var p = 0, boom = loudest(panels); p < panels.length; ++p) {
+    } else for (var p = 0; p < panels.length; ++p) {
         var box = panels[p].box, lines = panels[p].lines
-        var hit = p === boom ? .5 + .5 * clamp((panels[p].loud - 2) / 6, 0, 1) : 0
+        var hit = p === boom ? .3 + .7 * clamp((panels[p].loud - 2) / 6, 0, 1) : 0
         // The sound is drawn into the art, so the art is seen before anybody speaks over it.
         if (hit && lines.length) out.push({ key: n + ":" + p + ":hit", page: n, panel: box, whole: false, line: null,
                                             travel: 540, duration: 540 + 850, hit: hit })
@@ -95,12 +105,13 @@ function build(pages, analysed) {
     var known = 0, spent = 0, n, b, cards = titleCards(pages, analysed)
     for (n = 0; n < pages.length; ++n) if (analysed[n] && !cards[n]) {
         ++known
-        pageBeats(pages, n, analysed[n]).forEach(function(b) { spent += b.duration })
+        pageBeats(pages, n, analysed[n], 0, false, boomOn(pages, analysed, n, cards)).forEach(function(b) { spent += b.duration })
     }
     var t = { beats: [], at: [], first: [], total: 0 }
     for (n = 0; n < pages.length; ++n) {
         t.first.push(t.beats.length)
-        var beats = pageBeats(pages, n, analysed[n], known ? spent / known : GUESS, cards[n])
+        var beats = pageBeats(pages, n, analysed[n], known ? spent / known : GUESS, cards[n],
+                              boomOn(pages, analysed, n, cards))
         for (b = 0; b < beats.length; ++b) {
             pacing(pages, t.beats[t.beats.length - 1], beats[b])
             t.beats.push(beats[b])
@@ -297,13 +308,14 @@ function lettering(style, spans, i, ms, loud) {
     return o
 }
 
-// What the word being said does to its bubble: { scale, x, y } with x and y in bubble heights.
+// What the word being said does to its bubble: { scale, x, y } with x and y in bubble heights. A shout knocks
+// its bubble once, as it lands, never on every word.
 function jolt(style, spans, i, ms, loud) {
     var o = { scale: 0, x: 0, y: 0 }
     if (i < 0 || !spans[i]) return o
     var e = ms - spans[i][0]
     if (style === "Breath") o.scale = (.022 + .05 * loud) * Math.min(1, e / 90) * Math.exp(-Math.max(0, e - 90) / 260)
-    else if (style === "Voice" || style === "Blank") {
+    else if (i === 0 && (style === "Voice" || style === "Blank")) {
         var hit = loud * Math.exp(-e / 130) * Math.min(1, e / 30)
         o.scale = .035 * hit
         o.x = .018 * hit * Math.sin(e * .09)
