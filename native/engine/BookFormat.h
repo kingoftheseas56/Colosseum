@@ -17,6 +17,8 @@ inline bool supported(const QString& extension)
 }
 
 bool validatePayload(const QString& path, const QString& extension);
-// What an EPUB calls itself, or "". An upload's label can be the novel's while the file is a guide to it.
-QString epubTitle(const QString& path);
+// What an EPUB calls itself and its language ("en-US"), or "". An upload's label can be the novel's while
+// the file is a guide to it, or a translation.
+struct EpubLabel { QString title, language; };
+EpubLabel epubLabel(const QString& path);
 }

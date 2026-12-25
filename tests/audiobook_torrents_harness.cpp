@@ -429,6 +429,49 @@ void testGameOfThronesListings()
             && !titles.contains("A Game of Thrones - George R. R. Martin"), "ebooks and unproven listings stay out");
 }
 
+// Live listings of 2026-12-26, for which Read Along had one or two recordings, or none.
+void testNamesThatOnlyListeningCanSettle()
+{
+    struct Case { QString title, author, series; int volume; QStringList sure, unsure, out; };
+    const QList<Case> cases{
+        {"The Way of Kings", "Brandon Sanderson", {}, 0,
+         {"Brandon Sanderson - The Way of Kings (The Stormlight Archive #1)", "Brandon Sanderson - The Way of Kings",
+          "The Way of Kings (Stormlight Archive book 01) by Brandon Sanderson", "Brandon Sanderson - The Way of Kings (Macmillan Audio, 2010)"}, {},
+         {"Brandon Sanderson - The Way of Kings (5 of 5) [GraphicAudio]"}},
+        {"Words of Radiance", "Brandon Sanderson", "The Stormlight Archive", 2,
+         {"Brandon Sanderson - Words of Radiance (The Stormlight Archive #2"}, {},
+         {"Brandon Sanderson - Words of Radiance (The Stormlight Archive #3)"}},
+        {"Lolita", "Vladimir Nabokov", {}, 0, {"Vladimir Nabokov - Lolita"}, {"Nabokov_Lolita_Jeremy_Irons_MP3_128kbps"},
+         {"TRANSPARENT THINGS - Vladimir Nabokov (Lolita author) mp3", "Reading Lolita in Tehran: A Memoir in Books - Azar Nafisi"}},
+        {"The Hobbit", "J. R. R. Tolkien", {}, 0, {"The.Hobbit.J.R.R.Tolkien.Audiobook.MP3-JD07"},
+         {"JRR Tolkien's The Hobbit Audiobook with Rob Inglis", "THE HOBBIT - JRR Tolkien. Read Nicol Williamson-Abr-{FerraBit}"},
+         {"Tolkien Lord Of The Rings Hobbit audiobook Rob Inglis 56 CD MP3", "Tolkien Reads Excerpts From The Hobbit from Facsimile Gift Edition CD 2018 FLAC",
+          "De Hobbit - J.R.R. Tolkien luisterboek audioboek"}},
+        {"Dune", "Frank Herbert", {}, 0, {"Frank Herbert - Dune (Dune #1)", "Frank Herbert - Dune"}, {"Frank Herbert - Dune Messiah"},
+         {"Brian Herbert, Kevin J. Anderson - Mentats of Dune", "THE WINDS OF DUNE - Brian Herbert. Scott Brick. {FerraBit}", "Frank Herbert - 02 - Dune"}}};
+    for (const auto& c : cases) {
+        IndexerFixture fixture;
+        int n = 0;
+        for (const auto& name : c.unsure + c.out + c.sure)      // the unsure ones have more seeders
+            fixture.rows.append(row(name, QLatin1Char("0123456789abcdef"[n]), 50 - n)), ++n;
+        AudiobookTorrents adapter(new TestableSearchService(fixture));
+        QList<Response> responses;
+        observe(adapter, responses);
+        adapter.searchBook("t", c.title, c.author, "pair", {{"seriesName", c.series}, {"volume", c.volume}});
+        pump([&] { return !responses.isEmpty(); });
+        QStringList sure, unsure;
+        for (const auto& item : responses.first().rows) {
+            const auto r = item.toMap();
+            require(!r.value("request").toMap().value("unsure").toBool() || sure.size() == c.sure.size(), "the clear names come first");
+            (r.value("request").toMap().value("unsure").toBool() ? unsure : sure) << r.value("title").toString();
+        }
+        if (sure != c.sure || unsure != c.unsure)
+            std::cerr << qPrintable(c.title) << "\n sure: " << qPrintable(sure.join(" | ")) << "\n unsure: " << qPrintable(unsure.join(" | ")) << '\n';
+        require(sure == c.sure && unsure == c.unsure, "real listings are sorted into clear, likely and wrong");
+        require(fixture.query == c.title + ' ' + c.author.section(' ', -1), "sites are asked with the surname");
+    }
+}
+
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
@@ -440,5 +483,6 @@ int main(int argc, char** argv)
     testCancellation();
     testIndexerStates();
     testGameOfThronesListings();
+    testNamesThatOnlyListeningCanSettle();
     std::cout << "audiobook_torrents_harness PASS\n";
 }

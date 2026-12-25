@@ -70,9 +70,9 @@ int main(int argc, char **argv) {
     const QString root = home.filePath("books");
     QNetworkAccessManager net;
     BookStream stream(&engine, &net, root);
-    QString done, path, named, refused, why;
+    QString done, path, named, spoken, refused, why;
     double seen = 0;
-    QObject::connect(&stream, &BookStream::finished, &app, [&](const QString &id, const QString &p, const QString &t) { done = id; path = p; named = t; });
+    QObject::connect(&stream, &BookStream::finished, &app, [&](const QString &id, const QString &p, const QString &t, const QString &l) { done = id; path = p; named = t; spoken = l; });
     QObject::connect(&stream, &BookStream::failed, &app, [&](const QString &id, const QString &w) { refused = id; why = w; });
     QObject::connect(&stream, &BookStream::progress, &app, [&](const QString &, double got, double) { seen = got; });
     const auto clear = [&] { done.clear(); path.clear(); named.clear(); refused.clear(); why.clear(); seen = 0; };
@@ -86,7 +86,7 @@ int main(int argc, char **argv) {
     expect(QCryptographicHash::hash(bytes(path), QCryptographicHash::Md5).toHex() == md5.toLatin1() && seen > 0, "it is that very edition");
     expect(path == stream.localBook(md5, "A Book") && stream.owns(md5, path) && !stream.owns(hash, path), "and is known by its edition");
     expect(left() == QStringList{md5 + ".epub"}, "nothing half fetched is left behind");
-    expect(named == "LibGen itself", "it says what the file calls itself");
+    expect(named == "LibGen itself" && spoken == "pt-BR", "it says what the file calls itself, and its language");
     const QString first = path;
     clear();
     pages.clear();

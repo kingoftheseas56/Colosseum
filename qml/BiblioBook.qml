@@ -286,7 +286,7 @@ Item {
         if (detail.selectedRecording) detail.readBook(detail.selectedRecording)
         else if (detail.pairCandidates().length || detail.audioSearching) {
             pairer.copies = []
-            pairer.tries = {}
+            pairer.silent = {}
             detail.readBook("race")
             Qt.callLater(detail.describeAudio)
         }
@@ -303,7 +303,7 @@ Item {
         return _openByItself(copy, gen)
     }
     function otherCopy(tried) {
-        const row = editions.find(row => row.exact && /^epub$/i.test(row.format) && !tried.includes(row.md5.toLowerCase()))
+        const row = editions.find(row => row.exact && /^(en|$)/i.test(row.language || "") && /^epub$/i.test(row.format) && !tried.includes(row.md5.toLowerCase()))
         if (row) return withRivals(_candidate("books", row.md5, "", "", row), tried)
         const tor = rivalTorrent("epub", tried)
         return tor ? _candidate("torrent", tor.infoHash.toLowerCase(), "", "", tor) : null
@@ -319,27 +319,38 @@ Item {
         copy.rivals = tor ? others.concat({ id: tor.infoHash.toLowerCase(), format: "" }) : others
         return copy
     }
+    function clearlyThis(name) {
+        return BiblioApi.isThisBook(name, "", book.title, book.author) && !BiblioApi.isOtherText(name, book.title)
+            && !BiblioApi.isTranslation(name, book.title, book.author)
+    }
     function rivalTorrent(kind, tried) {
         return tankorentEnabled && torrents.filter(row => !row.pack && row.seeders > 0 && /^[0-9a-f]{40}$/i.test(row.infoHash)
                 && String(row.format || "").toLowerCase() === kind && !tried.includes(row.infoHash.toLowerCase())
-                && BiblioApi.isThisBook(row.title, "", book.title, book.author) && !BiblioApi.isOtherText(row.title, book.title))
+                && clearlyThis(row.title))
             .sort((a, b) => b.seeders - a.seeders)[0] || null
     }
     // A copy that nobody picked by hand. If it calls itself a guide to the book, or a shortened version, the
-    // other copies come first. It is kept: when there is no better one, it opens after all.
+    // other copies come first. It is kept: when there is no better one, it opens after all. A translation never does.
     property bool openingByItself: false
     property var doubted: []
     function _openByItself(candidate, gen) {
         openingByItself = true
         return _targetReadCandidate(candidate, gen)
     }
-    function _setAside(transport, id, path, named) {
-        if (!openingByItself || !BiblioApi.isOtherText(named, book.title)) return false
-        const kept = doubted.concat({ transport: transport, id: id, path: path })
+    function _setAside(transport, id, path, named, language) {
+        const foreign = BiblioApi.isForeign(language) || BiblioApi.isTranslation(named, book.title, book.author)
+        if (!openingByItself || (!foreign && !BiblioApi.isOtherText(named, book.title))) return false
+        const kept = doubted.concat({ transport: transport, id: id, path: path, foreign: foreign })
         const next = kept.length < 3 ? otherCopy(kept.map(copy => copy.id).concat(pairer.copies)) : null
-        if (!next || !_openByItself(next, _beginReadIntent())) return false
-        doubted = kept
+        if (!next || !_openByItself(next, _beginReadIntent())) { doubted = kept; _openDoubted("") }
+        else doubted = kept
         return true
+    }
+    // No better copy came: the first that is at least in English.
+    function _openDoubted(reason) {
+        const copy = doubted.find(copy => !copy.foreign)
+        if (copy) openStreamed(copy)
+        else _pickSource(doubted.length ? qsTr("Only translations of this book were found. Pick the copy you want.") : reason)
     }
     function pickAudio() {
         detail.showSources("audio")
@@ -408,11 +419,12 @@ Item {
     function namedAudio() {
         const rows = audioResults.filter(row => canListenLive(row) && row.seeders !== 0
             && (!row.language || /^en/i.test(row.language)) && !failedStreams[audiobookRequest(row).recordingKey]
-            && (row.request || BiblioApi.isThisRecording(row, book.title, book.author)))
+            && (row.request || BiblioApi.isThisRecording(row, book.title, book.author))
+            && !BiblioApi.isTranslation(row.title, book.title, book.author))
         return rows.filter(row => !shortened(row)).concat(rows.filter(shortened))
     }
     function bestAudio() {
-        const row = namedAudio()[0]
+        const row = namedAudio().find(row => !row.request?.unsure)      // only Read Along checks what is said
         return !row || (audioSearching && shortened(row)) ? null : row
     }
     function findAudio() {
@@ -1018,8 +1030,7 @@ Item {
     function bestTorrent() {
         const usable = detail.torrents.filter(row => detail.supportsTorrent(row) && detail.fits(row.format))
         // A collection's own files are matched by title when it opens.
-        return usable.find(row => BiblioApi.isThisBook(row.title, "", detail.book.title, detail.book.author)
-                && !BiblioApi.isOtherText(row.title, detail.book.title))
+        return usable.find(row => detail.clearlyThis(row.title))
             || usable.find(row => row.pack) || null
     }
     function collectionEntry() {
@@ -1710,20 +1721,17 @@ Item {
             detail.pendingReadReceived = received
             detail.pendingReadTotal = total
         }
-        function onFinished(edition, path, named) {
+        function onFinished(edition, path, named, language) {
             const rival = detail.pendingReadRivals.includes(edition)
             if ((edition !== detail.pendingReadAcquisitionId && !rival) || !detail._readIntentCurrent(detail.pendingReadGeneration)) return
             const transport = rival ? (edition.length === 40 ? "torrent" : "books") : detail.pendingReadTransport
-            if (detail._setAside(transport, edition, path, named)) return
-            // When every copy calls itself something else, the first one is as good as any.
-            detail.openStreamed(detail.doubted.length && BiblioApi.isOtherText(named, detail.book.title)
-                ? detail.doubted[0] : { transport: transport, id: edition, path: path })
+            if (!detail._setAside(transport, edition, path, named, language))
+                detail.openStreamed({ transport: transport, id: edition, path: path })
         }
         function onFailed(edition, reason) {
             if (edition !== detail.pendingReadAcquisitionId) return
             detail.pendingReadLive = false
-            if (detail.doubted.length) detail.openStreamed(detail.doubted[0])
-            else detail._pickSource(reason)
+            detail._openDoubted(reason)
         }
     }
     Connections {

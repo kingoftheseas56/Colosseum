@@ -871,7 +871,7 @@ TestCase {
             property var cancelled: []
             property var kept: ({})
             signal progress(string edition, real received, real total)
-            signal finished(string edition, string path, string title)
+            signal finished(string edition, string path, string title, string language)
             signal failed(string edition, string reason)
             function open(edition, format, title, author) { asked = asked.concat([{ edition, format, title, author }]) }
             function race(copies, title, author) {
@@ -912,11 +912,11 @@ TestCase {
             if (press === "along") item.readBook("sources")
             else item.readBook()
             compare(store.raced, [[id("1"), id("4"), id("3"), hash("b")]])
-            store.finished(id("9"), "/cache/9.epub", "")           // not one of them
+            store.finished(id("9"), "/cache/9.epub", "", "")           // not one of them
             compare(reads.count, 0)
             store.progress(id("1"), 1, 4)
             compare(item.pendingReadReceived, 1)
-            store.finished(winner, "/cache/won.epub", "")
+            store.finished(winner, "/cache/won.epub", "", "")
             if (press === "along") continue
             compare(reads.count, 1)
             compare(reads.signalArguments[0][1].editionId, winner)
@@ -942,7 +942,7 @@ TestCase {
         item.readBook()                                        // a second press waits for the first
         compare(store.asked.length, 1)
         compare(store.cancelled.length, 0)
-        store.finished(md5, "/cache/books/" + md5 + ".epub", "")
+        store.finished(md5, "/cache/books/" + md5 + ".epub", "", "")
         compare(reads.count, 1)
         compare(reads.signalArguments[0][0], "/cache/books/" + md5 + ".epub")
         compare(reads.signalArguments[0][1].editionId, md5)
@@ -967,7 +967,7 @@ TestCase {
         item.readBook()
         item.book = { title: "Another", author: "Author" }
         compare(store.cancelled, [md5])
-        store.finished(md5, "/cache/books/late.epub", "")
+        store.finished(md5, "/cache/books/late.epub", "", "")
         compare(reads.count, 0)
     }
     function test_source_rows_read_or_download() {
@@ -1030,7 +1030,7 @@ TestCase {
         compare(item.bookStreamsRef.asked[0].edition, md5)
         alongs.target = item
         alongs.clear()
-        item.bookStreamsRef.finished(md5, "/cache/books/" + md5 + ".epub", "")
+        item.bookStreamsRef.finished(md5, "/cache/books/" + md5 + ".epub", "", "")
         compare(alongs.count, 1)
         compare(alongs.signalArguments[0][1], "narration")
         compare(reads.count, 0)
@@ -1087,7 +1087,7 @@ TestCase {
         const streams = item.audioStreamsRef, narration = item.narrationRef
         item.readAlong()
         compare(streams.asked, [])                             // the book comes first
-        item.bookStreamsRef.finished(md5, "/cache/book.epub", "")
+        item.bookStreamsRef.finished(md5, "/cache/book.epub", "", "")
         compare(streams.asked, ["a", "b", "c"])                // three at once
         verify(item.primaryReadStatus().startsWith("Trying 3 audiobooks"))
         item.readAlong()                                       // pressing again does not start over
@@ -1112,16 +1112,14 @@ TestCase {
         const item = racingPage(["a", "b", "c", "d"])
         const streams = item.audioStreamsRef, narration = item.narrationRef
         item.readAlong()
-        item.bookStreamsRef.finished(md5, "/cache/book.epub", "")
+        item.bookStreamsRef.finished(md5, "/cache/book.epub", "", "")
         streams.found("a", [], [])                                 // nobody shares it right now
         tryCompare(streams, "asked", ["a", "b", "c", "d"])
         for (const key of ["b", "c", "d"]) { streams.found(key, [key], []); narration.unpaired(key) }
         tryCompare(streams, "asked", ["a", "b", "c", "d", "a"])
         streams.found("a", [], [])
-        tryCompare(streams, "asked", ["a", "b", "c", "d", "a", "a"])
-        streams.found("a", [], [])
         tryCompare(item, "sourceMode", "audio")
-        compare(streams.asked.length, 6)                       // three chances, and none for a wrong text
+        compare(streams.asked.length, 5)                       // a second chance, and none for a wrong text
         compare(item.readError, "None of these audiobooks follows this book. Pick the one you want.")
         compare(alongs.count, 0)
     }
@@ -1129,12 +1127,10 @@ TestCase {
         const copy = letter => ({ md5: letter.repeat(32), format: "epub", best: letter === "1", exact: true })
         const item = racingPage(["a"], [copy("1"), copy("2")])
         item.readAlong()
-        item.bookStreamsRef.finished("1".repeat(32), "/cache/1.epub", "")
-        for (let n = 1; n <= 3; ++n) {
-            tryCompare(item.audioStreamsRef.asked, "length", n)
-            item.audioStreamsRef.found("a", [], [])
-        }
+        item.bookStreamsRef.finished("1".repeat(32), "/cache/1.epub", "", "")
+        item.audioStreamsRef.found("a", [], [])
         tryCompare(item, "sourceMode", "audio")
+        compare(item.audioStreamsRef.asked, ["a"])             // alone, it is asked once
         compare(item.bookStreamsRef.asked.length, 1)
         verify(item.readError.startsWith("Nobody is sharing"))
     }
@@ -1144,14 +1140,14 @@ TestCase {
         const streams = item.audioStreamsRef, narration = item.narrationRef, store = item.bookStreamsRef
         const opened = () => store.asked.map(row => row.edition[0])
         item.readAlong()
-        store.finished("1".repeat(32), "/cache/1.epub", "")
+        store.finished("1".repeat(32), "/cache/1.epub", "", "")
         streams.found("a", ["a1"], [])
         narration.unpaired("a")
         tryVerify(() => store.asked.length === 2)
         compare(opened(), ["1", "3"])                          // never one that may be another book
         compare(narration.stops, 0)                            // what was heard is kept
         verify(item.primaryReadStatus().endsWith("Trying another copy…"))
-        store.finished("3".repeat(32), "/cache/3.epub", "")
+        store.finished("3".repeat(32), "/cache/3.epub", "", "")
         streams.found("a", ["a1"], [])
         compare(narration.heard[1], ["/cache/3.epub", "a", ["a1"]])
         narration.paired("a")
@@ -1162,7 +1158,7 @@ TestCase {
         const item = racingPage(["a", "b", "c", "d"])
         const streams = item.audioStreamsRef, narration = item.narrationRef
         item.readAlong()
-        item.bookStreamsRef.finished(md5, "/cache/book.epub", "")
+        item.bookStreamsRef.finished(md5, "/cache/book.epub", "", "")
         streams.found("a", ["a1", "a2"], ["Book [Abridged]/01.mp3", "Book [Abridged]/02.mp3"])
         streams.found("b", ["b1", "b2"], ["Book (Unabridged)/Disc 1/01.mp3", "Book (Unabridged)/Disc 2/01.mp3"])
         streams.found("c", ["c1", "c2"], ["Book/00 Summary.mp3", "Book/01.mp3"])      // one odd file proves nothing
@@ -1173,7 +1169,7 @@ TestCase {
         const copy = letter => ({ md5: letter.repeat(32), format: "epub", best: letter === "1", exact: true })
         const item = racingPage(["a"], [copy("1"), copy("2")])
         item.readAlong()
-        item.bookStreamsRef.finished("1".repeat(32), "/cache/1.epub", "")
+        item.bookStreamsRef.finished("1".repeat(32), "/cache/1.epub", "", "")
         item.audioStreamsRef.found("a", ["a1"], ["BBC Radio 4 - Book.mp3"])
         tryCompare(item, "sourceMode", "audio")
         compare(item.bookStreamsRef.asked.length, 1)
@@ -1201,7 +1197,7 @@ TestCase {
         sites.done[0]({ description: "An abridged reading." }, "")
         sites.done[1]({ description: "Publisher's Summary: the unabridged novel." }, "")
         sites.done[2]({}, "unavailable")
-        item.bookStreamsRef.finished(md5, "/cache/book.epub", "")
+        item.bookStreamsRef.finished(md5, "/cache/book.epub", "", "")
         compare(item.audioStreamsRef.asked, ["b", "c", "d"])
         compare(sites.asked.length, 3)
     }
@@ -1212,11 +1208,11 @@ TestCase {
         const opened = store => store.asked.map(row => row.edition[0]).join("")
         let item = streamingPage(editions), store = item.bookStreamsRef
         item.readBook()
-        store.finished("1".repeat(32), "/cache/1.epub", guide)
+        store.finished("1".repeat(32), "/cache/1.epub", guide, "")
         compare(opened(store), "13")                           // never one that may be another book
         compare(reads.count, 0)
         compare(item.primaryReadStatus(), "Opening your book…")
-        store.finished("3".repeat(32), "/cache/3.epub", "Offline Fixture: The Graphic Novel 1")
+        store.finished("3".repeat(32), "/cache/3.epub", "Offline Fixture: The Graphic Novel 1", "")
         compare(reads.count, 1)
         compare(reads.signalArguments[0][0], "/cache/3.epub")
         compare(reads.signalArguments[0][1].editionId, "3".repeat(32))
@@ -1227,11 +1223,11 @@ TestCase {
             item = streamingPage(editions); store = item.bookStreamsRef
             reads.target = item
             item.readBook()
-            store.finished("1".repeat(32), "/cache/1.epub", guide)
+            store.finished("1".repeat(32), "/cache/1.epub", guide, "")
             if (end === "failed") store.failed("3".repeat(32), "LibGen is not answering.")
             else {
-                store.finished("3".repeat(32), "/cache/3.epub", guide)
-                store.finished("4".repeat(32), "/cache/4.epub", guide)
+                store.finished("3".repeat(32), "/cache/3.epub", guide, "")
+                store.finished("4".repeat(32), "/cache/4.epub", guide, "")
             }
             compare(reads.count, 1, end)
             compare(reads.signalArguments[0][0], "/cache/1.epub")
@@ -1241,22 +1237,66 @@ TestCase {
         reads.clear()
         item = streamingPage(editions); reads.target = item
         item.readSource("books", "3".repeat(32), copy("3"))
-        item.bookStreamsRef.finished("3".repeat(32), "/cache/3.epub", guide)
+        item.bookStreamsRef.finished("3".repeat(32), "/cache/3.epub", guide, "")
         compare(reads.count, 1)
         reads.clear()
         item = streamingPage([copy("1")]); reads.target = item
         item.readBook()
-        item.bookStreamsRef.finished("1".repeat(32), "/cache/1.epub", guide)
+        item.bookStreamsRef.finished("1".repeat(32), "/cache/1.epub", guide, "")
         compare(reads.count, 1)
+    }
+    function test_a_translation_never_opens_by_itself() {
+        const copy = (letter, language) => ({ md5: letter.repeat(32), format: "epub", best: letter === "1", exact: true, language: language })
+        const opened = store => store.asked.map(row => row.edition[0]).join("")
+        for (const press of ["readBook", "readAlong"]) {
+            const item = racingPage(["a"], [copy("1", "English"), copy("2", "Portuguese"), copy("3", "English")])
+            const store = item.bookStreamsRef
+            reads.target = item
+            reads.clear()
+            item[press]()
+            store.finished("1".repeat(32), "/cache/1.epub", "Offline fixture", "pt")      // LibGen said English
+            compare(opened(store), "13")                                                  // and never the one it says is not
+            store.finished("3".repeat(32), "/cache/3.epub", "Offline fixture (trad. Someone)", "en")
+            compare(reads.count + alongs.count, 0)
+            compare(item.audioStreamsRef.asked, [])
+            compare(item.sourceMode, "book")
+            verify(item.readError.startsWith("Only translations"))
+        }
+        // One picked by hand opens as it is.
+        const item = racingPage(["a"], [copy("1", "English"), copy("2", "Portuguese")])
+        reads.target = item
+        reads.clear()
+        item.readSource("books", "2".repeat(32), item.editions[1])
+        item.bookStreamsRef.finished("2".repeat(32), "/cache/2.epub", "Offline fixture", "pt")
+        compare(reads.count, 1)
+
+        for (const label of ["Lolita (trad. Francesc Roca)", "Mi Lolita [Libros][Castellano]", "Dune (Audiobook Spanish)", "Lolita [ita]",
+                             "De Hobbit luisterboek", "Harry_Potter_Deutsch.mp3", "Lolita.FRENCH.epub"])
+            verify(BiblioApi.isTranslation(label, "Lolita", "Vladimir Nabokov"), label)
+        for (const label of ["Lolita by Vladimir Nabokov epub RtR", "Crime and Punishment translated by Constance Garnett",
+                             "Spanish-English edition", "Lolita, polished", ""])
+            verify(!BiblioApi.isTranslation(label, "Lolita", "Vladimir Nabokov"), label)
+        verify(!BiblioApi.isTranslation("In the Woods - Tana French.epub", "In the Woods", "Tana French"))
+        verify(!BiblioApi.isTranslation("The Spanish Love Deception", "The Spanish Love Deception", "Elena Armas"))
+        for (const language of ["en", "EN-US", "eng", "", undefined, "und"]) verify(!BiblioApi.isForeign(language), String(language))
+        for (const language of ["pt", "pt-BR", "es", "ita"]) verify(BiblioApi.isForeign(language), language)
+    }
+    function test_only_read_along_starts_a_recording_whose_name_proves_little() {
+        const item = racingPage(["a"])
+        item.abRows[0].request.unsure = true
+        compare(item.bestAudio(), null)
+        item.readAlong()
+        item.bookStreamsRef.finished(md5, "/cache/book.epub", "", "")
+        compare(item.audioStreamsRef.asked, ["a"])
     }
     function test_read_along_skips_a_guide_before_any_listening() {
         const copy = letter => ({ md5: letter.repeat(32), format: "epub", best: letter === "1", exact: true })
         const item = racingPage(["a"], [copy("1"), copy("2")])
         const store = item.bookStreamsRef, streams = item.audioStreamsRef
         item.readAlong()
-        store.finished("1".repeat(32), "/cache/1.epub", "Offline fixture (Abridged)")
+        store.finished("1".repeat(32), "/cache/1.epub", "Offline fixture (Abridged)", "")
         compare(streams.asked, [])
-        store.finished("2".repeat(32), "/cache/2.epub", "Offline fixture")
+        store.finished("2".repeat(32), "/cache/2.epub", "Offline fixture", "")
         compare(streams.asked, ["a"])
         streams.found("a", ["a1"], ["a.m4b"])
         item.narrationRef.paired("a")
@@ -1269,7 +1309,7 @@ TestCase {
         item.localRecordings = [{ recordingKey: "one" }, { recordingKey: "two" }]
         const streams = item.audioStreamsRef, narration = item.narrationRef
         item.readAlong()
-        item.bookStreamsRef.finished(md5, "/cache/book.epub", "")
+        item.bookStreamsRef.finished(md5, "/cache/book.epub", "", "")
         compare(narration.heard.map(row => row[1]), ["one", "two"])
         narration.unpaired("one")
         wait(20)
@@ -1282,7 +1322,7 @@ TestCase {
         const streams = item.audioStreamsRef, narration = item.narrationRef
         item.abLoading = true
         item.readAlong()
-        item.bookStreamsRef.finished(md5, "/cache/book.epub", "")
+        item.bookStreamsRef.finished(md5, "/cache/book.epub", "", "")
         compare(streams.asked, ["a"])
         streams.found("a", ["a1"], [])
         narration.unpaired("a")
@@ -1302,7 +1342,7 @@ TestCase {
         item.localRecordings = [{ recordingKey: "one" }, { recordingKey: "two" }]
         item.audioRecordingKey = "two"
         item.readAlong()
-        item.bookStreamsRef.finished(md5, "/cache/book.epub", "")
+        item.bookStreamsRef.finished(md5, "/cache/book.epub", "", "")
         compare(item.narrationRef.heard.length, 0)
         compare(alongs.signalArguments[0][1], "two")
     }

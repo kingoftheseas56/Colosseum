@@ -50,7 +50,7 @@ QList<QStringList> knownNarrations(const QVariantList& recordings)
 // descriptors or a narration credit after them. This prevents a longer title
 // (for example a sequel or an upload containing a second work) from matching.
 bool workEvidence(const TorrentResult& result, const QString& title, const QString& author,
-                  const QList<QStringList>& known, QStringList& narrators)
+                  const QList<QStringList>& known, QStringList& narrators, bool* sure = nullptr)
 {
     // Strip a single uploader tag only after explicit audio evidence. Never
     // trim numeric volume markers, episode ranges or sample/format labels.
@@ -119,8 +119,12 @@ bool workEvidence(const TorrentResult& result, const QString& title, const QStri
     static const QRegularExpression packWord(QStringLiteral(
         R"(^(?:another|anthology|bonus|books?|bundle|collection|complete|edition|franchise|movie|novel|omnibus|part|preview|sample|series|stor(?:y|ies)|trailer|video|vol|volumes?|returns?|sequel|prequel)$)"));
     const QString quiet = QString(remainder).remove(releaseNoise).simplified();
-    if (quiet.isEmpty() || (tagWord.match(quiet).hasMatch() && !packWord.match(quiet).hasMatch()))
+    if (quiet.isEmpty() || (tagWord.match(quiet).hasMatch() && !packWord.match(quiet).hasMatch())) {
+        // Right after the title it may be a sequel's name: "Frank Herbert - Dune Messiah".
+        if (sure && !quiet.isEmpty())
+            *sure = listing.startsWith(title + QStringLiteral(" by ") + author) || listing.startsWith(title + QLatin1Char(' ') + author);
         return true;
+    }
 
     static const QRegularExpression credit(QStringLiteral(R"(^(?:narrated by|read by|narrator) )"));
     const bool explicitCredit = credit.match(remainder).hasMatch() || remainder.endsWith(QStringLiteral(" narrator"));
@@ -143,6 +147,41 @@ bool workEvidence(const TorrentResult& result, const QString& title, const QStri
         && !nonCredit.match(remainder).hasMatch();
 }
 
+// A likely name that proves less: only the author's surname, or a narrator nobody knows ("Nabokov_Lolita_
+// Jeremy_Irons_MP3"). Good enough for Read Along, which listens before it believes, and to pick by hand.
+bool likelyEvidence(const TorrentResult& result, const QString& title, const QString& author)
+{
+    if (result.sourceKey == QStringLiteral("piratebay") ? result.categoryId != QStringLiteral("102")
+            : normalized(result.category) != QStringLiteral("audiobooks") && !BookTorrentRanker::isAudiobook(result)
+                && BookTorrentRanker::guessAudioFormat(result.title).isEmpty())
+        return false;
+    static const QRegularExpression article(QStringLiteral("^(?:the|an?) "));
+    const auto words = author.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (words.isEmpty() || words.last().size() < 3)
+        return false;
+    // The author's names, in any order and with the initials run together, before or after the title.
+    QString initials;
+    QStringList names;
+    for (const auto& word : words) {
+        if (word.size() == 1) initials += word;
+        names.append(QRegularExpression::escape(word));
+    }
+    if (initials.size() > 1) names.append(initials);
+    const QString by = QStringLiteral("(?:(?:%1|s) )*").arg(names.join(QLatin1Char('|')));
+    const QString book = QRegularExpression::escape(QString(title).remove(article));
+    const QRegularExpression shape(QStringLiteral("^(?:%1(?:the |an? )?%2 (?:(?:unabridged|audio ?books?|mp3|m4b|m4a|flac) )*(?:by )?%1)(.*)$").arg(by, book));
+    const QString listing = normalized(result.title) + QLatin1Char(' ');
+    const auto match = shape.match(listing);
+    if (!match.hasMatch() || !(QLatin1Char(' ') + listing).contains(QLatin1Char(' ') + words.last() + QLatin1Char(' ')))
+        return false;
+    static const QRegularExpression details(QStringLiteral(
+        R"(\b(?:audio ?books?|audio|read|narrated|by|with|and|kbps|(?:cbr |vbr )?\d{2,3} ?k(?:bps?)?|mp[34]|m4[ab]|flac|ogg|opus|aac|wav|unabridged|english|stereo|mono|(?:19|20)\d\d)\b)"));
+    static const QRegularExpression other(QStringLiteral(
+        R"(\b(?:\d+|epub|mobi|azw3?|pdf|ebooks?|excerpts?|another|anthology|bonus|books?|bundle|collection|complete|edition|franchise|movie|omnibus|part|preview|saga|sample|series|stor(?:y|ies)|trailer|trilogy|video|vol|volumes?|returns?|sequel|prequel)\b)"));
+    const auto rest = match.captured(1).remove(details).simplified();
+    return !other.match(rest).hasMatch() && rest.split(QLatin1Char(' '), Qt::SkipEmptyParts).size() <= 4;
+}
+
 QVariantList buildRows(const QVariantMap& work, const QString& pairKey,
                        const QList<TorrentResult>& results)
 {
@@ -157,6 +196,10 @@ QVariantList buildRows(const QVariantMap& work, const QString& pairKey,
     const QRegularExpression label(series.isEmpty() || volume <= 0 ? QStringLiteral("(?!)")
         : QStringLiteral(R"(\b%1\s+(?:book|vol|volume)\s+0*%2\b)").arg(QRegularExpression::escape(series)).arg(volume));
     const auto known = knownNarrations(work.value("recordings").toList());
+    // "(The Stormlight Archive #1)", "(Dune, Book 1)". A search site may cut the last bracket off.
+    static const QRegularExpression inSeries(QStringLiteral(
+        R"([(\[]\s*\p{L}[^()\[\]#]*(?:#|,?\s(?:book|vol\.?|volume)\s)\s*0*(\d+)\s*(?:[)\]]|$))"),
+        QRegularExpression::CaseInsensitiveOption);
 
     const bool unified = work.value("unified").toBool();
     static const QRegularExpression packLabel(QStringLiteral(
@@ -171,7 +214,11 @@ QVariantList buildRows(const QVariantMap& work, const QString& pairKey,
     });
     QSet<QString> seen;
     QVariantList rows;
-    for (const auto& result : ordered) {
+    for (auto result : ordered) {
+        const QString printed = result.title;
+        const auto place = inSeries.match(printed);
+        if (unified && place.hasMatch() && (volume <= 0 || place.captured(1).toInt() == volume))
+            result.title.remove(place.capturedStart(), place.capturedLength());
         const auto hash = canonicalizeInfoHash(result.infoHash);
         if (hash.isEmpty() || seen.contains(hash))
             continue;
@@ -179,8 +226,8 @@ QVariantList buildRows(const QVariantMap& work, const QString& pairKey,
         const bool pack = BookTorrentRanker::looksLikeBundle(result.title)
             || packLabel.match(listing).hasMatch();
         QStringList narrators;
-        bool fromPack = false;
-        if (!workEvidence(result, normalizedTitle, normalizedAuthor, known, narrators)) {
+        bool fromPack = false, sure = true;
+        if (!workEvidence(result, normalizedTitle, normalizedAuthor, known, narrators, &sure)) {
             auto candidate = result;
             candidate.title = listing;
             const auto match = label.match(listing);
@@ -193,15 +240,20 @@ QVariantList buildRows(const QVariantMap& work, const QString& pairKey,
                 const auto mentions = [&](const QString& name) {
                     return !name.isEmpty() && padded.contains(QStringLiteral(" ") + name + QStringLiteral(" "));
                 };
-                if (!unified || !pack || volumeCredit.match(listing).hasMatch()
+                if (unified && !pack && likelyEvidence(result, normalizedTitle, normalizedAuthor)) {
+                    sure = false;
+                    narrators.clear();
+                } else if (!unified || !pack || volumeCredit.match(listing).hasMatch()
                     || !mentions(normalizedAuthor)
                     || !(mentions(normalizedTitle) || mentions(series))
                     || (!audioLabel.match(listing).hasMatch() && normalized(result.category) != QStringLiteral("audiobooks")
                         && !(result.sourceKey == "piratebay" && result.categoryId == "102"))
                     || (result.sourceKey == "piratebay" && !result.categoryId.isEmpty() && result.categoryId != "102"))
                     continue;
-                fromPack = true;
-                narrators.clear();
+                else {
+                    fromPack = true;
+                    narrators.clear();
+                }
             }
         }
 
@@ -214,6 +266,7 @@ QVariantList buildRows(const QVariantMap& work, const QString& pairKey,
         const QVariantMap request{
             {"sourceKind", QStringLiteral("tankorent")},
             {"selectFromPack", fromPack},
+            {"unsure", !sure},
             {"sourceRef", result.sourceKey + QLatin1Char(':') + hash},
             {"pairKey", pairKey},
             {"recordingKey", pairKey + QStringLiteral("#src:") + hash},
@@ -226,7 +279,7 @@ QVariantList buildRows(const QVariantMap& work, const QString& pairKey,
             {"format", format}
         };
         rows.append(QVariantMap{
-            {"title", result.title},
+            {"title", printed},
             {"author", author},
             {"narrators", narrators},
             {"format", format},
@@ -239,6 +292,9 @@ QVariantList buildRows(const QVariantMap& work, const QString& pairKey,
             {"request", request}
         });
     }
+    std::stable_partition(rows.begin(), rows.end(), [](const QVariant& row) {
+        return !row.toMap().value("request").toMap().value("unsure").toBool();
+    });
     std::stable_partition(rows.begin(), rows.end(), [](const QVariant& row) {
         return !row.toMap().value("request").toMap().value("selectFromPack").toBool();
     });
@@ -328,8 +384,10 @@ void AudiobookTorrents::start(const QString& token, const QVariantMap& work, con
     m_token = token;
     m_work = work;
     m_pairKey = pairKey;
-    m_handle = m_search->startSearch(QStringLiteral("audiobooks"), QStringLiteral("all"),
-        work.value("title").toString() + QLatin1Char(' ') + workAuthor(work), 30);
+    // Sites want every word: "J. R. R. Tolkien" would miss "JRR Tolkien". The names are checked afterwards.
+    const auto author = workAuthor(work);
+    m_handle = m_search->startSearch(QStringLiteral("audiobooks"), QStringLiteral("all"), work.value("title").toString() + QLatin1Char(' ')
+        + (work.value("unified").toBool() ? author.section(QLatin1Char(','), 0, 0).section(QLatin1Char(' '), -1) : author), 30);
     if (m_handle.isEmpty()) {
         cancel(token);
         emit searchFinished(token, {}, tr("No Tankorent audiobook indexers are enabled."));

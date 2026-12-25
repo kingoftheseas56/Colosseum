@@ -617,9 +617,21 @@ function isThisBook(name, by, title, author) {
 // book's name: a guide to it, a summary, a shortened or a dramatised version. It proves nothing when the
 // book's own title has such a word.
 function isOtherText(label, title) {
-    var other = /\b(spark ?notes|spark publishing|cliff'?s? ?notes|york notes|shmoop|litcharts|gradesaver|bookrags|supersummary|instaread|blinkist|study guides?|literature guides?|summar(y|ies)|abridge(d|ment)|condensed|retold|graded readers?|(penguin|macmillan) readers|oxford bookworms|graphic ?audio|dramati[sz]\w*|radio (drama|play)|bbc radio)\b/i;
+    var other = /\b(spark ?notes|spark publishing|cliff'?s? ?notes|york notes|shmoop|litcharts|gradesaver|bookrags|supersummary|instaread|blinkist|study guides?|literature guides?|summar(y|ies)|abridge(d|ment)|condensed|retold|graded readers?|(penguin|macmillan) readers|oxford bookworms|abr|graphic ?audio|dramati[sz]\w*|radio (drama|play)|bbc radio)\b/i;
     function plain(text) { return String(text || "").replace(/[\s_.\u2010-\u2015-]+/g, " ").replace(/\u2019/g, "'").replace(/\bun abridged/gi, "unabridged"); }
     return other.test(plain(label)) && !other.test(plain(title));
+}
+
+// Whether a file's own language, "en-US" or "", is another one. The app looks for English editions.
+function isForeign(language) { return /^(?!en|und|mul|mis|zxx)[a-z]{2,3}([-_]|$)/i.test(String(language || "").trim()); }
+
+// Whether an upload's name says that it is a translation. A word of the book's own title or author proves nothing.
+function isTranslation(label, title, author) {
+    var own = " " + titleKey(title + " " + author) + " ";
+    var name = String(label || "").replace(/[_.]+/g, " ");
+    if (/\benglish\b/i.test(name)) return false;
+    var found = name.match(/[\[(](es|esp|spa|fr|fra|de|ger|deu|ita?|pt|pt-br|por|nl|pl|rus?|cat?|sv|tr|hu)[\])]|\btrad\b|\b(spanish|espa[nñ]ol|castellano|latino|catal[aà]n?|french|fran[cç]ais|german|deutsch|h[oö]rb(uch|[uü]cher)|italiano?|portugu[eê]se?|brazilian|dutch|nederlands|luisterboek|swedish|svensk|danish|dansk|norwegian|norsk|finnish|suomi|polish|polski|czech|hungarian|magyar|romanian|turkish|russian|ukrainian|greek|hindi|tamil|arabic|chinese|japanese|korean)(?![a-zà-ÿ])/ig) || [];
+    return found.some(function(word) { return own.indexOf(" " + titleKey(word) + " ") < 0; });
 }
 
 // Whether an audiobook release clearly is all of this book, so it may start by itself.

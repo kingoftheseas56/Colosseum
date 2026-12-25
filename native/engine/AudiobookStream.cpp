@@ -19,7 +19,7 @@
 #include <utility>
 
 namespace {
-constexpr int kPatienceMs = 90000;     // no list of files by then: nobody is sharing this torrent
+constexpr int kPatienceMs = 40000;     // no list of files by then: nobody is sharing this torrent
 constexpr int kKept = 200;
 }
 

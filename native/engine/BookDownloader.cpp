@@ -173,16 +173,16 @@ bool hasReadableSpineItem(mz_zip_archive& zip, const QByteArray& packagePath, co
     return checkedSection;
 }
 
-QString packageTitle(const QByteArray& packageXml)
+QString packageText(const QByteArray& packageXml, QLatin1String name)
 {
     QXmlStreamReader opf(packageXml);
     while (!opf.atEnd())
-        if (opf.readNext() == QXmlStreamReader::StartElement && opf.name() == QLatin1String("title"))
+        if (opf.readNext() == QXmlStreamReader::StartElement && opf.name() == name)
             return opf.readElementText(QXmlStreamReader::IncludeChildElements).simplified();
     return {};
 }
 
-bool validEpub(QFile& file, QString* title = nullptr)
+bool validEpub(QFile& file, BookFormat::EpubLabel* label = nullptr)
 {
     mz_zip_archive zip{};
     zip.m_pIO_opaque = &file;
@@ -221,8 +221,8 @@ bool validEpub(QFile& file, QString* title = nullptr)
                 const QByteArray package = container.attributes().value(QLatin1String("full-path")).toUtf8();
                 const QByteArray packageXml = metadata(package.constData(), 8 * 1024 * 1024);
                 valid = hasReadableSpineItem(zip, package, packageXml);
-                if (title)
-                    *title = packageTitle(packageXml);
+                if (label)
+                    *label = {packageText(packageXml, QLatin1String("title")), packageText(packageXml, QLatin1String("language"))};
             }
         }
         valid = valid && !container.hasError();
@@ -302,13 +302,13 @@ bool BookFormat::validatePayload(const QString& path, const QString& extension)
     return hasBody && !fb2.hasError();
 }
 
-QString BookFormat::epubTitle(const QString& path)
+BookFormat::EpubLabel BookFormat::epubLabel(const QString& path)
 {
     QFile file(path);
-    QString title;
+    EpubLabel label;
     if (path.endsWith(QLatin1String(".epub"), Qt::CaseInsensitive) && file.open(QIODevice::ReadOnly))
-        validEpub(file, &title);
-    return title;
+        validEpub(file, &label);
+    return label;
 }
 
 BookDownloader::BookDownloader(QNetworkAccessManager* nam, QObject* parent)

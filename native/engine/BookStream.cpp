@@ -104,7 +104,8 @@ void BookStream::open(const QString &edition, const QString &format, const QStri
         QMetaObject::invokeMethod(this, [this, here, run = m_run] {
             if (run != m_run) return;
             const auto done = std::exchange(m_edition, {});
-            emit finished(done, here, BookFormat::epubTitle(here));
+            const auto label = BookFormat::epubLabel(here);
+            emit finished(done, here, label.title, label.language);
         }, Qt::QueuedConnection);
         return;
     }
@@ -142,10 +143,10 @@ void BookStream::race(const QVariantList &copies, const QString &title, const QS
             m_ahead = got / total;
             emit progress(m_edition, got, total);
         });
-        connect(copy, &BookStream::finished, this, [this](const QString &edition, const QString &path, const QString &name) {
+        connect(copy, &BookStream::finished, this, [this](const QString &edition, const QString &path, const QString &name, const QString &language) {
             qInfo() << "BookStream: the race is won by" << edition;
             stop();
-            emit finished(edition, path, name);
+            emit finished(edition, path, name, language);
         });
         connect(copy, &BookStream::failed, this, [this, copy](const QString &, const QString &reason) {
             drop(copy);
@@ -374,7 +375,8 @@ void BookStream::landed(QNetworkReply *reply)
     const auto edition = m_edition;
     stop();
     prune();
-    emit finished(edition, path, BookFormat::epubTitle(path));
+    const auto label = BookFormat::epubLabel(path);
+    emit finished(edition, path, label.title, label.language);
 }
 
 void BookStream::prune() const

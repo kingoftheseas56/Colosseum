@@ -11,7 +11,7 @@ QtObject {
     property var recordings: []          // { key, files } on this device, then { key, request } to stream
     property bool searching: false       // more may still turn up
     property var isOther: name => false  // whether a file's name says that it isn't the whole book
-    property var tries: ({})             // key → how often it was started
+    property var silent: ({})            // key → how often nobody answered for it
     property var out: ({})               // key → true: it is another text
     property bool heard: false           // some were listened to
     property var running: ({})           // key → its recording
@@ -23,7 +23,7 @@ QtObject {
     signal failed(bool heard, bool other)
 
     // Starting again with another copy of the book reuses what was heard; stop() forgets it.
-    // Each recording gets three chances over all copies, so one that nobody shares isn't waited for again.
+    // One that nobody answers for is asked once more, after the others; alone, it isn't worth the wait.
     function start(path) {
         clear()
         book = path
@@ -41,13 +41,12 @@ QtObject {
     function next() {
         if (!book) return
         const left = recordings.filter(row => !running[row.key] && !out[row.key])
-        const tried = n => left.filter(row => (tries[row.key] || 0) === n)
-        const waiting = tried(0).concat(tried(1), tried(2))      // sort() shuffles equals
+        const tried = n => left.filter(row => (silent[row.key] || 0) === n)
+        const waiting = tried(0).concat(recordings.length > 1 ? tried(1) : [])      // sort() shuffles equals
         const own = Object.values(running).concat(waiting).some(row => row.files)
         for (const row of waiting) {
             if (count >= atOnce) return
             if (own && !row.files) continue          // nothing is fetched while one on this device may fit
-            tries[row.key] = (tries[row.key] || 0) + 1
             running = Object.assign({}, running, { [row.key]: row })
             if (row.files) narration.pair(book, row.key, row.files)
             else streams.find(row.request)
@@ -74,7 +73,10 @@ QtObject {
         ignoreUnknownSignals: true
         function onFound(key, files, names) {
             if (!race.running[key]) return
-            if (!files.length) race.drop(key, false)                       // nobody shares it right now
+            if (!files.length) {
+                race.silent[key] = (race.silent[key] || 0) + 1
+                race.drop(key, false)
+            }
             else if (names?.length && Array.from(names).every(name => race.isOther(name))) race.drop(key, true)
             else race.narration.pair(race.book, key, files)
         }
