@@ -61,6 +61,7 @@ private:
     QThreadPool m_pool;
     struct Runner;
     struct Race;
+    void turnTo(const std::shared_ptr<Runner> &,int file);    // another of its files
     void listen(const std::shared_ptr<Race> &race, const std::shared_ptr<Runner> &runner);
     std::shared_ptr<Race> m_race;
     std::shared_ptr<State> m_paired;     // the winner, until begin() takes it over

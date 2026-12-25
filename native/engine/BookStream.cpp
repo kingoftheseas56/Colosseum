@@ -20,7 +20,8 @@
 #include <utility>
 
 namespace {
-constexpr int kPatienceMs = 60000;
+constexpr int kPatienceMs = 60000;          // LibGen: 13 KB/s is real, and every byte starts the wait again
+constexpr int kTorrentPatienceMs = 25000;   // a book is small: a shared torrent answers well inside this
 constexpr int kRounds = 5;
 constexpr int kAtOnce = 3;
 constexpr int kGoOn = 2;                      // copies that stay in a race
@@ -36,7 +37,6 @@ BookStream::BookStream(StreamServer *stream, QNetworkAccessManager *net, const Q
 {
     m_next.setSingleShot(true);
     m_patience.setSingleShot(true);
-    m_patience.setInterval(kPatienceMs);
     connect(&m_next, &QTimer::timeout, this, [this] {
         if (torrent()) ask();
         else if (m_tries.isEmpty()) askPages();
@@ -112,7 +112,7 @@ void BookStream::open(const QString &edition, const QString &format, const QStri
     m_format = format.trimmed().toLower();
     m_title = title;
     m_author = author;
-    m_patience.start();
+    m_patience.start(torrent() ? kTorrentPatienceMs : kPatienceMs);
     if (nameOf(id, title).isEmpty()) {
         QMetaObject::invokeMethod(this, [this, run = m_run] { if (run == m_run) fail(tr("This edition has no address.")); }, Qt::QueuedConnection);
         return;
@@ -265,6 +265,7 @@ void BookStream::choose(const QVariantList &manifest)
     if (picked.idx < 0) { fail(tr("This source has no book the reader can open.")); return; }
     m_index = picked.idx;
     m_format = picked.ext;
+    m_patience.start();      // the torrent answered: the book itself gets a wait of its own
     fetch(QUrl(m_stream->streamUrl(m_edition, m_index)));
 }
 

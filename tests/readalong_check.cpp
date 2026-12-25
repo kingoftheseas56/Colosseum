@@ -33,11 +33,27 @@ static int race(QCoreApplication &app,QStringList books,const QStringList &recor
         live.begin("test",epub,files[who].first(),0,0);
         if (files[who].size()>1) live.prepareNext(files[who][1]);
     });
-    QObject::connect(&live,&LiveNarration::readyAt,&app,[&](qint64 at){
-        qInfo().noquote()<<timer.elapsed()<<"ms more until the reader starts, at"<<at;
-        app.exit(live.error().isEmpty() ? 0 : 2);
+    // The voice then plays, so that the highlighting is seen to join it. READALONG_CHECK_SPEED plays faster.
+    const int speed=qMax(1,qEnvironmentVariableIntValue("READALONG_CHECK_SPEED"));
+    QTimer voice; voice.setInterval(200);
+    QElapsedTimer playing;
+    qint64 from=0;
+    QObject::connect(&voice,&QTimer::timeout,&app,[&]{
+        if (!live.error().isEmpty()) { qInfo().noquote()<<"the reader gave up:"<<live.error(); app.exit(2); return; }
+        live.setPlayhead("test",0,from+playing.elapsed()*speed);
     });
-    QTimer::singleShot(110000,&app,[&]{app.exit(4);});
+    QObject::connect(&live,&LiveNarration::readyAt,&app,[&](qint64 at){
+        if (playing.isValid()) return;
+        qInfo().noquote()<<timer.elapsed()<<"ms more until the reader starts, at"<<at;
+        if (!live.error().isEmpty()) { app.exit(2); return; }
+        from=at; playing.start(); voice.start();
+    });
+    QObject::connect(&live,&LiveNarration::paintRequested,&app,[&]{
+        const auto at=from+(playing.isValid() ? playing.elapsed()*speed : 0);
+        qInfo().noquote()<<timer.elapsed()<<"ms until the highlight joins, at"<<at;
+        app.exit(0);
+    });
+    QTimer::singleShot(480000,&app,[&]{app.exit(4);});
     for (const auto &recording : recordings) {
         const QDir folder(recording);
         auto &list=files[recording];

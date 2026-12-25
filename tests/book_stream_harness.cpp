@@ -222,5 +222,13 @@ int main(int argc, char **argv) {
     stream.open(hash, {}, "Dune", "Frank Herbert");
     until([&] { return done == hash; }, 25000);
     expect(left().size() == 40 && QFile::exists(dune) && QFile::exists(first), "old copies make room, the latest stay");
+
+    clear();
+    const QString nobody(40, 'c');
+    engine.magnet = "magnet:?xt=urn:btih:" + nobody + "&tr=udp://127.0.0.1:9/announce";
+    clock.start();
+    stream.open(nobody, {}, "Dune", "Frank Herbert");
+    expect(until([&] { return refused == nobody; }, 40000) && clock.elapsed() < 30000, "a torrent nobody shares is given up soon");
+    std::printf("nobody %lld ms\n", clock.elapsed());
     return failures;
 }
