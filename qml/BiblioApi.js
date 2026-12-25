@@ -613,11 +613,20 @@ function isThisBook(name, by, title, author) {
         && (!known.length || known.some(function(word) { return signed.indexOf(word) >= 0; }));
 }
 
-// Whether an audiobook release clearly is all of this book, so it may start by itself. An adaptation
-// has other words than the book, and Read Along could not follow it.
+// Whether a label (a title, a series, a publisher, a file's name) says that this is another text under the
+// book's name: a guide to it, a summary, a shortened or a dramatised version. It proves nothing when the
+// book's own title has such a word.
+function isOtherText(label, title) {
+    var other = /\b(spark ?notes|spark publishing|cliff'?s? ?notes|york notes|shmoop|litcharts|gradesaver|bookrags|supersummary|instaread|blinkist|study guides?|literature guides?|summar(y|ies)|abridge(d|ment)|condensed|retold|graded readers?|(penguin|macmillan) readers|oxford bookworms|graphic ?audio|dramati[sz]\w*|radio (drama|play)|bbc radio)\b/i;
+    function plain(text) { return String(text || "").replace(/[\s_.\u2010-\u2015-]+/g, " ").replace(/\u2019/g, "'").replace(/\bun abridged/gi, "unabridged"); }
+    return other.test(plain(label)) && !other.test(plain(title));
+}
+
+// Whether an audiobook release clearly is all of this book, so it may start by itself.
 function isThisRecording(row, title, author) {
-    var other = /graphic\s*audio|dramati[sz]|(^|[^n])abridged|\b(part|disc|cd)\s*\d/i;
-    return isThisBook(row.title, row.author, title, author) && (!other.test(row.title) || other.test(title));
+    var piece = /\b(part|disc|cd)\s*\d/i;
+    return isThisBook(row.title, row.author, title, author) && !isOtherText(row.title, title)
+        && (!piece.test(row.title) || piece.test(title));
 }
 
 // search libgen for a book → its available editions (one row = one downloadable file)
@@ -654,7 +663,8 @@ function searchLibgen(title, author, done, sites) {
                 language: facts.language || "",
                 detailUrl: row.detailsUrl,
                 title: row.title || "",
-                exact: isThisBook(row.title, facts.author, title, author),
+                exact: isThisBook(row.title, facts.author, title, author)
+                    && !isOtherText([row.title, facts.series, facts.publisher].join(" | "), title),
                 best: false
             });
         }

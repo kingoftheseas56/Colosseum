@@ -96,7 +96,7 @@ void BookStream::open(const QString &edition, const QString &format, const QStri
         QMetaObject::invokeMethod(this, [this, here, run = m_run] {
             if (run != m_run) return;
             const auto done = std::exchange(m_edition, {});
-            emit finished(done, here);
+            emit finished(done, here, BookFormat::epubTitle(here));
         }, Qt::QueuedConnection);
         return;
     }
@@ -288,7 +288,7 @@ void BookStream::landed(QNetworkReply *reply)
     const auto edition = m_edition;
     stop();
     prune();
-    emit finished(edition, path);
+    emit finished(edition, path, BookFormat::epubTitle(path));
 }
 
 void BookStream::prune() const

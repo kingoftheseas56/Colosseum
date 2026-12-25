@@ -41,11 +41,16 @@ AudiobookStream::AudiobookStream(StreamServer *stream, const QString &store, QOb
     connect(&m_patience, &QTimer::timeout, this, [this] { fail(tr("Nobody is sharing this audiobook right now.")); });
     connect(m_stream, &StreamServer::torrentManifestReady, this,
             [this](const QString &token, const QString &hash, const QVariantList &files) {
-        if (const auto key = m_finding.take(token); !key.isEmpty()) emit found(key, addresses(hash, audioFiles(files)));
+        if (const auto key = m_finding.take(token); !key.isEmpty()) {
+            const auto audio = audioFiles(files);
+            QStringList names;
+            for (const auto &file : audio) names.append(file.path);
+            emit found(key, addresses(hash, audio), names);
+        }
         if (!m_token.isEmpty() && token == m_token) choose(files);
     });
     connect(m_stream, &StreamServer::torrentRequestError, this, [this](const QString &token, const QString &message) {
-        if (const auto key = m_finding.take(token); !key.isEmpty()) emit found(key, {});
+        if (const auto key = m_finding.take(token); !key.isEmpty()) emit found(key, {}, {});
         if (m_token.isEmpty() || token != m_token) return;
         qWarning() << "AudiobookStream:" << message;
         if (m_files.isEmpty()) m_retry.start();      // until the patience runs out

@@ -34,7 +34,9 @@ FIELDS = {"title", "magnet", "infoHash", "torrentUrl", "downloadUrl", "detailsUr
           # edition facts (audiobooks), read by the resolve stage
           "author", "narrator", "bitrate", "edition", "language",
           # edition facts (books), read from LibGen's results table
-          "year"}
+          "year", "series", "publisher",
+          # what the uploader wrote (Pirate Bay), read by the resolve stage
+          "description"}
 
 
 class SiteError(Exception):
@@ -374,7 +376,11 @@ def resolve(site, fetcher, row):
     rs = site["resolve"]
     url = fill(rs["request"]["path"], row, lambda s: s)
     status, final, payload = fetcher.get(url)
-    got = extract({**rs, "rows": ""}, payload, final, fetcher) if rs["response"] == "html" else extract(rs, payload, final, fetcher)
+    if rs["response"] == "json":            # the page is the row
+        page = json.loads(payload)
+        got = [{name: apply_parse(spec, raw_value("json", page, spec), final, fetcher) for name, spec in rs["fields"].items()}]
+    else:
+        got = extract({**rs, "rows": ""}, payload, final, fetcher)
     extra = {}
     if got:
         extra = got[0]

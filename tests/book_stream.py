@@ -15,7 +15,8 @@ def epub(name):
         z.writestr("mimetype", "application/epub+zip")
         z.writestr("META-INF/container.xml", '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0">'
                    '<rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
-        z.writestr("book.opf", '<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/><manifest>'
+        z.writestr("book.opf", '<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata'
+                   f' xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>Someone</dc:creator><dc:title>{name} itself</dc:title></metadata><manifest>'
                    '<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>')
         z.writestr("a.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml"><body><p>{name}</p></body></html>')
         z.writestr("art.bin", random.Random(name).randbytes(400_000))

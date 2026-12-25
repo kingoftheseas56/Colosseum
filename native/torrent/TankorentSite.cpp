@@ -147,7 +147,8 @@ TorrentResult buildResult(const TankorentSite &site, const RawRow &raw,
     result.detailsUrl = details;
     if (site.links == QLatin1String("direct")) {
         for (const auto &name : {QStringLiteral("author"), QStringLiteral("year"), QStringLiteral("language"),
-                                 QStringLiteral("format"), QStringLiteral("fileName")}) {
+                                 QStringLiteral("format"), QStringLiteral("fileName"),
+                                 QStringLiteral("series"), QStringLiteral("publisher")}) {
             const QString value = valueOf(name).simplified();
             if (!value.isEmpty())
                 result.facts.insert(name, value.left(kMaxTitleLength));

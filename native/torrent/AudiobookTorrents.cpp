@@ -233,6 +233,7 @@ QVariantList buildRows(const QVariantMap& work, const QString& pairKey,
             {"size", humanSize(result.sizeBytes)},
             {"sourceLabel", QStringLiteral("Tankorent")},
             {"seeders", result.seeders},
+            {"detailsUrl", result.detailsUrl},
             {"unresolved", true},
             {"reason", AudiobookTorrents::tr("Edition unconfirmed")},
             {"request", request}

@@ -35,7 +35,7 @@ public:
 
 signals:
     void progress(const QString &edition, double received, double total);
-    void finished(const QString &edition, const QString &path);
+    void finished(const QString &edition, const QString &path, const QString &title);      // title: what the file calls itself
     void failed(const QString &edition, const QString &reason);
 
 private:

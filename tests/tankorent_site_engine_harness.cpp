@@ -251,6 +251,46 @@ void deterministic()
               "the resolve address stays inside the site's hosts");
         check(TankorentSiteParse::size(QStringLiteral("876.59 MBs")) == 876590000, "size reads plural units");
     }
+    {
+        // LibGen's table: the bold line above a title is its series, and most books have none.
+        TankorentSite library;
+        QString why;
+        check(TankorentSite::fromJson(R"JSON({"format":1,"id":"library","name":"Library","version":"1",
+          "access":"public","links":"direct","mirrors":{"urls":["https://library.example"]},
+          "search":{"request":{"path":"/?req={query}"},"response":"html","rows":"#t > tbody > tr",
+            "fields":{"title":{"from":"td:nth-child(1) a[href^=\"edition.php\"]"},"series":{"from":"td:nth-child(1) > b"},
+              "publisher":{"from":"td:nth-child(2)"},"detailsUrl":{"from":"td:nth-child(3) a","attr":"href","parse":"url"}}},
+          "resolve":{"request":{"path":"{detailsUrl}"},"response":"html",
+            "fields":{"downloadUrl":{"from":"a","attr":"href","parse":"url"}}}})JSON", library, &why), "a library's site file loads");
+        const auto books = TankorentSiteParse::rows(library, R"(<table id="t"><tbody>
+          <tr><td><b>SparkNotes Literature Guide</b><br><a href="edition.php?id=1">1984, George Orwell <i></i></a>
+            <nobr><span><a title="x">b</a></span></nobr></td><td>Spark Publishing</td><td><a href="/ads.php?md5=1">1</a></td></tr>
+          <tr><td><a href="edition.php?id=2">1984</a></td><td></td><td><a href="/ads.php?md5=2">1</a></td></tr></tbody></table>)",
+          QUrl(QStringLiteral("https://library.example/")));
+        check(books.size() == 2 && books[0].title == QLatin1String("1984, George Orwell")
+                  && books[0].facts.value(QStringLiteral("series")) == QLatin1String("SparkNotes Literature Guide")
+                  && books[0].facts.value(QStringLiteral("publisher")) == QLatin1String("Spark Publishing")
+                  && !books[1].facts.contains(QStringLiteral("series")) && !books[1].facts.contains(QStringLiteral("publisher")),
+              "a direct row says its series and publisher, and nothing when it has none");
+
+        // Pirate Bay: a row has its hash, and its number leads to a JSON page with the description.
+        TankorentSite bay;
+        check(TankorentSite::fromJson(R"({"format":1,"id":"bay","name":"Bay","version":"1",
+          "access":"public","links":"torrent","mirrors":{"urls":["https://bay.example"]},
+          "search":{"request":{"path":"/q.php?q={query}"},"response":"json","rows":".",
+            "fields":{"title":{"from":"name"},"infoHash":{"from":"info_hash"},"detailsUrl":{"from":"id"}}},
+          "resolve":{"request":{"path":"https://bay.example/t.php?id={detailsUrl}"},"response":"json",
+            "fields":{"title":{"from":"name"},"infoHash":{"from":"info_hash"},"description":{"from":"descr"}}}})", bay, &why),
+              "a site whose detail page is JSON loads");
+        const auto shared = TankorentSiteParse::rows(bay,
+            R"([{"id":"42","name":"A Book","info_hash":"0123456789ABCDEF0123456789ABCDEF01234567"}])", QUrl(QStringLiteral("https://bay.example/q.php")));
+        check(shared.size() == 1 && shared[0].detailsUrl == QLatin1String("42") && !shared[0].magnetUri.isEmpty()
+                  && TankorentSiteResolver::requestUrl(bay, shared[0].detailsUrl) == QUrl(QStringLiteral("https://bay.example/t.php?id=42")),
+              "its number becomes the page's address");
+        check(TankorentSiteParse::resolveDetail(bay, R"({"id":42,"name":"A Book","descr":"An abridged\n reading.",
+                  "info_hash":"0123456789ABCDEF0123456789ABCDEF01234567"})", QUrl(QStringLiteral("https://bay.example/t.php?id=42")))
+                  .value(QStringLiteral("description")) == QLatin1String("An abridged reading."), "which gives the description");
+    }
 
     // Routing: with Pirate Bay's file installed, search uses the engine for it
     // and keeps the Worker for the others.

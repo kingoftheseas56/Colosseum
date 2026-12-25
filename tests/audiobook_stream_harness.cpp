@@ -94,13 +94,14 @@ int main(int argc, char **argv) {
         stream.playing(key, 9);
         expect(stream.recordingsForWork("dune|herbert").size() == 1 && stream.recordingsForWork({}).isEmpty(), "a book knows its streamed recordings");
         // Pairing looks up several recordings beside the one that plays.
-        QHash<QString, QStringList> found;
-        QObject::connect(&stream, &AudiobookStream::found, &app, [&](const QString &k, const QStringList &f) { found.insert(k, f); });
+        QHash<QString, QStringList> found, named;
+        QObject::connect(&stream, &AudiobookStream::found, &app, [&](const QString &k, const QStringList &f, const QStringList &n) { found.insert(k, f); named.insert(k, n); });
         auto other = request;
         other["recordingKey"] = "raced";
         stream.find(other);
         stream.find({{"recordingKey", "bad"}, {"infoHash", "short"}});
         expect(until([&] { return found.size() == 2; }, 20000) && found["raced"] == files && found["bad"].isEmpty(), "recordings can be looked up side by side");
+        expect(named["raced"].size() == 3 && named["raced"].first().endsWith(order.first()) && named["bad"].isEmpty(), "each with its files' own names");
         expect(!stream.has("raced") && stream.files(key) == files, "looking up remembers nothing and leaves the open book alone");
         found.clear();
         stream.find(other);

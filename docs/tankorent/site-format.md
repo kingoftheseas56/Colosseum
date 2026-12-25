@@ -283,3 +283,13 @@ redirects capitals). A row with no hash is kept when the site has a `resolve`
 stage and the row has a `detailsUrl`; such rows are deduped by that link.
 Resolve fields may also carry edition facts: `author`, `narrator`, `bitrate`,
 `edition`, `language`.
+
+
+## Telling a book from a guide to it (added 2026-12-25)
+
+A direct site's rows may carry `series` and `publisher` beside `author`, `year`,
+`language` and `format`; LibGen names study guides there, not in the title. A
+`resolve` stage may give a `description`. A row that has its hash may still have
+a `detailsUrl`: nothing fetches it unless asked. When the site's page takes a
+number, `detailsUrl` can be that number and `resolve.request.path` the whole
+address around it (`https://apibay.org/t.php?id={detailsUrl}`). Older engines ignore fields they don't know.

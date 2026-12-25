@@ -10,14 +10,17 @@ QtObject {
     property string book: ""             // the EPUB being paired; "" while there is no race
     property var recordings: []          // { key, files } on this device, then { key, request } to stream
     property bool searching: false       // more may still turn up
+    property var isOther: name => false  // whether a file's name says that it isn't the whole book
     property var tries: ({})             // key → how often it was started
-    property var out: ({})               // key → true: heard, and it is another text
+    property var out: ({})               // key → true: it is another text
+    property bool heard: false           // some were listened to
     property var running: ({})           // key → its recording
     readonly property int count: Object.keys(running).length
     readonly property int atOnce: 3
 
     signal paired(var recording)
-    signal failed(bool heard)            // heard: some were listened to, and none follows this copy
+    // heard: some were listened to, and none follows this copy. other: some said by name that they are another text.
+    signal failed(bool heard, bool other)
 
     // Starting again with another copy of the book reuses what was heard; stop() forgets it.
     // Each recording gets three chances over all copies, so one that nobody shares isn't waited for again.
@@ -32,7 +35,7 @@ QtObject {
     }
     function clear() {
         book = ""
-        out = {}; running = {}
+        out = {}; running = {}; heard = false
         if (streams) streams.stopFinding()
     }
     function next() {
@@ -50,17 +53,17 @@ QtObject {
             else streams.find(row.request)
         }
         if (!count && !searching) {
-            const heard = Object.keys(out).length > 0
+            const listened = heard, other = Object.keys(out).length > 0
             clear()
-            failed(heard)
+            failed(listened, other)
         }
     }
-    function drop(key, heard) {
+    function drop(key, other) {
         if (!running[key]) return
         const rest = Object.assign({}, running)
         delete rest[key]
         running = rest
-        if (heard) out[key] = true
+        if (other) out[key] = true
         Qt.callLater(next)
     }
     onRecordingsChanged: if (book) Qt.callLater(next)
@@ -69,16 +72,17 @@ QtObject {
     property Connections finding: Connections {
         target: race.streams
         ignoreUnknownSignals: true
-        function onFound(key, files) {
+        function onFound(key, files, names) {
             if (!race.running[key]) return
-            if (files.length) race.narration.pair(race.book, key, files)
-            else race.drop(key, false)               // nobody shares it right now
+            if (!files.length) race.drop(key, false)                       // nobody shares it right now
+            else if (names?.length && Array.from(names).every(name => race.isOther(name))) race.drop(key, true)
+            else race.narration.pair(race.book, key, files)
         }
     }
     property Connections hearing: Connections {
         target: race.narration
         ignoreUnknownSignals: true
-        function onUnpaired(key) { race.drop(key, true) }
+        function onUnpaired(key) { race.heard = true; race.drop(key, true) }
         function onPaired(key) {
             const won = race.running[key]
             if (!won) return

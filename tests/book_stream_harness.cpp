@@ -57,12 +57,12 @@ int main(int argc, char **argv) {
     const QString root = home.filePath("books");
     QNetworkAccessManager net;
     BookStream stream(&engine, &net, root);
-    QString done, path, refused, why;
+    QString done, path, named, refused, why;
     double seen = 0;
-    QObject::connect(&stream, &BookStream::finished, &app, [&](const QString &id, const QString &p) { done = id; path = p; });
+    QObject::connect(&stream, &BookStream::finished, &app, [&](const QString &id, const QString &p, const QString &t) { done = id; path = p; named = t; });
     QObject::connect(&stream, &BookStream::failed, &app, [&](const QString &id, const QString &w) { refused = id; why = w; });
     QObject::connect(&stream, &BookStream::progress, &app, [&](const QString &, double got, double) { seen = got; });
-    const auto clear = [&] { done.clear(); path.clear(); refused.clear(); why.clear(); seen = 0; };
+    const auto clear = [&] { done.clear(); path.clear(); named.clear(); refused.clear(); why.clear(); seen = 0; };
     const auto left = [&] { return QDir(root).entryList(QDir::Files); };
 
     QElapsedTimer clock;
@@ -73,11 +73,13 @@ int main(int argc, char **argv) {
     expect(QCryptographicHash::hash(bytes(path), QCryptographicHash::Md5).toHex() == md5.toLatin1() && seen > 0, "it is that very edition");
     expect(path == stream.localBook(md5, "A Book") && stream.owns(md5, path) && !stream.owns(hash, path), "and is known by its edition");
     expect(left() == QStringList{md5 + ".epub"}, "nothing half fetched is left behind");
+    expect(named == "LibGen itself", "it says what the file calls itself");
     const QString first = path;
     clear();
     pages.clear();
     stream.open(md5, "epub", "A Book", "Someone");
     expect(done.isEmpty() && until([&] { return done == md5; }, 1000) && path == first, "the second time it is already here");
+    expect(named == "LibGen itself", "and still says it");
     QFile::remove(first);
     expect(stream.localBook(md5, "A Book").isEmpty() && stream.owns(md5, first), "a cleared copy is gone, but its place is still known");
     clear();
@@ -116,6 +118,7 @@ int main(int argc, char **argv) {
     expect(until([&] { return done == hash; }, 25000), "a book opens out of a torrent");
     std::printf("torrent %lld ms\n", clock.elapsed());
     expect(!path.isEmpty() && bytes(path) == bytes(originals + "/Dune - Frank Herbert.epub"), "the EPUB of that title");
+    expect(named == "Dune itself", "which says its name too");
     const QString dune = path;
     clear();
     expect(stream.localBook(hash, "Dune Messiah").isEmpty(), "another book of the same torrent is not mistaken for it");

@@ -173,7 +173,16 @@ bool hasReadableSpineItem(mz_zip_archive& zip, const QByteArray& packagePath, co
     return checkedSection;
 }
 
-bool validEpub(QFile& file)
+QString packageTitle(const QByteArray& packageXml)
+{
+    QXmlStreamReader opf(packageXml);
+    while (!opf.atEnd())
+        if (opf.readNext() == QXmlStreamReader::StartElement && opf.name() == QLatin1String("title"))
+            return opf.readElementText(QXmlStreamReader::IncludeChildElements).simplified();
+    return {};
+}
+
+bool validEpub(QFile& file, QString* title = nullptr)
 {
     mz_zip_archive zip{};
     zip.m_pIO_opaque = &file;
@@ -210,7 +219,10 @@ bool validEpub(QFile& file)
                 && container.attributes().value(QLatin1String("media-type")) == QLatin1String("application/oebps-package+xml")) {
                 checkedPackage = true;
                 const QByteArray package = container.attributes().value(QLatin1String("full-path")).toUtf8();
-                valid = hasReadableSpineItem(zip, package, metadata(package.constData(), 8 * 1024 * 1024));
+                const QByteArray packageXml = metadata(package.constData(), 8 * 1024 * 1024);
+                valid = hasReadableSpineItem(zip, package, packageXml);
+                if (title)
+                    *title = packageTitle(packageXml);
             }
         }
         valid = valid && !container.hasError();
@@ -288,6 +300,15 @@ bool BookFormat::validatePayload(const QString& path, const QString& extension)
             hasBody = true;
     }
     return hasBody && !fb2.hasError();
+}
+
+QString BookFormat::epubTitle(const QString& path)
+{
+    QFile file(path);
+    QString title;
+    if (path.endsWith(QLatin1String(".epub"), Qt::CaseInsensitive) && file.open(QIODevice::ReadOnly))
+        validEpub(file, &title);
+    return title;
 }
 
 BookDownloader::BookDownloader(QNetworkAccessManager* nam, QObject* parent)

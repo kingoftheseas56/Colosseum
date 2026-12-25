@@ -288,6 +288,7 @@ Item {
             pairer.copies = []
             pairer.tries = {}
             detail.readBook("race")
+            Qt.callLater(detail.describeAudio)
         }
         else detail.pickAudio()
     }
@@ -295,11 +296,30 @@ Item {
     // A copy of your own stays.
     function tryAnotherCopy() {
         if (localPath || selectedVaultFileId || !bookStreamsRef || pairer.copies.length >= 3) return false
-        const row = editions.find(row => row.exact && /^epub$/i.test(row.format) && !pairer.copies.includes(row.md5.toLowerCase()))
+        const row = otherCopy(pairer.copies)
         if (!row) return false
         const gen = _beginReadIntent()
         alongKey = "race"
-        return _targetReadCandidate(_candidate("books", row.md5, "", "", row), gen)
+        return _openByItself(_candidate("books", row.md5, "", "", row), gen)
+    }
+    function otherCopy(tried) {
+        return editions.find(row => row.exact && /^epub$/i.test(row.format) && !tried.includes(row.md5.toLowerCase())) || null
+    }
+    // A copy that nobody picked by hand. If it calls itself a guide to the book, or a shortened version, the
+    // other copies come first. It is kept: when there is no better one, it opens after all.
+    property bool openingByItself: false
+    property var doubted: []
+    function _openByItself(candidate, gen) {
+        openingByItself = true
+        return _targetReadCandidate(candidate, gen)
+    }
+    function _setAside(transport, id, path, named) {
+        if (!openingByItself || !BiblioApi.isOtherText(named, book.title)) return false
+        const kept = doubted.concat({ transport: transport, id: id, path: path })
+        const row = kept.length < 3 ? otherCopy(kept.map(copy => copy.id).concat(pairer.copies)) : null
+        if (!row || !_openByItself(_candidate("books", row.md5, "", "", row), _beginReadIntent())) return false
+        doubted = kept
+        return true
     }
     function pickAudio() {
         detail.showSources("audio")
@@ -320,18 +340,20 @@ Item {
         property var opening: ({})        // the book: { path, metadata }
         property var copies: []           // of the book, by edition, that were tried
         streams: detail.audioStreamsRef
+        isOther: name => BiblioApi.isOtherText(name, detail.book.title)
         searching: detail.audioSearching
         recordings: book ? detail.pairCandidates() : []
         onPaired: recording => {
             if (recording.request) detail.audioStreamsRef.remember(recording.request)
             detail.requestReading(opening.path, opening.metadata, recording.key)
         }
-        onFailed: heard => {
+        onFailed: (heard, other) => {
             const none = !detail.audioResults.length
             if (heard && detail.tryAnotherCopy()) return
             stop()
             detail.pickAudio()
             if (heard) detail.readError = qsTr("None of these audiobooks follows this book. Pick the one you want.")
+            else if (other) detail.readError = qsTr("These audiobooks are shortened or dramatised. Pick the one you want.")
             else if (!none) detail.readError = qsTr("Nobody is sharing these audiobooks right now. Pick another one.")
         }
     }
@@ -343,6 +365,25 @@ Item {
         audiobookBridgeRequested(bridge)
     }
     readonly property var shortened: row => /^(abridged|dramat)/i.test(row.abridgement || "")
+        || BiblioApi.isOtherText(row.title + " | " + (audioNotes[row.infoHash] || ""), book.title)
+    // What uploaders wrote about their torrents. Only a hint, so it is asked for when Read Along has more
+    // recordings than it hears at once. "Summary" is the usual heading above the story there.
+    property var sitesRef: typeof TankorentSites !== "undefined" ? TankorentSites : null
+    property var audioNotes: ({})        // infoHash → text; "" once asked
+    function describeAudio() {
+        if (!sitesRef || (alongKey !== "race" && !pairer.book)) return
+        const rows = namedAudio()
+        if (rows.length <= pairer.atOnce) return
+        for (const row of rows.slice(0, 6)) {
+            const hash = row.infoHash
+            if (!row.detailsUrl || !row.request?.sourceRef || audioNotes[hash] !== undefined) continue
+            audioNotes[hash] = ""
+            sitesRef.resolve(row.request.sourceRef.split(":")[0], row.detailsUrl, facts => {
+                if (detail && facts?.description)
+                    detail.audioNotes = Object.assign({}, detail.audioNotes, { [hash]: facts.description.replace(/summary/gi, "") })
+            })
+        }
+    }
     // Only a release that clearly is this title starts by itself. Whole recordings come first.
     function namedAudio() {
         const rows = audioResults.filter(row => canListenLive(row) && row.seeders !== 0
@@ -362,7 +403,10 @@ Item {
         if (row) audiobookListenRequested(audiobookRequest(row))
         else pickAudio()
     }
-    onAudioResultsChanged: if (audioIntent) Qt.callLater(findAudio)
+    onAudioResultsChanged: {
+        if (audioIntent) Qt.callLater(findAudio)
+        Qt.callLater(describeAudio)
+    }
     onAudioSearchingChanged: if (audioIntent) Qt.callLater(findAudio)
 
     property var vaultLibrary: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
@@ -953,7 +997,8 @@ Item {
     function bestTorrent() {
         const usable = detail.torrents.filter(row => detail.supportsTorrent(row) && detail.fits(row.format))
         // A collection's own files are matched by title when it opens.
-        return usable.find(row => BiblioApi.isThisBook(row.title, "", detail.book.title, detail.book.author))
+        return usable.find(row => BiblioApi.isThisBook(row.title, "", detail.book.title, detail.book.author)
+                && !BiblioApi.isOtherText(row.title, detail.book.title))
             || usable.find(row => row.pack) || null
     }
     function collectionEntry() {
@@ -1049,6 +1094,8 @@ Item {
         detail.pendingReadReceived = 0
         detail.pendingReadTotal = 0
         detail.readError = ""
+        detail.openingByItself = false
+        detail.doubted = []
         return detail.pendingReadGeneration
     }
     function _readIntentCurrent(gen) {
@@ -1209,7 +1256,7 @@ Item {
         }
         var best = detail.bestEdition()
         if (best && best.md5 && detail.booksRef)
-            return detail._targetReadCandidate(
+            return detail._openByItself(
                 detail._candidate("books", best.md5, detail.fmtLabel(best), detail.edMeta(best), best), gen)
 
         // A page-only edition cannot be opened here, so the reader picks another.
@@ -1218,7 +1265,7 @@ Item {
         // LibGen has no clear edition. BookTorrentRanker already ranked the torrents.
         var tor = detail.bestTorrent()
         if (detail.bookTorrentsRef && tor) {
-            return detail._targetReadCandidate(
+            return detail._openByItself(
                 detail._candidate("torrent", String(tor.infoHash || "").toLowerCase(),
                                   tor.format || "EBOOK", tor.title || "Torrent", tor), gen)
         }
@@ -1543,6 +1590,11 @@ Item {
         detail.localPath = copy.path
         detail.openEdition(copy.transport, copy.id, copy.path)
     }
+    function openStreamed(copy) {
+        detail.selectedEditionId = copy.id
+        detail.selectedEditionTransport = copy.transport
+        detail.openEdition(copy.transport, copy.id, copy.path)
+    }
     function openEdition(transport, id, path) {
         const along = detail.alongKey
         detail.pendingReadLive = false        // it has arrived
@@ -1633,17 +1685,19 @@ Item {
             detail.pendingReadReceived = received
             detail.pendingReadTotal = total
         }
-        function onFinished(edition, path) {
+        function onFinished(edition, path, named) {
             if (edition !== detail.pendingReadAcquisitionId || !detail._readIntentCurrent(detail.pendingReadGeneration)) return
             const transport = detail.pendingReadTransport
-            detail.selectedEditionId = edition
-            detail.selectedEditionTransport = transport
-            detail.openEdition(transport, edition, path)
+            if (detail._setAside(transport, edition, path, named)) return
+            // When every copy calls itself something else, the first one is as good as any.
+            detail.openStreamed(detail.doubted.length && BiblioApi.isOtherText(named, detail.book.title)
+                ? detail.doubted[0] : { transport: transport, id: edition, path: path })
         }
         function onFailed(edition, reason) {
             if (edition !== detail.pendingReadAcquisitionId) return
             detail.pendingReadLive = false
-            detail._pickSource(reason)
+            if (detail.doubted.length) detail.openStreamed(detail.doubted[0])
+            else detail._pickSource(reason)
         }
     }
     Connections {

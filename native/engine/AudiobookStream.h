@@ -38,7 +38,8 @@ public:
     // The same files' names; known from the first time on.
     Q_INVOKABLE QStringList names(const QString &recordingKey) const;
     // For Read Along's pairing, which hears several recordings at once: answers with found(), without
-    // remembering or opening anything. No files means that nobody shares it right now.
+    // remembering or opening anything. No files means that nobody shares it right now. `names` are the
+    // files' own paths in the torrent.
     Q_INVOKABLE void find(const QVariantMap &request);
     Q_INVOKABLE void stopFinding();
     // Which file is playing: the engine then fetches the next one behind it.
@@ -51,7 +52,7 @@ signals:
     void changed();
     void ready(const QString &recordingKey);
     void failed(const QString &recordingKey, const QString &reason);
-    void found(const QString &recordingKey, const QStringList &files);
+    void found(const QString &recordingKey, const QStringList &files, const QStringList &names);
 
 private:
     QStringList addresses(const QString &hash, const QList<File> &files) const;

@@ -2,7 +2,7 @@
   "format": 1,
   "id": "libgen",
   "name": "LibGen",
-  "version": "2026.12.18",
+  "version": "2026.12.25",
   "worlds": [
     "biblio"
   ],
@@ -35,6 +35,12 @@
       },
       "author": {
         "from": "td:nth-child(2)"
+      },
+      "series": {
+        "from": "td:nth-child(1) > b"
+      },
+      "publisher": {
+        "from": "td:nth-child(3)"
       },
       "year": {
         "from": "td:nth-child(4)"
