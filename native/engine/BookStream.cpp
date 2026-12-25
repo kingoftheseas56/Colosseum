@@ -15,23 +15,33 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QTemporaryFile>
 #include <utility>
 
 namespace {
 constexpr int kPatienceMs = 60000;
+constexpr int kRounds = 5;
+constexpr int kAtOnce = 3;
+constexpr int kLookMs = 4000;
+constexpr qint64 kFlowing = 400 * 1024;      // bytes in one look
 constexpr int kKeptBooks = 40;
 constexpr qint64 kKeptBytes = 512LL * 1024 * 1024;
-constexpr auto kPart = "fetching.part";
 }
 
 BookStream::BookStream(StreamServer *stream, QNetworkAccessManager *net, const QString &root, QObject *parent)
     : QObject(parent), m_stream(stream), m_net(net), m_root(root)
 {
-    m_retry.setSingleShot(true);
-    m_retry.setInterval(1000);
+    m_next.setSingleShot(true);
     m_patience.setSingleShot(true);
     m_patience.setInterval(kPatienceMs);
-    connect(&m_retry, &QTimer::timeout, this, &BookStream::ask);
+    connect(&m_next, &QTimer::timeout, this, [this] {
+        if (torrent()) ask();
+        else if (m_tries.isEmpty()) askPages();
+        else {
+            m_next.start(kLookMs);
+            if (std::exchange(m_arrived, 0) < kFlowing) nextLink();
+        }
+    });
     connect(&m_patience, &QTimer::timeout, this, [this] {
         fail(torrent() ? tr("Nobody is sharing this book right now.") : tr("LibGen is not answering."));
     });
@@ -42,7 +52,7 @@ BookStream::BookStream(StreamServer *stream, QNetworkAccessManager *net, const Q
     connect(m_stream, &StreamServer::torrentRequestError, this, [this](const QString &token, const QString &message) {
         if (m_token.isEmpty() || token != m_token) return;
         qWarning() << "BookStream:" << message;
-        m_retry.start();      // until the patience runs out
+        m_next.start(1000);      // until the patience runs out
     });
 }
 
@@ -99,10 +109,8 @@ void BookStream::open(const QString &edition, const QString &format, const QStri
         return;
     }
     if (torrent()) { ask(); return; }
-    if (BookDownloader::source().pages) askPages(BookDownloader::source().pages(id));
     // A caller hears of a failure after it asked, never while asking.
-    if (m_pages.isEmpty())
-        QMetaObject::invokeMethod(this, [this, run = m_run] { if (run == m_run) nextLink(); }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, [this, run = m_run] { if (run == m_run) askPages(); }, Qt::QueuedConnection);
 }
 
 void BookStream::cancel(const QString &edition)
@@ -115,27 +123,24 @@ void BookStream::forget(QNetworkReply *reply)
     if (!reply) return;
     reply->disconnect(this);
     reply->abort();
+    delete reply->findChild<QTemporaryFile *>();
     reply->deleteLater();
-}
-
-void BookStream::drop()
-{
-    forget(std::exchange(m_reply, nullptr));
-    if (m_file.isOpen()) m_file.close();
-    if (!m_file.fileName().isEmpty()) m_file.remove();
 }
 
 void BookStream::stop()
 {
     ++m_run;
-    m_retry.stop();
+    m_next.stop();
     m_patience.stop();
-    drop();
+    for (auto *reply : std::exchange(m_tries, {})) forget(reply);
     if (!m_token.isEmpty()) m_stream->cancelRequest(std::exchange(m_token, {}));
     m_edition.clear();
     for (auto *page : std::exchange(m_pages, {})) forget(page);
     m_links.clear();
     m_index = -1;
+    m_round = 0;
+    m_arrived = m_most = 0;
+    m_told.invalidate();
 }
 
 void BookStream::fail(const QString &reason)
@@ -146,11 +151,17 @@ void BookStream::fail(const QString &reason)
     emit failed(edition, reason);
 }
 
-void BookStream::missed(const QString &reason)
+void BookStream::missed(QNetworkReply *reply, const QString &reason, bool again)
 {
     qWarning() << "BookStream:" << m_edition << reason;
-    drop();
-    if (torrent()) m_retry.start();
+    m_tries.removeOne(reply);
+    forget(reply);
+    m_again |= again;
+    if (m_tries.isEmpty()) {
+        m_next.stop();
+        m_most = 0;
+    }
+    if (torrent()) m_next.start(1000);
     else nextLink();
 }
 
@@ -162,7 +173,7 @@ void BookStream::ask()
 
 void BookStream::choose(const QVariantList &manifest)
 {
-    if (m_reply) return;
+    if (!m_tries.isEmpty()) return;
     QList<ManifestFile> files;
     for (int i = 0; i < manifest.size(); ++i) {
         const auto row = manifest[i].toMap();
@@ -175,9 +186,14 @@ void BookStream::choose(const QVariantList &manifest)
     fetch(QUrl(m_stream->streamUrl(m_edition, m_index)));
 }
 
-void BookStream::askPages(const QList<QUrl> &pages)
+// LibGen's servers answer with an error every few times, and send one copy of a file many times faster than
+// another. So every address is asked at once, a crawling download gets another beside it, and when all of
+// them failed they are asked again.
+void BookStream::askPages()
 {
-    // An address can take twenty seconds to answer while the next one takes one.
+    const auto pages = BookDownloader::source().pages ? BookDownloader::source().pages(m_edition) : QList<QUrl>();
+    m_again = false;
+    ++m_round;
     for (const auto &page : pages) {
         QNetworkRequest request(page);
         request.setTransferTimeout(20000);
@@ -189,75 +205,86 @@ void BookStream::askPages(const QList<QUrl> &pages)
             m_pages.removeOne(reply);
             reply->deleteLater();
             if (reply->error() == QNetworkReply::NoError) m_links += BookDownloader::source().links(reply->readAll(), reply->url());
-            else qWarning() << "BookStream:" << reply->url().host() << reply->errorString();
-            if (!m_reply) nextLink();
+            else {
+                qWarning() << "BookStream:" << reply->url().host() << reply->errorString();
+                m_again = true;
+            }
+            if (m_tries.isEmpty()) nextLink();
         });
     }
+    if (pages.isEmpty()) nextLink();
 }
 
 void BookStream::nextLink()
 {
-    if (!m_links.isEmpty()) fetch(QUrl(m_links.takeFirst()));
-    else if (m_pages.isEmpty()) fail(tr("LibGen could not hand over this edition. Try another one."));
+    if (!m_links.isEmpty()) {
+        if (m_tries.size() < kAtOnce) fetch(QUrl(m_links.takeFirst()));
+    } else if (m_pages.isEmpty() && m_tries.isEmpty()) {
+        if (m_again && m_round < kRounds) m_next.start(m_round * 1000);
+        else fail(tr("LibGen could not hand over this edition. Try another one."));
+    }
 }
 
 void BookStream::fetch(const QUrl &url)
 {
-    if (!url.isValid() || url.isEmpty()) { missed(tr("no address")); return; }
+    if (!url.isValid() || url.isEmpty()) { missed(nullptr, tr("no address"), false); return; }
     if (!BookFormat::supported(m_format)) { fail(tr("The reader on this device does not support this book format.")); return; }
     QDir().mkpath(m_root);
-    m_file.setFileName(m_root + QLatin1Char('/') + QLatin1String(kPart));
-    if (!m_file.open(QIODevice::WriteOnly | QIODevice::Truncate)) { fail(tr("There is no room to open this book.")); return; }
+    auto *file = new QTemporaryFile(m_root + QStringLiteral("/fetching-XXXXXX.part"));
+    if (!file->open()) { delete file; fail(tr("There is no room to open this book.")); return; }
     QNetworkRequest request(url);
     request.setTransferTimeout(torrent() ? 45000 : 20000);
     request.setRawHeader("User-Agent", BookDownloader::userAgent());
     request.setRawHeader("Accept-Encoding", "identity");
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          torrent() ? QNetworkRequest::ManualRedirectPolicy : QNetworkRequest::NoLessSafeRedirectPolicy);
-    auto *reply = m_reply = m_net->get(request);
+    auto *reply = m_net->get(request);
+    file->setParent(reply);
+    m_tries.append(reply);
+    if (!torrent()) m_next.start(kLookMs);
     reply->setReadBufferSize(1024 * 1024);
-    m_told.invalidate();
-    connect(reply, &QNetworkReply::readyRead, this, [this, reply] {
+    connect(reply, &QNetworkReply::readyRead, this, [this, reply, file] {
         const auto bytes = reply->readAll();
-        if (m_file.write(bytes) != bytes.size()) { fail(tr("There is no room to open this book.")); return; }
+        if (file->write(bytes) != bytes.size()) { fail(tr("There is no room to open this book.")); return; }
+        m_arrived += bytes.size();
         m_patience.start();
-        if (m_told.isValid() && m_told.elapsed() < 150) return;
+        if (file->pos() <= m_most || (m_told.isValid() && m_told.elapsed() < 150)) return;
+        m_most = file->pos();
         m_told.start();
-        emit progress(m_edition, double(m_file.pos()), reply->header(QNetworkRequest::ContentLengthHeader).toDouble());
+        emit progress(m_edition, double(m_most), reply->header(QNetworkRequest::ContentLengthHeader).toDouble());
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, file] {
         const auto rest = reply->readAll();
         const auto length = reply->header(QNetworkRequest::ContentLengthHeader);
-        const bool whole = reply->error() == QNetworkReply::NoError && m_file.write(rest) == rest.size()
-            && m_file.flush() && m_file.size() > 0 && (!length.isValid() || length.toLongLong() == m_file.size());
-        const auto why = reply->errorString();
-        m_reply = nullptr;
-        reply->deleteLater();
-        if (whole) landed();
-        else missed(why);
+        const bool whole = reply->error() == QNetworkReply::NoError && file->write(rest) == rest.size()
+            && file->flush() && file->size() > 0 && (!length.isValid() || length.toLongLong() == file->size());
+        if (whole) landed(reply);
+        else missed(reply, reply->errorString());
     });
 }
 
-void BookStream::landed()
+void BookStream::landed(QNetworkReply *reply)
 {
-    m_file.close();
-    bool good = BookFormat::validatePayload(m_file.fileName(), m_format);
-    if (good && !torrent()) {      // a LibGen edition is named by its own sum
+    auto *file = reply->findChild<QTemporaryFile *>();
+    file->close();
+    const bool book = BookFormat::validatePayload(file->fileName(), m_format);
+    bool good = book;
+    if (book && !torrent()) {      // a LibGen edition is named by its own sum
         QCryptographicHash sum(QCryptographicHash::Md5);
-        good = m_file.open(QIODevice::ReadOnly) && sum.addData(&m_file) && sum.result().toHex() == m_edition.toLatin1();
-        m_file.close();
+        QFile copy(file->fileName());
+        good = copy.open(QIODevice::ReadOnly) && sum.addData(&copy) && sum.result().toHex() == m_edition.toLatin1();
     }
     if (!good) {
         // A torrent's pieces are checked as they arrive: the same file would come again.
         if (torrent()) fail(tr("This file is not a book the reader can open."));
-        else missed(tr("not the book it says it is"));
+        else missed(reply, tr("not the book it says it is"), !book);      // an error page goes away, another book does not
         return;
     }
     const QString path = QFileInfo(m_root).absoluteFilePath() + QLatin1Char('/')
         + nameOf(m_edition, m_title) + QLatin1Char('.') + m_format;
     QFile::remove(path);
-    if (!m_file.rename(path)) { fail(tr("There is no room to open this book.")); return; }
-    m_file.setFileName({});        // it is the reader's now
+    if (!file->rename(path)) { fail(tr("There is no room to open this book.")); return; }
+    file->setAutoRemove(false);        // it is the reader's now
     const auto edition = m_edition;
     stop();
     prune();

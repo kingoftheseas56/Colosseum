@@ -87,6 +87,25 @@ int main(int argc, char **argv) {
     clear();
     stream.open(md5, "epub", "A Book", "Someone");
     expect(until([&] { return done == md5; }, 20000) && path == first, "fetched again it is at the same path");
+    for (const auto &[page, what] : {std::pair{"stall", "a download that stops does not hold up the book"},
+                                     std::pair{"shaky", "LibGen is asked again after an error"}}) {
+        pages = {page};
+        QFile::remove(first);
+        clear();
+        clock.start();
+        stream.open(md5, "epub", "A Book", "Someone");
+        expect(until([&] { return done == md5; }, 20000) && clock.elapsed() < 10000, what);
+        expect(left() == QStringList{md5 + ".epub"}, "and only the book is kept");
+    }
+    pages = {"down"};
+    QFile::remove(first);
+    clear();
+    stream.open(md5, "epub", "A Book", "Someone");
+    expect(until([&] { return refused == md5; }, 20000) && !why.isEmpty() && left().isEmpty(), "but not for ever");
+    pages = {"two"};
+    clear();
+    stream.open(md5, "epub", "A Book", "Someone");
+    until([&] { return done == md5; }, 20000);
     clear();
     stream.open("nonsense", "epub", "A Book", "Someone");
     expect(until([&] { return refused == "nonsense"; }, 1000), "an edition without an address is refused");

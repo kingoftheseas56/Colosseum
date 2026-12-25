@@ -33,10 +33,15 @@ class Library(BaseHTTPRequestHandler):
         what = self.path.split("?")[0]
         if what == "/page/slow":
             time.sleep(12)
+        shaky = what.endswith("/shaky") and sum(a.startswith(what) for a in asked) == 1      # an error the first time
         code, body = {
             "/page/down": (503, b"busy"),
             "/page/one": (200, b"/get/error /get/other"),         # an error page, then another book
             "/page/two": (200, b"/get/short /get/good"),
+            "/page/stall": (200, b"/get/stall /get/good"),
+            "/page/shaky": (500, b"") if shaky else (200, b"/get/shaky"),
+            "/get/shaky": (500, b"") if shaky else (200, good),
+            "/get/stall": (200, good),
             "/get/error": (200, b"<html>Too many downloads</html>"),
             "/get/other": (200, epub("Another")),
             "/get/short": (200, good),
@@ -46,7 +51,9 @@ class Library(BaseHTTPRequestHandler):
             self.send_response(code)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body[:1000] if what == "/get/short" else body)
+            self.wfile.write(body[:1000] if what in ("/get/short", "/get/stall") else body)
+            if what == "/get/stall":
+                time.sleep(15)
         except OSError:
             pass            # the reader stopped waiting
 

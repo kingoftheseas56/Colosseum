@@ -8,7 +8,6 @@
 #pragma once
 
 #include <QElapsedTimer>
-#include <QFile>
 #include <QList>
 #include <QObject>
 #include <QStringList>
@@ -42,14 +41,13 @@ signals:
 private:
     void ask();                                  // the torrent for its files
     void choose(const QVariantList &files);
-    void askPages(const QList<QUrl> &pages);     // LibGen: every address at once, for its links
+    void askPages();                             // LibGen: every address at once, for its links
     void nextLink();
     void fetch(const QUrl &url);
-    void landed();
-    void missed(const QString &reason);          // this try; there may be another
+    void landed(QNetworkReply *reply);
+    void missed(QNetworkReply *reply, const QString &reason, bool again = true);   // this try; there may be another
     void fail(const QString &reason);
     void stop();
-    void drop();
     void prune() const;
     void forget(QNetworkReply *reply);
     static QString nameOf(const QString &edition, const QString &title);
@@ -58,13 +56,15 @@ private:
     StreamServer *m_stream;
     QNetworkAccessManager *m_net;
     QString m_root;
-    QTimer m_retry, m_patience;                  // patience: since something last arrived
+    QTimer m_next, m_patience;                   // patience: since something last arrived
     QString m_edition, m_format, m_title, m_author, m_token;
     QList<QNetworkReply *> m_pages;              // still to answer
     QStringList m_links;
+    QList<QNetworkReply *> m_tries;              // each owns the file it fills; the first whole book wins
     int m_index = -1;
-    QNetworkReply *m_reply = nullptr;
-    QFile m_file;
+    int m_round = 0;                             // how often LibGen was asked
+    bool m_again = false;                        // this round met an error that may be gone next time
+    qint64 m_arrived = 0, m_most = 0;            // bytes since the last look, and of the try furthest along
     QElapsedTimer m_told;
     quint64 m_run = 0;
 };
