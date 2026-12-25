@@ -7885,17 +7885,6 @@ Window {
                 meta.resume = Object.assign({}, meta.resume, {readOnly: !key, readAlongKey: key})
                 win.openBookSession(bookReaderLayer.bookPath, meta)
             }
-            // The book page beneath knows the title's other recordings.
-            if (item.anotherRecording !== undefined) item.anotherRecording = function(key) {
-                const meta = bookReaderLayer.bookMeta
-                const title = meta.pairKey || BiblioApi.pairKey(meta.title, meta.author)
-                const page = [bookLayer.item, audiobookFlow.currentPage].find(p => p?.recordingAfter && p.pairKey === title)
-                const next = page ? page.recordingAfter(key) : ""
-                if (!next) return
-                const refused = Sessions.activeId
-                item.switchReaderWindow(next)
-                if (Sessions.activeId !== refused) win.closeSession(refused)
-            }
             item.openBook(bookReaderLayer.bookPath, bookReaderLayer.bookMeta.resume?.readAlongKey || "")
             shellLayerFocus.enter(item)
             item.closed.connect(win.closeBookReaderSession)

@@ -1,5 +1,6 @@
 #pragma once
 #include <QObject>
+#include <QStringList>
 #include <QVariantMap>
 #include <QThreadPool>
 #include <memory>
@@ -26,8 +27,12 @@ public:
     QString followState() const { return m_follow ? "following" : "detached"; }
     QVariantMap preview() const { return m_preview; }
     Q_INVOKABLE void begin(QString book, QString epub, QString audio, int file, qint64 ms);
-    Q_INVOKABLE bool hasSavedTiming(const QString &epub, const QString &audio) const;
     Q_INVOKABLE void prepareNext(QString audio);
+    // Finds the recording that reads this book aloud. Each pair() call adds one to the race, by its files
+    // in playing order, and answers with unpaired(). The first to follow the text wins: paired() ends the race.
+    // Pairing the same recordings with another copy of the book reuses what they said.
+    Q_INVOKABLE void pair(const QString &epub, const QString &recording, const QStringList &files);
+    Q_INVOKABLE void stopPairing();
     Q_INVOKABLE void stop();
     Q_INVOKABLE void setPlayhead(QString book, int file, qint64 ms);
     Q_INVOKABLE void detachFollow();
@@ -39,6 +44,8 @@ signals:
     void changed();
     void holdForSeek();
     void readyAt(qint64 ms);
+    void paired(const QString &recording);
+    void unpaired(const QString &recording);
     void paintRequested(QVariantMap cue);
     void clearRequested();
     void navigationRequested(QVariantMap location);
@@ -52,6 +59,12 @@ private:
     void schedule(const std::shared_ptr<State>& state, int start);
     std::shared_ptr<State> m_state;
     QThreadPool m_pool;
+    struct Runner;
+    struct Race;
+    void listen(const std::shared_ptr<Race> &race, const std::shared_ptr<Runner> &runner);
+    std::shared_ptr<Race> m_race;
+    std::shared_ptr<State> m_paired;     // the winner, until begin() takes it over
+    QThreadPool m_racers;
     QString m_error;
     QVariantMap m_preview;
     bool m_follow = true, m_buffering = false;

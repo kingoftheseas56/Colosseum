@@ -59,7 +59,7 @@ assert.equal(result.items.length, 2);
 const page = load('../qml/BiblioBook.qml');
 function invoke(name, detail, ...args) {
     const fn = page.match(new RegExp('^    function ' + name + '\\([^)]*\\) \\{[\\s\\S]*?^    \\}', 'm'))[0];
-    return vm.runInNewContext('(' + fn + ')', {detail, abCol: {syncStatus() {}}})(...args);
+    return vm.runInNewContext('(' + fn + ')', {detail, pairer: {book: ''}, abCol: {syncStatus() {}}})(...args);
 }
 let request, opened;
 const detail = {
@@ -68,7 +68,6 @@ const detail = {
     audiobooksRef: {downloadRecording(r) {request = r; return true;}, isDownloaded: () => true},
     audiobookRequest: row => invoke('audiobookRequest', detail, row),
     refreshLocal() {}, collectBook() {}, _invalidateReadIntent() {}, loadAudiobookSources() {},
-    mismatched: {},
     readBook(recording) {opened = recording;}
 };
 invoke('activateAudiobookRow', detail, rows[0]);
@@ -80,6 +79,7 @@ assert.equal(request.recordingKey, 'work#src:' + facts.infoHash);
 detail.selectedRecording = request.recordingKey;
 detail.audioLocal = true;
 detail.audioRecordingKey = request.recordingKey;
-invoke('startAudio', detail, 'along');
+detail.clearAudioIntent = () => {};
+invoke('readAlong', detail);
 assert.equal(opened, request.recordingKey);
 console.log('PASS: Verity, conflicting metadata, stale/cancelled lookups, retry, editions, recording intake and paired opening');

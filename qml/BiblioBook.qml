@@ -219,24 +219,10 @@ Item {
     property var audioCopies: []          // audiobooks in the Vault
     signal audioCopyRequested(var copy)
     property var failedStreams: ({})
-    property var mismatched: ({})         // recordings that Read Along heard, and that are not this text
-    onPairKeyChanged: mismatched = ({})
     readonly property var streamRecording: {
         if (!audioStreamsRef?.recordingsForWork) return null
         audioStreamsRef.revision
-        return audioStreamsRef.recordingsForWork(pairKey).find(
-            row => !failedStreams[row.recordingKey] && !mismatched[row.recordingKey]) || null
-    }
-    // Read Along could not use this recording: the next one to try, or "". A narrator picked by hand stays.
-    function recordingAfter(key) {
-        if (key === audioRecordingKey) return ""
-        mismatched = Object.assign({}, mismatched, { [key]: true })
-        if (Object.keys(mismatched).length >= 3) return ""
-        const own = localRecordings.find(row => !mismatched[row.recordingKey])
-        if (own) return own.recordingKey
-        const row = bestAudio()
-        const request = streamRecording || (row && audiobookRequest(row))
-        return request && audioStreamsRef?.remember(request) ? request.recordingKey : ""
+        return audioStreamsRef.recordingsForWork(pairKey).find(row => !failedStreams[row.recordingKey]) || null
     }
     readonly property bool audioSearching: abLoading || !!audioTorToken
     readonly property bool bookMissing: !!book.title && !localPath && !localReadCopies.length && !pendingReadActive
@@ -271,27 +257,82 @@ Item {
                             recordingId: audiobookBridge?.recordingId || "", author: book.author || "", cover: sleeveCover } }
     }
 
-    property string audioIntent: ""       // "listen" or "along" while the search still runs
-    property string alongKey: ""          // the recording that the next Read opens with
-    function listen() { startAudio("listen") }
-    function readAlong() { startAudio("along") }
-    function startAudio(intent) {
+    property bool audioIntent: false      // Listen was pressed while the search still runs
+    property string alongKey: ""          // the recording that the next Read opens with, or "race" to find one
+    function clearAudioIntent() {
         detail._invalidateReadIntent()
-        detail.audioIntent = ""
+        detail.audioIntent = false
         detail.readError = ""
         if (detail.audioLocal && !detail.audiobooksRef?.isDownloaded(detail.audioRecordingKey)) detail.loadAudiobookSources()
-        const own = [detail.selectedRecording].concat(detail.localRecordings.map(row => row.recordingKey))
-            .find(key => key && (intent === "listen" || !detail.mismatched[key]))
+    }
+    function listen() {
+        detail.clearAudioIntent()
+        const own = detail.selectedRecording || detail.localRecordings[0]?.recordingKey
         if (own) {
-            if (intent === "along") detail.readBook(own)
-            else detail.openRecording(own)
-        } else if (intent === "listen" && detail.audioCopies.some(copy => copy.available)) {
+            detail.openRecording(own)
+        } else if (detail.audioCopies.some(copy => copy.available)) {
             detail.audioCopyRequested(detail.audioCopies.find(copy => copy.available))
         } else if (detail.streamRecording) {
-            detail.startStream(detail.streamRecording, intent)
+            detail.audiobookListenRequested(detail.streamRecording)
         } else {
-            detail.audioIntent = intent
+            detail.audioIntent = true
             detail.findAudio()
+        }
+    }
+    // A narrator picked by hand is the one. Otherwise the book comes first, and the recordings race on it.
+    function readAlong() {
+        if (pairer.book || detail.alongKey === "race") return
+        detail.clearAudioIntent()
+        if (detail.selectedRecording) detail.readBook(detail.selectedRecording)
+        else if (detail.pairCandidates().length || detail.audioSearching) {
+            pairer.copies = []
+            pairer.tries = {}
+            detail.readBook("race")
+        }
+        else detail.pickAudio()
+    }
+    // No recording follows this copy of the book. Another may be another translation, or the whole text.
+    // A copy of your own stays.
+    function tryAnotherCopy() {
+        if (localPath || selectedVaultFileId || !bookStreamsRef || pairer.copies.length >= 3) return false
+        const row = editions.find(row => row.exact && /^epub$/i.test(row.format) && !pairer.copies.includes(row.md5.toLowerCase()))
+        if (!row) return false
+        const gen = _beginReadIntent()
+        alongKey = "race"
+        return _targetReadCandidate(_candidate("books", row.md5, "", "", row), gen)
+    }
+    function pickAudio() {
+        detail.showSources("audio")
+        detail.startAudiobookLookup()
+    }
+    function pairCandidates() {
+        const own = localRecordings.map(row => ({ key: row.recordingKey, files: audiobooksRef.localFiles(row.recordingKey) }))
+            .filter(row => row.files.length)
+        const live = (streamRecording ? [streamRecording] : []).concat(namedAudio().map(audiobookRequest))
+            .map(request => ({ key: request.recordingKey, request: request }))
+        const seen = {}
+        return own.concat(live).filter(row => !seen[row.key] && (seen[row.key] = true))
+    }
+    property var narrationRef: typeof ReadAlong !== "undefined" ? ReadAlong : null
+    readonly property AutoPair autoPair: AutoPair {
+        id: pairer
+        narration: detail.narrationRef
+        property var opening: ({})        // the book: { path, metadata }
+        property var copies: []           // of the book, by edition, that were tried
+        streams: detail.audioStreamsRef
+        searching: detail.audioSearching
+        recordings: book ? detail.pairCandidates() : []
+        onPaired: recording => {
+            if (recording.request) detail.audioStreamsRef.remember(recording.request)
+            detail.requestReading(opening.path, opening.metadata, recording.key)
+        }
+        onFailed: heard => {
+            const none = !detail.audioResults.length
+            if (heard && detail.tryAnotherCopy()) return
+            stop()
+            detail.pickAudio()
+            if (heard) detail.readError = qsTr("None of these audiobooks follows this book. Pick the one you want.")
+            else if (!none) detail.readError = qsTr("Nobody is sharing these audiobooks right now. Pick another one.")
         }
     }
     function openRecording(key) {
@@ -301,30 +342,25 @@ Item {
             bridge.recordingId = localRecordings.find(row => row.recordingKey === key)?.recordingId || ""
         audiobookBridgeRequested(bridge)
     }
-    function startStream(request, intent) {
-        if (intent === "listen") audiobookListenRequested(request)
-        else if (audioStreamsRef.remember(request)) readBook(request.recordingKey)
-    }
-    // Only a release that clearly is this title starts by itself.
-    function bestAudio() {
+    readonly property var shortened: row => /^(abridged|dramat)/i.test(row.abridgement || "")
+    // Only a release that clearly is this title starts by itself. Whole recordings come first.
+    function namedAudio() {
         const rows = audioResults.filter(row => canListenLive(row) && row.seeders !== 0
             && (!row.language || /^en/i.test(row.language)) && !failedStreams[audiobookRequest(row).recordingKey]
-            && !mismatched[audiobookRequest(row).recordingKey]
             && (row.request || BiblioApi.isThisRecording(row, book.title, book.author)))
-        return rows.find(row => !/^(abridged|dramat)/i.test(row.abridgement || ""))
-            || (audioSearching ? null : rows[0]) || null
+        return rows.filter(row => !shortened(row)).concat(rows.filter(shortened))
+    }
+    function bestAudio() {
+        const row = namedAudio()[0]
+        return !row || (audioSearching && shortened(row)) ? null : row
     }
     function findAudio() {
         if (!audioIntent) return
         const row = bestAudio()
         if (!row && audioSearching) return
-        const intent = audioIntent
-        audioIntent = ""
-        if (row) startStream(audiobookRequest(row), intent)
-        else {
-            showSources("audio")
-            startAudiobookLookup()
-        }
+        audioIntent = false
+        if (row) audiobookListenRequested(audiobookRequest(row))
+        else pickAudio()
     }
     onAudioResultsChanged: if (audioIntent) Qt.callLater(findAudio)
     onAudioSearchingChanged: if (audioIntent) Qt.callLater(findAudio)
@@ -738,7 +774,7 @@ Item {
         detail.explicitEditionMd5 = ""
         detail.explicitEditionBookIdentity = ""
         detail._invalidateReadIntent()
-        detail.audioIntent = ""
+        detail.audioIntent = false
         detail.readError = ""
         detail.localPath = ""                 // never expose the previous book's ready path
         detail.loadEditions()
@@ -758,6 +794,7 @@ Item {
         detail.cancelAudioTorrents()
         if (detail.abRequest) detail.abRequest.cancel()
         if (detail.cancelAppleLookup) detail.cancelAppleLookup()
+        pairer.stop()
     }
 
     function requestSource(id, resume) {
@@ -954,9 +991,13 @@ Item {
     }
     function primaryReadStatus() {
         if (detail.readError.length) return detail.readError
-        if (detail.audioIntent) return qsTr("Finding an audiobook…")
+        if (detail.audioIntent || (pairer.book && !pairer.count)) return qsTr("Finding an audiobook…")
+        if (pairer.book) return pairer.count === 1 ? qsTr("Checking that the audiobook follows the book…")
+            : qsTr("Trying %1 audiobooks at once. The first to follow the book opens.").arg(pairer.count)
         if (detail.pendingReadTransport === "lookup") return qsTr("Finding a readable edition…")
         if (detail.pendingReadTransport === "books" || detail.pendingReadTransport === "torrent") {
+            if (detail.pendingReadLive && detail.alongKey === "race" && pairer.copies.length)
+                return qsTr("No audiobook fits this copy of the book. Trying another copy…")
             if (detail.pendingReadLive)
                 return detail.pendingReadTotal > 0 ? qsTr("Opening your book… %1%")
                     .arg(Math.round(detail.pendingReadReceived / detail.pendingReadTotal * 100)) : qsTr("Opening your book…")
@@ -982,6 +1023,7 @@ Item {
     function _stopLiveRead() {
         if (detail.pendingReadLive) detail.bookStreamsRef?.cancel(detail.pendingReadAcquisitionId)
         detail.pendingReadLive = false
+        if (pairer.book) pairer.stop()
     }
     function _clearReadIntent() {
         detail._stopLiveRead()
@@ -1197,6 +1239,12 @@ Item {
         return detail._pickSource("")
     }
     function requestReading(path, metadata, along) {
+        if (along === "race") {
+            pairer.opening = { path: path, metadata: metadata }
+            pairer.copies = pairer.copies.concat(String(metadata.editionId || "").toLowerCase())
+            pairer.start(path)
+            return
+        }
         if (along) {
             detail.readAlongRequested(Object.assign({}, metadata, { path: path,
                 audiobookWorkId: detail.audiobookBridge?.workId || detail.book.audiobookWorkId || "" }), along)
@@ -1212,7 +1260,7 @@ Item {
     function readBook(along) {
         if (detail.pendingReadLive && detail.alongKey === (along || "")) return      // already opening
         detail.explicitEditionMd5 = ""
-        detail.audioIntent = ""
+        detail.audioIntent = false
         detail.alongKey = along || ""
         const vault = detail.vaultCopyToRead()
         if (vault) {
@@ -1371,7 +1419,8 @@ Item {
     }
     // Read on a source row, beside its download arrow.
     function readSource(transport, id, row) {
-        detail.alongKey = detail.audioIntent = detail.readError = ""
+        detail.audioIntent = false
+        detail.alongKey = detail.readError = ""
         detail._targetReadCandidate(detail._candidate(transport, id, "", "", row), detail._beginReadIntent())
     }
     // Read on a source row: the book opens as soon as its download is ready.

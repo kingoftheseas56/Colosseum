@@ -40,10 +40,12 @@ AudiobookStream::AudiobookStream(StreamServer *stream, const QString &store, QOb
     connect(&m_retry, &QTimer::timeout, this, &AudiobookStream::ask);
     connect(&m_patience, &QTimer::timeout, this, [this] { fail(tr("Nobody is sharing this audiobook right now.")); });
     connect(m_stream, &StreamServer::torrentManifestReady, this,
-            [this](const QString &token, const QString &, const QVariantList &files) {
+            [this](const QString &token, const QString &hash, const QVariantList &files) {
+        if (const auto key = m_finding.take(token); !key.isEmpty()) emit found(key, addresses(hash, audioFiles(files)));
         if (!m_token.isEmpty() && token == m_token) choose(files);
     });
     connect(m_stream, &StreamServer::torrentRequestError, this, [this](const QString &token, const QString &message) {
+        if (const auto key = m_finding.take(token); !key.isEmpty()) emit found(key, {});
         if (m_token.isEmpty() || token != m_token) return;
         qWarning() << "AudiobookStream:" << message;
         if (m_files.isEmpty()) m_retry.start();      // until the patience runs out
@@ -158,12 +160,30 @@ void AudiobookStream::fail(const QString &reason)
     emit failed(key, reason);
 }
 
-QStringList AudiobookStream::files(const QString &recordingKey) const
+void AudiobookStream::find(const QVariantMap &request)
+{
+    const auto hash = request.value(QStringLiteral("infoHash")).toString().trimmed().toLower();
+    const auto token = QStringLiteral("pairing-") + hash;
+    m_finding.insert(token, request.value(QStringLiteral("recordingKey")).toString());
+    m_stream->requestMagnetManifest(token, hash,
+        BookTorrentMagnet::buildMagnet(hash, request.value(QStringLiteral("trackers")).toStringList()));
+}
+
+void AudiobookStream::stopFinding()
+{
+    for (const auto &token : std::exchange(m_finding, {}).keys()) m_stream->cancelRequest(token);
+}
+
+QStringList AudiobookStream::addresses(const QString &hash, const QList<File> &files) const
 {
     QStringList out;
-    if (recordingKey == m_key)
-        for (const auto &file : m_files) out.append(m_stream->streamUrl(m_hash, file.index));
+    for (const auto &file : files) out.append(m_stream->streamUrl(hash, file.index));
     return out.contains(QString()) ? QStringList() : out;      // the engine is not up
+}
+
+QStringList AudiobookStream::files(const QString &recordingKey) const
+{
+    return recordingKey == m_key ? addresses(m_hash, m_files) : QStringList();
 }
 
 QStringList AudiobookStream::names(const QString &recordingKey) const

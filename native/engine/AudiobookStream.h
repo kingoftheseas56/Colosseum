@@ -37,6 +37,10 @@ public:
     Q_INVOKABLE QStringList files(const QString &recordingKey) const;
     // The same files' names; known from the first time on.
     Q_INVOKABLE QStringList names(const QString &recordingKey) const;
+    // For Read Along's pairing, which hears several recordings at once: answers with found(), without
+    // remembering or opening anything. No files means that nobody shares it right now.
+    Q_INVOKABLE void find(const QVariantMap &request);
+    Q_INVOKABLE void stopFinding();
     // Which file is playing: the engine then fetches the next one behind it.
     Q_INVOKABLE void playing(const QString &recordingKey, int index);
 
@@ -47,8 +51,10 @@ signals:
     void changed();
     void ready(const QString &recordingKey);
     void failed(const QString &recordingKey, const QString &reason);
+    void found(const QString &recordingKey, const QStringList &files);
 
 private:
+    QStringList addresses(const QString &hash, const QList<File> &files) const;
     void ask();
     void choose(const QVariantList &manifest);
     void fail(const QString &reason);
@@ -57,6 +63,7 @@ private:
     StreamServer *m_stream;
     QString m_store;
     QHash<QString, QVariantMap> m_known;
+    QHash<QString, QString> m_finding;       // request → recording
     int m_revision = 0;
     QTimer m_retry, m_patience;
     QString m_key, m_hash, m_token;

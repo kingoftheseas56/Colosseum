@@ -652,8 +652,11 @@ TestCase {
         function tap(name) {
             wait(50)
             const button = findChild(item, name)
-            item.ensureBookItemVisible(button)
-            wait(50)
+            tryVerify(() => {                          // the page may still be growing
+                item.ensureBookItemVisible(button)
+                const y = button.mapToItem(item, 0, 0).y
+                return y >= 0 && y + button.height <= item.height
+            })
             mouseClick(button, button.width / 2, button.height / 2)
         }
         const chosen = item.selectedRecording
@@ -1000,30 +1003,165 @@ TestCase {
         compare(other.bookStreamsRef.asked.length, 0)
     }
     SignalSpy { id: alongs; signalName: "readAlongRequested" }
-    function test_read_along_moves_on_from_a_wrong_recording() {
-        const item = streamingPage()
-        item.audioStreamsRef = createTemporaryObject(streamStore, suite)
-        const key = letter => item.pairKey + "#src:" + letter.repeat(40)
-        item.abRows = ["a", "b", "c", "d"].map(letter => ({ slug: letter, infoHash: letter.repeat(40), title: letter,
-            narrators: [], request: { sourceKind: "abb", infoHash: letter.repeat(40), recordingKey: key(letter), pairKey: item.pairKey } }))
+    Component {
+        id: listener
+        QtObject {
+            property var heard: []
+            property int stops: 0
+            signal paired(string key)
+            signal unpaired(string key)
+            function pair(book, key, files) { heard.push([book, key, files]) }
+            function stopPairing() { ++stops }
+        }
+    }
+    Component {
+        id: racingStore
+        QtObject {
+            property int revision: 0
+            property var asked: []
+            property var remembered: []
+            signal found(string key, var files)
+            function recordingsForWork(key) { return remembered }
+            function remember(request) { remembered = [request]; ++revision; return true }
+            function find(request) { asked.push(request.recordingKey) }
+            function stopFinding() {}
+        }
+    }
+    // A page whose EPUB is ready and that has these audiobooks: letters, each one a torrent.
+    function racingPage(letters, editions) {
+        const item = streamingPage(editions || [{ md5: md5, format: "epub", best: true }])
+        item.narrationRef = createTemporaryObject(listener, suite)
+        item.audioStreamsRef = createTemporaryObject(racingStore, suite)
+        item.abRows = letters.map(letter => audioRow(item, letter))
         item.abLoading = false
-        tryVerify(() => item.audioResults.length === 4 && !!item.bestAudio())
-        const heard = [item.audiobookRequest(item.bestAudio()).recordingKey]
-        for (let i = 0; i < 2; ++i) heard.push(item.recordingAfter(heard[heard.length - 1]))
-        verify(heard.every(Boolean))
-        compare(new Set(heard).size, 3)
-        compare(item.streamRecording.recordingKey, heard[2])   // the next press starts with the one still standing
-        compare(item.recordingAfter(heard[2]), "")             // three are enough
-        item.book = { title: "Another", author: "Author" }
-        compare(item.mismatched, {})
+        tryVerify(() => item.audioResults.length === letters.length && !item.audioSearching)
+        alongs.target = item
+        alongs.clear()
+        return item
+    }
+    function audioRow(item, letter) {
+        return { slug: letter, infoHash: letter.repeat(40), title: letter, narrators: [],
+                 request: { sourceKind: "tankorent", infoHash: letter.repeat(40), recordingKey: letter, pairKey: item.pairKey } }
+    }
+    function test_read_along_races_the_recordings() {
+        const item = racingPage(["a", "b", "c", "d"])
+        const streams = item.audioStreamsRef, narration = item.narrationRef
+        item.readAlong()
+        compare(streams.asked, [])                             // the book comes first
+        item.bookStreamsRef.finished(md5, "/cache/book.epub")
+        compare(streams.asked, ["a", "b", "c"])                // three at once
+        verify(item.primaryReadStatus().startsWith("Trying 3 audiobooks"))
+        item.readAlong()                                       // pressing again does not start over
+        compare(streams.asked.length, 3)
+        streams.found("a", ["a1", "a2"])
+        streams.found("b", ["b1"])
+        compare(narration.heard, [["/cache/book.epub", "a", ["a1", "a2"]], ["/cache/book.epub", "b", ["b1"]]])
+        narration.unpaired("a")                                // another text: the next one takes its place
+        tryCompare(streams, "asked", ["a", "b", "c", "d"])
+        compare(alongs.count, 0)
+        streams.found("d", ["d1"])
+        narration.paired("d")                                  // the first to follow the book
+        compare(alongs.count, 1)
+        compare(alongs.signalArguments[0][0].path, "/cache/book.epub")
+        compare(alongs.signalArguments[0][1], "d")
+        compare(streams.remembered[0].recordingKey, "d")
+        narration.paired("b")
+        compare(alongs.count, 1)
+        compare(item.autoPair.count, 0)
+    }
+    function test_a_silent_torrent_waits_its_turn_and_nothing_fitting_opens_the_sources() {
+        const item = racingPage(["a", "b", "c", "d"])
+        const streams = item.audioStreamsRef, narration = item.narrationRef
+        item.readAlong()
+        item.bookStreamsRef.finished(md5, "/cache/book.epub")
+        streams.found("a", [])                                 // nobody shares it right now
+        tryCompare(streams, "asked", ["a", "b", "c", "d"])
+        for (const key of ["b", "c", "d"]) { streams.found(key, [key]); narration.unpaired(key) }
+        tryCompare(streams, "asked", ["a", "b", "c", "d", "a"])
+        streams.found("a", [])
+        tryCompare(streams, "asked", ["a", "b", "c", "d", "a", "a"])
+        streams.found("a", [])
+        tryCompare(item, "sourceMode", "audio")
+        compare(streams.asked.length, 6)                       // three chances, and none for a wrong text
+        compare(item.readError, "None of these audiobooks follows this book. Pick the one you want.")
+        compare(alongs.count, 0)
+    }
+    function test_audiobooks_that_nobody_shares_cost_no_second_book() {
+        const copy = letter => ({ md5: letter.repeat(32), format: "epub", best: letter === "1", exact: true })
+        const item = racingPage(["a"], [copy("1"), copy("2")])
+        item.readAlong()
+        item.bookStreamsRef.finished("1".repeat(32), "/cache/1.epub")
+        for (let n = 1; n <= 3; ++n) {
+            tryCompare(item.audioStreamsRef.asked, "length", n)
+            item.audioStreamsRef.found("a", [])
+        }
+        tryCompare(item, "sourceMode", "audio")
+        compare(item.bookStreamsRef.asked.length, 1)
+        verify(item.readError.startsWith("Nobody is sharing"))
+    }
+    function test_when_no_recording_fits_another_copy_of_the_book_is_tried() {
+        const copy = (letter, exact) => ({ md5: letter.repeat(32), format: "epub", best: letter === "1", exact: exact })
+        const item = racingPage(["a"], [copy("1", true), copy("2", false), copy("3", true)])
+        const streams = item.audioStreamsRef, narration = item.narrationRef, store = item.bookStreamsRef
+        const opened = () => store.asked.map(row => row.edition[0])
+        item.readAlong()
+        store.finished("1".repeat(32), "/cache/1.epub")
+        streams.found("a", ["a1"])
+        narration.unpaired("a")
+        tryVerify(() => store.asked.length === 2)
+        compare(opened(), ["1", "3"])                          // never one that may be another book
+        compare(narration.stops, 0)                            // what was heard is kept
+        verify(item.primaryReadStatus().endsWith("Trying another copy…"))
+        store.finished("3".repeat(32), "/cache/3.epub")
+        streams.found("a", ["a1"])
+        compare(narration.heard[1], ["/cache/3.epub", "a", ["a1"]])
+        narration.paired("a")
+        compare(alongs.signalArguments[0][0].path, "/cache/3.epub")
+        compare(alongs.signalArguments[0][0].editionId, "3".repeat(32))
+    }
+    function test_recordings_on_this_device_race_before_any_stream() {
+        const item = racingPage(["a"])
+        item.localRecordings = [{ recordingKey: "one" }, { recordingKey: "two" }]
+        item.audiobooksRef = { localFiles: key => [key + ".m4b"], isDownloaded: () => true, recordingsForWork: () => [] }
+        item.localRecordings = [{ recordingKey: "one" }, { recordingKey: "two" }]
+        const streams = item.audioStreamsRef, narration = item.narrationRef
+        item.readAlong()
+        item.bookStreamsRef.finished(md5, "/cache/book.epub")
+        compare(narration.heard.map(row => row[1]), ["one", "two"])
+        narration.unpaired("one")
+        wait(20)
+        compare(streams.asked, [])
+        narration.unpaired("two")
+        tryCompare(streams, "asked", ["a"])
+    }
+    function test_a_late_search_joins_the_race_and_reading_ends_it() {
+        const item = racingPage(["a"])
+        const streams = item.audioStreamsRef, narration = item.narrationRef
+        item.abLoading = true
+        item.readAlong()
+        item.bookStreamsRef.finished(md5, "/cache/book.epub")
+        compare(streams.asked, ["a"])
+        streams.found("a", ["a1"])
+        narration.unpaired("a")
+        wait(20)
+        compare(item.sourceMode, "")                           // the search is still running
+        compare(item.primaryReadStatus(), "Finding an audiobook…")
+        item.abRows = item.abRows.concat(audioRow(item, "b"))
+        tryCompare(streams, "asked", ["a", "b"])
+        item.readBook()                                        // plain Read instead
+        streams.found("b", ["b1"])
+        narration.paired("b")
+        compare(alongs.count, 0)
+        compare(item.autoPair.book, "")
     }
     function test_read_along_keeps_a_narrator_picked_by_hand() {
-        const item = streamingPage()
+        const item = racingPage(["a"])
         item.localRecordings = [{ recordingKey: "one" }, { recordingKey: "two" }]
-        item.audioRecordingKey = "one"
-        compare(item.recordingAfter("one"), "")
-        item.audioRecordingKey = ""
-        compare(item.recordingAfter("one"), "two")
+        item.audioRecordingKey = "two"
+        item.readAlong()
+        item.bookStreamsRef.finished(md5, "/cache/book.epub")
+        compare(item.narrationRef.heard.length, 0)
+        compare(alongs.signalArguments[0][1], "two")
     }
     function test_missing_audiobook_opens_the_audiobook_sources() {
         enable(true)

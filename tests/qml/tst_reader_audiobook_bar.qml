@@ -30,7 +30,6 @@ TestCase {
         signal paintRequested(var cue)
         signal navigationRequested(var location)
         signal audioSeekRequested(int chapter, int timeMs, bool play)
-        function hasSavedTiming(path, file) { return path === "legacy.epub" && file === "speech.m4b" }
         function returnToNarration() { ++returns }
         function stop() {}
         function commitLocation(book, location) {
@@ -166,39 +165,6 @@ TestCase {
         compare(shell.savedProgress("old.epub").locator.fraction, 0.4)
         compare(Object.keys(shell.savedProgress("new.epub")).length, 0)
         fakeBridge.places = null
-    }
-    function pairedReader(path) {
-        const reader = shell
-        const saved = { [path]: { pairKey: "test-work", recordingKey: "test-recording" } }
-        audiobooks.localAudiobook = () => ""
-        reader.audioPairingStore = {
-            revision: 0, getPairing: id => saved[id] || {},
-            savePairing: (id, record) => { saved[id] = record; ++reader.audioPairingRev }
-        }
-        reader.audioPairing = Qt.binding(() => reader.lookupPairing(reader.bookId, reader.audioPairingRev))
-        reader.openBook(path, "test-recording")
-        compare(reader.syncRecording, "test-recording")
-        reader.syncFile = "speech.m4b"
-        const refused = []
-        reader.anotherRecording = key => refused.push(key)
-        return refused
-    }
-    function test_wrongRecordingGivesWay() {
-        const refused = pairedReader("new.epub")
-        controller.error = "Couldn’t read this EPUB."
-        wait(1)
-        compare(refused, [])                       // that is not the recording's fault
-        controller.scanned = 180
-        wait(1)
-        compare(refused, ["test-recording"])
-        controller.error = ""; controller.scanned = 0
-    }
-    function test_provenPairStays() {
-        const refused = pairedReader("legacy.epub")      // its timing was kept
-        controller.scanned = 180; controller.error = "No reliable match here."
-        wait(1)
-        compare(refused, [])
-        controller.error = ""; controller.scanned = 0
     }
     function test_placeFollowsTheEdition() {
         const last = (path, title) => ({ resume: { path: path, book: { editionId: "hash", title: title } }, updatedAt: 5 })

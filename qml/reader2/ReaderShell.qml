@@ -182,14 +182,6 @@ FocusScope {
     // ---- read-along (Task 6): sentence/word alignment driven by the native engine ----
     readonly property bool canReadAndListen: audioAttached && !!audioSession && !personalStateSealed
         && /[.]epub$/i.test(bookPath) && typeof ReadAlong !== "undefined" && ReadAlong.available
-    // A recording that was heard and is not this text, or that does not play, gives way to the next
-    // one the host has. Kept timing means it matched before: that narrator stays.
-    property var anotherRecording: null
-    readonly property bool pairRefused: readAlongAvailable && audioSession?.activePairKey === syncRecording
-        && (!!audioSession.loadError || (ReadAlong.error !== "" && ReadAlong.scanned > 0 && ReadAlong.buffered === 0))
-    onPairRefusedChanged: if (pairRefused) Qt.callLater(function() {
-        if (pairRefused && anotherRecording && !ReadAlong.hasSavedTiming(bookPath, syncFile)) anotherRecording(syncRecording)
-    })
     onWidthChanged: if (chrome.cinema && bookReady) resizeNarration.restart()
     Timer {
         id: resizeNarration

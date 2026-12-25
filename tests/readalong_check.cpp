@@ -8,11 +8,52 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QDebug>
+#include <QDir>
+#include <QFileInfo>
+// Several recordings at once; a folder counts as one recording, by its files. Prints who follows the book, in
+// what order the others gave up, and how soon the reader can start with the winner. Exit 0: one was found.
+// Several books, joined by |, are copies to try in turn when no recording follows the one before.
+static int race(QCoreApplication &app,QStringList books,const QStringList &recordings) {
+    QString epub=books.takeFirst();
+    QElapsedTimer timer; timer.start();
+    LiveNarration live(&app);
+    QHash<QString,QStringList> files;
+    int left=recordings.size();
+    QObject::connect(&live,&LiveNarration::unpaired,&app,[&](const QString &who){
+        qInfo().noquote()<<timer.elapsed()<<"ms refused"<<who;
+        if (--left) return;
+        if (books.isEmpty()) { app.exit(1); return; }
+        epub=books.takeFirst(); left=recordings.size(); timer.restart();
+        qInfo().noquote()<<"next copy"<<epub;
+        for (const auto &recording : recordings) live.pair(epub,recording,files[recording]);
+    });
+    QObject::connect(&live,&LiveNarration::paired,&app,[&](const QString &who){
+        qInfo().noquote()<<timer.elapsed()<<"ms PAIRED"<<who;
+        timer.restart();
+        live.begin("test",epub,files[who].first(),0,0);
+        if (files[who].size()>1) live.prepareNext(files[who][1]);
+    });
+    QObject::connect(&live,&LiveNarration::readyAt,&app,[&](qint64 at){
+        qInfo().noquote()<<timer.elapsed()<<"ms more until the reader starts, at"<<at;
+        app.exit(live.error().isEmpty() ? 0 : 2);
+    });
+    QTimer::singleShot(110000,&app,[&]{app.exit(4);});
+    for (const auto &recording : recordings) {
+        const QDir folder(recording);
+        auto &list=files[recording];
+        if (QFileInfo(recording).isDir()) for (const auto &name : folder.entryList(QDir::Files,QDir::Name)) list<<folder.filePath(name);
+        else list<<recording;
+        live.pair(epub,recording,list);
+    }
+    return app.exec();
+}
 int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);
     auto args=app.arguments();
+    if (args.value(1)=="race" && args.size()>3) return race(app,args[2].split('|'),args.mid(3));
     if (args.size()<3) {
-        qWarning()<<"readalong_check <epub> <recording> [offset_ms] [seek_ms] [cached|cold|recover|transition]";
+        qWarning()<<"readalong_check <epub> <recording> [offset_ms] [seek_ms] [cached|cold|recover|transition]\n"
+                    "readalong_check race <epub[|another copy]> <recording or folder>...";
         return 2;
     }
     QElapsedTimer timer; timer.start();
