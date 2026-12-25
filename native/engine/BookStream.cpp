@@ -16,12 +16,15 @@
 #include <QNetworkRequest>
 #include <QRegularExpression>
 #include <QTemporaryFile>
+#include <algorithm>
 #include <utility>
 
 namespace {
 constexpr int kPatienceMs = 60000;
 constexpr int kRounds = 5;
 constexpr int kAtOnce = 3;
+constexpr int kGoOn = 2;                      // copies that stay in a race
+constexpr int kMeasureMs = 3000;
 constexpr int kLookMs = 4000;
 constexpr qint64 kFlowing = 400 * 1024;      // bytes in one look
 constexpr int kKeptBooks = 40;
@@ -39,12 +42,17 @@ BookStream::BookStream(StreamServer *stream, QNetworkAccessManager *net, const Q
         else if (m_tries.isEmpty()) askPages();
         else {
             m_next.start(kLookMs);
-            if (std::exchange(m_arrived, 0) < kFlowing) nextLink();
+            if (std::exchange(m_arrived, 0) >= kFlowing) return;
+            // Nothing left to put beside a crawling download: the addresses that failed are asked again.
+            if (m_links.isEmpty() && m_pages.isEmpty() && m_again && m_round < kRounds && m_tries.size() < m_atOnce) askPages();
+            else nextLink();
         }
     });
     connect(&m_patience, &QTimer::timeout, this, [this] {
         fail(torrent() ? tr("Nobody is sharing this book right now.") : tr("LibGen is not answering."));
     });
+    m_judge.setInterval(1000);
+    connect(&m_judge, &QTimer::timeout, this, &BookStream::judge);
     connect(m_stream, &StreamServer::torrentManifestReady, this,
             [this](const QString &token, const QString &, const QVariantList &files) {
         if (!m_token.isEmpty() && token == m_token) choose(files);
@@ -86,7 +94,7 @@ bool BookStream::owns(const QString &edition, const QString &path) const
 void BookStream::open(const QString &edition, const QString &format, const QString &title, const QString &author)
 {
     const auto id = edition.trimmed().toLower();
-    if (id == m_edition && title == m_title) return;
+    if (id == m_edition && title == m_title && m_racers.isEmpty()) return;
     stop();
     m_edition = id;
     const auto here = localBook(id, title);
@@ -111,6 +119,73 @@ void BookStream::open(const QString &edition, const QString &format, const QStri
     if (torrent()) { ask(); return; }
     // A caller hears of a failure after it asked, never while asking.
     QMetaObject::invokeMethod(this, [this, run = m_run] { if (run == m_run) askPages(); }, Qt::QueuedConnection);
+}
+
+void BookStream::race(const QVariantList &copies, const QString &title, const QString &author)
+{
+    if (copies.isEmpty()) return;
+    const auto field = [](const QVariant &copy, const char *name) { return copy.toMap().value(QLatin1String(name)).toString(); };
+    for (const auto &copy : copies)
+        if (copies.size() == 1 || !localBook(field(copy, "id"), title).isEmpty()) {
+            open(field(copy, "id"), field(copy, "format"), title, author);
+            return;
+        }
+    stop();
+    m_edition = field(copies.first(), "id").trimmed().toLower();
+    m_title = title;
+    for (const auto &entry : copies) {
+        auto *copy = new BookStream(m_stream, m_net, m_root, this);
+        copy->m_atOnce = 1;
+        m_racers.append(copy);
+        connect(copy, &BookStream::progress, this, [this](const QString &, double got, double total) {
+            if (total <= 0 || got / total <= m_ahead) return;
+            m_ahead = got / total;
+            emit progress(m_edition, got, total);
+        });
+        connect(copy, &BookStream::finished, this, [this](const QString &edition, const QString &path, const QString &name) {
+            qInfo() << "BookStream: the race is won by" << edition;
+            stop();
+            emit finished(edition, path, name);
+        });
+        connect(copy, &BookStream::failed, this, [this, copy](const QString &, const QString &reason) {
+            drop(copy);
+            if (m_racers.isEmpty()) fail(reason);
+        });
+    }
+    m_judge.start();
+    const auto racers = m_racers;
+    for (int i = 0; i < racers.size(); ++i) racers[i]->open(field(copies[i], "id"), field(copies[i], "format"), title, author);
+}
+
+double BookStream::secondsLeft() const
+{
+    if (!m_most || m_total <= 0 || !m_since.isValid() || m_since.elapsed() < kMeasureMs) return -1;
+    const double speed = double(m_most - m_start) * 1000 / double(m_since.elapsed());
+    return speed > 0 ? double(m_total - m_most) / speed : 1e9;
+}
+
+// Only copies that were measured are compared. One that has sent nothing yet costs nothing, and a torrent
+// that needs a while to find its peers may still be the fastest.
+void BookStream::judge()
+{
+    QList<BookStream *> measured;
+    for (auto *copy : std::as_const(m_racers)) if (copy->secondsLeft() >= 0) measured.append(copy);
+    std::sort(measured.begin(), measured.end(), [](auto *a, auto *b) { return a->secondsLeft() < b->secondsLeft(); });
+    while (measured.size() > kGoOn) {
+        auto *last = measured.takeLast();
+        qInfo() << "BookStream:" << last->m_edition << "leaves the race," << qRound(last->secondsLeft()) << "s to go; the first has"
+                << qRound(measured.first()->secondsLeft()) << "s";
+        drop(last);
+    }
+}
+
+void BookStream::drop(BookStream *copy)
+{
+    m_racers.removeOne(copy);
+    copy->disconnect(this);
+    copy->stop();
+    copy->deleteLater();
+    for (auto *other : std::as_const(m_racers)) other->m_atOnce = qMax(1, kAtOnce + 1 - int(m_racers.size()));
 }
 
 void BookStream::cancel(const QString &edition)
@@ -140,7 +215,12 @@ void BookStream::stop()
     m_index = -1;
     m_round = 0;
     m_arrived = m_most = 0;
+    m_total = 0;
     m_told.invalidate();
+    m_since.invalidate();
+    m_judge.stop();
+    m_ahead = 0;
+    while (!m_racers.isEmpty()) drop(m_racers.first());
 }
 
 void BookStream::fail(const QString &reason)
@@ -167,7 +247,8 @@ void BookStream::missed(QNetworkReply *reply, const QString &reason, bool again)
 
 void BookStream::ask()
 {
-    m_token = QStringLiteral("book-%1").arg(m_run);
+    static quint64 asked = 0;                    // several streams share the engine
+    m_token = QStringLiteral("book-%1").arg(++asked);
     m_stream->requestMagnetManifest(m_token, m_edition, BookTorrentMagnet::buildMagnet(m_edition));
 }
 
@@ -218,7 +299,7 @@ void BookStream::askPages()
 void BookStream::nextLink()
 {
     if (!m_links.isEmpty()) {
-        if (m_tries.size() < kAtOnce) fetch(QUrl(m_links.takeFirst()));
+        if (m_tries.size() < m_atOnce) fetch(QUrl(m_links.takeFirst()));
     } else if (m_pages.isEmpty() && m_tries.isEmpty()) {
         if (m_again && m_round < kRounds) m_next.start(m_round * 1000);
         else fail(tr("LibGen could not hand over this edition. Try another one."));
@@ -248,6 +329,11 @@ void BookStream::fetch(const QUrl &url)
         if (file->write(bytes) != bytes.size()) { fail(tr("There is no room to open this book.")); return; }
         m_arrived += bytes.size();
         m_patience.start();
+        if (!m_most) {
+            m_start = file->pos();
+            m_since.start();
+        }
+        m_total = reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
         if (file->pos() <= m_most || (m_told.isValid() && m_told.elapsed() < 150)) return;
         m_most = file->pos();
         m_told.start();

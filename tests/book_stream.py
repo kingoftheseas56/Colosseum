@@ -25,6 +25,10 @@ def epub(name):
 
 good = epub("LibGen")
 md5 = hashlib.md5(good).hexdigest()
+# A race has editions of its own: each is served at its own speed (bytes a second).
+racers = {name: epub(name) for name in ("crawl", "steady", "quick", "late")}
+speeds = {"crawl": 12_000, "steady": 40_000, "quick": 70_000}
+ids = {hashlib.md5(data).hexdigest(): name for name, data in racers.items()}
 asked = []
 
 
@@ -32,6 +36,29 @@ class Library(BaseHTTPRequestHandler):
     def do_GET(self):
         asked.append(self.path)
         what = self.path.split("?")[0]
+        name = what.rsplit("/", 1)[1]
+        if what.startswith("/race/"):
+            # "late" has one crawling address; its other one fails the first time.
+            links = {"late": "/slowly/late", "late2": "/at/late"}.get(name, f"/slowly/{name}")
+            bad = name == "late2" and sum(a.startswith(what) for a in asked) == 1
+            self.send_response(500 if bad else 200)
+            self.send_header("Content-Length", str(0 if bad else len(links)))
+            self.end_headers()
+            self.wfile.write(b"" if bad else links.encode())
+            return
+        if what.startswith(("/slowly/", "/at/")):
+            data, step = racers[name], 0.1
+            size = int(speeds.get(name, 12_000) * step) if what.startswith("/slowly/") else len(data)
+            try:
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                for i in range(0, len(data), size):
+                    self.wfile.write(data[i:i + size])
+                    time.sleep(step)
+            except OSError:
+                pass
+            return
         if what == "/page/slow":
             time.sleep(12)
         shaky = what.endswith("/shaky") and sum(a.startswith(what) for a in asked) == 1      # an error the first time
@@ -81,7 +108,8 @@ with tempfile.TemporaryDirectory() as folder:
         try:
             port = engine.stdout.readline().strip().rsplit(":", 1)[1].strip("/")
             code = subprocess.run([os.path.abspath(sys.argv[1]), port, seeder.hash.hex(), str(home), magnet,
-                                   str(library.server_port), md5], timeout=100).returncode
+                                   str(library.server_port), md5,
+                                   *[f"{name}={i}" for i, name in ids.items()]], timeout=170).returncode
         finally:
             engine.terminate()
             engine.wait()

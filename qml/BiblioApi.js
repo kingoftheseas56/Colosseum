@@ -659,6 +659,7 @@ function searchLibgen(title, author, done, sites) {
                 md5: md5m[1].toLowerCase(),
                 format: String(facts.format || "").toLowerCase(),
                 size: libgenSizeText(row.sizeBytes),
+                sizeBytes: Number(row.sizeBytes) || 0,
                 year: facts.year || "",
                 language: facts.language || "",
                 detailUrl: row.detailsUrl,

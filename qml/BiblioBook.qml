@@ -296,14 +296,34 @@ Item {
     // A copy of your own stays.
     function tryAnotherCopy() {
         if (localPath || selectedVaultFileId || !bookStreamsRef || pairer.copies.length >= 3) return false
-        const row = otherCopy(pairer.copies)
-        if (!row) return false
+        const copy = otherCopy(pairer.copies)
+        if (!copy) return false
         const gen = _beginReadIntent()
         alongKey = "race"
-        return _openByItself(_candidate("books", row.md5, "", "", row), gen)
+        return _openByItself(copy, gen)
     }
     function otherCopy(tried) {
-        return editions.find(row => row.exact && /^epub$/i.test(row.format) && !tried.includes(row.md5.toLowerCase())) || null
+        const row = editions.find(row => row.exact && /^epub$/i.test(row.format) && !tried.includes(row.md5.toLowerCase()))
+        if (row) return withRivals(_candidate("books", row.md5, "", "", row), tried)
+        const tor = rivalTorrent("epub", tried)
+        return tor ? _candidate("torrent", tor.infoHash.toLowerCase(), "", "", tor) : null
+    }
+    // A LibGen copy is fetched together with two more of the same kind and the best shared torrent; the first
+    // whole one opens. Small copies are usually whole first.
+    function withRivals(copy, tried) {
+        const row = copy.payload, kind = String(row.format || "").toLowerCase()
+        const others = editions.filter(ed => ed.exact && ed.md5 !== row.md5 && ed.sizeBytes > 100 * 1024 && ed.format === kind
+                && ed.language === row.language && !tried.includes(ed.md5.toLowerCase()))
+            .sort((a, b) => a.sizeBytes - b.sizeBytes).slice(0, 2).map(ed => ({ id: ed.md5.toLowerCase(), format: ed.format }))
+        const tor = rivalTorrent(kind, tried)
+        copy.rivals = tor ? others.concat({ id: tor.infoHash.toLowerCase(), format: "" }) : others
+        return copy
+    }
+    function rivalTorrent(kind, tried) {
+        return tankorentEnabled && torrents.filter(row => !row.pack && row.seeders > 0 && /^[0-9a-f]{40}$/i.test(row.infoHash)
+                && String(row.format || "").toLowerCase() === kind && !tried.includes(row.infoHash.toLowerCase())
+                && BiblioApi.isThisBook(row.title, "", book.title, book.author) && !BiblioApi.isOtherText(row.title, book.title))
+            .sort((a, b) => b.seeders - a.seeders)[0] || null
     }
     // A copy that nobody picked by hand. If it calls itself a guide to the book, or a shortened version, the
     // other copies come first. It is kept: when there is no better one, it opens after all.
@@ -316,8 +336,8 @@ Item {
     function _setAside(transport, id, path, named) {
         if (!openingByItself || !BiblioApi.isOtherText(named, book.title)) return false
         const kept = doubted.concat({ transport: transport, id: id, path: path })
-        const row = kept.length < 3 ? otherCopy(kept.map(copy => copy.id).concat(pairer.copies)) : null
-        if (!row || !_openByItself(_candidate("books", row.md5, "", "", row), _beginReadIntent())) return false
+        const next = kept.length < 3 ? otherCopy(kept.map(copy => copy.id).concat(pairer.copies)) : null
+        if (!next || !_openByItself(next, _beginReadIntent())) return false
         doubted = kept
         return true
     }
@@ -537,6 +557,7 @@ Item {
     property string pendingReadBookIdentity: ""  // pairKey at the instant Read was asserted
     property string pendingReadState: ""
     property bool pendingReadLive: false         // coming from bookStreamsRef, not a download
+    property var pendingReadRivals: []           // other copies fetched beside it; one of them may be the one that opens
     property real pendingReadReceived: 0
     property real pendingReadTotal: 0
     property string readError: ""
@@ -1096,6 +1117,7 @@ Item {
         detail.readError = ""
         detail.openingByItself = false
         detail.doubted = []
+        detail.pendingReadRivals = []
         return detail.pendingReadGeneration
     }
     function _readIntentCurrent(gen) {
@@ -1181,7 +1203,10 @@ Item {
         if (detail.bookStreamsRef) {
             detail.pendingReadLive = true
             detail.pendingReadState = "resolving"
-            detail.bookStreamsRef.open(id, candidate.payload?.format || "", title, detail.book.author || "")
+            const first = { id: id, format: candidate.payload?.format || "" }
+            if (candidate.rivals?.length) detail.bookStreamsRef.race([first].concat(candidate.rivals), title, detail.book.author || "")
+            else detail.bookStreamsRef.open(id, first.format, title, detail.book.author || "")
+            detail.pendingReadRivals = (candidate.rivals || []).map(copy => copy.id)
             return true
         }
 
@@ -1257,7 +1282,7 @@ Item {
         var best = detail.bestEdition()
         if (best && best.md5 && detail.booksRef)
             return detail._openByItself(
-                detail._candidate("books", best.md5, detail.fmtLabel(best), detail.edMeta(best), best), gen)
+                detail.withRivals(detail._candidate("books", best.md5, detail.fmtLabel(best), detail.edMeta(best), best), []), gen)
 
         // A page-only edition cannot be opened here, so the reader picks another.
         if (best) return detail._pickSource(qsTr("The best edition is only available outside Colosseum. Pick another one."))
@@ -1686,8 +1711,9 @@ Item {
             detail.pendingReadTotal = total
         }
         function onFinished(edition, path, named) {
-            if (edition !== detail.pendingReadAcquisitionId || !detail._readIntentCurrent(detail.pendingReadGeneration)) return
-            const transport = detail.pendingReadTransport
+            const rival = detail.pendingReadRivals.includes(edition)
+            if ((edition !== detail.pendingReadAcquisitionId && !rival) || !detail._readIntentCurrent(detail.pendingReadGeneration)) return
+            const transport = rival ? (edition.length === 40 ? "torrent" : "books") : detail.pendingReadTransport
             if (detail._setAside(transport, edition, path, named)) return
             // When every copy calls itself something else, the first one is as good as any.
             detail.openStreamed(detail.doubted.length && BiblioApi.isOtherText(named, detail.book.title)

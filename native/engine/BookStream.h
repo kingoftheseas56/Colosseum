@@ -5,6 +5,10 @@
 // at the same path, named by its edition (LibGen md5 or torrent hash), so a place in it is still good
 // after the cache let go of the file and it was fetched again. A torrent can hold many books, so there
 // the title is part of the name. One book at a time. GUI thread only.
+//
+// Nothing outside can tell how fast a copy will come: LibGen's speed changes with every connection, and a
+// torrent's seeders are a hint. So a race fetches several copies of one book at once, and after a few
+// seconds only the two that will be whole first go on. What they fetched while being measured counts.
 #pragma once
 
 #include <QElapsedTimer>
@@ -27,6 +31,9 @@ public:
 
     // Answers with finished() or failed(). `format` is LibGen's; a torrent's file says its own.
     Q_INVOKABLE void open(const QString &edition, const QString &format, const QString &title, const QString &author);
+    // The first whole one of these copies: [{id, format}]. The race goes by the first one's id; finished()
+    // names the winner.
+    Q_INVOKABLE void race(const QVariantList &copies, const QString &title, const QString &author);
     Q_INVOKABLE void cancel(const QString &edition);
     // The copy in the cache, or "".
     Q_INVOKABLE QString localBook(const QString &edition, const QString &title) const;
@@ -49,6 +56,9 @@ private:
     void fail(const QString &reason);
     void stop();
     void prune() const;
+    void judge();                                // which copies go on
+    void drop(BookStream *copy);
+    double secondsLeft() const;                  // until this copy is whole; below 0 while nobody can say
     void forget(QNetworkReply *reply);
     static QString nameOf(const QString &edition, const QString &title);
     bool torrent() const { return m_edition.size() == 40; }
@@ -66,5 +76,11 @@ private:
     bool m_again = false;                        // this round met an error that may be gone next time
     qint64 m_arrived = 0, m_most = 0;            // bytes since the last look, and of the try furthest along
     QElapsedTimer m_told;
+    int m_atOnce = 3;                            // connections for one LibGen copy
+    QElapsedTimer m_since;                       // since the furthest try's first bytes
+    qint64 m_start = 0, m_total = 0;             // those first bytes, and the whole file
+    QList<BookStream *> m_racers;                // the copies of a race, each a stream of its own
+    QTimer m_judge;
+    double m_ahead = 0;                          // the share of the book last told
     quint64 m_run = 0;
 };

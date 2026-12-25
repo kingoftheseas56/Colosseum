@@ -867,12 +867,17 @@ TestCase {
         id: bookStore
         QtObject {
             property var asked: []
+            property var raced: []
             property var cancelled: []
             property var kept: ({})
             signal progress(string edition, real received, real total)
             signal finished(string edition, string path, string title)
             signal failed(string edition, string reason)
             function open(edition, format, title, author) { asked = asked.concat([{ edition, format, title, author }]) }
+            function race(copies, title, author) {
+                raced = raced.concat([copies.map(copy => copy.id)])
+                open(copies[0].id, copies[0].format, title, author)
+            }
             function cancel(edition) { cancelled = cancelled.concat([edition]) }
             function localBook(edition, title) { return kept[edition] || "" }
             function owns(edition, path) { return path.includes(edition) }
@@ -888,6 +893,40 @@ TestCase {
         torrents.searchFinished()
         tryVerify(() => !item.edLoading && !item.torLoading)
         return item
+    }
+    function test_the_best_copy_races_two_small_ones_and_the_best_shared_torrent() {
+        const id = letter => letter.repeat(32), hash = letter => letter.repeat(40), KB = 1024
+        const row = (letter, size, more) => Object.assign({ md5: id(letter), format: "epub", language: "English", exact: true,
+                                                            best: letter === "1", sizeBytes: size * KB }, more)
+        const rows = [row("1", 3800), row("2", 982), row("3", 426), row("4", 226), row("5", 20), row("6", 200, { exact: false }),
+                      row("7", 200, { language: "German" }), row("8", 200, { format: "pdf" })]
+        const tor = (letter, seeders, more) => Object.assign({ infoHash: hash(letter).toUpperCase(), title: "Offline fixture by Author", format: "EPUB",
+                                                               seeders: seeders, pack: false }, more)
+        const shared = [tor("a", 7), tor("b", 42), tor("c", 90, { pack: true }), tor("d", 90, { format: "PDF" }),
+                        tor("e", 90, { title: "Another book by Author" }), tor("f", 90, { title: "Offline fixture (Abridged) by Author" })]
+        for (const [press, winner, transport] of [["read", id("4"), "books"], ["read", hash("b"), "torrent"], ["along", id("3"), "books"]]) {
+            reads.clear()
+            const item = streamingPage(rows), store = item.bookStreamsRef
+            reads.target = item
+            item.torrents = shared
+            if (press === "along") item.readBook("sources")
+            else item.readBook()
+            compare(store.raced, [[id("1"), id("4"), id("3"), hash("b")]])
+            store.finished(id("9"), "/cache/9.epub", "")           // not one of them
+            compare(reads.count, 0)
+            store.progress(id("1"), 1, 4)
+            compare(item.pendingReadReceived, 1)
+            store.finished(winner, "/cache/won.epub", "")
+            if (press === "along") continue
+            compare(reads.count, 1)
+            compare(reads.signalArguments[0][1].editionId, winner)
+            compare(reads.signalArguments[0][1].editionTransport, transport)
+        }
+        // One picked by hand comes alone.
+        const item = streamingPage(rows)
+        item.readSource("books", id("2"), rows[1])
+        compare(item.bookStreamsRef.raced, [])
+        compare(item.bookStreamsRef.asked.length, 1)
     }
     function test_read_opens_the_book_without_downloading_it() {
         const item = streamingPage()

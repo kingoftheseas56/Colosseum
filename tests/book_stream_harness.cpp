@@ -45,8 +45,21 @@ int main(int argc, char **argv) {
     const QString hash = QString::fromLatin1(argv[2]), originals = QString::fromLocal8Bit(argv[3]);
     const QString library = "http://127.0.0.1:" + QString::fromLatin1(argv[5]), md5 = QString::fromLatin1(argv[6]);
     QStringList pages{"slow", "down", "one", "two"};
+    QHash<QString, QString> racers, names;
+    for (int i = 7; i < argc; ++i) {
+        const auto pair = QString::fromLatin1(argv[i]).split('=');
+        racers[pair[0]] = pair[1];
+        names[pair[1]] = pair[0];
+    }
     BookDownloader::setSource({
-        [&](const QString &id) { QList<QUrl> out; for (const auto &p : pages) out.append(QUrl(library + "/page/" + p + "?" + id)); return out; },
+        [&](const QString &id) {
+            QList<QUrl> out;
+            if (names.contains(id)) {
+                out.append(QUrl(library + "/race/" + names[id] + "?" + id));
+                if (names[id] == "late") out.append(QUrl(library + "/race/late2?" + id));
+                return out;
+            }
+            for (const auto &p : pages) out.append(QUrl(library + "/page/" + p + "?" + id)); return out; },
         [&](const QByteArray &html, const QUrl &) { QStringList out; for (const auto &l : html.split(' ')) out.append(library + l); return out; }});
     LocalEngine engine(quint16(atoi(argv[1])), nullptr);
     engine.magnet = QString::fromLatin1(argv[4]);
@@ -136,12 +149,76 @@ int main(int argc, char **argv) {
     stream.open(hash, {}, "Dune", "Frank Herbert");
     stream.open(md5, "epub", "A Book", "Someone");
     expect(until([&] { return done == md5; }, 5000) && !QFile::exists(dune), "the last one asked for is the one that opens");
+
+    // Several copies at once.
+    const auto copies = [&](const QStringList &of) {
+        QVariantList out;
+        for (const auto &n : of) out.append(QVariantMap{{"id", n == "torrent" ? hash : racers.value(n, n)}, {"format", n == "torrent" ? "" : "epub"}});
+        return out;
+    };
+    int told = 0;
+    double most = 0;
+    bool back = false;
+    QObject::connect(&stream, &BookStream::progress, &app, [&](const QString &id, double got, double total) {
+        told += id == racers["crawl"];
+        back |= got / total < most;
+        most = got / total;
+    });
+    clear();
+    clock.start();
+    stream.race(copies({"crawl", "steady", "quick"}), "Race", "Someone");
+    const auto fetching = [&] { return QDir(root).entryList({"fetching*"}, QDir::Files).size(); };
+    until([] { return false; }, 1500);
+    const auto before = fetching();
+    until([] { return false; }, 3000);
+    expect(before == 3 && fetching() == 2 && done.isEmpty(), "after a few seconds the slowest copy leaves and a second one stays");
+    expect(until([&] { return !done.isEmpty(); }, 20000) && done == racers["quick"], "the fastest copy opens");
+    std::printf("race %lld ms\n", clock.elapsed());
+    expect(clock.elapsed() < 9000 && QCryptographicHash::hash(bytes(path), QCryptographicHash::Md5).toHex() == done.toLatin1(), "as soon as it is whole");
+    expect(told > 0 && !back, "the race is told as one book that only moves on");
+    until([] { return false; }, 300);
+    expect(QDir(root).entryList({"fetching*"}, QDir::Files).isEmpty() && stream.localBook(racers["crawl"], "Race").isEmpty(), "and the others leave nothing behind");
+
+    clear();
+    clock.start();
+    stream.race(copies({"crawl", "steady", "quick"}), "Race", "Someone");
+    expect(until([&] { return done == racers["quick"]; }, 1000), "a copy that is already here opens at once");
+
+    clear();
+    QFile::remove(dune);
+    stream.race(copies({"crawl", "torrent"}), "Dune", "Frank Herbert");
+    expect(until([&] { return !done.isEmpty(); }, 25000) && done == hash && path == dune, "a torrent wins from a crawling LibGen");
+
+    clear();
+    pages = {"down"};
+    const QString gone(32, 'a'), lost(32, 'b');
+    int refusals = 0;
+    QObject::connect(&stream, &BookStream::failed, &app, [&] { ++refusals; });
+    stream.race(copies({gone, lost}), "Race", "Someone");
+    expect(until([&] { return !refused.isEmpty(); }, 25000) && refused == gone && done.isEmpty() && !why.isEmpty(), "when no copy comes the race says so");
+    until([] { return false; }, 500);
+    expect(refusals == 1, "once");
+    clear();
+    stream.race(copies({gone, "steady"}), "Race", "Someone");
+    expect(until([&] { return !done.isEmpty(); }, 25000) && done == racers["steady"], "a dead copy does not stop the others");
+    clear();
+    stream.race(copies({"crawl", "late"}), "Race", "Someone");
+    stream.cancel(racers["crawl"]);
+    until([] { return false; }, 1500);
+    expect(done.isEmpty() && refused.isEmpty() && QDir(root).entryList({"fetching*"}, QDir::Files).isEmpty(), "a cancelled race says nothing more");
+
+    clear();
+    clock.start();
+    stream.open(racers["late"], "epub", "Race", "Someone");
+    expect(until([&] { return done == racers["late"]; }, 40000) && clock.elapsed() < 15000, "an address that failed is asked again while the other one crawls");
+    pages = {"two"};
     for (int i = 0; i < 45; ++i) {
         QFile old(root + QStringLiteral("/%1.epub").arg(i, 32, 16, QLatin1Char('0')));
         if (!old.open(QIODevice::ReadWrite)) return 3;
         old.setFileTime(QDateTime::currentDateTime().addDays(-1 - i), QFileDevice::FileModificationTime);
     }
     clear();
+    QFile::remove(dune);
     stream.open(hash, {}, "Dune", "Frank Herbert");
     until([&] { return done == hash; }, 25000);
     expect(left().size() == 40 && QFile::exists(dune) && QFile::exists(first), "old copies make room, the latest stay");
