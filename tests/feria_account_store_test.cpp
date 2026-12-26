@@ -22,6 +22,37 @@ int main(int argc, char **argv) {
         ++checks;
         if (!ok) { regressionsPass = false; qCritical() << "REGRESSION:" << message; }
     };
+    {
+        FeriaAccountStore settings;
+        const auto path = temp.filePath("preferences/account.json");
+        settings.setStoragePath(path);
+        const int generation = settings.browserGeneration();
+        const QString address = "https://user@EXAMPLE.org:443/book?token=secret#detail";
+        const QString origin = "https://example.org";
+        check(settings.browserOrigin(address) == origin, "normalizes site origin");
+        check(settings.browserOrigin("file:///x").isEmpty(), "no local settings origin");
+        check(settings.browserOrigin("http://localhost:3030/a") == "http://localhost:3030", "retains ports");
+        check(settings.setBrowserSite(generation, address, {{"dark", true}, {"zoom", 1.25}}), "set options");
+        check(!settings.setBrowserSite(generation, address, {{"dark", "true"}}), "typed options only");
+        check(!settings.setBrowserSite(generation, address, {{"unknown", true}}), "no arbitrary fields");
+        check(!settings.setBrowserSite(generation, address, {{"zoom", 11.0}}), "rejects invalid zoom");
+        QFile stored(path);
+        check(stored.open(QIODevice::ReadOnly) && !stored.readAll().contains("secret"), "no secret in site key");
+        stored.close();
+        settings.setStoragePath(path);
+        check(settings.browserSites().value(origin).toMap().value("zoom").toDouble() == 1.25, "persist zoom");
+        check(!settings.setBrowserSite(generation, address, {}), "reject write from stale UI");
+        check(!settings.clearBrowsingData(generation, 0, true, true, true), "reject stale clear");
+        const auto current = settings.browserGeneration();
+        const auto token = settings.beginSessionVisit("tab", {{"pk", "browser"}});
+        check(settings.recordBrowserVisit("tab", token, origin, "Browser", 1), "record regular web visit");
+        check(settings.setBrowserBookmark(origin, "Saved", true), "add bookmark");
+        check(!settings.clearBrowsingData(current, 1, false, false, true), "no untimed data on timed clear");
+        check(settings.clearBrowsingData(current, 1, true, false, false), "clear last hour");
+        check(settings.browserHistory().isEmpty() && settings.browserSites().size() == 1, "only history cleared");
+        check(settings.clearBrowsingData(current, 0, false, false, true), "reset sites");
+        check(settings.browserSites().isEmpty() && settings.isBrowserBookmarked(origin), "preserve bookmarks");
+    }
     FeriaAccountStore recovery;
     const auto recoveryPath = temp.filePath("restore/account.json");
     recovery.setStoragePath(recoveryPath);

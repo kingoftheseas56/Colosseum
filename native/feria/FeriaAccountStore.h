@@ -16,6 +16,7 @@ class FeriaAccountStore final : public QObject {
     Q_PROPERTY(QVariantList browserBookmarks READ browserBookmarks NOTIFY changed)
     Q_PROPERTY(QVariantList browserHistory READ browserHistory NOTIFY changed)
     Q_PROPERTY(QVariantMap browserPreferences READ browserPreferences NOTIFY changed)
+    Q_PROPERTY(QVariantMap browserSites READ browserSites NOTIFY browserSitesChanged)
     Q_PROPERTY(QVariantList browserTabs READ browserTabs NOTIFY changed)
     Q_PROPERTY(QVariantList browserRestoreOffers READ browserRestoreOffers NOTIFY changed)
     Q_PROPERTY(QVariantList browserDownloadHistory READ browserDownloadHistory NOTIFY changed)
@@ -77,6 +78,10 @@ public:
     Q_INVOKABLE bool removeBrowserHistoryEntry(int generation, const QString &url);
     Q_INVOKABLE bool clearBrowserHistory(int generation = 0);
     Q_INVOKABLE bool setBrowserPreference(const QString &key, const QVariant &value);
+    QVariantMap browserSites() const;
+    Q_INVOKABLE QString browserOrigin(const QString &address) const;
+    Q_INVOKABLE bool setBrowserSite(int generation, const QString &address, const QVariantMap &settings);
+    Q_INVOKABLE bool clearBrowsingData(int generation, int hours, bool history, bool downloads, bool sites);
     Q_INVOKABLE bool saveBrowserTabs(const QVariantList &descriptors);
     Q_INVOKABLE bool captureBrowserRestoreOffers();
     Q_INVOKABLE bool saveBrowserRestoreOffers(const QVariantList &descriptors);
@@ -87,6 +92,7 @@ public:
 signals:
     void changed();
     void profileChanged();
+    void browserSitesChanged();
 private:
     struct Visit {
         QVariantMap context;

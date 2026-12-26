@@ -16,6 +16,19 @@ Item {
     property var entries: ({})
     property var sharedProfile: null
     property var privateProfile: null
+    readonly property bool cacheClearing: !!(sharedProfile && sharedProfile.clearingCache)
+    function clearWebCache() {
+        if (!ready || !sharedProfile || cacheClearing) return false
+        for (const id in entries) {
+            const view = entries[id].browser
+            if (view && view.profile === sharedProfile && view.loading) return false
+        }
+        const work = runtime.admitProfileWork(sharedProfile, "clearCache")
+        if (!work) return false
+        sharedProfile.cacheTicket = work
+        sharedProfile.clearHttpCache()
+        return true
+    }
     property bool privateProfileRetiring: false
     property bool restoredProfile: false
     readonly property var restoreSource: accountStore ? (accountStore.browserRestoreOffers || []) : []
@@ -610,6 +623,15 @@ Item {
         WebEngineProfile {
             required property string accountRoot
             property bool privateMode: false
+            property var privateSites: ({})
+            property double cacheTicket: 0
+            readonly property bool clearingCache: cacheTicket > 0
+            onClearHttpCacheCompleted: {
+                if (!cacheTicket) return
+                deck.runtime.releaseWork(cacheTicket)
+                cacheTicket = 0
+                if (deck.quiescing) Qt.callLater(deck.advanceQuiescence)
+            }
             storageName: privateMode ? "" : "feria"
             offTheRecord: privateMode
             persistentStoragePath: privateMode ? "" : accountRoot + "/qtwebengine"
@@ -1019,6 +1041,8 @@ Item {
                     profilePath: deck.policy.storageRoot
                     sessions: deck.sessions
                     sharedProfile: entry.descriptor.privateBrowsing ? deck.privateProfile : deck.sharedProfile
+                    siteStore: deck.accountStore
+                    temporarySettings: !!entry.descriptor.privateBrowsing
                     providerId: entry.descriptor.providerId
                     accountVisitToken: entry.token
                     accountSessionId: entry.sessionId

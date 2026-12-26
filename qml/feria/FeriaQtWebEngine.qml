@@ -433,11 +433,40 @@ WebEngineView {
     }
     url: sourceUrl
     backgroundColor: "#08090d"
-    settings.javascriptCanOpenWindows: true
-    settings.playbackRequiresUserGesture: false
+    // Follow the actual origin, never the service the tab started under.
+    // A private profile's overrides die with that profile.
+    property var siteStore: null
+    property bool temporarySettings: false
+    readonly property string siteOrigin: siteStore && !closingSession && !clearingSession
+        ? siteStore.browserOrigin(String(url)) : ""
+    readonly property var siteOptions: {
+        if (!siteOrigin || !siteStore || !sharedProfile) return ({})
+        const sites = temporarySettings ? sharedProfile.privateSites : siteStore.browserSites
+        return sites && sites[siteOrigin] ? sites[siteOrigin] : ({})
+    }
+    function changeSite(origin, generation, options) {
+        if (!siteStore || !sharedProfile || !origin || origin !== siteOrigin || closingSession
+                || generation !== siteStore.browserGeneration) return false
+        if (!temporarySettings) return siteStore.setBrowserSite(generation, origin, options)
+        const sites = Object.assign({}, sharedProfile.privateSites)
+        if (Object.keys(options).length) sites[origin] = options
+        else delete sites[origin]
+        sharedProfile.privateSites = sites
+        return true
+    }
+    readonly property real savedZoom: siteOptions.zoom || 1
+    onSavedZoomChanged: if (!closingSession && siteOrigin) zoomFactor = savedZoom
+    settings.javascriptCanOpenWindows: !siteOptions.blockPopups
+    settings.javascriptEnabled: !siteOptions.noScripts
+    settings.autoLoadImages: !siteOptions.noImages
+    settings.forceDarkMode: !!siteOptions.dark
+    settings.imageAnimationPolicy: siteOptions.noAnimation
+        ? WebEngineSettings.ImageAnimationPolicy.Disallow : WebEngineSettings.ImageAnimationPolicy.Allow
+    settings.webRTCPublicInterfacesOnly: !!siteOptions.hideLocalIPs
+    settings.playbackRequiresUserGesture: !!siteOptions.pauseAutoplay
     settings.fullScreenSupportEnabled: true
     // QtWebEngine's built-in PDF viewer requires plug-ins for inline navigation.
-    settings.pdfViewerEnabled: true
+    settings.pdfViewerEnabled: !siteOptions.noPdf
     settings.pluginsEnabled: true
     profile: sharedProfile || localProfile
     WebEngineProfile {
@@ -464,7 +493,8 @@ WebEngineView {
             cleanupNavigationPending = false
             return
         }
-        if (!FeriaBrowserPolicy.allowsNavigation(request.url)) request.reject()
+        if ((sharedProfile && sharedProfile.clearingCache) || !FeriaBrowserPolicy.allowsNavigation(request.url))
+            request.reject()
     }
     onLoadingChanged: function(info) {
         if (closingSession) return

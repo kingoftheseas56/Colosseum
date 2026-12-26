@@ -26,6 +26,9 @@ Item {
     property var pending: []
     property var current: null
     property var printTicket: null
+    property var archiveTicket: null
+    readonly property bool canArchive: !!(active && browser && browser.documentReady
+        && !browser.loading && /^https?:\/\//i.test(String(browser.url)))
     property string printingPath: ""
     property int authState: -1
     property var authDetails: null
@@ -244,6 +247,8 @@ Item {
         current = null
         pending = []
         printTicket = null
+        archiveTicket = null
+        archivePicker.close()
         var files = fileTicket
         fileTicket = null
         prompt.close()
@@ -328,6 +333,42 @@ Item {
         else if (path.length && path[0] !== "/") path = "//" + path
         return path
     }
+    function archiveDocumentCurrent() {
+        // A requested URL can appear before Chromium starts the replacement
+        // load. Only offer bytes from the document actually in the main frame.
+        if (!canArchive) return false
+        const frame = browser.mainFrame
+        return frame.isValid && String(frame.url) === String(browser.url)
+    }
+    function prepareArchive() {
+        if (!archiveDocumentCurrent() || archiveTicket || printTicket || fileTicket) return false
+        archiveTicket = {generation: generation, view: browser, url: String(browser.url),
+                         navigation: browser.navigationGeneration}
+        return true
+    }
+    function savePage() {
+        if (prepareArchive()) archivePicker.open()
+    }
+    function finishArchive(url, formatIndex) {
+        const ticket = archiveTicket
+        archiveTicket = null
+        if (!ticket || ticket.generation !== generation || !archiveDocumentCurrent() || ticket.view !== browser
+            || ticket.navigation !== browser.navigationGeneration || ticket.url !== String(browser.url)
+            || !/^file:\/\//i.test(String(url))) return false
+        const path = localPath(url)
+        // Permit only the selected document type. Do not silently rename a
+        // different path after the native overwrite confirmation.
+        if (formatIndex === 0 ? !/\.mht(ml)?$/i.test(path) : !/\.html?$/i.test(path)) {
+            message(qsTr("Choose a filename matching the selected web page format."))
+            return false
+        }
+        const formats = [WebEngineDownloadRequest.MimeHtmlSaveFormat,
+                         WebEngineDownloadRequest.CompleteHtmlSaveFormat,
+                         WebEngineDownloadRequest.SingleHtmlSaveFormat]
+        if (formatIndex < 0 || formatIndex >= formats.length) return false
+        browser.save(path, formats[formatIndex])
+        return true
+    }
     function requestPrint() {
         if (!active || printTicket || printingPath.length) return
         printTicket = {generation: generation, browser: browser, origin: originLabel(browser.url)}
@@ -387,6 +428,16 @@ Item {
         target: root.current && root.current.kind === "webauth" ? root.current.request : null
         ignoreUnknownSignals: true
         function onStateChanged() { root.refreshAuthState() }
+    }
+    FileDialog {
+        id: archivePicker
+        title: qsTr("Save page from %1").arg(root.archiveTicket ? root.originLabel(root.archiveTicket.url) : "")
+        fileMode: FileDialog.SaveFile
+        nameFilters: [qsTr("Web page, single archive (*.mhtml *.mht)"),
+                      qsTr("Web page, complete (*.html *.htm)"), qsTr("Web page, HTML only (*.html *.htm)")]
+        defaultSuffix: selectedNameFilter.index > 0 ? "html" : "mhtml"
+        onAccepted: root.finishArchive(selectedFile, selectedNameFilter.index)
+        onRejected: root.archiveTicket = null
     }
     FileDialog {
         id: printPicker

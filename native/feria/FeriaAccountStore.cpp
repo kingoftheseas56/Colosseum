@@ -101,6 +101,45 @@ bool knownBrowserProvider(const QString &provider) {
     return provider == "browser" || PorticoAppStateBridge::currentPorticoProviderIds().contains(provider);
 }
 
+QString siteOrigin(const QString &address) {
+    const QUrl url(address, QUrl::StrictMode);
+    const bool tls = url.scheme() == "https";
+    if (!url.isValid() || (!tls && url.scheme() != "http") || url.host().isEmpty()) return {};
+    QUrl origin;
+    origin.setScheme(url.scheme());
+    origin.setHost(url.host());
+    if (url.port() != (tls ? 443 : 80)) origin.setPort(url.port());
+    // Use the ASCII hostname for the key and permission display. Never store
+    // paths, embedded credentials, query strings or fragments as settings.
+    return origin.toString(QUrl::FullyEncoded);
+}
+
+bool validSiteOptions(const QVariantMap &options) {
+    for (auto it = options.cbegin(); it != options.cend(); ++it) {
+        if (it.key() == "zoom") {
+            const auto type = it->metaType().id();
+            const double zoom = it->toDouble();
+            if ((type != QMetaType::Int && type != QMetaType::LongLong && type != QMetaType::Double)
+                || !(zoom >= 0.25 && zoom <= 5.0)) return false;
+        } else if (!QStringList{"dark", "noImages", "noScripts", "pauseAutoplay", "blockPopups",
+                               "hideLocalIPs", "noAnimation", "noPdf"}.contains(it.key())
+                   || it->metaType().id() != QMetaType::Bool) {
+            return false;
+        }
+    }
+    return true;
+}
+
+QVariantMap validatedBrowserSites(const QVariantMap &stored) {
+    QVariantMap result;
+    for (auto it = stored.cbegin(); it != stored.cend() && result.size() < 500; ++it) {
+        const QString key = siteOrigin(it.key());
+        const auto options = it->toMap();
+        if (!key.isEmpty() && !options.isEmpty() && validSiteOptions(options)) result.insert(key, options);
+    }
+    return result;
+}
+
 QVariantMap validatedBrowserPreferences(const QVariantMap &stored) {
     QVariantMap result{{"restoreTabs", false}, {"freezeBackground", true}, {"searchEngine", "duckduckgo"}};
     for (const auto &key : {"restoreTabs", "freezeBackground"}) {
@@ -209,6 +248,7 @@ void FeriaAccountStore::setStoragePath(const QString &path) {
                 m_state.insert("browserTabs", validatedBrowserDescriptors(m_state.value("browserTabs").toList()));
                 m_state.insert("browserRestoreOffers", validatedBrowserDescriptors(m_state.value("browserRestoreOffers").toList()));
                 m_state.insert("browserPreferences", validatedBrowserPreferences(m_state.value("browserPreferences").toMap()));
+                m_state.insert("browserSites", validatedBrowserSites(m_state.value("browserSites").toMap()));
                 m_state.insert("browserHistory", uniqueBrowserHistory(m_state.value("browserHistory").toList()));
             }
         }
@@ -216,6 +256,7 @@ void FeriaAccountStore::setStoragePath(const QString &path) {
     // Profile observers may immediately save restore offers. Release our read
     // handle before their atomic replacement of this file, especially on Windows.
     file.close();
+    emit browserSitesChanged();
     emit changed();
     emit profileChanged();
 }
@@ -372,6 +413,46 @@ bool FeriaAccountStore::setBrowserPreference(const QString &key, const QVariant 
     } else return false;
     auto preferences = browserPreferences(); preferences.insert(key, value);
     auto state = m_state; state.insert("browserPreferences", preferences); return commit(state);
+}
+
+QVariantMap FeriaAccountStore::browserSites() const { return m_state.value("browserSites").toMap(); }
+QString FeriaAccountStore::browserOrigin(const QString &address) const { return siteOrigin(address); }
+
+bool FeriaAccountStore::setBrowserSite(int generation, const QString &address, const QVariantMap &settings) {
+    if (generation != m_generation || !validSiteOptions(settings)) return false;
+    const auto origin = siteOrigin(address);
+    if (origin.isEmpty()) return false;
+    auto sites = browserSites();
+    if (settings.isEmpty()) sites.remove(origin);
+    else {
+        if (!sites.contains(origin) && sites.size() >= 500) return false;
+        sites.insert(origin, settings);
+    }
+    auto state = m_state;
+    state.insert("browserSites", sites);
+    if (!commit(state)) return false;
+    emit browserSitesChanged();
+    return true;
+}
+
+bool FeriaAccountStore::clearBrowsingData(int generation, int hours, bool history, bool downloads, bool sites) {
+    if (generation != m_generation || !(history || downloads || sites)
+        || !QList<int>{0, 1, 24, 168, 672}.contains(hours) || (sites && hours)) return false;
+    auto state = m_state;
+    const auto cutoff = QDateTime::currentMSecsSinceEpoch() - qint64(hours) * 3600000;
+    auto clearRows = [&](const QString &key) {
+        auto rows = state.value(key).toList();
+        rows.removeIf([&](const QVariant &row) {
+            return !hours || row.toMap().value("at").toLongLong() >= cutoff;
+        });
+        state.insert(key, rows);
+    };
+    if (history) clearRows("browserHistory");
+    if (downloads) clearRows("browserDownloadHistory");
+    if (sites) state.remove("browserSites");
+    if (!commit(state)) return false;
+    if (sites) emit browserSitesChanged();
+    return true;
 }
 
 bool FeriaAccountStore::saveBrowserTabs(const QVariantList &descriptors) {

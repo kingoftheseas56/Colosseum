@@ -27,8 +27,22 @@ Item {
             navigationBar.focusAddress()
         }
         onDownloadsRequested: if (deck) deck.showDownloads()
+        onPrivacyRequested: privacyDialog.showData()
+        onSavePageRequested: if (root.browserItem && root.browserItem.browserRequests) root.browserItem.browserRequests.savePage()
         onPrintRequested: if (root.browserItem && root.browserItem.browserRequests) root.browserItem.browserRequests.printPage()
         onMessage: (text) => root.controller.setToast(text)
+    }
+    FeriaPrivacyDialog {
+        id: privacyDialog
+        parent: Overlay.overlay
+        deck: root.retained ? root.controller.browserDeck : null
+        accountStore: root.controller.accountStore
+        onReloadRequested: root.controller.browserDeck.reload(root.controller.hostSessionId)
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+Delete"
+        enabled: root.browserShortcuts
+        onActivated: privacyDialog.showData()
     }
     function showBrowserTools(section) {
         root.optionsOpen = false
@@ -37,7 +51,7 @@ Item {
     readonly property bool webTab: retained && controller.hostApp === "browser"
     readonly property bool newWebTab: webTab && !!browserItem && String(browserItem.url) === "about:blank"
     readonly property bool browserShortcuts: root.visible && root.retained && !root.fullScreenActive
-        && !browserMenu.visible && !root.controller.browserDeck.embeddedConsent
+        && !browserMenu.visible && !privacyDialog.visible && !root.controller.browserDeck.embeddedConsent
     function focusStart() {
         if (newWebTab && root.visible && !browserMenu.visible && !navigationBar.popupOpen && !root.optionsOpen)
             startField.forceActiveFocus()
@@ -128,7 +142,8 @@ Item {
     Shortcut { sequence: "Ctrl+H"; enabled: root.visible && root.retained; onActivated: root.showBrowserTools("history") }
     Shortcut { sequence: "Ctrl+D"; enabled: root.browserShortcuts; onActivated: root.saveBookmark() }
     Shortcut { sequence: "Ctrl+J"; enabled: root.visible && root.retained; onActivated: root.controller.browserDeck.showDownloads() }
-    Shortcut { sequence: "Ctrl+P"; enabled: root.visible && root.retained && root.browserItem; onActivated: root.browserItem.browserRequests.printPage() }
+    Shortcut { sequence: "Ctrl+S"; enabled: root.browserShortcuts && root.browserReady; onActivated: root.browserItem.browserRequests.savePage() }
+    Shortcut { sequence: "Ctrl+P"; enabled: root.browserShortcuts && root.browserItem; onActivated: root.browserItem.browserRequests.printPage() }
     FeriaFindBar {
         id: findPanel
         parent: root
@@ -155,7 +170,7 @@ Item {
         return false
     }
     readonly property bool toolbarPinned: root.webTab || root.optionsOpen || navigationBar.popupOpen
-        || browserMenu.opened || root.stripHasFocus
+        || browserMenu.opened || privacyDialog.opened || root.stripHasFocus
     readonly property bool toolbarShown: !root.fullScreenActive
         && (root.topEdgeRevealed || root.toolbarPinned)
     function revealToolbarForAction() {
@@ -485,15 +500,12 @@ Item {
                 }
             }
             BrowserAction {
-                objectName: "feriaBrowserResetPermissions"
+                objectName: "feriaBrowserSiteSettings"
                 visible: root.retained && !optionsPanel.siteControlsView
                 Layout.fillWidth: true
-                text: "Reset this site's permissions"
-                onClicked: {
-                    root.optionsOpen = false
-                    if (root.browserItem && root.browserItem.browserRequests)
-                        root.browserItem.browserRequests.resetSitePermissions()
-                }
+                enabled: !!root.browserItem && !!root.browserItem.siteOrigin
+                text: "Site settings and permissions"
+                onClicked: { root.optionsOpen = false; privacyDialog.showSite() }
             }
             ColumnLayout {
                 visible: optionsPanel.siteControlsView
@@ -729,6 +741,14 @@ Item {
                 onEditingCancelled: root.focusApp()
                 onAddressEditingStarted: if (root.pageTools) root.pageTools.closeFind(false)
                 onFindRequested: if (root.pageTools) root.pageTools.openFind()
+            }
+            FeriaPageToolButton {
+                objectName: "feriaSiteInformation"
+                iconSource: "../../assets/icons/lucide/info.svg"
+                visible: root.webTab && !root.newWebTab
+                enabled: !!root.browserItem && !!root.browserItem.siteOrigin
+                helpText: "Site information and permissions"
+                onClicked: privacyDialog.showSite()
             }
             AccountUi.AccountButton {
                 objectName: "feriaCurrentAddress"

@@ -462,9 +462,17 @@ void FeriaRuntimeTest::testViewsRetireBeforeProfiles()
     QCOMPARE(runtime()->admitProfileWork(new QObject(this), QStringLiteral("download")), 0);
     const qint64 download = runtime()->admitProfileWork(profile, QStringLiteral("download"));
     QVERIFY(download > 0 && runtime()->workValid(download));
+    QCOMPARE(runtime()->admitProfileWork(profile, QStringLiteral("clearCache")), 0);
     QVERIFY(!runtime()->profileReleasable(profile));
     QCOMPARE(runtime()->retireProfileWork(profile), 1);
     QVERIFY(!runtime()->workValid(download));
+    QVERIFY(runtime()->profileReleasable(profile));
+    const qint64 clearing = runtime()->admitProfileWork(profile, QStringLiteral("clearCache"));
+    QVERIFY(clearing > 0 && runtime()->workValid(clearing));
+    QVERIFY(!runtime()->profileReleasable(profile));
+    QCOMPARE(runtime()->admitProfileWork(profile, QStringLiteral("download")), 0);
+    QCOMPARE(runtime()->admitProfileWork(profile, QStringLiteral("clearCache")), 0);
+    runtime()->releaseWork(clearing);
     QVERIFY(runtime()->profileReleasable(profile));
     const qint64 late = runtime()->admitProfileWork(profile, QStringLiteral("download"));
     delete profile;

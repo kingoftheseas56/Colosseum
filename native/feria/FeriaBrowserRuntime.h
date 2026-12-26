@@ -29,7 +29,7 @@ class FeriaBrowserOperations;
 namespace FeriaBrowser {
 
 enum class Phase { Absent, Creating, Ready, CloseRequested, Retiring, Failed };
-enum class WorkKind { Script, Request, Adoption, Download };
+enum class WorkKind { Script, Request, Adoption, Download, ClearCache };
 enum class Command { Activate, Navigate, Back, Forward, Reload, Stop, Close, Recover };
 
 // The stable binding of one page allocation: account, profile, activity and

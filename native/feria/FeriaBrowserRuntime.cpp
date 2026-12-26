@@ -7,6 +7,8 @@
 #include <QThread>
 #include <QUrl>
 
+#include <utility>
+
 using FeriaBrowser::Command;
 using FeriaBrowser::PageKey;
 using FeriaBrowser::Phase;
@@ -415,11 +417,18 @@ qint64 FeriaBrowserRuntime::admitWork(QObject *view, const QString &kind)
 
 qint64 FeriaBrowserRuntime::admitProfileWork(QObject *profile, const QString &kind)
 {
-    if (m_shuttingDown || !onOwnerThread() || kind != QStringLiteral("download")
-        || !m_profiles.contains(profile))
+    if (m_shuttingDown || !onOwnerThread() || !m_profiles.contains(profile))
         return 0;
     Work work;
-    work.kind = WorkKind::Download;
+    if (kind == QStringLiteral("download")) work.kind = WorkKind::Download;
+    else if (kind == QStringLiteral("clearCache")) work.kind = WorkKind::ClearCache;
+    else return 0;
+    // Qt requires an idle profile during asynchronous cache removal.
+    for (const Work &other : std::as_const(m_work)) {
+        if (other.profile == profile &&
+            (work.kind == WorkKind::ClearCache || other.kind == WorkKind::ClearCache))
+            return 0;
+    }
     work.profile = profile;
     m_work.insert(++m_workSerial, work);
     return m_workSerial;

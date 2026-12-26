@@ -64,7 +64,9 @@ Dialog {
     signal navigateRequested(string url)
     signal focusAddressRequested()
     signal printRequested()
+    signal savePageRequested()
     signal downloadsRequested()
+    signal privacyRequested()
     signal message(string text)
 
     width: Math.min(680, Math.max(0, parent ? parent.width - 32 : 680))
@@ -286,6 +288,14 @@ Dialog {
                 text: "Go to address"
                 Layout.fillWidth: true
                 onClicked: { root.close(); root.focusAddressRequested() }
+            }
+            HubButton {
+                objectName: "feriaBrowserSavePage"
+                text: "Save page"
+                enabled: !!(root.deck && root.deck.activeBrowser && root.deck.activeBrowser.browserRequests
+                           && root.deck.activeBrowser.browserRequests.canArchive)
+                Layout.fillWidth: true
+                onClicked: { root.close(); root.savePageRequested() }
             }
             HubButton {
                 objectName: "feriaBrowserPrint"
@@ -677,6 +687,11 @@ Dialog {
                         }
                         popup.background: Rectangle { color: theme.biblioWashTop; radius: 8; border.color: theme.edge }
                     }
+                }
+                HubButton {
+                    objectName: "feriaBrowserPrivacySettings"
+                    text: "Privacy and browsing data"
+                    onClicked: { root.close(); root.privacyRequested() }
                 }
                 HubLabel { Layout.fillWidth: true; text: "Private tabs are excluded from browsing history and tab restore."; wrapMode: Text.WordWrap; elide: Text.ElideNone }
                 RowLayout {

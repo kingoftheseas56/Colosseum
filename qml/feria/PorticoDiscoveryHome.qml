@@ -621,7 +621,7 @@ Item {
                             text: "Open browser"
                             implicitWidth: 144
                             implicitHeight: 36
-                            icon.source: "../../assets/icons/lucide/link.svg"
+                            icon.source: "../../assets/icons/lucide/search.svg"
                             Accessible.name: "Open Feria Browser (Ctrl+T)"
                             onClicked: controller.openBrowser(false)
                         }
