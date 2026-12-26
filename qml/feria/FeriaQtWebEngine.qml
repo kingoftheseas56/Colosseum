@@ -131,7 +131,7 @@ WebEngineView {
         var serial = ++presentationSerial
         // Coalesce rapid world/minimize changes before dispatching page commands.
         Qt.callLater(function() {
-            if (serial === browser.presentationSerial) browser.applyPresentationActivity()
+            if (browser && serial === browser.presentationSerial) browser.applyPresentationActivity()
         })
     }
     onLifecycleBlockedChanged: if (lifecycleBlocked) wakePage()
@@ -317,7 +317,7 @@ WebEngineView {
     Timer {
         interval:1500; repeat:true; running:!browser.closingSession && browser.documentReady && !browser.clearingSession
             && browser.providerId.length > 0 && browser.providerId !== "browser" && browser.lifecycleState === WebEngineView.LifecycleState.Active
-        onTriggered:browser.applyAppMode()
+        onTriggered: if (!browser.pendingJavaScript) browser.applyAppMode()
     }
     signal playbackObserved(var observation)
     signal resumeUnavailable()
@@ -368,7 +368,7 @@ WebEngineView {
         interval: 2000; repeat: true
         running: !browser.closingSession && !browser.rendererLost && browser.lifecycleState === WebEngineView.LifecycleState.Active
             && (browser.observationEnabled || browser.resumePosition > 0 || browser.resumeLocator !== null)
-        onTriggered: browser.samplePlayback()
+        onTriggered: if (browser.documentReady && !browser.pendingJavaScript) browser.samplePlayback()
     }
     signal localSessionCleared(bool success)
     property bool clearingSession: false
@@ -402,7 +402,8 @@ WebEngineView {
     }
     Timer {
         id: cleanupPoll; interval: 100; repeat: true
-        onTriggered: browser.evaluateJavaScript("window.__feriaStorageCleared || ''", browser.acceptCleanupResult)
+        onTriggered: if (!browser.pendingJavaScript)
+            browser.evaluateJavaScript("window.__feriaStorageCleared || ''", browser.acceptCleanupResult)
     }
     property bool suppressed: false
     property bool secondaryPane: false
@@ -615,6 +616,10 @@ WebEngineView {
         interval: 500
         repeat: true
         onTriggered: {
+            // A background renderer may not answer until its navigation
+            // commits. Queue at most one poll, even during a long restore.
+            // User commands, cancellation and real load signals stay live.
+            if (browser.pendingJavaScript || browser.clearingSession) return
             var generation = browser.navigationGeneration
             browser.evaluateJavaScript("({ready:document.readyState !== 'loading' && !!document.body && document.body.childElementCount > 0,url:location.href})", function(result) {
                 if (browser.rendererLost || browser.closingSession || generation !== browser.navigationGeneration || !result || result.ready !== true

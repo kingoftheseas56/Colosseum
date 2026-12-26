@@ -459,6 +459,24 @@ Item {
             tryCompare(world, "hostSessionId", secret)
             compare(js(temporary, "document.cookie.includes('feriaFixture=temporary')"), true)
         }
+        function test_busyRendererBoundsAutomaticPolling() {
+            const id = open("/waiting")
+            const page = deck.entries[id].browser
+            const requests = page.browserRequests
+            tryCompare(page, "pendingJavaScript", 0, 10000)
+            let completed = false
+            verify(page.evaluateJavaScript("window.alert('Waiting for your answer');true",
+                function(done) { completed = done === true }))
+            tryVerify(() => requests.current && requests.pageDialog, 10000)
+            const prompt = requests.current.id
+            // Leave the active renderer waiting across both the 1.5s
+            // presentation interval and the 2s media interval.
+            wait(3200)
+            const pending = page.pendingJavaScript
+            verify(requests.answer(prompt, true))
+            tryVerify(() => completed && page.pendingJavaScript === 0, 10000)
+            compare(pending, 1, "No background scripts should queue behind a blocking alert")
+        }
         function test_taskManager() {
             const a = open("/metrics")
             const page = deck.activeBrowser
