@@ -241,6 +241,122 @@ Item {
             tryCompare(world, "hostSessionId", secret)
             compare(js(temporary, "document.cookie.includes('feriaFixture=temporary')"), true)
         }
+        function reader() { return findChild(host(), "feriaReader") }
+        function test_readingMode() {
+            const id = open("/a")
+            const page = deck.activeBrowser
+            const r = reader()
+            verify(r.available)
+            verify(js(page, `document.body.insertAdjacentHTML("beforeend",
+                "<nav>Navigation should be hidden</nav><p style='opacity:0'>Invisible</p>"
+                + "<p hidden>Hidden text</p><input type='password' value='No passwords'>"
+                + "<p contenteditable>Editable draft</p><p>&lt;em&gt;Plain text&lt;/em&gt;</p>"
+                + "<p>" + "Another paragraph. ".repeat(320) + "</p>"); true`))
+            keyClick(Qt.Key_F9)
+            tryCompare(r, "opened", true)
+            tryCompare(r, "loading", false, 10000)
+            verify(r.article.includes("Comet in Feria."))
+            verify(r.article.includes("<em>Plain text</em>"))
+            for (const ignored of ["Open popup tab", "No passwords", "Navigation should be hidden", "Hidden text", "Invisible", "Editable draft"])
+                verify(!r.article.includes(ignored), ignored)
+            verify(!r.selectionOnly)
+            verify(!page.pageTools.active)
+            const body = findChild(r.contentItem, "feriaReaderText")
+            compare(body.textFormat, TextEdit.PlainText)
+            tryCompare(body, "activeFocus", true)
+            keyClick(Qt.Key_End)
+            tryCompare(r, "progress", 1)
+            keyClick(Qt.Key_Home)
+            tryCompare(r, "progress", 0)
+            shot("reader")
+            keyClick(Qt.Key_F, Qt.ControlModifier)
+            const field = findChild(r.contentItem, "feriaReaderFind")
+            tryCompare(field, "activeFocus", true)
+            field.text = "comet"
+            tryCompare(r, "occurrence", 0)
+            compare(r.matches.length, 3)
+            compare(body.selectedText, "Comet")
+            keyClick(Qt.Key_F3)
+            tryCompare(r, "occurrence", 1)
+            field.text = "Feria."
+            compare(r.matches.length, 1)
+            field.text = "[missing]"
+            compare(r.matches.length, 0)
+            field.text = "Comet"
+            verify(!page.pageTools.findOpen)
+            mouseClick(findChild(r.contentItem, "feriaReaderTheme"))
+            mouseClick(findChild(r.contentItem, "feriaReaderLarger"))
+            tryVerify(() => FeriaAccount.browserPreferences.readerSize === 22)
+            compare(FeriaAccount.browserPreferences.readerTheme, "sepia")
+            resize(800, 600)
+            shot("reader-find")
+            keyClick(Qt.Key_Escape)
+            tryCompare(r, "finding", false)
+            verify(r.visible)
+            keyClick(Qt.Key_Escape)
+            tryCompare(r, "visible", false)
+            tryCompare(r, "article", "")
+            tryCompare(page.pageTools, "active", true)
+            compare(Sessions.activeId, id)
+            verify(js(page, `const s=window.getSelection(), range=document.createRange();
+                range.selectNodeContents(document.querySelector("p")); s.removeAllRanges(); s.addRange(range); !!s.toString()`))
+            keyClick(Qt.Key_F9)
+            tryVerify(() => r.article.length > 0)
+            verify(r.selectionOnly)
+            compare(r.article, "Comet in the reading room. Comet in the listening room. Comet in Feria.")
+            compare(r.paletteName, "sepia")
+            verify(deck.navigateSession(id, FixtureUrl + "/next"))
+            tryCompare(r, "article", "")
+            tryCompare(r, "visible", false)
+            tryVerify(() => page.documentReady && String(page.url) === FixtureUrl + "/next", 15000)
+        }
+        function test_contextReader() {
+            open("/reader")
+            const page = deck.activeBrowser
+            const r = reader()
+            const pos = js(page, `(() => {
+                const p = document.createElement("article")
+                p.textContent = "Only read the words I selected."
+                p.style.cssText = "position:fixed;left:36px;top:396px;font:24px Arial"
+                document.body.append(p)
+                const sel = window.getSelection(), range = document.createRange()
+                range.setStart(p.firstChild, 5)
+                range.setEnd(p.firstChild, 19)
+                sel.removeAllRanges()
+                sel.addRange(range)
+                const rect = range.getBoundingClientRect()
+                return {x:rect.x + 3, y:rect.y + 8}
+            })()`)
+            wait(150)
+            mouseClick(page, pos.x, pos.y, Qt.RightButton)
+            tryCompare(page.pageMenu, "visible", true)
+            const item = page.pageMenu.entry("feriaPageMenuRead")
+            verify(item && item.visible)
+            item.triggered()
+            tryCompare(r, "article", "read the words", 10000)
+            verify(r.selectionOnly)
+            keyClick(Qt.Key_F9)
+            tryCompare(r, "visible", false)
+            compare(r.article, "")
+        }
+        function test_privateReader() {
+            open("/private", true)
+            const r = reader()
+            const before = JSON.stringify(FeriaAccount.browserPreferences)
+            host().showBrowserTools("tabs")
+            tryCompare(menu(), "opened", true)
+            waitForRendering(stage)
+            mouseClick(tool("feriaBrowserRead"))
+            tryVerify(() => r.article.length > 0)
+            mouseClick(findChild(r.contentItem, "feriaReaderTheme"))
+            tryCompare(r, "paletteName", "sepia")
+            compare(JSON.stringify(FeriaAccount.browserPreferences), before)
+            verify(deck.activeBrowser.changeSite(deck.activeBrowser.siteOrigin, FeriaAccount.browserGeneration, {noScripts:true}))
+            tryCompare(r, "available", false)
+            tryCompare(r, "visible", false)
+            verify(!r.read())
+            compare(r.article, "")
+        }
         function test_browserHome() {
             const id = deck.openWebTab(false, true, FixtureUrl + "/from")
             tryVerify(() => deck.activeBrowser && deck.activeBrowser.documentReady, 20000)

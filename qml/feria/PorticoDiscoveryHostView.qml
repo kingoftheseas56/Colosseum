@@ -27,10 +27,35 @@ Item {
             navigationBar.focusAddress()
         }
         onDownloadsRequested: if (deck) deck.showDownloads()
+        readerAvailable: readingPane.available
+        onReadRequested: root.readPage()
         onPrivacyRequested: privacyDialog.showData()
         onSavePageRequested: if (root.browserItem && root.browserItem.browserRequests) root.browserItem.browserRequests.savePage()
         onPrintRequested: if (root.browserItem && root.browserItem.browserRequests) root.browserItem.browserRequests.printPage()
         onMessage: (text) => { if (!browserMenu.visible) root.controller.setToast(text) }
+    }
+    FeriaReader {
+        id: readingPane
+        parent: Overlay.overlay
+        deck: root.retained ? root.controller.browserDeck : null
+        accountStore: root.controller.accountStore
+        presented: root.visible && root.retained && !root.fullScreenActive && !root.controller.browserSuppressed
+    }
+    Binding {
+        target: root.retained ? root.browserItem : null
+        property: "readerAvailable"
+        value: readingPane.available
+        when: root.retained && !!root.browserItem
+    }
+    function readPage() {
+        root.optionsOpen = false
+        navigationBar.hideAddress()
+        if (!readingPane.read()) root.controller.setToast("Reading mode is unavailable on this page.")
+    }
+    Shortcut {
+        sequence: "F9"
+        enabled: root.browserShortcuts && readingPane.available
+        onActivated: root.readPage()
     }
     FeriaPrivacyDialog {
         id: privacyDialog
@@ -52,7 +77,7 @@ Item {
     readonly property bool newWebTab: webTab && !!browserItem && String(browserItem.url) === "about:blank"
     readonly property bool browserShortcuts: root.visible && root.retained && !root.fullScreenActive
         && !root.controller.browserSuppressed
-        && !browserMenu.visible && !privacyDialog.visible && !root.controller.browserDeck.embeddedConsent
+        && !browserMenu.visible && !privacyDialog.visible && !readingPane.visible && !root.controller.browserDeck.embeddedConsent
     function focusStart() {
         if (newWebTab && root.visible && !browserMenu.visible && !navigationBar.popupOpen && !root.optionsOpen)
             startField.forceActiveFocus()
@@ -813,6 +838,13 @@ Item {
                 onClicked: browserMenu.searchTabs()
             }
             FeriaPageToolButton {
+                objectName: "feriaReadPage"
+                iconSource: "../../assets/icons/lucide/book-open.svg"
+                visible: root.webTab && root.width >= 860 && readingPane.available
+                helpText: "Reading mode (F9)"
+                onClicked: root.readPage()
+            }
+            FeriaPageToolButton {
                 objectName: "feriaSaveReadingPlace"
                 iconSource: "../../assets/icons/reader2/bookmark.svg"
                 helpText: "Save reading place"
@@ -960,6 +992,7 @@ Item {
     }
     Connections {
         target: root.browserItem
+        function onReadRequested() { root.readPage() }
         function onCaptureProtectionChanged(blocked, visitToken) {
             if (!root.retained && controller.accountStore) controller.accountStore.setMediaCaptureBlocked(blocked, visitToken)
         }

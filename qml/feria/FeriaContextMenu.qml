@@ -143,7 +143,7 @@ Menu {
             openImage, saveImage, imagePixels, copyImage, playMedia, muteMedia, loopMedia,
             controlsMedia, saveMedia, copyMedia, spelling0, spelling1, spelling2,
             undoEdit, redoEdit, cutText, copyText,
-            searchText, pasteText, plainPaste, selectAll, back, forward, reload]
+            readText, searchText, pasteText, plainPaste, selectAll, back, forward, reload]
     }
     function visibleEntries() {
         return entries().filter(function(item) { return item.visible })
@@ -344,6 +344,18 @@ Menu {
         enabled: !pageMenu.isEditable
             || (pageMenu.editFlags & ContextMenuRequest.CanCopy) !== 0
         onTriggered: pageMenu.invoke(WebEngineView.Copy)
+    }
+    MenuItem {
+        id: readText
+        objectName: "feriaPageMenuRead"
+        text: "Read selection"
+        visible: pageMenu.hasSelection && pageMenu.selectedText.length > 0 && !!pageMenu.browser && pageMenu.browser.readerAvailable
+        height: visible ? implicitHeight : 0
+        onTriggered: {
+            if (!pageMenu.live() || !visible) return
+            pageMenu.cancel()
+            pageMenu.browser.readRequested()
+        }
     }
     MenuItem {
         id: searchText

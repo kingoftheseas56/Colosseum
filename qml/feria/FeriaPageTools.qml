@@ -9,7 +9,8 @@ import QtWebEngine
 Item {
     id: tools
     required property var browser
-    readonly property bool active: browser && browser.visible && !browser.closingSession
+    property bool suspended: false
+    readonly property bool active: browser && browser.visible && !browser.closingSession && !suspended
     property bool findOpen: false
     property string query: ""
     property int numberOfMatches: 0

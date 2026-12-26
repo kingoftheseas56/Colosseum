@@ -86,6 +86,8 @@ Dialog {
         && deck.activeEntry.descriptor && deck.activeEntry.descriptor.privateBrowsing)
     signal navigateRequested(string url)
     signal focusAddressRequested()
+    property bool readerAvailable: false
+    signal readRequested()
     signal printRequested()
     signal savePageRequested()
     signal downloadsRequested()
@@ -327,6 +329,14 @@ Dialog {
                 text: "Go to address"
                 Layout.fillWidth: true
                 onClicked: { root.close(); root.focusAddressRequested() }
+            }
+            HubButton {
+                objectName: "feriaBrowserRead"
+                text: "Read"
+                Accessible.name: "Reading mode (F9)"
+                enabled: root.readerAvailable
+                Layout.fillWidth: true
+                onClicked: { root.close(); root.readRequested() }
             }
             HubButton {
                 objectName: "feriaBrowserSavePage"
