@@ -30,11 +30,52 @@
       ]
     },
     {
-      "cmd": "ui-click",
-      "label": "dismiss fresh-session onboarding",
+      "cmd": "ui-wait-for",
+      "label": "local entry is available",
       "payload": {
-        "target": "accountWelcomeContinueLocal"
-      }
+        "object": "accountSignInContinueLocal",
+        "prop": "visible",
+        "value": true,
+        "timeout_ms": 10000
+      },
+      "expect": [
+        {
+          "path": "matched",
+          "op": "==",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "cmd": "ui-click",
+      "label": "continue locally",
+      "payload": {
+        "target": "accountSignInContinueLocal"
+      },
+      "expect": [
+        {
+          "path": "clicked",
+          "op": "==",
+          "value": "accountSignInContinueLocal"
+        }
+      ]
+    },
+    {
+      "cmd": "ui-wait-for",
+      "label": "shell is ready",
+      "payload": {
+        "object": "accountHost",
+        "prop": "visible",
+        "value": false,
+        "timeout_ms": 10000
+      },
+      "expect": [
+        {
+          "path": "matched",
+          "op": "==",
+          "value": "true"
+        }
+      ]
     },
     {
       "cmd": "ui-wait-for",
@@ -91,7 +132,14 @@
       "label": "the top bar opens Theatre",
       "payload": {
         "target": "modePill_Theatre"
-      }
+      },
+      "expect": [
+        {
+          "path": "clicked",
+          "op": "==",
+          "value": "modePill_Theatre"
+        }
+      ]
     },
     {
       "cmd": "ui-wait-for",
@@ -130,6 +178,37 @@
           "path": "props.visible",
           "op": "==",
           "value": true
+        }
+      ]
+    },
+    {
+      "cmd": "ui-keypress",
+      "label": "Return from Theatre to the desktop Home screen",
+      "payload": {
+        "key": "Escape"
+      },
+      "expect": [
+        {
+          "path": "pressed",
+          "op": "==",
+          "value": "Escape"
+        }
+      ]
+    },
+    {
+      "cmd": "ui-wait-for",
+      "label": "Home is visible again before checking the final shell state",
+      "payload": {
+        "object": "homePageFlickable",
+        "prop": "visible",
+        "value": true,
+        "timeout_ms": 15000
+      },
+      "expect": [
+        {
+          "path": "matched",
+          "op": "==",
+          "value": "true"
         }
       ]
     }
