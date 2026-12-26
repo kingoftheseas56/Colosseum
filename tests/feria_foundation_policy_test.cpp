@@ -1,6 +1,7 @@
 #include "SessionStore.h"
 #include "feria/FeriaBrowserPolicy.h"
 #include "feria/FeriaRequestRules.h"
+#include "feria/FeriaShareLink.h"
 #include <QtTest>
 #include <QUrlQuery>
 
@@ -131,6 +132,26 @@ private slots:
         QCOMPARE(QUrlQuery(url).queryItems().size(), 1);
         QCOMPARE(QUrlQuery(policy.omniboxUrl("httpfoo")).queryItemValue("q"), "httpfoo");
     }
+    void localLinkSharing() {
+        const QUrl page("https://example.org/article?one=a%26b&UtM_MeDium=paper&one=x+y&fbclid=2#part");
+        const auto links = FeriaShare::forPage(page);
+        QCOMPARE(links.original, QString::fromLatin1(page.toEncoded()));
+        QCOMPARE(links.clean, "https://example.org/article?one=a%26b&one=x+y#part");
+        QCOMPARE(links.removed, 2);
+        const auto quoted = FeriaShare::forPage(page, "  one-two   & three, four#  ");
+        QCOMPARE(quoted.clean, "https://example.org/article?one=a%26b&one=x+y#:~:text=one%2Dtwo%20%26%20three%2C%20four%23");
+        QCOMPARE(quoted.removed, 2);
+        QCOMPARE(FeriaShare::forPage(QUrl("https://a.example/?gclid=123#x")).clean, "https://a.example/#x");
+        QCOMPARE(FeriaShare::forPage(QUrl("https://a.example/?mc_eid&other=utm_content")).clean,
+                 "https://a.example/?other=utm_content");
+        for (auto address : {"file:///file.html", "https://user@example.org/", "data:text/plain,test",
+                             "https://a.example/?%74oken=1", "https://a.example/#access_token=1",
+                             "https://a.example/?code=abc", "javascript:alert(1)"})
+            QVERIFY2(FeriaShare::forPage(QUrl(address)).original.isEmpty(), address);
+        QVERIFY(FeriaShare::forPage(page, "two\nlines").original.isEmpty());
+        QVERIFY(FeriaShare::forPage(page, QString(513, 'a')).original.isEmpty());
+        QVERIFY(FeriaShare::forPage(QUrl("https://a.example/" + QString(8300, 'a'))).original.isEmpty());
+    }
     void siteSearchShortcuts() {
         FeriaBrowserPolicy policy;
         QVariantMap searches{{"books", QVariantMap{{"label", "Books"},
@@ -162,6 +183,10 @@ private slots:
         QCOMPARE(policy.omniboxUrl("example.org:8080").scheme(), "http");
         QVERIFY(policy.omniboxUrl("user@private.example.org").isEmpty());
         QVERIFY(policy.omniboxUrl("?  ").isEmpty());
+        QVERIFY(policy.omniboxUrl("    > unrecognized task").isEmpty());
+        QVERIFY(policy.omniboxUrl("= 5 * 10").isEmpty());
+        QVERIFY(policy.omniboxUrl("=unfinished").isEmpty());
+        QCOMPARE(QUrlQuery(policy.omniboxUrl("? > task", "google")).queryItemValue("q"), "> task");
         const auto result = policy.omniboxUrl("? example.org", "google");
         QCOMPARE(result.host(), "www.google.com");
         QCOMPARE(QUrlQuery(result).queryItemValue("q"), "example.org");

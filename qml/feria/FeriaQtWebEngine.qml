@@ -94,6 +94,8 @@ WebEngineView {
     signal imageTabRequested(string imageUrl)
     signal searchSelectionRequested(string query)
     property bool readerAvailable: false
+    property bool shareAvailable: false
+    signal shareRequested(string address, string quote)
     signal readRequested()
     property bool inspectorAvailable: false
     signal inspectRequested()

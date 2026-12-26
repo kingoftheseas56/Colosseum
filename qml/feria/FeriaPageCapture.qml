@@ -16,7 +16,8 @@ Dialog {
     readonly property var requests: page ? page.browserRequests : null
     readonly property bool available: !!(presented && page && page.visible && !page.secondaryPane
         && page.documentReady && page.siteOrigin && !page.rendererLost && !page.fullScreenActive
-        && !page.closingSession && !page.loading && !deck.quiescing && requests && !requests.current
+        && !page.closingSession && !page.loading && !page.replacementLoadPending
+        && !deck.quiescing && requests && !requests.current
         && !requests.fileTicket && !requests.printTicket && !requests.archiveTicket)
     property var job: null
     property var owner: null

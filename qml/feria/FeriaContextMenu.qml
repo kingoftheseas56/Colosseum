@@ -143,7 +143,7 @@ Menu {
             openImage, saveImage, imagePixels, copyImage, playMedia, muteMedia, loopMedia,
             controlsMedia, saveMedia, copyMedia, spelling0, spelling1, spelling2,
             undoEdit, redoEdit, cutText, copyText,
-            readText, searchText, pasteText, plainPaste, selectAll, back, forward, reload, viewSource, inspect]
+            readText, searchText, share, pasteText, plainPaste, selectAll, back, forward, reload, viewSource, inspect]
     }
     function visibleEntries() {
         return entries().filter(function(item) { return item.visible })
@@ -381,6 +381,23 @@ Menu {
             const query = pageMenu.selectedText
             pageMenu.cancel()
             pageMenu.browser.searchSelectionRequested(query)
+        }
+    }
+    MenuItem {
+        id: share
+        objectName: "feriaPageMenuShare"
+        visible: !!pageMenu.browser?.shareAvailable && !pageMenu.isEditable
+            && (pageMenu.hasSelection || pageMenu.downloadableLink
+                || (!pageMenu.hasLink && !pageMenu.hasImage && !pageMenu.hasMedia))
+        text: pageMenu.hasSelection ? "Link to highlighted text…"
+            : pageMenu.hasLink ? "Share link…" : "Share page…"
+        height: visible ? implicitHeight : 0
+        onTriggered: {
+            if (!pageMenu.live() || !visible || pageMenu.isEditable) return
+            const quote = pageMenu.hasSelection ? pageMenu.selectedText : ""
+            const url = !quote && pageMenu.downloadableLink ? pageMenu.linkAddress : ""
+            pageMenu.cancel()
+            pageMenu.browser.shareRequested(url, quote)
         }
     }
     MenuItem {

@@ -11,6 +11,8 @@ This guide covers a development build with Feria enabled. The release switch sta
 | Edit the address | Ctrl+L, Alt+D or F6 |
 | Search even when the term looks like a domain | Ctrl+K or Ctrl+E |
 | Open typed input in a fresh tab | Alt+Enter, or Alt+Shift+Enter in the background |
+| Find a browser command | Press F2 or type `>` in the address field. Try `> task memory` or `> share qr` |
+| Calculate locally | Type `= (22 + 8) * 4`. Enter selects the answer so you can copy it |
 | Search personal lists | Type `@tabs`, `@bookmarks`, `@reading` or `@history` and a few words in the address field. Shift+Delete removes a selected history suggestion |
 | Keep a list beside the page | Ctrl+Alt+B opens the side panel for tabs, bookmarks, the reading list and visits |
 | Back or forward | Alt+Left or Alt+Right. Right-click a navigation arrow to jump through that page’s history |
@@ -20,11 +22,18 @@ This guide covers a development build with Feria enabled. The release switch sta
 | Browser home | Alt+Home. Choose an address in Settings or leave the field empty for a new tab |
 | Read a page | F9 or the book button. You can also select text and choose reading mode in the page menu |
 | Listen in reading mode | Read aloud, then Play. Ctrl+Shift+U starts, pauses or resumes speech |
+| Share a link | Ctrl+Alt+S or right-click a page, link or highlighted passage. Check the address, then copy it or make a QR code |
 | Take a screenshot | Ctrl+Shift+S on a browser page. Drag to crop, then copy the image or save a PNG |
 | Save a copy | Ctrl+S for a web archive, complete HTML or HTML alone |
 | Print | Ctrl+P opens a preview. Save as PDF or choose an available system printer |
 | View page source | Ctrl+U. Use Ctrl+F in the source window to search the markup |
 | Open developer tools | F12 or Inspect on a web page. Ctrl+Shift+I opens developer tools on a standalone browser tab and keeps the video statistics shortcut in provider spaces |
+
+**Quick commands** search the actions available for the current tab. Type a few words and press Enter to use the first match, or choose with the arrow keys. The calculator supports parentheses, decimals, percentages and the four basic operations. It rounds to 14 significant digits. Input starting with `>` or `=` stays local, even if incomplete. Start a query with `?` to search the web for those characters. The interaction draws on [Vivaldi Quick Commands](https://help.vivaldi.com/desktop/shortcuts/quick-commands/).
+
+**Share link** shows the destination before copying. You can remove known campaign parameters from the copy while leaving your page and bookmarks intact. Some sites need those parameters, so check the result. For a [link to highlighted text](https://support.google.com/chrome/answer/10256233?hl=en), select up to 512 characters in one paragraph. The link includes those words. [Text fragments](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment/Text_fragments) may fail on a dynamic page or point to an earlier occurrence of the same words.
+
+Choose **Show QR code** to scan, copy or save a PNG. The [QR encoder](https://www.nayuki.io/page/qr-code-generator-library) runs locally. Addresses over 720 encoded bytes remain available as links. Feria declines recognizable sign-in routes and credential parameters, but any link can contain personal information. Check the destination before sharing. Images and copied links can outlast a private tab.
 
 The reader extracts selectable text from the current document locally. Adjust font, line width and colors without changing the website. Dynamic sites, canvas content, protected frames and documents without enough readable text may have no reading view.
 

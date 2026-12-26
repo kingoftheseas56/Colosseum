@@ -24,6 +24,7 @@ Item {
     property bool showHome: false
     signal homeRequested()
     property var accountStore: null
+    property var commands: null
     property var deck: null
     property var sourceEntry: deck ? deck.activeEntry || null : null
     property var sourceBrowser: deck ? deck.activeBrowser || null : null

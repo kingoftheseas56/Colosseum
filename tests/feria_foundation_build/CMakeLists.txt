@@ -15,6 +15,8 @@ add_library(foundation_owners STATIC
     "${ROOT}/native/feria/FeriaReaderVoice.cpp"
     "${ROOT}/native/feria/FeriaPageCapture.cpp"
     "${ROOT}/native/feria/FeriaSiteCookies.cpp"
+    "${ROOT}/native/feria/FeriaSharePage.cpp"
+    "${ROOT}/native/third_party/qrcodegen/qrcodegen.cpp"
     "${ROOT}/native/feria/FeriaRequestFilter.cpp"
     "${ROOT}/native/feria/FeriaBrowserOperations.cpp"
     "${ROOT}/native/feria/FeriaBrowserRuntime.cpp"

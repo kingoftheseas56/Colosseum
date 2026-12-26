@@ -8,6 +8,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import ".." as Colosseum
+import "FeriaAddressTools.js" as LocalTools
 
 // One input for the new-tab page and the address popup in every host.
 // Suggestions stay local. Both entry points share privacy, activation and
@@ -35,14 +36,15 @@ FocusScope {
         clearSuggestions()
         address.forceActiveFocus()
         if (search) {
-            address.text = "? "
+            address.text = search === "commands" ? "> " : "? "
             address.cursorPosition = address.length
         } else {
             address.text = toolbar.currentUrl
             address.selectAll()
         }
-        addressEdited = false
+        addressEdited = search === "commands"
         initializing = false
+        if (addressEdited) updateSuggestions()
     }
     function dismiss() {
         addressEdited = false
@@ -58,7 +60,10 @@ FocusScope {
         address.text = start ? "" : toolbar.currentUrl
         initializing = false
     }
-    onSourceIdChanged: if (start) clear()
+    onSourceIdChanged: {
+        if (start) clear()
+        else if (toolbar?.addressOpen) dismiss()
+    }
     onVisibleChanged: if (!visible && start) clear()
     property var suggestionRows: []
     function clearSuggestions() {
@@ -74,6 +79,22 @@ FocusScope {
         }
         // The native store performs matching and ordering. QML only merges.
         var query = address.text.trim()
+        if (query.startsWith(">")) {
+            suggestionRows = toolbar.commands ? LocalTools.commands(toolbar.commands, query.slice(1),
+                accountStore.browserGeneration, sourceId) : []
+            if (!suggestionRows.length)
+                suggestionRows = [{source:"No command found", title:"Use ? to search the web", url:"", hint:true}]
+            suggestions.currentIndex = -1
+            return
+        }
+        if (query.startsWith("=")) {
+            const answer = LocalTools.calculate(query.slice(1))
+            suggestionRows = [{source:"Calculator", title:answer || "Enter a calculation",
+                               url:answer ? "Enter to select the answer" : "Try = (22 + 8) × 4",
+                               answer:answer, hint:!answer, generation:accountStore.browserGeneration}]
+            suggestions.currentIndex = -1
+            return
+        }
         const scope = /^@(tabs|history|bookmarks|reading)(?:\s+|$)/i.exec(query)
         if (scope) query = query.substring(scope[0].length)
         const kind = scope ? scope[1].toLowerCase() : ""
@@ -116,8 +137,22 @@ FocusScope {
     }
     function openSuggestion(index) {
         if (index < 0 || index >= suggestionRows.length || !accountStore) return
-        if (suggestionRows[index].generation !== accountStore.browserGeneration) { dismiss(); return }
         const row = suggestionRows[index]
+        if (row.hint) return
+        if (row.generation !== accountStore.browserGeneration) { dismiss(); return }
+        if (row.answer) {
+            address.text = "= " + row.answer
+            address.forceActiveFocus()
+            address.select(2, address.length)
+            return
+        }
+        if (row.command) {
+            const commands = toolbar.commands
+            dismiss()
+            if (start) clear()
+            if (commands && row.session === sourceId) commands.execute(row.command, row.session)
+            return
+        }
         dismiss()
         if (row.tabId) toolbar.tabRequested(row.tabId)
         else toolbar.addressAccepted(row.url)
@@ -136,12 +171,14 @@ FocusScope {
         selectionColor: theme.gold
         selectedTextColor: "#141207"
         placeholderTextColor: theme.inkDimmer
-        placeholderText: "Search the web or enter an address"
+        placeholderText: root.start && root.toolbar.commands && width > 430
+            ? "Search, enter an address or type > for commands" : "Search the web or enter an address"
         font.family: theme.ui
         font.pixelSize: root.start ? 16 : 13
         selectByMouse: true
         Accessible.name: "Web address"
-        Accessible.description: "Enter to open, Alt+Enter for a new tab. Search @tabs, @bookmarks, @reading or @history."
+        Accessible.description: "Enter to open, Alt+Enter for a new tab. Search @tabs, @bookmarks, @reading or @history. Use = to calculate."
+            + (root.toolbar.commands ? " Use > or press F2 for commands." : "")
         Binding on text {
             when: !root.start && !address.activeFocus && !addressMenu.visible
             value: root.toolbar.currentUrl
@@ -151,6 +188,7 @@ FocusScope {
             if (!text.trim().length) return
             if (suggestions.currentIndex >= 0)
                 root.openSuggestion(suggestions.currentIndex)
+            else if (/^[>=]/.test(text.trim())) root.openSuggestion(0)
             else if (!/^@(tabs|history|bookmarks|reading)(?:\s+|$)/i.test(text.trim())) root.toolbar.addressAccepted(text)
             else if (suggestions.count) root.openSuggestion(0)
         }
@@ -176,6 +214,7 @@ FocusScope {
             if (root.deck && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                     && (event.modifiers & Qt.AltModifier)) {
                 event.accepted = true
+                if (/^[>=]/.test(text.trim())) return
                 const row = root.suggestionRows[suggestions.currentIndex]
                 if (!row && /^@(tabs|history|bookmarks|reading)(?:\s+|$)/i.test(text.trim())) return
                 root.toolbar.newTabRequested(row ? row.url : text, !(event.modifiers & Qt.ShiftModifier))
@@ -237,7 +276,12 @@ FocusScope {
                 onTriggered: {
                     address.clear()
                     address.paste()
-                    if (address.text.trim().length) root.toolbar.addressAccepted(address.text)
+                    const input = address.text.trim()
+                    if (/^[>=]/.test(input)) {
+                        address.forceActiveFocus()
+                        root.addressEdited = true
+                        root.updateSuggestions()
+                    } else if (input) root.toolbar.addressAccepted(input)
                 }
             }
             MenuItem { objectName: root.prefix + "Delete"; text: "Delete"; enabled: address.selectedText.length > 0; onTriggered: address.remove(address.selectionStart, address.selectionEnd) }

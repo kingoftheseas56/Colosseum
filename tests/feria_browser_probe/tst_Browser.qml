@@ -134,6 +134,85 @@ Item {
                       && String(deck.activeBrowser.url) === FixtureUrl + "/book", 15000)
             compare(Sessions.activeId, blank)
         }
+        function test_quickCommands() {
+            const page = webPage("/quick")
+            page.forceActiveFocus()
+            tryCompare(page, "activeFocus", true)
+            const id = Sessions.activeId
+            const field = address()
+            const list = findChild(host(), "feriaAddressSuggestions")
+            function begin(value) {
+                keyClick(Qt.Key_F2)
+                tryCompare(field, "activeFocus", true)
+                compare(field.text, "> ")
+                tryVerify(() => list.visible && list.count >= 12)
+                field.text += value
+                tryCompare(list, "count", 1)
+            }
+            begin("task memory")
+            compare(list.model[0].command, "tasks")
+            shot("command-search")
+            keyClick(Qt.Key_Return)
+            const panel = findChild(host(), "feriaTaskManager")
+            tryCompare(panel, "opened", true)
+            panel.close()
+            tryCompare(panel, "visible", false)
+            begin("mute")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            tryCompare(page, "audioMuted", true)
+            begin("something not recognized")
+            verify(list.model[0].hint)
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Return, Qt.AltModifier)
+            compare(Sessions.browsers().length, 1)
+            compare(Sessions.activeId, id)
+            compare(String(page.url), FixtureUrl + "/quick")
+            field.text = "> private tab"
+            tryVerify(() => list.visible && !!list.itemAtIndex(0))
+            mouseClick(list.itemAtIndex(0))
+            tryVerify(() => host().newWebTab && deck.activeEntry.descriptor.privateBrowsing)
+            const start = findChild(host(), "feriaStartAddress")
+            const rows = findChild(host(), "feriaStartAddressSuggestions")
+            tryCompare(start, "activeFocus", true)
+            start.text = "> browsing history"
+            tryCompare(rows, "count", 1)
+            verify(rows.model[0].hint)
+            start.text = "> groups"
+            verify(rows.model[0].hint)
+            start.text = "> appearance"
+            tryCompare(rows, "count", 1)
+            keyClick(Qt.Key_Return)
+            tryCompare(menu(), "opened", true)
+            compare(menu().section, "settings")
+            compare(start.text, "")
+        }
+        function test_localCalculator() {
+            const id = deck.openWebTab(false, true)
+            tryVerify(() => host().newWebTab && Sessions.activeId === id)
+            const field = findChild(host(), "feriaStartAddress")
+            const rows = findChild(host(), "feriaStartAddressSuggestions")
+            tryCompare(field, "activeFocus", true)
+            for (const [text, expected] of [["4 + 10 * 2", "24"], ["(9 + 6) × 20%", "3"],
+                    ["0.1 + 0.2", "0.3"], ["2e-3 ÷ -.5", "-0.004"], ["-7 - -12", "5"],
+                    ["((23+4)*2)/3", "18"], ["10/0", ""], ["1+1(", ""], ["1 2", ""],
+                    ["alert(1)", ""], ["2**9", ""], ["3+1/0", ""], ["(", ""], ["+".repeat(200), ""]]) {
+                field.text = "= " + text
+                tryCompare(rows, "count", 1)
+                compare(rows.model[0].answer, expected, text)
+            }
+            field.text = "= page.navigate()"
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Return, Qt.AltModifier)
+            field.text = "= (29 + 3) * 4"
+            shot("calculator")
+            keyClick(Qt.Key_Return)
+            compare(field.selectedText, "128")
+            compare(Sessions.browsers().length, 1)
+            compare(String(deck.activeBrowser.url), "about:blank")
+            keyClick(Qt.Key_Escape)
+            compare(field.text, "")
+        }
         function test_standaloneBrowserAndPrivateProfile() {
             verify(findChild(world, "feriaOpenBrowser") !== null)
             keyClick(Qt.Key_T, Qt.ControlModifier)
@@ -1558,6 +1637,123 @@ Item {
             compare(page.width, deck.width)
             compare(js(page, "document.getElementById('draft').value"), "Unsent text")
         }
+        function sharePanel() { return findChild(host(), "feriaSharePage") }
+        function test_sharePage() {
+            const page = webPage("/guide?utm_source=feria&keep=1#part")
+            const panel = sharePanel()
+            const actual = String(page.url)
+            verify(panel.available)
+            page.forceActiveFocus()
+            keyClick(Qt.Key_S, Qt.ControlModifier | Qt.AltModifier)
+            tryCompare(panel, "opened", true)
+            verify(!host().browserShortcuts)
+            const field = findChild(panel.contentItem, "feriaShareUrl")
+            compare(field.text, actual)
+            const clean = findChild(panel.contentItem, "feriaCleanLink")
+            verify(clean.visible && !clean.checked)
+            mouseClick(clean)
+            tryCompare(field, "text", FixtureUrl + "/guide?keep=1#part")
+            compare(String(page.url), actual)
+            keyClick(Qt.Key_Escape)
+            tryCompare(panel, "visible", false)
+            verify(!panel.job && !panel.destination)
+            for (const bad of ["file:///file.html", "https://me@example.org/", "https://a.example/#access_token=x",
+                    "https://a.example/?sessionid=x", "javascript:alert(1)"]) verify(!panel.begin(bad, ""), bad)
+            verify(!panel.begin("https://example.org/", "not on that page"))
+            const link = "https://example.org/guide?utm_source=feria&keep=1&fbclid=xyz#part"
+            verify(panel.begin(link, ""))
+            tryCompare(panel, "opened", true)
+            compare(field.text, link)
+            compare(panel.job.removed, 2)
+            verify(!clean.checked)
+            const toggle = findChild(panel.contentItem, "feriaShowShareCode")
+            mouseClick(toggle)
+            tryCompare(panel, "hasCode", true)
+            const qr = findChild(panel.contentItem, "feriaShareCodeImage")
+            tryCompare(qr, "status", Image.Ready)
+            const original = panel.code.uri
+            mouseClick(clean)
+            tryCompare(field, "text", "https://example.org/guide?keep=1#part")
+            tryVerify(() => qr.visible && qr.status === Image.Ready && qr.width >= 112 && !!panel.code.uri
+                && panel.code.uri !== original)
+            verify(!panel.job.saveCode("file://remote/unc.png", true))
+            const path = encodeURI("file:///" + Fixture.downloadRoot + "/link.png")
+            verify(!panel.job.saveCode(path, false))
+            verify(panel.job.saveCode(path, true))
+            const bytes = new Uint8Array(Fixture.downloadedContent(Fixture.downloadRoot + "/link.png"))
+            verify(bytes.length > 100)
+            compare(bytes[18] * 256 + bytes[19], panel.code.modules * 8)
+            shot("link-code-preview")
+            if (Fixture.evidenceRoot.length)
+                verify(panel.save(encodeURI("file:///" + Fixture.evidenceRoot.replace(/\\/g, "/") + "/link-code.png")))
+            else panel.close()
+            tryCompare(panel, "visible", false)
+            compare(String(page.url), actual)
+            verify(panel.begin("https://example.org/" + "b".repeat(1024), ""))
+            tryCompare(panel, "opened", true)
+            mouseClick(toggle)
+            verify(panel.showCode && !panel.hasCode && !panel.code.uri)
+            verify(findChild(panel.contentItem, "feriaCopyShareLink").enabled)
+            panel.close()
+        }
+        function test_shareSelection() {
+            const page = webPage("/passage#earlier")
+            const panel = sharePanel()
+            const pos = js(page, `(() => {
+                const p = document.createElement("p")
+                p.textContent = "one-two & three"
+                p.style.cssText = "position:fixed;left:32px;top:120px;font:25px Arial"
+                document.body.append(p)
+                const sel = window.getSelection(), range = document.createRange()
+                range.selectNodeContents(p)
+                sel.removeAllRanges()
+                sel.addRange(range)
+                const rect = range.getBoundingClientRect()
+                return {x:rect.x + 5, y:rect.y + 7}
+            })()`)
+            wait(150)
+            mouseClick(page, pos.x, pos.y, Qt.RightButton)
+            tryCompare(page.pageMenu, "visible", true)
+            const item = page.pageMenu.entry("feriaPageMenuShare")
+            verify(item && item.visible)
+            item.triggered()
+            tryCompare(panel, "opened", true)
+            verify(panel.quote)
+            compare(panel.destination, FixtureUrl + "/passage#:~:text=one%2Dtwo%20%26%20three")
+            compare(String(page.url), FixtureUrl + "/passage#earlier")
+            panel.close()
+            tryCompare(panel, "visible", false)
+            verify(!panel.begin("", "a".repeat(513)))
+        }
+        function test_sharePrivate() {
+            const page = webPage("/a", true)
+            const panel = sharePanel()
+            mouseClick(page, 32, 76, Qt.RightButton)
+            tryCompare(page.pageMenu, "visible", true)
+            const item = page.pageMenu.entry("feriaPageMenuShare")
+            verify(item && item.visible)
+            item.triggered()
+            tryCompare(panel, "opened", true)
+            compare(panel.destination, FixtureUrl + "/b")
+            panel.showCode = true
+            tryCompare(panel, "hasCode", true)
+            const secret = Sessions.activeId
+            const generation = page.navigationGeneration
+            verify(deck.navigateSession(secret, FixtureUrl + "/private-code"))
+            tryCompare(panel, "visible", false)
+            compare(panel.job, null)
+            compare(panel.destination, "")
+            verify(!panel.showCode && !panel.code.uri)
+            tryVerify(() => page.navigationGeneration > generation && panel.available && !page.loading
+                && String(page.url) === FixtureUrl + "/private-code", 15000)
+            verify(panel.begin("", ""))
+            tryCompare(panel, "opened", true)
+            verify(deck.closePage(secret))
+            tryCompare(panel, "visible", false)
+            tryVerify(() => !deck.entries[secret], 15000)
+            compare(panel.job, null)
+            verify(!FeriaAccount.searchBrowserHistory("private-code").length)
+        }
         function capture() { return findChild(host(), "feriaPageCapture") }
         function test_captureViewport() {
             const page = webPage("/screenshot")
@@ -1648,18 +1844,22 @@ Item {
             tryCompare(menu(), "opened", true)
             const action = findChild(menu().contentItem, "feriaBrowserCapture")
             verify(action.enabled && action.visible)
+            waitForRendering(stage)
             mouseClick(action)
+            tryCompare(panel, "opened", true)
             tryVerify(() => panel.opened && panel.ready, 10000)
             resize(760, 600)
             shot("capture-private")
             compare(panel.owner, page)
+            const generation = page.navigationGeneration
             verify(deck.navigateSession(id, FixtureUrl + "/after-capture"))
             tryCompare(panel, "visible", false)
             compare(panel.job, null)
             compare(panel.address, "")
             compare(panel.owner, null)
             verify(!FeriaAccount.searchBrowserHistory("capture-secret").length)
-            tryVerify(() => page.documentReady && !page.loading && panel.available, 15000)
+            tryVerify(() => page.navigationGeneration > generation && page.documentReady && !page.loading
+                && String(page.url) === FixtureUrl + "/after-capture" && panel.available, 15000)
             verify(panel.begin())
             verify(deck.closePage(id))
             tryCompare(panel, "visible", false)

@@ -1,0 +1,228 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs as Dialogs
+import QtQuick.Layouts
+import ".." as Colosseum
+import "../account" as AccountUi
+
+Dialog {
+    id: panel
+    objectName: "feriaSharePage"
+    required property var deck
+    required property bool presented
+    signal message(string text)
+    readonly property var page: deck ? deck.activeBrowser : null
+    readonly property bool available: !!(presented && page && page.visible && page.documentReady
+        && page.siteOrigin && !page.secondaryPane && !page.loading && !page.closingSession
+        && !page.rendererLost && !page.replacementLoadPending && !deck.quiescing && !page.browserRequests?.current
+        && !page.browserRequests?.printPromptPending)
+    property var owner: null
+    property var job: null
+    property int generation: -1
+    property int documentId: -1
+    property string sourceUrl: ""
+    property bool quote: false
+    property bool showCode: false
+    property var code: ({})
+    property string problem: ""
+    readonly property bool current: !!(available && owner === page && deck.accountStore
+        && generation === deck.accountStore.browserGeneration
+        && documentId === page.navigationGeneration && sourceUrl === String(page.url))
+    readonly property bool strip: !!(job && job.removed && clean.checked)
+    readonly property string destination: current && job ? (strip ? job.clean : job.original) : ""
+    readonly property bool hasCode: !!(current && job && showCode && code.uri)
+    function begin(target, selection) {
+        if (!available || visible || job) return false
+        owner = page
+        generation = deck.accountStore.browserGeneration
+        documentId = page.navigationGeneration
+        sourceUrl = String(page.url)
+        quote = !!selection
+        job = current ? deck.policy.sharePage(page, target || "", selection || "") : null
+        if (!job) { release(); return false }
+        clean.checked = false
+        open()
+        return true
+    }
+    function discardLink() {
+        if (picker.visible) picker.close()
+        const previous = job
+        job = null
+        if (previous) previous.discard()
+        code = {}
+        showCode = false
+        problem = ""
+    }
+    function release() {
+        discardLink()
+        owner = null
+        sourceUrl = ""
+        generation = documentId = -1
+    }
+    function refresh() {
+        problem = ""
+        code = current && job && showCode ? job.makeCode(strip) : {}
+    }
+    function copy(image) {
+        if (!current || !job) return
+        if (image ? !hasCode || !job.copyCode(strip) : !job.copyLink(strip)) {
+            problem = "Couldn’t copy to the clipboard."
+            return
+        }
+        close()
+        message(image ? "QR code copied." : "Link copied.")
+    }
+    function save(url) {
+        if (!hasCode || !visible || !job.saveCode(url, strip)) {
+            problem = "Choose a writable local PNG file."
+            return false
+        }
+        close()
+        message("QR code saved.")
+        return true
+    }
+    onStripChanged: if (job) refresh()
+    onShowCodeChanged: refresh()
+    // Remove the link and image immediately. Reset the properties tracked
+    // by current when the panel closes, outside this binding evaluation.
+    onCurrentChanged: if (!current && (visible || job)) {
+        discardLink()
+        Qt.callLater(function() { if (panel.visible && !panel.job) panel.close() })
+    }
+    onOpened: copyButton.forceActiveFocus()
+    onClosed: {
+        const restore = current
+        release()
+        if (restore && available) page.forceActiveFocus()
+    }
+    Binding {
+        target: panel.owner ? panel.owner.pageTools : null
+        property: "suspended"
+        value: true
+        when: panel.visible && !!panel.owner
+    }
+    Dialogs.FileDialog {
+        id: picker
+        title: "Save QR code"
+        nameFilters: ["PNG image (*.png)"]
+        defaultSuffix: "png"
+        fileMode: Dialogs.FileDialog.SaveFile
+        onAccepted: if (panel.visible && panel.hasCode) panel.save(selectedFile)
+    }
+    modal: true
+    focus: true
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    width: Math.min(510, Math.max(0, parent ? parent.width - 26 : 510))
+    height: Math.min(body.implicitHeight + 40, Math.max(0, parent ? parent.height - 28 : 620))
+    x: parent ? Math.round((parent.width - width) / 2) : 0
+    y: parent ? Math.round((parent.height - height) / 2) : 0
+    padding: 20
+    Colosseum.Theme { id: theme }
+    background: Rectangle { color: theme.biblioWashTop; radius: 18; border.color: theme.edge }
+    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.48) }
+    component Action: AccountUi.AccountButton {
+        variant: "secondary"
+        implicitWidth: Math.max(64, contentItem.implicitWidth + 24)
+        implicitHeight: 36
+    }
+    component Label: Text {
+        Layout.fillWidth: true
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        font.family: theme.ui
+        font.pixelSize: 13
+        color: theme.inkDim
+    }
+    contentItem: ColumnLayout {
+        id: body
+        spacing: 12
+        Label {
+            text: panel.quote ? "Link to highlighted text" : "Share link"
+            font.family: theme.display
+            font.pixelSize: 26
+            color: theme.ink
+        }
+        TextField {
+            id: linkField
+            objectName: "feriaShareUrl"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            implicitHeight: 38
+            readOnly: true
+            selectByMouse: true
+            leftPadding: 10; rightPadding: 10
+            Accessible.name: "Destination"
+            text: panel.destination
+            onTextChanged: cursorPosition = 0
+            color: theme.ink
+            font.family: theme.ui
+            font.pixelSize: 13
+            background: Rectangle { radius: 8; color: theme.glassTint; border.color: linkField.activeFocus ? theme.gold : theme.edge }
+        }
+        FeriaBrowserCheckBox {
+            id: clean
+            objectName: "feriaCleanLink"
+            visible: !!(panel.job && panel.job.removed)
+            text: "Remove known tracking parameters (" + (panel.job ? panel.job.removed : 0) + ")"
+        }
+        Label {
+            visible: panel.quote
+            text: "The link includes the selected words. Highlights depend on the page and browser."
+        }
+        Item {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 238
+            Layout.minimumHeight: 112
+            visible: panel.hasCode
+            Image {
+                objectName: "feriaShareCodeImage"
+                anchors.centerIn: parent
+                readonly property int modules: panel.code.modules || 1
+                width: Math.floor(Math.min(parent.width, parent.height) / modules) * modules
+                height: width
+                smooth: false
+                cache: false
+                source: panel.hasCode ? panel.code.uri : ""
+                Accessible.role: Accessible.Graphic
+                Accessible.name: "QR code for the displayed address"
+            }
+        }
+        RowLayout {
+            visible: panel.hasCode
+            Layout.alignment: Qt.AlignHCenter
+            spacing: 10
+            Action { objectName: "feriaCopyShareCode"; text: "Copy image"; onClicked: panel.copy(true) }
+            Action { objectName: "feriaSaveShareCode"; text: "Save PNG"; onClicked: picker.open() }
+        }
+        Label {
+            visible: panel.showCode && !panel.hasCode
+            text: "This link can’t fit in a readable QR code. Copy the link instead."
+        }
+        Label {
+            color: panel.problem ? theme.gold : theme.inkDim
+            text: panel.problem || (panel.page && panel.page.temporarySettings
+                ? "Private tab. Saved images and clipboard copies can outlast this session."
+                : "Check the address before sharing. QR codes are generated on this device.")
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Action {
+                objectName: "feriaShowShareCode"
+                text: panel.showCode ? "Hide QR code" : "Show QR code"
+                onClicked: panel.showCode = !panel.showCode
+            }
+            Item { Layout.fillWidth: true }
+            Action { objectName: "feriaShareClose"; text: "Close"; variant: "link"; onClicked: panel.close() }
+            Action {
+                id: copyButton
+                objectName: "feriaCopyShareLink"
+                text: "Copy link"
+                variant: "primary"
+                enabled: !!panel.destination
+                onClicked: panel.copy(false)
+            }
+        }
+    }
+}

@@ -151,6 +151,8 @@ QUrl FeriaBrowserPolicy::omniboxUrl(const QString &text, const QString &searchEn
     if (invalidAddressInput(text)) return {};
     const QString input = text.trimmed();
     if (input.isEmpty() || input.startsWith('/') || input.startsWith('\\')) return {};
+    // Browser commands and calculator input are local, even if incomplete.
+    if (input.startsWith('>') || input.startsWith('=')) return {};
     // Ctrl+K enters explicit search mode, including for domain-shaped terms.
     const bool forceSearch = input.startsWith('?');
     const QString term = forceSearch ? input.mid(1).trimmed() : input;

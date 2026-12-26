@@ -25,6 +25,10 @@ add_library(feria_discovery STATIC
     FeriaReaderVoice.cpp
     FeriaPageCapture.cpp
     FeriaSiteCookies.cpp
+    FeriaSharePage.cpp
+    FeriaShareLink.h
+    FeriaPageImage.h
+    ../third_party/qrcodegen/qrcodegen.cpp
     FeriaRequestFilter.cpp
     FeriaRequestRules.h
     FeriaBrowserOperations.h

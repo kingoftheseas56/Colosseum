@@ -30,6 +30,8 @@ Item {
         onDownloadsRequested: if (deck) deck.showDownloads()
         readerAvailable: readingPane.available
         captureAvailable: capturePane.available
+        shareAvailable: sharePane.available
+        onShareRequested: root.sharePage("", "")
         onCaptureRequested: root.capturePage()
         inspectorAvailable: root.canInspect
         onTasksRequested: taskPanel.open()
@@ -90,6 +92,32 @@ Item {
         root.optionsOpen = false
         navigationBar.hideAddress()
         if (!readingPane.read()) root.controller.setToast("Reading mode is unavailable on this page.")
+    }
+    FeriaSharePage {
+        id: sharePane
+        parent: Overlay.overlay
+        deck: root.retained ? root.controller.browserDeck : null
+        presented: root.webTab && root.visible && !root.fullScreenActive && !root.controller.browserSuppressed
+        onMessage: text => root.controller.setToast(text)
+    }
+    Binding {
+        target: root.retained ? root.browserItem : null
+        property: "shareAvailable"
+        value: sharePane.available
+        when: root.retained && !!root.browserItem
+    }
+    function sharePage(target, quote) {
+        optionsOpen = false
+        navigationBar.hideAddress()
+        if (!sharePane.begin(target, quote))
+            controller.setToast(quote ? "Select a short passage in one paragraph on a shareable page."
+                                      : "Sharing is unavailable for this address.")
+    }
+    Shortcut {
+        sequence: "Ctrl+Alt+S"
+        autoRepeat: false
+        enabled: root.browserShortcuts && sharePane.available
+        onActivated: root.sharePage("", "")
     }
     FeriaPageCapture {
         id: capturePane
@@ -182,13 +210,27 @@ Item {
     readonly property bool browserShortcuts: root.visible && root.retained && !root.fullScreenActive
         && !root.controller.browserSuppressed
         && !browserMenu.visible && !privacyDialog.visible && !readingPane.visible && !taskPanel.visible && !mediaPanel.visible
-        && !capturePane.visible && !root.browserItem?.browserRequests?.printPromptPending
+        && !capturePane.visible && !sharePane.visible && !root.browserItem?.browserRequests?.printPromptPending
         && !root.controller.browserDeck.embeddedConsent
     function focusStart() {
         if (newWebTab && root.visible && !browserMenu.visible && !navigationBar.popupOpen && !root.optionsOpen)
             startField.forceActiveFocus()
     }
     onNewWebTabChanged: if (newWebTab) Qt.callLater(root.focusStart)
+    FeriaQuickCommands {
+        id: quickCommands
+        host: root
+        menu: browserMenu
+        tasks: taskPanel
+        privacy: privacyDialog
+        library: siteSidebarSlot
+    }
+    Shortcut {
+        sequence: "F2"
+        autoRepeat: false
+        enabled: root.browserShortcuts && root.webTab
+        onActivated: root.showAddress("commands")
+    }
     function showAddress(search) {
         if (!root.visible || root.fullScreenActive) return
         root.revealToolbarForAction()
@@ -932,6 +974,7 @@ Item {
             }
             FeriaBrowserToolbar {
                 id: navigationBar
+                commands: root.webTab ? quickCommands : null
                 compact: root.webTab && strip.width < 720
                 Layout.preferredWidth: implicitWidth
                 Layout.minimumWidth: implicitWidth
@@ -1225,6 +1268,7 @@ Item {
     Connections {
         target: root.browserItem
         function onReadRequested() { root.readPage() }
+        function onShareRequested(address, quote) { root.sharePage(address, quote) }
         function onInspectRequested() { root.inspect(true) }
         function onViewSourceRequested() { root.inspect(false, true) }
         function onCaptureProtectionChanged(blocked, visitToken) {

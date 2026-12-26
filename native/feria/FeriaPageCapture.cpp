@@ -1,15 +1,10 @@
 #include "FeriaBrowserPolicy.h"
 
-#include <QClipboard>
-#include <QDir>
-#include <QFileInfo>
-#include <QGuiApplication>
-#include <QImage>
+#include "FeriaPageImage.h"
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickItemGrabResult>
 #include <QQuickWindow>
-#include <QSaveFile>
 
 namespace {
 class PageCapture final : public QObject
@@ -41,28 +36,11 @@ public:
     bool failed() const { return !m_result || (m_pixels.isValid() && m_preview.isEmpty()); }
     Q_INVOKABLE bool copy(const QRect &area) const
     {
-#ifndef QT_NO_CLIPBOARD
-        const auto image = crop(area);
-        if (!image.isNull() && QGuiApplication::clipboard()) {
-            QGuiApplication::clipboard()->setImage(image);
-            return true;
-        }
-#else
-        Q_UNUSED(area)
-#endif
-        return false;
+        return FeriaPageImage::copy(crop(area));
     }
     Q_INVOKABLE bool save(const QUrl &url, const QRect &area) const
     {
-        if (!live() || !url.isLocalFile() || !url.authority().isEmpty()
-            || url.hasQuery() || url.hasFragment()) return false;
-        const auto path = QDir::fromNativeSeparators(url.toLocalFile());
-        if (!path.endsWith(".png", Qt::CaseInsensitive) || !m_policy->canOpenDownload(path)
-            || QFileInfo(path).isSymLink()) return false;
-        const auto image = crop(area);
-        if (image.isNull()) return false;
-        QSaveFile target(path);
-        return target.open(QIODevice::WriteOnly) && image.save(&target, "PNG") && target.commit();
+        return live() && FeriaPageImage::save(m_policy, url, crop(area));
     }
     Q_INVOKABLE void discard()
     {
@@ -84,9 +62,7 @@ private:
     {
         return m_policy && m_item && m_result && m_work
             && m_policy->runtime()->ownsRequest(m_item, m_work)
-            && m_item->isVisible() && m_item->property("url").toUrl() == m_url
-            && m_item->property("documentReady").toBool()
-            && !m_item->property("closingSession").toBool();
+            && FeriaPageImage::currentPage(m_item) && m_item->property("url").toUrl() == m_url;
     }
     QImage crop(const QRect &area) const
     {
@@ -109,10 +85,7 @@ private:
 QObject *FeriaBrowserPolicy::capturePage(QObject *view) const
 {
     auto *item = qobject_cast<QQuickItem *>(view);
-    if (!item || !m_runtime->hasView(item) || !item->isVisible() || !item->window()
-        || !item->window()->isVisible() || !view->property("documentReady").toBool()
-        || view->property("closingSession").toBool() || view->property("rendererLost").toBool()
-        || view->property("secondaryPane").toBool()) return nullptr;
+    if (!FeriaPageImage::currentPage(item) || !m_runtime->hasView(item)) return nullptr;
     const auto url = view->property("url").toUrl();
     if (url.scheme() != "https" && url.scheme() != "http") return nullptr;
     const auto size = item->size() * item->window()->effectiveDevicePixelRatio();

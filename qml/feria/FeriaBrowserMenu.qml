@@ -108,6 +108,8 @@ Dialog {
     signal readRequested()
     property bool captureAvailable: false
     signal captureRequested()
+    property bool shareAvailable: false
+    signal shareRequested()
     property bool inspectorAvailable: false
     signal inspectorRequested()
     signal tasksRequested()
@@ -430,6 +432,15 @@ Dialog {
                 helpText: "Capture visible page (Ctrl+Shift+S)"
                 enabled: root.captureAvailable
                 onClicked: { root.close(); root.captureRequested() }
+            }
+            HubButton {
+                objectName: "feriaBrowserShare"
+                visible: root.providerId === "browser"
+                enabled: root.shareAvailable
+                Layout.fillWidth: true
+                text: "Share"
+                Accessible.name: "Share link or QR code (Ctrl+Alt+S)"
+                onClicked: { root.close(); root.shareRequested() }
             }
             HubButton {
                 objectName: "feriaBrowserDownloads"
