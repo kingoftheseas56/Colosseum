@@ -13,6 +13,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from harness.captures import print_capture
+
 def add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--root", default=argparse.SUPPRESS)
     parser.add_argument("--map", default=argparse.SUPPRESS)
@@ -86,6 +88,11 @@ def build_parser() -> argparse.ArgumentParser:
     check_p.add_argument("--desktop", action="store_true")
 
     sub.add_parser("journeys", parents=[common], add_help=True)
+    capture_p = sub.add_parser("capture", parents=[common], help="Look up a saved Developer Tools capture by ID.")
+    capture_p.add_argument("capture", help="Capture ID or part of it, a path to any of its files, or 'latest'.")
+    capture_p.add_argument("--at", metavar="X,Y", help="Elements under this screenshot pixel, smallest first.")
+    capture_p.add_argument("--find", metavar="TEXT", help="Elements whose component, name or source file contains TEXT.")
+    capture_p.add_argument("--source", metavar="PATH", help="Whether a source file changed since the capture.")
     journey_p = sub.add_parser("journey", parents=[common], add_help=True)
     journey_p.add_argument("selector", nargs="?")
     journey_p.add_argument("--run-id")
@@ -335,6 +342,8 @@ def emit(payload: dict[str, Any], json_mode: bool) -> None:
             summary = runner_summary_line(str(data.get("stdout") or ""))
             if summary:
                 print(f"summary: {summary}")
+    elif command == "capture":
+        print_capture(data)
     elif command == "journeys":
         print(
             f"journeys: {data.get('count')} "

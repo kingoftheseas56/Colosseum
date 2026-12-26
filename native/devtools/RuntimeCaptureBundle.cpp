@@ -70,6 +70,68 @@ QRectF box(const QJsonObject &o) {
     return {o.value(QStringLiteral("x")).toDouble(), o.value(QStringLiteral("y")).toDouble(),
             o.value(QStringLiteral("width")).toDouble(), o.value(QStringLiteral("height")).toDouble()};
 }
+// The named parts of the screen, largest first: enough to pick one to look up.
+QVector<QJsonObject> namedElements(const QJsonObject &scene) {
+    QVector<QJsonObject> result;
+    for (const auto &entry : scene.value(QStringLiteral("elements")).toArray()) {
+        const auto element = entry.toObject();
+        const QRectF rect = box(element.value(QStringLiteral("rect")).toObject());
+        if (element.value(QStringLiteral("sourceFile")).toString().isEmpty()
+            || element.value(QStringLiteral("objectName")).toString().isEmpty()
+            || !element.value(QStringLiteral("enabled")).toBool(true)
+            || rect.width() < 20 || rect.height() < 20) continue;
+        result.append(element);
+    }
+    std::stable_sort(result.begin(), result.end(), [](const auto &a, const auto &b) {
+        const auto x = box(a.value(QStringLiteral("rect")).toObject());
+        const auto y = box(b.value(QStringLiteral("rect")).toObject());
+        return x.width()*x.height() > y.width()*y.height();
+    });
+    if (result.size() > 40) result.resize(40);
+    return result;
+}
+QJsonObject compactScene(const QJsonObject &scene) {
+    QJsonArray elements;
+    for (const auto &element : namedElements(scene)) {
+        const auto rect = box(element.value(QStringLiteral("rect")).toObject());
+        const auto line = element.value(QStringLiteral("source")).toObject().value(QStringLiteral("declarationLine"));
+        const QString name = element.value(QStringLiteral("objectName")).toString();
+        elements.append(QStringLiteral("%1%2 | %3%4 | %5,%6 %7x%8")
+            .arg(element.value(QStringLiteral("component")).toString(),
+                 name.isEmpty() ? QString() : QLatin1Char('#') + name,
+                 element.value(QStringLiteral("sourceFile")).toString(),
+                 line.isDouble() ? QLatin1Char(':') + QString::number(line.toInt()) : QString())
+            .arg(rect.x()).arg(rect.y()).arg(rect.width()).arg(rect.height()));
+    }
+    return {{QStringLiteral("elementsInEvidence"), scene.value(QStringLiteral("count"))},
+            {QStringLiteral("truncated"), scene.value(QStringLiteral("truncated"))},
+            {QStringLiteral("namedElements"), elements}};
+}
+// capture.json is what an agent reads; everything else stays in the evidence file,
+// frozen at capture time, and is looked up by capture ID.
+QJsonObject compactIndex(QJsonObject metadata, const QJsonObject &evidence) {
+    metadata.insert(QStringLiteral("schema"), QStringLiteral("colosseum.capture.v2"));
+    metadata.insert(QStringLiteral("evidence"), evidence);
+    metadata.insert(QStringLiteral("lookup"), QStringLiteral("python harness.py capture %1 [--at X,Y] [--find TEXT] [--source PATH]")
+        .arg(metadata.value(QStringLiteral("captureId")).toString()));
+    auto build = metadata.value(QStringLiteral("build")).toObject();
+    build.remove(QStringLiteral("sourceFiles"));
+    metadata.insert(QStringLiteral("build"), build);
+    auto context = metadata.value(QStringLiteral("context")).toObject();
+    const auto shell = context.take(QStringLiteral("shellEscape")).toObject();
+    QJsonObject active;
+    for (auto it = shell.begin(); it != shell.end(); ++it)
+        if (it.value().toVariant().toBool()) active.insert(it.key(), it.value());
+    context.insert(QStringLiteral("active"), active);
+    metadata.insert(QStringLiteral("context"), context);
+    for (const auto *key : {"scene", "endScene"})
+        if (metadata.contains(QLatin1String(key)))
+            metadata.insert(QLatin1String(key), compactScene(metadata.value(QLatin1String(key)).toObject()));
+    auto diary = metadata.value(QStringLiteral("diary")).toObject();
+    diary.insert(QStringLiteral("events"), diary.value(QStringLiteral("events")).toArray().size());
+    metadata.insert(QStringLiteral("diary"), diary);
+    return metadata;
+}
 }
 
 bool RuntimeCaptureBundle::allowMode(const QString &mode, QString *error, QQuickWindow *window) {
@@ -252,6 +314,13 @@ RuntimeCaptureBundle::SavedPaths RuntimeCaptureBundle::saveScreenshot(
     }
     for (const auto &entry : artifacts) if (entry.toObject().isEmpty()) return {};
     metadata.insert(QStringLiteral("artifacts"),artifacts);
+    if (bug) {
+        const QString evidenceName = QStringLiteral("evidence.json");
+        if (!writeBytes(path(evidenceName),QJsonDocument(metadata).toJson(QJsonDocument::Compact))) return {};
+        const auto evidence = artifact(path(evidenceName),QStringLiteral("evidence"));
+        if (evidence.isEmpty()) return {};
+        metadata = compactIndex(metadata,evidence);
+    }
     if (!writeBytes(path(manifestName),QJsonDocument(metadata).toJson(QJsonDocument::Indented))) return {};
     const QString name = QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"))
         + QLatin1Char('-') + metadata.value(QStringLiteral("captureId")).toString();
@@ -268,7 +337,9 @@ RuntimeCaptureBundle::SavedPaths RuntimeCaptureBundle::saveVideo(
     stripMarketingDebugData(metadata);
     const QString manifestPath = destination + QStringLiteral(".capture.json");
     const QString diaryPath = destination + QStringLiteral(".diary.txt");
-    if (QFile::exists(destination) || QFile::exists(manifestPath) || QFile::exists(diaryPath)) {
+    const QString evidencePath = destination + QStringLiteral(".evidence.json");
+    if (QFile::exists(destination) || QFile::exists(manifestPath) || QFile::exists(diaryPath)
+        || QFile::exists(evidencePath)) {
         if (error) *error = QStringLiteral("Capture destination already exists");
         return {};
     }
@@ -289,15 +360,26 @@ RuntimeCaptureBundle::SavedPaths RuntimeCaptureBundle::saveVideo(
         artifacts.append(entry);
     }
     metadata.insert(QStringLiteral("artifacts"),artifacts);
+    if (bug) {
+        QJsonObject evidence;
+        if (writeBytes(evidencePath,QJsonDocument(metadata).toJson(QJsonDocument::Compact)))
+            evidence = artifact(evidencePath,QStringLiteral("evidence"));
+        if (evidence.isEmpty()) {
+            QFile::remove(diaryPath); QFile::remove(evidencePath);
+            if (error) *error = QStringLiteral("Could not save video evidence");
+            return {};
+        }
+        metadata = compactIndex(metadata,evidence);
+    }
     // Unique names + commit marker avoid admitting a partial clip as evidence.
     if (!QFile::rename(temporaryVideo,destination)) {
-        if (bug) QFile::remove(diaryPath);
+        if (bug) { QFile::remove(diaryPath); QFile::remove(evidencePath); }
         if (error) *error = QStringLiteral("Could not publish video");
         return {};
     }
     if (!writeBytes(manifestPath,QJsonDocument(metadata).toJson(QJsonDocument::Indented))) {
         QFile::remove(destination);
-        if (bug) QFile::remove(diaryPath);
+        if (bug) { QFile::remove(diaryPath); QFile::remove(evidencePath); }
         if (error) *error = QStringLiteral("Could not publish video capture manifest");
         return {};
     }

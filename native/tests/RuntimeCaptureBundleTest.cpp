@@ -74,6 +74,41 @@ private slots:
         QVERIFY(!fields.contains(QStringLiteral("url")));
     }
 
+    void bugManifestIsCompactAndEvidenceIsComplete() {
+        QTemporaryDir folder; QVERIFY(folder.isValid());
+        QImage image(200,120,QImage::Format_RGB32); image.fill(Qt::black);
+        auto full=fixture(QStringLiteral("bug"));
+        const QJsonObject card{{QStringLiteral("sourceFile"),QStringLiteral("qml/Card.qml")},
+            {QStringLiteral("component"),QStringLiteral("Card")},{QStringLiteral("objectName"),QStringLiteral("card")},
+            {QStringLiteral("source"),QJsonObject{{QStringLiteral("declarationLine"),12}}},
+            {QStringLiteral("rect"),QJsonObject{{QStringLiteral("x"),20},{QStringLiteral("y"),20},
+                {QStringLiteral("width"),60},{QStringLiteral("height"),40}}}};
+        QJsonObject unnamed=card; unnamed.remove(QStringLiteral("objectName"));
+        auto scene=full.value(QStringLiteral("scene")).toObject();
+        scene.insert(QStringLiteral("elements"),QJsonArray{card,unnamed});
+        scene.insert(QStringLiteral("count"),2);
+        full.insert(QStringLiteral("scene"),scene);
+        full.insert(QStringLiteral("context"),QJsonObject{{QStringLiteral("shellEscape"),
+            QJsonObject{{QStringLiteral("bookActive"),true},{QStringLiteral("playerOpen"),false}}}});
+        const auto paths=RuntimeCaptureBundle::saveScreenshot(image,full,folder.path());
+        const auto index=readJson(paths.manifest);
+        QCOMPARE(index.value(QStringLiteral("schema")).toString(),QStringLiteral("colosseum.capture.v2"));
+        QVERIFY(!index.value(QStringLiteral("build")).toObject().contains(QStringLiteral("sourceFiles")));
+        QCOMPARE(index.value(QStringLiteral("scene")).toObject().value(QStringLiteral("namedElements")).toArray(),
+                 QJsonArray{QStringLiteral("Card#card | qml/Card.qml:12 | 20,20 60x40")});
+        const QJsonObject active{{QStringLiteral("bookActive"),true}};
+        QCOMPARE(index.value(QStringLiteral("context")).toObject().value(QStringLiteral("active")).toObject(),active);
+        const auto entry=index.value(QStringLiteral("evidence")).toObject();
+        QFile file(QFileInfo(paths.manifest).dir().filePath(entry.value(QStringLiteral("path")).toString()));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto bytes=file.readAll();
+        QCOMPARE(QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex()),
+                 entry.value(QStringLiteral("sha256")).toString());
+        const auto evidence=QJsonDocument::fromJson(bytes).object();
+        for (const auto *key : {"build","scene","context","diary"})
+            QCOMPARE(evidence.value(QLatin1String(key)),full.value(QLatin1String(key)));
+    }
+
     void marketingDoesNotExportDebugData() {
         QTemporaryDir folder; QVERIFY(folder.isValid());
         QImage image(200,120,QImage::Format_RGB32); image.fill(Qt::black);
@@ -90,6 +125,7 @@ private slots:
         const QDir output(QFileInfo(manifest).absolutePath());
         QVERIFY(!output.exists(QStringLiteral("labeled.png")));
         QVERIFY(!output.exists(QStringLiteral("diary.txt")));
+        QVERIFY(!output.exists(QStringLiteral("evidence.json")));
     }
     void labelsConvertLogicalPixelsExactlyOnce() {
         QImage image(400,240,QImage::Format_RGB32); image.fill(Qt::black); image.setDevicePixelRatio(2);
@@ -132,6 +168,9 @@ private slots:
             QDir::toNativeSeparators(destination + QStringLiteral(".diary.txt"))};
         for (const QString &path : expected)
             QVERIFY(QFileInfo(path).isFile());
+        QVERIFY(readJson(destination + QStringLiteral(".evidence.json")).value(QStringLiteral("build"))
+                    .toObject().contains(QStringLiteral("sourceFiles")));
+        QVERIFY(!readJson(paths.manifest).value(QStringLiteral("build")).toObject().contains(QStringLiteral("sourceFiles")));
         paths.copyToClipboard();
         QCOMPARE(QGuiApplication::clipboard()->text().split(u'\n'), expected);
     }

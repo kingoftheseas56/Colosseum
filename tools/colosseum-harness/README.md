@@ -131,6 +131,21 @@ limits still matter. Native client approvals remain in force.
 Local state lives under ignored `artifacts/harness-consultations/` and
 `artifacts/harness-runs/`. Credentials and personal agent instructions do not belong there.
 
+## Saved captures
+
+Developer Tools saves a bug capture as `labeled.png`, `screenshot.png`, `diary.txt`, a small
+`capture.json` and the complete `evidence.json`. Look at `labeled.png`, then ask for the rest:
+
+```sh
+python harness.py capture latest
+python harness.py capture 379623f8 --at 640,410
+python harness.py capture 379623f8 --find Card --source qml/Home.qml
+```
+
+The ID can be partial, and a path to any file in the capture works too. `--at` takes pixels in
+the screenshot. Answers come from the saved evidence, not the running app, and captures made
+before the split work the same way. Do not read `evidence.json`, or an older `capture.json`, whole.
+
 ## Tool surface
 
 The MCP bridge preserves the original operations and adds capability discovery:

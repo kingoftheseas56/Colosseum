@@ -25,6 +25,7 @@ from harness.receipts import (
     _run_receipt_path, _run_source_identity, _write_run_receipt, bind_run_session,
     create_run_receipt, load_run_receipt, prepare_run_verification,
 )
+from harness.captures import inspect_capture
 from harness.intelligence import (
     entry_aliases, entry_path_records, entry_paths, inspect_map, inspect_suggestions,
     load_map, map_basis, map_entries, map_freshness, rank_path_candidates,
@@ -594,6 +595,8 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
                 "selectedTests": item.get("selectedTests", []),
             }],
         )
+    if command == "capture":
+        return envelope(command, root, data=inspect_capture(root, ns.capture, at=ns.at, find=ns.find, source=ns.source))
     if command == "journeys":
         journeys = discover_journeys(root)
         invalid = [item for item in journeys if not item.get("valid", True)]

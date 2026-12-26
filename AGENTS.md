@@ -89,6 +89,8 @@ python harness.py context-for-task "describe the change" --path qml/Main.qml --s
 - Commit only changes belonging to the current task, using a branch or fork authorized for the work.
 - Push task commits to `origin` on the authorized working branch when publication is authorized. When GitHub requires checks for `master`, push a task branch and use a pull request into `master`. Never force-push.
 - Do not reset, clean, stash, rewrite history, or discard unrelated changes to simplify a task.
+- Screenshots are evidence: look at the fewest that answer the question. For a Developer Tools capture, open `labeled.png` and use `python harness.py capture <id>`; never read its evidence JSON whole.
+- Read the relevant function or section of a source file first and widen only when needed.
 - Do not commit credentials, tokens, machine-specific paths, local databases, caches, logs, screenshots, or build output unless they are intentional repository artifacts.
 
 ## Verification
