@@ -207,7 +207,10 @@ WebEngineView {
             notifySafeToDestroy()
         }
     }
-    function evaluateJavaScript(script, callback, worldId) {
+    // Both runJavaScript and printToPdf deliver a JavaScript value through
+    // Qt WebEngine. Destroying the view while Qt still owes either callback
+    // can crash in QJSEngine during adapter destruction on Qt 6.11.1.
+    function startEngineCallback(callback, start) {
         if (closingSession || adoptingWindowRequest || rendererLost) return false
         if (lifecycleState !== WebEngineView.LifecycleState.Active) return false
         var work = runtime.admitWork(browser, "script")
@@ -217,9 +220,25 @@ WebEngineView {
         pending[ticket.id] = ticket
         javascriptTickets = pending
         var deliver = JavaScript.resultCallback(ticket)
-        if (worldId === undefined) runJavaScript(script, deliver)
-        else runJavaScript(script, worldId, deliver)
+        try {
+            start(deliver)
+        } catch (error) {
+            JavaScript.invalidate(ticket)
+            finishJavaScript(ticket, undefined, null)
+            return false
+        }
         return true
+    }
+    function evaluateJavaScript(script, callback, worldId) {
+        return startEngineCallback(callback, function(deliver) {
+            if (worldId === undefined) browser.runJavaScript(script, deliver)
+            else browser.runJavaScript(script, worldId, deliver)
+        })
+    }
+    function renderPdf(callback, size, orientation) {
+        return startEngineCallback(callback, function(deliver) {
+            browser.printToPdf(deliver, size, orientation)
+        })
     }
     function prepareForClose(engineTerminal) {
         if (closingSession) return

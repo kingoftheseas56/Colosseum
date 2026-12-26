@@ -1408,6 +1408,102 @@ Item {
             compare(new Uint8Array(Fixture.downloadedContent(path)).length, size)
             owner.panelOpen = false
         }
+        function test_printPreviewAndPageSetup() {
+            open("/print")
+            const page = deck.activeBrowser
+            const requests = page.browserRequests
+            const path = Fixture.downloadRoot + "/layout.pdf"
+            const file = deck.downloads.fileUrl(path)
+            const before = page.settings.printElementBackgrounds
+            keyClick(Qt.Key_P, Qt.ControlModifier)
+            tryVerify(() => requests.printPanel && requests.printPanel.opened)
+            tryVerify(() => !!requests.printDocument || !!requests.printError, 20000)
+            compare(requests.printError, "")
+            const panel = requests.printPanel
+            const sheet = findChild(panel.contentItem, "feriaPrintSheet")
+            tryVerify(() => sheet.sourceSize.width > 0, 10000)
+            verify(sheet.width > 600)
+            waitForRendering(stage)
+            shot("print-portrait")
+            const noGraphics = grabImage(sheet)
+            verify(noGraphics.red(noGraphics.width >> 1, noGraphics.height >> 1) > 230)
+            verify(sheet.sourceSize.height > sheet.sourceSize.width)
+            verify(panel.pageCount >= 2)
+            verify(panel.document.acceptsPages(""))
+            verify(panel.document.acceptsPages("1-2"))
+            verify(!panel.document.acceptsPages("1-"))
+            verify(!panel.document.acceptsPages("2-1"))
+            verify(!panel.document.acceptsPages("0"))
+            verify(!panel.document.acceptsPages("1, 5000"))
+            verify(!panel.document.print("no such device", "1", 1, false))
+            const stray = deck.runtime.admitWork(page, "script")
+            verify(stray > 0)
+            compare(FeriaBrowserPolicy.createPrintDocument(page, stray, new Uint8Array(0).buffer), null)
+            deck.runtime.releaseWork(stray)
+            waitForRendering(stage)
+            mouseClick(findChild(panel.contentItem, "feriaPrintNext"))
+            tryCompare(panel, "page", 2)
+            const layout = findChild(panel.contentItem, "feriaPrintLayout")
+            layout.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            tryCompare(layout, "currentIndex", 1)
+            tryVerify(() => !panel.waiting && sheet.sourceSize.height > 0
+                    && sheet.sourceSize.height < sheet.sourceSize.width, 20000)
+            mouseClick(findChild(panel.contentItem, "feriaPrintGraphics"))
+            tryVerify(() => !panel.waiting && !!panel.document && sheet.sourceSize.width > 0, 20000)
+            compare(page.settings.printElementBackgrounds, before)
+            verify(panel.canSubmit && !panel.usePrinter)
+            mouseClick(findChild(panel.contentItem, "feriaPrintPrevious"))
+            tryCompare(panel, "page", 1)
+            shot("print-preview")
+            const withGraphics = grabImage(sheet)
+            verify(withGraphics.red(withGraphics.width >> 1, withGraphics.height >> 1) < 70)
+            resize(760, 540)
+            tryVerify(() => sheet.width >= 350)
+            shot("print-compact")
+            verify(!requests.savePrint(file + ".exe"))
+            verify(!requests.savePrint("https://example.org/report.pdf"))
+            verify(requests.savePrint(file))
+            tryCompare(requests, "printPromptPending", false)
+            const pdf = new Uint8Array(Fixture.downloadedContent(path))
+            verify(pdf.length > 500)
+            compare(String.fromCharCode(pdf[0], pdf[1], pdf[2], pdf[3]), "%PDF")
+        }
+        function test_closingDuringPdfGeneration() {
+            open("/print-close", true)
+            const page = deck.activeBrowser
+            const before = page.pendingJavaScript
+            let delivered = false
+            verify(page.renderPdf(() => { delivered = true }, WebEngineView.A4, WebEngineView.Portrait))
+            compare(page.pendingJavaScript, before + 1)
+            deck.startQuiescence(false)
+            tryCompare(deck, "quiescing", false, 20000)
+            verify(!delivered)
+        }
+        function test_cancelPreviewOnNavigation() {
+            open("/original", true)
+            const page = deck.activeBrowser
+            const requests = page.browserRequests
+            const path = Fixture.downloadRoot + "/stale-print.pdf"
+            const file = encodeURI("file:///" + path)
+            requests.printPage()
+            tryVerify(() => !!requests.printDocument, 20000)
+            const document = requests.printDocument
+            const work = requests.printTicket.work
+            verify(deck.runtime.workValid(work))
+            page.url = FixtureUrl + "/replacement"
+            tryVerify(() => !requests.printPromptPending && !requests.printDocument)
+            verify(!deck.runtime.workValid(work))
+            verify(!requests.savePrint(file))
+            if (document) verify(!document.savePdf(file))
+            verify(!Fixture.downloadedContent(path)?.byteLength)
+            tryVerify(() => requests.archiveDocumentCurrent() && String(page.url) === FixtureUrl + "/replacement", 20000)
+            requests.printPage()
+            tryVerify(() => !!requests.printPanel && requests.printPanel.opened)
+            requests.printPanel.close()
+            tryCompare(requests, "printPromptPending", false)
+            verify(!requests.printDocument && !requests.rendering)
+        }
         function test_savePageUsesOwnedDownload() {
             open("/archive")
             const page = deck.activeBrowser
@@ -1475,6 +1571,7 @@ Item {
             tryCompare(menu(), "opened", true)
             waitForRendering(stage)
             mouseClick(tool("feriaManageSiteSearch"))
+            tryVerify(() => findChild(menu().contentItem, "feriaAddSiteSearch")?.visible === true)
             waitForRendering(stage)
             mouseClick(tool("feriaAddSiteSearch"))
             waitForRendering(stage)

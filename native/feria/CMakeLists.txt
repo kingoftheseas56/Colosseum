@@ -21,6 +21,7 @@ add_library(feria_discovery STATIC
     FeriaSearchEngines.h
     FeriaBrowserPolicy.cpp
     FeriaDownloadFiles.cpp
+    FeriaPrintDocument.cpp
     FeriaRequestFilter.cpp
     FeriaRequestRules.h
     FeriaBrowserOperations.h
@@ -42,3 +43,9 @@ target_include_directories(feria_discovery PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/destination-router"
     "${CMAKE_CURRENT_SOURCE_DIR}/identity-state")
 target_link_libraries(feria_discovery PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::WebEngineQuick Qt6::Sql)
+target_link_libraries(feria_discovery PRIVATE Qt6::Pdf Qt6::Concurrent)
+find_package(Qt6PrintSupport QUIET)
+if(TARGET Qt6::PrintSupport)
+    target_link_libraries(feria_discovery PRIVATE Qt6::PrintSupport)
+    target_compile_definitions(feria_discovery PRIVATE FERIA_PRINT_SUPPORT)
+endif()

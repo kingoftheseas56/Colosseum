@@ -381,6 +381,7 @@ Item {
             // The page's own print button and the app's Print action meet here.
             start(page, "window.print()")
             tryVerify(function() { return requests.printTicket !== null }, 10000, "window.print() must reach the app")
+            tryVerify(function() { return !!requests.printDocument }, 20000, "Preview must render before saving")
             var target = Fixture.downloadRoot + "/printed-page.pdf"
             verify(requests.savePrint("file:///" + target))
             tryVerify(function() { return messageSpy.count > 0 }, 20000)

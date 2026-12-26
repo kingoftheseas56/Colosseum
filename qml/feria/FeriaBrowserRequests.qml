@@ -11,6 +11,7 @@ import QtQuick.Dialogs
 import QtWebEngine
 import ".."
 import "../account" as Account
+import "FeriaJavaScript.js" as Callbacks
 
 Item {
     id: root
@@ -258,13 +259,12 @@ Item {
         if (current) entries.unshift(current)
         current = null
         pending = []
-        printTicket = null
+        endPrint()
         archiveTicket = null
         archivePicker.close()
         var files = fileTicket
         fileTicket = null
         prompt.close()
-        printPicker.close()
         filePicker.close()
         folderPicker.close()
         for (var i = 0; i < entries.length; ++i) reject(entries[i])
@@ -381,18 +381,115 @@ Item {
         browser.save(path, formats[formatIndex])
         return true
     }
+    property var printPanel: null
+    property var printDocument: null
+    property var rendering: null
+    property string printError: ""
+    readonly property bool printing: rendering !== null
+    Component {
+        id: previewFactory
+        FeriaPrintPreview { requests: root }
+    }
     function requestPrint() {
-        if (!active || printTicket || printingPath.length) return
-        printTicket = {generation: generation, browser: browser, origin: originLabel(browser.url)}
-        printPicker.open()
+        if (!active || printTicket || archiveTicket || fileTicket || current || printingPath.length) return
+        const work = admitWork()
+        if (!work) return
+        printTicket = {generation: generation, browser: browser, url: String(browser.url),
+                       origin: originLabel(browser.url), work: work}
+        if (work < 0) {
+            // Standalone child views without a registered engine owner can
+            // still use the original destination picker, but own no preview.
+            printPicker.open()
+            return
+        }
+        printPanel = previewFactory.createObject(root)
+        if (!printPanel) { endPrint(); message(qsTr("Could not prepare print preview.")); return }
+        printPanel.open()
     }
     function printPage() { requestPrint() }
-    function savePrint(url) {
-        var ticket = printTicket
+    function currentPrint() {
+        const ticket = printTicket
+        return !!(ticket && active && ticket.generation === generation && ticket.browser === browser
+               && ticket.url === String(browser.url) && workLive(ticket))
+    }
+    function endPrint() {
+        const ticket = printTicket
+        if (!ticket) return
         printTicket = null
-        if (!ticket || !active || ticket.generation !== generation || ticket.browser !== browser) return false
-        printingPath = localPath(url)
-        browser.printToPdf(printingPath)
+        finishRendering()
+        if (printDocument) { printDocument.discard(); printDocument = null }
+        const panel = printPanel
+        printPanel = null
+        printPicker.close()
+        if (panel) { panel.close(); panel.destroy() }
+        printError = ""
+        settleWork(ticket)
+    }
+    function renderPrint(size, orientation, backgrounds, headers, margins) {
+        if (!currentPrint() || !printPanel || rendering || (printDocument && printDocument.busy)) return
+        if (printDocument) { printDocument.discard(); printDocument = null }
+        printError = ""
+        const options = browser.settings
+        const before = [options.printElementBackgrounds, options.printHeaderAndFooter, options.preferCSSMarginsForPrinting]
+        const token = {owner: root, settings: options, before: before}
+        rendering = token
+        options.printElementBackgrounds = backgrounds
+        options.printHeaderAndFooter = headers
+        options.preferCSSMarginsForPrinting = margins
+        // WebEngineSettings applies preference changes on the next event
+        // loop turn. Capture after that update, while the ticket is valid.
+        Qt.callLater(function() {
+            if (!token.owner || token !== root.rendering) return
+            if (!root.currentPrint()) { root.endPrint(); return }
+            if (!root.browser.renderPdf(Callbacks.printResult(token), size, orientation)) {
+                root.finishRendering()
+                root.printError = qsTr("This page could not be printed.")
+            }
+        })
+    }
+    // Chromium samples these settings asynchronously. Keep them in effect
+    // for just this render, including when a navigation cancels the request.
+    function finishRendering() {
+        const token = rendering
+        if (!token) return
+        token.owner = null
+        if (token.settings) {
+            token.settings.printElementBackgrounds = token.before[0]
+            token.settings.printHeaderAndFooter = token.before[1]
+            token.settings.preferCSSMarginsForPrinting = token.before[2]
+            token.settings = null
+        }
+        rendering = null
+    }
+    function receivePreview(token, bytes) {
+        if (!rendering || token !== rendering) return
+        finishRendering()
+        if (!currentPrint()) { endPrint(); return }
+        printDocument = FeriaBrowserPolicy.createPrintDocument(browser, printTicket.work, bytes)
+        if (!printDocument) printError = qsTr("Could not preview this page. Try fewer graphics or a smaller document.")
+    }
+    function choosePdf() {
+        if (currentPrint() && printDocument && !printDocument.busy) printPicker.open()
+    }
+    function savePrint(url) {
+        if (!currentPrint() || !/^file:\/\//i.test(String(url))) return false
+        const path = localPath(url)
+        if (!/\.pdf$/i.test(path)) {
+            message(qsTr("Choose a PDF filename."))
+            return false
+        }
+        if (printTicket.work < 0) {
+            printingPath = path
+            endPrint()
+            browser.printToPdf(printingPath)
+            return true
+        }
+        if (!printDocument || !printDocument.savePdf(url)) {
+            printError = qsTr("Could not save the PDF. Choose another folder or filename.")
+            return false
+        }
+        endPrint()
+        message(qsTr("PDF saved."))
         return true
     }
     onActiveChanged: if (!active) cancelPending()
@@ -428,6 +525,7 @@ Item {
         function onFileDialogRequested(request) { root.chooseFiles(request) }
         function onNavigationRequested(request) { if (request.isMainFrame) root.cancelPending() }
         function onUrlChanged() { root.cancelPending() }
+        function onRendererLostChanged() { if (root.browser?.rendererLost) root.cancelPending() }
         function onWindowCloseRequested() { root.cancelPending() }
         function onPrintRequested() { root.requestPrint() }
         function onPdfPrintingFinished(path, success) {
@@ -458,7 +556,7 @@ Item {
         nameFilters: [qsTr("PDF files (*.pdf)")]
         defaultSuffix: "pdf"
         onAccepted: root.savePrint(selectedFile)
-        onRejected: root.printTicket = null
+        onRejected: if (!root.printPanel) root.endPrint()
     }
     component PromptField: TextField {
         id: promptField

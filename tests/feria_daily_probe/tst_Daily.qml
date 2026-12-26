@@ -244,6 +244,7 @@ Item {
             printMessageSpy.clear()
             requests.printPage()
             var offered = requests.printTicket !== null
+            if (offered) tryVerify(() => !!requests.printDocument || !!requests.printError, 20000)
             var path = Fixture.downloadRoot + "/daily-viewer-print.pdf"
             var accepted = offered ? requests.savePrint("file:///" + path) : false
             for (var i = 0; i < 100 && accepted && printMessageSpy.count === 0; ++i)

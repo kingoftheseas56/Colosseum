@@ -106,42 +106,12 @@ Flickable {
         onClicked: settings.preferenceRequested(key, checked)
         onActiveFocusChanged: settings.reveal(this)
     }
-    component Picker: ComboBox {
-        id: picker
-        required property string label
+    component Picker: FeriaBrowserPicker {
         required property string key
         required property var values
-        Layout.fillWidth: true
-        Layout.minimumWidth: 72
-        implicitHeight: 36
         currentIndex: Math.max(0, values.indexOf(settings.preferences[key]))
         onActivated: settings.preferenceRequested(key, values[currentIndex])
-        onActiveFocusChanged: settings.reveal(picker)
-        Accessible.name: label
-        contentItem: LabelText {
-            text: picker.displayText
-            leftPadding: 10
-            rightPadding: 32
-            verticalAlignment: Text.AlignVCenter
-        }
-        indicator: Text {
-            x: picker.width - width - 12; y: (picker.height - height) / 2
-            text: "⌄"
-            color: theme.inkDim
-            font.pixelSize: 18
-        }
-        background: Rectangle { radius: 8; color: theme.glassTint; border.color: picker.activeFocus ? theme.gold : theme.edge }
-        delegate: ItemDelegate {
-            id: option
-            required property var modelData
-            required property int index
-            width: picker.width
-            text: modelData
-            highlighted: picker.highlightedIndex === index
-            contentItem: LabelText { text: option.text }
-            background: Rectangle { color: option.highlighted ? theme.glassHi : theme.biblioWashTop }
-        }
-        popup.background: Rectangle { color: theme.biblioWashTop; radius: 8; border.color: theme.edge }
+        onActiveFocusChanged: settings.reveal(this)
     }
     ColumnLayout {
         id: body

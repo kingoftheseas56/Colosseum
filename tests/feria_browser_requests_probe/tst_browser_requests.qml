@@ -279,11 +279,14 @@ Item {
         }
         function test_print_destination_is_fenced_after_navigation() {
             browser.printed = ""
-            requests.printTicket = {generation: requests.generation, browser: browser}
+            requests.printTicket = {generation: requests.generation, browser: browser, url: String(browser.url), work: -1}
             browser.navigationRequested({isMainFrame: true})
             compare(requests.savePrint("file:///C:/saved.pdf"), false)
             compare(browser.printed, "")
-            requests.printTicket = {generation: requests.generation, browser: browser}
+            requests.printTicket = {generation: requests.generation, browser: browser, url: String(browser.url), work: -1}
+            verify(!requests.savePrint("file:///C:/saved.exe"))
+            verify(!requests.savePrint("https://example.org/saved.pdf"))
+            compare(browser.printed, "")
             verify(requests.savePrint("file:///C:/A%20folder/saved.pdf"))
             compare(browser.printed, "C:/A folder/saved.pdf")
             browser.pdfPrintingFinished(browser.printed, true)

@@ -109,6 +109,12 @@ public:
     // kind: download. Bound to the profile object, not to a tab.
     Q_INVOKABLE qint64 admitProfileWork(QObject *profile, const QString &kind);
     Q_INVOKABLE bool workValid(qint64 ticket) const;
+    bool ownsRequest(QObject *view, qint64 ticket) const
+    {
+        const auto work = m_work.constFind(ticket);
+        return work != m_work.cend() && work->view == view
+            && work->kind == FeriaBrowser::WorkKind::Request && workValid(ticket);
+    }
     Q_INVOKABLE bool redeemWork(qint64 ticket);
     Q_INVOKABLE void releaseWork(qint64 ticket);
     // The engine can no longer answer (renderer gone, view destroyed).
