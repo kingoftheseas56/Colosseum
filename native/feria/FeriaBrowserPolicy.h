@@ -59,6 +59,9 @@ public:
     Q_INVOKABLE void rememberOrigin(const QString &provider, const QUrl &url);
     Q_INVOKABLE QVariantMap sessionScope(const QString &provider) const;
     Q_INVOKABLE bool setThirdPartyCookieBlocking(QObject *profile, bool blocked);
+    Q_INVOKABLE bool configureRequestFilter(QObject *profile, bool enabled, const QStringList &extra,
+                                             const QVariantMap &origins);
+    Q_INVOKABLE qulonglong blockedRequestCount(QObject *profile) const;
     Q_INVOKABLE bool requestCookieDeletion(QObject *profile);
     Q_INVOKABLE QStringList spellDictionaries() const;
     Q_INVOKABLE int clearQtCookies(const QString &profilePath, const QStringList &domains);
@@ -80,7 +83,8 @@ public:
                                           const QMargins &frameMargins) const;
     Q_INVOKABLE bool allowsNavigation(const QUrl &url) const { return allows(url); }
     Q_INVOKABLE QUrl navigationUrl(const QString &text) const;
-    Q_INVOKABLE QUrl omniboxUrl(const QString &text, const QString &searchEngine = QStringLiteral("duckduckgo")) const;
+    Q_INVOKABLE QUrl omniboxUrl(const QString &text, const QString &searchEngine = QStringLiteral("duckduckgo"),
+                                 const QVariantMap &shortcuts = {}) const;
     static bool allows(const QUrl &url)
     {
         if (!url.isValid())

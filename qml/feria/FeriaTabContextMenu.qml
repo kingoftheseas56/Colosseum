@@ -1,0 +1,117 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import ".." as Colosseum
+
+Menu {
+    id: menu
+    objectName: "feriaTabContext"
+    required property var strip
+    readonly property var deck: strip.deck
+    property string targetId: ""
+    readonly property var row: strip.records.find(item => item.id === targetId) || null
+    readonly property var tab: row ? row.target : ({})
+    readonly property var page: row && deck.entries[targetId] ? deck.entries[targetId].browser : null
+    readonly property bool web: /^https?:\/\//i.test(tab.url || "")
+    readonly property bool available: !!(row && page && !page.closingSession && deck.ready && !deck.embeddedConsent)
+    onAvailableChanged: if (!available && visible) close()
+    onClosed: Qt.callLater(function() { if (!menu.visible) menu.targetId = "" })
+
+    function showAt(id, button, x, y) {
+        targetId = id
+        if (!available) return
+        const point = button.mapToItem(strip, x, y)
+        popup(strip, point.x, point.y)
+    }
+    function newToRight() {
+        const id = targetId
+        const rows = strip.records
+        const index = rows.findIndex(item => item.id === id)
+        if (index < 0) return
+        const next = rows.slice(index + 1).find(item => !item.target.pinned)
+        const group = row.target.tabGroup || ""
+        const fresh = deck.openWebTab(!!tab.privateBrowsing, true)
+        if (!fresh) return
+        if (next) deck.sessions.moveBrowserTo(fresh, next.id)
+        if (group) deck.sessions.organizeBrowser(fresh, false, group)
+    }
+
+    Colosseum.Theme { id: theme }
+    padding: 6
+    margins: 8
+    width: 250
+    background: Rectangle { radius: 10; color: theme.biblioWashTop; border.color: theme.edge }
+    component ActionItem: MenuItem {
+        id: action
+        implicitHeight: 32
+        enabled: menu.available
+        leftPadding: 12
+        rightPadding: 12
+        contentItem: Text {
+            text: action.text
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: action.enabled ? theme.ink : theme.inkDimmer
+            font.family: theme.ui; font.pixelSize: 13
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle { radius: 6; color: action.highlighted ? theme.glassHi : "transparent" }
+    }
+    component Batch: ActionItem {
+        required property string operation
+        required property string caption
+        readonly property int affected: menu.available
+            ? menu.deck.closeQueue.choices(menu.strip.records, menu.targetId, operation).length : 0
+        enabled: affected > 0 && !menu.deck.closeQueue.busy
+        text: caption + (affected ? " (" + affected + ")" : "")
+        onTriggered: menu.deck.closeQueue.start(menu.targetId, operation)
+    }
+    component Line: MenuSeparator {
+        padding: 4
+        contentItem: Rectangle { implicitHeight: 1; color: theme.edge }
+    }
+    ActionItem {
+        objectName: "feriaTabNewRight"; text: "New tab to the right"
+        onTriggered: menu.newToRight()
+    }
+    ActionItem {
+        objectName: "feriaTabGroupMenu"; text: menu.tab.tabGroup ? "Change tab group…" : "Add to group…"
+        onTriggered: menu.strip.editRequested(menu.targetId)
+    }
+    ActionItem {
+        objectName: "feriaTabDetach"; text: "Move to new window"
+        onTriggered: menu.deck.detachTab(menu.targetId)
+    }
+    Line {}
+    ActionItem {
+        text: "Reload"; enabled: menu.available && menu.web
+        onTriggered: menu.deck.reload(menu.targetId, false)
+    }
+    ActionItem {
+        objectName: "feriaTabDuplicateMenu"; text: "Duplicate"
+        enabled: menu.available && menu.web
+        onTriggered: menu.deck.duplicateTab(menu.targetId)
+    }
+    ActionItem {
+        objectName: "feriaTabPinMenu"; text: menu.tab.pinned ? "Unpin tab" : "Pin tab"
+        onTriggered: menu.deck.sessions.organizeBrowser(menu.targetId, !menu.tab.pinned, menu.tab.tabGroup || "")
+    }
+    ActionItem {
+        text: menu.page && menu.page.audioMuted ? "Unmute tab" : "Mute tab"
+        onTriggered: menu.deck.toggleTabMute(menu.targetId)
+    }
+    ActionItem {
+        objectName: "feriaTabSplitMenu"; text: "Split with current tab"
+        enabled: menu.available && menu.deck.sessions.activeId !== menu.targetId
+            && !!menu.deck.splitView.partner(menu.targetId) && menu.deck.splitView.roomy
+        onTriggered: menu.deck.splitView.start(menu.targetId)
+    }
+    Line {}
+    ActionItem {
+        objectName: "feriaTabCloseMenu"; text: "Close tab"
+        onTriggered: menu.deck.closePage(menu.targetId)
+    }
+    Batch { objectName: "feriaCloseDuplicates"; caption: "Close duplicate tabs"; operation: "duplicates" }
+    Batch { objectName: "feriaCloseOthers"; caption: "Close other tabs"; operation: "others" }
+    Batch { objectName: "feriaCloseRight"; caption: "Close tabs to the right"; operation: "right" }
+}

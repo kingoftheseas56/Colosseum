@@ -234,6 +234,52 @@ private slots:
         QVERIFY(!commit(s, recordId, badUrl));
         QCOMPARE(prepare(s, "youtube"), prepared);
     }
+    void chooseOneReopenAndForgetWhileLoading() {
+        SessionStore s; s.setBrowserProfile("account-a");
+        QVERIFY(accept(s, s.openBrowser(descriptor("browser", "https://example.com/a"), true)));
+        QVERIFY(accept(s, s.openBrowser(descriptor("browser", "https://example.com/b"), true)));
+        const auto closed = records(s, "browser");
+        QCOMPARE(closed.size(), 2);
+        const auto older = closed.last().toMap().value("recordId").toString();
+        const auto newer = closed.first().toMap().value("recordId").toString();
+        QVERIFY(closed.first().toMap().value("closedAt").toLongLong() > 0);
+        QVERIFY(s.prepareBrowserReopen("mangaplus", older).isEmpty());
+        const auto choice = s.prepareBrowserReopen("browser", older).value("descriptor").toMap();
+        QCOMPARE(choice.value("url").toString(), QStringLiteral("https://example.com/a"));
+        const auto pending = s.openBrowser(choice, true);
+        QVERIFY(!pending.isEmpty());
+        QVERIFY(s.openBrowser(choice, true).isEmpty());
+        QVERIFY(s.prepareBrowserReopen("browser", older).isEmpty());
+        QVERIFY(!s.clearBrowserCloses(-1));
+        QVERIFY(s.forgetBrowserClose(newer));
+        QVERIFY(!s.forgetBrowserClose(newer));
+        QCOMPARE(records(s, "browser").size(), 1);
+        QVERIFY(s.clearBrowserCloses(1));
+        QVERIFY(records(s, "browser").isEmpty());
+        QVERIFY(commit(s, older, pending));
+        QVERIFY(!commit(s, older, pending));
+        QCOMPARE(s.activeId(), pending);
+        QVERIFY(accept(s, pending));
+        QCOMPARE(records(s, "browser").size(), 1);
+        QVERIFY(s.clearBrowserCloses(0));
+        QVERIFY(records(s, "browser").isEmpty());
+    }
+    void automaticReopenExcludesAuthenticationAndSignedLinks() {
+        SessionStore s; s.setBrowserProfile("account-a");
+        for (const QString &url : {"https://example.org/oauth2/callback",
+                                   "https://example.org/read?access_token=hidden",
+                                   "https://example.org/read#id_token=hidden",
+                                   "https://example.org/#/app?access_token=hidden",
+                                   "https://example.org/read?X-Amz-Signature=hidden",
+                                   "https://example.org/read?%74oken=hidden"}) {
+            const auto target = descriptor("browser", url);
+            QVERIFY(accept(s, s.openBrowser(target, true)));
+            QVERIFY(records(s, "browser").isEmpty());
+            const auto safe = s.openBrowser(descriptor("browser"), true);
+            QVERIFY(accept(s, safe, target));
+            QVERIFY(records(s, "browser").isEmpty());
+        }
+    }
     void privateInvalidAndStaleAccountNeverReopen() {
         SessionStore s; s.setBrowserProfile("account-a");
         auto privateDesc = descriptor(); privateDesc["privateBrowsing"] = true;

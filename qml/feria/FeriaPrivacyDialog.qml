@@ -100,6 +100,8 @@ Dialog {
                 notice = "Could not clear browsing data."
                 return
             }
+            if (history.checked && deck.sessions && typeof deck.sessions.clearBrowserCloses === "function")
+                deck.sessions.clearBrowserCloses(hours)
         }
         history.checked = downloads.checked = sites.checked = false
         if (resetPermissions) {
@@ -193,11 +195,13 @@ Dialog {
                             {key:"noScripts", label:"Disable JavaScript"},
                             {key:"hideLocalIPs", label:"Limit WebRTC to public interfaces"},
                             {key:"noPdf", label:"Download PDFs instead of viewing them"},
-                            {key:"keepAwake", label:"Keep this site active in the background"}
+                            {key:"keepAwake", label:"Keep this site active in the background"},
+                            {key:"allowTrackers", label:"Allow blocked resources on this site"}
                         ]
                         delegate: FeriaBrowserCheckBox {
                             required property var modelData
                             objectName: "feriaSite_" + modelData.key
+                            visible: modelData.key !== "allowTrackers" || !!(panel.browser && panel.browser.profile.filterActive)
                             text: modelData.label
                             checked: !!(panel.browser && panel.browser.siteOptions && panel.browser.siteOptions[modelData.key])
                             onClicked: panel.toggle(modelData.key)

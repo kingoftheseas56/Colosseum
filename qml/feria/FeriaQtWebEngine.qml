@@ -446,7 +446,9 @@ WebEngineView {
         onActivated:browser.optionsRequested()
     }
     url: sourceUrl
-    backgroundColor: "#08090d"
+    // A document without a CSS background relies on the browser's default
+    // canvas. Black text disappears against the provider player backdrop.
+    backgroundColor: providerId === "browser" && !settings.forceDarkMode ? "white" : "#08090d"
     // Follow the actual origin, never the service the tab started under.
     // A private profile's overrides die with that profile.
     property var siteStore: null
@@ -491,17 +493,17 @@ WebEngineView {
     // QtWebEngine's built-in PDF viewer requires plug-ins for inline navigation.
     settings.pdfViewerEnabled: !siteOptions.noPdf
     settings.pluginsEnabled: true
-    profile: sharedProfile || localProfile
-    WebEngineProfile {
-        id: localProfile
-        // The compatibility/cleaner path still owns its private persistent
-        // profile. Retained views use the shared profile and leave this unused
-        // fallback off-the-record, without another cookie database handle.
-        storageName: browser.sharedProfile ? "" : "feria"
-        offTheRecord: browser.sharedProfile !== null
-        persistentStoragePath: browser.sharedProfile ? "" : browser.profilePath + "/qtwebengine"
-        cachePath: browser.sharedProfile ? "" : browser.profilePath + "/qtwebengine-cache"
-        persistentCookiesPolicy: WebEngineProfile.ForcePersistentCookies
+    // A prototype reserves its directory at component completion, even if
+    // instance() is never called. Only construct one for standalone views.
+    profile: sharedProfile || standaloneProfile.createObject(browser).instance()
+    Component {
+        id: standaloneProfile
+        WebEngineProfilePrototype {
+            storageName: "feria"
+            persistentStoragePath: browser.profilePath + "/qtwebengine"
+            cachePath: browser.profilePath + "/qtwebengine-cache"
+            persistentCookiesPolicy: WebEngineProfile.ForcePersistentCookies
+        }
     }
     onContextMenuRequested: function(request) {
         // Claim the request synchronously; Qt must never instantiate its stock menu.

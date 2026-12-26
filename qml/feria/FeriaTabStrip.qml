@@ -52,6 +52,7 @@ RowLayout {
     signal newRequested()
     spacing: 6
     Colosseum.Theme { id: theme }
+    FeriaTabContextMenu { id: actions; strip: strip }
     ListView {
         id: tabs
         objectName: "feriaTabStrip"
@@ -104,7 +105,7 @@ RowLayout {
                 ToolTip.delay: 650
                 ToolTip.text: text.replace(/&/g, "&amp;").replace(/</g, "&lt;")
                 onClicked: strip.deck.activate(cell.sessionId)
-                Keys.onMenuPressed: strip.editRequested(cell.sessionId)
+                Keys.onMenuPressed: actions.showAt(cell.sessionId, select, 0, select.height)
                 contentItem: Text {
                     text: select.text
                     textFormat: Text.PlainText
@@ -121,7 +122,7 @@ RowLayout {
                     acceptedButtons: Qt.MiddleButton | Qt.RightButton
                     onTapped: (point, button) => {
                         if (button === Qt.MiddleButton) strip.deck.closePage(cell.sessionId)
-                        else strip.editRequested(cell.sessionId)
+                        else actions.showAt(cell.sessionId, select, point.position.x, point.position.y)
                     }
                 }
             }

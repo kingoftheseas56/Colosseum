@@ -603,7 +603,8 @@ QVariantMap FeriaBrowserRuntime::execute(const QVariantMap &lease, const QString
     case Command::Navigate: {
         const QUrl url = arguments.contains(QStringLiteral("text"))
             ? m_policy->omniboxUrl(arguments.value(QStringLiteral("text")).toString(),
-                  arguments.value(QStringLiteral("searchEngine"), QStringLiteral("duckduckgo")).toString())
+                  arguments.value(QStringLiteral("searchEngine"), QStringLiteral("duckduckgo")).toString(),
+                  arguments.value(QStringLiteral("siteSearches")).toMap())
             : arguments.value(QStringLiteral("url")).toUrl();
         if (url.isEmpty() || !FeriaBrowserPolicy::allows(url))
             return finish(result, false, QStringLiteral("navigation-not-allowed"));

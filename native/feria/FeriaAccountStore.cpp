@@ -1,6 +1,8 @@
 #include "FeriaAccountStore.h"
+#include "FeriaBrowserAddress.h"
 #include "FeriaBookmarkHtml.h"
 #include "FeriaSearchEngines.h"
+#include "FeriaRequestRules.h"
 #include "app-state/PorticoAppStateBridge.h"
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -20,41 +22,7 @@
 #include <algorithm>
 
 namespace {
-bool sensitiveBrowserKey(const QString &key) {
-    const auto name = key.toLower();
-    return QStringList{"code", "state", "token", "access_token", "refresh_token", "id_token",
-        "client_secret", "password", "passwd", "authorization", "auth", "credential",
-        "session", "sessionid", "session_id", "ticket", "code_verifier", "code_challenge",
-        "signature", "sig", "api_key"}.contains(name) || name.endsWith("_token");
-}
-
-QString browserUrl(const QString &value, bool automatic) {
-    QUrl url(value.trimmed());
-    if (!url.isValid() || (url.scheme() != "https" && url.scheme() != "http") || url.host().isEmpty()) return {};
-    static const QRegularExpression authRoute(
-        "(^|/)(oauth[^/]*|authorize|authorization|callback|sign[-_]?in|sign[-_]?out|log[-_]?in|log[-_]?out|authenticate)(/|$)",
-        QRegularExpression::CaseInsensitiveOption);
-    if (automatic && authRoute.match(url.path()).hasMatch()) return {};
-    url.setUserInfo({});
-    const auto sanitize = [](const QString &query, bool *sensitive) {
-        QUrlQuery kept;
-        for (const auto &pair : QUrlQuery(query).queryItems()) {
-            if (sensitiveBrowserKey(pair.first)) { *sensitive = true; continue; }
-            kept.addQueryItem(pair.first, pair.second);
-        }
-        return kept.query(QUrl::FullyEncoded);
-    };
-    bool sensitive = false;
-    const QString query = sanitize(url.query(QUrl::FullyEncoded), &sensitive);
-    // OAuth may deliver credentials in a fragment rather than the query.
-    const QString fragment = url.fragment(QUrl::FullyEncoded);
-    bool fragmentSensitive = false;
-    const QString cleanFragment = sanitize(fragment, &fragmentSensitive);
-    if (automatic && (sensitive || fragmentSensitive)) return {};
-    if (sensitive) url.setQuery(query, QUrl::StrictMode);
-    if (fragmentSensitive) url.setFragment(cleanFragment, QUrl::StrictMode);
-    return url.toString(QUrl::FullyEncoded);
-}
+using FeriaAddress::browserUrl;
 
 // Accepts an address typed without a scheme, as a bookmark editor receives it.
 QString typedBrowserUrl(const QString &value) {
@@ -127,7 +95,7 @@ bool validSiteOptions(const QVariantMap &options) {
             if ((type != QMetaType::Int && type != QMetaType::LongLong && type != QMetaType::Double)
                 || !(zoom >= 0.25 && zoom <= 5.0)) return false;
         } else if (!QStringList{"dark", "noImages", "noScripts", "pauseAutoplay", "blockPopups",
-                               "hideLocalIPs", "noAnimation", "noPdf", "keepAwake"}.contains(it.key())
+                               "hideLocalIPs", "noAnimation", "noPdf", "keepAwake", "allowTrackers"}.contains(it.key())
                    || it->metaType().id() != QMetaType::Bool) {
             return false;
         }
@@ -148,11 +116,13 @@ QVariantMap validatedBrowserSites(const QVariantMap &stored) {
 bool validPreference(const QString &key, const QVariant &value) {
     const auto type = value.metaType().id();
     if (QStringList{"restoreTabs", "freezeBackground", "bookmarksBar", "blockThirdPartyCookies",
-                    "smoothScroll", "readerSerif", "alwaysShowTabs", "askDownloadLocation"}.contains(key))
+                    "smoothScroll", "readerSerif", "alwaysShowTabs", "askDownloadLocation", "blockTrackers"}.contains(key))
         return type == QMetaType::Bool;
     if (type == QMetaType::QString) {
         const auto text = value.toString();
         if (key == "searchEngine") return FeriaSearch::find(text) != nullptr;
+        if (key == "blockedHosts")
+            return text.size() <= 4096 && FeriaRequestRules::valid(text.split(' ', Qt::SkipEmptyParts));
         if (key == "readerTheme") return QStringList{"paper", "sepia", "night"}.contains(text);
         if (key == "spellLanguage") {
             static const QRegularExpression language("^[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8})*$");
@@ -178,6 +148,15 @@ QVariantMap validatedBrowserPreferences(const QVariantMap &stored) {
     QVariantMap result{{"restoreTabs", false}, {"freezeBackground", true}, {"searchEngine", "duckduckgo"}};
     for (auto it = stored.cbegin(); it != stored.cend(); ++it)
         if (validPreference(it.key(), it.value())) result.insert(it.key(), it.value());
+    QVariantMap shortcuts;
+    const auto saved = stored.value("siteSearches").toMap();
+    for (auto it = saved.cbegin(); it != saved.cend() && shortcuts.size() < 24; ++it)
+        if (FeriaSearch::validShortcut(it.key(), it.value().toMap())) shortcuts.insert(it.key(), it.value());
+    if (!shortcuts.isEmpty()) {
+        result.insert("siteSearches", shortcuts);
+        const auto engine = stored.value("searchEngine").toString();
+        if (shortcuts.contains(engine)) result.insert("searchEngine", engine);
+    }
     return result;
 }
 
@@ -566,12 +545,42 @@ QVariantList FeriaAccountStore::browserSearchEngines() const {
     QVariantList result;
     for (const auto &engine : FeriaSearch::engines)
         result.append(QVariantMap{{"key", QString::fromLatin1(engine.id)}, {"label", QString::fromLatin1(engine.name)}});
+    const auto shortcuts = browserPreferences().value("siteSearches").toMap();
+    for (auto it = shortcuts.cbegin(); it != shortcuts.cend(); ++it)
+        result.append(QVariantMap{{"key", it.key()}, {"label", it.value().toMap().value("label").toString()
+            + "  (@" + it.key() + ")"}, {"custom", true}});
     return result;
+}
+
+bool FeriaAccountStore::setBrowserShortcut(int generation, const QString &keyword, const QString &label,
+                                            const QString &pattern) {
+    if (generation != m_generation) return false;
+    auto preferences = browserPreferences();
+    auto shortcuts = preferences.value("siteSearches").toMap();
+    const auto key = keyword.trimmed().toLower();
+    if (label.isEmpty() && pattern.isEmpty()) {
+        if (!shortcuts.remove(key)) return false;
+        if (preferences.value("searchEngine") == key) preferences.insert("searchEngine", "duckduckgo");
+    } else {
+        const QVariantMap row{{"label", label.simplified()}, {"pattern", pattern.trimmed()}};
+        if (!FeriaSearch::validShortcut(key, row) || (shortcuts.size() >= 24 && !shortcuts.contains(key)))
+            return false;
+        shortcuts.insert(key, row);
+    }
+    if (shortcuts.isEmpty()) preferences.remove("siteSearches");
+    else preferences.insert("siteSearches", shortcuts);
+    auto state = m_state; state.insert("browserPreferences", preferences); return commit(state);
 }
 
 bool FeriaAccountStore::setBrowserPreference(const QString &key, const QVariant &value) {
     if (key == "downloadFolder") return false; // only the generation-bound folder picker
     auto next = value;
+    if (key == "blockedHosts" && value.metaType().id() == QMetaType::QString) {
+        if (value.toString().size() > 4096) return false;
+        auto hosts = value.toString().toLower().replace(',', ' ').simplified().split(' ', Qt::SkipEmptyParts);
+        hosts.removeDuplicates();
+        next = hosts.join(' ');
+    }
     if (key == "homePage" && value.metaType().id() == QMetaType::QString) {
         const QString text = value.toString().trimmed();
         if (text.isEmpty()) next = QString();
@@ -581,8 +590,9 @@ bool FeriaAccountStore::setBrowserPreference(const QString &key, const QVariant 
             next = url;
         }
     }
-    if (!validPreference(key, next)) return false;
     auto preferences = browserPreferences();
+    if (!validPreference(key, next) && !(key == "searchEngine" && next.metaType().id() == QMetaType::QString
+        && preferences.value("siteSearches").toMap().contains(next.toString()))) return false;
     if (preferences.value(key) == next) return true;
     preferences.insert(key, next);
     auto state = m_state; state.insert("browserPreferences", preferences); return commit(state);

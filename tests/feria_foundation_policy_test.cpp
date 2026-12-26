@@ -1,5 +1,6 @@
 #include "SessionStore.h"
 #include "feria/FeriaBrowserPolicy.h"
+#include "feria/FeriaRequestRules.h"
 #include <QtTest>
 #include <QUrlQuery>
 
@@ -78,6 +79,25 @@ private slots:
         FeriaBrowserPolicy policy;
         QCOMPARE(policy.omniboxUrl(input).toString(), expected);
     }
+    void requestFilterScope() {
+        const QUrl page("https://book.example.org/read");
+        const QUrl beacon("https://img.metrics.example/collect");
+        const auto rules = FeriaRequestRules::rules({"metrics.example"});
+        QVERIFY(FeriaRequestRules::matches(rules, {}, page, beacon));
+        QVERIFY(FeriaRequestRules::matches(rules, {}, page, QUrl("https://analytics.google-analytics.com/g")));
+        QVERIFY(!FeriaRequestRules::matches(rules, {}, page, QUrl("https://notmetrics.example/g")));
+        QVERIFY(!FeriaRequestRules::matches(rules, {}, page, QUrl("https://metrics.example.org/g")));
+        QVERIFY(!FeriaRequestRules::matches(rules, {}, page, QUrl("data:text/plain,test")));
+        QVERIFY(!FeriaRequestRules::matches(rules, {}, QUrl("https://www.metrics.example/home"), beacon));
+        QVERIFY(!FeriaRequestRules::matches(rules, {"https://book.example.org"}, page, beacon));
+        QVERIFY(FeriaRequestRules::matches(rules, {"http://book.example.org"}, page, beacon));
+        QVERIFY(FeriaRequestRules::matches(rules, {"https://book.example.org:5000"}, page, beacon));
+        QVERIFY(!FeriaRequestRules::matches(rules, {}, QUrl(), beacon));
+        FeriaBrowserPolicy policy;
+        QObject other;
+        QVERIFY(!policy.configureRequestFilter(&other, true, {}, {}));
+        QCOMPARE(policy.blockedRequestCount(&other), 0ULL);
+    }
     void searchEscaping() {
         FeriaBrowserPolicy policy;
         const QString text = QString::fromUtf8("music & words # + 🎵 Telugu");
@@ -88,6 +108,29 @@ private slots:
         QVERIFY(url.toEncoded().contains("%2B"));
         QCOMPARE(QUrlQuery(url).queryItems().size(), 1);
         QCOMPARE(QUrlQuery(policy.omniboxUrl("httpfoo")).queryItemValue("q"), "httpfoo");
+    }
+    void siteSearchShortcuts() {
+        FeriaBrowserPolicy policy;
+        QVariantMap searches{{"books", QVariantMap{{"label", "Books"},
+            {"pattern", "https://example.org/find?lang=en&term=%s"}}}};
+        const QString words = QString::fromUtf8("C++ café & q=1 # %s");
+        const auto url = policy.omniboxUrl("@Books " + words, "bing", searches);
+        QCOMPARE(url.host(), "example.org");
+        QCOMPARE(QUrlQuery(url).queryItemValue("term", QUrl::FullyDecoded), words);
+        QCOMPARE(QUrlQuery(url).queryItems().size(), 2);
+        QVERIFY(url.toEncoded().contains("%2B"));
+        QCOMPARE(policy.omniboxUrl(words, "books", searches), url);
+        QCOMPARE(policy.omniboxUrl("@google qt", "books", searches).host(), "www.google.com");
+        QCOMPARE(policy.omniboxUrl("? @google qt", "books", searches).host(), "example.org");
+        QCOMPARE(policy.omniboxUrl("feria.example", "books", searches).host(), "feria.example");
+        QVERIFY(policy.omniboxUrl("@books", "bing", searches).isEmpty());
+        QVERIFY(policy.omniboxUrl("@history private words", "bing", searches).isEmpty());
+        for (const auto *bad : {"http://example.com/?q=%s", "https://%s.example.com/",
+                                "https://example.com@other.example/%s", "file:///tmp/%s",
+                                "https://example.com/?token=x&q=%s", "https://x/?q=%s&x=%s"}) {
+            searches["books"] = QVariantMap{{"label", "Bad"}, {"pattern", bad}};
+            QVERIFY(policy.omniboxUrl("@books query", "google", searches).isEmpty());
+        }
     }
     void omniboxSearchModeAndTls() {
         FeriaBrowserPolicy policy;

@@ -15,6 +15,17 @@ Dialog {
     property string currentUrl: ""
     property string section: "tabs"
     property var tabRows: []
+    property bool showingClosed: false
+    readonly property var closedRows: visible && section === "tabs" && deck && !privateBrowsing
+        ? (deck.recentlyClosed || []).map(row => ({id: row.recordId, title: row.descriptor.title,
+                                                 target: row.descriptor, closed: true})) : []
+    onClosedRowsChanged: if (!closedRows.length) showingClosed = false
+    function switchList() {
+        showingClosed = !showingClosed
+        editingTab = ""
+        tabSearch.clear()
+        tabSearch.forceActiveFocus()
+    }
     property string switchTo: ""
     property string editingTab: ""
     readonly property var selectedTab: tabRows.find(row => row.id === editingTab) || null
@@ -22,7 +33,7 @@ Dialog {
         ? deck.entries[editingTab].browser : null
     readonly property var filteredTabs: {
         const words = tabSearch.text.trim().toLowerCase().split(/\s+/)
-        return tabRows.filter(function(row) {
+        return (showingClosed ? closedRows : tabRows).filter(function(row) {
             const text = [row.title, row.target.url, row.target.providerName, row.target.tabGroup,
                           row.target.pinned ? "pinned" : "", row.target.privateBrowsing ? "private" : ""]
                          .join(" ").toLowerCase()
@@ -99,7 +110,8 @@ Dialog {
     signal privacyRequested()
     signal message(string text)
 
-    readonly property bool libraryPage: section === "history" || section === "bookmarks" || section === "settings"
+    readonly property bool libraryPage: section === "history" || section === "bookmarks"
+                                        || section === "settings" || section === "sites"
     width: libraryPage && parent ? parent.width : Math.min(680, Math.max(0, parent ? parent.width - 32 : 680))
     height: libraryPage && parent ? parent.height : Math.min(600, Math.max(0, parent ? parent.height - 32 : 600))
     x: parent ? Math.round((parent.width - width) / 2) : 0
@@ -128,6 +140,7 @@ Dialog {
             ? deck.restorableCountForProvider(providerId) : deck.restorableTabCount) : 0
     }
     function openSection(nextSection) {
+        showingClosed = false
         section = ["tabs", "bookmarks", "history", "settings"].indexOf(nextSection) >= 0 ? nextSection : "tabs"
         statusText = ""
         editingTab = ""
@@ -145,6 +158,13 @@ Dialog {
         deck.openWebTab(isPrivate, true)
     }
     function switchTab(id) {
+        if (showingClosed) {
+            const row = closedRows.find(row => row.id === id)
+            if (!row || rowsGeneration !== accountStore.browserGeneration) return
+            if (!deck.reopenClosedSpace(row.target.providerId, id)) notify("That tab is no longer available.")
+            else close()
+            return
+        }
         close()
         if (deck.presentTab) deck.presentTab(id)
         else deck.activate(id)
@@ -201,6 +221,8 @@ Dialog {
     }
     function clearHistory() {
         var cleared = accountStore.clearBrowserHistory(rowsGeneration)
+        if (cleared && deck && deck.sessions && typeof deck.sessions.clearBrowserCloses === "function")
+            deck.sessions.clearBrowserCloses(0)
         refreshRows()
         notify(cleared === false ? "Couldn't clear history." : "Browsing history cleared")
     }
@@ -219,6 +241,7 @@ Dialog {
         currentBookmarked = !!accountStore && accountStore.isBrowserBookmarked(currentUrl)
     }
     onSectionChanged: {
+        showingClosed = false
         cancelEdit()
         editingTab = ""
         if (visible) {
@@ -321,7 +344,8 @@ Dialog {
                 spacing: 4
                 Text {
                     Layout.fillWidth: true
-                    text: root.section === "history" ? "History" : root.section === "settings" ? "Browser settings"
+                    text: root.section === "sites" ? "Site settings and permissions"
+                        : root.section === "history" ? "History" : root.section === "settings" ? "Browser settings"
                         : root.section === "bookmarks" ? (bookmarkTools.readingOnly ? "Reading list" : "Bookmarks") : "Browser"
                     color: theme.ink
                     font.family: theme.display
@@ -422,7 +446,7 @@ Dialog {
                 objectName: "feriaBrowserSettingsSection"
                 text: "Settings"
                 Layout.fillWidth: true
-                variant: root.section === "settings" ? "primary" : "link"
+                variant: root.section === "settings" || root.section === "sites" ? "primary" : "link"
                 onClicked: root.section = "settings"
             }
         }
@@ -432,7 +456,7 @@ Dialog {
             Layout.minimumHeight: 0
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: ["tabs", "bookmarks", "history", "settings"].indexOf(root.section)
+            currentIndex: ["tabs", "bookmarks", "history", "settings", "sites"].indexOf(root.section)
             ColumnLayout {
                 spacing: 10
                 RowLayout {
@@ -441,13 +465,20 @@ Dialog {
                         id: tabSearch
                         objectName: "feriaTabSearch"
                         Layout.fillWidth: true
-                        placeholderText: "Search " + root.tabRows.length + " tabs or groups"
+                        placeholderText: root.showingClosed ? "Search recently closed tabs" : "Search " + root.tabRows.length + " tabs or groups"
                         onAccepted: if (tabsList.currentItem) root.switchTab(tabsList.currentItem.modelData.id)
                         Keys.onDownPressed: tabsList.incrementCurrentIndex()
                         Keys.onUpPressed: tabsList.decrementCurrentIndex()
                     }
-                    HubButton { objectName: "feriaBrowserNewTab"; text: "New tab"; onClicked: root.newTab(false) }
-                    HubButton { objectName: "feriaBrowserNewPrivate"; text: "New private tab"; onClicked: root.newTab(true) }
+                    HubButton {
+                        objectName: "feriaShowClosedTabs"
+                        visible: root.closedRows.length > 0
+                        variant: root.showingClosed ? "primary" : "tab"
+                        text: root.showingClosed ? "Open tabs" : "Recently closed (" + root.closedRows.length + ")"
+                        onClicked: root.switchList()
+                    }
+                    HubButton { visible: !root.showingClosed; objectName: "feriaBrowserNewTab"; text: "New tab"; onClicked: root.newTab(false) }
+                    HubButton { visible: !root.showingClosed; objectName: "feriaBrowserNewPrivate"; text: "New private tab"; onClicked: root.newTab(true) }
                 }
                 ColumnLayout {
                     visible: root.selectedTab !== null
@@ -541,13 +572,14 @@ Dialog {
                     onModelChanged: currentIndex = count ? 0 : -1
                     highlightMoveDuration: 60
                     highlight: Rectangle { radius: 8; color: tabSearch.activeFocus ? theme.glassHi : "transparent" }
-                    ScrollBar.vertical: ScrollBar {}
+                    ScrollBar.vertical: Colosseum.HouseScrollBar { flick: tabsList }
                     delegate: RowLayout {
                         required property var modelData
                         width: ListView.view.width - 14
                         height: 58
                         ColumnLayout {
                             Layout.fillWidth: true
+                            Layout.leftMargin: 10
                             spacing: 4
                             HubLabel { Layout.fillWidth: true; color: theme.ink; text: modelData.title || modelData.target.title || "New tab"; font.pixelSize: 13 }
                             HubLabel {
@@ -560,24 +592,28 @@ Dialog {
                         }
                         FeriaPageToolButton {
                             objectName: "feriaTabActions_" + modelData.id
+                            visible: !modelData.closed
                             iconSource: "../../assets/icons/lucide/sliders-horizontal.svg"
                             helpText: "Tab options for " + (modelData.title || "tab")
                             onClicked: root.showTabActions(modelData.id)
                         }
                         HubButton {
                             objectName: "feriaBrowserSwitch_" + modelData.id
-                            text: modelData.browserIdentity && String(modelData.browserIdentity.hostId).startsWith("desktop:")
+                            text: modelData.closed ? "Reopen" : modelData.browserIdentity && String(modelData.browserIdentity.hostId).startsWith("desktop:")
                                 ? "Window" : root.deck.sessions.activeId === modelData.id ? "Current" : "Switch"
                             variant: "link"
                             onClicked: root.switchTab(modelData.id)
-                            Accessible.name: "Switch to " + (modelData.title || "tab")
+                            Accessible.name: (modelData.closed ? "Reopen " : "Switch to ") + (modelData.title || "tab")
                         }
                         HubButton {
                             objectName: "feriaBrowserClose_" + modelData.id
-                            text: "Close"
+                            text: modelData.closed ? "Forget" : "Close"
                             variant: "link"
-                            onClicked: root.closeTab(modelData.id)
-                            Accessible.name: "Close " + (modelData.title || "tab")
+                            onClicked: {
+                                if (modelData.closed) root.deck.sessions.forgetBrowserClose(modelData.id)
+                                else root.closeTab(modelData.id)
+                            }
+                            Accessible.name: (modelData.closed ? "Forget " : "Close ") + (modelData.title || "tab")
                         }
                     }
                     HubLabel { anchors.centerIn: parent; visible: !root.filteredTabs.length; text: root.tabRows.length ? "No matching tabs" : "Open a new tab to start browsing." }
@@ -672,13 +708,14 @@ Dialog {
                     Item { Layout.fillHeight: true }
                 }
                 ListView {
+                    id: bookmarksList
                     objectName: "feriaBrowserBookmarksList"
                     Layout.fillWidth: true; Layout.fillHeight: true
                     visible: !root.editingUrl.length
                     clip: true
                     spacing: 4
                     model: root.shownBookmarks
-                    ScrollBar.vertical: ScrollBar {}
+                    ScrollBar.vertical: Colosseum.HouseScrollBar { flick: bookmarksList }
                     delegate: RowLayout {
                         required property var modelData
                         required property int index
@@ -758,6 +795,8 @@ Dialog {
             }
             FeriaBrowserSettings {
                 objectName: "feriaBrowserPreferences"
+                onSitesRequested: root.section = "sites"
+                sitesAvailable: !!(root.deck && root.deck.activeBrowser && root.deck.activeBrowser.profile)
                 accountStore: root.accountStore
                 preferences: root.preferences
                 currentUrl: root.currentUrl
@@ -766,6 +805,12 @@ Dialog {
                 onPrivacyRequested: { root.close(); root.privacyRequested() }
                 onRestoreRequested: { root.close(); root.deck.restoreTabs(root.providerId) }
                 onDismissRequested: { root.deck.dismissRestoreTabs(root.providerId); root.refreshRows() }
+                onMessage: text => root.notify(text)
+            }
+            FeriaSiteSettings {
+                accountStore: root.accountStore
+                deck: root.deck
+                onBackRequested: root.section = "settings"
                 onMessage: text => root.notify(text)
             }
         }

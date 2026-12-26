@@ -39,6 +39,14 @@ Item {
             && (shell.viewState === "home" || shell.viewState === "apps")
         onActivated: shell.openBrowser(true)
     }
+    Shortcut {
+        sequence: "Ctrl+Shift+T"
+        enabled: shell.visible && shell.lifecycleActive && !!shell.browserDeck && !shell.browserSuppressed
+            && (shell.viewState === "home" || shell.viewState === "apps")
+        onActivated: {
+            if (!shell.browserDeck.reopenClosedSpace("browser")) shell.setToast("No recently closed browser tabs.")
+        }
+    }
     function activateBrowserRecord(record) {
         if (!record || record.contentKind !== "browser") return
         var target = record.target || ({})

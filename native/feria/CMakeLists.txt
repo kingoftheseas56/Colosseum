@@ -21,6 +21,8 @@ add_library(feria_discovery STATIC
     FeriaSearchEngines.h
     FeriaBrowserPolicy.cpp
     FeriaDownloadFiles.cpp
+    FeriaRequestFilter.cpp
+    FeriaRequestRules.h
     FeriaBrowserOperations.h
     FeriaBrowserOperations.cpp
     FeriaBrowserRuntime.h

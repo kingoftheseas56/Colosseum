@@ -26,6 +26,8 @@ Item {
     property var sourceBrowser: deck ? deck.activeBrowser || null : null
     property string sourceId: deck && deck.sessions ? deck.sessions.activeId : ""
     property int popupOffset: 0
+    property Item dock: null
+    readonly property int addressHeight: addressOpen ? addressPanel.height : 0
     signal newTabRequested(string address, bool foreground)
     signal tabRequested(string id)
     readonly property bool popupOpen: addressOpen || historyPopup.visible
@@ -45,7 +47,7 @@ Item {
         }
         // The native store performs matching and ordering. QML only merges.
         var query = address.text.trim()
-        const scope = /^@(tabs|history|bookmarks)(?:\s+|$)/i.exec(query)
+        const scope = /^@(tabs|history|bookmarks|reading)(?:\s+|$)/i.exec(query)
         if (scope) query = query.substring(scope[0].length)
         const kind = scope ? scope[1].toLowerCase() : ""
         const tabs = deck && sourceEntry && (!kind || kind === "tabs")
@@ -56,9 +58,11 @@ Item {
                 const text = [row.title, row.target.url, row.target.tabGroup].join(" ").toLowerCase()
                 return query.toLowerCase().split(/\s+/).every(word => text.includes(word))
             }).map(row => ({url: row.target.url, title: row.title, tabId: row.id})) : []
+        const privateTab = !!(sourceEntry && sourceEntry.descriptor.privateBrowsing)
         const groups = [tabs,
-            !kind || kind === "bookmarks" ? accountStore.searchBrowserBookmarks(query, 6) : [],
-            !kind || kind === "history" ? accountStore.searchBrowserHistory(query) : []]
+            kind === "reading" ? accountStore.searchBrowserBookmarks(query).filter(row => !!row.reading)
+                : !kind || kind === "bookmarks" ? accountStore.searchBrowserBookmarks(query, 6) : [],
+            !privateTab && (!kind || kind === "history") ? accountStore.searchBrowserHistory(query) : []]
         var rows = []
         var seen = new Set()
         for (var g = 0; g < groups.length && rows.length < 6; ++g) {
@@ -68,11 +72,20 @@ Item {
                 if (!url.length || (!row.tabId && seen.has(url))) continue
                 seen.add(url)
                 rows.push({url: url, title: row.title ? String(row.title) : "", tabId: row.tabId || "",
-                           source: g === 0 ? "Switch to tab" : g === 1 ? "Bookmark" : "History"})
+                           visit: g === 2 ? row : null, generation: accountStore.browserGeneration,
+                           source: g === 0 ? "Switch to tab" : g === 1
+                               ? (kind === "reading" ? "Reading list" : "Bookmark") : "History"})
             }
         }
         suggestionRows = rows
         suggestions.currentIndex = -1
+    }
+    function forgetSuggestion(index) {
+        const row = suggestionRows[index]
+        if (!row || !row.visit || !accountStore || row.generation !== accountStore.browserGeneration) return
+        accountStore.removeBrowserHistoryEntries(row.generation, [row.visit])
+        updateSuggestions()
+        suggestions.currentIndex = Math.min(index, suggestions.count - 1)
     }
     function openSuggestion(index) {
         if (index < 0 || index >= suggestionRows.length) return
@@ -212,12 +225,11 @@ Item {
     Popup {
         id: addressPanel
         objectName: "feriaBrowserAddressPanel"
-        parent: root
-        x: root.overlay ? Math.min(0, root.overlay.width - root.mapToItem(root.overlay, 0, 0).x - width - 12) : 0
-        y: root.height + 8 + root.popupOffset
-        width: root.overlay ? Math.min(520, Math.max(0, root.overlay.width - 24)) : 520
-        height: 52 + (suggestions.count > 0 && root.addressEdited
-                      ? 6 + suggestions.count * 46 : 0)
+        parent: root.dock || root
+        x: !root.dock && root.overlay ? Math.min(0, root.overlay.width - root.mapToItem(root.overlay, 0, 0).x - width - 12) : 0
+        y: parent.height + (root.dock ? 0 : 8 + root.popupOffset)
+        width: root.dock ? root.dock.width : root.overlay ? Math.min(520, Math.max(0, root.overlay.width - 24)) : 520
+        height: 52 + (suggestions.visible ? 6 + suggestions.height : 0)
         padding: 8
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
@@ -228,7 +240,7 @@ Item {
             address.text = root.currentUrl
         }
         background: Rectangle {
-            radius: 12
+            radius: root.dock ? 0 : 12
             color: theme.biblioWashTop
             border.color: theme.edge
         }
@@ -251,7 +263,7 @@ Item {
             font.pixelSize: 13
             selectByMouse: true
             Accessible.name: "Web address"
-            Accessible.description: "Enter to open, Alt+Enter for a new tab. Search @tabs, @bookmarks or @history."
+            Accessible.description: "Enter to open, Alt+Enter for a new tab. Search @tabs, @bookmarks, @reading or @history."
             Binding on text {
                 when: !address.activeFocus && !addressMenu.visible
                 value: root.currentUrl
@@ -260,7 +272,7 @@ Item {
             onAccepted: {
                 if (suggestions.currentIndex >= 0)
                     root.openSuggestion(suggestions.currentIndex)
-                else if (!/^@(tabs|history|bookmarks)(?:\s+|$)/i.test(text.trim())) root.addressAccepted(text)
+                else if (!/^@(tabs|history|bookmarks|reading)(?:\s+|$)/i.test(text.trim())) root.addressAccepted(text)
                 else if (suggestions.count) root.openSuggestion(0)
             }
             onTextChanged: {
@@ -270,11 +282,23 @@ Item {
                 }
             }
             Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Delete && event.modifiers === Qt.ShiftModifier && suggestions.currentIndex >= 0) {
+                    root.forgetSuggestion(suggestions.currentIndex)
+                    event.accepted = true
+                    return
+                }
+                if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                        && event.modifiers === Qt.ControlModifier
+                        && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(text.trim())) {
+                    event.accepted = true
+                    root.addressAccepted("https://www." + text.trim() + ".com")
+                    return
+                }
                 if (root.deck && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                         && (event.modifiers & Qt.AltModifier)) {
                     event.accepted = true
                     const row = root.suggestionRows[suggestions.currentIndex]
-                    if (!row && /^@(tabs|history|bookmarks)(?:\s+|$)/i.test(text.trim())) return
+                    if (!row && /^@(tabs|history|bookmarks|reading)(?:\s+|$)/i.test(text.trim())) return
                     root.newTabRequested(row ? row.url : text, !(event.modifiers & Qt.ShiftModifier))
                     return
                 }
@@ -342,11 +366,12 @@ Item {
                 Accessible.role: Accessible.List
                 Accessible.name: qsTr("Address suggestions")
                 width: parent.width
-                height: visible ? count * 46 : 0
+                height: visible ? Math.min(count * 46, root.overlay ? Math.max(46,
+                    root.overlay.height - (root.dock ? root.dock.height : 52) - 170) : 276) : 0
                 visible: root.addressEdited && count > 0
                 model: root.suggestionRows
                 currentIndex: -1
-                interactive: false
+                interactive: contentHeight > height
                 clip: true
                 spacing: 2
                 delegate: Rectangle {
@@ -365,7 +390,7 @@ Item {
                     Column {
                         anchors.fill: parent
                         anchors.leftMargin: 12
-                        anchors.rightMargin: 12
+                        anchors.rightMargin: modelData.visit ? 46 : 12
                         anchors.topMargin: 5
                         spacing: 2
                         Text {
@@ -394,6 +419,14 @@ Item {
                     MouseArea {
                         anchors.fill: parent
                         onClicked: root.openSuggestion(index)
+                    }
+                    FeriaPageToolButton {
+                        objectName: "feriaForgetSuggestion_" + index
+                        anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                        visible: !!modelData.visit
+                        iconSource: "../../assets/icons/reader2/close.svg"
+                        helpText: "Remove from history (Shift+Delete)"
+                        onClicked: root.forgetSuggestion(index)
                     }
                 }
             }

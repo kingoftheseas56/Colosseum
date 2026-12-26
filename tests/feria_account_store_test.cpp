@@ -91,6 +91,28 @@ int main(int argc, char **argv) {
     }
     {
         FeriaAccountStore settings;
+        const auto path = temp.filePath("searches/account.json");
+        settings.setStoragePath(path);
+        const auto generation = settings.browserGeneration();
+        const QString pattern = "https://library.example.org/search?term=%s";
+        check(!settings.setBrowserShortcut(generation + 1, "lib", "Books", pattern)
+              && !settings.setBrowserShortcut(generation, "tabs", "Books", pattern)
+              && !settings.setBrowserShortcut(generation, "google", "Books", pattern)
+              && !settings.setBrowserShortcut(generation, "lib", "Books", "https://%s.example.org/")
+              && !settings.setBrowserPreference("searchEngine", "lib"),
+              "Reject stale, reserved and malformed site searches");
+        check(settings.setBrowserShortcut(generation, "Lib", "Books", pattern)
+              && settings.setBrowserPreference("searchEngine", "lib"), "Choose a custom search");
+        settings.setStoragePath(path);
+        check(settings.browserPreferences().value("searchEngine") == "lib"
+              && settings.browserSearchEngines().last().toMap().value("key") == "lib"
+              && !settings.setBrowserShortcut(generation, "lib", "", ""), "Restore shortcuts for the same profile");
+        check(settings.setBrowserShortcut(settings.browserGeneration(), "lib", "", "")
+              && settings.browserPreferences().value("searchEngine") == "duckduckgo"
+              && !settings.browserPreferences().contains("siteSearches"), "Removing the default restores built-in search");
+    }
+    {
+        FeriaAccountStore settings;
         const auto path = temp.filePath("preferences/account.json");
         settings.setStoragePath(path);
         const int generation = settings.browserGeneration();
@@ -105,6 +127,12 @@ int main(int argc, char **argv) {
               settings.setBrowserPreference("defaultZoom", 1.25) &&
               !settings.setBrowserPreference("defaultZoom", 0.1) &&
               !settings.setBrowserPreference("spellLanguage", "../private"), "Validate profile options");
+        check(settings.setBrowserPreference("blockTrackers", true)
+              && settings.setBrowserPreference("blockedHosts", "Events.Example.org,   events.example.org")
+              && settings.browserPreferences().value("blockedHosts") == "events.example.org"
+              && !settings.setBrowserPreference("blockedHosts", "https://example.org/x")
+              && !settings.setBrowserPreference("blockedHosts", "*.example.org")
+              && !settings.setBrowserPreference("blockedHosts", "com"), "Resource filters use whole hostnames");
         check(settings.setBrowserDownloadFolder(generation, QUrl::fromLocalFile(temp.path())) &&
               !settings.setBrowserDownloadFolder(generation, QUrl("https://example.org/downloads")) &&
               !settings.setBrowserPreference("downloadFolder", temp.path()), "Download folder from local picker only");

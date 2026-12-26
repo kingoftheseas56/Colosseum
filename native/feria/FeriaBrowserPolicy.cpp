@@ -139,7 +139,7 @@ QUrl FeriaBrowserPolicy::navigationUrl(const QString &text) const
         && url.userInfo().isEmpty() ? url : QUrl{};
 }
 
-QUrl FeriaBrowserPolicy::omniboxUrl(const QString &text, const QString &searchEngine) const
+QUrl FeriaBrowserPolicy::omniboxUrl(const QString &text, const QString &searchEngine, const QVariantMap &shortcuts) const
 {
     if (invalidAddressInput(text)) return {};
     const QString input = text.trimmed();
@@ -148,6 +148,12 @@ QUrl FeriaBrowserPolicy::omniboxUrl(const QString &text, const QString &searchEn
     const bool forceSearch = input.startsWith('?');
     const QString term = forceSearch ? input.mid(1).trimmed() : input;
     if (term.isEmpty()) return {};
+    if (!forceSearch && input.startsWith('@')) {
+        const auto key = input.section(' ', 0, 0).mid(1).toLower();
+        if (FeriaSearch::find(key) || shortcuts.contains(key))
+            return FeriaSearch::search(key, input.mid(key.size() + 1).trimmed(), shortcuts);
+        if (QStringList{"tabs", "history", "bookmarks", "reading"}.contains(key)) return {};
+    }
     static const QRegularExpression scheme(QStringLiteral("^[a-zA-Z][a-zA-Z0-9+.-]*:"));
     if (!forceSearch && (hostWithPort(input) || scheme.match(input).hasMatch())) return navigationUrl(input);
     static const QRegularExpression localhost(QStringLiteral("^localhost(?=$|[/?#])"),
@@ -172,13 +178,8 @@ QUrl FeriaBrowserPolicy::omniboxUrl(const QString &text, const QString &searchEn
         // Do not send a rejected address with embedded credentials to search.
         if (input.contains('@')) return {};
     }
-    const auto *engine = FeriaSearch::find(searchEngine);
-    if (!engine) engine = &FeriaSearch::engines[0];
-    QUrl url(QString::fromLatin1(engine->endpoint));
-    // Encode the complete value, including literal + (form-query servers
-    // otherwise interpret it as space). QUrlQuery alone preserves +.
-    url.setQuery(QString::fromLatin1(engine->queryKey) + '=' + QString::fromLatin1(QUrl::toPercentEncoding(term)));
-    return url;
+    return FeriaSearch::search(FeriaSearch::find(searchEngine) || shortcuts.contains(searchEngine)
+        ? searchEngine : QStringLiteral("duckduckgo"), term, shortcuts);
 }
 
 bool FeriaBrowserPolicy::setThirdPartyCookieBlocking(QObject *object, bool blocked)

@@ -13,10 +13,13 @@ Flickable {
     required property int savedTabCount
     required property string currentUrl
     property int folderGeneration: -1
+    property int generation: -1
     property var dictionaries: []
     readonly property var engines: accountStore ? accountStore.browserSearchEngines || [] : []
     signal preferenceRequested(string key, var value)
     signal privacyRequested()
+    signal sitesRequested()
+    property bool sitesAvailable: false
     signal restoreRequested()
     signal dismissRequested()
     signal message(string text)
@@ -39,7 +42,8 @@ Flickable {
             contentY = 0
             homeField.text = preferences.homePage || ""
             directoryField.text = preferences.downloadFolder || ""
-            directoryField.generation = accountStore.browserGeneration
+            hostField.text = preferences.blockedHosts || ""
+            generation = accountStore.browserGeneration
             dictionaries = typeof FeriaBrowserPolicy !== "undefined" ? FeriaBrowserPolicy.spellDictionaries() : []
         } else {
             folderGeneration = -1
@@ -69,7 +73,7 @@ Flickable {
             message("Enter an absolute local folder path.")
             return
         }
-        saveDirectory(directoryField.generation, url)
+        saveDirectory(generation, url)
     }
     Dialogs.FolderDialog {
         id: folderDialog
@@ -154,6 +158,13 @@ Flickable {
                 values: settings.engines.map(row => row.key)
             }
         }
+        FeriaSearchSettings {
+            Layout.fillWidth: true
+            accountStore: settings.accountStore
+            preferences: settings.preferences
+            onRevealRequested: item => settings.reveal(item)
+            onMessage: text => settings.message(text)
+        }
         RowLayout {
             Layout.fillWidth: true
             Toggle {
@@ -195,6 +206,59 @@ Flickable {
             }
         }
         Heading { text: "Privacy" }
+        ActionButton {
+            objectName: "feriaManageSites"
+            visible: settings.sitesAvailable
+            text: "Site settings and permissions"
+            onClicked: settings.sitesRequested()
+        }
+        Toggle {
+            id: trackerBlocking
+            objectName: "feriaBlockTrackers"
+            text: "Block selected advertising and analytics hosts on other sites"
+            key: "blockTrackers"
+        }
+        LabelText {
+            visible: trackerBlocking.checked
+            Layout.fillWidth: true
+            color: theme.inkDim
+            wrapMode: Text.Wrap
+            text: "Covers selected Google ads, tag and analytics domains and Microsoft Clarity. Add more hostnames below. Use site information to make an exception."
+        }
+        RowLayout {
+            visible: trackerBlocking.checked
+            Layout.fillWidth: true
+            TextField {
+                id: hostField
+                objectName: "feriaBlockedHosts"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                implicitHeight: 36
+                maximumLength: 4096
+                leftPadding: 10; rightPadding: 10
+                color: theme.ink
+                font.family: theme.ui; font.pixelSize: 13
+                selectByMouse: true
+                placeholderTextColor: theme.inkDimmer
+                placeholderText: "Extra domains, separated by spaces"
+                Accessible.name: "Additional blocked resource domains"
+                background: Rectangle { radius: 8; color: theme.glassTint; border.color: hostField.activeFocus ? theme.gold : theme.edge }
+                onActiveFocusChanged: settings.reveal(hostField)
+                onAccepted: saveHosts()
+                function saveHosts() {
+                    if (!settings.visible || settings.generation !== settings.accountStore.browserGeneration) return
+                    if (settings.accountStore.setBrowserPreference("blockedHosts", text)) {
+                        text = settings.accountStore.browserPreferences.blockedHosts || ""
+                        settings.message("Resource filter updated. Reload open pages to apply it.")
+                    } else settings.message("Use up to 128 hostnames without paths, wildcards or URL schemes.")
+                }
+            }
+            ActionButton {
+                objectName: "feriaSaveBlockedHosts"
+                text: "Save"
+                onClicked: hostField.saveHosts()
+            }
+        }
         Toggle {
             objectName: "feriaThirdPartyCookies"
             text: "Block third-party cookies and cross-site storage"
@@ -262,7 +326,6 @@ Flickable {
             TextField {
                 id: directoryField
                 objectName: "feriaDownloadDirectory"
-                property int generation: -1
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 implicitHeight: 36

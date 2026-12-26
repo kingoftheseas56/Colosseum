@@ -167,8 +167,7 @@ Item {
     }
     function openAddressInTab(address, foreground) {
         if (!retained) return
-        const prefs = controller.accountStore.browserPreferences
-        const url = String(FeriaBrowserPolicy.omniboxUrl(address, prefs.searchEngine || "duckduckgo"))
+        const url = controller.browserDeck.resolveAddress(address)
         if (!url.length || !controller.browserDeck.newTab(browserMenu.privateBrowsing, url, foreground)) {
             controller.setToast("Enter a web address or search")
             return
@@ -357,7 +356,8 @@ Item {
     }
     function navigate(address) {
         var prefs = root.controller.accountStore ? root.controller.accountStore.browserPreferences : ({})
-        var url = String(FeriaBrowserPolicy.omniboxUrl(address, prefs.searchEngine || "duckduckgo"))
+        var url = root.retained ? controller.browserDeck.resolveAddress(address)
+            : String(FeriaBrowserPolicy.omniboxUrl(address, prefs.searchEngine || "duckduckgo", prefs.siteSearches || {}))
         if (!url.length) {
             controller.setToast("Enter a web address or search")
             return
@@ -660,19 +660,50 @@ Item {
         }
     }
     Rectangle { anchors.fill: parent; color: "#08090d"; visible: !root.retained }
-    // Reserved host slot for future per-site sidebars. Width stays 0 today so sites keep the full viewport.
-    Item {
+    function togglePanel() {
+        optionsOpen = false
+        navigationBar.hideAddress()
+        if (siteSidebarSlot.visible) siteSidebarSlot.close()
+        else siteSidebarSlot.showSection(siteSidebarSlot.section)
+    }
+    Shortcut {
+        sequence: "Ctrl+Alt+B"
+        enabled: root.browserShortcuts && root.webTab && siteSidebarSlot.roomy
+        onActivated: root.togglePanel()
+    }
+    // Reserve space in the existing viewport. Only standalone browser pages
+    // use this library. Provider apps keep their own presentation and slot.
+    FeriaBrowserSidePanel {
         id: siteSidebarSlot
         objectName: "feriaSiteSidebarSlot"
         anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
-        width: 0
-        visible: false
+        anchors.topMargin: browserSlot.y
+        width: visible ? Math.min(preferredWidth, root.width - 510) : 0
+        visible: root.webTab && !root.fullScreenActive && showing
+        deck: root.retained ? root.controller.browserDeck : null
+        accountStore: root.controller.accountStore
+        privateMode: browserMenu.privateBrowsing
+        onDismissRequested: {
+            if (root.newWebTab) root.focusStart()
+            else root.focusApp()
+        }
+        onOpenRequested: (url, newTab) => {
+            if (newTab) root.openAddressInTab(url, false)
+            else root.navigate(url)
+        }
+        onEditTabRequested: id => { root.showBrowserTools("tabs"); browserMenu.showTabActions(id) }
+        onLibraryRequested: name => {
+            if (name === "Reading") browserMenu.openReadingList()
+            else root.showBrowserTools(name === "Saved" ? "bookmarks" : name.toLowerCase())
+        }
+        onSaveRequested: root.saveBookmark()
     }
     Item {
         id: browserSlot
         objectName: "feriaBrowserSlot"
         anchors { left: parent.left; right: siteSidebarSlot.left; top: parent.top; bottom: parent.bottom }
-        anchors.topMargin: (root.webTab || root.paired) && !root.fullScreenActive ? strip.height : 0
+        anchors.topMargin: root.fullScreenActive ? 0 : navigationBar.addressOpen ? strip.height + navigationBar.addressHeight
+            : (root.webTab || root.paired) ? strip.height : 0
     }
     Rectangle {
         id: startPage
@@ -840,7 +871,7 @@ Item {
                 Layout.minimumWidth: implicitWidth
                 Layout.preferredHeight: implicitHeight
                 currentUrl: root.newWebTab ? "" : root.currentUrl
-                popupOffset: strip.height - 52
+                dock: strip
                 canGoBack: root.engineCanGoBack
                 canGoForward: root.engineCanGoForward
                 loading: root.pageLoading
@@ -907,6 +938,13 @@ Item {
                 selected: browserMenu.privateBrowsing
                 Accessible.name: "Search tabs (Ctrl+Shift+A)"
                 onClicked: browserMenu.searchTabs()
+            }
+            FeriaPageToolButton {
+                objectName: "feriaPanelToggle"
+                iconSource: "../../assets/icons/tabs/library.svg"
+                visible: root.webTab && siteSidebarSlot.roomy
+                helpText: "Tabs, bookmarks, reading list and history (Ctrl+Alt+B)"
+                onClicked: root.togglePanel()
             }
             FeriaPageToolButton {
                 objectName: "feriaReadPage"

@@ -68,8 +68,7 @@ Window {
     }
     function newTab(text, foreground) {
         if (!live()) return
-        const engine = deck.accountStore.browserPreferences.searchEngine || "duckduckgo"
-        const url = text ? String(deck.policy.omniboxUrl(text, engine)) : ""
+        const url = text ? deck.resolveAddress(text) : ""
         if (text && !url) { notice = "Enter a web address or search."; return }
         if (deck.openWebTab(privateMode, foreground, url)) navigation.hideAddress()
     }

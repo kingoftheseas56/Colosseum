@@ -17,7 +17,7 @@ class FeriaAccountStore final : public QObject {
     Q_PROPERTY(QVariantList browserBookmarks READ browserBookmarks NOTIFY browserBookmarksChanged)
     Q_PROPERTY(QVariantList browserHistory READ browserHistory NOTIFY changed)
     Q_PROPERTY(QVariantMap browserPreferences READ browserPreferences NOTIFY browserPreferencesChanged)
-    Q_PROPERTY(QVariantList browserSearchEngines READ browserSearchEngines CONSTANT)
+    Q_PROPERTY(QVariantList browserSearchEngines READ browserSearchEngines NOTIFY browserPreferencesChanged)
     Q_PROPERTY(QVariantMap browserSites READ browserSites NOTIFY browserSitesChanged)
     Q_PROPERTY(QVariantList browserTabs READ browserTabs NOTIFY changed)
     Q_PROPERTY(QVariantList browserRestoreOffers READ browserRestoreOffers NOTIFY changed)
@@ -50,6 +50,8 @@ public:
     QVariantList browserHistory() const;
     QVariantMap browserPreferences() const;
     QVariantList browserSearchEngines() const;
+    Q_INVOKABLE bool setBrowserShortcut(int generation, const QString &keyword, const QString &label,
+                                        const QString &pattern);
     Q_INVOKABLE bool setBrowserDownloadFolder(int generation, const QUrl &folder);
     QVariantList browserTabs() const;
     QVariantList browserRestoreOffers() const;

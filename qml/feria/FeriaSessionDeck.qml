@@ -38,8 +38,12 @@ Item {
     property int hostSerial: 0
     property Item fullSizeSurface: null
     property var pendingRetirements: []
-    readonly property var closedTabs: { sessions.revision; return activeEntry
-        ? sessions.closedBrowserRecords(activeEntry.descriptor.providerId).map(function(r) { return r.descriptor }) : [] }
+    readonly property var recentlyClosed: {
+        sessions.revision
+        return activeEntry && !activeEntry.descriptor.privateBrowsing
+            ? sessions.closedBrowserRecords(activeEntry.descriptor.providerId) : []
+    }
+    readonly property var closedTabs: recentlyClosed.map(row => row.descriptor)
     readonly property var embeddedConsent: {
         presentationRevision
         for (var id of Object.keys(entries)) {
@@ -350,17 +354,24 @@ Item {
             if (!returnToEmbedded(id)) return false
             return activate(id)
         }
-        return runtime.execute(lease, action,
-            action === "navigate" ? {text: String(value || ""),
-                searchEngine: accountStore.browserPreferences.searchEngine || "duckduckgo"} : {}).accepted === true
+        return runtime.execute(lease, action, action === "navigate" ? addressArguments(value) : {}).accepted === true
     }
     function stop(id) { return command(id, "stop") }
     function historyOffset(id, offset, revision) {
         var nav = navigationForSession(id)
         return nav ? nav.goToOffset(offset, revision) : false
     }
+    function addressArguments(text, searchEngine) {
+        const prefs = accountStore.browserPreferences || {}
+        return {text: String(text || ""), searchEngine: searchEngine || prefs.searchEngine || "duckduckgo",
+                siteSearches: prefs.siteSearches || {}}
+    }
+    function resolveAddress(text) {
+        const args = addressArguments(text)
+        return String(policy.omniboxUrl(args.text, args.searchEngine, args.siteSearches))
+    }
     function navigateInput(id, text, searchEngine) {
-        return command(id, "navigate", {text: String(text || ""), searchEngine: searchEngine || "duckduckgo"})
+        return command(id, "navigate", addressArguments(text, searchEngine))
     }
     function duplicateTab(id) {
         const source = entries[id]
@@ -425,6 +436,8 @@ Item {
     // With a live view the engine is asked to unload; an activity whose view
     // never came up is closed by the runtime through the same close ledger.
     function closeTab(id) { return command(id, "close") }
+    readonly property alias closeQueue: closeQueue
+    FeriaTabCloseQueue { id: closeQueue; deck: deck }
     // Only an explicit tab close advances. The shell Close button and
     // shutdown still reveal the world behind, never a parked activity.
     function closePage(id) {
@@ -688,9 +701,9 @@ Item {
         }
         if (last) sessions.switchTo(last)
     }
-    function reopenClosedSpace(provider) {
-        if (!ready || !provider) return ""
-        var record = sessions.prepareBrowserReopen(provider)
+    function reopenClosedSpace(provider, recordId) {
+        if (!ready || !provider || (activeEntry && activeEntry.descriptor.privateBrowsing)) return ""
+        const record = sessions.prepareBrowserReopen(provider, recordId || "")
         if (!record.recordId || !record.descriptor || !policy.allowsNavigation(record.descriptor.url)) return ""
         var id = sessions.openBrowser(record.descriptor, true, false, true)
         var entry = entries[id]
@@ -719,6 +732,8 @@ Item {
             required property string accountRoot
             property bool privateMode: false
             property var privateSites: ({})
+            onPrivateSitesChanged: if (privateMode) deck.configureFilter(deck.privateProfile)
+            property bool filterActive: false
             property bool cookieFilterActive: false
             property string activeDictionary: ""
             property string initialDownloadPath: ""
@@ -739,9 +754,21 @@ Item {
             persistentCookiesPolicy: privateMode ? WebEngineProfile.NoPersistentCookies : WebEngineProfile.ForcePersistentCookies
         }
     }
+    function configureFilter(profile) {
+        if (!ready || !profile || !runtime.hasProfile(profile) || profile.accountRoot !== policy.storageRoot) return
+        const prefs = accountStore.browserPreferences || {}
+        const enabled = prefs.blockTrackers === true
+        if (!enabled && !profile.filterActive) return
+        const extra = (prefs.blockedHosts || "").split(" ").filter(host => host.length)
+        const sites = profile.privateMode ? profile.privateSites : accountStore.browserSites || {}
+        if (policy.configureRequestFilter(profile, enabled, extra, sites))
+            profile.filterActive = enabled
+        else message("", "Could not update tracker blocking for this profile.")
+    }
     function configureProfile(profile) {
         if (!ready || !profile || !runtime.hasProfile(profile) || profile.accountRoot !== policy.storageRoot)
             return
+        configureFilter(profile)
         const prefs = accountStore.browserPreferences || {}
         const block = !!prefs.blockThirdPartyCookies
         if (block !== profile.cookieFilterActive && policy.setThirdPartyCookieBlocking(profile, block))
@@ -935,7 +962,7 @@ Item {
     }
     Connections {
         target: deck.sessions
-        function onChanged() { deck.syncSessions(); deck.scheduleSnapshot() }
+        function onChanged() { deck.syncSessions(); deck.scheduleSnapshot(); closeQueue.schedule("") }
         function onActiveChangedProp() { deck.selectActive(true) }
     }
     Connections {
@@ -945,6 +972,7 @@ Item {
             deck.configureProfile(deck.sharedProfile)
             deck.configureProfile(deck.privateProfile)
         }
+        function onBrowserSitesChanged() { deck.configureFilter(deck.sharedProfile) }
         function onProfileChanged() {
             snapshotTimer.stop()
             deck.restoredProfile = false
@@ -1069,6 +1097,7 @@ Item {
                     onNextTabRequested: id => Qt.callLater(deck.selectAfterClose, id)
                     onChanged: {
                         ++deck.presentationRevision
+                        closeQueue.schedule(entry.sessionId)
                         Qt.callLater(deck.restoreInactiveMax, entry.sessionId)
                     }
                     onFailureChanged: {
@@ -1287,8 +1316,7 @@ Item {
                 function onTabRequested(request) { deck.openWindow(entry.sessionId, request) }
                 function onSearchSelectionRequested(query) {
                     if (!entry.browser || entry.retiring || deck.activeEntry !== entry || !query.trim()) return
-                    const engine = deck.accountStore.browserPreferences.searchEngine || "duckduckgo"
-                    const url = String(deck.policy.omniboxUrl("? " + query, engine))
+                    const url = deck.resolveAddress("? " + query)
                     if (url) deck.openWebTab(!!entry.descriptor.privateBrowsing, true, url)
                 }
                 function onSplitLinkRequested(linkUrl) { split.openLink(entry, linkUrl) }

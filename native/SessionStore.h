@@ -21,6 +21,7 @@
 //   Sessions.revision             // bump on every change; name it in a binding to stay reactive
 // signals: activeChanged(prevId, nextId)
 
+#include <QDateTime>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -30,6 +31,7 @@
 #include <QtGlobal>
 #include <QUrl>
 #include <QUuid>
+#include "feria/FeriaBrowserAddress.h"
 #if !defined(Q_OS_ANDROID)
 #include "feria/FeriaBrowserOperations.h"
 #endif
@@ -252,7 +254,7 @@ public:
         // Bind the ORIGINAL requested URL before page loading can redirect/update it.
         const QString reopenRecordId = desc.value(QStringLiteral("reopenRecordId")).toString();
         if (desc.contains(QStringLiteral("reopenRecordId"))) {
-            if (!fresh || reopenRecordId.isEmpty() || !url.userInfo().isEmpty()
+            if (!fresh || reopenRecordId.isEmpty() || reopeningIndex(reopenRecordId) >= 0 || !url.userInfo().isEmpty()
                 || desc.value(QStringLiteral("privateBrowsing")).toBool()) return {};
             bool valid = false;
             for (const QVariant &value : m_closedBrowsers) {
@@ -363,15 +365,17 @@ public:
             return true;
         }
         const QVariantMap snapshot = sanitizedBrowserDescriptor(rec, descriptor);
-        if (!snapshot.isEmpty()) {
+        if (!snapshot.isEmpty() && (rec.value(QStringLiteral("browserReopenRecordId")).toString().isEmpty()
+                                    || rec.value(QStringLiteral("browserReopenCommitted")).toBool())) {
             m_closedBrowsers.prepend(QVariantMap{
                 {QStringLiteral("recordId"), QUuid::createUuid().toString(QUuid::WithoutBraces)},
+                {QStringLiteral("closedAt"), QDateTime::currentMSecsSinceEpoch()},
                 {QStringLiteral("accountEpoch"), m_browserEpoch},
                 {QStringLiteral("profileId"), identity.value(QStringLiteral("profileId"))},
                 {QStringLiteral("descriptor"), snapshot},
                 // Fresh reopen must have been allocated after this close, not an existing tab.
                 {QStringLiteral("closedPageSequence"), m_browserPageSeq}});
-            while (m_closedBrowsers.size() > 10) m_closedBrowsers.removeLast();
+            while (m_closedBrowsers.size() > 10) forgetBrowserAt(m_closedBrowsers.size() - 1);
         }
         close(identity.value(QStringLiteral("spaceId")).toString());
         return true;
@@ -417,14 +421,40 @@ public:
         }
         return result;
     }
-    Q_INVOKABLE QVariantMap prepareBrowserReopen(const QString &provider) const {
+    Q_INVOKABLE bool forgetBrowserClose(const QString &recordId) {
+        if (recordId.isEmpty() || m_browserProfile.isEmpty()) return false;
+        for (int i = 0; i < m_closedBrowsers.size(); ++i) {
+            if (m_closedBrowsers.at(i).toMap().value(QStringLiteral("recordId")) == recordId) {
+                forgetBrowserAt(i);
+                bump();
+                return true;
+            }
+        }
+        return false;
+    }
+    Q_INVOKABLE bool clearBrowserCloses(int hours) {
+        if (m_browserProfile.isEmpty() || !QList<int>{0, 1, 24, 168, 672}.contains(hours)) return false;
+        const auto count = m_closedBrowsers.size();
+        const auto cutoff = QDateTime::currentMSecsSinceEpoch() - qint64(hours) * 3600000;
+        for (int i = count - 1; i >= 0; --i) {
+            if (!hours || m_closedBrowsers.at(i).toMap().value(QStringLiteral("closedAt")).toLongLong() >= cutoff)
+                forgetBrowserAt(i);
+        }
+        if (count != m_closedBrowsers.size()) bump();
+        return true;
+    }
+    Q_INVOKABLE QVariantMap prepareBrowserReopen(const QString &provider, const QString &recordId = {}) const {
         const QVariantList records = closedBrowserRecords(provider);
-        if (records.isEmpty()) return {};
-        QVariantMap prepared = records.first().toMap();
-        QVariantMap descriptor = prepared.value(QStringLiteral("descriptor")).toMap();
-        descriptor.insert(QStringLiteral("reopenRecordId"), prepared.value(QStringLiteral("recordId")));
-        prepared.insert(QStringLiteral("descriptor"), descriptor);
-        return prepared;
+        for (const auto &value : records) {
+            auto prepared = value.toMap();
+            const auto id = prepared.value(QStringLiteral("recordId")).toString();
+            if ((!recordId.isEmpty() && id != recordId) || reopeningIndex(id) >= 0) continue;
+            QVariantMap descriptor = prepared.value(QStringLiteral("descriptor")).toMap();
+            descriptor.insert(QStringLiteral("reopenRecordId"), id);
+            prepared.insert(QStringLiteral("descriptor"), descriptor);
+            return prepared;
+        }
+        return {};
     }
     // Called only after the adapter has successfully created the fresh runtime view.
     // Failure rolls that placeholder back with close(), retaining this record.
@@ -435,6 +465,16 @@ public:
         const QVariantMap target = sanitizedBrowserDescriptor(rec, {});
         if (target.isEmpty() || rec.value(QStringLiteral("browserReopenCommitted")).toBool()
             || rec.value(QStringLiteral("browserReopenRecordId")).toString() != recordId) return false;
+        if (rec.value(QStringLiteral("browserReopenForgotten")).toBool()) {
+            // The user cleared history while this valid reopen was loading.
+            // Keep the new page, and never reconstruct its forgotten record.
+            QVariantMap reopened = rec;
+            reopened.remove(QStringLiteral("browserReopenForgotten"));
+            reopened.insert(QStringLiteral("browserReopenCommitted"), true);
+            m_sessions[indexOf(newSpaceId)] = reopened;
+            bump();
+            return true;
+        }
         for (int i = 0; i < m_closedBrowsers.size(); ++i) {
             const QVariantMap closed = m_closedBrowsers.at(i).toMap();
             if (closed.value(QStringLiteral("recordId")).toString() != recordId) continue;
@@ -628,14 +668,26 @@ private:
         // Map equality rejects missing and extraneous fields as well as stale values.
         return !canonical.isEmpty() && canonical == identity ? index : -1;
     }
+    int reopeningIndex(const QString &recordId) const {
+        for (int i = 0; i < m_sessions.size(); ++i) {
+            const auto row = m_sessions.at(i).toMap();
+            if (row.value(QStringLiteral("browserReopenRecordId")) == recordId
+                && !row.value(QStringLiteral("browserReopenCommitted")).toBool()) return i;
+        }
+        return -1;
+    }
+    void forgetBrowserAt(int index) {
+        const auto id = m_closedBrowsers.takeAt(index).toMap().value(QStringLiteral("recordId")).toString();
+        const int pending = reopeningIndex(id);
+        if (pending < 0) return;
+        auto row = m_sessions.at(pending).toMap();
+        row.insert(QStringLiteral("browserReopenForgotten"), true);
+        m_sessions[pending] = row;
+    }
     static QString cleanBrowserUrl(const QVariant &value) {
-        QUrl url(value.toString());
-        if (!url.isValid()) return {};
-        if (url.toString() == QStringLiteral("about:blank")) return url.toString();
-        if (url.host().isEmpty() || (url.scheme() != QStringLiteral("http")
-                                   && url.scheme() != QStringLiteral("https"))) return {};
-        url.setUserInfo(QString());
-        return url.toString(QUrl::FullyEncoded);
+        const auto text = value.toString();
+        if (text == QStringLiteral("about:blank")) return text;
+        return FeriaAddress::browserUrl(text, true);
     }
     static QVariantMap sanitizedBrowserDescriptor(const QVariantMap &record, const QVariantMap &snapshot) {
         const QVariantMap target = record.value(QStringLiteral("target")).toMap();
@@ -645,8 +697,8 @@ private:
         QString url = cleanBrowserUrl(target.value(QStringLiteral("url")));
         const bool sameProvider = !snapshot.contains(QStringLiteral("providerId"))
             || snapshot.value(QStringLiteral("providerId")) == target.value(QStringLiteral("providerId"));
-        const QString observed = sameProvider ? cleanBrowserUrl(snapshot.value(QStringLiteral("url"))) : QString();
-        if (!observed.isEmpty()) url = observed;
+        if (sameProvider && !snapshot.value(QStringLiteral("url")).toString().isEmpty())
+            url = cleanBrowserUrl(snapshot.value(QStringLiteral("url")));
         if (url.isEmpty()) return {};
         QVariantMap result;
         // An allowlist strips IDs, requests, POST/opener/visit state and credentials.

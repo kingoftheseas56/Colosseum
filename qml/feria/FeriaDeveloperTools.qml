@@ -148,7 +148,7 @@ Window {
         anchors.fill: parent
         anchors.topMargin: tools.sourceMode ? bar.height + 20 : 0
         profile: tools.sourceProfile
-        backgroundColor: tools.color
+        backgroundColor: tools.sourceMode ? "white" : tools.color
         settings.localContentCanAccessFileUrls: false
         settings.javascriptEnabled: !tools.sourceMode
         settings.autoLoadImages: !tools.sourceMode
