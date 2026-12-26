@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs as Dialogs
+import "FeriaLocalFile.js" as LocalFile
 import ".." as Colosseum
 import "../account" as AccountUi
 
@@ -64,12 +65,8 @@ Flickable {
         message(saved ? "Download folder updated." : "Choose a writable local folder.")
     }
     function saveTypedDirectory() {
-        const text = directoryField.text.trim().replace(/\\/g, "/")
-        let url = text
-        if (/^[A-Za-z]:\//.test(text) || /^\/[^/]/.test(text)) {
-            const escaped = text.split("/").map(encodeURIComponent).join("/").replace(/^([a-z])%3A\//i, "$1:/")
-            url = (text.startsWith("/") ? "file://" : "file:///") + escaped
-        } else if (text && !/^file:\/\/\//i.test(text)) {
+        const url = LocalFile.fromInput(directoryField.text)
+        if (directoryField.text.trim() && !url) {
             message("Enter an absolute local folder path.")
             return
         }

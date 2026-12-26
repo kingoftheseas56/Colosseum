@@ -58,6 +58,14 @@ int main(int argc, char **argv) {
         check(!library.importBrowserBookmarks(generation, QUrl("https://example.com/links.html")).value("ok").toBool()
               && !library.exportBrowserBookmarks(generation, QUrl::fromLocalFile(temp.filePath("out.exe"))),
               "Transfer only local bookmark HTML");
+        check(!library.importBrowserBookmarks(generation, QUrl("file://example.org/share/b.html")).value("ok").toBool()
+              && !library.exportBrowserBookmarks(generation, QUrl("file:relative.html"))
+              && !library.exportBrowserBookmarks(generation, QUrl(imported.toString() + "?format=.html")),
+              "Reject remote, relative and ambiguous paths before opening a bookmark file");
+#ifdef Q_OS_WIN
+        check(!library.exportBrowserBookmarks(generation, QUrl::fromLocalFile(temp.filePath("bookmarks.txt:notes.html"))),
+              "Only regular files on Windows");
+#endif
         check(library.editBrowserBookmark(generation, second, second, "A <book>",
               {{"reading", "unread"}, {"folder", " Books  /  Essays / "}}).value("ok").toBool()
               && library.browserBookmark(second).value("folder") == "Books/Essays",

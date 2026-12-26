@@ -140,6 +140,7 @@ Item {
     readonly property bool browserShortcuts: root.visible && root.retained && !root.fullScreenActive
         && !root.controller.browserSuppressed
         && !browserMenu.visible && !privacyDialog.visible && !readingPane.visible && !taskPanel.visible
+        && !root.browserItem?.browserRequests?.printPromptPending
         && !root.controller.browserDeck.embeddedConsent
     function focusStart() {
         if (newWebTab && root.visible && !browserMenu.visible && !navigationBar.popupOpen && !root.optionsOpen)
@@ -967,6 +968,10 @@ Item {
                 variant: "tab"
                 selected: browserMenu.privateBrowsing
                 Accessible.name: "Search tabs (Ctrl+Shift+A)"
+                    + (tabStrip.windowCount ? " · In separate windows: " + tabStrip.windowCount : "")
+                ToolTip.visible: hovered && !down
+                ToolTip.delay: 500
+                ToolTip.text: Accessible.name
                 onClicked: browserMenu.searchTabs()
             }
             FeriaPageToolButton {

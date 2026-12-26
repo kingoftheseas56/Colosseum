@@ -340,10 +340,17 @@ QVariantMap FeriaAccountStore::mergeBrowserBookmarks(const QVariantList &candida
 }
 
 static bool localBookmarkFile(const QUrl &file) {
-    const QString path = file.toLocalFile();
-    return file.isLocalFile() && file.host().isEmpty() && !file.hasQuery() && !file.hasFragment()
-        && !path.startsWith("//") && QDir::isAbsolutePath(path)
-        && (path.endsWith(".html", Qt::CaseInsensitive) || path.endsWith(".htm", Qt::CaseInsensitive));
+    if (!file.isValid() || !file.isLocalFile() || !file.authority().isEmpty()
+            || file.hasQuery() || file.hasFragment()) return false;
+    const QString path = QDir::fromNativeSeparators(file.toLocalFile());
+    if (path.contains(QChar::Null) || path.startsWith("//") || !QDir::isAbsolutePath(path)
+            || !(path.endsWith(".html", Qt::CaseInsensitive) || path.endsWith(".htm", Qt::CaseInsensitive)))
+        return false;
+#ifdef Q_OS_WIN
+    if (path.size() < 3 || !path.at(0).isLetter() || path.mid(1, 2) != ":/"
+            || path.indexOf(':', 2) >= 0) return false;
+#endif
+    return !QFileInfo(path).isSymLink();
 }
 
 QVariantMap FeriaAccountStore::importBrowserBookmarks(int generation, const QUrl &file) {

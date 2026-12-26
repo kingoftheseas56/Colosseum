@@ -18,6 +18,7 @@ RowLayout {
             !row.browserIdentity || !String(row.browserIdentity.hostId).startsWith("desktop:")), privateMode)
     }
     readonly property var records: partition.tabs
+    readonly property int windowCount: deck && deck.desktopTabCount ? deck.desktopTabCount : 0
     readonly property var groups: TabModel.groups(records, deck ? deck.sessions.activeId : "")
     property var folded: []
     property string dragging: ""
@@ -83,6 +84,7 @@ RowLayout {
             readonly property var view: row && strip.deck && strip.deck.entries[sessionId]
                                         ? strip.deck.entries[sessionId].browser : null
             readonly property bool current: index === strip.selectedIndex
+            objectName: current ? "feriaCurrentTab" : ""
             readonly property var group: tab.tabGroup ? strip.groups["$" + tab.tabGroup] : null
             readonly property bool collapsed: !!group && strip.folded.includes(tab.tabGroup)
             readonly property bool sound: view && (view.recentlyAudible || view.audioMuted)

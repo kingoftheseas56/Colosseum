@@ -115,6 +115,19 @@ Item {
     }
     readonly property var activeBrowser: activeEntry ? activeEntry.browser : null
     property var inspector: null
+    readonly property bool inspectorAttached: !!(inspector && inspector.visible && inspector.attached
+        && inspector.sourcePage === activeBrowser)
+    readonly property int desktopTabCount: {
+        presentationRevision
+        let count = 0
+        for (const id in entries) {
+            const entry = entries[id]
+            if (entry && !entry.retiring && entry.hostWindow && entry.hostWindow.visible
+                    && activeEntry && !!entry.descriptor.privateBrowsing === !!activeEntry.descriptor.privateBrowsing)
+                ++count
+        }
+        return count
+    }
     Component { id: inspectorFactory; FeriaDeveloperTools {} }
     function closeInspector() {
         if (!inspector) return

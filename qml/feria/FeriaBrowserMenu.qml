@@ -31,11 +31,15 @@ Dialog {
     readonly property var selectedTab: tabRows.find(row => row.id === editingTab) || null
     readonly property var selectedView: selectedTab && deck.entries && deck.entries[editingTab]
         ? deck.entries[editingTab].browser : null
+    function inWindow(row) {
+        return !!(row && row.browserIdentity && String(row.browserIdentity.hostId).startsWith("desktop:"))
+    }
     readonly property var filteredTabs: {
         const words = tabSearch.text.trim().toLowerCase().split(/\s+/)
         return (showingClosed ? closedRows : tabRows).filter(function(row) {
             const text = [row.title, row.target.url, row.target.providerName, row.target.tabGroup,
-                          row.target.pinned ? "pinned" : "", row.target.privateBrowsing ? "private" : ""]
+                          row.target.pinned ? "pinned" : "", row.target.privateBrowsing ? "private" : "",
+                          root.inWindow(row) ? "window" : ""]
                          .join(" ").toLowerCase()
             return words.every(word => text.indexOf(word) !== -1)
         })
@@ -587,6 +591,7 @@ Dialog {
                             HubLabel {
                                 Layout.fillWidth: true
                                 text: (modelData.target.privateBrowsing ? "Private · " : "")
+                                    + (root.inWindow(modelData) ? "Window · " : "")
                                     + (modelData.target.pinned ? "Pinned · " : "")
                                     + (modelData.target.tabGroup ? modelData.target.tabGroup + " · " : "")
                                     + (modelData.target.url || "about:blank")
@@ -826,7 +831,7 @@ Dialog {
         }
         RowLayout {
             Layout.fillWidth: true
-            HubLabel { Layout.fillWidth: true; text: root.statusText; Accessible.name: text }
+            HubLabel { objectName: "feriaBrowserStatus"; Layout.fillWidth: true; text: root.statusText; Accessible.name: text }
             HubButton {
                 objectName: "feriaBrowserTaskManager"
                 visible: !root.libraryPage && !!root.deck && !!root.deck.policy
@@ -846,8 +851,8 @@ Dialog {
             HubButton {
                 objectName: "feriaBrowserInspector"
                 visible: !root.libraryPage && root.inspectorAvailable
-                text: "Developer tools"
-                Accessible.name: "Developer tools (F12)"
+                text: root.deck && root.deck.inspectorAttached ? "Show developer tools" : "Developer tools"
+                Accessible.name: text + " (F12)"
                 variant: "link"
                 onClicked: { root.close(); root.inspectorRequested() }
             }

@@ -1150,6 +1150,36 @@ Item {
             verify(control && control.visible && control.enabled, name)
             return control
         }
+        function test_importBookmarksUsingPath() {
+            open("/reading")
+            const url = FixtureUrl + "/imported"
+            const path = Fixture.downloadRoot + "/file #1 & 100%.html"
+            verify(FeriaAccount.setBrowserBookmark(url, "From HTML", true))
+            verify(FeriaAccount.exportBrowserBookmarks(FeriaAccount.browserGeneration, deck.downloads.fileUrl(path)))
+            verify(FeriaAccount.setBrowserBookmark(url, "From HTML", false))
+            keyClick(Qt.Key_O, Qt.ControlModifier | Qt.ShiftModifier)
+            tryCompare(menu(), "opened", true)
+            waitForRendering(stage)
+            const manage = findChild(tool("feriaBookmarkTools"), "feriaBookmarkManageMenu")
+            mouseClick(tool("feriaBookmarkManage"))
+            tryCompare(manage, "opened", true)
+            waitForRendering(stage)
+            mouseClick(findChild(manage.contentItem, "feriaBookmarkImport"))
+            tryCompare(tool("feriaBookmarkTools"), "importing", true)
+            const field = tool("feriaBookmarkImportPath")
+            field.text = "https://example.org/example.html"
+            field.forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            tryCompare(menu(), "statusText", "Enter a local HTML file path or choose Browse.")
+            compare(FeriaAccount.browserBookmarks.length, 0)
+            field.text = '"' + path + '"'
+            shot("bookmark-file")
+            keyClick(Qt.Key_Return)
+            tryCompare(menu(), "statusText", "Added 1 · Skipped 0")
+            compare(tool("feriaBookmarkTools").importing, false)
+            compare(FeriaAccount.browserBookmarks[0].title, "From HTML")
+            compare(FeriaAccount.browserBookmarks[0].url, url)
+        }
         function test_foldersReadingListAndBar() {
             const a = open("/reading")
             keyClick(Qt.Key_D, Qt.ControlModifier)

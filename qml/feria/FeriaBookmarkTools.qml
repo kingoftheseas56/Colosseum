@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs as Dialogs
+import "FeriaLocalFile.js" as LocalFile
 import ".." as Colosseum
 import "../account" as AccountUi
 
@@ -15,6 +16,8 @@ RowLayout {
     property bool readingOnly: false
     property string folder: ""
     property bool savingTabs: false
+    property bool importing: false
+    readonly property bool editing: savingTabs || importing
     property int transferGeneration: -1
     readonly property var folders: {
         if (!visible || !accountStore) return []
@@ -32,6 +35,8 @@ RowLayout {
         folder = ""
         readingOnly = false
         savingTabs = false
+        importing = false
+        batchFolder.clear()
         transferGeneration = -1
         transfer.close()
         folderMenu.close()
@@ -39,6 +44,7 @@ RowLayout {
     }
     function startBatch() {
         if (!accountStore || !deck || accountStore.browserGeneration !== generation) return
+        importing = false
         batchFolder.text = folder || Qt.formatDate(new Date(), "yyyy-MM-dd")
         savingTabs = true
         batchFolder.forceActiveFocus()
@@ -64,6 +70,25 @@ RowLayout {
         message("Added " + result.added + " · Skipped " + result.skipped
                 + (result.full ? " · Bookmark limit reached." : ""))
     }
+    function startImport() {
+        if (!accountStore || accountStore.browserGeneration !== generation) return
+        transferGeneration = generation
+        savingTabs = false
+        importing = true
+        batchFolder.clear()
+        batchFolder.forceActiveFocus()
+    }
+    function importFromFile(url) {
+        if (!visible || !importing || !accountStore || transferGeneration !== accountStore.browserGeneration) return
+        if (!url) { message("Enter a local HTML file path or choose Browse."); return }
+        const result = accountStore.importBrowserBookmarks(transferGeneration, url)
+        if (result.ok) {
+            importing = false
+            transferGeneration = -1
+            batchFolder.clear()
+        }
+        report(result)
+    }
     function chooseFile(exporting) {
         transferGeneration = generation
         transfer.fileMode = exporting ? Dialogs.FileDialog.SaveFile : Dialogs.FileDialog.OpenFile
@@ -76,14 +101,14 @@ RowLayout {
         nameFilters: ["Bookmark files (*.html *.htm)"]
         onAccepted: {
             const stamp = tools.transferGeneration
-            tools.transferGeneration = -1
             if (!tools.visible || !tools.accountStore || stamp !== tools.accountStore.browserGeneration) return
             if (fileMode === Dialogs.FileDialog.SaveFile) {
+                tools.transferGeneration = -1
                 tools.message(tools.accountStore.exportBrowserBookmarks(stamp, selectedFile)
                               ? "Bookmarks exported" : "Could not export bookmarks.")
-            } else tools.report(tools.accountStore.importBrowserBookmarks(stamp, selectedFile))
+            } else tools.importFromFile(selectedFile)
         }
-        onRejected: tools.transferGeneration = -1
+        onRejected: if (!tools.importing) tools.transferGeneration = -1
     }
 
     component ActionButton: AccountUi.AccountButton {
@@ -107,7 +132,7 @@ RowLayout {
         objectName: "feriaBookmarkReadingFilter"
         text: "Reading list"
         selected: tools.readingOnly
-        visible: !tools.savingTabs
+        visible: !tools.editing
         onClicked: tools.readingOnly = !tools.readingOnly
     }
     ActionButton {
@@ -117,7 +142,7 @@ RowLayout {
         Layout.fillWidth: true
         Layout.minimumWidth: 60
         selected: !!tools.folder
-        visible: !tools.savingTabs
+        visible: !tools.editing
         onClicked: folderMenu.open()
         Popup {
             id: folderMenu
@@ -150,7 +175,7 @@ RowLayout {
     ActionButton {
         objectName: "feriaBookmarkAll"
         text: "Save all tabs"
-        visible: !tools.savingTabs
+        visible: !tools.editing
         onClicked: tools.startBatch()
         ToolTip.visible: hovered
         ToolTip.text: "Save regular tabs to a folder. Private tabs are skipped."
@@ -159,10 +184,11 @@ RowLayout {
         id: manageButton
         objectName: "feriaBookmarkManage"
         text: "Manage  ▾"
-        visible: !tools.savingTabs
+        visible: !tools.editing
         onClicked: manage.open()
         Popup {
             id: manage
+            objectName: "feriaBookmarkManageMenu"
             x: manageButton.width - width
             y: manageButton.height + 3
             width: 228
@@ -187,7 +213,7 @@ RowLayout {
                     objectName: "feriaBookmarkImport"
                     Layout.fillWidth: true
                     text: "Import from HTML"
-                    onClicked: { manage.close(); tools.chooseFile(false) }
+                    onClicked: { manage.close(); tools.startImport() }
                 }
                 ActionButton {
                     objectName: "feriaBookmarkExport"
@@ -202,23 +228,36 @@ RowLayout {
     }
     TextField {
         id: batchFolder
-        objectName: "feriaBookmarkTabsFolder"
-        visible: tools.savingTabs
+        objectName: tools.importing ? "feriaBookmarkImportPath" : "feriaBookmarkTabsFolder"
+        visible: tools.editing
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         implicitHeight: 34
-        maximumLength: 240
+        maximumLength: tools.importing ? 4096 : 240
         leftPadding: 10
         rightPadding: 10
         font.family: theme.ui
         font.pixelSize: 13
         color: theme.ink
         placeholderTextColor: theme.inkDim
-        placeholderText: "Folder for regular tabs"
+        placeholderText: tools.importing ? "Bookmarks HTML file path" : "Folder for regular tabs"
         Accessible.name: placeholderText
         background: Rectangle { radius: 8; color: theme.glassTint; border.color: batchFolder.activeFocus ? theme.gold : theme.edge }
-        onAccepted: tools.saveTabs()
-        Keys.onEscapePressed: tools.savingTabs = false
+        onAccepted: tools.importing ? tools.importFromFile(LocalFile.fromInput(text)) : tools.saveTabs()
+        Keys.onEscapePressed: tools.reset()
+    }
+    ActionButton {
+        visible: tools.importing
+        objectName: "feriaBrowseBookmarks"
+        text: "Browse"
+        onClicked: tools.chooseFile(false)
+    }
+    ActionButton {
+        visible: tools.importing
+        objectName: "feriaImportBookmarks"
+        enabled: !!batchFolder.text.trim()
+        text: "Import"
+        onClicked: tools.importFromFile(LocalFile.fromInput(batchFolder.text))
     }
     ActionButton {
         visible: tools.savingTabs
@@ -226,5 +265,5 @@ RowLayout {
         text: "Save regular tabs"
         onClicked: tools.saveTabs()
     }
-    ActionButton { visible: tools.savingTabs; text: "Cancel"; onClicked: tools.savingTabs = false }
+    ActionButton { visible: tools.editing; text: "Cancel"; onClicked: tools.reset() }
 }

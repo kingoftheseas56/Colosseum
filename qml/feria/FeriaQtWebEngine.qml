@@ -468,7 +468,7 @@ WebEngineView {
     url: sourceUrl
     // A document without a CSS background relies on the browser's default
     // canvas. Black text disappears against the provider player backdrop.
-    backgroundColor: providerId === "browser" && !settings.forceDarkMode ? "white" : "#08090d"
+    backgroundColor: (documentReady || providerId === "browser") && !settings.forceDarkMode ? "white" : "#08090d"
     // Follow the actual origin, never the service the tab started under.
     // A private profile's overrides die with that profile.
     property var siteStore: null

@@ -141,6 +141,7 @@ ColumnLayout {
         }
     }
     LabelText {
+        objectName: "feriaBlockedRequests"
         text: "Use site information on an open page to change how that site works. " +
               (panel.profile && panel.profile.filterActive
                ? "Blocked requests since this profile opened · " + panel.blocked : "")
