@@ -257,7 +257,8 @@ FocusScope {
         seekProgress.stop()
         syncSeekHeld = false
         syncPausePending = false
-        resumeSyncPlayback = syncFile ? !audioSession.paused : !bookMeta?.parked
+        resumeSyncPlayback = (syncFile || onlineRefreshing) ? !audioSession.paused : !bookMeta?.parked
+        onlineRefreshing = false
         syncFile = file
         firstHighlightPending = true
         syncSpine = ""
@@ -1232,6 +1233,67 @@ FocusScope {
     // (Main.qml's bookReaderLayer). Only the pairing SELF-HEAL below reads it — the shell's
     // own display identity still comes from the paper's 'ready' metadata. Optional: the
     // standalone harness injects nothing and the heal simply no-ops.
+    // Fetch the next group while this one is on screen. Only refresh the
+    // paper near the end of the loaded spine. Earlier hrefs and CFIs are stable.
+    property bool onlineRefreshing: false
+    property int onlineRequest: -1
+    property int onlinePages: 0
+    property bool onlineMore: false
+    property var onlineNext: null
+    onBookPathChanged: {
+        if (onlineRequest >= 0) {
+            onlineRequest = -1
+            VinylProvider.cancel("extend-html")
+        }
+        onlineNext = null
+        onlineRefreshing = false
+        onlinePages = 0
+        onlineMore = false
+    }
+    Timer {
+        id: onlinePrefetch
+        interval: 2000
+        repeat: true
+        running: shell.bookReady && !!shell.bookMeta?.onlineKey && shell.readAlongAvailable
+                 && !shell.personalStateSealed && (shell.onlinePages === 0 || shell.onlineMore || !!shell.onlineNext)
+        onTriggered: {
+            if (!shell.onlinePages) {
+                shell.onlinePages = shell.bookMeta.onlinePages
+                shell.onlineMore = shell.bookMeta.onlineMore
+            }
+            if (shell.onlineNext) {
+                if (shell.lastFraction < 0.8 || shell.readAlongFollowDetached) return
+                shell.onlinePages = shell.onlineNext.pages
+                shell.onlineMore = shell.onlineNext.more
+                shell.onlineNext = null
+                shell.flushProgressSave()
+                shell.onlineRefreshing = true
+                shell.syncFile = ""
+                shell.openAtResume(shell.bookPath)
+                return
+            }
+            if (shell.onlineMore && shell.onlineRequest < 0 &&
+                    (shell.onlinePages <= 2 || shell.currentTocIndex >= shell.onlinePages - 2 || shell.lastFraction >= 0.7))
+                shell.onlineRequest = VinylProvider.request("extend-html", "extendReadAlong", shell.bookMeta.onlineKey)
+        }
+    }
+    Connections {
+        target: typeof VinylProvider !== "undefined" ? VinylProvider : null
+        ignoreUnknownSignals: true
+        function onCompleted(lane, id, data, error) {
+            if (lane !== "extend-html" || id < 0 || id !== shell.onlineRequest) return
+            shell.onlineRequest = -1
+            if (error || data?.key !== shell.bookMeta.onlineKey || data.pages <= shell.onlinePages) {
+                console.warn("Read Along page fetch failed", error)
+                onlinePrefetch.interval = 30000
+                return
+            }
+            console.info("Read Along pages ready", data.pages, data.more)
+            onlinePrefetch.interval = 2000
+            shell.onlineNext = data
+        }
+    }
+
     property var bookMeta: ({})
 
     // PAIRING SELF-HEAL (2026-07-18): the book page's auto-attach passes the reader's bookId

@@ -197,6 +197,47 @@ struct Corpus {
         std::sort(offsets.begin(),offsets.end());
         return qMax(0,offsets[offsets.size()/2]);
     }
+    // JSON3 times refer to the streamed recording. Anchor phrases against the
+    // actual displayed text, never offsets counted in a provider's HTML.
+    QVector<Cue> captionWindow(const QJsonArray &tokens, int start) const {
+        QByteArray query;
+        QVector<int> at, times;
+        for (const auto &token : tokens) {
+            const auto row=token.toArray();
+            const int ms=row.at(0).toInt(-1);
+            const auto word=row.at(1).toString().toLatin1();
+            if (ms<start || ms>=start+hop || word.isEmpty() || word.size()>128 ||
+                (!times.isEmpty() && ms<=times.last())) continue;
+            at.append(query.size());
+            times.append(ms);
+            query+=word;
+        }
+        if (at.size()<8 || at.size()>256) return {};
+        const int pos=locate(query);
+        if (pos<0) return {};
+        at.append(query.size());
+        QVector<Cue> cues;
+        // A word needs an exact four-word context near the voted offset.
+        // Leave uncertain words unpainted. Sparse windows go to CavaAlign.
+        for (int i=0;i+4<at.size();++i) {
+            const auto phrase=query.mid(at[i],at[i+4]-at[i]);
+            if (phrase.size()<10) continue;
+            const int expected=pos+at[i];
+            const int found=letters.indexOf(phrase,qMax(0,expected-32));
+            if (found<0 || found>expected+32) continue;
+            for (int j=i;j<i+4;++j) {
+                const int offset=found+at[j]-at[i], word=owner[offset];
+                if ((!cues.isEmpty() && (word<=cues.last().word || times[j]<=cues.last().from)) ||
+                    (offset && owner[offset-1]==word)) continue;
+                const int end=qMin(times[j]+500,times.value(j+1,times[j]+280));
+                cues.append({word,times[j],end});
+            }
+        }
+        if (cues.size()<8 || cues.size()*2<times.size() ||
+            cues.last().from-cues.first().from<4000) return {};
+        return cues;
+    }
+
     // Semi-global Viterbi alignment. Each frame can extend the current
     // letter, consume a blank or start a letter. Skips permit edition gaps.
     QVector<Cue> align(const QVector<Frame> &frames, int origin, int nominal) const {
@@ -453,6 +494,37 @@ struct Worker {
                     auto cues=readWindow(t);
                     if (!cues.isEmpty() || !QFileInfo(cache+name).size()) saved.insert(t,std::move(cues));
                 }
+#if defined(Q_OS_WIN) && defined(COLOSSEUM_DEVELOPER_EDITION)
+                const QDir online(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)+"/read-along/online");
+                if (QFileInfo(epub).absoluteDir()==online && QUrl(audio).host().endsWith(".googlevideo.com")) {
+                    QFile file(epub+".json");
+                    if (file.open(QIODevice::ReadOnly) && file.size()<16*1024*1024) {
+                        const auto captions=QJsonDocument::fromJson(file.readAll()).object();
+                        QMap<int,QVector<Cue>> candidates;
+                        for (auto it=captions.begin();it!=captions.end();++it) {
+                            if (stale()) return {};
+                            bool ok=false;
+                            const int t=it.key().toInt(&ok);
+                            if (!ok || t<0 || t>INT_MAX-hop || t%hop) continue;
+                            auto cues=corpus.captionWindow(it.value().toArray(),t);
+                            if (!cues.isEmpty()) candidates.insert(t,std::move(cues));
+                        }
+                        for (auto it=candidates.cbegin();it!=candidates.cend();++it) {
+                            const auto next=candidates.constFind(it.key()+hop);
+                            if (next==candidates.cend()) continue;
+                            const int gap=next->first().word-it->last().word;
+                            if (gap<0 || gap>60) continue;
+                            saved.insert(it.key(),it.value());
+                            saved.insert(next.key(),next.value());
+                        }
+                        qInfo()<<"Read Along caption windows"<<saved.size();
+                        if (heard && !saved.isEmpty() && saved.firstKey()<=4*hop) {
+                            const int opening=saved.firstKey();
+                            for (int t=0;t<opening;t+=hop) saved.insert(t,QVector<Cue>{});
+                        }
+                    }
+                }
+#endif
                 if (saved.contains(start)) {
                     result.cues=saved.value(start);
                     return result;
@@ -460,6 +532,7 @@ struct Worker {
             }
             QString path=cache+QString::number(start);
             if (stale()) return {};
+            if (epub.contains("/read-along/online/")) qInfo()<<"Read Along CavaAlign fallback at"<<start;
             const int origin=qMax(0,start-2000);
             QVector<Frame> frames;
             if (!heard || !heard->recall(audio,start,frames,result.end)) {

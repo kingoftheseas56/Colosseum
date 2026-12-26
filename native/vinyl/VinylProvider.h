@@ -35,6 +35,9 @@
 // Public metadata uses the existing app cache. Resolved audio never enters it.
 class VinylProvider : public QObject {
     Q_OBJECT
+#if defined(Q_OS_WIN) && defined(COLOSSEUM_DEVELOPER_EDITION)
+    Q_PROPERTY(bool directReadAlong READ directReadAlong CONSTANT)
+#endif
     Q_PROPERTY(int annotationsVersion READ annotationsVersion CONSTANT)
     Q_PROPERTY(QString recommendationCacheRoot READ recommendationCacheRoot CONSTANT)
     Q_PROPERTY(qint64 recommendationCacheNow READ recommendationCacheNow)
@@ -43,6 +46,7 @@ public:
     void setCatalogueTransport(CatalogueTransport transport) { m_transport = std::move(transport); }
     QString recommendationCacheRoot() const {return m_cacheRoot;}
     qint64 recommendationCacheNow() const {return m_clock();}
+    bool directReadAlong() const {return true;}
     int annotationsVersion() const { return 1; }
     explicit VinylProvider(QString helper,QObject *parent=nullptr,qint64 cacheBudgetBytes=128LL*1024*1024,
         std::function<qint64()> clock={},QString cacheRoot={},int mediaIdleMs=600000,int catalogueIdleMs=180000):QObject(parent),m_helper(std::move(helper)),
@@ -233,7 +237,13 @@ public:
         const bool downloadLane=lane=="download"&&operation=="resolve"&&payload.value("source")=="youtube";
         const bool metadataLane=lane=="home-metadata-0"||lane=="home-metadata-1";
         const bool metadata=VinylSourcePool::metadataOperation(operation);
-        if(!operations.contains(operation)||(!lanes.contains(lane)&&!songLane&&!metadataLane&&!downloadLane&&!exploreLane&&!heroArt)||value.size()>300)return -1;
+        bool direct = false;
+#if defined(Q_OS_WIN) && defined(COLOSSEUM_DEVELOPER_EDITION)
+        direct = (operation=="directReadAlong" && lane=="read-html")
+              || (operation=="extendReadAlong" && lane=="extend-html");
+#endif
+        if(!direct && (!operations.contains(operation)||(!lanes.contains(lane)&&!songLane&&!metadataLane&&!downloadLane&&!exploreLane&&!heroArt)||value.size()>300))return -1;
+        if(direct && (value.isEmpty() || value.size()>512 || !payload.isEmpty()))return -1;
         const bool audiobook=operation=="youtubeAudiobook";
         if(audiobook!=(lane=="read-along") || (audiobook && (value.trimmed().isEmpty() || !payload.isEmpty())))return -1;
         if(lane=="read-along-resume" && (operation!="resolve" || !payload.isEmpty()))return -1;
@@ -303,7 +313,7 @@ public:
             &&QStringList{"vinyl","lastfm","jiosaavn"}.contains(payload.value("catalogueSource").toString());
         const bool discoverResolver=operation=="resolveCatalogueItem"||operation=="resolveCatalogueArt";
         const bool chartArt=operation=="resolveCatalogueArt"&&(value=="kworb"||value=="listenbrainz"||editorialArt||heroArt);
-        const bool cacheable=!audiobook&&!warming&&!editorial&&operation!="resolve"&&operation!="resolveVideo"&&!discoverBrowse&&!discoverResolver;
+        const bool cacheable=!direct&&!audiobook&&!warming&&!editorial&&operation!="resolve"&&operation!="resolveVideo"&&!discoverBrowse&&!discoverResolver;
         if(home&&!metadata){
             const QSet<QString> allowed{"seed","recording","refresh","region","fetchedAt","limit"};
             for(auto it=payload.cbegin();it!=payload.cend();++it)if(!allowed.contains(it.key()))return -1;
@@ -311,6 +321,7 @@ public:
             const auto seed=payload.value("seed").toMap();for(auto it=seed.cbegin();it!=seed.cend();++it)if(!seedFields.contains(it.key()))return -1;
         }
         QJsonObject input=QJsonObject::fromVariantMap(payload);input["operation"]=operation;input["value"]=value;
+        if(direct)input["readingRoot"]=QStandardPaths::writableLocation(QStandardPaths::CacheLocation)+"/read-along/online";
         if(lane=="read-along-resume")input["readAlong"]=true;
         const auto requestBytes=QJsonDocument(input).toJson(QJsonDocument::Compact);if(requestBytes.size()>(home?256*1024:1024*1024))return -1;
         // Only accepted foreground work may preempt optional startup preparation.
@@ -323,10 +334,10 @@ public:
         const auto key=QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(cacheInput).toJson(QJsonDocument::Compact),QCryptographicHash::Sha256).toHex());
         const auto path=m_cacheRoot+"/"+key+".json";
         WarmSlot *warm=nullptr;
-        const bool usesResolver = audiobook || warming || operation == "resolve" || operation == "resolveVideo";
+        const bool usesResolver = direct || audiobook || warming || operation == "resolve" || operation == "resolveVideo";
         const QString mediaArchive = usesResolver && m_resolverArchive ? m_resolverArchive() : QString();
         const bool missingResolver = usesResolver && m_resolverArchive && mediaArchive.isEmpty();
-        if(usesResolver && !audiobook && !missingResolver)warm=&m_mediaWarm;
+        if(usesResolver && !direct && !audiobook && !missingResolver)warm=&m_mediaWarm;
         else if(operation=="lyrics")warm=&m_lyricsWarm;
         else if(home)warm=availableWorker(m_homeWarm);
         else if(lane.startsWith("home-listening-"))warm=&m_homeListeningWarm;

@@ -1045,6 +1045,7 @@ TestCase {
     Component {
         id: listener
         QtObject {
+            property bool available: true
             property var heard: []
             property int stops: 0
             signal paired(string key)
@@ -1087,11 +1088,36 @@ TestCase {
         id: youtubeProvider
         QtObject {
             signal completed(string lane, int requestId, var data, string error)
+            property bool directReadAlong: false
             property int requests: 0
             property int cancellations: 0
             function request(lane, operation, title) { return 41 + (++requests) }
             function cancel(lane) { ++cancellations }
         }
+    }
+    function test_html_only_read_along() {
+        const item = racingPage(["a", "b"])
+        const provider = createTemporaryObject(youtubeProvider, suite)
+        provider.directReadAlong = true
+        item.autoPair.provider = provider
+        item.youtubeAvailable = true
+        item.readAlong()
+        compare(provider.requests, 1)
+        const data = { videoId: "abcdefghijk", url: "https://fixture.googlevideo.com/test",
+                       path: "/reading.epub", pages: 2, key: "online", more: true }
+        provider.completed("read-html", 42, data, "")
+        const key = item.pairKey + "#youtube:" + data.videoId
+        compare(item.narrationRef.heard, [[data.path, key, [data.url]]])
+        compare(item.audioStreamsRef.asked.length, 0)
+        compare(item.bookStreamsRef.asked.length, 0)
+        item.narrationRef.paired(key)
+        compare(alongs.count, 1)
+        compare(alongs.signalArguments[0][0].onlineKey, "online")
+        item.readAlong()
+        item._invalidateReadIntent()
+        provider.completed("read-html", 43, data, "")
+        compare(item.narrationRef.heard.length, 1)
+        compare(provider.cancellations, 1)
     }
     function test_youtube_and_epub_start_together() {
         const item = racingPage([])

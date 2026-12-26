@@ -22,6 +22,37 @@ class DownloadError(Exception):
     pass
 
 
+class DirectReadingTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("reading", PROVIDER.with_name("reading.py"))
+        self.reader = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.reader)
+
+    def test_search_normalizes_quotes_and_checks_the_author(self):
+        path = "/j-k-rowling/1301-harry_potter_and_the_philosophers_stone.html"
+        results = Mock(heading="Global Search", links=[path.replace("j-k-rowling", "other"), path])
+        with patch.object(self.reader, "fetch", return_value=results) as fetch:
+            for quote in ("'", "\u2019"):
+                title = "Harry Potter and the Philosopher" + quote + "s Stone"
+                self.assertEqual(self.reader.discover(title, "J.K. Rowling"), ("readfrom.net", path))
+                self.assertTrue(fetch.call_args.args[1].endswith("philosophers+stone"))
+
+    def test_short_title_adds_author_and_falls_back(self):
+        path = "/stephen-king/31695-it.html"
+        results = Mock(heading="Global Search", links=[path])
+        with patch.object(self.reader, "fetch", side_effect=[OSError(), results]) as fetch:
+            self.assertEqual(self.reader.discover("It", "Stephen King"), ("www.bookfrom.net", path))
+            self.assertIn("it+Stephen+King", fetch.call_args.args[1])
+
+    def test_unreachable_is_distinct_from_no_match(self):
+        with patch.object(self.reader, "fetch", side_effect=OSError()):
+            with self.assertRaisesRegex(ValueError, "Could not load"):
+                self.reader.discover("It", "Stephen King")
+        with patch.object(self.reader, "fetch", return_value=Mock(heading="Global Search", links=[])):
+            with self.assertRaisesRegex(ValueError, "no matching"):
+                self.reader.discover("It", "Stephen King")
+
+
 class ResolverAudioTests(unittest.TestCase):
     def test_read_along_uses_spoken_credits_and_skips_samples(self):
         search, audio = Mock(), Mock()

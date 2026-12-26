@@ -6120,6 +6120,13 @@ def handle(request, client=None, mb_client=None, population_client=None, source_
         if operation == "playlistPage" and not source_key(value):
             raise InvalidArgumentError("Invalid playlist identity")
         validate_page_request(request, operation, value, kind, region)
+    if operation in ("directReadAlong", "extendReadAlong"):
+        # The isolated Windows runtime starts with -I, without a script search path.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("reading", Path(__file__).with_name("reading.py"))
+        reading = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(reading)
+        return reading.run(request, sys.modules[__name__])
     if operation == "youtubeAudiobook":
         return youtube_audiobook(value)
     if operation == "mediaWarmup":

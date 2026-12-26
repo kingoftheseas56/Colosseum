@@ -1452,6 +1452,7 @@ add_custom_command(TARGET colosseum POST_BUILD
 add_custom_target(colosseum_runtime_ready
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:colosseum>/scripts/vinyl"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/vinyl/provider.py" "$<TARGET_FILE_DIR:colosseum>/scripts/vinyl/provider.py"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/vinyl/reading.py" "$<TARGET_FILE_DIR:colosseum>/scripts/vinyl/reading.py"
     COMMAND ${CMAKE_COMMAND}
             "-DQML_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/../qml"
             "-DOUTPUT_FILE=$<TARGET_FILE_DIR:colosseum>/qml-build.manifest"
@@ -3728,6 +3729,7 @@ set(COLOSSEUM_VINYL_RUNTIME_DIR "" CACHE PATH "Prepared app-owned Vinyl Python r
 add_custom_command(TARGET colosseum POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:colosseum>/scripts/vinyl"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/vinyl/provider.py" "$<TARGET_FILE_DIR:colosseum>/scripts/vinyl/provider.py"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/vinyl/reading.py" "$<TARGET_FILE_DIR:colosseum>/scripts/vinyl/reading.py"
     VERBATIM)
 if(COLOSSEUM_VINYL_RUNTIME_DIR)
     set(vinyl_runtime_guard "${CMAKE_CURRENT_SOURCE_DIR}/bootstrap/verify_vinyl_catalogue_runtime.cmake")
