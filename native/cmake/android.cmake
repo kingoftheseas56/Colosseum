@@ -229,6 +229,11 @@ if(COLOSSEUM_VINYL_IN_APP)
     endif()
 endif()
 
+foreach(_notice IN ITEMS LICENSE THIRD_PARTY_NOTICES.md)
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/../${_notice}"
+                   "${COLOSSEUM_ANDROID_PACKAGE_DIR}/assets/licenses/${_notice}" COPYONLY)
+endforeach()
+
 # Package only the EPUB publication graph. Desktop decoders stay off Android.
 set(_reader_root "${CMAKE_CURRENT_SOURCE_DIR}/../resources/reader2")
 # Invalidate files left by earlier configurations of this generated overlay.

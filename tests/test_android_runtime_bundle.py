@@ -57,6 +57,11 @@ class AndroidRuntimeBundleTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.directory.cleanup()
 
+    def test_application_licenses(self):
+        for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+            self.assertEqual((self.runtime.parent / "licenses" / name).read_bytes(),
+                             (ROOT / name).read_bytes())
+
     def test_actual_staged_sources_exclude_desktop_implementations(self):
         self.assertEqual([], qml_policy_failures(self.files))
         self.assertTrue((self.runtime / "qml/Main.qml").is_file())

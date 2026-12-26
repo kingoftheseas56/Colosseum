@@ -2,6 +2,10 @@
 
 Colosseum is a Windows-first Qt desktop media application. Contributions are most useful when they are focused, reproducible, and explicit about what was actually verified.
 
+## Licensing
+
+By submitting a contribution, you agree to license it under the terms of the part you change. The application uses [GPL-3.0-or-later](LICENSE). Check the [scope and exceptions](THIRD_PARTY_NOTICES.md#colosseum-licensing) before contributing. Identify imported material, its source and license, and keep its copyright and permission notices.
+
 ## Before you start
 
 - Read the [README](README.md), especially **Known boundaries**, before treating unfinished behavior as a regression.

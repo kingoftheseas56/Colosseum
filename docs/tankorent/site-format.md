@@ -16,7 +16,7 @@ Companion: `search-download-contract.md` (what search hands to Downloads).
 - **Our own format, written against the live site.** Jackett (GPL-2.0) and
   Prowlarr (GPL-3.0) may be read for reference: which sites exist, where a
   site keeps its magnet, its paging and quirks. Never paste their selectors,
-  regexes or filter chains. Colosseum is MIT.
+  regexes or filter chains. This specification and the original site definitions use the [MIT terms](../../THIRD_PARTY_NOTICES.md#mit-terms-and-earlier-code).
 - **No template language.** Jackett's Go templates and filter pipelines are
   where its files become unreadable (1337x.yml has 18 regex steps to tidy
   titles for Sonarr). Title cleanup is not the file's job: Colosseum's own

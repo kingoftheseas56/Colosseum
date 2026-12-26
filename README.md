@@ -7,7 +7,7 @@
 
 <p align="center">
   <img alt="Version 1.8.1" src="https://img.shields.io/badge/Version-1.8.1-B8872C?style=flat-square&amp;labelColor=3A3023" />
-  <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-B86C49?style=flat-square&amp;labelColor=3A2D27" />
+  <img alt="GPL-3.0-or-later" src="https://img.shields.io/badge/License-GPL--3.0--or--later-B86C49?style=flat-square&amp;labelColor=3A2D27" />
   <img alt="Qt" src="https://img.shields.io/badge/Framework-Qt-287F65?style=flat-square&amp;labelColor=253B36" />
   <img alt="QML" src="https://img.shields.io/badge/Interface-QML-287D9F?style=flat-square&amp;labelColor=273C49" />
 </p>
@@ -142,4 +142,12 @@ Colosseum is still growing. **Feria** is our plan to bring the websites people a
 
 **Notes:** The Linux DEB targets Ubuntu 24.04 and Debian 13 amd64. The x86-64 AppImage requires glibc 2.39 or newer and system NSS and NSPR libraries. Colosseum checks for updates from 1.5.0 onward. Windows installs updates through the app. Android, Linux, and macOS open the matching package for manual installation. Feria remains in development. Colosseum is a client and does not host media; external sources are independent services.
 
-[Security](SECURITY.md) · [MIT License](LICENSE) © 2026 Hemanth Ganneni
+## License
+
+Copyright © 2026 Hemanth Ganneni and contributors.
+
+Colosseum is free software. You may redistribute it and modify it under the [GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3 or, at your option, any later version (`GPL-3.0-or-later`). It comes without any warranty, including the implied warranties of merchantability or fitness for a particular purpose.
+
+The [licensing notes](THIRD_PARTY_NOTICES.md#colosseum-licensing) identify the MIT-licensed extension and format materials, earlier MIT code and third-party terms. See [data credits](THIRD_PARTY_DATA.md) for catalogue and media sources.
+
+[Security](SECURITY.md)

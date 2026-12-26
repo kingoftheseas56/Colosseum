@@ -203,7 +203,7 @@ cp "$FFMPEG_SRC/LICENSE.md" "$DEST/FFMPEG-LICENSE.md"
 cat > "$DEST/FFMPEG-NOTICE.txt" <<'EOF'
 FFmpeg (ffmpeg.exe, ffprobe.exe and their DLLs) is redistributed under the GPL — see
 FFMPEG-LICENSE.md. Corresponding source: https://ffmpeg.org/releases/
-Colosseum (MIT) runs these as separate programs; its own license is unaffected.
+Colosseum (GPL-3.0-or-later) runs these as separate programs.
 EOF
 
 echo "[5b/6] stage weight (top-level, before makensis) -- watch this for future bloat"

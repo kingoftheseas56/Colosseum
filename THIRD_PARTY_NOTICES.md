@@ -1,6 +1,50 @@
 # Third-Party Software and Distribution Notes
 
-The top-level MIT License applies to original Colosseum source code and project-owned assets. It does not relicense third-party libraries, vendored code, data, artwork, services, or binaries. Those components remain under their respective upstream terms.
+## Colosseum licensing
+
+Copyright (c) 2026 Hemanth Ganneni and contributors. Colosseum is distributed under the GNU General Public License, version 3 or any later version at your option (`GPL-3.0-or-later`), without warranty. See LICENSE for the full terms.
+
+This is the default for original project material, including the desktop and Android apps, QML, native engines, integrated streaming server and build tools. When distributing binaries, provide the corresponding source, including required build scripts and modifications, as described in section 6 of the GPL. For downloads, place clear directions to the exact corresponding source alongside each binary.
+
+### MIT terms and earlier code
+
+The following original interface materials remain available under MIT for independent developers.
+
+- Tankorent specifications in `docs/tankorent/` and site definitions in `server/tankorent-worker/sites/`.
+- Tankoyomi manifests in `extensions/tankoyomi/manifest.json` and `extensions/tankoyomi-comics/manifest.json`, and add-on definitions in `server/tankoyomi-worker/src/addons/`.
+- Universe format documentation in `docs/UNIVERSE_PAGE_LAW.md` and tool schemas in `tools/colosseum-harness/agent_bridge/tool-schemas.json`.
+
+The application code that interprets these formats remains covered by the GPL. Separately hosted services under `server/` retain their existing terms (MIT for original project code), as does the archived `server/colosseum-server-v1/` snapshot. The GPL applies to the integrated application as a whole.
+
+Previous MIT grants remain valid for the material they covered. Keep the following original notice with that code and the MIT materials above.
+
+```text
+MIT License
+
+Copyright (c) 2026 Hemanth Ganneni
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Third-party material
+
+Third-party libraries, vendored code, data, artwork, services and binaries retain their own terms. This notice grants no trademark rights.
 
 This file is a practical inventory, not legal advice and not yet a complete binary-distribution compliance bundle.
 
@@ -98,7 +142,7 @@ Cinematic Reading runs four models on the device. All four are licensed under th
 | PDF.js | Apache-2.0. |
 | Lucide icons | ISC; portions inherited from Feather remain under MIT. The vendored Lucide license file must remain with distributions. |
 | FFmpeg (`ffmpeg`, `ffprobe`) | The Windows installer bundles a GPL build that runs as a separate program. Preserve its license and notices and provide the corresponding source. |
-| External APIs, addons, indexers, scrapers, catalogs, and media | Independent services and content. They are not part of the MIT-licensed Colosseum source and are not relicensed by this repository. |
+| External APIs, addons, indexers, scrapers, catalogs, and media | Independent services and content. They are not part of the Colosseum source and are not relicensed by this repository. |
 
 ## Extensions Chain Colosseum photograph
 
@@ -194,7 +238,7 @@ and an SPDX header recording the provenance.
 
 Before publishing an installer or portable package:
 
-1. Confirm whether the included `libmpv` build is LGPL-enabled or GPL. A normal GPL mpv build can impose GPL distribution terms on the combined application; using an LGPL-only mpv build preserves the option to distribute Colosseum's original source under MIT.
+1. Identify the exact libmpv build and its linked dependencies. Verify GPLv3 compatibility and provide the matching notices and corresponding source.
 2. Keep Qt dynamically linked and include the required Qt and third-party license notices, source offer or corresponding-source delivery, and replacement/relinking instructions for the exact libraries shipped.
 3. Include the license texts and copyright notices for every bundled DLL, executable, JavaScript library, font, icon set, and dataset.
 4. The Windows installer bundles a GPL build of FFmpeg as separate programs. Include its GPL materials and corresponding source.
