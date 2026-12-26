@@ -106,6 +106,8 @@ Dialog {
     signal focusAddressRequested()
     property bool readerAvailable: false
     signal readRequested()
+    property bool captureAvailable: false
+    signal captureRequested()
     property bool inspectorAvailable: false
     signal inspectorRequested()
     signal tasksRequested()
@@ -420,6 +422,14 @@ Dialog {
                 text: "Print / PDF"
                 Layout.fillWidth: true
                 onClicked: { root.close(); root.printRequested() }
+            }
+            FeriaPageToolButton {
+                objectName: "feriaBrowserCapture"
+                visible: root.providerId === "browser"
+                iconSource: "../../assets/icons/lucide/camera.svg"
+                helpText: "Capture visible page (Ctrl+Shift+S)"
+                enabled: root.captureAvailable
+                onClicked: { root.close(); root.captureRequested() }
             }
             HubButton {
                 objectName: "feriaBrowserDownloads"

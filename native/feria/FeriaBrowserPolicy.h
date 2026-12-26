@@ -44,6 +44,8 @@ public:
     Q_INVOKABLE bool canOpenDownload(const QString &path) const;
     Q_INVOKABLE bool openDownload(const QString &path, bool folder) const;
     Q_INVOKABLE QObject *createPrintDocument(QObject *view, qint64 work, const QByteArray &pdf) const;
+    Q_INVOKABLE QObject *createReaderVoice(QObject *view) const;
+    Q_INVOKABLE QObject *capturePage(QObject *view) const;
     // This marker is supplied by our patched Qt constructor, not by a version
     // string. Stock 6.11.1 must retain its creation-view lifetime guard.
     Q_INVOKABLE bool independentAdoptionAvailable(QObject *view) const {

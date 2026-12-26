@@ -12,6 +12,8 @@ add_library(foundation_owners STATIC
     "${ROOT}/native/feria/FeriaBrowserPolicy.cpp"
     "${ROOT}/native/feria/FeriaDownloadFiles.cpp"
     "${ROOT}/native/feria/FeriaPrintDocument.cpp"
+    "${ROOT}/native/feria/FeriaReaderVoice.cpp"
+    "${ROOT}/native/feria/FeriaPageCapture.cpp"
     "${ROOT}/native/feria/FeriaRequestFilter.cpp"
     "${ROOT}/native/feria/FeriaBrowserOperations.cpp"
     "${ROOT}/native/feria/FeriaBrowserRuntime.cpp"
@@ -21,6 +23,9 @@ target_include_directories(foundation_owners PUBLIC "${ROOT}/native" "${ROOT}/na
 target_compile_definitions(foundation_owners PRIVATE FERIA_TEST_CONTROLS)
 target_link_libraries(foundation_owners PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Sql Qt6::WebEngineQuick)
 target_link_libraries(foundation_owners PRIVATE Qt6::Pdf Qt6::Concurrent)
+if(WIN32 AND MSVC)
+    target_link_libraries(foundation_owners PRIVATE sapi ole32)
+endif()
 find_package(Qt6PrintSupport QUIET)
 if(TARGET Qt6::PrintSupport)
     target_link_libraries(foundation_owners PRIVATE Qt6::PrintSupport)

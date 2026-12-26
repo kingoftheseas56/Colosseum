@@ -40,7 +40,9 @@
     "qml/feria/FeriaTaskManager.qml",
     "qml/feria/FeriaWorld.qml",
     "qml/feria/PorticoDiscoveryHome.qml",
-    "qml/feria/PorticoDiscoveryHostView.qml"
+    "qml/feria/PorticoDiscoveryHostView.qml",
+    "native/feria/FeriaReaderVoice.cpp",
+    "qml/feria/FeriaReadAloud.qml"
   ],
   "steps":[
     {"cmd":"ping","label":"isolated app answers","expect":[{"path":"gates.drive","op":"==","value":"true"}]},
@@ -70,6 +72,11 @@
     {"cmd":"ui-keypress","label":"F9","payload":{"key":"F9"},"expect":[{"path":"pressed","op":"==","value":"F9"}]},
     {"cmd":"ui-wait-for","label":"Reading view displays the article","payload":{"object":"feriaReaderText","prop":"visible","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-click","label":"Click ReaderLarger","payload":{"target":"feriaReaderLarger"},"expect":[{"path":"clicked","op":"==","value":"feriaReaderLarger"}]},
+    {"cmd":"ui-wait-for","label":"The reader has extractable text","payload":{"object":"feriaReaderListen","prop":"enabled","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-click","label":"Show installed Windows voices without starting speech","payload":{"target":"feriaReaderListen"},"expect":[{"path":"clicked","op":"==","value":"feriaReaderListen"}]},
+    {"cmd":"ui-wait-for","label":"Show Read aloud controls","payload":{"object":"feriaReadAloud","prop":"showing","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-click","label":"Dismiss speech controls","payload":{"target":"feriaReaderListen"},"expect":[{"path":"clicked","op":"==","value":"feriaReaderListen"}]},
+    {"cmd":"ui-wait-for","label":"Release the reader voice","payload":{"object":"feriaReadAloud","prop":"showing","value":false,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-click","label":"Click ReaderClose","payload":{"target":"feriaReaderClose"},"expect":[{"path":"clicked","op":"==","value":"feriaReaderClose"}]},
     {"cmd":"ui-wait-for","label":"Return control to the browser","payload":{"object":"feriaBrowserHost","prop":"browserShortcuts","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-keypress","label":"Ctrl+D","payload":{"key":"Ctrl+D"},"expect":[{"path":"pressed","op":"==","value":"Ctrl+D"}]},

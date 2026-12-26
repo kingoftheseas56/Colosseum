@@ -29,6 +29,8 @@ Item {
         }
         onDownloadsRequested: if (deck) deck.showDownloads()
         readerAvailable: readingPane.available
+        captureAvailable: capturePane.available
+        onCaptureRequested: root.capturePage()
         inspectorAvailable: root.canInspect
         onTasksRequested: taskPanel.open()
         onMediaRequested: root.showMedia()
@@ -88,6 +90,24 @@ Item {
         root.optionsOpen = false
         navigationBar.hideAddress()
         if (!readingPane.read()) root.controller.setToast("Reading mode is unavailable on this page.")
+    }
+    FeriaPageCapture {
+        id: capturePane
+        parent: Overlay.overlay
+        deck: root.retained ? root.controller.browserDeck : null
+        presented: root.webTab && root.visible && !root.fullScreenActive && !root.controller.browserSuppressed
+        onMessage: text => root.controller.setToast(text)
+    }
+    function capturePage() {
+        root.optionsOpen = false
+        navigationBar.hideAddress()
+        if (!capturePane.begin()) controller.setToast("This page is unavailable for capture.")
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+S"
+        enabled: root.browserShortcuts && capturePane.available
+        autoRepeat: false
+        onActivated: root.capturePage()
     }
     readonly property bool canInspect: !!(retained && visible && browserItem && browserItem.visible
         && browserItem.siteOrigin && !browserItem.rendererLost && !browserItem.closingSession
@@ -162,7 +182,7 @@ Item {
     readonly property bool browserShortcuts: root.visible && root.retained && !root.fullScreenActive
         && !root.controller.browserSuppressed
         && !browserMenu.visible && !privacyDialog.visible && !readingPane.visible && !taskPanel.visible && !mediaPanel.visible
-        && !root.browserItem?.browserRequests?.printPromptPending
+        && !capturePane.visible && !root.browserItem?.browserRequests?.printPromptPending
         && !root.controller.browserDeck.embeddedConsent
     function focusStart() {
         if (newWebTab && root.visible && !browserMenu.visible && !navigationBar.popupOpen && !root.optionsOpen)

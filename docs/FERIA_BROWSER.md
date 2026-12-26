@@ -19,12 +19,18 @@ This guide covers a development build with Feria enabled. The release switch sta
 | Zoom | Ctrl+plus, Ctrl+minus, Ctrl+wheel. Ctrl+0 resets |
 | Browser home | Alt+Home. Choose an address in Settings or leave the field empty for a new tab |
 | Read a page | F9 or the book button. You can also select text and choose reading mode in the page menu |
+| Listen in reading mode | Read aloud, then Play. Ctrl+Shift+U starts, pauses or resumes speech |
+| Take a screenshot | Ctrl+Shift+S on a browser page. Drag to crop, then copy the image or save a PNG |
 | Save a copy | Ctrl+S for a web archive, complete HTML or HTML alone |
 | Print | Ctrl+P opens a preview. Save as PDF or choose an available system printer |
 | View page source | Ctrl+U. Use Ctrl+F in the source window to search the markup |
 | Open developer tools | F12 or Inspect on a web page. Ctrl+Shift+I opens developer tools on a standalone browser tab and keeps the video statistics shortcut in provider spaces |
 
 The reader extracts selectable text from the current document locally. Adjust font, line width and colors without changing the website. Dynamic sites, canvas content, protected frames and documents without enough readable text may have no reading view.
+
+On Windows, **Read aloud** uses installed Microsoft desktop voices through the [local speech API](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ms719576%28v%3Dvs.85%29). Select a passage in the reader before pressing Play to hear just that selection. Adjust the voice or speed and use the arrows to move between sentences. The reader follows the highlighted passage. Find, closing the controls, leaving the document or exiting the reader stops speech. Available voices depend on the computer. This follows [Edge’s reading controls](https://support.microsoft.com/en-us/edge/use-immersive-reader-in-microsoft-edge).
+
+The screenshot tool captures the visible part of the active browser page. A split captures one pane. Like [Vivaldi’s area capture](https://help.vivaldi.com/desktop/tools/capture-a-screenshot/), it offers a selection and clipboard output. Use the arrow keys to move a selection, Shift with arrows to resize it, Ctrl for one-pixel steps and Ctrl+A to reset. Ctrl+C copies and Ctrl+S opens the PNG file chooser. Saved images and clipboard contents can outlive private tabs. The [Qt Quick capture](https://doc.qt.io/qt-6/qquickitem.html#grabToImage) can omit protected or separately composited media. Use Print for a multi-page document.
 
 Choose a default search engine in Settings. Under site search, give a site a keyword and an HTTPS address such as `https://example.org/search?q=%s`. Type `@example moon rocks` with a keyword of `example` and press Enter to send those words to the site. Suggestions come from local data.
 

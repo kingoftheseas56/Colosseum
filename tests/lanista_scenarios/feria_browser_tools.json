@@ -22,7 +22,9 @@
     "qml/feria/FeriaSearchSettings.qml",
     "qml/feria/FeriaSiteSettings.qml",
     "qml/feria/FeriaTabCloseQueue.qml",
-    "qml/feria/FeriaTabContextMenu.qml"
+    "qml/feria/FeriaTabContextMenu.qml",
+    "native/feria/FeriaPageCapture.cpp",
+    "qml/feria/FeriaPageCapture.qml"
   ],
   "steps":[
     {"cmd":"ping","label":"isolated app answers","expect":[{"path":"gates.drive","op":"==","value":"true"}]},
@@ -49,6 +51,15 @@
     {"cmd":"ui-wait-for","label":"Inspect is available on a loaded page","payload":{"object":"feriaPageMenuInspect","prop":"enabled","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-keypress","label":"Esc","payload":{"key":"Esc"},"expect":[{"path":"pressed","op":"==","value":"Esc"}]},
     {"cmd":"ui-wait-for","label":"PageMenuSource visible is false","payload":{"object":"feriaPageMenuSource","prop":"visible","value":false,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"Return control to the browser","payload":{"object":"feriaBrowserHost","prop":"browserShortcuts","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-keypress","label":"Ctrl+Shift+S","payload":{"key":"Ctrl+Shift+S"},"expect":[{"path":"pressed","op":"==","value":"Ctrl+Shift+S"}]},
+    {"cmd":"ui-wait-for","label":"Show the active page in the screenshot preview","payload":{"object":"feriaCaptureArea","prop":"visible","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"Keyboard selection is focused","payload":{"object":"feriaCaptureArea","prop":"activeFocus","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-keypress","label":"Shorten the capture from the right","payload":{"key":"Shift+Left"},"expect":[{"path":"pressed","op":"==","value":"Shift+Left"}]},
+    {"cmd":"ui-wait-for","label":"The crop differs from the full visible page","payload":{"object":"feriaCaptureReset","prop":"enabled","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-click","label":"Click CaptureReset","payload":{"target":"feriaCaptureReset"},"expect":[{"path":"clicked","op":"==","value":"feriaCaptureReset"}]},
+    {"cmd":"ui-wait-for","label":"Return to the entire visible area","payload":{"object":"feriaCaptureReset","prop":"enabled","value":false,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-click","label":"Cancel without touching files or clipboard","payload":{"target":"feriaCaptureCancel"},"expect":[{"path":"clicked","op":"==","value":"feriaCaptureCancel"}]},
     {"cmd":"ui-wait-for","label":"Return control to the browser","payload":{"object":"feriaBrowserHost","prop":"browserShortcuts","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-keypress","label":"Ctrl+P","payload":{"key":"Ctrl+P"},"expect":[{"path":"pressed","op":"==","value":"Ctrl+P"}]},
     {"cmd":"ui-wait-for","label":"Chromium renders two printable sheets","payload":{"object":"feriaPrintPageCount","prop":"text","value":"1 of 2","timeout_ms":30000},"expect":[{"path":"matched","op":"==","value":"true"}]},

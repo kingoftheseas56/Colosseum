@@ -91,6 +91,7 @@ Dialog {
         return sent
     }
     function release() {
+        narration.release()
         ++ticket
         timeout.stop()
         loading = false
@@ -107,6 +108,7 @@ Dialog {
     }
     onCurrentChanged: {
         if (!current && visible) {
+            narration.release()
             // Invalidate now. Closing synchronously would clear the inputs to
             // the current binding before its change notification has returned.
             const invalid = ++ticket
@@ -115,6 +117,7 @@ Dialog {
             Qt.callLater(function() { if (pane.visible && invalid === pane.ticket) pane.close() })
         }
     }
+    onAboutToHide: narration.release()
     onClosed: {
         const restore = current
         release()
@@ -151,6 +154,7 @@ Dialog {
     }
     function find() {
         if (!article) return
+        narration.release()
         finding = true
         query.forceActiveFocus()
         query.selectAll()
@@ -188,6 +192,23 @@ Dialog {
     }
     Shortcut { sequence: "Escape"; enabled: pane.visible; onActivated: pane.finding ? pane.dismissSearch() : pane.close() }
     Shortcut { sequence: "F9"; enabled: pane.visible; onActivated: pane.close() }
+    function toggleNarration() {
+        if (narration.showing) {
+            narration.release()
+            prose.forceActiveFocus()
+        } else {
+            if (finding) dismissSearch()
+            narration.show()
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+U"
+        enabled: pane.visible && !!pane.article && listen.visible
+        onActivated: {
+            if (!narration.showing) pane.toggleNarration()
+            narration.toggle()
+        }
+    }
     Shortcut { sequence: "Ctrl+F"; enabled: pane.visible; onActivated: pane.find() }
     Shortcut { sequences: ["F3", "Ctrl+G"]; enabled: pane.visible; onActivated: pane.finding ? pane.step(1) : pane.find() }
     Shortcut { sequences: ["Shift+F3", "Ctrl+Shift+G"]; enabled: pane.visible; onActivated: pane.step(-1) }
@@ -272,6 +293,16 @@ Dialog {
                     }
                     Item { visible: pane.width < 650; Layout.fillWidth: true }
                     Action {
+                        id: listen
+                        objectName: "feriaReaderListen"
+                        text: "Read aloud"
+                        Accessible.name: narration.showing ? "Stop and hide Read aloud" : "Read aloud, Ctrl+Shift+U"
+                        visible: Qt.platform.os === "windows"
+                        enabled: !!pane.article
+                        selected: narration.showing
+                        onClicked: pane.toggleNarration()
+                    }
+                    Action {
                         text: "Find"
                         enabled: !!pane.article
                         selected: pane.finding
@@ -283,6 +314,25 @@ Dialog {
                         text: "Done"
                         onClicked: pane.close()
                     }
+                }
+                FeriaReadAloud {
+                    id: narration
+                    Layout.fillWidth: true
+                    page: pane.sourcePage
+                    articleItem: prose
+                    live: pane.current && pane.visible && !!pane.article
+                    onReveal: offset => {
+                        const line = column.y + prose.y + prose.positionToRectangle(offset).y
+                        if (line < scroll.contentY || line + pane.textSize * 3 > scroll.contentY + scroll.height)
+                            scroll.moveTo(line - scroll.height / 3)
+                    }
+                }
+                Caption {
+                    Layout.fillWidth: true
+                    visible: !!narration.problem
+                    text: narration.problem
+                    wrapMode: Text.Wrap
+                    Accessible.role: Accessible.StatusBar
                 }
                 RowLayout {
                     visible: pane.finding
