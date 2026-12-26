@@ -70,6 +70,9 @@ QRectF box(const QJsonObject &o) {
     return {o.value(QStringLiteral("x")).toDouble(), o.value(QStringLiteral("y")).toDouble(),
             o.value(QStringLiteral("width")).toDouble(), o.value(QStringLiteral("height")).toDouble()};
 }
+bool covered(const QJsonObject &element) {
+    return element.value(QStringLiteral("occlusion")).toString() == QLatin1String("covered");
+}
 // The named parts of the screen, largest first: enough to pick one to look up.
 QVector<QJsonObject> namedElements(const QJsonObject &scene) {
     QVector<QJsonObject> result;
@@ -78,7 +81,7 @@ QVector<QJsonObject> namedElements(const QJsonObject &scene) {
         const QRectF rect = box(element.value(QStringLiteral("rect")).toObject());
         if (element.value(QStringLiteral("sourceFile")).toString().isEmpty()
             || element.value(QStringLiteral("objectName")).toString().isEmpty()
-            || !element.value(QStringLiteral("enabled")).toBool(true)
+            || covered(element)
             || rect.width() < 20 || rect.height() < 20) continue;
         result.append(element);
     }
@@ -207,7 +210,7 @@ QJsonObject RuntimeCaptureBundle::manifest(QQuickWindow *window, const QVariantM
         }
         result.insert(QStringLiteral("contextProvenance"),live ? QStringLiteral("qml-shell") : QStringLiteral("caller"));
         result.insert(QStringLiteral("context"), safeContext(effectiveContext));
-        result.insert(QStringLiteral("scene"), RuntimeIntrospection::snapshot(window));
+        result.insert(QStringLiteral("scene"), RuntimeIntrospection::snapshot(window, 2048, {}, RuntimeIntrospection::kCaptureByteLimit));
         result.insert(QStringLiteral("diary"), eventDiary(qMax<qint64>(0, now - 60000), now));
     }
     return result;
@@ -240,7 +243,12 @@ QImage RuntimeCaptureBundle::labeledImage(const QImage &image, const QJsonObject
         const auto element = entry.toObject();
         if (element.value(QStringLiteral("sourceFile")).toString().isEmpty()) continue;
         const QRectF rect = box(element.value(QStringLiteral("rect")).toObject());
-        if (rect.width() < 20 || rect.height() < 20 || rect.width()*rect.height() > width*height*.93) continue;
+        // Page-sized boxes say nothing about where a part is, and hidden ones mislead.
+        const bool inner = element.value(QStringLiteral("source")).toObject().value(QStringLiteral("kind")).toString()
+            == QLatin1String("ancestor-component");
+        if (inner && element.value(QStringLiteral("objectName")).toString().isEmpty()) continue;
+        if (covered(element) || rect.width() < 20 || rect.height() < 20
+            || rect.width()*rect.height() > width*height*.5) continue;
         candidates.append(element);
     }
     std::stable_sort(candidates.begin(), candidates.end(), [](const auto &a, const auto &b) {
@@ -252,22 +260,32 @@ QImage RuntimeCaptureBundle::labeledImage(const QImage &image, const QJsonObject
     painter.scale(image.width()/width, image.height()/height);
     painter.setPen(QPen(QColor(255, 205, 75), 2));
     painter.setFont(QFont(QStringLiteral("Sans Serif"), 10));
-    QVector<QRectF> kept;
+    QVector<QRectF> kept, labels;
     for (const auto &candidate : candidates) {
         if (kept.size() >= 48) break;
         const QRectF rect = box(candidate.value(QStringLiteral("rect")).toObject());
-        bool buried = false;
-        for (const auto &prior : kept)
-            if (prior.contains(rect)) { buried = true; break; }
-        if (buried) continue;
-        kept.append(rect);
-        painter.setBrush(Qt::NoBrush);
-        painter.drawRect(rect);
-        const QString name = candidate.value(QStringLiteral("component")).toString().left(64);
+        // A part and its own background share a box: one label is enough.
+        const auto same = [&](const QRectF &prior) {
+            return qAbs(prior.x()-rect.x()) < 6 && qAbs(prior.y()-rect.y()) < 6
+                && qAbs(prior.right()-rect.right()) < 6 && qAbs(prior.bottom()-rect.bottom()) < 6;
+        };
+        if (std::any_of(kept.cbegin(),kept.cend(),same)) continue;
+        const QString objectName = candidate.value(QStringLiteral("objectName")).toString();
+        const QString name = (objectName.isEmpty() ? candidate.value(QStringLiteral("component")).toString() : objectName).left(40);
         const QRectF textBox = painter.fontMetrics().boundingRect(name).adjusted(-4,-3,4,3);
         const double labelWidth = qMin(textBox.width(), width);
-        const QRectF label(qBound(0.0,rect.x(),qMax(0.0,width-labelWidth)),
-                           qMax(0.0,rect.y()-textBox.height()),labelWidth,textBox.height());
+        const double left = qBound(0.0,rect.x(),qMax(0.0,width-labelWidth));
+        const auto free = [&](const QRectF &spot) {
+            return spot.bottom() <= height && std::none_of(labels.cbegin(),labels.cend(),
+                [&](const QRectF &prior) { return prior.intersects(spot); });
+        };
+        QRectF label(left,qMax(0.0,rect.y()-textBox.height()),labelWidth,textBox.height());
+        if (!free(label)) label.moveTop(rect.bottom());
+        if (!free(label)) continue;
+        kept.append(rect);
+        labels.append(label);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRect(rect);
         painter.fillRect(label,QColor(20,20,20,225));
         painter.drawText(label,Qt::AlignCenter,name);
     }

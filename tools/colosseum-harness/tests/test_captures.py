@@ -73,6 +73,13 @@ class CaptureTests(unittest.TestCase):
         found = inspect_capture(self.root, "latest", at="100,100")["matches"]["elements"]
         self.assertEqual([item["component"] for item in found], ["Page"])
 
+    def test_hidden_parts_come_last_and_say_so(self):
+        self.evidence["scene"]["occlusion"] = "opaque-rectangles"
+        self.evidence["scene"]["elements"][1]["occlusion"] = "covered"
+        self.save("x", split=True)
+        found = inspect_capture(self.root, "x", at="180,180")["matches"]["elements"]
+        self.assertEqual([(item["component"], item["covered"]) for item in found], [("Page", False), ("Card", True)])
+
     def test_source_reports_changes_and_ignores_line_endings(self):
         self.save("x", split=True)
         rows = inspect_capture(self.root, "x", source="qml/")["source"]["files"]

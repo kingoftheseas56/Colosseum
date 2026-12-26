@@ -22,7 +22,12 @@ QJsonObject buildIdentity();
 QJsonObject buildFileHashes();
 QString sessionId();
 qint64 nowMs();
+// Parts nothing solid is painted over come first when the budget runs out; each
+// row's occlusion says "covered" or "not-covered". The default byte limit suits a
+// pipe reply; captures are written to disk and pass a larger one.
+constexpr qsizetype kReplyByteLimit = 192 * 1024;
+constexpr qsizetype kCaptureByteLimit = 2 * 1024 * 1024;
 QJsonObject snapshot(QQuickWindow* window, int maxElements = 2048,
-                     const HandleFor& handleFor = {});
+                     const HandleFor& handleFor = {}, qsizetype byteLimit = kReplyByteLimit);
 QJsonObject ownerAt(QQuickWindow* window, const QPointF& logicalPoint);
 }

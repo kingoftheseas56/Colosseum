@@ -85,6 +85,7 @@ def _element(element: dict[str, Any]) -> dict[str, Any]:
         "source": f"{file}:{line}" if file and line else file, "sourceStatus": source.get("status"),
         "rect": [round(value, 1) for value in _rect(element)], "z": element.get("z"),
         "enabled": element.get("enabled"), "interactive": element.get("interactive"),
+        "covered": element.get("occlusion") == "covered",
     }
 
 
@@ -143,7 +144,8 @@ def inspect_capture(root: Path, key: str, *, at: str | None = None, find: str | 
             text = find.lower()
             chosen = [item for item in chosen if any(text in str(item.get(name) or "").lower() for name in
                       ("component", "objectName", "stableId", "class", "sourceFile"))]
-        chosen = sorted(chosen, key=lambda item: _rect(item)[2] * _rect(item)[3])
+        chosen = sorted(chosen, key=lambda item: (item.get("occlusion") == "covered", _rect(item)[2] * _rect(item)[3]))
+        data["coverKnown"] = scene.get("occlusion") == "opaque-rectangles"
         data["matches"] = {"count": len(chosen), "elements": [_element(item) for item in chosen[:LIMIT]]}
     return data
 
@@ -161,11 +163,12 @@ def print_capture(data: dict[str, Any]) -> None:
             print(f"  {row['path']}: {row['now']}")
     if "matches" in data:
         found = data["matches"]
-        print(f"elements: {found['count']} match(es), smallest first; some may be hidden behind others" + (f", first {LIMIT} shown" if found["count"] > LIMIT else ""))
+        print(f"elements: {found['count']} match(es), smallest first"
+              + ("" if data["coverKnown"] else "; this older capture does not say which are hidden") + (f", first {LIMIT} shown" if found["count"] > LIMIT else ""))
         for item in found["elements"]:
             name = f"#{item['objectName']}" if item["objectName"] else ""
             print(f"  {item['component']}{name} | {item['source'] or 'source unknown'} | {item['rect']}"
-                  + ("" if item["enabled"] else " | disabled"))
+                  + ("" if item["enabled"] else " | disabled") + (" | hidden behind another page" if item["covered"] else ""))
     elif "source" not in data:
         print(f"elements saved: {data['elements']}" + (" (list was cut short)" if data["elementsTruncated"] else "")
               + "; narrow with --at X,Y (screenshot pixels), --find TEXT or --source PATH")

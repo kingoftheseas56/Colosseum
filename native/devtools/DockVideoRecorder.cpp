@@ -359,7 +359,8 @@ void DockVideoRecorder::encoderFinished(int exitCode, QProcess::ExitStatus statu
             {QStringLiteral("relativeToMs"),double(m_startedMs)},
             {QStringLiteral("truncated"),m_diaryTruncated},
             {QStringLiteral("events"),m_diaryEvents}});
-        m_manifest.insert(QStringLiteral("endScene"),RuntimeIntrospection::snapshot(m_captureWindow));
+        m_manifest.insert(QStringLiteral("endScene"),RuntimeIntrospection::snapshot(
+            m_captureWindow, 2048, {}, RuntimeIntrospection::kCaptureByteLimit));
     }
     m_finalizing = true;
     setState(Cleaning);

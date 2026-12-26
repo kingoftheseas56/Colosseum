@@ -1,11 +1,16 @@
 #include "../devtools/RuntimeCaptureBundle.h"
 #include "../devtools/LanistaEventLog.h"
+#include "../devtools/RuntimeIntrospection.h"
 #include <QClipboard>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -126,6 +131,69 @@ private slots:
         QVERIFY(!output.exists(QStringLiteral("labeled.png")));
         QVERIFY(!output.exists(QStringLiteral("diary.txt")));
         QVERIFY(!output.exists(QStringLiteral("evidence.json")));
+    }
+    void visiblePartsComeBeforeThePageBehind() {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\n"
+            "Item {\n"
+            "width: 400; height: 300\n"
+            "Item { objectName: \"frontPage\"; anchors.fill: parent; z: 5\n"
+            "Rectangle { objectName: \"frontBase\"; anchors.fill: parent\n"
+            "gradient: Gradient { GradientStop { position: 0; color: \"#101010\" } GradientStop { position: 1; color: \"#000000\" } } }\n"
+            "Item { objectName: \"frontButton\"; x: 10; y: 10; width: 80; height: 60\n"
+            "Rectangle { objectName: \"buttonBase\"; anchors.fill: parent; color: \"red\" } }\n"
+            "Item { objectName: \"underGlass\"; x: 200; y: 10; width: 60; height: 60 }\n"
+            "Rectangle { objectName: \"glass\"; x: 190; y: 0; width: 100; height: 100; color: \"#80ffffff\" }\n"
+            "Item { objectName: \"underFading\"; x: 10; y: 200; width: 60; height: 60 }\n"
+            "Item { opacity: .5; x: 0; y: 190; width: 100; height: 100\n"
+            "Rectangle { objectName: \"fading\"; anchors.fill: parent; color: \"blue\" } }\n"
+            "}\n"
+            "Item { objectName: \"backPage\"; anchors.fill: parent\n"
+            "Repeater { model: 60; Item { objectName: \"back\" + index; x: index; width: 50; height: 50 } } }\n"
+            "}\n", QUrl());
+        QScopedPointer<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        QQuickWindow window;
+        window.resize(400, 300);
+        qobject_cast<QQuickItem *>(root.data())->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto occlusion = [&](const QJsonObject &scene) {
+            QHash<QString, QString> found;
+            for (const auto &value : scene.value(QStringLiteral("elements")).toArray())
+                found.insert(value.toObject().value(QStringLiteral("objectName")).toString(),
+                             value.toObject().value(QStringLiteral("occlusion")).toString());
+            return found;
+        };
+        const auto all = occlusion(RuntimeIntrospection::snapshot(&window));
+        for (const auto *name : {"frontPage", "frontBase", "frontButton", "buttonBase", "underGlass", "glass", "underFading"})
+            QCOMPARE(all.value(QLatin1String(name)), QStringLiteral("not-covered"));
+        QCOMPARE(all.value(QStringLiteral("backPage")), QStringLiteral("covered"));
+        QCOMPARE(all.value(QStringLiteral("back59")), QStringLiteral("covered"));
+        const auto small = RuntimeIntrospection::snapshot(&window, 8);
+        QVERIFY(small.value(QStringLiteral("truncated")).toBool());
+        const auto few = occlusion(small);
+        QCOMPARE(few.size(), 8);
+        for (const auto &state : few) QCOMPARE(state, QStringLiteral("not-covered"));
+    }
+    void labelsSkipHiddenPagesAndNameNestedParts() {
+        const auto part = [](const char *name, int x, int y, int w, int h, const char *occlusion) {
+            return QJsonObject{{QStringLiteral("sourceFile"),QStringLiteral("qml/A.qml")},
+                {QStringLiteral("component"),QStringLiteral("A")},{QStringLiteral("objectName"),QLatin1String(name)},
+                {QStringLiteral("occlusion"),QLatin1String(occlusion)},
+                {QStringLiteral("rect"),QJsonObject{{QStringLiteral("x"),x},{QStringLiteral("y"),y},
+                    {QStringLiteral("width"),w},{QStringLiteral("height"),h}}}};
+        };
+        QImage image(400,300,QImage::Format_RGB32); image.fill(Qt::black);
+        const QJsonObject scene{{QStringLiteral("window"),QJsonObject{{QStringLiteral("width"),400},{QStringLiteral("height"),300}}},
+            {QStringLiteral("elements"),QJsonArray{part("bar",100,60,200,150,"not-covered"),
+                part("button",150,130,60,50,"not-covered"),part("behind",320,200,60,60,"covered")}}};
+        const QImage labeled=RuntimeCaptureBundle::labeledImage(image,scene);
+        QVERIFY(labeled.pixelColor(300,150)!=QColor(Qt::black));
+        QVERIFY(labeled.pixelColor(150,170)!=QColor(Qt::black)); // nested part is drawn too
+        QCOMPARE(labeled.pixelColor(320,230),QColor(Qt::black));
+        QCOMPARE(labeled.pixelColor(380,230),QColor(Qt::black));
     }
     void labelsConvertLogicalPixelsExactlyOnce() {
         QImage image(400,240,QImage::Format_RGB32); image.fill(Qt::black); image.setDevicePixelRatio(2);

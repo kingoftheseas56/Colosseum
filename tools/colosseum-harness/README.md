@@ -144,7 +144,8 @@ python harness.py capture 379623f8 --find Card --source qml/Home.qml
 
 The ID can be partial, and a path to any file in the capture works too. `--at` takes pixels in
 the screenshot. Answers come from the saved evidence, not the running app, and captures made
-before the split work the same way. Do not read `evidence.json`, or an older `capture.json`, whole.
+before the split work the same way. Parts under a solid page are saved last and
+marked hidden; older captures cannot tell. Do not read `evidence.json`, or an older `capture.json`, whole.
 
 ## Tool surface
 

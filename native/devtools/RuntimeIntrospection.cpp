@@ -1,16 +1,20 @@
 #include "devtools/RuntimeIntrospection.h"
 #include "devtools/LanistaEventLog.h"
 
+#include <QColor>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJSValue>
 #include <QMetaObject>
+#include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSet>
 #include <QThread>
+#include <QTransform>
 #include <QUuid>
 #include <QVariant>
 #include <algorithm>
@@ -135,6 +139,64 @@ bool interactive(QQuickItem* item)
     }
     return false;
 }
+
+// A plain, fully opaque rectangle hides whatever is painted before it. Images and
+// effects may be see-through, so they never count: a doubtful part stays "not-covered".
+bool opaque(QQuickItem* item)
+{
+    if (!item->inherits("QQuickRectangle")) return false;
+    const QObject* gradient = item->property("gradient").value<QJSValue>().toQObject();
+    if (gradient) {
+        const QQmlListReference stops(const_cast<QObject*>(gradient), "stops");
+        if (!stops.isValid() || stops.count() == 0) return false;
+        for (qsizetype i = 0; i < stops.count(); ++i)
+            if (stops.at(i)->property("color").value<QColor>().alpha() != 255) return false;
+    } else if (item->property("color").value<QColor>().alpha() != 255
+               || !item->property("gradient").value<QJSValue>().isUndefined()
+                  && !item->property("gradient").value<QJSValue>().isNull()) {
+        return false; // a preset gradient cannot be checked
+    }
+    if (item->itemTransform(nullptr, nullptr).type() > QTransform::TxScale) return false;
+    for (QQuickItem* at = item; at; at = at->parentItem()) {
+        if (at->opacity() < 1) return false;
+        const QObject* layer = at->property("layer").value<QObject*>();
+        if (layer && layer->property("enabled").toBool()
+            && layer->property("effect").value<QObject*>()) return false;
+    }
+    return true;
+}
+
+struct Cover { int order; QRectF rect; };
+struct PaintOrder {
+    QHash<QQuickItem*, int> end; // first paint position after the item and all its children
+    QList<Cover> covers;
+    int next = 0;
+
+    void walk(QQuickItem* item, int depth)
+    {
+        if (depth > RuntimeIntrospection::kVisualTreeDepthLimit || !item->isVisible()) return;
+        QList<QQuickItem*> children = item->childItems();
+        std::stable_sort(children.begin(), children.end(),
+                         [](QQuickItem* a, QQuickItem* b) { return a->z() < b->z(); });
+        qsizetype i = 0;
+        for (; i < children.size() && children.at(i)->z() < 0; ++i) walk(children.at(i), depth + 1);
+        const int own = next++;
+        if (item->width() >= 40 && item->height() >= 40 && opaque(item)) {
+            const double inset = item->property("radius").toDouble();
+            const QRectF rect = RuntimeIntrospection::visibleRect(item).adjusted(inset, inset, -inset, -inset);
+            if (rect.isValid()) covers.append({own, rect});
+        }
+        for (; i < children.size(); ++i) walk(children.at(i), depth + 1);
+        end.insert(item, next);
+    }
+    bool covered(QQuickItem* item, const QRectF& rect) const
+    {
+        const int after = end.value(item, next);
+        return std::any_of(covers.cbegin(), covers.cend(), [&](const Cover& cover) {
+            return cover.order >= after && cover.rect.contains(rect);
+        });
+    }
+};
 }
 
 namespace RuntimeIntrospection {
@@ -232,7 +294,8 @@ QJsonObject buildIdentity()
     return build;
 }
 
-QJsonObject snapshot(QQuickWindow* window, int maxElements, const HandleFor& handleFor)
+QJsonObject snapshot(QQuickWindow* window, int maxElements, const HandleFor& handleFor,
+                     qsizetype byteLimit)
 {
     QJsonObject result = envelope(window);
     QJsonArray elements;
@@ -243,7 +306,9 @@ QJsonObject snapshot(QQuickWindow* window, int maxElements, const HandleFor& han
         result.insert(QStringLiteral("truncated"), false);
         return result;
     }
-    struct Row { QQuickItem* item; QJsonObject data; };
+    struct Row { QQuickItem* item; QJsonObject data; qsizetype cost; bool covered; bool kept = false; };
+    PaintOrder paint;
+    paint.walk(window->contentItem(), 0);
     QList<Row> rows;
     QHash<QString, int> names;
     int visited = 0;
@@ -251,8 +316,6 @@ QJsonObject snapshot(QQuickWindow* window, int maxElements, const HandleFor& han
     bool depthTruncated = false;
     maxElements = qBound(1, maxElements, 2048);
     constexpr int scanLimit = 50000;
-    constexpr qsizetype byteLimit = 192 * 1024;
-    qsizetype bytes = 0;
     walkVisual(window->contentItem(), 0, [&](QQuickItem* item, int depth) {
         if (++visited > scanLimit) { truncated = true; return true; }
         if (depth >= kVisualTreeDepthLimit && !item->childItems().isEmpty()) {
@@ -272,6 +335,7 @@ QJsonObject snapshot(QQuickWindow* window, int maxElements, const HandleFor& han
         // Keep own pieces and actionable/named controls, excluding anonymous
         // Rectangle/Row/Loader scaffolding from the agent/capture map.
         if (!(component || canAct || !name.isEmpty())) return false;
+        const bool covered = paint.covered(item, visible);
         QJsonObject row{
             {QStringLiteral("component"), source.value(QStringLiteral("component")).toString(
                 componentName(item->metaObject()->className()))},
@@ -285,20 +349,31 @@ QJsonObject snapshot(QQuickWindow* window, int maxElements, const HandleFor& han
             {QStringLiteral("enabled"), item->isEnabled()},
             {QStringLiteral("interactive"), canAct},
             {QStringLiteral("geometry"), QStringLiteral("clipped-axis-aligned-bounds")},
-            {QStringLiteral("occlusion"), QStringLiteral("not-evaluated")}};
+            {QStringLiteral("occlusion"), covered ? QStringLiteral("covered") : QStringLiteral("not-covered")}};
         const qsizetype cost = QJsonDocument(row).toJson(QJsonDocument::Compact).size() + 256;
-        if (rows.size() < maxElements && bytes + cost <= byteLimit) {
-            rows.append({item, row});
-            bytes += cost;
-        } else {
-            truncated = true;
-        }
+        rows.append({item, row, cost, covered});
         // Continue names census even when response budget is full; don't call
         // a name unique merely because its duplicate was beyond the page.
         return false;
     });
     const bool censusComplete = visited <= scanLimit && !depthTruncated;
+    // Spend the budget on what can be seen, then on what is behind it.
+    qsizetype bytes = 0;
+    int kept = 0;
+    for (const bool covered : {false, true}) {
+        for (Row& row : rows) {
+            if (row.covered != covered) continue;
+            if (kept < maxElements && bytes + row.cost <= byteLimit) {
+                row.kept = true;
+                bytes += row.cost;
+                ++kept;
+            } else {
+                truncated = true;
+            }
+        }
+    }
     for (Row& row : rows) {
+        if (!row.kept) continue;
         const QString name = row.item->objectName();
         const bool unique = censusComplete && !name.isEmpty() && names.value(name) == 1;
         row.data.insert(QStringLiteral("selector"), QJsonObject{
@@ -312,7 +387,7 @@ QJsonObject snapshot(QQuickWindow* window, int maxElements, const HandleFor& han
     result.insert(QStringLiteral("visited"), visited);
     result.insert(QStringLiteral("truncated"), truncated);
     result.insert(QStringLiteral("selectorCensusComplete"), censusComplete);
-    result.insert(QStringLiteral("occlusion"), QStringLiteral("not-evaluated"));
+    result.insert(QStringLiteral("occlusion"), QStringLiteral("opaque-rectangles"));
     return result;
 }
 
