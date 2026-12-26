@@ -28,6 +28,8 @@ Item {
         }
         onDownloadsRequested: if (deck) deck.showDownloads()
         readerAvailable: readingPane.available
+        inspectorAvailable: root.canInspect
+        onInspectorRequested: root.inspect(false)
         onReadRequested: root.readPage()
         onPrivacyRequested: privacyDialog.showData()
         onSavePageRequested: if (root.browserItem && root.browserItem.browserRequests) root.browserItem.browserRequests.savePage()
@@ -51,6 +53,33 @@ Item {
         root.optionsOpen = false
         navigationBar.hideAddress()
         if (!readingPane.read()) root.controller.setToast("Reading mode is unavailable on this page.")
+    }
+    readonly property bool canInspect: !!(retained && visible && browserItem && browserItem.visible
+        && browserItem.siteOrigin && !browserItem.rendererLost && !browserItem.closingSession
+        && !fullScreenActive && !controller.browserSuppressed)
+    Binding {
+        target: root.retained ? root.browserItem : null
+        property: "inspectorAvailable"
+        value: root.canInspect
+        when: root.retained && !!root.browserItem
+    }
+    function inspect(element) {
+        root.optionsOpen = false
+        navigationBar.hideAddress()
+        if (!canInspect || !controller.browserDeck.inspectPage(browserItem, element))
+            controller.setToast("Developer tools are unavailable on this page.")
+    }
+    Shortcut {
+        sequence: "F12"
+        autoRepeat: false
+        enabled: root.browserShortcuts && root.canInspect
+        onActivated: root.inspect(false)
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+I"
+        autoRepeat: false
+        enabled: root.webTab && root.browserShortcuts && root.canInspect
+        onActivated: root.inspect(false)
     }
     Shortcut {
         sequence: "F9"
@@ -552,9 +581,9 @@ Item {
                 visible: root.browserItem && root.browserItem.videoStatsAvailable === true
                     && !optionsPanel.siteControlsView
                 Layout.fillWidth: true
-                text: root.browserItem && root.browserItem.videoStatsEnabled
-                    ? qsTr("Hide Stats for Nerds (Ctrl+Shift+I)")
-                    : qsTr("Stats for Nerds (Ctrl+Shift+I)")
+                text: (root.browserItem && root.browserItem.videoStatsEnabled
+                       ? qsTr("Hide Stats for Nerds") : qsTr("Stats for Nerds"))
+                      + (root.webTab ? "" : " (Ctrl+Shift+I)")
                 onClicked: {
                     root.browserItem.videoStatsEnabled = !root.browserItem.videoStatsEnabled
                     root.focusApp()
@@ -1012,6 +1041,7 @@ Item {
     Connections {
         target: root.browserItem
         function onReadRequested() { root.readPage() }
+        function onInspectRequested() { root.inspect(true) }
         function onCaptureProtectionChanged(blocked, visitToken) {
             if (!root.retained && controller.accountStore) controller.accountStore.setMediaCaptureBlocked(blocked, visitToken)
         }

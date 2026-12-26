@@ -90,6 +90,8 @@ Dialog {
     signal focusAddressRequested()
     property bool readerAvailable: false
     signal readRequested()
+    property bool inspectorAvailable: false
+    signal inspectorRequested()
     signal printRequested()
     signal savePageRequested()
     signal downloadsRequested()
@@ -784,6 +786,14 @@ Dialog {
         RowLayout {
             Layout.fillWidth: true
             HubLabel { Layout.fillWidth: true; text: root.statusText; Accessible.name: text }
+            HubButton {
+                objectName: "feriaBrowserInspector"
+                visible: root.inspectorAvailable
+                text: "Developer tools"
+                Accessible.name: "Developer tools (F12)"
+                variant: "link"
+                onClicked: { root.close(); root.inspectorRequested() }
+            }
             HubButton { objectName: "feriaBrowserMenuDismiss"; text: "Done"; onClicked: root.close() }
         }
     }

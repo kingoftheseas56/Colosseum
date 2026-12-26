@@ -143,7 +143,7 @@ Menu {
             openImage, saveImage, imagePixels, copyImage, playMedia, muteMedia, loopMedia,
             controlsMedia, saveMedia, copyMedia, spelling0, spelling1, spelling2,
             undoEdit, redoEdit, cutText, copyText,
-            readText, searchText, pasteText, plainPaste, selectAll, back, forward, reload]
+            readText, searchText, pasteText, plainPaste, selectAll, back, forward, reload, inspect]
     }
     function visibleEntries() {
         return entries().filter(function(item) { return item.visible })
@@ -435,5 +435,17 @@ Menu {
         text: "Reload"
         enabled: pageMenu.browser && !pageMenu.browser.closingSession
         onTriggered: pageMenu.navigate("reload")
+    }
+    MenuItem {
+        id: inspect
+        objectName: "feriaPageMenuInspect"
+        text: "Inspect"
+        visible: !!pageMenu.browser && pageMenu.browser.inspectorAvailable
+        height: visible ? implicitHeight : 0
+        onTriggered: {
+            if (!pageMenu.live() || !visible) return
+            pageMenu.cancel()
+            pageMenu.browser.inspectRequested()
+        }
     }
 }

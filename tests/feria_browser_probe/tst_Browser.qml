@@ -291,6 +291,69 @@ Item {
             tryCompare(world, "hostSessionId", secret)
             compare(js(temporary, "document.cookie.includes('feriaFixture=temporary')"), true)
         }
+        function test_developerTools() {
+            const id = deck.openWebTab(false, true, FixtureUrl + "/inspection")
+            tryVerify(() => deck.activeBrowser && deck.activeBrowser.documentReady, 15000)
+            const page = deck.activeBrowser
+            page.forceActiveFocus()
+            tryCompare(page, "activeFocus", true)
+            keyClick(Qt.Key_I, Qt.ControlModifier | Qt.ShiftModifier)
+            tryVerify(() => !!deck.inspector && deck.inspector.attached, 10000)
+            const tools = deck.inspector
+            const view = tools.view
+            compare(view.inspectedView, page)
+            compare(page.devToolsView, view)
+            compare(view.profile, page.profile)
+            compare(Sessions.browsers().length, 1)
+            compare(Sessions.activeId, id)
+            verify(!page.videoStatsEnabled)
+            compare(FeriaBrowserPolicy.runtimeViewCount, 2)
+            tryVerify(() => String(view.url).startsWith("devtools://") && !view.loading, 20000)
+            // Chromium reports the frontend URL before the Elements tree
+            // has painted. Search the rendered tree for our page's body.
+            let searching = false, matched = false
+            tryVerify(() => {
+                if (!searching && !matched) {
+                    searching = true
+                    view.findText("body", 0, found => { matched = !!found; searching = false })
+                }
+                return matched
+            }, 20000)
+            view.findText("")
+            wait(350)
+            if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(view, "inspector.png"))
+            verify(deck.inspectPage(page, false))
+            compare(deck.inspector, tools)
+            tools.close()
+            tryCompare(deck, "inspector", null)
+            tryCompare(page, "devToolsView", null)
+            tryCompare(FeriaBrowserPolicy, "runtimeViewCount", 1)
+            stage.Window.window.requestActivate()
+            tryCompare(stage.Window.window, "active", true)
+            mouseClick(page, 26, 76, Qt.RightButton)
+            tryCompare(page.pageMenu, "visible", true)
+            const action = page.pageMenu.entry("feriaPageMenuInspect")
+            verify(action && action.visible)
+            action.triggered()
+            tryVerify(() => deck.inspector && deck.inspector.attached)
+            tryVerify(() => String(deck.inspector.view.url).startsWith("devtools://") && !deck.inspector.view.loading, 20000)
+            const secret = deck.openWebTab(true, true, FixtureUrl + "/private")
+            tryCompare(deck, "inspector", null)
+            tryCompare(page, "devToolsView", null)
+            tryVerify(() => deck.activeBrowser && deck.activeBrowser.documentReady, 15000)
+            verify(!deck.inspectPage(page, false))
+            tryCompare(FeriaBrowserPolicy, "runtimeViewCount", 2)
+            stage.Window.window.requestActivate()
+            tryCompare(stage.Window.window, "active", true)
+            deck.activeBrowser.forceActiveFocus()
+            keyClick(Qt.Key_F12)
+            tryVerify(() => deck.inspector && deck.inspector.attached, 10000)
+            verify(deck.inspector.view.profile.offTheRecord)
+            verify(deck.closePage(secret))
+            tryCompare(deck, "inspector", null)
+            tryVerify(() => !deck.privateProfile, 15000)
+            tryCompare(FeriaBrowserPolicy, "runtimeViewCount", 1, 10000)
+        }
         function test_privateSplitLink() {
             const source = open("/a", true)
             const view = deck.activeBrowser

@@ -105,6 +105,29 @@ Item {
         z: 20
     }
     readonly property var activeBrowser: activeEntry ? activeEntry.browser : null
+    property var inspector: null
+    Component { id: inspectorFactory; FeriaDeveloperTools {} }
+    function closeInspector() {
+        if (!inspector) return
+        const window = inspector
+        inspector = null
+        window.detach()
+        window.destroy()
+    }
+    function inspectPage(page, element) {
+        if (!page || page !== activeBrowser || !ready || !page.visible || page.suppressed
+                || page.fullScreenActive || page.closingSession || page.rendererLost
+                || !page.siteOrigin || !runtime.hasView(page)) return false
+        if (inspector && inspector.sourcePage !== page) closeInspector()
+        if (!inspector) {
+            inspector = inspectorFactory.createObject(deck, {
+                deck: deck, sourcePage: page, sourceProfile: page.profile
+            })
+        }
+        if (inspector && inspector.present(!!element)) return true
+        closeInspector()
+        return false
+    }
     readonly property string activeError: activeEntry ? activeEntry.errorText : ""
     readonly property bool ready: !quiescing && !shuttingDown && policy !== null && accountStore !== null && policy.storageRoot.length > 0
     signal quiesced()
@@ -259,6 +282,7 @@ Item {
     // before the profiles they use. Deferred deletions run in this order.
     function shutdownEngines() {
         if (shuttingDown) return
+        closeInspector()
         snapshotTimer.stop(); closeDeadline.stop()
         persistTabs()
         shuttingDown = true
@@ -681,6 +705,7 @@ Item {
     }
     function selectActive(activate) {
         var next = entries[sessions.activeId] || null
+        if (inspector && (!next || inspector.sourcePage !== next.browser)) closeInspector()
         var selectionChanged = activeEntry !== next
         if (activeEntry && activeEntry !== next && activeEntry.fullSizeHost
             && activeEntry.closeController.canTransfer() && !activeEntry.restoring)
@@ -766,6 +791,7 @@ Item {
         pendingRetirements = waiting
     }
     function startQuiescence(forCleanup) {
+        closeInspector()
         quiescing = true
         split.end()
         snapshotTimer.stop()

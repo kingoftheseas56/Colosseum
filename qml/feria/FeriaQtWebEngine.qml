@@ -95,6 +95,8 @@ WebEngineView {
     signal searchSelectionRequested(string query)
     property bool readerAvailable: false
     signal readRequested()
+    property bool inspectorAvailable: false
+    signal inspectRequested()
     signal linkTabRequested(string linkUrl, bool makePrivate)
     property bool canSplitLink: false
     signal splitLinkRequested(string linkUrl)
@@ -276,7 +278,7 @@ WebEngineView {
     Shortcut {
         sequence: "Ctrl+Shift+I"
         autoRepeat: false
-        enabled: browser.videoStatsAvailable
+        enabled: browser.videoStatsAvailable && browser.providerId !== "browser" && !pageToolsController.suspended
         onActivated: browser.videoStatsEnabled = !browser.videoStatsEnabled
     }
     Loader {
