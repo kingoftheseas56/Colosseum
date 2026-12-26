@@ -82,8 +82,13 @@ Menu {
     }
     ActionItem {
         objectName: "feriaTabDetach"; text: "Move to new window"
-        enabled: menu.available && !menu.deferred
+        enabled: menu.available && !!menu.page && !menu.deck.entries[menu.targetId]?.hostWindow
         onTriggered: menu.deck.detachTab(menu.targetId)
+    }
+    ActionItem {
+        objectName: "feriaTabFloat"; text: "Float tab on top"
+        enabled: menu.available && !!menu.page && menu.web && !menu.deck.entries[menu.targetId]?.hostWindow
+        onTriggered: menu.deck.detachTab(menu.targetId, true)
     }
     Line {}
     ActionItem {

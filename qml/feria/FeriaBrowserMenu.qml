@@ -109,6 +109,7 @@ Dialog {
     property bool inspectorAvailable: false
     signal inspectorRequested()
     signal tasksRequested()
+    signal mediaRequested()
     signal printRequested()
     signal savePageRequested()
     signal downloadsRequested()
@@ -861,6 +862,13 @@ Dialog {
                 Accessible.name: "Tab activity and task manager (Shift+Escape)"
                 variant: "link"
                 onClicked: { root.close(); root.tasksRequested() }
+            }
+            FeriaPageToolButton {
+                objectName: "feriaBrowserMedia"
+                visible: !root.libraryPage && !!root.deck && !!root.deck.browserForSession
+                iconSource: "../../assets/icons/lucide/audio-lines.svg"
+                helpText: "Media controls (Ctrl+Alt+M)"
+                onClicked: { root.close(); root.mediaRequested() }
             }
             HubButton {
                 objectName: "feriaBrowserNewWindow"

@@ -12,6 +12,7 @@ Window {
     required property var deck
     required property string sessionId
     property bool dialogWindow: false
+    property bool floating: false
     property bool retiring: false
     property var lease: null
     readonly property var entry: { deck.presentationRevision; return deck.entries[sessionId] || null }
@@ -20,7 +21,7 @@ Window {
     objectName: "feriaDesktopHost"
     title: (privateMode ? "Private  ·  " : "") + (page && page.title || "Feria")
     transientParent: dialogWindow ? deck.Window.window : null
-    flags: dialogWindow ? Qt.Dialog : Qt.Window
+    flags: dialogWindow ? Qt.Dialog : floating ? Qt.Window | Qt.WindowStaysOnTopHint : Qt.Window
     width: 900; height: 700
     function applyGeometry(rect) {
         var bounded = deck.policy.boundedWindowGeometry(rect, host)
@@ -73,7 +74,9 @@ Window {
         if (deck.openWebTab(privateMode, foreground, url)) navigation.hideAddress()
     }
     onFullscreenPageChanged: {
-        if (!live()) return
+        // A site's fullscreen control can fill the floating viewport while
+        // the user continues to browse in the underlying window.
+        if (!live() || floating) return
         if (fullscreenPage) {
             previouslyMaximized = visibility === Window.Maximized
             showFullScreen()
@@ -87,6 +90,7 @@ Window {
         Shortcut { sequence: "Alt+Left"; onActivated: host.command("back") }
         Shortcut { sequence: "Alt+Right"; onActivated: host.command("forward") }
         Shortcut { sequence: "Ctrl+W"; onActivated: host.command("close") }
+        Shortcut { sequence: "Ctrl+Alt+P"; enabled: host.floating && !host.fullscreenPage; onActivated: host.command("attach") }
         Shortcut { sequence: "Ctrl+T"; onActivated: host.newTab("", true) }
         Shortcut { sequence: "Ctrl+N"; onActivated: if (host.live()) host.deck.openDesktopTab(host.privateMode) }
         Shortcut { sequence: "Ctrl+Shift+N"; onActivated: if (host.live()) host.deck.openDesktopTab(true) }
@@ -100,11 +104,12 @@ Window {
             Layout.fillWidth: true
             Layout.leftMargin: 8
             Layout.rightMargin: 8
-            Layout.preferredHeight: 50
+            Layout.preferredHeight: host.floating ? 42 : 50
             visible: !host.fullscreenPage
             spacing: 8
             FeriaBrowserToolbar {
                 id: navigation
+                visible: !host.floating || addressOpen
                 objectName: "feriaWindowToolbar"
                 deck: host.deck
                 sourceEntry: host.entry
@@ -124,6 +129,14 @@ Window {
                 onNewTabRequested: (text, foreground) => host.newTab(text, foreground)
                 onTabRequested: id => { if (host.live()) host.deck.presentTab(id) }
                 onFindRequested: if (host.live()) host.page.pageTools.openFind()
+            }
+            FeriaPageToolButton {
+                objectName: "feriaWindowMute"
+                visible: host.floating && !!host.page
+                iconSource: host.page && host.page.audioMuted
+                    ? "../../assets/icons/lucide/volume-x.svg" : "../../assets/icons/lucide/volume-2.svg"
+                helpText: host.page && host.page.audioMuted ? "Unmute tab" : "Mute tab"
+                onClicked: if (host.live()) host.deck.toggleTabMute(host.sessionId)
             }
             AccountUi.AccountButton {
                 id: addressDisplay
@@ -147,10 +160,11 @@ Window {
             }
             AccountUi.AccountButton {
                 objectName: "feriaWindowReturn"
-                text: "Return to Feria"
+                text: host.floating ? "Return" : "Return to Feria"
+                Accessible.name: "Return to Feria"
                 implicitWidth: contentItem.implicitWidth + 24
                 implicitHeight: 34
-                visible: !host.dialogWindow && host.width >= 500
+                visible: !host.dialogWindow && (host.floating || host.width >= 500)
                 onClicked: host.command("attach")
             }
         }

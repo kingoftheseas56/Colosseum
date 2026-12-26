@@ -440,18 +440,32 @@ if (navigator.mediaSession && window.MediaMetadata) {
 <p id="dailyText" style="position:absolute;left:25px;top:340px;width:450px;height:50px">Selected daily context menu sentence.</p>
 <input id="dailyInput" style="position:absolute;left:25px;top:420px;width:300px;height:40px" value="plain input">
 </body></html>)HTML";
-                    } else if (path == "/tone.wav") {
-
+                    } else if (path == "/icon-doc") {
+                        body = "<!doctype html><title>Page icon</title>"
+                            "<link rel='icon' type='image/png' href='/daily-image.png'><p>With a favicon</p>";
+                    } else if (path == "/tone.wav" || path == "/evening-audio") {
+                        const bool silent = path == "/evening-audio";
                         mime = "audio/wav";
                         QDataStream out(&body, QIODevice::WriteOnly);
                         out.setByteOrder(QDataStream::LittleEndian);
-                        constexpr int frames = 8000 * 4;
+                        const int frames = 8000 * (silent ? 30 : 4);
                         out.writeRawData("RIFF", 4); out << quint32(36 + frames * 2);
                         out.writeRawData("WAVEfmt ", 8); out << quint32(16) << quint16(1) << quint16(1);
                         out << quint32(8000) << quint32(16000) << quint16(2) << quint16(16);
                         out.writeRawData("data", 4); out << quint32(frames * 2);
-                        for (int i = 0; i < frames; ++i)
-                            out << qint16(1200 * std::sin(6.283185307179586 * 440 * i / 8000));
+                        if (silent) {
+                            // Muted autoplay can be suspended by Chromium when
+                            // hidden. A silent, seekable WAV exercises background
+                            // playback and seeking without producing any sound.
+                            out.writeRawData(QByteArray(frames * 2, '\0').constData(), frames * 2);
+                            mime = "text/html";
+                            body = "<!doctype html><title>Fixture /evening-audio</title>"
+                                "<audio id='audio' controls preload=auto loop src='data:audio/wav;base64,"
+                                + body.toBase64() + "'></audio>";
+                        } else {
+                            for (int i = 0; i < frames; ++i)
+                                out << qint16(1200 * std::sin(6.283185307179586 * 440 * i / 8000));
+                        }
                     } else {
                         body = "<!doctype html><title>Fixture " + QString::fromUtf8(path).toHtmlEscaped().toUtf8() + "</title>"
                             "<body style='background:#173044;color:white'><h1>Retained page " + QString::fromUtf8(path).toHtmlEscaped().toUtf8()

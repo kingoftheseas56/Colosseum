@@ -1,0 +1,65 @@
+.pragma library
+
+// The application world keeps the selected element and its source in the
+// document. Return only a ticket and playback properties. A recycled element
+// with new media needs a fresh ticket, even on a single-page site.
+var transport = `(function(action, key, value) {
+    const ledger = globalThis.__feriaControls || (globalThis.__feriaControls = {
+        serial: 0, items: new WeakMap()
+    })
+    function remember(m) {
+        let record = ledger.items.get(m)
+        if (!record || record.source !== m.currentSrc || record.stream !== m.srcObject) {
+            record = {key: ++ledger.serial, source: m.currentSrc, stream: m.srcObject, denied: false}
+            ledger.items.set(m, record)
+            m.addEventListener('emptied', function() { ledger.items.delete(m) }, {once:true})
+        }
+        return record
+    }
+    let selected = null
+    let highest = -1
+    // Address the main document only. Never cross frames or expose a URL,
+    // track metadata, a media stream or the contents of a player to the host.
+    for (const media of document.querySelectorAll('video, audio')) {
+        if (!media.isConnected || media.error || !media.readyState || !media.currentSrc || media.srcObject) continue
+        if (action !== 'read') {
+            if (remember(media).key === key) { selected = media; break }
+            continue
+        }
+        const score = (media.paused ? 0 : 8) + (media.currentTime > 0 && !media.ended ? 4 : 0)
+            + (media.controls ? 2 : 0) + (media.clientWidth && media.clientHeight ? 1 : 0)
+        if (score > 0 && score > highest) { selected = media; highest = score }
+    }
+    if (!selected) return null
+    const m = selected
+    const record = remember(m)
+    const duration = Number.isFinite(m.duration) ? m.duration : 0
+    const seekable = duration > 0 && m.seekable.length > 0
+    if (action !== 'read') {
+        if (record.key !== key) return null
+        record.denied = false
+        try {
+            if (action === 'pause') m.pause()
+            else if (action === 'play') {
+                const promise = m.play()
+                if (promise) promise.catch(() => {record.denied = true})
+            } else if (action === 'mute') m.muted = !!value
+            else if (action === 'loop') m.loop = !!value
+            else if (action === 'speed' && [0.5,0.75,1,1.25,1.5,1.75,2].includes(value)) m.playbackRate = value
+            else if (action === 'volume' && value >= 0 && value <= 1) m.volume = value
+            else if (action === 'seek' && seekable && Number.isFinite(value)) {
+                m.currentTime = Math.max(0, Math.min(duration, value))
+            } else return null
+        } catch (_) {record.denied = true}
+    }
+    if (!m.paused) record.denied = false
+    return {key:record.key, kind:m.tagName === 'VIDEO' ? 'Video' : 'Audio',
+        playing:!m.paused, muted:m.muted, loop:m.loop, volume:m.volume, speed:m.playbackRate,
+        position:Number.isFinite(m.currentTime) ? m.currentTime : 0, duration:duration,
+        seekable:seekable, denied:record.denied}
+})`
+
+function request(action, key, value) {
+    return transport + "(" + JSON.stringify(String(action)) + "," +
+        JSON.stringify(Number(key)) + "," + JSON.stringify(Number(value)) + ")"
+}

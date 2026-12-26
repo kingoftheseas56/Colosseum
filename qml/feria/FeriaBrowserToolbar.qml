@@ -12,7 +12,8 @@ import ".." as Colosseum
 
 Item {
     id: root
-    implicitWidth: 146
+    property bool compact: false
+    implicitWidth: compact ? 108 : 146
     implicitHeight: 36
     readonly property Item overlay: Overlay.overlay
     property string currentUrl: ""
@@ -84,6 +85,7 @@ Item {
         }
         FeriaPageToolButton {
             objectName: root.showHome ? "feriaToolbarHome" : "feriaBrowserAddressToggle"
+            visible: !root.compact
             iconSource: root.showHome ? "../../assets/icons/tabs/home.svg" : "../../assets/icons/link.svg"
             helpText: root.showHome ? "Home (Alt+Home)" : "Web address (Ctrl+L)"
             variant: addressPanel.visible ? "secondary" : "link"

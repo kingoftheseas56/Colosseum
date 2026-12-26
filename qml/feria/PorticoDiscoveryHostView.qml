@@ -31,12 +31,34 @@ Item {
         readerAvailable: readingPane.available
         inspectorAvailable: root.canInspect
         onTasksRequested: taskPanel.open()
+        onMediaRequested: root.showMedia()
         onInspectorRequested: root.inspect(false)
         onReadRequested: root.readPage()
         onPrivacyRequested: privacyDialog.showData()
         onSavePageRequested: if (root.browserItem && root.browserItem.browserRequests) root.browserItem.browserRequests.savePage()
         onPrintRequested: if (root.browserItem && root.browserItem.browserRequests) root.browserItem.browserRequests.printPage()
         onMessage: (text) => { if (!browserMenu.visible) root.controller.setToast(text) }
+    }
+    function showMedia() {
+        navigationBar.hideAddress()
+        root.optionsOpen = false
+        mediaPanel.open()
+    }
+    FeriaMediaControls {
+        id: mediaPanel
+        parent: Overlay.overlay
+        deck: root.retained ? root.controller.browserDeck : null
+        presented: root.visible && root.retained && !root.fullScreenActive && !root.controller.browserSuppressed
+    }
+    Shortcut {
+        sequence: "Ctrl+Alt+M"
+        enabled: root.browserShortcuts
+        onActivated: root.showMedia()
+    }
+    Shortcut {
+        sequence: "Ctrl+Alt+P"
+        enabled: root.browserShortcuts && !root.newWebTab && !!root.browserItem
+        onActivated: root.controller.browserDeck.detachTab(root.controller.hostSessionId, true)
     }
     FeriaTaskManager {
         id: taskPanel
@@ -139,7 +161,7 @@ Item {
         && !controller.browserDeck.activeEntry.initialWindowRequest && String(browserItem.url) === "about:blank"
     readonly property bool browserShortcuts: root.visible && root.retained && !root.fullScreenActive
         && !root.controller.browserSuppressed
-        && !browserMenu.visible && !privacyDialog.visible && !readingPane.visible && !taskPanel.visible
+        && !browserMenu.visible && !privacyDialog.visible && !readingPane.visible && !taskPanel.visible && !mediaPanel.visible
         && !root.browserItem?.browserRequests?.printPromptPending
         && !root.controller.browserDeck.embeddedConsent
     function focusStart() {
@@ -297,6 +319,8 @@ Item {
         }
     }
     readonly property real chromeHeight: strip.height
+    readonly property real chromeMargin: webTab ? Math.max(10, Math.min(28, Math.round(width / 50)))
+        : controller.marginX
     readonly property rect viewportRect: {
         root.width; root.height; root.x; root.y
         browserSlot.x; browserSlot.y; browserSlot.width; browserSlot.height
@@ -840,8 +864,8 @@ Item {
         RowLayout {
             anchors { left:parent.left; right:parent.right; top:parent.top }
             height:52
-            anchors.leftMargin: controller.marginX
-            anchors.rightMargin: controller.marginX
+            anchors.leftMargin: root.chromeMargin
+            anchors.rightMargin: root.chromeMargin
             spacing: strip.width < 1000 ? 6 : root.u
             Colosseum.BackAction {
                 objectName: "feriaBrowserReturn"
@@ -852,6 +876,7 @@ Item {
                 onTriggered: controller.back()
             }
             PorticoCombinedGlyph {
+                visible: !root.webTab || strip.width >= 720
                 Layout.preferredWidth: 1.3 * root.u
                 Layout.preferredHeight: 1.3 * root.u
                 glyphKey: Data.P[controller.hostApp] ? controller.hostApp : "portico"
@@ -869,6 +894,7 @@ Item {
             }
             FeriaBrowserToolbar {
                 id: navigationBar
+                compact: root.webTab && strip.width < 720
                 Layout.preferredWidth: implicitWidth
                 Layout.minimumWidth: implicitWidth
                 Layout.preferredHeight: implicitHeight
@@ -937,8 +963,7 @@ Item {
             }
             FeriaPageToolButton {
                 objectName: "feriaBookmarkPage"
-                visible: root.webTab && !root.newWebTab && (root.width >= 840 || !siteSidebarSlot.roomy)
-                    && root.width >= 780
+                visible: root.webTab && !root.newWebTab && root.width >= 780
                 enabled: /^https?:\/\//i.test(root.currentUrl)
                 readonly property bool saved: {
                     if (!visible || !root.controller.accountStore) return false
@@ -953,6 +978,14 @@ Item {
                 onClicked: root.saveBookmark()
             }
             FeriaPageToolButton {
+                objectName: "feriaMediaButton"
+                visible: root.retained && root.width >= 1000 && tabStrip.records.some(row =>
+                    !!root.controller.browserDeck.entries[row.id]?.browser?.recentlyAudible)
+                iconSource: "../../assets/icons/lucide/audio-lines.svg"
+                helpText: "Media controls (Ctrl+Alt+M)"
+                onClicked: root.showMedia()
+            }
+            FeriaPageToolButton {
                 objectName: "feriaToolbarDownloads"
                 visible: root.webTab && root.width >= 1120
                 iconSource: "../../assets/icons/lucide/download.svg"
@@ -963,13 +996,15 @@ Item {
             }
             AccountUi.AccountButton {
                 objectName: "feriaTabOverview"
-                visible: root.retained
-                implicitWidth: 78
+                visible: root.retained && (!root.webTab || strip.width >= 540)
+                readonly property bool tiny: root.webTab && strip.width < 720
+                implicitWidth: tiny ? 42 : 78
                 implicitHeight: 32
-                text: (browserMenu.privateBrowsing ? "Private" : "Tabs") + " " + tabStrip.records.length
+                text: tiny ? String(tabStrip.records.length)
+                    : (browserMenu.privateBrowsing ? "Private" : "Tabs") + " " + tabStrip.records.length
                 variant: "tab"
                 selected: browserMenu.privateBrowsing
-                Accessible.name: "Search tabs (Ctrl+Shift+A)"
+                Accessible.name: (browserMenu.privateBrowsing ? "Private · " : "") + "Search tabs (Ctrl+Shift+A)"
                     + (tabStrip.windowCount ? " · In separate windows: " + tabStrip.windowCount : "")
                 ToolTip.visible: hovered && !down
                 ToolTip.delay: 500
@@ -1037,8 +1072,8 @@ Item {
             deck: root.retained ? root.controller.browserDeck : null
             visible: strip.showTabStrip
             anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 52 }
-            anchors.leftMargin: controller.marginX
-            anchors.rightMargin: controller.marginX
+            anchors.leftMargin: root.chromeMargin
+            anchors.rightMargin: root.chromeMargin
             height: 36
             onNewRequested: root.newTab(browserMenu.privateBrowsing)
             onEditRequested: function(id) {

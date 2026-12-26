@@ -538,9 +538,10 @@ Item {
         }
         return id
     }
-    function detachTab(id) {
+    function detachTab(id, floating) {
         const entry = entries[id]
-        if (!entry || entry.hostWindow || !moveToDesktop(id)) return false
+        if (!entry || entry.hostWindow || !entry.browser || entry.browser.fullScreenActive) return false
+        if (!moveToDesktop(id, null, false, null, "", !!floating)) return false
         if (sessions.activeId === id) {
             const mode = !!entry.descriptor.privateBrowsing
             const next = sessions.browsers().find(row => row.id !== id && !!row.target.privateBrowsing === mode
@@ -559,7 +560,7 @@ Item {
         if (!entry || !entry.hostWindow) return activate(id)
         return moveToDesktop(id)
     }
-    function moveToDesktop(id, geometry, dialogWindow, originatingWindow, originatingScreenName) {
+    function moveToDesktop(id, geometry, dialogWindow, originatingWindow, originatingScreenName, floating) {
         var entry = entries[id]
         if (!entry || !entry.browser || entry.retiring || !entry.closeController.canTransfer()) return false
         if (entry.hostWindow) {
@@ -570,7 +571,8 @@ Item {
             return true
         }
         if (entry.fullSizeHost && !restoreSession(id)) return false
-        var host = desktopHostFactory.createObject(deck, {deck: deck, sessionId: id, dialogWindow: !!dialogWindow})
+        var host = desktopHostFactory.createObject(deck, {deck: deck, sessionId: id,
+            dialogWindow: !!dialogWindow, floating: !!floating && !dialogWindow})
         if (!host) return false
         var origin = originatingWindow || entry.browser.Window.window
         if (origin && origin.screen) host.screen = origin.screen
@@ -585,6 +587,10 @@ Item {
         // Copy the value type while the original stack-backed Qt request lives.
         var rect = geometry ? Qt.rect(Number(geometry.x), Number(geometry.y),
             Number(geometry.width), Number(geometry.height)) : Qt.rect(100, 100, 900, 700)
+        if (host.floating) {
+            const area = policy.windowWorkArea(host)
+            rect = Qt.rect(area.x + area.width - 544, area.y + area.height - 364, 520, 340)
+        }
         if (!host.applyGeometry(rect)) { host.destroy(); return false }
         var identity = sessions.setBrowserHost(sessions.browserIdentity(id), "desktop:" + (++hostSerial))
         if (!identity.spaceId) { host.destroy(); return false }
@@ -1406,7 +1412,7 @@ Item {
                     deck.newTab(!!entry.descriptor.privateBrowsing, imageUrl, true)
                 }
                 function onGeometryChangeRequested(geometry) {
-                    if (entry.hostWindow) entry.hostWindow.applyGeometry(geometry)
+                    if (entry.hostWindow && !entry.hostWindow.floating) entry.hostWindow.applyGeometry(geometry)
                 }
                 function onMessage(text) { deck.message(entry.sessionId, text) }
                 function onTitleChanged() {
