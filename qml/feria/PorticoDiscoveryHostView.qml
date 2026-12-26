@@ -134,7 +134,7 @@ Item {
     function cycleBrowserTab(step) {
         var deck = root.controller.browserDeck
         if (!deck) return
-        var records = deck.sessions.browsers()
+        var records = tabStrip.records
         if (!records.length) return
         var current = records.findIndex(function(record) { return record.id === deck.sessions.activeId })
         deck.activate(records[(current + step + records.length) % records.length].id)
@@ -726,7 +726,7 @@ Item {
         objectName: "feriaAppBar"
         anchors { left: parent.left; right: parent.right }
         z: 20
-        readonly property bool showTabStrip: tabStrip.records.length > 1
+        readonly property bool showTabStrip: tabStrip.records.length > 1 || !!tabStrip.partition.switchTo
             || (root.webTab && !!root.controller.accountStore.browserPreferences.alwaysShowTabs)
         height: (showTabStrip ? 94 : 52) + (bookmarkBar.shown ? 36 : 0)
         y: root.toolbarShown ? 0 : -height

@@ -150,9 +150,13 @@ Item {
         }
         function test_existing_tabs_project_session_owner() {
             open()
-            mouseClick(control("feriaBrowserSwitch_tab-b"))
+            compare(menu.tabRows.length, 1)
+            compare(menu.tabRows[0].id, "tab-a")
+            verify(!JSON.stringify(menu.filteredTabs).includes("Music"))
+            mouseClick(control("feriaSwitchBrowsingMode"))
             compare(sessions.switched, "tab-b")
             tryCompare(menu, "visible", false)
+            sessions.activeId = "tab-a"
             open()
             mouseClick(control("feriaBrowserClose_tab-a"))
             compare(deck.closedId, "tab-a")

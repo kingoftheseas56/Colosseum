@@ -4,17 +4,49 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import ".." as Colosseum
 import "../account" as AccountUi
+import "FeriaTabModel.js" as TabModel
 
 // A projection of the shell's sessions. No second tab registry or page owners.
 RowLayout {
     id: strip
     required property var deck
-    readonly property var records: {
-        if (!deck || !deck.sessions) return []
+    readonly property bool privateMode: !!(deck && deck.activeEntry && deck.activeEntry.descriptor.privateBrowsing)
+    readonly property var partition: {
+        if (!deck || !deck.sessions) return {tabs:[], switchTo:""}
         deck.sessions.revision
-        return deck.sessions.browsers()
+        return TabModel.partition(deck.sessions.browsers(), privateMode)
     }
-    readonly property int selectedIndex: records.findIndex(row => row.id === deck.sessions.activeId)
+    readonly property var records: partition.tabs
+    readonly property var groups: TabModel.groups(records, deck ? deck.sessions.activeId : "")
+    property var folded: []
+    property string dragging: ""
+    property string destination: ""
+    readonly property var displayed: records.filter(row => {
+        if (!row.target.tabGroup || !folded.includes(row.target.tabGroup)) return true
+        const group = groups["$" + row.target.tabGroup]
+        return !group || group.representative === row.id
+    })
+    onPrivateModeChanged: folded = []
+    onGroupsChanged: {
+        const next = folded.filter(name => !!groups["$" + name] && groups["$" + name].count > 1)
+        if (next.length !== folded.length) folded = next
+    }
+    function toggleGroup(name) {
+        folded = folded.includes(name) ? folded.filter(value => value !== name) : folded.concat([name])
+    }
+    function targetAt(cell, point) {
+        const p = cell.mapToItem(tabs.contentItem, point.x, point.y)
+        const target = displayed[tabs.indexAt(p.x, tabs.height / 2)]
+        destination = target && (!!target.target.pinned === !!cell.tab.pinned)
+                        && Math.abs(p.y - tabs.height / 2) < tabs.height ? target.id : ""
+    }
+    function finishDrag() {
+        const id = dragging, target = destination
+        dragging = ""
+        destination = ""
+        if (id && target && id !== target && deck) deck.sessions.moveBrowserTo(id, target)
+    }
+    readonly property int selectedIndex: displayed.findIndex(row => row.id === deck.sessions.activeId)
     signal editRequested(string sessionId)
     signal newRequested()
     spacing: 6
@@ -28,7 +60,8 @@ RowLayout {
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         spacing: 4
-        model: strip.records.length
+        model: strip.displayed.length
+        interactive: !strip.dragging
         currentIndex: strip.selectedIndex
         highlightMoveDuration: 100
         onWidthChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
@@ -42,15 +75,18 @@ RowLayout {
         delegate: Item {
             id: cell
             required property int index
-            readonly property var row: strip.records[index] || null
+            readonly property var row: strip.displayed[index] || null
             readonly property var tab: row ? row.target : ({})
             readonly property string sessionId: row ? row.id : ""
             readonly property var view: row && strip.deck && strip.deck.entries[sessionId]
                                         ? strip.deck.entries[sessionId].browser : null
             readonly property bool current: index === strip.selectedIndex
+            readonly property var group: tab.tabGroup ? strip.groups["$" + tab.tabGroup] : null
+            readonly property bool collapsed: !!group && strip.folded.includes(tab.tabGroup)
             readonly property bool sound: view && (view.recentlyAudible || view.audioMuted)
             width: Math.min(252, Math.max(172, (tabs.width + 4) / Math.max(1, tabs.count) - 4))
             height: tabs.height
+            opacity: strip.dragging && strip.dragging === sessionId ? 0.55 : 1
             AccountUi.AccountButton {
                 id: select
                 anchors.fill: parent
@@ -63,7 +99,7 @@ RowLayout {
                 Accessible.name: text
                 Accessible.role: Accessible.PageTab
                 Accessible.selected: selected
-                ToolTip.visible: hovered && !closeButton.hovered && !muteButton.hovered
+                ToolTip.visible: hovered && !closeButton.hovered && !muteButton.hovered && !strip.dragging
                 ToolTip.delay: 650
                 ToolTip.text: text.replace(/&/g, "&amp;").replace(/</g, "&lt;")
                 onClicked: strip.deck.activate(cell.sessionId)
@@ -71,7 +107,7 @@ RowLayout {
                 contentItem: Text {
                     text: select.text
                     textFormat: Text.PlainText
-                    leftPadding: 10
+                    leftPadding: groupButton.visible ? groupButton.width + 4 : 10
                     rightPadding: (cell.sound ? 32 : 0) + (closeButton.visible ? 34 : 8)
                     verticalAlignment: Text.AlignVCenter
                     font.family: theme.ui
@@ -87,6 +123,43 @@ RowLayout {
                         else strip.editRequested(cell.sessionId)
                     }
                 }
+            }
+            DragHandler {
+                id: drag
+                target: null
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                acceptedButtons: Qt.LeftButton
+                yAxis.enabled: false
+                onActiveChanged: {
+                    if (active) {
+                        strip.dragging = cell.sessionId
+                        strip.targetAt(cell, centroid.position)
+                    } else strip.finishDrag()
+                }
+                onCentroidChanged: if (active) strip.targetAt(cell, centroid.position)
+                onCanceled: { strip.dragging = ""; strip.destination = "" }
+            }
+            AccountUi.AccountButton {
+                id: groupButton
+                objectName: "feriaCollapseGroup_" + cell.sessionId
+                visible: !!cell.group && cell.group.count > 1 && (cell.collapsed || cell.group.first === cell.sessionId)
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                implicitWidth: Math.max(34, contentItem.implicitWidth + 12)
+                implicitHeight: 30
+                variant: "tab"
+                text: (cell.collapsed ? "+" : "−") + (cell.group ? cell.group.count : 0)
+                selected: cell.collapsed
+                Accessible.name: (cell.collapsed ? "Expand " : "Collapse ") + (cell.tab.tabGroup || "") + " group"
+                onClicked: strip.toggleGroup(cell.tab.tabGroup)
+            }
+            Rectangle {
+                visible: !!strip.dragging && strip.destination === cell.sessionId && strip.dragging !== cell.sessionId
+                anchors.fill: parent
+                radius: 6
+                color: "transparent"
+                border.color: theme.gold
+                border.width: 2
             }
             Row {
                 anchors.right: parent.right
@@ -109,6 +182,16 @@ RowLayout {
                 }
             }
         }
+    }
+    AccountUi.AccountButton {
+        objectName: "feriaStripBrowsingMode"
+        visible: !!strip.partition.switchTo
+        text: strip.privateMode ? "Regular" : "Private"
+        Accessible.name: "Switch to " + text + " tabs"
+        variant: "tab"
+        implicitWidth: contentItem.implicitWidth + 20
+        implicitHeight: 32
+        onClicked: strip.deck.activate(strip.partition.switchTo)
     }
     AccountUi.AccountButton {
         objectName: "feriaStripSplit"

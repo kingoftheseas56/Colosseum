@@ -132,6 +132,38 @@ private slots:
         QVERIFY(!store.moveBrowser(c, 1));
     }
 
+    void dragReordersOnlyMatchingBrowserSlots() {
+        SessionStore store;
+        store.setBrowserProfile("profile");
+        const QVariantMap normal{{"providerId", "browser"}, {"url", "https://example.org"}};
+        auto privatePage = normal;
+        privatePage.insert("privateBrowsing", true);
+        const auto a = store.openBrowser(normal, true);
+        const auto hidden = store.openBrowser(privatePage, true);
+        const auto b = store.openBrowser(normal, true);
+        const auto pinned = store.openBrowser(normal, true);
+        const auto c = store.openBrowser(normal, true);
+        const auto identity = store.browserIdentity(a);
+        auto order = [&] {
+            QStringList ids;
+            for (const auto &record : store.browsers()) ids.append(record.toMap().value("id").toString());
+            return ids;
+        };
+        QVERIFY(store.organizeBrowser(pinned, true, "Group"));
+        QVERIFY(!store.moveBrowserTo(a, pinned));
+        QVERIFY(!store.moveBrowserTo(hidden, c));
+        QVERIFY(!store.moveBrowserTo(a, "missing"));
+        QVERIFY(!store.moveBrowserTo(a, a));
+        QVERIFY(store.moveBrowserTo(a, c));
+        QCOMPARE(order(), QStringList({pinned, b, hidden, c, a}));
+        QVERIFY(store.moveBrowserTo(a, b));
+        QCOMPARE(order(), QStringList({pinned, a, hidden, b, c}));
+        QVERIFY(store.moveBrowser(a, 1));
+        QCOMPARE(order(), QStringList({pinned, b, hidden, a, c}));
+        QCOMPARE(store.activeId(), c);
+        QCOMPARE(store.browserIdentity(a), identity);
+    }
+
     void canonicalSpaces() {
         SessionStore store; store.setBrowserProfile("fixture");
         QVariantMap d{{"providerId", "youtube"}, {"providerName", "YouTube"},

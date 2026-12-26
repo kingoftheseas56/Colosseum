@@ -156,19 +156,31 @@ public:
         const int index = indexOf(id);
         if (index < 0) return false;
         const auto record = m_sessions.at(index).toMap();
-        if (record.value(QStringLiteral("contentKind")) != QStringLiteral("browser")) return false;
-        const bool pinned = record.value(QStringLiteral("target")).toMap().value(QStringLiteral("pinned")).toBool();
-        // Exchange only browser slots. Never move a parked reader/player.
+        if (!movableBrowser(record)) return false;
         for (int i = index + step; i >= 0 && i < m_sessions.size(); i += step) {
-            const auto other = m_sessions.at(i).toMap();
-            if (other.value(QStringLiteral("contentKind")) != QStringLiteral("browser")
-                || other.value(QStringLiteral("target")).toMap().value(QStringLiteral("pinned")).toBool() != pinned)
-                continue;
+            if (!sameTabStrip(record, m_sessions.at(i).toMap())) continue;
             m_sessions.swapItemsAt(index, i);
             bump();
             return true;
         }
         return false;
+    }
+    Q_INVOKABLE bool moveBrowserTo(const QString &id, const QString &destinationId) {
+        const int start = indexOf(id), end = indexOf(destinationId);
+        if (start < 0 || end < 0 || start == end) return false;
+        const auto record = m_sessions.at(start).toMap();
+        if (!movableBrowser(record) || !sameTabStrip(record, m_sessions.at(end).toMap())) return false;
+        // Rotate only matching browser positions. A drag never shifts a
+        // reader, another privacy partition, a pinned slot or a closing tab.
+        const int step = end > start ? 1 : -1;
+        int previous = start;
+        for (int i = start + step; i != end + step; i += step) {
+            if (!sameTabStrip(record, m_sessions.at(i).toMap())) continue;
+            m_sessions.swapItemsAt(previous, i);
+            previous = i;
+        }
+        bump();
+        return true;
     }
     // Read-only app/space projections over the canonical activity registry.
     // No parallel tab IDs, URL identity, account store or persisted selection.
@@ -796,6 +808,17 @@ private:
     int m_revision = 0;
     int m_idSeq = 0;
     QString m_browserProfile;
+    static bool movableBrowser(const QVariantMap &record) {
+        return record.value(QStringLiteral("contentKind")) == QStringLiteral("browser")
+            && record.value(QStringLiteral("browserCloseAttempt")).toString().isEmpty();
+    }
+    static bool sameTabStrip(const QVariantMap &record, const QVariantMap &other) {
+        if (!movableBrowser(other)) return false;
+        const auto from = record.value(QStringLiteral("target")).toMap();
+        const auto to = other.value(QStringLiteral("target")).toMap();
+        return from.value(QStringLiteral("pinned")).toBool() == to.value(QStringLiteral("pinned")).toBool()
+            && from.value(QStringLiteral("privateBrowsing")).toBool() == to.value(QStringLiteral("privateBrowsing")).toBool();
+    }
     quint64 m_browserUseOrder = 0;
     quint64 m_browserEpoch = 0;
     quint64 m_browserPageSeq = 0;

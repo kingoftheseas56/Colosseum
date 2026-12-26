@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import ".." as Colosseum
 import "../account" as AccountUi
+import "FeriaTabModel.js" as TabModel
 
 Dialog {
     id: root
@@ -14,6 +15,7 @@ Dialog {
     property string currentUrl: ""
     property string section: "tabs"
     property var tabRows: []
+    property string switchTo: ""
     property string editingTab: ""
     readonly property var selectedTab: tabRows.find(row => row.id === editingTab) || null
     readonly property var selectedView: selectedTab && deck.entries && deck.entries[editingTab]
@@ -106,7 +108,9 @@ Dialog {
 
     // These are presentation projections; SessionStore and FeriaAccount own the state.
     function refreshRows() {
-        tabRows = deck && deck.sessions ? deck.sessions.browsers() : []
+        const mode = TabModel.partition(deck && deck.sessions ? deck.sessions.browsers() : [], privateBrowsing)
+        tabRows = mode.tabs
+        switchTo = mode.switchTo
         rowsGeneration = accountStore ? accountStore.browserGeneration : 0
         bookmarkTotal = accountStore ? (accountStore.browserBookmarks || []).length : 0
         historyTotal = accountStore ? (accountStore.browserHistory || []).length : 0
@@ -209,6 +213,8 @@ Dialog {
         if (visible) refreshRows()
     }
     onClosed: {
+        tabRows = []
+        switchTo = ""
         cancelEdit()
         bookmarkTools.reset()
         editingTab = ""
@@ -314,11 +320,22 @@ Dialog {
                 }
                 HubLabel { Layout.fillWidth: true; text: root.currentUrl || "about:blank" }
             }
-            HubLabel {
-                objectName: "feriaBrowserPrivacy"
-                text: root.privateBrowsing ? "Private tab" : "Regular tab"
-                color: root.privateBrowsing ? theme.gold : theme.inkDimmer
-                Accessible.name: text
+            ColumnLayout {
+                spacing: 2
+                HubLabel {
+                    objectName: "feriaBrowserPrivacy"
+                    Layout.alignment: Qt.AlignRight
+                    text: root.privateBrowsing ? "Private tab" : "Regular tab"
+                    color: root.privateBrowsing ? theme.gold : theme.inkDimmer
+                    Accessible.name: text
+                }
+                HubButton {
+                    objectName: "feriaSwitchBrowsingMode"
+                    visible: root.section === "tabs" && !!root.switchTo
+                    text: root.privateBrowsing ? "Switch to regular" : "Switch to private"
+                    variant: "link"
+                    onClicked: root.switchTab(root.switchTo)
+                }
             }
         }
         RowLayout {
