@@ -42,8 +42,10 @@
 #include <QUuid>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 
 #include "tools/LanistaCapture.h"
+#include "tools/LanistaFeriaFixture.h"
 #include "tools/LanistaHash.h"
 #include "tools/LanistaLayoutVerdict.h"
 #include "tools/LanistaTiming.h"
@@ -603,7 +605,19 @@ static ScenarioRun runScenario(const QString& file, bool keepGoing,
         scenarioClock.start();
     int seq = 100;
     int stepIndex = 0;
-    const QJsonArray steps = scenario.value(QStringLiteral("steps")).toArray();
+    QJsonArray steps = scenario.value(QStringLiteral("steps")).toArray();
+    std::unique_ptr<lanista::FeriaFixture> fixture;
+    if (scenario.value(QStringLiteral("fixture")).toString() == QStringLiteral("feria-browser")) {
+        const auto ping = call({{QStringLiteral("cmd"), QStringLiteral("ping")},
+                                {QStringLiteral("seq"), ++seq}}, 10000);
+        fixture = std::make_unique<lanista::FeriaFixture>();
+        if (ping.value(QStringLiteral("pipe")).toString() != g_pipe
+            || !fixture->prepare(steps, ping)) {
+            std::cerr << "SCENARIO ERROR: the Feria loopback fixture needs an isolated playback instance\n";
+            out.scenarioError = true;
+            return out;
+        }
+    }
     for (const QJsonValue& sv : steps) {
         const QJsonObject step = sv.toObject();
         const QString label = step.value(QStringLiteral("label"))
