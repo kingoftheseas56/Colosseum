@@ -26,6 +26,29 @@ private slots:
             Q_RETURN_ARG(bool, repaired), Q_ARG(QObject *, &view));
         QVERIFY(repaired);
     }
+    void downloadOpenBoundary() {
+        FeriaBrowserPolicy policy;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString media = dir.filePath("my lecture.MP4");
+        QVERIFY(policy.canOpenDownload(media));
+        QVERIFY(policy.canOpenDownload(dir.filePath("shelf.epub")));
+        QVERIFY(!policy.canOpenDownload(dir.filePath("lecture.pdf.exe")));
+        QVERIFY(!policy.canOpenDownload(dir.filePath("lecture.url")));
+        QVERIFY(!policy.canOpenDownload(dir.filePath("lecture.lnk")));
+        QVERIFY(!policy.canOpenDownload(dir.filePath("lecture.html")));
+        QVERIFY(!policy.canOpenDownload(dir.filePath("a/../lecture.pdf")));
+        QVERIFY(!policy.canOpenDownload(dir.filePath("file\u202Efdp.txt")));
+        QVERIFY(!policy.canOpenDownload("https://example.org/file.pdf"));
+        QVERIFY(!policy.canOpenDownload("file:///example/lecture.txt"));
+        QVERIFY(!policy.canOpenDownload("//server/share/lecture.mp4"));
+        QVERIFY(!policy.canOpenDownload("relative.txt"));
+        QVERIFY(!policy.openDownload(media, false));
+        QVERIFY(!policy.openDownload("https://example.org/file.pdf", true));
+        const auto result = policy.chooseDownloadTarget(nullptr, dir.path(), "new.txt", QUrl("https://example.org"));
+        QVERIFY(!result.value("error").toString().isEmpty());
+        QVERIFY(!result.contains("name"));
+    }
     void addresses_data() {
         QTest::addColumn<QString>("input");
         QTest::addColumn<QString>("host");

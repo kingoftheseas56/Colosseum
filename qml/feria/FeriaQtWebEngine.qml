@@ -97,6 +97,7 @@ WebEngineView {
     signal readRequested()
     property bool inspectorAvailable: false
     signal inspectRequested()
+    signal viewSourceRequested()
     signal linkTabRequested(string linkUrl, bool makePrivate)
     property bool canSplitLink: false
     signal splitLinkRequested(string linkUrl)
@@ -698,6 +699,7 @@ WebEngineView {
     Component.onCompleted: {
         FeriaBrowserPolicy.registerRuntimeView(browser)
         FeriaBrowserPolicy.registerRuntimeProfile(profile)
+        requestsController.blockStoredNotifications()
     }
     Component.onDestruction: {
         contextMenuController.cancel()

@@ -38,6 +38,8 @@ Flickable {
         if (visible) {
             contentY = 0
             homeField.text = preferences.homePage || ""
+            directoryField.text = preferences.downloadFolder || ""
+            directoryField.generation = accountStore.browserGeneration
             dictionaries = typeof FeriaBrowserPolicy !== "undefined" ? FeriaBrowserPolicy.spellDictionaries() : []
         } else {
             folderGeneration = -1
@@ -53,8 +55,21 @@ Flickable {
     }
     function saveDirectory(stamp, path) {
         if (!accountStore || !visible || stamp !== accountStore.browserGeneration) return
-        message(accountStore.setBrowserDownloadFolder(stamp, path)
-            ? "Download folder updated." : "Choose a writable local folder.")
+        const saved = accountStore.setBrowserDownloadFolder(stamp, path)
+        if (saved) directoryField.text = accountStore.browserPreferences.downloadFolder || ""
+        message(saved ? "Download folder updated." : "Choose a writable local folder.")
+    }
+    function saveTypedDirectory() {
+        const text = directoryField.text.trim().replace(/\\/g, "/")
+        let url = text
+        if (/^[A-Za-z]:\//.test(text) || /^\/[^/]/.test(text)) {
+            const escaped = text.split("/").map(encodeURIComponent).join("/").replace(/^([a-z])%3A\//i, "$1:/")
+            url = (text.startsWith("/") ? "file://" : "file:///") + escaped
+        } else if (text && !/^file:\/\/\//i.test(text)) {
+            message("Enter an absolute local folder path.")
+            return
+        }
+        saveDirectory(directoryField.generation, url)
     }
     Dialogs.FolderDialog {
         id: folderDialog
@@ -244,14 +259,33 @@ Flickable {
         Heading { text: "Downloads" }
         RowLayout {
             Layout.fillWidth: true
-            LabelText {
+            TextField {
+                id: directoryField
                 objectName: "feriaDownloadDirectory"
+                property int generation: -1
                 Layout.fillWidth: true
-                elide: Text.ElideMiddle
-                text: settings.preferences.downloadFolder || "System downloads folder"
+                Layout.minimumWidth: 0
+                implicitHeight: 36
+                maximumLength: 4096
+                leftPadding: 10; rightPadding: 10
+                color: theme.ink
+                font.family: theme.ui; font.pixelSize: 13
+                selectByMouse: true
+                placeholderTextColor: theme.inkDim
+                placeholderText: "System downloads folder"
+                Accessible.name: "Local download folder"
+                background: Rectangle { radius: 8; color: theme.glassTint; border.color: directoryField.activeFocus ? theme.gold : theme.edge }
+                onAccepted: settings.saveTypedDirectory()
+                onActiveFocusChanged: settings.reveal(directoryField)
             }
             ActionButton {
-                text: "Change"
+                objectName: "feriaSaveDownloadFolder"
+                text: "Save"
+                enabled: directoryField.text !== (settings.preferences.downloadFolder || "")
+                onClicked: settings.saveTypedDirectory()
+            }
+            ActionButton {
+                text: "Browse"
                 objectName: "feriaChangeDownloadFolder"
                 onClicked: {
                     settings.folderGeneration = settings.accountStore.browserGeneration
@@ -263,6 +297,12 @@ Flickable {
                 enabled: !!settings.preferences.downloadFolder
                 onClicked: settings.saveDirectory(settings.accountStore.browserGeneration, "")
             }
+        }
+        Toggle {
+            objectName: "feriaAskDownloadLocation"
+            visible: Qt.platform.os === "windows"
+            key: "askDownloadLocation"
+            text: "Ask where to save each download"
         }
         Heading { text: "Spell checking" }
         Picker {

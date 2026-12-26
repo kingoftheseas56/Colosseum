@@ -133,6 +133,23 @@ Item {
             tools.activeMatch = result.activeMatch
         }
     }
+    WheelHandler {
+        parent: tools.browser
+        enabled: tools.active
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        acceptedModifiers: Qt.ControlModifier
+        property real remainder: 0
+        onActiveChanged: if (!active) remainder = 0
+        onWheel: event => {
+            if (!event.angleDelta.y && !event.pixelDelta.y) { event.accepted = false; return }
+            event.accepted = true
+            const amount = event.angleDelta.y || 3 * event.pixelDelta.y
+            if (amount * remainder < 0) remainder = 0
+            remainder += Math.max(-600, Math.min(600, amount))
+            while (remainder >= 120) { tools.zoomIn(); remainder -= 120 }
+            while (remainder <= -120) { tools.zoomOut(); remainder += 120 }
+        }
+    }
     Shortcut { sequence: "Ctrl+F"; context: Qt.WindowShortcut; enabled: tools.active; onActivated: tools.openFind() }
     Shortcut { sequences: ["F3", "Ctrl+G"]; context: Qt.WindowShortcut; enabled: tools.active; onActivated: tools.findNext() }
     Shortcut { sequences: ["Shift+F3", "Ctrl+Shift+G"]; context: Qt.WindowShortcut; enabled: tools.active; onActivated: tools.findPrevious() }

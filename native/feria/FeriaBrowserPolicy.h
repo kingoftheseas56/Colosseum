@@ -39,6 +39,10 @@ public:
     int runtimeViewCount() const { return m_runtime->viewCount(); }
     Q_INVOKABLE QVariantMap engineVersions() const;
     Q_INVOKABLE QVariantMap rendererSample(QObject *view) const;
+    Q_INVOKABLE QVariantMap chooseDownloadTarget(QObject *view, const QString &directory,
+                                                const QString &name, const QUrl &source);
+    Q_INVOKABLE bool canOpenDownload(const QString &path) const;
+    Q_INVOKABLE bool openDownload(const QString &path, bool folder) const;
     // This marker is supplied by our patched Qt constructor, not by a version
     // string. Stock 6.11.1 must retain its creation-view lifetime guard.
     Q_INVOKABLE bool independentAdoptionAvailable(QObject *view) const {
@@ -100,6 +104,7 @@ signals:
     void runtimeViewCountChanged();
     void cookiesCleared(int request, bool success);
 private:
+    bool m_choosingDownload = false;
     int m_cookieRequest = 0;
     quint64 m_storageGeneration = 0;
     FeriaBrowserRuntime *m_runtime = nullptr;

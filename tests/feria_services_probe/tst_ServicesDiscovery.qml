@@ -173,35 +173,15 @@ Item {
             var id = open("/a"), page = deck.browserForSession(id)
             console.log("SERVICES_NOTIFICATION_PERMISSION_INITIAL " + js(page, "Notification.permission"))
             start(page, "Notification.requestPermission().then(function(value){document.title='services:permission:'+value})")
-            tryVerify(function() {
-                return page.browserRequests.current !== null
-                    && page.browserRequests.current.kind === "permission"
-            }, 10000)
-            var accept = findChild(page.browserRequests, "feriaRequestAccept")
-            verify(accept !== null && accept.visible)
-            mouseClick(accept)
-            titled(page, "services:permission:granted")
-            js(page, "window.__noticeEvents={show:0,click:0,close:0};true")
-            start(page, "var n=new Notification('Fixture notice',{body:'Fixture body'});"
-                + "n.onshow=function(){window.__noticeEvents.show++};"
-                + "n.onclick=function(){window.__noticeEvents.click++};"
-                + "n.onclose=function(){window.__noticeEvents.close++}")
-            wait(1000)
-            console.log("SERVICES_NOTIFICATION_DELIVERY count=" + root.noticeCount
-                + " pageEventsBefore=" + JSON.stringify(js(page, "window.__noticeEvents")))
-            if (root.capturedNotice) {
-                // QML engine methods dispatch page events. No Windows toast or
-                // tray surface is instantiated by this test.
-                root.capturedNotice.show()
-                wait(100)
-                console.log("SERVICES_NOTIFICATION_SHOW "
-                    + JSON.stringify(js(page, "window.__noticeEvents")))
-                root.capturedNotice.click()
-                root.capturedNotice.close()
-                wait(100)
-                console.log("SERVICES_NOTIFICATION_CLICK_CLOSE "
-                    + JSON.stringify(js(page, "window.__noticeEvents")))
-            }
+            titled(page, "services:permission:denied")
+            compare(page.browserRequests.current, null)
+            compare(js(page, "Notification.permission"), "denied")
+            start(page, "var n=new Notification('Fixture notice');"
+                + "n.onshow=function(){document.title='services:unexpected'};"
+                + "n.onerror=function(){document.title='services:blocked'}")
+            titled(page, "services:blocked")
+            compare(root.noticeCount, 0)
+            verify(!root.capturedNotice)
         }
         function test_05_mediaPageObservation() {
             var id = open("/services-media"), page = deck.browserForSession(id)

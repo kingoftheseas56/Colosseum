@@ -96,7 +96,19 @@ Item {
         else if (entry.kind === "desktop" || entry.kind === "webauth") entry.request.cancel()
         else if (entry.kind === "dialog" || entry.kind === "signin") entry.request.dialogReject()
     }
+    function blockStoredNotifications() {
+        // Qt may honor a persisted grant without emitting permissionRequested.
+        const profile = browser ? browser.profile : null
+        if (!profile || typeof profile.listPermissionsForPermissionType !== "function") return
+        const saved = profile.listPermissionsForPermissionType(WebEnginePermission.PermissionType.Notifications)
+        for (const permission of saved)
+            if (permission.isValid && permission.state === WebEnginePermission.State.Granted) permission.deny()
+    }
     function enqueue(kind, request, origin) {
+        if (kind === "permission" && request.permissionType === WebEnginePermission.PermissionType.Notifications) {
+            if (request.isValid) request.deny()
+            return
+        }
         var entry = {id: ++nextId, generation: generation, kind: kind, work: -1,
                      request: request, origin: kind === "certificate" ? certificateHostLabel(origin)
                         : kind === "webauth" ? String(origin || originLabel(browser.url))

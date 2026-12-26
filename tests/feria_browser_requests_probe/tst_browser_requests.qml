@@ -41,13 +41,14 @@ Item {
         property var browserDownloadHistory: []
         property var grants: ({})
         property int nextGrant: 0
-        property int accountEpoch: 0
+        property int browserGeneration: 0
+        property int writeAttempts: 0
         property bool visitLive: true
         function authorizeBrowserDownload(sessionId, visitToken) {
             if (!visitLive || sessionId !== "session-a" || visitToken !== "visit-a") return ""
             var token = "grant-" + (++nextGrant)
             var next = Object.assign({}, grants)
-            next[token] = {epoch: accountEpoch, sessionId: sessionId, visitToken: visitToken}
+            next[token] = {epoch: browserGeneration, sessionId: sessionId, visitToken: visitToken}
             grants = next
             return token
         }
@@ -59,8 +60,9 @@ Item {
             return true
         }
         function recordBrowserDownload(record) {
+            ++writeAttempts
             var grant = grants[record.downloadToken]
-            if (!grant || grant.epoch !== accountEpoch) return false
+            if (!grant || grant.epoch !== browserGeneration) return false
             browserDownloadHistory = browserDownloadHistory.concat([record])
             cancelBrowserDownload(record.downloadToken)
             return true
@@ -134,7 +136,8 @@ Item {
             downloads.retire(); downloads.profile = profile; downloads.accountStore = store
             downloads.active = true; downloads.privateBrowsing = false
             profile.offTheRecord = false; store.browserDownloadHistory = []
-            store.grants = ({}); store.nextGrant = 0; store.accountEpoch = 0; store.visitLive = true
+            store.grants = ({}); store.nextGrant = 0; store.browserGeneration = 0; store.visitLive = true
+            store.writeAttempts = 0
             profile.queriedOrigin = ""; profile.originPermissions = []
             browser.accountSessionId = "session-a"; browser.accountVisitToken = "visit-a"
         }
@@ -389,10 +392,12 @@ Item {
         function test_download_old_account_authorization_cannot_record_in_new_account() {
             var request = createTemporaryObject(downloadMock, stage)
             profile.downloadRequested(request)
-            ++store.accountEpoch
+            ++store.browserGeneration
             store.grants = ({}) // Native setStoragePath invalidates previous authorizations.
             request.state = WebEngineDownloadRequest.DownloadCompleted
             compare(store.browserDownloadHistory.length, 0)
+            compare(store.writeAttempts, 0)
+            compare(downloads.items[0].metadataPending, false)
             compare(downloads.items[0].downloadToken, "")
         }
         function test_download_cancel_releases_authorization() {

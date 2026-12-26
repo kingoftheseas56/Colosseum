@@ -76,11 +76,11 @@ Item {
         value: root.canInspect
         when: root.retained && !!root.browserItem
     }
-    function inspect(element) {
+    function inspect(element, source) {
         root.optionsOpen = false
         navigationBar.hideAddress()
-        if (!canInspect || !controller.browserDeck.inspectPage(browserItem, element))
-            controller.setToast("Developer tools are unavailable on this page.")
+        if (!canInspect || !controller.browserDeck.inspectPage(browserItem, element, !!source))
+            controller.setToast(source ? "Page source is unavailable." : "Developer tools are unavailable on this page.")
     }
     Shortcut {
         sequence: "F12"
@@ -240,7 +240,9 @@ Item {
         enabled: root.browserShortcuts && root.browserReady
         onActivated: { root.controller.browserDeck.reload(root.controller.hostSessionId, true); root.focusApp() }
     }
-    Shortcut { sequence: "Ctrl+W"; enabled: root.visible && root.retained; onActivated: root.controller.browserDeck.closePage(root.controller.hostSessionId) }
+    Shortcut { sequences: ["Alt+F", "Alt+E"]; enabled: root.browserShortcuts; onActivated: root.showBrowserTools("tabs") }
+    Shortcut { sequence: "Ctrl+U"; enabled: root.browserShortcuts && root.canInspect; onActivated: root.inspect(false, true) }
+    Shortcut { sequences: ["Ctrl+W", "Ctrl+F4"]; enabled: root.visible && root.retained; onActivated: root.controller.browserDeck.closePage(root.controller.hostSessionId) }
     Shortcut { sequences: ["Ctrl+Tab", "Ctrl+PgDown"]; enabled: root.visible && root.retained; onActivated: root.cycleBrowserTab(1) }
     Shortcut { sequences: ["Ctrl+Shift+Tab", "Ctrl+PgUp"]; enabled: root.visible && root.retained; onActivated: root.cycleBrowserTab(-1) }
     Shortcut { sequence: "Ctrl+Shift+T"; enabled: root.visible && root.retained; onActivated: root.controller.browserDeck.restoreClosedTab() }
@@ -1063,6 +1065,7 @@ Item {
         target: root.browserItem
         function onReadRequested() { root.readPage() }
         function onInspectRequested() { root.inspect(true) }
+        function onViewSourceRequested() { root.inspect(false, true) }
         function onCaptureProtectionChanged(blocked, visitToken) {
             if (!root.retained && controller.accountStore) controller.accountStore.setMediaCaptureBlocked(blocked, visitToken)
         }

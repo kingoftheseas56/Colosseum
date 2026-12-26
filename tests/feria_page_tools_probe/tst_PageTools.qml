@@ -144,6 +144,19 @@ Item {
                 tryVerify(function(){return evaluate(page,"String(window.getSelection())")===""},5000)
             }
         }
+        function test_controlWheelZoomKeepsOrdinaryScroll() {
+            var page = open("mangaplus", "/wheel")
+            var cx = page.width / 2, cy = page.height / 2
+            renderStage()
+            compare(page.zoomFactor, 1)
+            mouseWheel(page, cx, cy, 0, 120, Qt.NoButton, Qt.ControlModifier)
+            tryCompare(page, "zoomFactor", 1.1)
+            mouseWheel(page, cx, cy, 0, -120, Qt.NoButton, Qt.ControlModifier)
+            tryCompare(page, "zoomFactor", 1)
+            mouseWheel(page, cx, cy, 0, -120)
+            tryVerify(function() { return evaluate(page, "window.scrollY") > 0 })
+            compare(page.zoomFactor, 1)
+        }
         function test_zoomIndependentLimitsAndBackgroundShortcuts() {
             var a=open("mangaplus","/a"), aid=Sessions.activeId
             a.pageTools.zoomIn(); compare(a.zoomFactor,1.1)

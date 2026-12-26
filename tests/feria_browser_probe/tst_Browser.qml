@@ -250,8 +250,16 @@ Item {
             tryCompare(page, "zoomFactor", 1.25)
             verify(FeriaAccount.setBrowserPreference("smoothScroll", true))
             tryCompare(page.settings, "scrollAnimatorEnabled", true)
-            verify(FeriaAccount.setBrowserDownloadFolder(FeriaAccount.browserGeneration, deck.downloads.fileUrl(Fixture.downloadRoot)))
+            const directory = tool("feriaDownloadDirectory")
+            directory.forceActiveFocus()
+            directory.text = "//remote/share"
+            keyClick(Qt.Key_Return)
+            verify(!FeriaAccount.browserPreferences.downloadFolder)
+            directory.text = Fixture.downloadRoot
+            keyClick(Qt.Key_Return)
             compare(page.profile.downloadPath.replace(/\\/g, "/"), Fixture.downloadRoot.replace(/\\/g, "/"))
+            compare(directory.text.replace(/\\/g, "/"), Fixture.downloadRoot.replace(/\\/g, "/"))
+            settings.contentY = 0
             wait(150)
             shot("preferences")
             settings.contentY = Math.max(0, settings.contentHeight - settings.height)
@@ -418,6 +426,39 @@ Item {
             tryVerify(() => !deck.entries[b], 15000)
             compare(Sessions.activeId, a)
             compare(deck.closedTabs.length, 0)
+        }
+        function test_viewSource() {
+            const id = open("/source")
+            const page = deck.activeBrowser
+            const location = String(page.url)
+            const count = FeriaAccount.browserHistory.length
+            verify(!FeriaBrowserPolicy.allowsNavigation("view-source:" + location))
+            keyClick(Qt.Key_U, Qt.ControlModifier)
+            tryVerify(() => deck.inspector && deck.inspector.sourceMode, 10000)
+            const tools = deck.inspector
+            const view = tools.view
+            compare(String(tools.sourceAddress), location)
+            compare(view.profile, page.profile)
+            verify(!view.settings.javascriptEnabled)
+            verify(!tools.attached)
+            tryVerify(() => tools.sourceReady || tools.sourceFailed, 20000)
+            verify(tools.sourceReady, String(view.url))
+            compare(String(view.url), "view-source:" + location)
+            tryVerify(() => Fixture.focusWindowMatches(tools))
+            if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(view, "source-before.png"))
+            keyClick(Qt.Key_F, Qt.ControlModifier)
+            const search = findChild(tools, "feriaSourceFind")
+            tryCompare(search, "activeFocus", true)
+            const results = findChild(tools, "feriaSourceMatches")
+            search.text = "<h1>"
+            tryCompare(results, "text", "1 / 1", 10000)
+            compare(Sessions.activeId, id)
+            compare(String(page.url), location)
+            compare(FeriaAccount.browserHistory.length, count)
+            if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(view, "source.png"))
+            keyClick(Qt.Key_W, Qt.ControlModifier)
+            tryCompare(deck, "inspector", null)
+            tryCompare(FeriaBrowserPolicy, "runtimeViewCount", 1)
         }
         function test_developerTools() {
             const id = deck.openWebTab(false, true, FixtureUrl + "/inspection")
@@ -860,6 +901,38 @@ Item {
             tryCompare(second, "zoomFactor", 1)
             compare(FeriaAccount.browserSites[FixtureUrl], undefined)
             dialog.close()
+        }
+        function test_downloadToChosenDestination() {
+            if (Qt.platform.os !== "windows") skip("Windows destination picker")
+            open("/download-choice")
+            const owner = deck.downloads
+            const page = deck.activeBrowser
+            const filename = "selected-" + Date.now() + ".txt"
+            const file = Fixture.downloadRoot + "/" + filename
+            let requests = 0
+            const policy = owner.policy
+            try {
+                // Replace only the OS choice. The request, file, download
+                // profile and recorded history below are real WebEngine I/O.
+                owner.policy = {
+                    chooseDownloadTarget: function(view, directory, name, source) {
+                        if (view === page && String(source) === FixtureUrl + "/download") ++requests
+                        return {directory:Fixture.downloadRoot, name:filename}
+                    },
+                    canOpenDownload: function(path) { return policy.canOpenDownload(path) }
+                }
+                verify(FeriaAccount.setBrowserPreference("askDownloadLocation", true))
+                mouseClick(page, 290, 220)
+                tryVerify(() => owner.items.length === 1 && owner.items[0].persisted, 20000)
+                compare(requests, 1)
+                compare(FeriaAccount.browserDownloadHistory[0].fileName, filename)
+                compare(owner.items[0].path.replace(/\\/g, "/"), file.replace(/\\/g, "/"))
+                verify(new Uint8Array(Fixture.downloadedContent(file)).length > 0)
+            } finally {
+                owner.policy = Qt.binding(() => deck.policy)
+                owner.panelOpen = false
+                FeriaAccount.setBrowserPreference("askDownloadLocation", false)
+            }
         }
         function test_downloadSearchAndForget() {
             const a = open("/downloads")

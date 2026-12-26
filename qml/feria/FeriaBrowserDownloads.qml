@@ -17,6 +17,8 @@ Item {
     // One instance per shared profile, owned by the session deck, never by a tab.
     required property var profile
     property var accountStore: null
+    property var policy: null
+    property bool choosingDestination: false
     property bool privateBrowsing: false
     // Native lifecycle owner, supplied by the session deck. Each download of a
     // registered profile holds a work ticket against that profile, so the
@@ -56,7 +58,7 @@ Item {
             if (unfinishedOnly && entry.finished && !entry.metadataPending) continue
             if (matches(entry.name, entry.sourceUrl))
                 rows.push({live: entry, name: entry.name, source: entry.sourceUrl, path: entry.path,
-                           category: DownloadKind.category(entry.name, entry.request && entry.request.mimeType),
+                           category: DownloadKind.category(entry.name, entry.mediaType),
                            receiptId: entry.persisted ? entry.receiptId : ""})
         }
         if (!unfinishedOnly) {
@@ -137,24 +139,57 @@ Item {
         return normalized.indexOf("//") === 0 ? "file:" + encoded
              : normalized[0] === "/" ? "file://" + encoded : "file:///" + encoded
     }
+    function reveal(path, folder) {
+        if (!panelOpen || !active || !foreground || !policy) return
+        if (!policy.openDownload(path, folder))
+            panelStatus = folder ? qsTr("The folder is unavailable.") : qsTr("Couldn’t open this file. Check its folder.")
+    }
     function receive(request) {
-        if (!active) { request.cancel(); return }
-        // Qt deletes unaccepted requests at the end of this signal. The default
-        // Downloads path/name are resolved by Qt, including existing-name collisions.
-        // Do not defer acceptance to a QML dialog or retain rejected requests.
+        if (!active || choosingDestination) { request.cancel(); return }
+        // Unaccepted requests disappear at the end of this signal. Qt resolves
+        // collisions in the default folder. An optional Windows picker returns
+        // synchronously while a work ticket keeps the original profile alive.
         var view = request.view
         var privateDownload = privateBrowsing || !!profile.offTheRecord
         var sessionId = view ? String(view.accountSessionId || "") : ""
         var visitToken = view ? String(view.accountVisitToken || "") : ""
         var work = runtime && runtime.hasProfile(profile) ? runtime.admitProfileWork(profile, "download") : -1
         if (work === 0) { request.cancel(); return } // the profile is leaving
+        const options = accountStore && accountStore.browserPreferences
+        if (Qt.platform.os === "windows" && options && options.askDownloadLocation === true
+                && !request.isSavePageDownload) {
+            const owner = profile, account = accountStore, generation = account.browserGeneration
+            choosingDestination = true
+            let result = null
+            try {
+                if (policy && view)
+                    result = policy.chooseDownloadTarget(view, request.downloadDirectory,
+                                                        request.downloadFileName, request.url)
+            } catch (error) {
+                result = { error: qsTr("Couldn’t choose a download location.") }
+            } finally {
+                choosingDestination = false
+            }
+            if (!result || !result.name || !result.directory || !active || profile !== owner
+                    || accountStore !== account || account.browserGeneration !== generation
+                    || !view || !request || request.view !== view
+                    || (work > 0 && !runtime.workValid(work))) {
+                if (request) request.cancel()
+                if (work > 0) runtime.releaseWork(work)
+                if (result && result.error) message(result.error)
+                return
+            }
+            request.downloadDirectory = result.directory
+            request.downloadFileName = result.name
+        }
         var token = !privateDownload && sessionId.length && visitToken.length && accountStore
             && typeof accountStore.authorizeBrowserDownload === "function"
             ? accountStore.authorizeBrowserDownload(sessionId, visitToken) : ""
         var entry = downloadEntry.createObject(root, {
-            request: request, privateDownload: privateDownload,
+            request: request, mediaType: String(request.mimeType || ""), privateDownload: privateDownload,
             receiptId: String(Date.now()) + "-" + (++serial),
-            metadataStore: accountStore, owningProfile: profile, downloadToken: token,
+            metadataStore: accountStore, generation: accountStore ? accountStore.browserGeneration : undefined,
+            owningProfile: profile, downloadToken: token,
             sessionId: sessionId, visitToken: visitToken, work: work
         })
         if (!entry) {
@@ -198,7 +233,9 @@ Item {
         QtObject {
             id: entry
             required property var request
+            required property string mediaType
             property var metadataStore: null
+            required property var generation
             property var owningProfile: null
             property string downloadToken: ""
             property bool privateDownload: false
@@ -233,11 +270,22 @@ Item {
                 if (!request) return
                 if (request.state === WebEngineDownloadRequest.DownloadCancelled) { releaseAuthorization(); releaseWork() }
                 if (request.state === WebEngineDownloadRequest.DownloadCompleted && !recorded) {
+                    // A profile switch invalidates every grant. Only an ordinary
+                    // write failure for the same account can be retried.
+                    if (!workLive() || !root.active || owningProfile !== root.profile
+                            || metadataStore !== root.accountStore
+                            || (metadataStore && generation !== metadataStore.browserGeneration)) {
+                        recorded = true
+                        metadataPending = false
+                        releaseAuthorization()
+                        releaseWork()
+                        return
+                    }
                     if (!notified) { notified = true; root.message(qsTr("Downloaded %1.").arg(name)) }
-                    if (!privateDownload && downloadToken.length && workLive() && root.active && owningProfile === root.profile
-                            && metadataStore && metadataStore === root.accountStore && typeof metadataStore.recordBrowserDownload === "function") {
+                    if (!privateDownload && downloadToken.length && metadataStore
+                            && typeof metadataStore.recordBrowserDownload === "function") {
                         recorded = metadataStore.recordBrowserDownload({id: receiptId, url: sourceUrl, path: path, fileName: name,
-                            mimeType: request.mimeType, receivedBytes: request.receivedBytes,
+                            mimeType: mediaType, receivedBytes: request.receivedBytes,
                             totalBytes: Math.max(0, request.totalBytes), state: "completed",
                             sessionId: sessionId, visitToken: visitToken, downloadToken: downloadToken}) === true
                         persisted = recorded
@@ -512,14 +560,15 @@ Item {
                             }
                             ActionButton {
                                 objectName: "feriaOpenDownload_" + cell.index
-                                visible: cell.done && !!cell.modelData.path
+                                visible: cell.done && !!cell.modelData.path && !!root.policy
+                                    && root.policy.canOpenDownload(cell.modelData.path)
                                 text: qsTr("Open")
-                                onClicked: Qt.openUrlExternally(root.fileUrl(cell.modelData.path))
+                                onClicked: root.reveal(cell.modelData.path, false)
                             }
                             ActionButton {
-                                visible: cell.done && !!cell.modelData.path
+                                visible: cell.done && !!cell.modelData.path && !!root.policy
                                 text: qsTr("Open folder")
-                                onClicked: Qt.openUrlExternally(root.fileUrl(String(cell.modelData.path).replace(/[\\/][^\\/]*$/, "")))
+                                onClicked: root.reveal(cell.modelData.path, true)
                             }
                             Item { Layout.fillWidth: true }
                             ActionButton {

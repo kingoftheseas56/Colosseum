@@ -319,32 +319,47 @@ Item {
             verify(!requests.finishFiles([Qt.resolvedUrl("upload-fixture.txt")]), "a late choice goes nowhere")
         }
 
-        function test_permissionAllowPersistsUntilReset() {
+        function test_permissionPersistsUntilReset() {
             var id = open("/a"), page = deck.browserForSession(id)
-            var ask = "Notification.requestPermission().then(function(r){ document.title = 'asked:' + r })"
-            compare(js(page, "Notification.permission"), "default")
+            // Exercise an allowed prompt type without reading a real device.
+            // Deny a live location request and check the browser's own state.
+            var ask = "navigator.geolocation.getCurrentPosition(function(){document.title='unexpected'},"
+                + "function(e){document.title='asked:'+e.code})"
             start(page, ask)
             var requests = asked(page, "permission")
-            compare(part(page, "feriaRequestMessage").text, "Allow " + FixtureUrl + " to send notifications?")
-            press(page, "feriaRequestAccept")
-            titled(page, "asked:granted")
-
-            // The decision belongs to the site: it survives a reload and is not
-            // asked again.
+            compare(part(page, "feriaRequestMessage").text, "Allow " + FixtureUrl + " to use your location?")
+            press(page, "feriaRequestCancel")
+            titled(page, "asked:1")
             var generation = page.navigationGeneration
             verify(deck.reload(id))
             tryVerify(function() { return page.navigationGeneration > generation && page.documentReady && !page.loading
                 && !page.replacementLoadPending }, 15000)
-            compare(js(page, "Notification.permission"), "granted")
             compare(requests.currentSitePermissions().length, 1)
-
-            // Reset this site's permissions: the site has to ask again.
+            start(page, ask)
+            titled(page, "asked:1")
+            compare(requests.current, null)
             compare(requests.resetSitePermissions(), 1)
-            tryVerify(function() { return js(page, "Notification.permission") === "default" }, 5000)
             start(page, ask)
             asked(page, "permission")
             press(page, "feriaRequestCancel")
+        }
+
+        function test_notificationsNeverPromptOrReuseAGrant() {
+            var id = open("/a"), page = deck.browserForSession(id)
+            var requests = page.browserRequests
+            var ask = "Notification.requestPermission().then(function(r){document.title = 'asked:' + r})"
+            start(page, ask)
             titled(page, "asked:denied")
+            compare(requests.current, null)
+            compare(requests.resetSitePermissions(), 1)
+            var old = page.profile.queryPermission(page.url, WebEnginePermission.PermissionType.Notifications)
+            old.grant()
+            tryVerify(function(){ return js(page, "Notification.permission") === "granted" })
+            var next = open("/b"), p = deck.browserForSession(next)
+            tryVerify(function(){ return js(p, "Notification.permission") === "denied" })
+            start(p, ask)
+            titled(p, "asked:denied")
+            compare(p.browserRequests.current, null)
         }
 
         function test_downloadCompletesAndIsListed() {

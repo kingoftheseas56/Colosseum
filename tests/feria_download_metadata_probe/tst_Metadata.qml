@@ -24,6 +24,7 @@ Item {
         property real receivedBytes: 10
         property real totalBytes: 10
         property int state: WebEngineDownloadRequest.DownloadRequested
+        property bool isSavePageDownload: false
         property bool isPaused: false
         property bool isFinished: false
         function accept() { state = WebEngineDownloadRequest.DownloadInProgress }
@@ -34,6 +35,8 @@ Item {
     QtObject {
         id: metadata
         property var browserDownloadHistory: [{fileName: "ordinary.txt", path: "/fixture/ordinary.txt"}]
+        property int browserGeneration: 1
+        property var browserPreferences: ({})
         property bool failSave: true
         property int attempts: 0
         property int releases: 0
@@ -46,7 +49,19 @@ Item {
             saved = row; return true
         }
     }
-    Feria.FeriaBrowserDownloads { id: downloads; profile: profile; accountStore: metadata }
+    QtObject {
+        id: decisions
+        property var response: ({})
+        property bool switchAccount: false
+        property int calls: 0
+        function chooseDownloadTarget(view, directory, name, source) {
+            ++calls
+            if (switchAccount) ++metadata.browserGeneration
+            return response
+        }
+        function canOpenDownload(path) { return false }
+    }
+    Feria.FeriaBrowserDownloads { id: downloads; profile: profile; accountStore: metadata; policy: decisions }
     Feria.FeriaBrowserDownloads { id: privateDownloads; profile: profile; accountStore: metadata; privateBrowsing: true }
     TestCase {
         name: "FeriaDownloadMetadata"
@@ -64,9 +79,44 @@ Item {
             downloads.retire(); privateDownloads.retire()
             request.state = WebEngineDownloadRequest.DownloadRequested
             request.isFinished = false
+            request.downloadDirectory = "/fixture"
+            request.downloadFileName = "fixture.txt"
+            request.isSavePageDownload = false
+            metadata.browserPreferences = ({})
+            decisions.response = ({})
+            decisions.calls = 0
+            decisions.switchAccount = false
             metadata.failSave = true; metadata.attempts = 0; metadata.releases = 0; metadata.saved = null
         }
         function cleanup() { downloads.retire(); privateDownloads.retire() }
+        function test_cancelDestinationNeverAcceptsOrRecords() {
+            if (Qt.platform.os !== "windows") skip("Windows destination picker")
+            metadata.browserPreferences = { askDownloadLocation: true }
+            downloads.receive(request)
+            compare(decisions.calls, 1)
+            compare(request.state, WebEngineDownloadRequest.DownloadCancelled)
+            compare(downloads.items.length, 0)
+            compare(metadata.attempts, 0)
+        }
+        function test_staleDestinationCannotCrossAccount() {
+            if (Qt.platform.os !== "windows") skip("Windows destination picker")
+            metadata.browserPreferences = { askDownloadLocation: true }
+            decisions.switchAccount = true
+            decisions.response = {directory:"/new", name:"new.txt"}
+            downloads.receive(request)
+            compare(decisions.calls, 1)
+            compare(request.state, WebEngineDownloadRequest.DownloadCancelled)
+            compare(downloads.items.length, 0)
+            compare(request.downloadDirectory, "/fixture")
+        }
+        function test_pageAlreadyHasDestination() {
+            metadata.browserPreferences = { askDownloadLocation: true }
+            request.isSavePageDownload = true
+            downloads.receive(request)
+            compare(decisions.calls, 0)
+            compare(request.state, WebEngineDownloadRequest.DownloadInProgress)
+            compare(request.downloadFileName, "fixture.txt")
+        }
         function test_privateProjectionExcludesOrdinaryHistory() {
             compare(privateDownloads.history.length, 0)
             compare(downloads.history[0].fileName, "ordinary.txt")

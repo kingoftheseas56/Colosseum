@@ -114,14 +114,18 @@ Item {
         window.detach()
         window.destroy()
     }
-    function inspectPage(page, element) {
+    function inspectPage(page, element, source) {
         if (!page || page !== activeBrowser || !ready || !page.visible || page.suppressed
                 || page.fullScreenActive || page.closingSession || page.rendererLost
                 || !page.siteOrigin || !runtime.hasView(page)) return false
-        if (inspector && inspector.sourcePage !== page) closeInspector()
+        const address = source ? String(page.url) : ""
+        if (source && (!page.documentReady || page.loading || page.replacementLoadPending
+                || String(page.mainFrame.url) !== address || !/^https?:\/\//i.test(address)
+                || !policy.allowsNavigation(address))) return false
+        if (inspector && (inspector.sourcePage !== page || inspector.sourceAddress !== address)) closeInspector()
         if (!inspector) {
             inspector = inspectorFactory.createObject(deck, {
-                deck: deck, sourcePage: page, sourceProfile: page.profile
+                deck: deck, sourcePage: page, sourceProfile: page.profile, sourceAddress: address
             })
         }
         if (inspector && inspector.present(!!element)) return true
@@ -142,6 +146,7 @@ Item {
 
     FeriaBrowserDownloads {
         id: regularDownloads
+        policy: deck.policy
         foreground: deck.displayed && !!deck.activeEntry && !deck.activeEntry.descriptor.privateBrowsing
         profile: deck.sharedProfile
         accountStore: deck.accountStore
@@ -150,6 +155,7 @@ Item {
     }
     FeriaBrowserDownloads {
         id: privateDownloads
+        policy: deck.policy
         foreground: deck.displayed && !!deck.activeEntry && !!deck.activeEntry.descriptor.privateBrowsing
         profile: deck.privateProfile
         accountStore: deck.accountStore
@@ -725,6 +731,7 @@ Item {
                 cacheTicket = 0
                 if (deck.quiescing) Qt.callLater(deck.advanceQuiescence)
             }
+            onPresentNotification: notification => notification.close()
             storageName: privateMode ? "" : "feria"
             offTheRecord: privateMode
             persistentStoragePath: privateMode ? "" : accountRoot + "/qtwebengine"
