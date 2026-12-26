@@ -180,6 +180,9 @@ Item {
             tryCompare(menu, "visible", false)
             open("history")
             mouseClick(control("feriaBrowserClearHistory"))
+            tryCompare(control("feriaConfirmClearHistory"), "visible", true)
+            waitForRendering(menu.contentItem)
+            mouseClick(control("feriaConfirmClearHistory"))
             compare(account.cleared, 1)
         }
         function test_page_titles_are_literal_text() {

@@ -874,6 +874,30 @@ int main(int argc, char **argv) {
               && manage.browserBookmarks() == firstBookmarks,
               "Clearing history is guarded the same way and leaves bookmarks alone");
 
+        manage.setStoragePath(temp.filePath("selected-history.json"));
+        const int batch = manage.browserGeneration();
+        const auto session = manage.beginSessionVisit("one", {{"pk", "browser"}});
+        const auto another = manage.beginSessionVisit("two", {{"pk", "browser"}});
+        check(manage.recordBrowserVisit("one", session, a, "Alpha", 1)
+              && manage.recordBrowserVisit("one", session, b, "Beta", 2)
+              && manage.recordBrowserVisit("one", session, c, "Gamma", 3), "Record web history for selection");
+        const auto initial = manage.browserHistory();
+        check(initial.size() == 3, "Three regular visits");
+        if (initial.size() == 3) {
+            check(!manage.removeBrowserHistoryEntries(batch, {})
+                  && !manage.removeBrowserHistoryEntries(batch - 1, initial)
+                  && !manage.removeBrowserHistoryEntries(batch, {initial[0], initial[0]})
+                  && manage.browserHistory() == initial, "Reject empty, duplicate or foreign selections");
+            check(manage.recordBrowserVisit("two", another, a, "New visit", 1)
+                  && !manage.removeBrowserHistoryEntries(batch, {initial[0], initial[2]})
+                  && urls(manage.browserHistory()) == QStringList({a, c, b}),
+                  "A replaced visit prevents a partial history delete");
+            check(manage.removeBrowserHistoryEntries(batch, {initial[0],initial[1]})
+                  && urls(manage.browserHistory()) == QStringList({a})
+                  && !manage.updateBrowserVisitTitle("one", session, 3, "Late title"),
+                  "Remove exactly the selected visits in one save");
+        }
+
         // Files written before visits were merged by address.
         QFile legacy(temp.filePath("manage-legacy.json"));
         check(legacy.open(QIODevice::WriteOnly), "Create repeated-address history fixture");

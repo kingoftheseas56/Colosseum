@@ -86,6 +86,7 @@ public:
     Q_INVOKABLE bool updateBrowserVisitTitle(const QString &sessionId, const QString &token,
                                             qint64 document, const QString &title);
     Q_INVOKABLE bool removeBrowserHistoryEntry(int generation, const QString &url);
+    Q_INVOKABLE bool removeBrowserHistoryEntries(int generation, const QVariantList &selection);
     Q_INVOKABLE bool clearBrowserHistory(int generation = 0);
     Q_INVOKABLE bool setBrowserPreference(const QString &key, const QVariant &value);
     QVariantMap browserSites() const;

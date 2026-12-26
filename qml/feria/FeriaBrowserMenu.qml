@@ -99,11 +99,14 @@ Dialog {
     signal privacyRequested()
     signal message(string text)
 
-    width: Math.min(680, Math.max(0, parent ? parent.width - 32 : 680))
-    height: Math.min(600, Math.max(0, parent ? parent.height - 32 : 600))
+    readonly property bool libraryPage: section === "history" || section === "bookmarks" || section === "settings"
+    width: libraryPage && parent ? parent.width : Math.min(680, Math.max(0, parent ? parent.width - 32 : 680))
+    height: libraryPage && parent ? parent.height : Math.min(600, Math.max(0, parent ? parent.height - 32 : 600))
     x: parent ? Math.round((parent.width - width) / 2) : 0
     y: parent ? Math.round((parent.height - height) / 2) : 0
-    padding: 20
+    padding: libraryPage ? Math.max(14, Math.min(34, Math.floor(height / 28))) : 20
+    leftPadding: libraryPage ? Math.max(padding, Math.floor((width - 1050) / 2)) : padding
+    rightPadding: leftPadding
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -131,7 +134,7 @@ Dialog {
         tabSearch.text = ""
         bookmarkTools.reset()
         bookmarkSearch.text = ""
-        historySearch.text = ""
+        historyPage.reset()
         cancelEdit()
         refreshRows()
         open()
@@ -207,7 +210,8 @@ Dialog {
         refreshRows()
     }
     onOpened: {
-        if (editingUrl) editTitle.forceActiveFocus()
+        if (section === "history") historyPage.focusSearch()
+        else if (editingUrl) editTitle.forceActiveFocus()
         else if (!bookmarkTools.savingTabs) tabsSection.forceActiveFocus()
     }
     onCurrentUrlChanged: {
@@ -217,7 +221,10 @@ Dialog {
     onSectionChanged: {
         cancelEdit()
         editingTab = ""
-        if (visible) refreshRows()
+        if (visible) {
+            refreshRows()
+            if (section === "history") historyPage.focusSearch()
+        }
     }
     onClosed: {
         tabRows = []
@@ -227,6 +234,7 @@ Dialog {
         editingTab = ""
         tabSearch.text = ""
         bookmarkRows = []
+        historyPage.reset()
         historyRows = []
     }
     onProviderIdChanged: if (visible) close()
@@ -248,8 +256,8 @@ Dialog {
     }
     background: Rectangle {
         color: theme.biblioWashTop
-        radius: 18
-        border.width: 1
+        radius: root.libraryPage ? 0 : 18
+        border.width: root.libraryPage ? 0 : 1
         border.color: theme.edge
     }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.48) }
@@ -313,10 +321,11 @@ Dialog {
                 spacing: 4
                 Text {
                     Layout.fillWidth: true
-                    text: "Browser"
+                    text: root.section === "history" ? "History" : root.section === "settings" ? "Browser settings"
+                        : root.section === "bookmarks" ? (bookmarkTools.readingOnly ? "Reading list" : "Bookmarks") : "Browser"
                     color: theme.ink
                     font.family: theme.display
-                    font.pixelSize: 26
+                    font.pixelSize: root.libraryPage ? 32 : 26
                     font.weight: Font.DemiBold
                 }
                 HubLabel {
@@ -325,7 +334,7 @@ Dialog {
                     color: theme.ink
                     font.pixelSize: 13
                 }
-                HubLabel { Layout.fillWidth: true; text: root.currentUrl || "about:blank" }
+                HubLabel { visible: !root.libraryPage; Layout.fillWidth: true; text: root.currentUrl || "about:blank" }
             }
             ColumnLayout {
                 spacing: 2
@@ -348,6 +357,7 @@ Dialog {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
+            visible: !root.libraryPage
             HubButton {
                 objectName: "feriaBrowserOpenAddress"
                 text: "Go to address"
@@ -725,66 +735,25 @@ Dialog {
                     }
                 }
             }
-            ColumnLayout {
-                spacing: 10
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    HubField {
-                        id: historySearch
-                        objectName: "feriaBrowserHistorySearch"
-                        Layout.fillWidth: true
-                        placeholderText: "Search visited pages"
-                        onTextChanged: { root.historyQuery = text; root.refreshRows() }
-                    }
-                    HubButton {
-                        objectName: "feriaBrowserClearHistory"
-                        text: "Clear history"
-                        enabled: root.historyTotal > 0
-                        onClicked: root.clearHistory()
-                    }
+            FeriaHistoryPage {
+                id: historyPage
+                rows: root.historyRows
+                account: root.accountStore
+                generation: root.rowsGeneration
+                total: root.historyTotal
+                allowNewTab: !!root.deck && !!root.deck.openWebTab
+                onQueryChanged: {
+                    root.historyQuery = query
+                    if (root.visible) root.refreshRows()
                 }
-                ListView {
-                    objectName: "feriaBrowserHistoryList"
-                    Layout.fillWidth: true; Layout.fillHeight: true
-                    clip: true
-                    spacing: 4
-                    model: root.historyRows
-                    ScrollBar.vertical: ScrollBar {}
-                    delegate: RowLayout {
-                        required property var modelData
-                        required property int index
-                        width: ListView.view.width - 14
-                        height: 58
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 0
-                            HubButton {
-                                objectName: "feriaBrowserHistory_" + index
-                                leftAligned: true
-                                Layout.fillWidth: true
-                                text: modelData.title || modelData.url
-                                variant: "link"
-                                onClicked: root.navigate(modelData.url)
-                            }
-                            HubLabel { Layout.fillWidth: true; text: modelData.url }
-                        }
-                        HubButton {
-                            objectName: "feriaBrowserHistoryRemove_" + index
-                            text: "Remove"
-                            variant: "link"
-                            onClicked: root.removeHistory(modelData.url)
-                            Accessible.name: "Remove from history " + (modelData.title || modelData.url)
-                        }
-                    }
-                    HubLabel {
-                        objectName: "feriaBrowserHistoryEmpty"
-                        anchors.centerIn: parent
-                        width: Math.min(implicitWidth, parent.width - 24)
-                        visible: !root.historyRows.length
-                        text: root.historyTotal ? "No visited pages match \u201c" + root.historyQuery.trim() + "\u201d."
-                                                : "Pages visited in regular tabs appear here."
-                    }
+                onReport: text => { root.refreshRows(); root.notify(text) }
+                onNavigate: url => root.navigate(url)
+                onRemoveOne: url => root.removeHistory(url)
+                onClearAll: root.clearHistory()
+                onOpenInTab: url => {
+                    const privateTab = root.privateBrowsing
+                    root.close()
+                    root.deck.openWebTab(privateTab, true, url)
                 }
             }
             FeriaBrowserSettings {
@@ -805,7 +774,7 @@ Dialog {
             HubLabel { Layout.fillWidth: true; text: root.statusText; Accessible.name: text }
             HubButton {
                 objectName: "feriaBrowserTaskManager"
-                visible: !!root.deck && !!root.deck.policy
+                visible: !root.libraryPage && !!root.deck && !!root.deck.policy
                 text: "Tab activity"
                 Accessible.name: "Tab activity and task manager (Shift+Escape)"
                 variant: "link"
@@ -821,11 +790,17 @@ Dialog {
             }
             HubButton {
                 objectName: "feriaBrowserInspector"
-                visible: root.inspectorAvailable
+                visible: !root.libraryPage && root.inspectorAvailable
                 text: "Developer tools"
                 Accessible.name: "Developer tools (F12)"
                 variant: "link"
                 onClicked: { root.close(); root.inspectorRequested() }
+            }
+            HubButton {
+                visible: root.libraryPage
+                text: "Downloads"
+                variant: "link"
+                onClicked: { root.close(); root.downloadsRequested() }
             }
             HubButton { objectName: "feriaBrowserMenuDismiss"; text: "Done"; onClicked: root.close() }
         }

@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
@@ -525,6 +526,35 @@ bool FeriaAccountStore::removeBrowserHistoryEntry(int generation, const QString 
         if (rows.at(i).toMap().value("url").toString() == url) rows.removeAt(i);
     if (rows.size() == before) return false;
     auto state = m_state; state.insert("browserHistory", rows); return commit(state);
+}
+
+bool FeriaAccountStore::removeBrowserHistoryEntries(int generation, const QVariantList &selection) {
+    // Compare the displayed visits, not just their URLs. A revisit by another
+    // tab while the selection is open must not be silently deleted.
+    if (generation != m_generation || selection.isEmpty() || selection.size() > 1000) return false;
+    QHash<QString, QVariantMap> pending;
+    for (const auto &value : selection) {
+        const auto item = value.toMap();
+        const QString url = item.value("url").toString();
+        if (url.isEmpty() || pending.contains(url)) return false;
+        pending.insert(url, item);
+    }
+    QVariantList kept;
+    const auto rows = browserHistory();
+    for (const auto &value : rows) {
+        const auto row = value.toMap();
+        const QString url = row.value("url").toString();
+        if (!pending.contains(url)) { kept.append(value); continue; }
+        const auto selected = pending.take(url);
+        if (row.value("id").toString() != selected.value("id").toString()
+            || row.value("at").toLongLong() != selected.value("at").toLongLong()
+            || row.value("sessionId").toString() != selected.value("sessionId").toString())
+            return false;
+    }
+    if (!pending.isEmpty()) return false;
+    auto state = m_state;
+    state.insert("browserHistory", kept);
+    return commit(state);
 }
 
 bool FeriaAccountStore::clearBrowserHistory(int generation) {

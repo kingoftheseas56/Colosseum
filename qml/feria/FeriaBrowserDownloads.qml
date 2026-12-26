@@ -8,6 +8,7 @@ import QtQuick.Layouts
 import QtWebEngine
 import ".."
 import "../account" as Account
+import "FeriaDownloadKind.js" as DownloadKind
 
 Item {
     id: root
@@ -25,6 +26,8 @@ Item {
     property bool active: profile !== null
     property bool foreground: true
     property bool panelOpen: false
+    property bool expanded: false
+    property string category: "All"
     property int serial: 0
     property string query: ""
     property bool unfinishedOnly: false
@@ -35,7 +38,7 @@ Item {
     Theme { id: theme }
 
     onForegroundChanged: if (!foreground) panelOpen = false
-    readonly property var visibleRows: {
+    readonly property var matchingRows: {
         if (!panelOpen) return []
         const words = query.trim().toLowerCase().split(/\s+/)
         const savedIds = new Set(history.map(row => row.id))
@@ -53,16 +56,25 @@ Item {
             if (unfinishedOnly && entry.finished && !entry.metadataPending) continue
             if (matches(entry.name, entry.sourceUrl))
                 rows.push({live: entry, name: entry.name, source: entry.sourceUrl, path: entry.path,
+                           category: DownloadKind.category(entry.name, entry.request && entry.request.mimeType),
                            receiptId: entry.persisted ? entry.receiptId : ""})
         }
         if (!unfinishedOnly) {
             for (const row of history) {
                 if (liveIds.has(row.id) || !matches(row.fileName, row.url)) continue
                 rows.push({live: null, name: row.fileName || qsTr("Downloaded file"), source: row.url || "",
+                           category: DownloadKind.category(row.fileName, row.mimeType),
                            receiptId: row.id, path: row.path || "", bytes: Number(row.receivedBytes || 0), at: row.at})
             }
         }
         return rows
+    }
+    readonly property var visibleRows: category === "All" ? matchingRows
+        : matchingRows.filter(row => row.category === category)
+    readonly property var counts: {
+        const totals = { All: matchingRows.length }
+        for (const row of matchingRows) totals[row.category] = (totals[row.category] || 0) + 1
+        return totals
     }
     function hostName(url) {
         const match = /^https?:\/\/([^/?#]+)/i.exec(String(url || ""))
@@ -77,6 +89,7 @@ Item {
     }
     function openPanel() {
         if (!foreground) return
+        expanded = true
         panelOpen = true
         Qt.callLater(function() { if (root.panelOpen) search.forceActiveFocus() })
     }
@@ -151,7 +164,7 @@ Item {
         }
         items = items.concat([entry])
         request.accept()
-        if (foreground) {
+        if (foreground && !panelOpen) {
             query = ""
             unfinishedOnly = false
             panelStatus = ""
@@ -275,11 +288,13 @@ Item {
         objectName: "feriaBrowserDownloadsPanel"
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: Math.min(680, Math.max(0, parent ? parent.width - 32 : 680))
-        height: Math.min(560, Math.max(0, parent ? parent.height - 32 : 560))
+        width: root.expanded && parent ? parent.width : Math.min(680, Math.max(0, parent ? parent.width - 32 : 680))
+        height: root.expanded && parent ? parent.height : Math.min(560, Math.max(0, parent ? parent.height - 32 : 560))
         visible: root.panelOpen && root.foreground
-        modal: false
-        padding: 20
+        modal: root.expanded
+        padding: root.expanded ? Math.max(14, Math.min(34, Math.floor(height / 28))) : 20
+        leftPadding: root.expanded ? Math.max(padding, Math.floor((width - 1050) / 2)) : padding
+        rightPadding: leftPadding
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         onClosed: {
@@ -287,8 +302,10 @@ Item {
             root.query = ""
             root.panelStatus = ""
             root.unfinishedOnly = false
+            root.category = "All"
+            root.expanded = false
         }
-        background: Rectangle { color: theme.biblioWashTop; radius: 16; border.color: theme.edge }
+        background: Rectangle { color: theme.biblioWashTop; radius: root.expanded ? 0 : 16; border.color: theme.edge }
         contentItem: ColumnLayout {
             spacing: 12
             RowLayout {
@@ -298,7 +315,7 @@ Item {
                     text: root.privateBrowsing ? qsTr("Private downloads") : qsTr("Downloads")
                     color: theme.ink
                     font.family: theme.display
-                    font.pixelSize: 26
+                    font.pixelSize: root.expanded ? 32 : 26
                 }
                 ActionButton {
                     objectName: "feriaClearFinishedDownloads"
@@ -317,7 +334,8 @@ Item {
                     objectName: "feriaDownloadSearch"
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    implicitHeight: 38
+                    implicitHeight: 40
+                    verticalAlignment: TextInput.AlignVCenter
                     leftPadding: 12
                     rightPadding: 12
                     color: theme.ink
@@ -341,6 +359,24 @@ Item {
                     variant: "tab"
                     selected: root.unfinishedOnly
                     onClicked: root.unfinishedOnly = !root.unfinishedOnly
+                }
+            }
+            Flow {
+                visible: root.expanded
+                Layout.fillWidth: true
+                Layout.preferredHeight: implicitHeight
+                spacing: 5
+                Repeater {
+                    objectName: "feriaDownloadFilters"
+                    model: DownloadKind.kinds
+                    delegate: ActionButton {
+                        required property string modelData
+                        objectName: "feriaDownloadKind_" + modelData
+                        text: modelData + (root.counts[modelData] ? "  " + root.counts[modelData] : "")
+                        variant: root.category === modelData ? "primary" : "link"
+                        onClicked: root.category = modelData
+                        Accessible.name: modelData + " downloads"
+                    }
                 }
             }
             ListView {
@@ -370,12 +406,36 @@ Item {
                         return live.status + "  " + Math.min(100, Math.floor(100 * live.received / live.total)) + "%"
                     }
                     width: Math.max(0, list.width - 16)
-                    height: record.implicitHeight + 24
+                    height: Math.max(record.implicitHeight, preview.visible ? preview.height : 0) + 24
                     radius: 12
                     color: theme.glassTint
+                    Rectangle {
+                        id: preview
+                        anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter }
+                        visible: root.expanded && cell.width >= 570
+                        width: 84; height: 84; radius: 12
+                        color: theme.glassHi
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 4
+                            LabelText {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: DownloadKind.extension(cell.modelData.name).toUpperCase() || "FILE"
+                                width: Math.min(implicitWidth, preview.width - 8)
+                                font.pixelSize: 16
+                                font.weight: Font.DemiBold
+                                color: theme.gold
+                            }
+                            LabelText {
+                                text: cell.modelData.category
+                                anchors.horizontalCenter: parent.horizontalCenter
+                            }
+                        }
+                    }
                     ColumnLayout {
                         id: record
                         anchors { left: parent.left; top: parent.top; right: parent.right; margins: 12 }
+                        anchors.leftMargin: preview.visible ? 114 : 12
                         spacing: 6
                         RowLayout {
                             Layout.fillWidth: true
@@ -397,6 +457,14 @@ Item {
                             Layout.fillWidth: true
                             text: [cell.statusText, root.hostName(cell.modelData.source)].filter(Boolean).join("  ·  ")
                             color: cell.needsRetry || cell.interrupted ? theme.gold : theme.inkDim
+                        }
+                        LabelText {
+                            Layout.fillWidth: true
+                            visible: root.expanded && cell.done && !!cell.modelData.path
+                            text: cell.modelData.path
+                            elide: Text.ElideMiddle
+                            color: theme.inkDim
+                            font.pixelSize: 12
                         }
                         ProgressBar {
                             id: progress
@@ -468,7 +536,7 @@ Item {
                 LabelText {
                     anchors.centerIn: parent
                     visible: !list.count
-                    text: root.query.trim() ? qsTr("No matching downloads")
+                    text: root.query.trim() || root.category !== "All" ? qsTr("No matching downloads")
                           : root.unfinishedOnly ? qsTr("No downloads in progress") : qsTr("Your downloads will appear here.")
                 }
             }
@@ -483,7 +551,15 @@ Item {
                     wrapMode: Text.WordWrap
                     maximumLineCount: 2
                 }
-                ActionButton { text: qsTr("Close"); onClicked: root.panelOpen = false }
+                ActionButton {
+                    objectName: "feriaShowAllDownloads"
+                    visible: !root.expanded
+                    text: qsTr("Show all")
+                    variant: "link"
+                    Accessible.name: qsTr("Show all downloads (Ctrl+J)")
+                    onClicked: root.openPanel()
+                }
+                ActionButton { objectName: "feriaCloseDownloads"; text: qsTr("Close"); onClicked: root.panelOpen = false }
             }
         }
     }

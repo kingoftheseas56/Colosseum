@@ -1,4 +1,5 @@
 import QtQuick
+import "../../qml/feria/FeriaDownloadKind.js" as DownloadKind
 import QtTest
 import QtWebEngine
 import "../../qml/feria" as Feria
@@ -50,6 +51,15 @@ Item {
     TestCase {
         name: "FeriaDownloadMetadata"
         when: windowShown
+        function test_categoriesUseFinalExtensionThenMime() {
+            compare(DownloadKind.category("Story.CBZ"), "Comics")
+            compare(DownloadKind.category("Stream.WebM"), "Video")
+            compare(DownloadKind.category("Cover.AVIF"), "Images")
+            compare(DownloadKind.category("track", "audio/ogg"), "Audio")
+            compare(DownloadKind.category("Chapters.m4b", "audio/mp4"), "Books")
+            compare(DownloadKind.category("book", "application/pdf"), "Books")
+            compare(DownloadKind.category("poster.png.exe", "application/octet-stream"), "Other")
+        }
         function init() {
             downloads.retire(); privateDownloads.retire()
             request.state = WebEngineDownloadRequest.DownloadRequested
