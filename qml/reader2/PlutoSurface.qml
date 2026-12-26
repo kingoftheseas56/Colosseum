@@ -31,14 +31,26 @@ Rectangle {
     property bool resting: false
     readonly property var stock: Logic.narrationStock(prefs?.paper)
     readonly property bool dark: stock.dark
-    readonly property color gold: dark ? "#ebbf78" : "#995800"
+    readonly property color wash: dark ? "#22ffffff" : "#22000000"
+    readonly property string dim: dark ? "#858585" : "#777777"
+    function texture(color, row, mask = "plain", radius = 0) {
+        if (!row) return ""
+        return "image://plutoink/" + color.slice(1) + "/" + mask + "/" +
+            Math.round(radius * 100) + "/" + row.rev + "/" + row.id
+    }
     readonly property int pageWidth: Math.max(160, Math.min(Math.floor(width * .88), Math.min(2000, pixels * 36)))
-    readonly property int active: current && !resting ? current.id : -1
+    readonly property int active: current && !resting && !detached ? current.id : -1
     readonly property int effect: ["Underline","Ink","Focus","Breathe","Magnetic","Ripple","Typewriter"].indexOf(prefs?.motion || "Magnetic")
-    readonly property real p: Math.min(1, elapsed / Math.max(1, cue?.durationMs || 1))
-    readonly property real light: Math.min(1, Math.max(0, ((cue?.durationMs || 0) + 430 - elapsed)/150))
+    readonly property real duration: Math.max(60, cue?.durationMs || 250)
+    readonly property real p: Math.min(.999, elapsed / duration)
+    readonly property var activeRow: active >= 0
+        ? pages[Math.floor(current.y / 640)]?.find(row => row.id === active) : null
     readonly property real q: Math.max(0,(p-.32)/.68)
     readonly property real pulse: p<.32 ? 1-Math.pow(1-p/.32,3) : q<.5 ? 1-2*q*q : 2*(1-q)*(1-q)
+    onEffectChanged: {
+        previous = null
+        elapsed = paused ? duration * .4 : 0
+    }
 
     color: stock.bg
     Image {
@@ -110,13 +122,13 @@ Rectangle {
         cue = value
         sentence = value.sentence
         resting = false
-        elapsed = 0
+        elapsed = paused ? duration * .4 : 0
         if (!waitingForPage && pages.length) follow(force)
     }
     function render() {
         if (href && prefs) {
             waitingForPage = true
-            PlutoReadAlong.layout(href, anchor, pageWidth, pixels, prefs.typeface, dark)
+            PlutoReadAlong.layout(href, anchor, pageWidth, pixels, prefs.typeface)
         }
     }
     function report(offset, y, reason) {
@@ -207,16 +219,12 @@ Rectangle {
     Timer { id: reflow; interval: 180; onTriggered: root.render() }
     onPageWidthChanged: reflow.restart()
     onPixelsChanged: reflow.restart()
-    onDarkChanged: reflow.restart()
     readonly property string family: prefs?.typeface || "Georgia"
     onFamilyChanged: reflow.restart()
     onHeightChanged: if (current && !detached) follow(true)
     FrameAnimation {
-        running: !!root.current && !!root.cue && !root.paused && !root.detached && !root.resting
-        onTriggered: {
-            root.elapsed += frameTime * 1000
-            if (root.elapsed > root.cue.durationMs + 430) root.resting = true
-        }
+        running: root.active >= 0 && !!root.cue && !root.paused && root.elapsed < root.duration
+        onTriggered: root.elapsed = Math.min(root.duration, root.elapsed + frameTime * 1000)
     }
     NumberAnimation { id: scroll; target: list; property: "contentY"; duration: 330; easing.type: Easing.OutCubic }
     activeFocusOnTab: true
@@ -245,103 +253,133 @@ Rectangle {
                 delegate: Item {
                     id: base
                     required property var modelData
-                    readonly property int k: modelData.id
-                    readonly property string texture: modelData.rev+"/"+k
-                    readonly property bool live: k===root.active
-                    readonly property bool ripple: effect===5 && root.active>=0 && Math.abs(k-root.active)<=2
-                    readonly property real wave: ripple ? Math.pow(Math.max(0,1-Math.abs(k-root.active-p)/1.85),2) : 0
-                    x:sheet.margin+modelData.x; y:modelData.y; width:modelData.w; height:modelData.h
-                    opacity: effect===2 && root.sentence && !root.paused && (modelData.end<=root.sentence.start || modelData.start>=root.sentence.end) ? .4 : 1
-                    Behavior on opacity { NumberAnimation { duration:180; easing.type:Easing.OutCubic } }
+                    readonly property bool live: modelData.id === root.active
+                    readonly property bool ripple: root.effect === 5 && root.activeRow != null
+                        && modelData.paragraph === root.activeRow.paragraph
+                        && Math.abs(modelData.id - root.active) <= 2
+                    readonly property real wave: ripple
+                        ? Math.max(0, 1 - Math.abs(modelData.id - root.active - root.p) / 1.85) : 0
+                    readonly property bool dimmed: root.effect === 2 && root.active >= 0 && !live
+                        && (!root.sentence || modelData.end <= root.sentence.start
+                            || modelData.start >= root.sentence.end)
+                    x: sheet.margin + modelData.x
+                    y: modelData.y
+                    width: modelData.w
+                    height: modelData.h
                     Image {
-                        anchors.fill:parent
+                        anchors.fill: parent
                         cache: false
-                        source: (base.ripple && base.wave>=.04 ? "image://plutoink/warm/" : "image://plutoink/white/")+base.texture
-                        visible: !base.live || effect===0
-                        transform: Translate { y:-Math.round(5*base.wave) }
+                        source: root.texture(base.dimmed ? root.dim : root.stock.fg, base.modelData)
+                        visible: !base.live || root.effect === 0 || root.effect === 5
+                        opacity: base.ripple ? .7 + .3 * base.wave : 1
+                        transform: Translate { y: -.19 * root.pixels * base.wave * base.wave }
                     }
-                    MouseArea { anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:root.jump(base.modelData) }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.jump(base.modelData)
+                    }
                 }
             }
         }
-        // One animated stack follows the narrator. All other words need only
-        // their ink, hit area and (for Ripple) a small neighbor translation.
         Item {
             id: word
             parent: list.contentItem
             z: 2
-            visible: live && root.effect !== 0
-            readonly property int k: root.active
-            readonly property var modelData: root.current && root.pages.length
-                ? root.pages[Math.floor(root.current.y / 640)]?.find(row => row.id === k) : null
-            readonly property string texture: modelData ? modelData.rev + "/" + k : ""
-            x: Math.round((list.width-root.pageWidth)/2)+(root.current?.x || 0)
+            visible: !!root.activeRow && root.effect !== 0 && root.effect !== 5
+            x: Math.round((list.width - root.pageWidth) / 2) + (root.current?.x || 0)
             y: root.current?.y || 0
             width: root.current?.w || 0
             height: root.current?.h || 0
-            readonly property real grow: effect===3 ? .16*(.18+.82*pulse) : 0
-            readonly property int growX: Math.round(Math.min(4,Math.round(width)*grow))
-            readonly property int growY: Math.round(Math.round(height)*(1+grow))-Math.round(height)
-            readonly property bool live: root.active >= 0 && !!modelData
-            readonly property bool ripple: effect===5 && root.active>=0 && Math.abs(k-root.active)<=2
-            readonly property real wave: ripple ? Math.pow(Math.max(0,1-Math.abs(k-root.active-p)/1.85),2) : 0
-            readonly property var cuts: modelData?.cuts || [0, 0]
-            readonly property int letter: Math.min(cuts.length-2,Math.floor((live ? p : 0)*(cuts.length-1)))
-            readonly property real a: cuts[letter]
-            readonly property real b: cuts[letter+1]
+
+            readonly property bool ink: root.effect === 1
+            readonly property bool spotlight: root.effect === 2
+            readonly property bool magnetic: root.effect === 4
+            readonly property bool typing: root.effect === 6
+            readonly property real padding: ink ? .09 * root.pixels : 0
+            readonly property real growth: root.effect === 3
+                ? Math.min(.21, 12 / Math.max(width, 1)) * (.32 + .68 * root.pulse) : 0
+            readonly property real blur: spotlight ? Math.round(100 + 500 * root.pulse) / 100 : .28 * root.pixels
+            readonly property real shadowPad: Math.ceil(3 * blur) / 2
+            readonly property var cuts: root.activeRow?.cuts || [0, 0]
+            readonly property int letter: Math.floor(root.p * (cuts.length - 1))
+            readonly property real revealed: cuts[letter + 1]
+            transform: [
+                Scale {
+                    origin.x: word.width * .5
+                    origin.y: word.height * .62
+                    xScale: 1 + word.growth
+                    yScale: xScale
+                },
+                Translate { y: word.magnetic ? -(.19 + .12 * root.pulse) * root.pixels : 0 }
+            ]
+
             Image {
-                visible: word.live && (effect===2 || effect===4)
-                source: visible ? "image://plutoink/glow/"+word.texture : ""
-                width: word.width+10; height:word.height+10; x:-5; y:effect===4 ? -2 : -5
-                opacity: (.4+.6*pulse)*(effect===2?root.light:1)
+                visible: word.magnetic || word.spotlight
+                source: visible ? root.texture(root.dark ? "#ffffff" : "#000000",
+                                               root.activeRow, "shadow", word.blur) : ""
+                cache: false
+                x: -word.shadowPad
+                y: -word.shadowPad + (word.magnetic ? .22 * root.pixels : 0)
+                width: word.width + 2 * word.shadowPad
+                height: word.height + 2 * word.shadowPad
+                opacity: root.dark ? 8 / 15 : 4 / 15
             }
             Rectangle {
-                visible: word.live && effect===1
-                x:-1; y:-1; width:word.width+2; height:word.height+2
-                radius:4; color:"#554531"
+                visible: word.ink
+                x: -word.padding
+                width: word.width + 2 * word.padding
+                height: word.height
+                radius: .12 * root.pixels
+                color: root.wash
             }
             Image {
-                anchors.fill:parent
-                source: visible && word.texture ? "image://plutoink/white/"+word.texture : ""
-                visible: word.live && (effect===1 || effect===6 || (effect===2 && root.light<1))
-                opacity: word.live && effect===6 ? .28 : word.live && effect===2 ? 1-root.light : 1
-                transform: Translate { y:-Math.round(5*word.wave) }
-            }
-            Image {
-                visible: word.live && effect>=2 && effect<=5
-                source: visible ? "image://plutoink/gold/"+word.texture : ""
-                width:word.width+(effect===3 ? word.growX : 0)
-                height:word.height+(effect===3 ? word.growY : 0)
-                x: effect===3 ? -Math.floor(word.growX/2) : 0
-                y: effect===4 ? -Math.round(3+3*pulse) : effect===3 ? -Math.round(word.growY*.62) : -Math.round(5*word.wave)
-                opacity: effect===2 ? root.light : 1
-            }
-            Image {
-                visible: word.live && effect===2
                 anchors.fill: parent
-                source: visible ? "image://plutoink/bold/"+word.texture : ""
-                opacity: .28*pulse*root.light
+                visible: !word.typing
+                source: visible ? root.texture(root.stock.fg, root.activeRow,
+                    word.spotlight ? "stroke" : "plain", word.spotlight ? .025 * root.pixels : 0) : ""
             }
             Item {
-                visible: word.live && (effect===1 || effect===6)
-                clip:true
-                x:effect===1?-1:0
-                width:effect===1 ? (word.width+2)*p : word.a
-                height:word.height+2
+                visible: word.ink || word.typing
+                clip: true
+                x: -word.padding
+                width: word.ink ? (word.width + 2 * word.padding) * root.p : word.revealed
+                height: word.height
                 Rectangle {
-                    visible:effect===1; width:word.width+2; height:word.height+2
-                    y:-1; radius:4; color:gold
+                    visible: word.ink
+                    width: word.width + 2 * word.padding
+                    height: word.height
+                    radius: .12 * root.pixels
+                    color: root.stock.fg
                 }
                 Image {
-                    width:word.width;height:word.height;x:effect===1?1:0
-                    source: parent.visible ? "image://plutoink/"+(effect===1?"dark/":"white/")+word.texture : ""
+                    x: word.padding
+                    width: word.width
+                    height: word.height
+                    source: parent.visible ? root.texture(word.ink ? root.stock.bg : root.stock.fg, root.activeRow) : ""
                 }
             }
             Item {
-                visible: word.live && effect===6
-                x:word.a; width:Math.max(0,word.b-word.a);height:word.height+3;clip:true
-                Image { x:-word.a;width:word.width;height:word.height;source:parent.visible?"image://plutoink/gold/"+word.texture:"" }
-                Rectangle { width:parent.width; height:2; color:gold; y:word.height }
+                visible: word.typing
+                x: word.revealed
+                width: word.width - x
+                height: word.height
+                clip: true
+                Image {
+                    x: -parent.x
+                    width: word.width
+                    height: word.height
+                    opacity: .28
+                    source: parent.visible ? root.texture(root.stock.fg, root.activeRow) : ""
+                }
+            }
+            Rectangle {
+                visible: word.typing
+                x: word.cuts[word.letter]
+                width: word.revealed - x
+                height: Math.max(1, Math.round(root.pixels / 16))
+                y: word.height - height
+                color: root.stock.fg
             }
         }
         Rectangle {
@@ -349,14 +387,14 @@ Rectangle {
             visible: root.effect===0 && root.active>=0
             readonly property var a: root.previous
             readonly property var b: root.current
-            readonly property real t: a && b && a.id===b.id-1 && Math.abs(a.y-b.y)<3
+            readonly property real t: a && b && Math.abs(a.y+a.h-b.y-b.h)<4
                                       ? Math.min(1,1.24*(1-Math.pow(1-root.p,3))) : 1
             radius: 1
             x: Math.round((list.width-root.pageWidth)/2)+(a?.x || 0)*(1-t)+(b?.x || 0)*t
-            y: (b?.y || 0)+(b?.h || 0)+1
+            y: (b?.y || 0)+(b?.h || 0)+2
             width: (a?.w || 0)*(1-t)+(b?.w || 0)*t
             height: 2
-            color: root.gold
+            color: root.stock.fg
         }
     }
 }

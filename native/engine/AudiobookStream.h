@@ -6,7 +6,6 @@
 // Read Along can open it again another day. One book is connected at a time. GUI thread only.
 #pragma once
 
-#include <functional>
 #include <QHash>
 #include <QObject>
 #include <QStringList>
@@ -25,9 +24,6 @@ public:
     int revision() const { return m_revision; }
     // Remembers where a recording can be played from. `request` is what the download takes too.
     Q_INVOKABLE bool remember(const QVariantMap &request);
-    Q_INVOKABLE bool rememberYoutube(const QVariantMap &request, const QString &url);
-    void youtubeResolved(int requestId, const QVariantMap &result);
-    std::function<int(const QString &)> resolveYoutube;
     Q_INVOKABLE void forget(const QString &recordingKey);
     Q_INVOKABLE bool has(const QString &recordingKey) const { return m_known.contains(recordingKey); }
     Q_INVOKABLE QVariantMap entry(const QString &recordingKey) const { return m_known.value(recordingKey); }
@@ -64,12 +60,9 @@ private:
     void choose(const QVariantList &manifest);
     void fail(const QString &reason);
     void save();
-    void keep(const QString &key, QVariantMap row);
 
     StreamServer *m_stream;
     QString m_store;
-    int m_youtubeRequest = -1;
-    QString m_pendingVideo, m_pendingUrl, m_playingUrl;
     QHash<QString, QVariantMap> m_known;
     QHash<QString, QString> m_finding;       // request → recording
     int m_revision = 0;

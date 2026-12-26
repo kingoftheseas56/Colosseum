@@ -280,53 +280,14 @@ Item {
         }
     }
     // A narrator picked by hand is the one. Otherwise the book comes first, and the recordings race on it.
-    // Developer Edition experiment. Keep the normal Read and Listen paths independent.
-    readonly property bool directAlong: !!pairer.provider?.directReadAlong
-    property int directRequest: -1
-    Connections {
-        target: detail.directAlong ? pairer.provider : null
-        function onCompleted(lane, id, data, error) {
-            if (lane !== "read-html" || id < 0 || id !== detail.directRequest) return
-            detail.directRequest = -1
-            if (error || !data?.path || !data.videoId || !data.url) {
-                detail.readError = error || qsTr("No matching prose and YouTube narration found.")
-                return
-            }
-            console.info("Read Along HTML ready", data.source, data.pages, "pages, YouTube",
-                         data.videoId, data.windows, "caption windows, attempts", data.attempts)
-            pairer.opening = { path: data.path, metadata: Object.assign({}, detail.book, {
-                editionId: "online-" + data.key, editionTransport: "html", pairKey: detail.pairKey,
-                onlineKey: data.key, onlinePages: data.pages, onlineMore: data.more
-            }) }
-            pairer.youtubeKey = detail.pairKey + "#youtube"
-            pairer.youtubeResult = data
-            pairer.start(data.path)
-        }
-    }
     function readAlong() {
-        if (pairer.book || detail.alongKey === "race" || directRequest >= 0) return
-        if (directAlong) {
-            detail._invalidateReadIntent()
-            detail.audioIntent = false
-            detail.readError = ""
-            console.info("Read Along pressed (direct HTML and YouTube)")
-            if (!youtubeAvailable || !narrationRef?.available) {
-                detail.readError = qsTr("Read Along needs yt-dlp and the narration runtime.")
-                return
-            }
-            detail.directRequest = pairer.provider.request("read-html", "directReadAlong",
-                JSON.stringify([String(book.title), String(book.author || "")]))
-            if (detail.directRequest < 0) detail.readError = qsTr("Could not start the Read Along search.")
-            return
-        }
+        if (pairer.book || detail.alongKey === "race") return
         detail.clearAudioIntent()
-        console.info("Read Along pressed")
         if (detail.selectedRecording) detail.readBook(detail.selectedRecording)
         else if (detail.pairCandidates().length || detail.audioSearching) {
             pairer.copies = []
             pairer.silent = {}
             detail.readBook("race")
-            if (detail.alongKey === "race") pairer.prefetchYoutube()
             Qt.callLater(detail.describeAudio)
         }
         else detail.pickAudio()
@@ -401,13 +362,8 @@ Item {
         const live = (streamRecording ? [streamRecording] : []).concat(namedAudio().map(audiobookRequest))
             .map(request => ({ key: request.recordingKey, request: request }))
         const seen = {}
-        if (youtubeAvailable)
-            live.unshift({ key: pairKey + "#youtube", youtube: book.title })
         return own.concat(live).filter(row => !seen[row.key] && (seen[row.key] = true))
     }
-    property bool youtubeAvailable: !!audioStreamsRef?.rememberYoutube && !!pairKey
-        && typeof VinylProvider !== "undefined" && !!VinylProvider
-        && typeof VinylResolverAddon !== "undefined" && !!VinylResolverAddon?.version
     property var narrationRef: typeof ReadAlong !== "undefined" ? ReadAlong : null
     readonly property AutoPair autoPair: AutoPair {
         id: pairer
@@ -416,29 +372,13 @@ Item {
         property var copies: []           // of the book, by edition, that were tried
         streams: detail.audioStreamsRef
         isOther: name => BiblioApi.isOtherText(name, detail.book.title)
-        searching: !detail.directAlong && detail.audioSearching
-        recordings: detail.directAlong ? [{key: detail.pairKey + "#youtube", youtube: detail.book.title}]
-                    : (book || detail.alongKey === "race") ? detail.pairCandidates() : []
+        searching: detail.audioSearching
+        recordings: book ? detail.pairCandidates() : []
         onPaired: recording => {
-            console.info("Read Along winner", recording.videoId ? "YouTube" : recording.request ? "torrent" : "local")
-            if (recording.videoId) {
-                const request = { pairKey: detail.pairKey, videoId: recording.videoId,
-                    title: detail.book.title, author: detail.book.author, workId: detail.audiobookBridge?.workId || "" }
-                if (!detail.audioStreamsRef.rememberYoutube(request, recording.url)) {
-                    if (detail.directAlong) detail.readError = qsTr("Could not open the YouTube stream.")
-                    else detail.pickAudio()
-                    return
-                }
-                console.info("Read Along paired YouTube", recording.videoId)
-            } else if (recording.request) detail.audioStreamsRef.remember(recording.request)
+            if (recording.request) detail.audioStreamsRef.remember(recording.request)
             detail.requestReading(opening.path, opening.metadata, recording.key)
         }
         onFailed: (heard, other) => {
-            if (detail.directAlong) {
-                stop()
-                detail.readError = qsTr("The YouTube narration did not match these pages.")
-                return
-            }
             const none = !detail.audioResults.length
             if (heard && detail.tryAnotherCopy()) return
             stop()
@@ -927,7 +867,6 @@ Item {
     }
 
     Component.onDestruction: {
-        if (detail.directRequest >= 0) pairer.provider.cancel("read-html")
         detail.cancelVaultCatalogueRequest()
         detail.cancelAudioTorrents()
         if (detail.abRequest) detail.abRequest.cancel()
@@ -1129,7 +1068,6 @@ Item {
     }
     function primaryReadStatus() {
         if (detail.readError.length) return detail.readError
-        if (detail.directRequest >= 0) return qsTr("Finding the text and YouTube narration…")
         if (detail.audioIntent || (pairer.book && !pairer.count)) return qsTr("Finding an audiobook…")
         if (pairer.book) return pairer.count === 1 ? qsTr("Checking that the audiobook follows the book…")
             : qsTr("Trying %1 audiobooks at once. The first to follow the book opens.").arg(pairer.count)
@@ -1174,12 +1112,7 @@ Item {
         detail.pendingReadTotal = 0
         detail.alongKey = ""
     }
-    function _invalidateReadIntent(keepLookup) {
-        if (detail.directRequest >= 0) {
-            detail.directRequest = -1
-            pairer.provider.cancel("read-html")
-        }
-        if (keepLookup !== true) pairer.cancelYoutube()
+    function _invalidateReadIntent() {
         detail.pendingReadGeneration += 1
         detail._clearReadIntent()
     }
@@ -1392,7 +1325,6 @@ Item {
         if (along === "race") {
             pairer.opening = { path: path, metadata: metadata }
             pairer.copies = pairer.copies.concat(String(metadata.editionId || "").toLowerCase())
-            console.info("Read Along EPUB ready")
             pairer.start(path)
             return
         }
@@ -1479,7 +1411,7 @@ Item {
             return
         }
         const along = detail.alongKey
-        detail._invalidateReadIntent(along === "race")
+        detail._invalidateReadIntent()
         detail.readError = ""
         detail.requestReading(confirmed.path, Object.assign({}, detail.book, { id: confirmed.id }), along)
     }
@@ -1702,7 +1634,7 @@ Item {
     function openEdition(transport, id, path) {
         const along = detail.alongKey
         detail.pendingReadLive = false        // it has arrived
-        detail._invalidateReadIntent(along === "race")
+        detail._invalidateReadIntent()
         detail.readError = ""
         detail.requestReading(path, Object.assign({}, detail.book, {
             editionId: id, editionTransport: transport
@@ -2271,7 +2203,7 @@ Item {
                         readonly property bool lifted: !missing && (hovered || visualFocus)
                         width: actions.width - 2 * (actions.side + actions.spacing)
                         featured: actions.best === "both" && !missing
-                        missing: !detail.directAlong && (detail.bookMissing || (detail.audioMissing && !detail.youtubeAvailable))
+                        missing: detail.bookMissing || detail.audioMissing
                         symbol: "narration"
                         text: qsTr("Read Along")
                         enabled: !!detail.book.title

@@ -1579,9 +1579,8 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("Audiobooks"), audiobooks);
 #ifndef Q_OS_ANDROID
     // Listen to an audiobook out of its torrent, before (and without) downloading it.
-    auto *audiobookStreams = new AudiobookStream(stream,
-        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/audiobooks/streams.json"), &backendServices);
-    engine.rootContext()->setContextProperty(QStringLiteral("AudiobookStreams"), audiobookStreams);
+    engine.rootContext()->setContextProperty(QStringLiteral("AudiobookStreams"), new AudiobookStream(stream,
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/audiobooks/streams.json"), &backendServices));
     // Read a book without keeping it: from LibGen, or out of its torrent.
     engine.rootContext()->setContextProperty(QStringLiteral("BookStreams"), new BookStream(stream, dlNam,
         QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/books"), &backendServices));
@@ -2443,15 +2442,6 @@ int main(int argc, char *argv[]) {
         AndroidVinylResolver::catalogueRequest(owner, request, std::move(done),
             vinylResolver ? vinylResolver->archivePath() : QString());
     });
-#endif
-#ifndef Q_OS_ANDROID
-    audiobookStreams->resolveYoutube = [vinylProvider](const QString &video) {
-        return vinylProvider->request("read-along-resume", "resolve", video);
-    };
-    QObject::connect(vinylProvider, &VinylProvider::completed, audiobookStreams,
-        [audiobookStreams](const QString &lane, int id, const QVariant &data, const QString &) {
-            if (lane == "read-along-resume") audiobookStreams->youtubeResolved(id, data.toMap());
-        });
 #endif
     auto *vinylCatalogueSource = new VinylCatalogueSource(vinylLocalSource, vinylProvider, nullptr, &backendServices);
     auto *accountRuntime = new AccountRuntime(&backendServices);

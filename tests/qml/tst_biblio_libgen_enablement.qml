@@ -1045,7 +1045,6 @@ TestCase {
     Component {
         id: listener
         QtObject {
-            property bool available: true
             property var heard: []
             property int stops: 0
             signal paired(string key)
@@ -1063,7 +1062,6 @@ TestCase {
             signal found(string key, var files, var names)
             function recordingsForWork(key) { return remembered }
             function remember(request) { remembered = [request]; ++revision; return true }
-            function rememberYoutube(request, url) { return remember(request) }
             function find(request) { asked.push(request.recordingKey) }
             function stopFinding() {}
         }
@@ -1083,90 +1081,6 @@ TestCase {
     function audioRow(item, letter) {
         return { slug: letter, infoHash: letter.repeat(40), title: letter, narrators: [],
                  request: { sourceKind: "tankorent", infoHash: letter.repeat(40), recordingKey: letter, pairKey: item.pairKey } }
-    }
-    Component {
-        id: youtubeProvider
-        QtObject {
-            signal completed(string lane, int requestId, var data, string error)
-            property bool directReadAlong: false
-            property int requests: 0
-            property int cancellations: 0
-            function request(lane, operation, title) { return 41 + (++requests) }
-            function cancel(lane) { ++cancellations }
-        }
-    }
-    function test_html_only_read_along() {
-        const item = racingPage(["a", "b"])
-        const provider = createTemporaryObject(youtubeProvider, suite)
-        provider.directReadAlong = true
-        item.autoPair.provider = provider
-        item.youtubeAvailable = true
-        item.readAlong()
-        compare(provider.requests, 1)
-        const data = { videoId: "abcdefghijk", url: "https://fixture.googlevideo.com/test",
-                       path: "/reading.epub", pages: 2, key: "online", more: true }
-        provider.completed("read-html", 42, data, "")
-        const key = item.pairKey + "#youtube:" + data.videoId
-        compare(item.narrationRef.heard, [[data.path, key, [data.url]]])
-        compare(item.audioStreamsRef.asked.length, 0)
-        compare(item.bookStreamsRef.asked.length, 0)
-        item.narrationRef.paired(key)
-        compare(alongs.count, 1)
-        compare(alongs.signalArguments[0][0].onlineKey, "online")
-        item.readAlong()
-        item._invalidateReadIntent()
-        provider.completed("read-html", 43, data, "")
-        compare(item.narrationRef.heard.length, 1)
-        compare(provider.cancellations, 1)
-    }
-    function test_youtube_and_epub_start_together() {
-        const item = racingPage([])
-        const provider = createTemporaryObject(youtubeProvider, suite)
-        item.autoPair.provider = provider
-        item.youtubeAvailable = true
-        item.readAlong()
-        compare(item.bookStreamsRef.asked.length, 1)
-        compare(provider.requests, 1)
-        const match = { videoId: "abcdefghijk", url: "https://fixture.googlevideo.com/audio" }
-        provider.completed("read-along", 42, match, "")
-        compare(item.narrationRef.heard.length, 0)
-        item.bookStreamsRef.finished(md5, "/cache/book.epub", "", "")
-        compare(provider.requests, 1)
-        compare(item.narrationRef.heard.length, 1)
-        compare(item.narrationRef.heard[0][2], [match.url])
-    }
-    function test_youtube_cancel_before_epub() {
-        const item = racingPage([])
-        const provider = createTemporaryObject(youtubeProvider, suite)
-        item.autoPair.provider = provider
-        item.youtubeAvailable = true
-        item.readAlong()
-        item._invalidateReadIntent()
-        compare(provider.cancellations, 1)
-        provider.completed("read-along", 42, {videoId: "abcdefghijk", url: "stale"}, "")
-        compare(item.narrationRef.heard.length, 0)
-        compare(item.autoPair.youtubeResult, null)
-    }
-    function test_youtube_needs_a_confirmed_pair() {
-        const item = racingPage([])
-        const race = item.autoPair
-        race.provider = createTemporaryObject(youtubeProvider, suite)
-        const key = item.pairKey + "#youtube"
-        race.recordings = [{ key: key, youtube: "Dune" }]
-        race.opening = { path: "/book.epub", metadata: {} }
-        race.start("/book.epub")
-        const match = { videoId: "abcdefghijk", url: "https://fixture.googlevideo.com/test" }
-        race.provider.completed("read-along", 41, match, "")
-        compare(item.narrationRef.heard.length, 0)
-        race.provider.completed("read-along", 42, match, "")
-        const recording = key + ":" + match.videoId
-        compare(item.narrationRef.heard, [["/book.epub", recording, [match.url]]])
-        compare(alongs.count, 0)
-        item.narrationRef.paired(recording)
-        compare(alongs.count, 1)
-        compare(alongs.signalArguments[0][1], recording)
-        compare(item.audioStreamsRef.remembered[0].videoId, match.videoId)
-        verify(!item.audioStreamsRef.remembered[0].url)
     }
     function test_read_along_races_the_recordings() {
         const item = racingPage(["a", "b", "c", "d"])

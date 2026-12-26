@@ -24,7 +24,7 @@ bool initializeAndroidReaderResources();
 namespace {
 struct Word {
     QString text;
-    int start = 0, end = 0, page = -1;
+    int start = 0, end = 0, page = -1, paragraph = 0;
     QRect rect;
     QImage ink;
     QList<qreal> cuts;
@@ -104,14 +104,14 @@ struct Pluto {
         if (text.isEmpty() || text.size() > 150000)
             return {};
         QString html = QString("<style>@page{margin:0}body{margin:0;color:black;background:white}"
-                               "p{font:%1px/1.55 %2,serif;margin:0 6px "
+                               "p{font:%1px/1.73 %2,serif;word-spacing:.24em;margin:0 6px "
                                "12px;widows:2;orphans:2}span{white-space:nowrap}</style>")
                            .arg(px)
                            .arg(family);
         QList<Word> words;
         QRegularExpression token("\\S+", QRegularExpression::UseUnicodePropertiesOption);
         auto it = token.globalMatch(text);
-        int pos = 0;
+        int pos = 0, paragraph = 0;
         auto canonical = [&](int offset) {
             return int(std::lower_bound(doc.map.cbegin(), doc.map.cend(), offset) - doc.map.cbegin());
         };
@@ -121,10 +121,15 @@ struct Pluto {
                 return {};
             if (words.empty())
                 html += "<p>";
-            else
-                html += text.mid(pos, m.capturedStart() - pos).contains('\n') ? "</p><p>" : " ";
+            else if (text.mid(pos, m.capturedStart() - pos).contains('\n')) {
+                ++paragraph;
+                html += "</p><p>";
+            } else {
+                html += " ";
+            }
             pos = m.capturedEnd();
             Word word;
+            word.paragraph = paragraph;
             word.text = m.captured();
             word.start = baseOffset + canonical(m.capturedStart());
             word.end = baseOffset + canonical(pos);
@@ -209,6 +214,8 @@ struct Pluto {
                 double width = qMax(1., fm.horizontalAdvance(w.text));
                 w.cuts << 0.;
                 for (int i = 1; i < w.text.size(); i++) {
+                    if (w.text.at(i).isLowSurrogate())
+                        continue;
                     int approx = qRound(w.rect.width() * fm.horizontalAdvance(w.text.left(i)) / width);
                     int best = approx, cost = INT_MAX;
                     for (int x = qMax(1, approx - 4); x < qMin(w.ink.width(), approx + 5); x++) {
@@ -245,68 +252,74 @@ struct Ink : QQuickImageProvider {
     Ink() : QQuickImageProvider(Image) {}
     QList<Word> words;
     int revision = 0;
-    bool dark = true;
     // Work in 2x alpha space. Only build masks when Qt requests a new texture.
-    static QImage filtered(const QImage &src, bool glow) {
-        const int pad = glow ? 10 : 0;
-        const int W = src.width() + 2 * pad, H = src.height() + 2 * pad;
-        QImage mask(W, H, QImage::Format_Alpha8);
-        mask.fill(0);
-        if (!glow) {
-            for (int y = 0; y < H; y++) {
-                auto dst = mask.scanLine(y);
-                for (int j = qMax(0, y - 2); j <= qMin(H - 1, y + 2); j++) {
-                    auto row = src.constScanLine(j);
-                    for (int x = 0; x < W; x++)
-                        for (int i = qMax(0, x - 2); i <= qMin(W - 1, x + 2); i++)
-                            dst[x] = qMax(dst[x], row[i]);
-                }
-            }
-            return mask;
-        }
-        constexpr float sigma = 3.6f;
-        float kernel[21], sum = 0;
-        for (int i = -10; i <= 10; i++) {
-            kernel[i + 10] = std::exp(-i * i / (2 * sigma * sigma));
-            sum += kernel[i + 10];
-        }
-        for (float &x : kernel)
-            x /= sum;
-        QVector<float> temp(W * H);
-        for (int y = 0; y < src.height(); y++) {
-            auto row = src.constScanLine(y);
-            for (int x = 0; x < src.width(); x++)
-                if (row[x])
-                    for (int i = 0; i < 21; i++)
-                        temp[(y + 10) * W + x + i] += kernel[i] * row[x];
-        }
-        for (int y = 0; y < H; y++) {
+    static QImage stroke(const QImage &src, qreal radius) {
+        QImage mask = src.copy();
+        const int extent = qCeil(radius);
+        for (int y = 0; y < src.height(); ++y) {
             auto dst = mask.scanLine(y);
-            for (int x = 0; x < W; x++) {
-                float a = 0;
-                for (int j = qMax(10, y - 10); j <= qMin(H - 11, y + 10); j++)
-                    a += kernel[10 + j - y] * temp[j * W + x];
-                dst[x] = uchar(qBound(0, qRound(a), 255));
+            for (int j = qMax(0, y - extent); j <= qMin(src.height() - 1, y + extent); ++j) {
+                auto row = src.constScanLine(j);
+                for (int x = 0; x < src.width(); ++x) {
+                    for (int i = qMax(0, x - extent); i <= qMin(src.width() - 1, x + extent); ++i) {
+                        const auto weight = qBound(0., 1. + radius - std::hypot(i - x, j - y), 1.);
+                        dst[x] = qMax(dst[x], uchar(qRound(row[i] * weight)));
+                    }
+                }
             }
         }
         return mask;
     }
+
+    // A CSS shadow's standard deviation is half its blur radius, at twice screen resolution.
+    static QImage shadow(const QImage &src, qreal blur) {
+        const int pad = qCeil(3 * blur);
+        const int width = src.width() + 2 * pad, height = src.height() + 2 * pad;
+        QVector<float> kernel(2 * pad + 1);
+        float sum = 0;
+        for (int i = -pad; i <= pad; ++i) {
+            kernel[i + pad] = std::exp(-i * i / (2 * blur * blur));
+            sum += kernel[i + pad];
+        }
+        for (auto &value : kernel)
+            value /= sum;
+        QVector<float> temp(width * src.height());
+        for (int y = 0; y < src.height(); ++y) {
+            auto row = src.constScanLine(y);
+            for (int x = 0; x < src.width(); ++x)
+                if (row[x])
+                    for (int i = 0; i < kernel.size(); ++i)
+                        temp[y * width + x + i] += kernel[i] * row[x];
+        }
+        QImage mask(width, height, QImage::Format_Alpha8);
+        for (int y = 0; y < height; ++y) {
+            auto dst = mask.scanLine(y);
+            for (int x = 0; x < width; ++x) {
+                float alpha = 0;
+                for (int j = qMax(0, y - 2 * pad); j <= qMin(src.height() - 1, y); ++j)
+                    alpha += kernel[y - j] * temp[j * width + x];
+                dst[x] = uchar(qBound(0, qRound(alpha), 255));
+            }
+        }
+        return mask;
+    }
+
     QImage requestImage(const QString &id, QSize *size, const QSize &) override {
-        auto parts = id.split('/');
-        int index = parts.last().toInt();
-        if (parts.size() != 3 || parts[1].toInt() != revision || index < 0 || index >= words.size())
+        // RGB / mask / radius in hundredths of a pixel / layout revision / word index
+        const auto parts = id.split('/');
+        if (parts.size() != 5 || parts[3].toInt() != revision)
             return {};
-        const auto &w = words.at(index);
-        const auto type = parts.first();
-        bool glow = type == "glow", bold = type == "bold";
-        QColor color(glow                     ? "#ce9450"
-                     : type == "warm"         ? "#f5dcb1"
-                     : type == "gold" || bold ? "#ebbf78"
-                     : type == "dark"         ? "#161719"
-                                              : "#ede7da");
-        if (!dark && type != "dark")
-            color = type == "white" ? "#161719" : type == "warm" ? "#89552a" : "#995800";
-        QImage mask = (glow || bold) ? filtered(w.ink, glow) : w.ink;
+        const int index = parts[4].toInt();
+        const QColor color("#" + parts[0]);
+        if (!color.isValid() || index < 0 || index >= words.size())
+            return {};
+        const auto &source = words.at(index).ink;
+        const qreal radius = parts[2].toInt() / 100.;
+        QImage mask = source;
+        if (parts[1] == "shadow" && radius > 0 && radius <= 14)
+            mask = shadow(source, radius);
+        else if (parts[1] == "stroke" && radius > 0 && radius <= 1.2)
+            mask = stroke(source, radius);
         QImage result(mask.size(), QImage::Format_ARGB32_Premultiplied);
         for (int y = 0; y < mask.height(); y++) {
             auto dst = reinterpret_cast<QRgb *>(result.scanLine(y));
@@ -431,7 +444,7 @@ class PlutoPaper final : public QObject {
         const auto [begin, end] = bounds(*chapter, offset);
         return {{"start", begin}, {"end", end}, {"length", chapter->breaks.last()}};
     }
-    Q_INVOKABLE void layout(QString href, int offset, int width, int px, QString family, bool dark) {
+    Q_INVOKABLE void layout(QString href, int offset, int width, int px, QString family) {
         if (cancelled)
             cancelled->store(true);
         const auto *chapter = chapterFor(href);
@@ -450,12 +463,11 @@ class PlutoPaper final : public QObject {
             doc.map.append(source.map.at(i) - startText);
         auto ticket = cancelled = std::make_shared<std::atomic_bool>(false);
         auto watcher = new QFutureWatcher<QList<Word>>(this);
-        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, ticket, href, begin, dark, width, px] {
+        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, ticket, href, begin, width, px] {
             watcher->deleteLater();
             if (ticket->load())
                 return;
             ink->words = watcher->result();
-            ink->dark = dark;
             ++ink->revision;
             QVariantList pages, rows;
             int page = 0;
@@ -471,6 +483,7 @@ class PlutoPaper final : public QObject {
                     cuts << x;
                 rows << QVariantMap{{"id", i},
                                     {"rev", ink->revision},
+                                    {"paragraph", w.paragraph},
                                     {"start", w.start},
                                     {"end", w.end},
                                     {"x", w.rect.x() * .5},

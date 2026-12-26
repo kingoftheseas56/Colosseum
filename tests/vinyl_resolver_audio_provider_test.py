@@ -1,6 +1,4 @@
 import contextlib
-import io
-import json
 import importlib.util
 from pathlib import Path
 import sys
@@ -22,71 +20,7 @@ class DownloadError(Exception):
     pass
 
 
-class DirectReadingTests(unittest.TestCase):
-    def setUp(self):
-        spec = importlib.util.spec_from_file_location("reading", PROVIDER.with_name("reading.py"))
-        self.reader = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.reader)
-
-    def test_search_normalizes_quotes_and_checks_the_author(self):
-        path = "/j-k-rowling/1301-harry_potter_and_the_philosophers_stone.html"
-        results = Mock(heading="Global Search", links=[path.replace("j-k-rowling", "other"), path])
-        with patch.object(self.reader, "fetch", return_value=results) as fetch:
-            for quote in ("'", "\u2019"):
-                title = "Harry Potter and the Philosopher" + quote + "s Stone"
-                self.assertEqual(self.reader.discover(title, "J.K. Rowling"), ("readfrom.net", path))
-                self.assertTrue(fetch.call_args.args[1].endswith("philosophers+stone"))
-
-    def test_short_title_adds_author_and_falls_back(self):
-        path = "/stephen-king/31695-it.html"
-        results = Mock(heading="Global Search", links=[path])
-        with patch.object(self.reader, "fetch", side_effect=[OSError(), results]) as fetch:
-            self.assertEqual(self.reader.discover("It", "Stephen King"), ("www.bookfrom.net", path))
-            self.assertIn("it+Stephen+King", fetch.call_args.args[1])
-
-    def test_unreachable_is_distinct_from_no_match(self):
-        with patch.object(self.reader, "fetch", side_effect=OSError()):
-            with self.assertRaisesRegex(ValueError, "Could not load"):
-                self.reader.discover("It", "Stephen King")
-        with patch.object(self.reader, "fetch", return_value=Mock(heading="Global Search", links=[])):
-            with self.assertRaisesRegex(ValueError, "no matching"):
-                self.reader.discover("It", "Stephen King")
-
-
 class ResolverAudioTests(unittest.TestCase):
-    def test_read_along_uses_spoken_credits_and_skips_samples(self):
-        search, audio = Mock(), Mock()
-        search.extract_info.return_value = {"entries": [{"id": VIDEO, "duration": 180},
-                                                       {"id": VIDEO, "duration": 23000}]}
-        audio.extract_info.return_value = dict(RESOURCE, description="", automatic_captions={
-            "en-orig": [{"ext": "json3", "url": "https://example.org/captions"}]})
-        credits = "This is Audible. The Fault in Our Stars by John Green, performed by Kate Rudd."
-        audio.urlopen.return_value = io.BytesIO(json.dumps({
-            "events": [{"tStartMs": 1000, "segs": [{"utf8": credits}]}]}).encode())
-        stream = io.BytesIO(b"audio")
-        stream.status = 206
-        with patch.object(provider, "_youtube_dl", side_effect=[
-                contextlib.nullcontext(search), contextlib.nullcontext(audio)]), patch.object(
-                provider.urllib.request, "urlopen", return_value=stream):
-            result = provider.handle({"operation": "youtubeAudiobook", "value": "The Fault in Our Stars"})
-        self.assertEqual(result["videoId"], VIDEO)
-        audio.extract_info.assert_called_once()
-        self.assertFalse(provider._book_credits("Dune", credits))
-        self.assertFalse(provider._book_credits("The Fault in Our Stars", credits + " Preview"))
-        self.assertFalse(provider._book_credits("Dune", "This is Audible. Dune."))
-
-    def test_read_along_refreshes_rejected_address_for_same_video(self):
-        fresh = dict(RESOURCE, url="https://fixture.googlevideo.com/fresh")
-        denied = provider.urllib.error.HTTPError(RESOURCE["url"], 403, "Forbidden", {}, None)
-        stream = io.BytesIO(b"audio")
-        stream.status = 206
-        with patch.object(provider, "resolve", side_effect=[RESOURCE, fresh]) as resolve, patch.object(
-                provider.urllib.request, "urlopen", side_effect=[denied, stream]) as probe:
-            result = provider.handle({"operation": "resolve", "value": VIDEO, "readAlong": True})
-        self.assertEqual(result["url"], fresh["url"])
-        self.assertEqual([c.args[0] for c in resolve.call_args_list], [VIDEO, VIDEO])
-        self.assertEqual([c.args[0].full_url for c in probe.call_args_list], [RESOURCE["url"], fresh["url"]])
-
     def test_valid_audio_uses_one_request(self):
         client = Mock()
         client.extract_info.return_value = RESOURCE
