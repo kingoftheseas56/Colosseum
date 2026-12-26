@@ -21,23 +21,9 @@
 
 #include <memory>
 
-// Normalize a book path to a stable identity for authorization compares: strip a file:///
-// prefix, resolve to the canonical on-disk path when the file exists (collapses '..', native
-// separators, and — on Windows — the real casing), else fall back to a cleaned path. Both the
-// authorized book and every filesRead request pass through this, so a rigged book cannot slip a
-// different file past the check with an alternate spelling of the same-or-other path.
-static QString normalizeBookPath(const QString& raw)
-{
-    QString s = raw;
-    if (s.startsWith(QStringLiteral("file:///"))) s = QUrl(s).toLocalFile();
-    const QString canon = QFileInfo(s).canonicalFilePath();
-    return canon.isEmpty() ? QDir::cleanPath(s) : canon;
-}
-
 Reader2Bridge::Reader2Bridge(QObject* parent) : QObject(parent)
 {
     m_nam = new QNetworkAccessManager(this);
-    m_paperGate = new Reader2PaperGate(this);   // parented to the bridge; lives exactly as long
 }
 
 void Reader2Bridge::bindProfileStoreRuntime(ProfileStoreRuntime* runtime)
@@ -63,10 +49,8 @@ void Reader2Bridge::bindProfileStoreRuntime(ProfileStoreRuntime* runtime)
     m_profileStoresAboutToChange = QObject::connect(
         runtime, &ProfileStoreRuntime::storesAboutToChange,
         this, [this] {
-            // Clear the paper authorization before QML sees the transition. The
-            // QML handler flushes pending writes while m_personalStores still
+            // QML flushes pending writes while m_personalStores still
             // points at the old profile; only then do we seal the route.
-            m_authorizedBook.clear();
             emit personalStateAboutToChange();
             m_personalStores.seal();
             ++m_personalStateGeneration;
@@ -88,7 +72,6 @@ void Reader2Bridge::bindProfileStoreRuntime(ProfileStoreRuntime* runtime)
 
 void Reader2Bridge::beginPersonalStateChange()
 {
-    m_authorizedBook.clear();
     emit personalStateAboutToChange();
     m_personalStores.seal();
     ++m_personalStateGeneration;
@@ -159,76 +142,6 @@ QString Reader2Bridge::personalStateRoot() const
 bool Reader2Bridge::personalStateGenerationIsCurrent(quint64 generation) const
 {
     return !m_personalStores.isSealed() && generation == m_personalStateGeneration;
-}
-
-QObject* Reader2Bridge::paperGate() const
-{
-    return m_paperGate;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Reader2PaperGate — the paper's whole surface (least privilege; see header).
-// Pure delegation: the gate owns no state and adds no behavior.
-// ─────────────────────────────────────────────────────────────────────────────
-
-Reader2PaperGate::Reader2PaperGate(Reader2Bridge* bridge)
-    : QObject(bridge), m_bridge(bridge)
-{
-}
-
-QString Reader2PaperGate::filesRead(const QString& filePath)
-{
-    return m_bridge->filesRead(filePath);
-}
-
-void Reader2PaperGate::paperEvent(const QString& name, const QString& json)
-{
-    m_bridge->paperEvent(name, json);
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// paper-facing
-// ─────────────────────────────────────────────────────────────────────────────
-
-// Returns the file BASE64-encoded, as a QString. QWebChannel marshals a raw
-// QByteArray return value by UTF-8-decoding it into a JS string, which CORRUPTS
-// binary (an .epub's bytes are not valid UTF-8) — base64 is pure ASCII and
-// survives the string transfer intact; the paper's glue atob-decodes it back
-// into bytes (see resources/reader2/paper_glue.js base64ToFile). Same fix as
-// the old reader's BookBridge::filesRead, just returning QString instead of
-// QByteArray at the seam.
-QString Reader2Bridge::filesRead(const QString& filePath)
-{
-    // AUTHORIZATION (hardening): serve ONLY the currently-open book. The paper is untrusted web
-    // content; without this gate a rigged book could ask the bridge for ANY file on disk.
-    // ReaderShell calls setAuthorizedBook(path) before every open; a request for any other path
-    // (or before anything is authorized) is refused. Compare on the normalized/canonical form.
-    if (m_personalStores.isSealed()
-        || m_authorizedBook.isEmpty()
-        || normalizeBookPath(filePath) != m_authorizedBook) {
-        qWarning() << "[reader2] filesRead refused — not the authorized book:" << filePath;
-        return QString();
-    }
-    QString p = filePath;
-    if (p.startsWith(QStringLiteral("file:///"))) p = QUrl(p).toLocalFile();
-    QFile f(p);
-    if (!f.open(QIODevice::ReadOnly)) return QString();
-    return QString::fromLatin1(f.readAll().toBase64());
-}
-
-// Authorize the one book filesRead may serve this open (see header + filesRead above).
-void Reader2Bridge::setAuthorizedBook(const QString& absPath)
-{
-    if (m_personalStores.isSealed()) {
-        m_authorizedBook.clear();
-        return;
-    }
-    m_authorizedBook = normalizeBookPath(absPath);
-}
-
-void Reader2Bridge::paperEvent(const QString& name, const QString& json)
-{
-    emit paperEventReceived(name, json);
 }
 
 // Canonical store key — delegates to BookStores::keyFor, the ONE derivation shared

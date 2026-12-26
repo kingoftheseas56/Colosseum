@@ -156,15 +156,12 @@ int main(int argc, char **argv)
 
     expectedOldRoot = bridge.personalStateRoot();
     expectedOldOwner = QStringLiteral("A");
-    bridge.setAuthorizedBook(bookPath);
-    check(!bridge.filesRead(bookPath).isEmpty(),
-          "account A authorizes the physical book");
     check(runtime.sealAccountProfile(accountA, &error),
           "runtime emits a sealed transition for account A");
     check(oldRouteVisibleDuringAbout,
           "runtime about-to-change exposes the old route before bridge sealing");
-    check(bridge.personalStateSealed() && bridge.filesRead(bookPath).isEmpty(),
-          "runtime sealing clears paper authorization and private access");
+    check(bridge.personalStateSealed() && bridge.progressGet(bookId).isEmpty(),
+          "runtime sealing clears private access");
     const quint64 sealedGeneration = bridge.personalStateGeneration();
     check(sealedGeneration > generationA,
           "runtime sealing advances the reader route generation");
@@ -241,7 +238,6 @@ int main(int argc, char **argv)
                      == QStringLiteral("b-cfi"),
           "late account A bookmark/annotation callbacks cannot mutate runtime account B");
 
-    bridge.setAuthorizedBook(bookPath);
     oldRouteVisibleDuringAbout = false;
     expectedOldRoot = bridge.personalStateRoot();
     expectedOldOwner = QStringLiteral("B");
@@ -259,8 +255,6 @@ int main(int argc, char **argv)
               && bridge.bookmarksGet(bookId).isEmpty()
               && bridge.annotationsGet(bookId).isEmpty(),
           "local-only runtime route is isolated from account B");
-    check(bridge.filesRead(bookPath).isEmpty(),
-          "local-only runtime transition clears account B paper authorization");
 
     check(runtime.activateAccountProfile(accountA, &error),
           "runtime returns to account A after local-only route");
@@ -274,13 +268,11 @@ int main(int argc, char **argv)
                      == QStringLiteral("annotation-a"),
           "runtime return to account A restores only account A reader state");
 
-    bridge.setAuthorizedBook(bookPath);
     bridge.bindProfileStoreRuntime(nullptr);
     check(bridge.personalStateSealed(),
           "losing the runtime seals Reader2 instead of reopening legacy state");
-    check(bridge.filesRead(bookPath).isEmpty()
-              && bridge.progressGet(bookId).isEmpty(),
-          "runtime loss refuses paper and private store access");
+    check(bridge.progressGet(bookId).isEmpty(),
+          "runtime loss refuses private store access");
     check(aboutCount > 0 && changedCount > 0,
           "production runtime binding delivered lifecycle signals");
 

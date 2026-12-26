@@ -1,11 +1,18 @@
-// Developer-only PlutoBook 0.21 C ABI. The opt-in directory contains the library
-// and its fontconfig folder. Never search PATH or load a book-supplied library.
 #include "EpubTextIndexer.h"
-#include "LiveNarration.h"
+#include <QCoreApplication>
+#include <QQmlComponent>
+#include <QUrl>
+#ifdef Q_OS_WIN
+#include <QLibrary>
+#else
+#include <plutobook.h>
+#endif
+#ifdef Q_OS_ANDROID
+bool initializeAndroidReaderResources();
+#endif
 #include <QDir>
 #include <QFontMetricsF>
 #include <QFutureWatcher>
-#include <QLibrary>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickImageProvider>
@@ -23,63 +30,76 @@ struct Word {
     QList<qreal> cuts;
 };
 struct Pluto {
-    struct Size {
-        float width, height;
-    };
-    struct Margins {
-        float top, right, bottom, left;
-    };
+#ifdef Q_OS_WIN
+    // Reader4 ships a statically linked PlutoBook and exports this C ABI.
+    // Use the packaged module from the application directory.
+    struct Size { float width, height; };
+    struct Margins { float top, right, bottom, left; };
+    using Book = void;
+    using Canvas = void;
+    using Media = int;
+    using Format = int;
+    static constexpr Media screen = 1;
+    static constexpr Format argb = 0;
     QLibrary lib;
-    void *(*create)(Size, Margins, int) = nullptr;
-    void (*destroy)(void *) = nullptr;
-    bool (*load_html)(void *, const char *, int, const char *, const char *, const char *) = nullptr;
-    unsigned (*get_page_count)(const void *) = nullptr;
-    void *(*image_canvas_create)(int, int, int) = nullptr;
-    void (*canvas_destroy)(void *) = nullptr;
-    void (*canvas_scale)(void *, float, float) = nullptr;
-    void (*render_page)(const void *, void *, unsigned) = nullptr;
-    void (*canvas_flush)(void *) = nullptr;
-    unsigned char *(*image_canvas_get_data)(const void *) = nullptr;
-    void (*set_fontconfig_path)(const char *) = nullptr;
-    bool init(QDir dir) {
-        lib.setFileName(dir.filePath("plutobook"));
+#define PLUTO_API(result, name, args) result (*name) args = nullptr
+#else
+    using Size = plutobook_page_size_t;
+    using Margins = plutobook_page_margins_t;
+    using Book = plutobook_t;
+    using Canvas = plutobook_canvas_t;
+    using Media = plutobook_media_type_t;
+    using Format = plutobook_image_format_t;
+    static constexpr Media screen = PLUTOBOOK_MEDIA_TYPE_SCREEN;
+    static constexpr Format argb = PLUTOBOOK_IMAGE_FORMAT_ARGB32;
+#define PLUTO_API(result, name, args) static constexpr auto name = plutobook_##name
+#endif
+    PLUTO_API(Book *, create, (Size, Margins, Media));
+    PLUTO_API(void, destroy, (Book *));
+    PLUTO_API(bool, load_html, (Book *, const char *, int, const char *, const char *, const char *));
+    PLUTO_API(unsigned, get_page_count, (const Book *));
+    PLUTO_API(Canvas *, image_canvas_create, (int, int, Format));
+    PLUTO_API(void, canvas_destroy, (Canvas *));
+    PLUTO_API(void, canvas_scale, (Canvas *, float, float));
+    PLUTO_API(void, render_page, (const Book *, Canvas *, unsigned));
+    PLUTO_API(void, canvas_flush, (Canvas *));
+    PLUTO_API(unsigned char *, image_canvas_get_data, (const Canvas *));
+    PLUTO_API(int, image_canvas_get_stride, (const Canvas *));
+#undef PLUTO_API
+
+    bool init(QQmlEngine &engine) {
+#ifdef Q_OS_WIN
+        lib.setFileName(QDir(QCoreApplication::applicationDirPath()).filePath("Reader4/ReaderPlugin.dll"));
         if (!lib.load())
             return false;
-        if (!(create = reinterpret_cast<decltype(create)>(lib.resolve("plutobook_create"))))
-            return false;
-        if (!(destroy = reinterpret_cast<decltype(destroy)>(lib.resolve("plutobook_destroy"))))
-            return false;
-        if (!(load_html = reinterpret_cast<decltype(load_html)>(lib.resolve("plutobook_load_html"))))
-            return false;
-        if (!(get_page_count =
-                  reinterpret_cast<decltype(get_page_count)>(lib.resolve("plutobook_get_page_count"))))
-            return false;
-        if (!(image_canvas_create = reinterpret_cast<decltype(image_canvas_create)>(
-                  lib.resolve("plutobook_image_canvas_create"))))
-            return false;
-        if (!(canvas_destroy =
-                  reinterpret_cast<decltype(canvas_destroy)>(lib.resolve("plutobook_canvas_destroy"))))
-            return false;
-        if (!(canvas_scale =
-                  reinterpret_cast<decltype(canvas_scale)>(lib.resolve("plutobook_canvas_scale"))))
-            return false;
-        if (!(render_page =
-                  reinterpret_cast<decltype(render_page)>(lib.resolve("plutobook_render_page"))))
-            return false;
-        if (!(canvas_flush =
-                  reinterpret_cast<decltype(canvas_flush)>(lib.resolve("plutobook_canvas_flush"))))
-            return false;
-        if (!(image_canvas_get_data = reinterpret_cast<decltype(image_canvas_get_data)>(
-                  lib.resolve("plutobook_image_canvas_get_data"))))
-            return false;
-        if (!(set_fontconfig_path = reinterpret_cast<decltype(set_fontconfig_path)>(
-                  lib.resolve("plutobook_set_fontconfig_path"))))
-            return false;
-        set_fontconfig_path(QDir::toNativeSeparators(dir.filePath("fontconfig")).toUtf8().constData());
+#define RESOLVE_PLUTO(name) if (!(name = reinterpret_cast<decltype(name)>(lib.resolve("plutobook_" #name)))) return false
+        RESOLVE_PLUTO(create);
+        RESOLVE_PLUTO(destroy);
+        RESOLVE_PLUTO(load_html);
+        RESOLVE_PLUTO(get_page_count);
+        RESOLVE_PLUTO(image_canvas_create);
+        RESOLVE_PLUTO(canvas_destroy);
+        RESOLVE_PLUTO(canvas_scale);
+        RESOLVE_PLUTO(render_page);
+        RESOLVE_PLUTO(canvas_flush);
+        RESOLVE_PLUTO(image_canvas_get_data);
+        RESOLVE_PLUTO(image_canvas_get_stride);
+#undef RESOLVE_PLUTO
+        // Register the module so its packaged fonts and ICU data are configured.
+        QQmlComponent module(&engine);
+        module.setData("import QtQml\nimport Reader4 1.0\nQtObject {}", QUrl());
+        return module.isReady();
+#elif defined(Q_OS_ANDROID)
+        Q_UNUSED(engine);
+        return initializeAndroidReaderResources();
+#else
+        Q_UNUSED(engine);
         return true;
+#endif
     }
+
     QList<Word> render(const alignment::SpineDocument &doc, int width, int px, QString family,
-                       const std::shared_ptr<std::atomic_bool> &cancelled) {
+                       const std::shared_ptr<std::atomic_bool> &cancelled, int baseOffset) {
         const auto &text = doc.displaySource;
         if (text.isEmpty() || text.size() > 150000)
             return {};
@@ -106,8 +126,8 @@ struct Pluto {
             pos = m.capturedEnd();
             Word word;
             word.text = m.captured();
-            word.start = canonical(m.capturedStart());
-            word.end = canonical(pos);
+            word.start = baseOffset + canonical(m.capturedStart());
+            word.end = baseOffset + canonical(pos);
             words.append(word);
             html += QString("<span style=\"background:#ff%1\">%2</span>")
                         .arg(words.size(), 4, 16, QChar('0'))
@@ -118,7 +138,7 @@ struct Pluto {
             return {};
         int W = width * 2, H = 1280;
         qint64 maskBytes = 0;
-        auto book = create({W * .375f, H * .375f}, {0, 0, 0, 0}, 0);
+        auto book = create({W * .375f, H * .375f}, {0, 0, 0, 0}, screen);
         if (!book || !load_html(book, bytes.data(), int(bytes.size()), "", "", "")) {
             if (book)
                 destroy(book);
@@ -133,7 +153,7 @@ struct Pluto {
                 destroy(book);
                 return {};
             }
-            auto canvas = image_canvas_create(W, H, 0);
+            auto canvas = image_canvas_create(W, H, argb);
             if (!canvas) {
                 destroy(book);
                 return {};
@@ -141,7 +161,8 @@ struct Pluto {
             canvas_scale(canvas, 2, 2);
             render_page(book, canvas, n);
             canvas_flush(canvas);
-            QImage page(image_canvas_get_data(canvas), W, H, QImage::Format_ARGB32);
+            QImage page(image_canvas_get_data(canvas), W, H,
+                        image_canvas_get_stride(canvas), QImage::Format_ARGB32);
             if (page.isNull()) {
                 canvas_destroy(canvas);
                 destroy(book);
@@ -301,19 +322,48 @@ struct Ink : QQuickImageProvider {
 
 class PlutoPaper final : public QObject {
     Q_OBJECT
-    LiveNarration *live;
+    QQmlEngine &engine;
     Ink *ink;
     std::shared_ptr<Pluto> api;
     std::shared_ptr<std::atomic_bool> cancelled;
-    alignment::SpineDocument doc;
+    struct Chapter {
+        alignment::SpineDocument text;
+        QList<int> breaks;
+    };
+    QList<Chapter> chapters;
+
+    const Chapter *chapterFor(const QString &href) const {
+        auto it = std::find_if(chapters.cbegin(), chapters.cend(),
+                               [&href](const auto &chapter) { return chapter.text.href == href; });
+        return it == chapters.cend() ? nullptr : &*it;
+    }
+    static QPair<int, int> bounds(const Chapter &chapter, int offset) {
+        const auto &breaks = chapter.breaks;
+        offset = qBound(0, offset, breaks.last() - 1);
+        auto end = std::upper_bound(breaks.cbegin(), breaks.cend(), offset);
+        return {*(end - 1), *end};
+    }
+    static QList<int> sectionBreaks(const QString &text) {
+        // Keep each batch of word textures bounded even for a single-spine EPUB.
+        QList<int> result{0};
+        static constexpr int sectionSize = 8000;
+        while (text.size() - result.last() > sectionSize) {
+            const int after = result.last() + sectionSize;
+            const int space = text.lastIndexOf(u' ', after);
+            result.append(space > result.last() ? space + 1 : after);
+        }
+        result.append(text.size());
+        return result;
+    }
+    quint64 publication = 0;
+    bool initialized = false;
     QThreadPool pool;
 
   public:
-    PlutoPaper(QQmlEngine &engine, LiveNarration *session, std::shared_ptr<Pluto> runtime)
-        : QObject(&engine), live(session), ink(new Ink), api(runtime) {
+    explicit PlutoPaper(QQmlEngine &engine)
+        : QObject(&engine), engine(engine), ink(new Ink), api(std::make_shared<Pluto>()) {
         pool.setMaxThreadCount(1);
         engine.addImageProvider("plutoink", ink);
-        connect(live, &LiveNarration::paintRequested, this, [this] { doc = live->currentProse(); });
     }
     ~PlutoPaper() override {
         if (cancelled)
@@ -322,32 +372,85 @@ class PlutoPaper final : public QObject {
     Q_INVOKABLE void reset() {
         if (cancelled)
             cancelled->store(true);
-        doc = {};
+        ++publication;
+        chapters.clear();
         ink->words.clear();
         ++ink->revision;
+    }
+    Q_INVOKABLE void open(const QString &path) {
+        reset();
+        if (!initialized)
+            initialized = api->init(engine);
+        if (!initialized) {
+            emit opened({}, {}, {}, tr("The PlutoBook runtime could not be loaded."));
+            return;
+        }
+        const auto request = publication;
+        auto watcher = new QFutureWatcher<alignment::EpubIndex>(this);
+        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, request] {
+            watcher->deleteLater();
+            if (publication != request)
+                return;
+            auto index = watcher->result();
+            QVariantList contents;
+            if (index.ok) {
+                for (auto &chapter : index.documents) {
+                    if (chapter.canonical.isEmpty())
+                        continue;
+                    contents.append(QVariantMap{{"href", chapter.href}, {"label", chapter.label},
+                                                {"length", chapter.canonical.size()}});
+                    const auto breaks = sectionBreaks(chapter.canonical);
+                    chapters.append(Chapter{std::move(chapter), breaks});
+                }
+            }
+            emit opened(contents, index.title, index.author,
+                        contents.isEmpty() ? tr("This EPUB has no readable prose.") : QString());
+        });
+        const auto url = QUrl(path);
+        const QString local = url.isLocalFile() ? url.toLocalFile() : path;
+        watcher->setFuture(QtConcurrent::run(&pool, [local] { return alignment::EpubTextIndexer().index(local); }));
     }
     Q_INVOKABLE QVariantMap locate(int offset) const {
         const auto &words = ink->words;
         auto it = std::lower_bound(words.cbegin(), words.cend(), offset,
                                    [](const Word &word, int at) { return word.end <= at; });
-        if (it == words.cend() || it->start > offset)
+        if (words.isEmpty())
             return {};
+        if (it == words.cend())
+            --it;
         return {{"id", int(it - words.cbegin())},
                 {"y", it->page * 640 + it->rect.y() * .5},
                 {"x", it->rect.x() * .5},
                 {"w", it->rect.width() * .5},
                 {"h", it->rect.height() * .5}};
     }
-    Q_INVOKABLE void layout(QString href, int width, int px, QString family, bool dark) {
+    Q_INVOKABLE QVariantMap section(const QString &href, int offset) const {
+        const auto *chapter = chapterFor(href);
+        if (!chapter)
+            return {};
+        const auto [begin, end] = bounds(*chapter, offset);
+        return {{"start", begin}, {"end", end}, {"length", chapter->breaks.last()}};
+    }
+    Q_INVOKABLE void layout(QString href, int offset, int width, int px, QString family, bool dark) {
         if (cancelled)
             cancelled->store(true);
-        if (doc.href != href || width < 160 || width > 2000 || px < 10 || px > 48) {
-            emit ready({});
+        const auto *chapter = chapterFor(href);
+        if (!chapter || width < 160 || width > 2000 || px < 10 || px > 48) {
+            emit ready(href, -1, {});
             return;
         }
+        const auto [begin, end] = bounds(*chapter, offset);
+        const auto &source = chapter->text;
+        const int startText = source.map.at(begin);
+        const qsizetype endText = end == source.map.size() ? source.displaySource.size() : source.map.at(end);
+        alignment::SpineDocument doc;
+        doc.displaySource = source.displaySource.mid(startText, endText - startText);
+        doc.map.reserve(end - begin);
+        for (int i = begin; i < end; ++i)
+            doc.map.append(source.map.at(i) - startText);
         auto ticket = cancelled = std::make_shared<std::atomic_bool>(false);
         auto watcher = new QFutureWatcher<QList<Word>>(this);
-        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, ticket, dark, width, px] {
+        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, ticket, href, begin, dark, width, px] {
             watcher->deleteLater();
             if (ticket->load())
                 return;
@@ -380,29 +483,20 @@ class PlutoPaper final : public QObject {
                 pages.append(QVariant(rows));
             qInfo() << "PlutoBook Read Along" << width << px << "words" << ink->words.size() << "pages"
                     << pages.size();
-            emit ready(pages);
+            emit ready(href, begin, pages);
         });
         watcher->setFuture(
-            QtConcurrent::run(&pool, [runtime = api, ticket, chapter = doc, width, px, family] {
+            QtConcurrent::run(&pool, [runtime = api, ticket, chapter = std::move(doc), begin, width, px, family] {
                 return runtime->render(chapter, width, px, family == "Literata" ? "Literata" : "Georgia",
-                                       ticket);
+                                       ticket, begin);
             }));
     }
   signals:
-    void ready(QVariantList pages);
+    void opened(QVariantList chapters, QString title, QString author, QString error);
+    void ready(QString href, int start, QVariantList pages);
 };
 } // namespace
-void installPlutoPaper(QQmlEngine &engine, LiveNarration *live) {
-    QString path = qEnvironmentVariable("COLOSSEUM_PLUTOBOOK_READALONG");
-    if (path.isEmpty())
-        return;
-    auto runtime = std::make_shared<Pluto>();
-    QDir dir(path);
-    if (!dir.isAbsolute() || !dir.exists("fontconfig") || !runtime->init(dir)) {
-        qWarning() << "PlutoBook Read Along unavailable, using shared publication view" << runtime->lib.errorString();
-        return;
-    }
-    engine.rootContext()->setContextProperty("PlutoReadAlong", new PlutoPaper(engine, live, runtime));
-    qInfo() << "PlutoBook Read Along enabled";
+void installPlutoPaper(QQmlEngine &engine) {
+    engine.rootContext()->setContextProperty("PlutoReadAlong", new PlutoPaper(engine));
 }
 #include "PlutoPaper.moc"

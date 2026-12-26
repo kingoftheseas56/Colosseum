@@ -65,7 +65,7 @@ class AndroidRuntimeBundleTest(unittest.TestCase):
     def test_actual_staged_sources_exclude_desktop_implementations(self):
         self.assertEqual([], qml_policy_failures(self.files))
         self.assertTrue((self.runtime / "qml/Main.qml").is_file())
-        self.assertTrue((self.runtime / "qml/reader2/AndroidPaper.qml").is_file())
+        self.assertTrue((self.runtime / "qml/reader2/PlutoSurface.qml").is_file())
         self.assertEqual((ROOT / "qml/Main.qml").read_bytes(),
                          (self.runtime / "qml/Main.qml").read_bytes())
 
@@ -84,7 +84,15 @@ class AndroidRuntimeBundleTest(unittest.TestCase):
         self.assertFalse((self.runtime / "qml/+android/LocalIdentityDialog.qml").exists())
         self.assertEqual((ROOT / "qml/LocalIdentityDialog.qml").read_bytes(),
                          (self.runtime / "qml/LocalIdentityDialog.qml").read_bytes())
-        self.assertTrue((self.runtime / "qml/reader2/AndroidPaper.qml").is_file())
+        self.assertTrue((self.runtime / "qml/reader2/PlutoSurface.qml").is_file())
+
+    def test_read_along_packages_papers_without_browser_assets(self):
+        papers = self.runtime.parent / "reader2"
+        self.assertTrue((papers / "parchment.jpg").is_file())
+        self.assertTrue((papers / "papers/obsidian.jpg").is_file())
+        self.assertEqual({".jpg"}, {asset.suffix for asset in papers.rglob("*") if asset.is_file()})
+        for name in ("ReaderPaper.qml", "AndroidPaper.qml", "Paper.qml"):
+            self.assertFalse((self.runtime / "qml/reader2" / name).exists())
 
     def test_coming_soon_desktop_worlds_are_absent(self):
         self.assertTrue((self.runtime / "qml/vinyl/VinylHomeWidget.qml").is_file())

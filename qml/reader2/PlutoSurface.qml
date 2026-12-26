@@ -1,22 +1,19 @@
 import QtQuick
 import "Reader2Logic.js" as Logic
 
-// Only instantiated by the development Read Along switch. The shared publication view continues to
-// own location/CFI events while this view follows the same canonical offsets.
+// The cinematic page is driven by the same canonical text as narration.
 Rectangle {
     id: root
     objectName: "plutoReadAlongSurface"
     property var prefs
     property int pixels
-    property bool matching: false
     property bool waitingForPage: true
-    // Unmatched introductions and unsupported layouts must still allow
-    // playback and the original reader. Never wait indefinitely for a cue.
-    Timer {
-        interval: 5000
-        running: root.waitingForPage && !root.matching
-        onTriggered: root.waitingForPage = false
-    }
+    property int anchor: 0
+    property var section: ({})
+    property string cause: "programmatic"
+    signal relocated(int offset, int page, int pageCount, string cause)
+    signal layoutFailed()
+    signal chapterStep(int direction)
     property bool paused
     property bool detached
     signal seek(var location)
@@ -35,7 +32,7 @@ Rectangle {
     readonly property var stock: Logic.narrationStock(prefs?.paper)
     readonly property bool dark: stock.dark
     readonly property color gold: dark ? "#ebbf78" : "#995800"
-    readonly property int pageWidth: Math.max(160, Math.min(Math.floor(width * .88), pixels * 36))
+    readonly property int pageWidth: Math.max(160, Math.min(Math.floor(width * .88), Math.min(2000, pixels * 36)))
     readonly property int active: current && !resting ? current.id : -1
     readonly property int effect: ["Underline","Ink","Focus","Breathe","Magnetic","Ripple","Typewriter"].indexOf(prefs?.motion || "Magnetic")
     readonly property real p: Math.min(1, elapsed / Math.max(1, cue?.durationMs || 1))
@@ -49,9 +46,11 @@ Rectangle {
         fillMode: Image.Tile
         source: {
             const paper = root.prefs?.paper
-            if (paper === "parchment") return Qt.resolvedUrl("../../resources/reader2/parchment.jpg")
+            const folder = Qt.platform.os === "android" ? "assets:/reader2/"
+                : Qt.resolvedUrl("../../resources/reader2/").toString()
+            if (paper === "parchment") return folder + "parchment.jpg"
             if (paper !== "glossy" && Logic.readAlongPapers.includes(paper))
-                return Qt.resolvedUrl("../../resources/reader2/papers/" + paper + ".jpg")
+                return folder + "papers/" + paper + ".jpg"
             return ""
         }
     }
@@ -65,46 +64,69 @@ Rectangle {
             GradientStop { position: 1; color: "#228392ae" }
         }
     }
-    visible: pages.length > 0 && current !== null
     clip: true
-    function paint(value) {
+    function reset() {
+        reflow.stop()
+        scroll.stop()
+        href = ""
+        section = ({})
+        pages = []
+        current = null
+        previous = null
+        cue = null
+        sentence = null
+        resting = true
+        waitingForPage = true
+        PlutoReadAlong.reset()
+    }
+    function openChapter(path, offset, reason) {
+        cue = null
+        sentence = null
+        resting = true
+        anchor = offset
+        cause = reason
+        if (contains(path, offset) && pages.length) {
+            goTo(anchor, cause)
+            return
+        }
+        href = path
+        section = PlutoReadAlong.section(path, offset)
+        waitingForPage = true
+        current = null
+        previous = null
+        pages = []
+        scroll.stop()
+        reflow.restart()
+    }
+    function contains(path, offset) {
+        return href === path && offset >= section.start && offset < section.end
+    }
+    function paint(value, force) {
+        if (detached) return
+        if (!contains(value.spineHref, value.word.start))
+            openChapter(value.spineHref, value.word.start, "narration")
+        anchor = value.word.start
+        cause = "narration"
         cue = value
         sentence = value.sentence
         resting = false
         elapsed = 0
-        if (href !== value.spineHref) {
-            href = value.spineHref
-            waitingForPage = true
-            pages = []
-            current = null
-            reflow.stop()
-            // The QML handler and native chapter capture share paintRequested.
-            // Wait until both have returned before requesting the new layout.
-            Qt.callLater(root.render)
-        } else if (pages.length) {
-            follow(false)
-        }
+        if (!waitingForPage && pages.length) follow(force)
     }
     function render() {
-        if (href && prefs)
-            PlutoReadAlong.layout(href, pageWidth, pixels, prefs.typeface, dark)
-    }
-    function follow(force) {
-        if (!cue) return
-        previous = force ? null : current
-        const next = PlutoReadAlong.locate(cue.word.start)
-        // A missing range should rest the highlight, not uncover the browser.
-        if (next.id === undefined) {
-            resting = true
-            return
+        if (href && prefs) {
+            waitingForPage = true
+            PlutoReadAlong.layout(href, anchor, pageWidth, pixels, prefs.typeface, dark)
         }
-        current = next
-        waitingForPage = false
-        if (!current || detached) return
-        const offset = current.y - list.contentY
+    }
+    function report(offset, y, reason) {
+        relocated(offset, Math.floor(Math.max(0, y) / 640), pages.length, reason)
+    }
+    function scrollToWord(word, force) {
+        const offset = word.y - list.contentY
         if (force || offset < height*.24 || offset > height*.64) {
             const target = Math.max(-list.headerItem.height,
-                          Math.min(current.y-height*.42, pages.length*640+list.footerItem.height-height))
+                Math.min(word.y-height*.42, pages.length*640+list.footerItem.height-height))
             scroll.stop()
             if (force || Math.abs(target-list.contentY)>height) list.contentY = target
             else {
@@ -113,19 +135,73 @@ Rectangle {
             }
         }
     }
+    function goTo(offset, reason) {
+        const word = PlutoReadAlong.locate(offset)
+        if (word.id === undefined) return
+        if (offset <= section.start)
+            list.contentY = -list.headerItem.height
+        else
+            scrollToWord(word, true)
+        report(offset, word.y, reason)
+    }
+    function follow(force) {
+        if (!cue || detached) return
+        previous = force ? null : current
+        const next = PlutoReadAlong.locate(cue.word.start)
+        if (next.id === undefined) {
+            resting = true
+            return
+        }
+        current = next
+        scrollToWord(current, force)
+        report(cue.word.start, next.y, "narration")
+    }
+    function reportScroll() {
+        if (waitingForPage || !pages.length) return
+        const y = Math.max(0, list.contentY + height * .24)
+        const page = Math.min(pages.length - 1, Math.floor(y / 640))
+        const rows = pages[page]
+        if (!rows?.length) return
+        const row = rows.find(word => word.y + word.h >= y - page * 640) || rows[rows.length - 1]
+        anchor = row.start
+        cause = "manual"
+        report(anchor, y, cause)
+    }
+    function step(direction) {
+        if (waitingForPage || !pages.length) return
+        if ((direction < 0 && list.atYBeginning) || (direction > 0 && list.atYEnd)) {
+            const next = direction > 0 ? section.end : section.start - 1
+            if (next >= 0 && next < section.length) {
+                detach()
+                openChapter(href, next, "manual")
+            } else {
+                chapterStep(direction)
+            }
+            return
+        }
+        detach()
+        scroll.stop()
+        list.contentY = Math.max(-list.headerItem.height,
+            Math.min(list.contentY + direction * height * .8, pages.length * 640 + list.footerItem.height - height))
+        reportScroll()
+    }
     function jump(row) {
         seek({spineHref:href, canonicalStart:row.start, canonicalEnd:row.end})
     }
     Component.onDestruction: PlutoReadAlong.reset()
     Connections {
         target: PlutoReadAlong
-        function onReady(rows) {
+        function onReady(href, start, rows) {
+            if (href !== root.href || (start >= 0 && start !== root.section.start)) return
             root.pages = rows
-            if (rows.length) root.follow(true)
-            else {
-                root.current = null
-                root.waitingForPage = false
+            root.current = null
+            root.waitingForPage = false
+            if (!rows.length) {
+                root.layoutFailed()
+                return
             }
+            if (root.cue && !root.detached) root.follow(true)
+            else root.goTo(root.anchor, root.cause)
         }
     }
     Timer { id: reflow; interval: 180; onTriggered: root.render() }
@@ -134,15 +210,16 @@ Rectangle {
     onDarkChanged: reflow.restart()
     readonly property string family: prefs?.typeface || "Georgia"
     onFamilyChanged: reflow.restart()
-    onHeightChanged: if (current) follow(true)
+    onHeightChanged: if (current && !detached) follow(true)
     FrameAnimation {
-        running: root.visible && !root.paused && !root.detached && !root.resting
+        running: !!root.current && !!root.cue && !root.paused && !root.detached && !root.resting
         onTriggered: {
             root.elapsed += frameTime * 1000
             if (root.elapsed > root.cue.durationMs + 430) root.resting = true
         }
     }
     NumberAnimation { id: scroll; target: list; property: "contentY"; duration: 330; easing.type: Easing.OutCubic }
+    activeFocusOnTab: true
     HoverHandler { onPointChanged: root.wake() }
     TapHandler { onDoubleTapped: root.toggle() }
     ListView {
@@ -156,6 +233,7 @@ Rectangle {
             scroll.stop()
             root.detach()
         }
+        onMovementEnded: root.reportScroll()
         delegate: Item {
             id: sheet
             required property var modelData

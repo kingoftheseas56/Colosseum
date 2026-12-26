@@ -9,7 +9,13 @@ if(NOT _model_hash STREQUAL "79b0aeafd305ba663a399251e61b3f98be608f16edefa40b73b
 endif()
 configure_file("${_pack}/cavaalign.onnx"
     "${COLOSSEUM_ANDROID_PACKAGE_DIR}/assets/readalong/cavaalign.onnx" COPYONLY)
-target_sources(colosseum PRIVATE alignment/LiveNarration.cpp alignment/LiveNarration.h
+if(NOT COLOSSEUM_PLUTOBOOK_BUILD)
+    message(FATAL_ERROR "Native Android Read Along requires the packaged PlutoBook build.")
+endif()
+set_property(SOURCE alignment/PlutoPaper.cpp APPEND PROPERTY
+    INCLUDE_DIRECTORIES "${COLOSSEUM_PLUTOBOOK_SOURCE}/include;${COLOSSEUM_PLUTOBOOK_BUILD}/include")
+set_property(SOURCE alignment/PlutoPaper.cpp APPEND PROPERTY COMPILE_DEFINITIONS PLUTOBOOK_BUILD_STATIC)
+target_sources(colosseum PRIVATE alignment/PlutoPaper.cpp alignment/LiveNarration.cpp alignment/LiveNarration.h
     alignment/EpubTextIndexer.cpp alignment/EpubTextIndexer.h alignment/AndroidNarrationAudio.h)
 set_property(SOURCE main.cpp APPEND PROPERTY COMPILE_DEFINITIONS COLOSSEUM_CAVAALIGN)
 set_property(SOURCE alignment/LiveNarration.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${_pack}/headers")

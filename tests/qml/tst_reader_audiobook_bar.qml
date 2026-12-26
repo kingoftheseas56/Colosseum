@@ -12,8 +12,16 @@ TestCase {
     property var chrome
     property var stub
     property alias bridge: fakeBridge
-    property var progress: ({get: function(kind, key) { return {resume: {fileIndex: 0}} }})
+    property var progress: ({get: function(kind, key) { return {resume: {fileIndex: 0}} }, record: function(entry) {} })
     property alias controller: controller
+    property alias plutoBackend: plutoBackend
+    QtObject {
+        id: plutoBackend
+        signal opened(var chapters, string title, string author, string error)
+        function open(path) {
+            opened([{href:"chapter.xhtml", length:200, label:"Unity"}], "The Way of Kings", "", "")
+        }
+    }
     QtObject {
         id: controller
         property bool available: true
@@ -48,6 +56,7 @@ TestCase {
         property var places: null
         function progressGet(id) { return places ? places(id) : {reader4: {preferences: JSON.stringify({theme:"glossy"})}} }
         function settingsSaveForGeneration(all, generation) {}
+        function progressSaveForGeneration(id, entry, generation) {}
         function bookKey(path) { return path }
         property bool personalStateSealed: false
         property int personalStateGeneration: 0
@@ -109,7 +118,28 @@ TestCase {
             .replace(/\bProgress\b/g, "tc.progress")
             .replace(/\bReadAlong\b/g, "tc.controller")
             .replace(/\bAudiobooks\b/g, "tc.audiobooks")
-            .replace("ReaderPaper {", 'Item { signal paperEvent(string name, var p); property bool running; property bool glueUp: false; property bool readerDebug; property bool covered; property bool automationFocused: false; function setAppearance(a) {} function setReadAlongStyle(s) {} function focusPaper() {} function clearReadAlong() {} function clearSearch() {} function scrub() {} Rectangle { anchors.fill: parent; color: "#eee5d4" } Text { anchors.centerIn: parent; width: 620; text: "12  Unity\\n\\nThe storm had passed in the night, leaving the stone washed clean and the air cold enough to sting. From the terrace, the distant hills almost looked blue beneath the thinning clouds.\\n\\nHe stood for a time without speaking. Below him, the city stirred awake: the muted clang of metal, hurried footsteps, the first voices rising from the market. The world moved forward whether he understood it or not."; wrapMode: Text.WordWrap; font.family: "Georgia"; font.pixelSize: 22; lineHeight: 1.5; color: "#29231c" }')
+            .replace(/\bPlutoReadAlong\b/g, "tc.plutoBackend")
+            .replace("sourceComponent: PlutoSurface {", `sourceComponent: Item {
+                property var prefs; property int pixels; property bool paused; property bool detached
+                property var pages: []
+                property string href: ""
+                property bool resting: false
+                signal relocated(int offset, int page, int count, string cause)
+                signal layoutFailed()
+                signal chapterStep(int direction)
+                signal seek(var location)
+                signal wake()
+                signal toggle()
+                signal detach()
+                function reset() { pages = [] }
+                function openChapter(path, offset, cause) {
+                    href = path
+                    pages = [[]]
+                    relocated(offset, 0, 1, cause)
+                }
+                function paint() {}
+                function step() {}
+            `)
         shell = Qt.createQmlObject(source, win.contentItem, Qt.resolvedUrl("../../qml/reader2/TestReaderShell.qml"))
         verify(shell !== null)
         shell.width = 1280; shell.height = 720
@@ -150,6 +180,26 @@ TestCase {
     }
     // Ordinary reading is Reader 4 and nothing else. When it is not installed, or cannot open the
     // file, the book says so; it does not open in some other reader.
+    function test_readAlongRestoresDetachedPage() {
+        fakeBridge.places = () => ({ readAlongPosition: {href:"chapter.xhtml", offset:27, detached:true} })
+        try {
+            shell.openBook("legacy.epub", "test-recording")
+            verify(shell.readAlongFollowDetached)
+            compare(shell.pendingSave.readAlongPosition.offset, 27)
+        } finally {
+            fakeBridge.places = null
+        }
+    }
+    function test_lostNarrationStaysInPlayer() {
+        shell.openBook("legacy.epub", "test-recording")
+        shell.syncFile = "speech.m4b"
+        stub.paused = false
+        shell.audioPairing = { detached: true }
+        verify(shell.readAlongAvailable)
+        verify(shell.openErrorShown)
+        verify(!shell.nativeReaderActive)
+        verify(stub.paused)
+    }
     function test_ordinaryReadingNeedsReader4() {
         shell.openBook("one.epub")
         verify(!shell.nativeReaderActive)

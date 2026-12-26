@@ -6,7 +6,6 @@
 #include "platform/AndroidWindowModeAdapter.h"
 #include "player/androidmedia3item.h"
 #include "player/androidseekthumbnailer.h"
-#include "reader2/AndroidEbookRenderer.h"
 #include "feedback/AndroidFeedbackBrowser.h"
 
 #include <QDebug>
@@ -85,7 +84,6 @@ bool bootstrapAndroidStartup(const QString &instanceAppData,
 }
 
 void installAndroidEngineBindings(QQmlApplicationEngine *engine,
-                                  Reader2Bridge *reader2Bridge,
                                   QGuiApplication *app) {
     if (!engine)
         return;
@@ -95,9 +93,6 @@ void installAndroidEngineBindings(QQmlApplicationEngine *engine,
 #endif
     engine->rootContext()->setContextProperty(
         QStringLiteral("AndroidFeedbackBrowser"), new AndroidFeedbackBrowser(app));
-    engine->rootContext()->setContextProperty(
-        QStringLiteral("AndroidEbookRenderer"),
-        new AndroidEbookRenderer(reader2Bridge, app));
     auto *windowMode = new AndroidWindowModeAdapter(app);
     engine->rootContext()->setContextProperty(QStringLiteral("WindowMode"), windowMode);
 }

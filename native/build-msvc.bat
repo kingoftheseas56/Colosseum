@@ -2,10 +2,6 @@
 REM ============================================================================
 REM  Colosseum  -  MSVC build (Qt 6.11.1 msvc2022_64 + Ninja)
 REM
-REM  The QtWebEngine path: Colosseum migrated off MinGW to MSVC so it can host
-REM  Tankoban 2's foliate EPUB reader (QWebEngineView + QWebChannel), which only
-REM  builds under Qt WebEngine = MSVC on Windows.  See the homeward-foundry recap.
-REM
 REM  Loads the MSVC 2022 toolchain, configures native\build-msvc, builds it.
 REM  Output -> build-msvc\colosseum-developer.exe   (run it via launch.bat / dev.bat).
 REM ============================================================================

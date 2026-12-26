@@ -70,9 +70,7 @@
 #include "AudioPairingStore.h"
 #ifdef COLOSSEUM_CAVAALIGN
 #include "alignment/LiveNarration.h"
-#ifdef COLOSSEUM_DEVELOPER_EDITION
-void installPlutoPaper(QQmlEngine &, LiveNarration *);
-#endif
+void installPlutoPaper(QQmlEngine &);
 #endif
 #include "account/AccountRuntime.h"
 #include "account/ActivityPlaybackTracker.h"
@@ -474,7 +472,7 @@ int main(int argc, char *argv[]) {
     // mpvqt renders through OpenGL, so the whole Quick scene must use the OpenGL RHI
     // backend (set process-wide, before the QGuiApplication). Proven 2026-06-27 that
     // Colosseum's frosted glass survives this — the player path's one prerequisite.
-    // WebEngine (the foliate EPUB reader) also rides OpenGL: share contexts + init it
+    // WebEngine also uses OpenGL: share contexts + init it
     // before the QGuiApplication, alongside the RHI pick. All three must precede app.
     // Player 2 draws through D3D11 texture sharing and REFUSES to initialise on any other RHI, while
     // mpvqt and WebEngine require OpenGL. Qt picks the RHI once per PROCESS, before QGuiApplication -
@@ -1210,21 +1208,11 @@ int main(int argc, char *argv[]) {
     // dir) exposed to QML as `Comics`. BookDownloader lineage: ONE signed-link
     // file per release post, extracted so MangaReader reads it like a chapter.
     // The FRESH reader's native seam (Task 16 swap): Biblio's reader layer is
-    // qml/reader2/ReaderShell over the vendored Anx foliate paper. QML sees the full
-    // bridge; the paper's QWebChannel gets ONLY its filesRead/paperEvent gate
-    // (Reader2Bridge.paperGate — least privilege). LegacyLocal keeps the old
-    // BookStores files (native/reader/BookStores.h) readable without migration;
-    // account and local-only profiles route new private records to their own roots.
-    //
-    // BookBridge itself was DELETED 2026-08-07: the Task 16 swap replaced its door
-    // (Main.qml loads reader2/ReaderShell), and the one caller it was being kept for
-    // — the standalone audiobook strip — was retired 2026-07-18 (Main.qml:1412). It
-    // had no live caller in qml/, tests/ or native/. BookStores stays: it is shared
-    // storage, not part of the old reader.
+    // Progress and preferences are shared through the profile-scoped book stores.
     auto *reader2Bridge = new Reader2Bridge(&backendServices);
     engine.rootContext()->setContextProperty(QStringLiteral("Reader2Bridge"), reader2Bridge);
 #ifdef Q_OS_ANDROID
-    Colosseum::Platform::installAndroidEngineBindings(&engine, reader2Bridge, &app);
+    Colosseum::Platform::installAndroidEngineBindings(&engine, &app);
 #endif
 
     // From-scratch native Comic Reader backend (Agent 1, plan 2026-07-23, Task 7)
@@ -1604,9 +1592,7 @@ int main(int argc, char *argv[]) {
 #ifdef COLOSSEUM_UNIX_READER
     engine.rootContext()->setContextProperty(QStringLiteral("BuiltinReader4"), true);
 #endif
-#ifdef COLOSSEUM_DEVELOPER_EDITION
-    installPlutoPaper(engine, narration);
-#endif
+    installPlutoPaper(engine);
 #endif
     auto *audiobookMatcher = new AudiobookRecordingMatcher(&backendServices);
     engine.rootContext()->setContextProperty(QStringLiteral("AudiobookRecordingMatcher"), audiobookMatcher);
@@ -2660,7 +2646,7 @@ int main(int argc, char *argv[]) {
 
     // Reader2 private JSON follows the same profile lifecycle as the account-owned
     // stores. The runtime emits storesAboutToChange before destroying the old owner;
-    // Reader2Bridge uses that window to flush/scrub QML, clear paper authorization,
+    // Reader2Bridge uses that window to flush/scrub QML,
     // and seal the old route before storesChanged installs the next profile root.
     reader2Bridge->bindProfileStoreRuntime(accountRuntime->profileStores());
     auto *bookmarkStores = accountRuntime->profileStores();

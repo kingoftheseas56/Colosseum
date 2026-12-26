@@ -41,8 +41,6 @@ jobs:
           set -o pipefail
           bash -e <<'BASH' 2>&1 | tee android-preflight.log
           python tests/test_android_cache_paths.py
-          python tests/test_android_reader_session.py
-          node tests/android_reader_boot_test.mjs
           python tests/test_android_openssl_packaging_contract.py
           python tests/test_android_runtime_bundle.py
           python tests/test_android_feria_contract.py

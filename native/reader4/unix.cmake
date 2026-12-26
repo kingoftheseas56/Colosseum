@@ -6,7 +6,7 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(R4 REQUIRED IMPORTED_TARGET cairo fontconfig freetype2 harfbuzz expat icu-uc icu-i18n zlib)
 include("${r4}/builtin.cmake")
 target_sources(colosseum PRIVATE ${reader4_sources}
-    "${r4}/../alignment/LiveNarration.cpp" "${r4}/../alignment/EpubTextIndexer.cpp")
+    "${r4}/../alignment/PlutoPaper.cpp" "${r4}/../alignment/LiveNarration.cpp" "${r4}/../alignment/EpubTextIndexer.cpp")
 target_compile_definitions(colosseum PRIVATE COLOSSEUM_UNIX_READER COLOSSEUM_CAVAALIGN PLUTOBOOK_BUILD_STATIC)
 target_include_directories(colosseum PRIVATE "${r4}/third_party/lexicon" "${r4}/third_party/spindle"
     "${r4}/../third_party/miniz" "${pack}/pb/include" "${pack}/build/include" "${pack}/ort/include")

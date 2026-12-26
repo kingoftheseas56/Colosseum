@@ -750,6 +750,15 @@ private:
 };
 
 
+#ifdef Q_OS_ANDROID
+// Both native book surfaces require the same packaged fonts and ICU data.
+bool initializeAndroidReaderResources()
+{
+    static const bool ready = initAndroidReader();
+    return ready;
+}
+#endif
+
 bool Reader::open(const QString &path, const QVariantMap &initial)
 {
     auto engine = qmlEngine(this);
@@ -771,8 +780,7 @@ bool Reader::open(const QString &path, const QVariantMap &initial)
     if (!document && (!local.endsWith(".epub",Qt::CaseInsensitive) || !QFileInfo(local).isFile()))
         return false;
 #ifdef Q_OS_ANDROID
-    static const bool ready = initAndroidReader();
-    if (!ready) { qWarning("Reader 4 data initialization failed"); return false; }
+    if (!initializeAndroidReaderResources()) { qWarning("Reader 4 data initialization failed"); return false; }
 #endif
     static int nextId = 0;
     m_provider = "reader4-" + QString::number(++nextId);

@@ -106,8 +106,6 @@ int main(int argc, char** argv)
               == QStringLiteral("legacy-annotation"),
           "legacy route reads preserved annotations JSON");
 
-    bridge.setAuthorizedBook(bookPath);
-    check(!bridge.filesRead(bookPath).isEmpty(), "legacy route authorizes the same physical book");
 
     bridge.useProfilePersonalState(profileA);
     check(lifecycle == QStringList{QStringLiteral("about"), QStringLiteral("changed")},
@@ -120,8 +118,6 @@ int main(int argc, char** argv)
           "account A starts empty instead of copying legacy reader settings");
     check(bridge.bookmarksGet(bookId).isEmpty() && bridge.annotationsGet(bookId).isEmpty(),
           "account A starts without legacy bookmarks or annotations");
-    check(bridge.filesRead(bookPath).isEmpty(),
-          "profile switch clears old paper authorization");
     check(!hasFile(profileA, QStringLiteral("display_names.json")),
           "shared display label is not copied into account A private root");
 
@@ -195,14 +191,10 @@ int main(int argc, char** argv)
               == QStringLiteral("b-cfi"),
           "late account A annotation write/delete cannot mutate account B");
 
-    bridge.setAuthorizedBook(bookPath);
-    check(!bridge.filesRead(bookPath).isEmpty(), "account B can authorize the same book independently");
     bridge.useProfilePersonalState(localProfile);
     check(bridge.progressGet(bookId).isEmpty() && bridge.settingsGet().isEmpty()
               && bridge.bookmarksGet(bookId).isEmpty() && bridge.annotationsGet(bookId).isEmpty(),
           "local-only reader root is isolated from account B");
-    check(bridge.filesRead(bookPath).isEmpty(),
-          "local-only transition clears account B paper authorization");
     bridge.useProfilePersonalState(profileA);
     check(bridge.progressGet(bookId) == progressA && bridge.settingsGet() == settingsA,
           "return to account A restores only account A state");
@@ -218,14 +210,12 @@ int main(int argc, char** argv)
     check(restarted.progressGet(bookId) == progressA && restarted.settingsGet() == settingsA,
           "same profile root survives a bridge restart without cross-profile copy");
 
-    bridge.setAuthorizedBook(bookPath);
     bridge.sealPersonalState();
     const quint64 sealedGeneration = bridge.personalStateGeneration();
     check(bridge.personalStateSealed(), "sealed route reports sealed");
     check(bridge.progressGet(bookId).isEmpty() && bridge.settingsGet().isEmpty()
               && bridge.bookmarksGet(bookId).isEmpty() && bridge.annotationsGet(bookId).isEmpty(),
           "sealed route refuses all reader private reads");
-    check(bridge.filesRead(bookPath).isEmpty(), "sealed route refuses paper file reads");
     bridge.progressSaveForGeneration(bookId,
                                      QJsonObject{{QStringLiteral("owner"), QStringLiteral("sealed")}},
                                      sealedGeneration);

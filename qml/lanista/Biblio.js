@@ -227,7 +227,7 @@ function activeEbook(win) {
 
 // Reader 4 reads; Read Along keeps its own page. Both answer the same questions here.
 function hasPlace(reader) {
-    return reader.bookReady && (reader.lanistaNative ? reader.lanistaNative.indexed : !!reader.lastCfi)
+    return reader.bookReady && (reader.lanistaNative ? reader.lanistaNative.indexed : reader.currentTocIndex >= 0)
 }
 function contentsOf(reader) {
     const native = reader.lanistaNative
@@ -275,18 +275,18 @@ function navigate(win, args) {
     const session = readerTarget(win, args.sessionId)
     if (session.error) return session
     const reader = session.reader
-    const paper = reader ? reader.lanistaPaper : null
+    const player = reader ? reader.lanistaReadAlong : null
     const native = reader ? reader.lanistaNative : null
-    if (!reader || !hasPlace(reader) || (!native && !paper.glueUp))
+    if (!reader || !hasPlace(reader) || (!native && !player))
         return fail("UNAVAILABLE", "The reader has not reported its first position.")
     switch (args.action) {
     case "next":
         if (native) native.step(1)
-        else paper.next()
+        else player.step(1)
         break
     case "previous":
         if (native) native.step(-1)
-        else paper.prev()
+        else player.step(-1)
         break
     case "chapter": {
         if (!Number.isInteger(args.chapter) || args.chapter < 0)
@@ -296,14 +296,14 @@ function navigate(win, args) {
         if (!href || /^[a-z][a-z0-9+.-]*:|^[\\/]/i.test(href))
             return fail("NOT_FOUND", "The ebook has no navigable internal target at that chapter index.")
         if (native) native.jumpTo(row, false)
-        else paper.goTo(href)
+        else reader.navigateReadAlong(href)
         break
     }
     case "fraction":
         if (!Number.isFinite(args.fraction) || args.fraction < 0 || args.fraction > 1)
             return fail("INVALID_ARGUMENT", "A reading fraction from 0 to 1 is required.")
         if (native) native.jumpTo(native.engine.destination(args.fraction), false)
-        else paper.goTo(args.fraction)
+        else reader.navigateReadAlong(args.fraction)
         break
     default:
         return fail("INVALID_ARGUMENT", "Choose next, previous, chapter or fraction.")

@@ -181,7 +181,6 @@ option(COLOSSEUM_DEVELOPER_EDITION "Build the separate Windows Developer Edition
 add_subdirectory(account/credentials)
 add_subdirectory(homeserver)
 if(NOT ANDROID)
-    # Desktop Reader 2 still uses Foliate/Qt WebEngine; Android deliberately has no WebEngine product path.
     find_package(Qt6 REQUIRED COMPONENTS WebEngineQuick WebChannel)
 endif()
 # Cover-delivery fixture does not add Qt Test to the product requirements.
@@ -1196,10 +1195,7 @@ qt_add_resources(colosseum "tankoyomi_resources"
 target_include_directories(colosseum PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} engine player torrent)
 # Optional desktop model pack. Only the C API header is needed at build time.
 if(WIN32 AND EXISTS "${CMAKE_CURRENT_BINARY_DIR}/readalong/onnxruntime_c_api.h")
-    if(COLOSSEUM_DEVELOPER_EDITION)
-        target_sources(colosseum PRIVATE alignment/PlutoPaper.cpp)
-    endif()
-    target_sources(colosseum PRIVATE alignment/LiveNarration.cpp alignment/LiveNarration.h
+    target_sources(colosseum PRIVATE alignment/PlutoPaper.cpp alignment/LiveNarration.cpp alignment/LiveNarration.h
         alignment/EpubTextIndexer.cpp alignment/EpubTextIndexer.h)
     set_property(SOURCE main.cpp APPEND PROPERTY COMPILE_DEFINITIONS COLOSSEUM_CAVAALIGN)
     set_property(SOURCE alignment/LiveNarration.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/readalong")

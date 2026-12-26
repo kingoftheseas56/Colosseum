@@ -29,8 +29,6 @@ target_sources(colosseum PRIVATE
     platform/android/AndroidBootstrap.h
     platform/android/AndroidVinylResolver.h
     platform/android/AndroidVinylResolver.cpp
-    reader2/AndroidEbookRenderer.cpp
-    reader2/AndroidEbookRenderer.h
     player/androidmedia3state.cpp
     player/androidmedia3state.h
     player/androidmedia3item.cpp
@@ -135,7 +133,6 @@ endif()
 file(GLOB_RECURSE COLOSSEUM_ANDROID_QML_FILES CONFIGURE_DEPENDS
     LIST_DIRECTORIES false RELATIVE "${COLOSSEUM_QML_SOURCE_ROOT}"
     "${COLOSSEUM_QML_SOURCE_ROOT}/*")
-list(FILTER COLOSSEUM_ANDROID_QML_FILES EXCLUDE REGEX "^reader2/Paper[.]qml$")
 list(FILTER COLOSSEUM_ANDROID_QML_FILES EXCLUDE REGEX "^player2/")
 list(FILTER COLOSSEUM_ANDROID_QML_FILES EXCLUDE REGEX "^player2host/")
 # Desktop browser/player and local-library worlds are not APK runtime code.
@@ -234,16 +231,11 @@ foreach(_notice IN ITEMS LICENSE THIRD_PARTY_NOTICES.md)
                    "${COLOSSEUM_ANDROID_PACKAGE_DIR}/assets/licenses/${_notice}" COPYONLY)
 endforeach()
 
-# Package only the EPUB publication graph. Desktop decoders stay off Android.
+# Package the native reader and player paper textures.
 set(_reader_root "${CMAKE_CURRENT_SOURCE_DIR}/../resources/reader2")
-# Invalidate files left by earlier configurations of this generated overlay.
-file(REMOVE_RECURSE "${COLOSSEUM_ANDROID_PACKAGE_DIR}/assets/reader2/vendor/foliate-anx")
 set(_reader_assets parchment.jpg papers/papyrus.jpg papers/vellum.jpg papers/washi.jpg papers/laid.jpg
     papers/wove.jpg papers/cream-book.jpg papers/bible.jpg papers/newsprint.jpg papers/pulp.jpg
-    papers/midnight.jpg papers/obsidian.jpg android_paper.html android_boot.js paper_glue.js alignment_text.js
-    epub.js gestures.js view.js vendor/core.js vendor/zip.js vendor/epubjs-LICENSE.txt
-    vendor/dompurify-LICENSE.txt vendor/zip.js-LICENSE.txt
-    prose-motion.js vendor/animejs/anime.umd.min.js vendor/animejs/LICENSE.md)
+    papers/midnight.jpg papers/obsidian.jpg)
 foreach(_reader_asset IN LISTS _reader_assets)
     get_filename_component(_reader_dir "${COLOSSEUM_ANDROID_PACKAGE_DIR}/assets/reader2/${_reader_asset}" DIRECTORY)
     file(MAKE_DIRECTORY "${_reader_dir}")
@@ -259,15 +251,6 @@ if(COLOSSEUM_ANDROID_APPLICATION_ID STREQUAL "world.getcolosseum.app" AND CMAKE_
 endif()
 if(COLOSSEUM_ANDROID_READALONG_DIR)
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/android_readalong.cmake")
-endif()
-
-# The staged qmldir must not advertise the desktop Paper type after its file is excluded.
-set(_android_reader_qmldir "${COLOSSEUM_ANDROID_QML_ROOT}/reader2/qmldir")
-if(EXISTS "${_android_reader_qmldir}")
-    file(READ "${_android_reader_qmldir}" _android_reader_qmldir_text)
-    string(REPLACE "Paper Paper.qml\r\n" "" _android_reader_qmldir_text "${_android_reader_qmldir_text}")
-    string(REPLACE "Paper Paper.qml\n" "" _android_reader_qmldir_text "${_android_reader_qmldir_text}")
-    file(WRITE "${_android_reader_qmldir}" "${_android_reader_qmldir_text}")
 endif()
 
 execute_process(

@@ -1,7 +1,6 @@
 // ReaderShell.qml — the one door every EPUB opens through.
 //
-// Reading is Reader 4 (native/reader4), loaded by nativePaper. Read Along is the publication page
-// (ReaderPaper) under ReaderChrome, painted by the narration. The shell owns what both share: the
+// Reading uses Reader 4. Read Along uses the cinematic PlutoBook surface under ReaderChrome. The shell owns what both share: the
 // book's identity, its saved place, the audiobook pairing and the way out. PDFs use BiblioPdfReader.
 //
 // [Agent 2 (Claude), biblio]
@@ -16,31 +15,31 @@ FocusScope {
     objectName: "bookReaderShell"   // test-only seam: Lanista qml-get reads bookPath/bookReady
     readonly property bool tvReader: shell.Window.window?.televisionMode === true
     readonly property string automationFocusedObject: nativePaper.item?.activeFocus ? "nativeReader"
-        : paper.automationFocused ? paper.objectName : ""
+        : pluto.item?.activeFocus ? pluto.item.objectName : ""
     function focusTvTitleEntry() {
         if (!tvReader) return false
         if (nativePaper.item) nativePaper.item.forceActiveFocus()
-        else if (paper.visible && paper.enabled) paper.focusPaper()
+        else if (pluto.item) pluto.item.forceActiveFocus()
         else return false
         return true
     }
     Keys.onPressed: event => {
-        if (!tvReader || !paper.activeFocus || (event.modifiers & ~Qt.KeypadModifier) || chrome.anyPanelOpen) return
+        if (!pluto.item?.activeFocus || (event.modifiers & ~Qt.KeypadModifier) || chrome.anyPanelOpen) return
         switch (event.key) {
         case Qt.Key_Right:
-        case Qt.Key_Down: paper.next(); break
+        case Qt.Key_Down: pluto.item.step(1); break
         case Qt.Key_Left:
-        case Qt.Key_Up: paper.prev(); break
+        case Qt.Key_Up: pluto.item.step(-1); break
         case Qt.Key_Select:
         case Qt.Key_Enter:
-        case Qt.Key_Return: if (!event.isAutoRepeat) chrome.toggle(); break
+        case Qt.Key_Return: if (!event.isAutoRepeat) shell.audioPlayToggle(); break
+        case Qt.Key_Escape: shell.requestEscape(); break
         default: return
         }
         event.accepted = true
     }
     readonly property bool automationFocusedObjectFullyVisible: !!nativePaper.item?.activeFocus
-        || paper.automationFocused && paper.visible && paper.enabled
-        && paper.width > 0 && paper.height > 0
+        || !!pluto.item?.activeFocus && pluto.item.width > 0 && pluto.item.height > 0
     property string bookPath: ""
     readonly property bool shellWindowed:
         typeof WindowMode !== "undefined" && !!WindowMode.shellWindowed
@@ -62,21 +61,9 @@ FocusScope {
     // quiet. Gates the [shell]/[paper] event tracing (never ships spam).
     property bool readerDebug: false
 
-    // ---- cross-book generation guard (Part B1; reworked in re-review #2) — QML ISSUES the
-    // per-open `gen`: openAtResume bumps currentGen and passes it into paper.open, and the glue
-    // echoes it on every book-scoped emit ('ready'/'relocated'/'error'). Gates: 'ready' is honored only on EXACT gen
-    // match (L.acceptReady — the old adopt-a-newer-ready rule let a queued superseded 'ready'
-    // re-arm bookReady mid-switch); display/save events need bookReady AND a non-stale gen
-    // (L.acceptBookEvent); 'error' routes through L.errorDisposition. A late event from book A
-    // in flight over QWebChannel can't land in ANY window after we switched to B.
-    property int currentGen: -1
-    // ProfileStoreRuntime has its own lifecycle generation. Reader2 increments this
-    // at the about-to-change boundary so a debounced save cannot cross profiles;
-    // production paper events are required to carry the existing per-open `gen`.
+    // Progress saves carry the profile generation of the producing book.
     property int personalStateGeneration: 0
     readonly property bool personalStateSealed: !!Reader2Bridge.personalStateSealed
-    readonly property bool requireStampedPaperEvents:
-        Number(Reader2Bridge.personalStateGeneration) > 0
     // Has the CURRENT open reached 'ready'? Gates the failed-open surface (Part B3): an
     // 'error' BEFORE ready = the book won't open (show the surface); after ready it's an
     // operational error (a failed search/highlight) that just traces.
@@ -107,13 +94,12 @@ FocusScope {
     property int percent: 0
     property int pageInChapter: 0
     property int pagesInChapter: 0
-    property string lastCfi: ""
     // Read Along's contents ({index,label,href,fraction?}) and where it is in them.
     property var bookToc: []
     property int currentTocIndex: -1
     property real lastFraction: 0
     // Test-only seams for qml/lanista/Biblio.js.
-    readonly property alias lanistaPaper: paper
+    readonly property alias lanistaReadAlong: pluto.item
     readonly property alias lanistaNative: nativePaper.item
 
     // The reader2 appearance store holds the Read Along look (`readAlong`); its other fields are kept.
@@ -184,15 +170,6 @@ FocusScope {
     // ---- read-along (Task 6): sentence/word alignment driven by the native engine ----
     readonly property bool canReadAndListen: audioAttached && !!audioSession && !personalStateSealed
         && /[.]epub$/i.test(bookPath) && typeof ReadAlong !== "undefined" && ReadAlong.available
-    onWidthChanged: if (chrome.cinema && bookReady) resizeNarration.restart()
-    Timer {
-        id: resizeNarration
-        interval: 120
-        onTriggered: {
-            if (chrome.cinema && shell.bookReady && !shell.personalStateSealed)
-                paper.setAppearance(L.appearanceToPaper(shell.appearance, true, true, shell.width))
-        }
-    }
     property var switchReaderWindow: null
     // Reading and Read Along are two windows of the same book.
     function toggleReadAndListen() {
@@ -203,6 +180,7 @@ FocusScope {
     property string syncRecording: ""
     property string syncFile: ""
     property bool firstHighlightPending: false
+    property bool startingDetached: false
     property bool resumeSyncPlayback: true
     property bool syncPausePending: false
     property bool syncSeekHeld: false
@@ -264,11 +242,17 @@ FocusScope {
         syncSpine = ""
         followOn = true
         lastPlayhead = null
-        shell.refreshNarrationStyle()
         // Media3 can still report zero when the saved-position seek is in flight.
         const start = audioSession.resumeSeekTarget >= 0 ? audioSession.resumeSeekTarget
                     : audioSession.pendingResumeSec >= 0 ? audioSession.pendingResumeSec : audioSession.position
-        ReadAlong.begin(bookId, bookPath, file, audioSession.currentIndex, Math.round(start*1000))
+        // A resumed manual page stays in place even if a cached cue is ready inside begin().
+        startingDetached = readAlongFollowDetached
+        try {
+            ReadAlong.begin(bookId, bookPath, file, audioSession.currentIndex, Math.round(start*1000))
+            if (startingDetached) ReadAlong.detachFollow()
+        } finally {
+            startingDetached = false
+        }
         // A prepared file can signal readyAt synchronously. Sending pause
         // then play in that same turn races the player's pause acknowledgement.
         if (ReadAlong.buffering) pauseForSync()
@@ -287,33 +271,28 @@ FocusScope {
         chrome.seekNotice = ""
         followOn = false
         ReadAlong.stop()
-        paper.clearReadAlong()
     }
     NarrationBuffer {
         id: syncBuffer
         anchors.fill: parent
         z: 2000
-        visible: shell.readAlongAvailable && (shell.syncFile === "" || ReadAlong.buffering
-                 || (pluto.item?.waitingForPage ?? false))
+        visible: shell.readAlongAvailable && !shell.openErrorShown && !pluto.item?.pages.length
         title: shell.bookTitle || shell.bookMeta?.title || ""
         author: shell.bookAuthor || shell.bookMeta?.author || ""
         cover: shell.bookMeta?.cover || shell.audioCover
         scanned: shell.readAlongAvailable ? ReadAlong.scanned : 0
         buffered: shell.readAlongAvailable ? ReadAlong.buffered : 0
         error: shell.readAlongAvailable ? ReadAlong.error || shell.audioSession?.loadError || "" : ""
-        onCancel: {
-            shell.exitNarration()
-            shell.openNativeReader()
-        }
+        onCancel: shell.goBack()
     }
     // Controller follow state mirror ("following"|"detached"); updated by followStateChanged.
     property string readAlongFollowState: "following"
     readonly property bool readAlongFollowDetached: shell.readAlongAvailable && shell.readAlongFollowState === "detached"
     // The last playhead identity we fed the controller — skip re-feeding an unchanged one.
     property var lastPlayhead: null
-    // A committed seek's follow-up navigationRequested is a hard jump (navigate); a passive
-    // follow move is a comfort-zone ensureVisible. This one-shot flag distinguishes them.
+    // A committed seek centers the resolved word immediately. Passive follow scrolls gently.
     property bool pendingReadAlongJump: false
+    property var readAlongResume: ({})
     // Real audiobook chapter start offsets (ms) arrive in Task 12; null → nominal (position-as-
     // absolute, correct for the single-file m4b read-along case). Pure conversions consume it.
     property var audioChapterBoundsMs: null
@@ -328,25 +307,6 @@ FocusScope {
         return audioPairingStore.getPairing(id) || ({})
     }
 
-    // The glue's QML-issued open generation is the primary stale-event fence. A
-    // production bridge also has a non-zero profile generation, so an unstamped
-    // paper callback is rejected there instead of being allowed to cross a profile
-    // switch; standalone pre-generation harnesses keep their defensive legacy path.
-    function acceptPaperBookEvent(p) {
-        if (shell.bookPath === "" || shell.personalStateSealed) return false
-        if (shell.requireStampedPaperEvents && !Number.isFinite(p && p.gen)) return false
-        return L.acceptBookEvent(p ? p.gen : undefined, shell.currentGen, shell.bookReady)
-    }
-    function acceptPaperReady(p) {
-        if (shell.bookPath === "" || shell.personalStateSealed) return false
-        if (shell.requireStampedPaperEvents && !Number.isFinite(p && p.gen)) return false
-        return L.acceptReady(p ? p.gen : undefined, shell.currentGen)
-    }
-    function paperErrorDisposition(p) {
-        if (shell.bookPath === "" || shell.personalStateSealed) return "drop"
-        if (shell.requireStampedPaperEvents && !Number.isFinite(p && p.gen)) return "drop"
-        return L.errorDisposition(p ? p.gen : undefined, shell.currentGen, shell.bookReady)
-    }
     readonly property string audioPairKey: audioBridge.pairKey
     readonly property string audioRecordingKey: audioPairing.detached ? ""
         : audioPlayable(audioPairing.recordingKey)
@@ -359,10 +319,8 @@ FocusScope {
     // Prepare this recording paused so it cannot control a different book's live session.
     onAudioAttachedChanged: prepareAudioTimer.restart()
     onAudioRecordingKeyChanged: {
-        if (syncFile && audioRecordingKey !== syncRecording) {
-            stopSync()
-            openNativeReader()
-        }
+        if (syncFile && audioRecordingKey !== syncRecording)
+            failReadAlong(qsTr("The selected narration is no longer available."))
         prepareAudioTimer.restart()
     }
     onAudioSessionChanged: prepareAudioTimer.restart()
@@ -495,24 +453,7 @@ FocusScope {
             seekProgress.arm(timeMs / 1000)
     }
 
-    // A single read-along mode/enlargement edit from the panel: merge into appearance.readAlong,
-    // PERSIST under the same namespaced settings.reader2 (read-modify-write, never clobbering the
-    // old reader's flat keys or the appearance fields), and LIVE-STYLE the paper.
-    function refreshNarrationStyle() {
-        const style = L.readAlongStyle(appearance)
-        style.paused = !!audioSession?.paused
-        paper.setReadAlongStyle(style)
-    }
-    // The experimental motion choice is session-only. Opening ordinary reading
-    // or running without the switch must leave the saved shared reader style intact.
-    property string plutoMotion: "Magnetic"
-    readonly property var plutoAppearance: pluto.active
-        ? L.mergeReadAlong(appearance, { motion: plutoMotion }) : appearance
     function applyReadAlongPatch(key, value) {
-        if (pluto.active && key === "motion" && L.motionEffects.includes(value)) {
-            plutoMotion = value
-            return
-        }
         if (shell.bookPath === "" || shell.personalStateSealed) return
         var patch = {}
         patch[key] = value
@@ -523,10 +464,6 @@ FocusScope {
         shell.appearanceStore = L.applyStorePatch(shell.appearanceStore, shell.bookId,
                                                   "readAlong", L.readAlongFrom(shell.appearance))
         persistAppearanceStore()
-        if (chrome.cinema && ["typeface", "paper", "size"].includes(key))
-            paper.setAppearance(L.appearanceToPaper(shell.appearance, true, true, shell.width))
-        if (shell.readAlongAvailable)
-            shell.refreshNarrationStyle()
     }
     // Return to narration: re-attach the controller and re-seed it with the current playhead.
     function returnToNarration() {
@@ -574,31 +511,22 @@ FocusScope {
                 if (shell.syncSeekHeld) seekProgress.arm(ms / 1000)
             }
             shell.syncSeekHeld = false
-            paper.focusPaper()
+            pluto.item?.forceActiveFocus()
         }
         function onClearRequested() {
-            paper.clearReadAlong()
             if (pluto.item) pluto.item.resting = true
         }
         function onPaintRequested(cue) {
+            if (shell.startingDetached || shell.readAlongFollowDetached) return
             if (shell.firstHighlightPending) {
                 shell.firstHighlightPending = false
                 console.info("Read Along first highlight requested")
             }
             const speed = shell.audioSession?.speed || 1
             const timed = Object.assign({}, cue, { durationMs: cue.durationMs / speed || 0 })
-            if (pluto.item) pluto.item.paint(timed)
-            // The publication view owns CFI relocation. Only animate the visible renderer.
-            if (!pluto.item?.visible && !pluto.item?.waitingForPage)
-                paper.paintReadAlong(timed)
-        }
-        function onNavigationRequested(location) {
-            if (shell.pendingReadAlongJump || shell.syncSpine !== location.spineHref) {
-                shell.syncSpine = location.spineHref
-                shell.pendingReadAlongJump = false
-                paper.navigateReadAlong(location)
-            }
-            else paper.ensureReadAlongVisible(location)          // comfort-zone follow
+            if (pluto.item) pluto.item.paint(timed, shell.pendingReadAlongJump)
+            shell.syncSpine = cue.spineHref
+            shell.pendingReadAlongJump = false
         }
         function onAudioSeekRequested(chapter, timeMs, play) {
             if (!shell.audioCommitInProgress) shell.performControllerSeek(chapter, timeMs, play)
@@ -612,7 +540,6 @@ FocusScope {
         function onPositionChanged() { shell.feedPlayhead() }
         function onCurrentIndexChanged() { Qt.callLater(shell.startSync); shell.feedPlayhead() }
         function onPausedChanged() {
-            if (chrome.cinema) shell.refreshNarrationStyle()
             if (shell.audioSession.paused && !shell.syncPausePending) seekProgress.stop()
             if (shell.syncPausePending && shell.audioSession.paused) {
                 shell.syncPausePending = false
@@ -713,6 +640,7 @@ FocusScope {
     // TIMING moved off the per-event hot path.
     function flushProgressSave() {
         progressSaveTimer.stop()
+        narrationSaveTimer.stop()
         var pend = shell.pendingSave
         var ctx = shell.pendingSaveContext
         if (!pend || !ctx || ctx.bookId === "") {
@@ -731,6 +659,8 @@ FocusScope {
         }
         var prev = Reader2Bridge.progressGet(ctx.bookId)
         const record = L.progressRecord(prev, pend, ctx.bookPath)
+        if (pend.readAlongPosition)
+            record.readAlongPosition = pend.readAlongPosition
         if (pend.reader4) {
             // A native word offset is not an EPUB CFI. Retain its entire locator.
             record.locator = prev?.locator || {}
@@ -774,7 +704,6 @@ FocusScope {
         shell.stopSync()
         shell.flushProgressSave()
         shell.personalStateGeneration += 1
-        shell.currentGen = Math.max(1, shell.currentGen + 1)
         shell.bookReady = false
         shell.bookPath = ""
         shell.bookMeta = ({})
@@ -786,7 +715,6 @@ FocusScope {
         shell.percent = 0
         shell.pageInChapter = 0
         shell.pagesInChapter = 0
-        shell.lastCfi = ""
         shell.bookToc = []
         shell.currentTocIndex = -1
         shell.lastFraction = 0
@@ -800,7 +728,7 @@ FocusScope {
         shell.pendingReadAlongJump = false
         shell.audioChapterBoundsMs = null
         if (chrome.anyPanelOpen) chrome.closeAnyPanel()
-        paper.scrub()
+        pluto.item?.reset()
         shell.visible = false
     }
 
@@ -824,7 +752,7 @@ FocusScope {
         if (owned) audioSession.stop()
     }
     function goBack() { shell.exitNarration(); shell.flushProgressSave(); shell.closed() }
-    // One Escape cascade shared by the web paper and the application-level shell shortcut.
+    // One Escape cascade shared by the player and the application-level shell shortcut.
     // An open panel gets the first press; only a clean reader leaves.
     function requestEscape() {
         if (nativePaper.item) { nativePaper.item.handleEscape(); return }
@@ -925,152 +853,143 @@ FocusScope {
         }
     }
 
-    ReaderPaper {
-        id: paper
-        running: shell.readAlongAvailable && shell.bookPath !== "" && !shell.personalStateSealed
-        visible: !nativePaper.active
-        enabled: !nativePaper.active
-        anchors.fill: parent
-        opacity: pluto.item?.visible ? 0 : 1
-        readerDebug: shell.readerDebug
-        // Android: scene-based sheets need the foreign WebView hidden.
-        covered: Qt.platform.os === "android" && (chrome.narrationOpen
-                 || (shell.bookReady && syncBuffer.visible) || shell.openErrorShown)
-        onGlueUpChanged: if (shell.readAlongAvailable && glueUp && shell.bookPath !== "" && !shell.personalStateSealed)
-                              shell.openAtResume(shell.bookPath)
-        onPaperEvent: (name, p) => {
-            if (!shell.readAlongAvailable || shell.bookPath === "" || shell.personalStateSealed) return
-            if (shell.readerDebug) console.log("[shell]", name, JSON.stringify(p).slice(0, 160))
-
-            if (name === "ready") {
-                // Cross-book guard (re-review #2 rework): the only 'ready' honored is the one
-                // stamped with the gen THIS shell issued in openAtResume (exact match — see
-                // L.acceptReady). The old adopt-a-newer-ready rule is dead: a queued 'ready'
-                // from a superseded slow open could carry a newer-than-adopted gen, get adopted,
-                // and re-arm bookReady mid-switch. No adoption happens here anymore — currentGen
-                // was set at issue time.
-                if (!shell.acceptPaperReady(p)) return
-                shell.bookReady = true                            // opened OK → later 'error' is operational, not a failed open
-                shell.openErrorShown = false                      // clear any failed-open surface from a prior attempt
-                // book identity + toc arrive here (before the first relocate).
-                shell.bookTitle = (p.metadata && p.metadata.title) ? String(p.metadata.title) : ""
-                shell.bookAuthor = L.authorText(p.metadata)
-                shell.bookToc = (p.toc && Array.isArray(p.toc)) ? p.toc : []
-                shell.currentTocIndex = -1                        // unknown until the first relocate
-                // PARITY: adopt the store (legacy flat reader2 migrates silently), then paint
-                // THIS book's effective appearance — defaults overlaid by its own patch.
-                const readerSettings = Reader2Bridge.settingsGet()
-                shell.appearanceStore = L.appearanceStore(readerSettings)
-                shell.appearance = shell.bookAppearance(shell.appearanceStore, readerSettings)
-                paper.setAppearance(L.appearanceToPaper(shell.appearance, shell.readAlongAvailable, chrome.cinema, shell.width))           // first paint = the persisted appearance
-                shell.followOn = true
-                // Your Colosseum reading activity (Slice D8) — a fresh session + bookkeeping
-                // per book open. The FIRST relocate after 'ready' (the resume/initial position)
-                // always carries cause "programmatic" (paper_glue.js wraps view.init() in its
-                // programmatic tag), so it seeds nothing here itself — activityState starting
-                // fresh is enough; there is no earlier baseline for it to disturb.
-                var actSink = (typeof ProfileActivity !== "undefined") ? ProfileActivity : null
-                shell.activitySessionId = (actSink && actSink.newSessionId) ? actSink.newSessionId() : ""
-                shell.activityState = AH.freshState()
-                shell.readAlongFollowState = "following"
-                shell.lastPlayhead = null
-                shell.pendingReadAlongJump = false
-                shell.refreshNarrationStyle()
-                Qt.callLater(shell.startSync)
-                chrome.wake()                                     // orientation beat: show briefly on open, recede after 3s idle
-                paper.focusPaper()                                // the web view owns keys — focus it so keys work immediately
-            } else if (name === "wakeNarration" || name === "toggleNarration") {
-                if (!chrome.cinema || !shell.acceptPaperBookEvent(p)) return
-                if (name === "wakeNarration") chrome.wake()
-                else if (!chrome.anyPanelOpen && !ReadAlong.buffering) shell.audioPlayToggle()
-            } else if (name === "toggleChrome") {
-                // double-click on EMPTY paper space (glue): an open overlay closes first.
-                if (chrome.anyPanelOpen) chrome.closeAnyPanel()
-                else chrome.toggle()
-            } else if (name === "escape") {
-                shell.requestEscape()
-            } else if (name === "error") {
-                if (p.code === "renderer_lost" && Number(p.gen) === shell.currentGen)
-                    shell.bookReady = false
-                // Part B3 through L.errorDisposition (v2, QML-issued gens): only the error of
-                // the open we ISSUED may act — pre-ready it's a failed open (surface), post-
-                // ready it's operational (trace). Any other stamped gen is a superseded open's
-                // error and drops; no adoption is needed since currentGen was set at issue time.
-                var emsg = (p.message !== undefined && p.message !== null) ? String(p.message) : ""
-                var disp = shell.paperErrorDisposition(p)
-                if (disp === "open-fail") {
-                    shell.showOpenError(emsg)
-                } else if (disp === "operational" && shell.readerDebug) {
-                    console.log("[shell] operational error:", emsg)
-                }   // 'drop' → the superseded book's error; ignore
-            } else if (name === "relocated" && shell.bookPath !== "") {
-                // Superseded open OR pre-ready window → ignore. The pre-ready half is the save
-                // that mattered most (Codex re-review): bookPath is already the NEW book's when
-                // openBook ran, so an old book's in-flight relocated accepted here would record
-                // ITS position under the new book's progress entry.
-                if (!shell.acceptPaperBookEvent(p)) return
-                // --- chrome view-model (rail + top bar + Contents current row) ---
-                if (p.cfi !== undefined && p.cfi !== null) shell.lastCfi = String(p.cfi)
-                if (p.chapterTitle !== undefined) shell.chapterLabel = String(p.chapterTitle)
-                if (Number.isFinite(p.percent)) shell.percent = p.percent
-                if (Number.isFinite(p.tocIndex)) shell.currentTocIndex = p.tocIndex
-                if (Number.isFinite(p.fraction)) shell.lastFraction = p.fraction
-                if (Number.isFinite(p.pageInChapter)) shell.pageInChapter = p.pageInChapter
-                if (Number.isFinite(p.pagesInChapter)) shell.pagesInChapter = p.pagesInChapter
-
-                // --- Your Colosseum reading activity (Slice D8) — BEFORE the persistence
-                // debounce below, per CPP-PORT-CONTRACT.md §9 Lane D. Resume/persistence
-                // semantics, the debounce, and the generation gate above are all untouched.
-                shell.recordReadingActivity(p)
-
-                // --- RESUME SEAM save (Task 6) — now DEBOUNCED (Part B4) ---
-                // Stash the position + THIS book's identity and restart the 60ms timer, so a
-                // burst of page turns writes the store once (a JSON read+write per turn was the
-                // cost). Capturing id/path here (not at flush time) keeps a flush correct even if
-                // the book switches before it fires. The .pragma logic can't touch Date, so we
-                // stamp updatedAt now. flushProgressSave() (close / book switch) never loses the
-                // final position.
-                p.updatedAt = Date.now()
-                shell.pendingSave = p
-                shell.pendingSaveContext = L.progressSaveContext(shell.bookId, shell.bookPath, shell.bookMeta)
-                // Capture the mode before exitNarration clears the live recording.
-                shell.pendingSaveContext.readAlongKey = shell.syncRecording || ""
-                shell.pendingSaveContext.personalStateGeneration = shell.personalStateGeneration
-                shell.pendingSaveContext.bridgeStateGeneration = Number(Reader2Bridge.personalStateGeneration)
-                progressSaveTimer.restart()
-            } else if (name === "alignedDoubleClick") {
-                if (!shell.acceptPaperBookEvent(p)) return
-                shell.seekWord(p.location)
-            } else if (name === "manualNavigation") {
-                // A READER-initiated move (wheel/drag/page-turn/TOC/search/bookmark). Detach the
-                // audio follow WITHOUT pausing — the paint freezes at the last trusted spot and
-                // the "Return to narration" chip appears. Programmatic (controller) moves are
-                // tagged in the glue and never emit this, so return-to-narration can't detach itself.
-                if (!shell.acceptPaperBookEvent(p)) return
-                ReadAlong.detachFollow()
-            } else if (name === "readAlongRangeMissing") {
-                // The painted cue's range isn't in the live DOM (the reader turned away). Clear
-                // the stale paint; the controller re-navigates/repaints when following resumes.
-                paper.clearReadAlong()
+    function readAlongOpened(chapters, title, author, error) {
+        if (error) {
+            failReadAlong(error)
+            return
+        }
+        bookTitle = title || bookMeta?.title || ""
+        bookAuthor = author || bookMeta?.author || ""
+        bookToc = chapters.map((chapter, index) => Object.assign({ index: index }, chapter))
+        const settings = Reader2Bridge.settingsGet()
+        appearanceStore = L.appearanceStore(settings)
+        appearance = bookAppearance(appearanceStore, settings)
+        const sink = (typeof ProfileActivity !== "undefined") ? ProfileActivity : null
+        if (!onlineRefreshing) {
+            activitySessionId = sink?.newSessionId() || ""
+            activityState = AH.freshState()
+        }
+        const saved = readAlongResume.readAlongPosition
+        readAlongFollowState = saved?.detached ? "detached" : "following"
+        const legacy = readAlongResume.locator || {}
+        const legacyHref = String(legacy.href || "").split("#")[0]
+        let index = chapters.findIndex(c => c.href === (saved?.href || legacyHref))
+        let offset = saved?.offset >= 0 && index >= 0 ? saved.offset : 0
+        if (!saved && Number.isFinite(legacy.fraction) && legacy.fraction > 0) {
+            const length = chapters.reduce((n, c) => n + c.length, 0)
+            let position = Math.floor(length * Math.min(1, legacy.fraction))
+            for (let i = 0; i < chapters.length; ++i) {
+                if (index === i || (index < 0 && position < chapters[i].length)) {
+                    index = i
+                    offset = Math.max(0, position)
+                    break
+                }
+                position -= chapters[i].length
             }
         }
+        if (index < 0) index = 0
+        offset = Math.min(offset, chapters[index].length - 1)
+        pluto.item.openChapter(chapters[index].href, offset, "programmatic")
+        chrome.wake()
+        pluto.item.forceActiveFocus()
+    }
+
+    function failReadAlong(message) {
+        if (audioSession?.activePairKey === syncRecording && !audioSession.paused)
+            audioSession.togglePlay()
+        ReadAlong.stop()
+        syncFile = ""
+        bookReady = false
+        showOpenError(message)
+    }
+
+    Timer {
+        id: narrationSaveTimer
+        interval: 1500
+        onTriggered: shell.flushProgressSave()
+    }
+
+    function readAlongRelocated(offset, page, count, cause) {
+        const href = pluto.item.href
+        const index = bookToc.findIndex(chapter => chapter.href === href)
+        if (index < 0 || personalStateSealed) return
+        const chapter = bookToc[index]
+        const begin = bookToc.slice(0, index).reduce((n, c) => n + c.length, 0)
+        const total = bookToc.reduce((n, c) => n + c.length, 0)
+        const fraction = Math.min(1, (begin + offset) / Math.max(1, total))
+        currentTocIndex = index
+        chapterLabel = chapter.label || qsTr("Section %1").arg(index + 1)
+        pageInChapter = page
+        pagesInChapter = count
+        lastFraction = fraction
+        percent = fraction * 100
+        bookReady = true
+        openErrorShown = false
+        const position = { href: href, offset: offset, detached: readAlongFollowDetached }
+        const relocation = { href: href, fraction: fraction, percent: percent, tocIndex: index,
+            chapterTitle: chapterLabel, pageInChapter: page, cause: cause === "manual" ? "sequential" : cause,
+            readAlongPosition: position, updatedAt: Date.now() }
+        recordReadingActivity(relocation)
+        pendingSave = relocation
+        pendingSaveContext = L.progressSaveContext(shell.bookId, shell.bookPath, shell.bookMeta)
+        pendingSaveContext.readAlongKey = syncRecording
+        pendingSaveContext.personalStateGeneration = personalStateGeneration
+        pendingSaveContext.bridgeStateGeneration = Number(Reader2Bridge.personalStateGeneration)
+        if (cause === "narration") narrationSaveTimer.start()
+        else progressSaveTimer.restart()
+    }
+
+    function navigateReadAlong(target) {
+        const chapter = typeof target === "string" ? bookToc.find(c => c.href === target) : null
+        let href = chapter?.href
+        let offset = 0
+        if (typeof target === "number" && bookToc.length) {
+            const total = bookToc.reduce((n, c) => n + c.length, 0)
+            let remaining = Math.min(total - 1, Math.floor(total * target))
+            for (const item of bookToc) {
+                if (remaining < item.length) {
+                    href = item.href
+                    offset = remaining
+                    break
+                }
+                remaining -= item.length
+            }
+        }
+        if (!href || !pluto.item) return
+        ReadAlong.detachFollow()
+        pluto.item.openChapter(href, offset, "jump")
+    }
+
+    function stepReadAlongChapter(direction) {
+        const chapter = bookToc[currentTocIndex + direction]
+        if (!chapter || !pluto.item) return
+        ReadAlong.detachFollow()
+        pluto.item.openChapter(chapter.href, direction > 0 ? 0 : chapter.length - 1, "manual")
     }
 
     Loader {
         id: pluto
         anchors.fill: parent
-        active: chrome.cinema && !shell.personalStateSealed && typeof PlutoReadAlong !== "undefined"
+        active: shell.readAlongAvailable && !shell.personalStateSealed && typeof PlutoReadAlong !== "undefined"
         sourceComponent: PlutoSurface {
-            prefs: L.readAlongFrom(shell.plutoAppearance)
+            prefs: L.readAlongFrom(shell.appearance)
             pixels: L.readAlongSize(prefs.size, shell.width)
-            matching: !shell.syncFile || ReadAlong.buffering
-            paused: !!shell.audioSession?.paused || matching
+            paused: !!shell.audioSession?.paused || ReadAlong.buffering
             detached: shell.readAlongFollowDetached
-            onVisibleChanged: if (visible) paper.clearReadAlong()
+            onRelocated: (offset, page, count, cause) => shell.readAlongRelocated(offset, page, count, cause)
+            onLayoutFailed: shell.failReadAlong(qsTr("PlutoBook could not lay out this section."))
+            onChapterStep: direction => shell.stepReadAlongChapter(direction)
             onSeek: location => shell.seekWord(location)
             onWake: chrome.wake()
             onToggle: if (!chrome.anyPanelOpen && !ReadAlong.buffering) shell.audioPlayToggle()
             onDetach: ReadAlong.detachFollow()
+        }
+    }
+
+    Connections {
+        target: pluto.item ? PlutoReadAlong : null
+        function onOpened(chapters, title, author, error) {
+            shell.readAlongOpened(chapters, title, author, error)
         }
     }
 
@@ -1087,7 +1006,7 @@ FocusScope {
         audioAttached: shell.audioAttached
         audioTitle: shell.audioTitle
         readAlongAvailable: shell.readAlongAvailable
-        narrationPage: L.readAlongFrom(shell.plutoAppearance)
+        narrationPage: L.readAlongFrom(shell.appearance)
         onReadAlongOptionPicked: (key, value) => shell.applyReadAlongPatch(key, value)
         readAlongFollowDetached: shell.readAlongFollowDetached
 
@@ -1095,19 +1014,15 @@ FocusScope {
         onMinimizeRequested: shell.goMinimize()
         onFullscreenRequested: shell.fullscreenRequested()
         onCloseRequested: shell.goBack()   // the X = same session-aware close as Back (flush + closed)
-        onPrevRequested: paper.prev()
-        onNextRequested: paper.next()
+        onPrevRequested: pluto.item?.step(-1)
+        onNextRequested: pluto.item?.step(1)
         onAudioScrubCommitted: (f) => shell.commitScrub(f)
         onReturnToNarrationRequested: shell.returnToNarration()
     }
 
-    // Failed-open surface (Part B3). A quiet centered message over the dead (black) paper when
-    // the glue emits 'error' before the book became 'ready'. Declared top-most (last visible
-    // item) so it covers the page; "Go back" (or Esc, when it holds focus) returns to the shelf.
+    // A failed EPUB open or layout keeps the error and return action above the player.
     ReaderOverlay {
         anchors.fill: parent
-        overlayActive: shell.openErrorShown
-        nativeWindow: false
     Rectangle {
         id: openErrorView
         anchors.fill: parent
@@ -1215,18 +1130,15 @@ FocusScope {
         return ({})
     }
     function openAtResume(path) {
-        if (path === "" || shell.personalStateSealed) return
-        // ISSUE this open's generation (re-review #2 rework): QML owns the counter and hands it
-        // to the glue, which echoes it on every book-scoped emit. From this line on, the only
-        // 'ready' this shell will honor is one stamped with exactly this gen — a queued 'ready'
-        // from a superseded slow open can never be adopted again. bookReady drops here too (not
-        // only in openBook) so the glue-reload path is equally gated.
-        shell.currentGen = Math.max(1, shell.currentGen + 1)
-        shell.bookReady = false
-        // Authorize the paper to read ONLY this book (hardening) BEFORE handing it the path —
-        // the untrusted paper can then pull this book's bytes and nothing else off disk.
-        Reader2Bridge.setAuthorizedBook(path)
-        paper.open(path, L.resumeCfiOf(shell.savedProgress(path)), shell.currentGen)
+        if (!path || personalStateSealed || !readAlongAvailable) return
+        bookReady = false
+        if (!pluto.item) {
+            showOpenError(qsTr("This installation is missing the native Read Along player."))
+            return
+        }
+        readAlongResume = savedProgress(path)
+        pluto.item.reset()
+        PlutoReadAlong.open(path)
     }
 
     // Catalog metadata for the open book ({title, author, pairKey?…}), injected by the host
@@ -1317,7 +1229,6 @@ FocusScope {
         }
         shell.visible = true
         shell.bookReady = false            // the new book hasn't reached 'ready' yet (Part B3 gate)
-        shell.lastCfi = ""
         shell.currentTocIndex = -1
         shell.followOn = false
         shell.exitNarration()
@@ -1333,7 +1244,8 @@ FocusScope {
         // A missing recording must not start another narrator.
         if (resume?.readAlongKey && syncRecording && audioRecordingKey !== syncRecording)
             stopSync()
-        if (!shell.readAlongAvailable) openNativeReader()
-        else if (paper.glueUp) shell.openAtResume(path)
+        if (shell.readAlongAvailable) shell.openAtResume(path)
+        else if (readAlongKey) showOpenError(qsTr("Read Along is unavailable for this book or recording."))
+        else openNativeReader()
     }
 }

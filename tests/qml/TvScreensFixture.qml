@@ -266,13 +266,6 @@ Item {
         const readerSource = source("../../qml/reader2/ReaderShell.qml")
             .replace(/\bReader2Bridge\b/g, "fixture.readerBridge")
             .replace('Qt.createComponent("Reader4", "NativeReader", Component.PreferSynchronous, shell)', "fixture.nativeReaderComponent")
-            .replace("ReaderPaper {", `Item {
-                objectName: "reader2Paper"
-                signal paperEvent(string name, var payload)
-                property bool running; property bool glueUp: false; property bool readerDebug; property bool covered
-                readonly property bool automationFocused: activeFocus
-                function focusPaper() { forceActiveFocus() }
-            `)
         bookReader = Qt.createQmlObject(readerSource, fixture, Qt.resolvedUrl("../../qml/reader2/TvBookReaderFixture.qml"))
         bookReader.anchors.fill = fixture
         bookReader.closed.connect(routes.closeBookReaderSession)

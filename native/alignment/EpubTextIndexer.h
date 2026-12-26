@@ -4,9 +4,7 @@
 //
 // One small thing: open a paired EPUB, walk its spine XHTML, and turn the visible
 // text into a stable canonical stream plus canonical sentence locations — the exact
-// same fold resources/reader2/alignment_text.js applies to the live DOM. Because both
-// sides fold identically, a stored canonical offset resolves to the right on-page
-// range without ever depending on generated element ids. The EPUB is the only source
+// same canonical offsets the native Read Along player uses to locate words. The EPUB is the only source
 // of displayed text; recognition output is matching evidence only.
 //
 // A focused ZIP reader (vendored miniz) opens the container rather than a Qt private
@@ -38,16 +36,17 @@ struct SpineDocument {
     QString canonical;      // canonical fold of displaySource
     QVector<int> map;       // map[k] = displaySource index of canonical char k
     QList<IndexedSentence> sentences;
+    QString label;
 };
 
 struct EpubIndex {
     bool ok = false;
     QString error;
     QList<SpineDocument> documents;
+    QString title, author;
 };
 
-// The shared canonical fold. MUST stay byte-for-byte identical to
-// alignment_text.js::canonicalFold: per code point NFD-decompose and drop
+// The shared canonical fold: per code point NFD-decompose and drop
 // non-spacing marks; fold curly quotes/dashes/ellipsis and ASCII case; collapse
 // whitespace runs (incl. NBSP) to a single space, trimming ends.
 struct CanonicalFold {

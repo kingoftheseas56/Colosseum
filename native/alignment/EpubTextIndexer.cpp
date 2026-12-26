@@ -214,7 +214,7 @@ QStringList parseOpfSpine(const QByteArray &opf, const QString &dir) {
     return out;
 }
 
-QString extractDisplay(const QByteArray &xhtml) {
+QString extractDisplay(const QByteArray &xhtml, QString *label) {
     static const QSet<QString> kBlock = {
         QStringLiteral("P"), QStringLiteral("DIV"), QStringLiteral("BR"), QStringLiteral("LI"),
         QStringLiteral("UL"), QStringLiteral("OL"), QStringLiteral("TABLE"), QStringLiteral("TR"),
@@ -236,6 +236,8 @@ QString extractDisplay(const QByteArray &xhtml) {
     };
     QXmlStreamReader r(xhtml);
     QList<bool> blockStack;
+    int headingDepth = -1;
+    qsizetype headingStart = 0;
     while (!r.atEnd()) {
         const QXmlStreamReader::TokenType t = r.readNext();
         if (t == QXmlStreamReader::StartElement) {
@@ -248,7 +250,16 @@ QString extractDisplay(const QByteArray &xhtml) {
             const bool block = kBlock.contains(tag);
             if (block) pushSep();
             blockStack.append(block);
+            if (label->isEmpty() && headingDepth < 0 && tag.size() == 2 && tag.startsWith(u'H') &&
+                tag.at(1) >= u'1' && tag.at(1) <= u'6') {
+                headingDepth = blockStack.size();
+                headingStart = text.size();
+            }
         } else if (t == QXmlStreamReader::EndElement) {
+            if (headingDepth == blockStack.size()) {
+                *label = text.mid(headingStart).simplified();
+                headingDepth = -1;
+            }
             if (!blockStack.isEmpty() && blockStack.takeLast()) pushSep();
         } else if (t == QXmlStreamReader::Characters) {
             text.append(r.text().toString());
@@ -275,6 +286,15 @@ EpubIndex EpubTextIndexer::index(const QString &epubPath) const {
     const QByteArray opf = readZipEntry(&zip, opfPath);
     if (opf.isEmpty()) { idx.error = QStringLiteral("missing opf: ") + opfPath; mz_zip_reader_end(&zip); return idx; }
 
+    QXmlStreamReader metadata(opf);
+    while (!metadata.atEnd()) {
+        if (metadata.readNext() != QXmlStreamReader::StartElement)
+            continue;
+        if (metadata.name() == QLatin1String("title") && idx.title.isEmpty())
+            idx.title = metadata.readElementText().simplified();
+        else if (metadata.name() == QLatin1String("creator") && idx.author.isEmpty())
+            idx.author = metadata.readElementText().simplified();
+    }
     const QStringList spineHrefs = parseOpfSpine(opf, opfDir(opfPath));
     qsizetype bytes = 0;
     for (const QString &href : spineHrefs) {
@@ -288,7 +308,7 @@ EpubIndex EpubTextIndexer::index(const QString &epubPath) const {
         if (xhtml.isEmpty()) continue;
         SpineDocument d;
         d.href = href;
-        d.displaySource = extractDisplay(xhtml);
+        d.displaySource = extractDisplay(xhtml, &d.label);
         const CanonicalFold cf = canonicalFold(d.displaySource);
         d.canonical = cf.canonical;
         d.map = cf.map;

@@ -34,6 +34,9 @@ cl /nologo /utf-8 /LD /MP3 /O2 /Zc:__cplusplus /std:c++20 /MD /EHsc /permissive-
    "%HERE%..\third_party\miniz\miniz.c" ^
    /Fe:Reader4\ReaderPlugin.dll ^
    /link  /LIBPATH:"%Q%\lib" Qt6Concurrent.lib Qt6Core.lib Qt6Gui.lib Qt6Qml.lib Qt6Quick.lib Qt6Xml.lib ^
+   /EXPORT:plutobook_create /EXPORT:plutobook_destroy /EXPORT:plutobook_load_html /EXPORT:plutobook_get_page_count ^
+   /EXPORT:plutobook_image_canvas_create /EXPORT:plutobook_canvas_destroy /EXPORT:plutobook_canvas_scale ^
+   /EXPORT:plutobook_render_page /EXPORT:plutobook_canvas_flush /EXPORT:plutobook_image_canvas_get_data /EXPORT:plutobook_image_canvas_get_stride ^
    %LIBS% ^
    user32.lib gdi32.lib msimg32.lib ole32.lib shell32.lib advapi32.lib ws2_32.lib dwrite.lib d2d1.lib windowscodecs.lib crypt32.lib bcrypt.lib || exit /b 1
 

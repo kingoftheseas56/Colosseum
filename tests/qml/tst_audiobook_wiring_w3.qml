@@ -118,10 +118,6 @@ TestCase {
         xhr.open("GET", Qt.resolvedUrl("../../qml/reader2/ReaderShell.qml"), false)
         xhr.send()
         const source = xhr.responseText.replace(/\bReader2Bridge\b/g, "tc.bridge")
-            .replace("ReaderPaper {", 'Item { objectName: "paperFixture"; signal paperEvent(string name, var p);'
-                + 'property bool running; property bool glueUp: false; property bool readerDebug; property bool covered;'
-                + 'property bool automationFocused: false; property var destinations: [];'
-                + 'function goTo(href) { destinations = destinations.concat([href]) } function scrub() {}')
         const shell = Qt.createQmlObject(source, surface.contentItem, Qt.resolvedUrl("../../qml/reader2/TestReaderW3.qml"))
         shell.width = surface.width
         shell.height = surface.height

@@ -19,7 +19,6 @@ public:
     explicit LiveNarration(QObject *parent);
     ~LiveNarration() override;
     bool available() const;
-    alignment::SpineDocument currentProse() const;
     bool buffering() const { return m_buffering; }
     int buffered() const { return m_ahead; }
     int scanned() const { return m_scanned; }
