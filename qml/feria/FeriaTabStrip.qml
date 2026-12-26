@@ -110,6 +110,18 @@ RowLayout {
             }
         }
     }
+    AccountUi.AccountButton {
+        objectName: "feriaStripSplit"
+        readonly property var split: strip.deck ? strip.deck.splitView || null : null
+        visible: !!split && (split.selected || split.possible) && strip.width >= 640
+        selected: !!split && split.selected
+        text: selected ? "Unsplit" : "Split"
+        variant: "tab"
+        implicitWidth: contentItem.implicitWidth + 22
+        implicitHeight: 32
+        Accessible.name: text + " view (Alt+Shift+N)"
+        onClicked: split.toggle()
+    }
     FeriaPageToolButton {
         objectName: "feriaStripNew"
         iconSource: "../../assets/icons/lucide/minus.svg"

@@ -414,11 +414,11 @@ Item {
             var before = Sessions.browsers().length
             var menu = menuFor(source, 70, 95)
             menuRows(menu, ["feriaPageMenuOpenLink","feriaPageMenuBackgroundLink",
-                "feriaPageMenuPrivateLink","feriaPageMenuSaveLink","feriaPageMenuCopyLinkAddress",
+                "feriaPageMenuSplitLink","feriaPageMenuPrivateLink","feriaPageMenuSaveLink","feriaPageMenuCopyLinkAddress",
                 "feriaPageMenuBack","feriaPageMenuForward","feriaPageMenuReload"])
             var layout = checkMenuStructure(menu, [
                 "feriaPageMenuOpenLink","feriaPageMenuBackgroundLink",
-                "feriaPageMenuPrivateLink","feriaPageMenuSaveLink","feriaPageMenuCopyLinkAddress",
+                "feriaPageMenuSplitLink","feriaPageMenuPrivateLink","feriaPageMenuSaveLink","feriaPageMenuCopyLinkAddress",
                 "feriaPageMenuBeforeNavigationDivider",
                 "feriaPageMenuBack","feriaPageMenuForward","feriaPageMenuReload"],
                 "link and navigation have exactly one separator")
@@ -616,14 +616,14 @@ Item {
             compare(menu.hasLink, true)
             compare(menu.hasImage, true)
             menuRows(menu, ["feriaPageMenuOpenLink","feriaPageMenuBackgroundLink",
-                "feriaPageMenuPrivateLink","feriaPageMenuSaveLink","feriaPageMenuCopyLinkAddress",
+                "feriaPageMenuSplitLink","feriaPageMenuPrivateLink","feriaPageMenuSaveLink","feriaPageMenuCopyLinkAddress",
                 "feriaPageMenuOpenImage","feriaPageMenuSaveImage",
                 "feriaPageMenuCopyImage",
                 "feriaPageMenuCopyImageAddress","feriaPageMenuBack",
                 "feriaPageMenuForward","feriaPageMenuReload"])
             var layout = checkMenuStructure(menu, [
                 "feriaPageMenuOpenLink","feriaPageMenuBackgroundLink",
-                "feriaPageMenuPrivateLink","feriaPageMenuSaveLink","feriaPageMenuCopyLinkAddress",
+                "feriaPageMenuSplitLink","feriaPageMenuPrivateLink","feriaPageMenuSaveLink","feriaPageMenuCopyLinkAddress",
                 "feriaPageMenuLinkImageDivider",
                 "feriaPageMenuOpenImage","feriaPageMenuSaveImage",
                 "feriaPageMenuCopyImage",

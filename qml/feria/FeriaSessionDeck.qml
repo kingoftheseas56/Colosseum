@@ -97,6 +97,13 @@ Item {
     property bool syncing: false
     property bool syncAgain: false
     property var activeEntry: null
+    readonly property alias splitView: split
+    FeriaSplitView {
+        id: split
+        deck: deck
+        anchors.fill: parent
+        z: 20
+    }
     readonly property var activeBrowser: activeEntry ? activeEntry.browser : null
     readonly property string activeError: activeEntry ? activeEntry.errorText : ""
     readonly property bool ready: !quiescing && !shuttingDown && policy !== null && accountStore !== null && policy.storageRoot.length > 0
@@ -389,7 +396,8 @@ Item {
         const tabs = sessions.browsers().filter(row => !!row.target.privateBrowsing === privateMode
             && entries[row.id] && !entries[row.id].hostWindow && !entries[row.id].closePending)
         const index = tabs.findIndex(row => row.id === id)
-        const next = index >= 0 ? tabs[index + 1] || tabs[index - 1] : null
+        const peer = split.other(id)
+        const next = tabs.find(row => row.id === peer) || (index >= 0 ? tabs[index + 1] || tabs[index - 1] : null)
         return command(id, "close", {nextTabId: next ? next.id : ""})
     }
     function selectAfterClose(id) {
@@ -437,6 +445,7 @@ Item {
         if (!identity.spaceId) { host.destroy(); return false }
         entry.closeController.hostTransferred(identity)
         host.lease = Object.assign({}, identity)
+        if (split.containsId(id)) split.end()
         savePlacement(entry)
         entry.hostWindow = host
         entry.parent = host.viewport
@@ -709,6 +718,7 @@ Item {
         for (var id of Object.keys(entries)) {
             if (live[id] && !quiescing) continue
             var previous = entries[id]
+            if (split.containsId(id)) split.end()
             delete entries[id]
             if (accountStore) accountStore.endSessionVisit(id)
             if (quiescing) pendingRetirements = pendingRetirements.concat([previous])
@@ -757,6 +767,7 @@ Item {
     }
     function startQuiescence(forCleanup) {
         quiescing = true
+        split.end()
         snapshotTimer.stop()
         regularDownloads.cancelActive()
         privateDownloads.cancelActive()
@@ -1001,9 +1012,16 @@ Item {
             }
             property var pendingNavigation: null
             readonly property var browser: browserLoader.item
+            readonly property bool paired: split.showing && split.containsId(sessionId)
+            readonly property bool second: paired && split.second === entry
+            clip: paired
             anchors.fill: parent
+            anchors.topMargin: !paired ? 0 : split.header + (second && split.vertical ? split.extent + split.handle : 0)
+            anchors.bottomMargin: paired && !second && split.vertical ? split.height - split.extent : 0
+            anchors.leftMargin: second && !split.vertical ? split.extent + split.handle : 0
+            anchors.rightMargin: paired && !second && !split.vertical ? split.width - split.extent : 0
             visible: !retiring && (hostWindow ? hostWindow.visible
-                : deck.displayed && deck.sessions.activeId === sessionId && !deck.suppressed)
+                : deck.displayed && (deck.sessions.activeId === sessionId || paired) && !deck.suppressed)
             function retire() {
                 if (retiring) return
                 retiring = true
@@ -1093,7 +1111,9 @@ Item {
                         && entry.descriptor.providerId !== "browser"
                     resumePosition: Number(entry.descriptor.position || 0)
                     resumeLocator: entry.descriptor.locator || null
-                    suppressed: !entry.visible
+                    canSplitLink: deck.activeEntry === entry && split.roomy && split.eligible(entry)
+                    secondaryPane: entry.paired && deck.activeEntry !== entry
+                    suppressed: !entry.visible || secondaryPane
                     freezeBackground: deck.accountStore.browserPreferences.freezeBackground !== false && !siteOptions.keepAwake
                     freezeDelay: 1000 * (deck.accountStore.browserPreferences.freezeDelay || 30)
                     lifecycleBlocked: entry.closeController ? entry.closeController.busy : false
@@ -1186,6 +1206,7 @@ Item {
                     const url = String(deck.policy.omniboxUrl("? " + query, engine))
                     if (url) deck.openWebTab(!!entry.descriptor.privateBrowsing, true, url)
                 }
+                function onSplitLinkRequested(linkUrl) { split.openLink(entry, linkUrl) }
                 function onLinkTabRequested(linkUrl, makePrivate) {
                     // This is an explicit menu action on a captured HTTP link.
                     // No WebEngineNewWindowRequest exists to adopt.

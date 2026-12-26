@@ -74,6 +74,25 @@ Item {
         browserMenu.openSection(section || "tabs")
     }
     readonly property bool webTab: retained && controller.hostApp === "browser"
+    readonly property var splitView: retained ? controller.browserDeck.splitView : null
+    readonly property bool paired: !!(splitView && splitView.selected)
+    function toggleSplit() {
+        if (!splitView || !splitView.toggle()) {
+            controller.setToast("Open two web pages in the same browsing mode to split the view.")
+            browserMenu.searchTabs()
+        }
+    }
+    Shortcut { sequence: "Alt+Shift+N"; enabled: root.browserShortcuts; onActivated: root.toggleSplit() }
+    Shortcut {
+        sequence: "Alt+Shift+Right"
+        enabled: root.browserShortcuts && root.paired
+        onActivated: root.splitView.select(root.splitView.second)
+    }
+    Shortcut {
+        sequence: "Alt+Shift+Left"
+        enabled: root.browserShortcuts && root.paired
+        onActivated: root.splitView.select(root.splitView.first)
+    }
     readonly property bool newWebTab: webTab && !!browserItem && String(browserItem.url) === "about:blank"
     readonly property bool browserShortcuts: root.visible && root.retained && !root.fullScreenActive
         && !root.controller.browserSuppressed
@@ -206,7 +225,7 @@ Item {
         }
         return false
     }
-    readonly property bool toolbarPinned: root.webTab || root.optionsOpen || navigationBar.popupOpen
+    readonly property bool toolbarPinned: root.webTab || root.paired || root.optionsOpen || navigationBar.popupOpen
         || browserMenu.opened || privacyDialog.opened || root.stripHasFocus
     readonly property bool toolbarShown: !root.fullScreenActive
         && (root.topEdgeRevealed || root.toolbarPinned)
@@ -601,7 +620,7 @@ Item {
         id: browserSlot
         objectName: "feriaBrowserSlot"
         anchors { left: parent.left; right: siteSidebarSlot.left; top: parent.top; bottom: parent.bottom }
-        anchors.topMargin: root.webTab && !root.fullScreenActive ? strip.height : 0
+        anchors.topMargin: (root.webTab || root.paired) && !root.fullScreenActive ? strip.height : 0
     }
     Rectangle {
         id: startPage

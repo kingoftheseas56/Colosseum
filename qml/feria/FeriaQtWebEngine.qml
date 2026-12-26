@@ -96,6 +96,8 @@ WebEngineView {
     property bool readerAvailable: false
     signal readRequested()
     signal linkTabRequested(string linkUrl, bool makePrivate)
+    property bool canSplitLink: false
+    signal splitLinkRequested(string linkUrl)
     property bool managedBeforeUnload: false
     property var windowAdmission: null
     property int windowAdmissionSerial: 0
@@ -396,6 +398,7 @@ WebEngineView {
         onTriggered: browser.evaluateJavaScript("window.__feriaStorageCleared || ''", browser.acceptCleanupResult)
     }
     property bool suppressed: false
+    property bool secondaryPane: false
     readonly property bool ready: true
     onRendererLostChanged: if (rendererLost) contextMenuController.cancel()
     property var popups: []
@@ -432,7 +435,7 @@ WebEngineView {
     Shortcut {
         sequences:["F10","Menu"]
         context:Qt.WindowShortcut
-        enabled:browser.visible && !browser.fullScreenActive
+        enabled:browser.visible && !browser.secondaryPane && !browser.fullScreenActive
         onActivated:browser.optionsRequested()
     }
     url: sourceUrl
@@ -647,8 +650,13 @@ WebEngineView {
         message("The page renderer is unavailable. Reload to open a new document; unsaved page state may be lost.")
         completed(String(url), false)
     }
-    onFullScreenRequested: function(request) { request.accept(); fullScreenActive = request.toggleOn }
+    onFullScreenRequested: function(request) {
+        if (secondaryPane && request.toggleOn) { request.reject(); return }
+        request.accept()
+        fullScreenActive = request.toggleOn
+    }
     onNewWindowRequested: function(request) {
+        if (secondaryPane) return
         if (!request.userInitiated) { message("Popup blocked"); return }
         // Retained spaces use the deck's canonical same-profile destination and
         // disposable native host, including dialogs. Legacy cleaner views keep

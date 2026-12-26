@@ -139,7 +139,7 @@ Menu {
     function entries() {
         // Also provides deterministic inspection of actual MenuItem objects
         // without relying on a private Qt overlay delegate implementation.
-        return [openLink, backgroundLink, privateLink, saveLink, copyLink,
+        return [openLink, backgroundLink, splitLink, privateLink, saveLink, copyLink,
             openImage, saveImage, imagePixels, copyImage, playMedia, muteMedia, loopMedia,
             controlsMedia, saveMedia, copyMedia, spelling0, spelling1, spelling2,
             undoEdit, redoEdit, cutText, copyText,
@@ -182,6 +182,19 @@ Menu {
         visible: pageMenu.downloadableLink
         height: visible ? implicitHeight : 0
         onTriggered: pageMenu.openLinkTab(false)
+    }
+    MenuItem {
+        id: splitLink
+        objectName: "feriaPageMenuSplitLink"
+        text: "Open link in split view"
+        visible: pageMenu.downloadableLink && !!pageMenu.browser && pageMenu.browser.canSplitLink
+        height: visible ? implicitHeight : 0
+        onTriggered: {
+            if (!pageMenu.live() || !visible) return
+            const link = pageMenu.linkAddress
+            pageMenu.cancel()
+            pageMenu.browser.splitLinkRequested(link)
+        }
     }
     MenuItem {
         id: privateLink

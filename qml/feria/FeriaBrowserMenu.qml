@@ -427,6 +427,22 @@ Dialog {
                             text: root.selectedTab ? root.selectedTab.title || root.selectedTab.target.url : ""
                         }
                         HubButton {
+                            objectName: "feriaTabSplit"
+                            readonly property var split: root.deck ? root.deck.splitView || null : null
+                            readonly property bool paired: !!(split && split.selected && split.containsId(root.editingTab))
+                            text: paired ? "Unsplit" : "Split"
+                            Accessible.name: paired ? "Leave split view" : "Open side by side"
+                            enabled: !!split && (paired || !!split.partner(root.editingTab))
+                            onClicked: {
+                                if (paired) split.end()
+                                else if (!split.start(root.editingTab)) {
+                                    root.notify("Choose two open web pages in the same browsing mode.")
+                                    return
+                                }
+                                root.close()
+                            }
+                        }
+                        HubButton {
                             objectName: "feriaTabPin"
                             text: root.selectedTab && root.selectedTab.target.pinned ? "Unpin" : "Pin"
                             onClicked: if (root.selectedTab) root.deck.sessions.organizeBrowser(
