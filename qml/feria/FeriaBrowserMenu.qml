@@ -14,6 +14,36 @@ Dialog {
     property string currentUrl: ""
     property string section: "tabs"
     property var tabRows: []
+    property string editingTab: ""
+    readonly property var selectedTab: tabRows.find(row => row.id === editingTab) || null
+    readonly property var selectedView: selectedTab && deck.entries && deck.entries[editingTab]
+        ? deck.entries[editingTab].browser : null
+    readonly property var filteredTabs: {
+        const words = tabSearch.text.trim().toLowerCase().split(/\s+/)
+        return tabRows.filter(function(row) {
+            const text = [row.title, row.target.url, row.target.providerName, row.target.tabGroup,
+                          row.target.pinned ? "pinned" : "", row.target.privateBrowsing ? "private" : ""]
+                         .join(" ").toLowerCase()
+            return words.every(word => text.indexOf(word) !== -1)
+        })
+    }
+    function showTabActions(id) {
+        editingTab = id
+        if (!selectedTab) return
+        groupName.text = selectedTab.target.tabGroup || ""
+        groupName.forceActiveFocus()
+        groupName.selectAll()
+    }
+    function updateGroup() {
+        if (selectedTab && deck.sessions.organizeBrowser(editingTab, !!selectedTab.target.pinned, groupName.text)) {
+            editingTab = ""
+            tabSearch.forceActiveFocus()
+        }
+    }
+    function searchTabs() {
+        openSection("tabs")
+        Qt.callLater(function() { if (root.visible) tabSearch.forceActiveFocus() })
+    }
     property var bookmarkRows: []
     property var historyRows: []
     // Filtering, validation and duplicate rules are the account store's. The
@@ -63,6 +93,8 @@ Dialog {
     function openSection(nextSection) {
         section = ["tabs", "bookmarks", "history", "settings"].indexOf(nextSection) >= 0 ? nextSection : "tabs"
         statusText = ""
+        editingTab = ""
+        tabSearch.text = ""
         bookmarkSearch.text = ""
         historySearch.text = ""
         cancelEdit()
@@ -73,10 +105,15 @@ Dialog {
     function newTab(isPrivate) {
         var sourceId = deck.sessions.activeId
         close()
-        deck.newSpace(sourceId, isPrivate, true)
+        if (typeof deck.openWebTab === "function") deck.openWebTab(isPrivate, true)
+        else deck.newSpace(sourceId, isPrivate, true)
     }
     function switchTab(id) { close(); deck.activate(id) }
-    function closeTab(id) { deck.closeTab(id); refreshRows() }
+    function closeTab(id) {
+        if (typeof deck.closePage === "function") deck.closePage(id)
+        else deck.closeTab(id)
+        refreshRows()
+    }
     function navigate(url) { close(); navigateRequested(String(url)) }
     function setBookmark(url, title, saved) {
         if (accountStore.setBrowserBookmark(url, title, saved, rowsGeneration) === false) {
@@ -135,8 +172,8 @@ Dialog {
         if (visible) close()
         currentBookmarked = !!accountStore && accountStore.isBrowserBookmarked(currentUrl)
     }
-    onSectionChanged: cancelEdit()
-    onClosed: cancelEdit()
+    onSectionChanged: { cancelEdit(); editingTab = "" }
+    onClosed: { cancelEdit(); editingTab = ""; tabSearch.text = "" }
     onProviderIdChanged: if (visible) close()
     onAccountStoreChanged: if (visible) close()
     Connections {
@@ -190,6 +227,7 @@ Dialog {
     }
     component HubField: TextField {
         id: hubField
+        Layout.minimumWidth: 0
         implicitHeight: 36
         leftPadding: 12
         rightPadding: 12
@@ -244,7 +282,7 @@ Dialog {
             Layout.fillWidth: true
             spacing: 8
             HubButton {
-                objectName: "feriaBrowserAddress"
+                objectName: "feriaBrowserOpenAddress"
                 text: "Go to address"
                 Layout.fillWidth: true
                 onClicked: { root.close(); root.focusAddressRequested() }
@@ -297,22 +335,92 @@ Dialog {
         }
         Rectangle { Layout.fillWidth: true; height: 1; color: theme.edge }
         StackLayout {
+            Layout.minimumWidth: 0
+            Layout.minimumHeight: 0
             Layout.fillWidth: true
             Layout.fillHeight: true
             currentIndex: ["tabs", "bookmarks", "history", "settings"].indexOf(root.section)
             ColumnLayout {
                 spacing: 10
                 RowLayout {
-                    HubLabel { Layout.fillWidth: true; text: root.tabRows.length + " open tabs" }
+                    Layout.fillWidth: true
+                    HubField {
+                        id: tabSearch
+                        objectName: "feriaTabSearch"
+                        Layout.fillWidth: true
+                        placeholderText: "Search " + root.tabRows.length + " tabs or groups"
+                        onAccepted: if (tabsList.currentItem) root.switchTab(tabsList.currentItem.modelData.id)
+                        Keys.onDownPressed: tabsList.incrementCurrentIndex()
+                        Keys.onUpPressed: tabsList.decrementCurrentIndex()
+                    }
                     HubButton { objectName: "feriaBrowserNewTab"; text: "New tab"; onClicked: root.newTab(false) }
                     HubButton { objectName: "feriaBrowserNewPrivate"; text: "New private tab"; onClicked: root.newTab(true) }
                 }
+                ColumnLayout {
+                    visible: root.selectedTab !== null
+                    Layout.fillWidth: true
+                    spacing: 6
+                    RowLayout {
+                        Layout.fillWidth: true
+                        HubLabel {
+                            Layout.fillWidth: true
+                            color: theme.ink
+                            text: root.selectedTab ? root.selectedTab.title || root.selectedTab.target.url : ""
+                        }
+                        HubButton {
+                            objectName: "feriaTabPin"
+                            text: root.selectedTab && root.selectedTab.target.pinned ? "Unpin" : "Pin"
+                            onClicked: if (root.selectedTab) root.deck.sessions.organizeBrowser(
+                                root.editingTab, !root.selectedTab.target.pinned, root.selectedTab.target.tabGroup || "")
+                        }
+                        HubButton {
+                            objectName: "feriaTabDuplicate"
+                            text: "Duplicate"
+                            onClicked: if (!root.deck.duplicateTab(root.editingTab)) root.notify("This tab cannot be duplicated.")
+                        }
+                        HubButton {
+                            objectName: "feriaTabMute"
+                            text: root.selectedView && root.selectedView.audioMuted ? "Unmute" : "Mute"
+                            enabled: !!root.selectedView
+                            onClicked: root.deck.toggleTabMute(root.editingTab)
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        FeriaPageToolButton {
+                            objectName: "feriaTabLeft"
+                            helpText: "Move tab left"
+                            iconSource: "../../assets/icons/lucide/arrow-left.svg"
+                            onClicked: root.deck.sessions.moveBrowser(root.editingTab, -1)
+                        }
+                        FeriaPageToolButton {
+                            objectName: "feriaTabRight"
+                            helpText: "Move tab right"
+                            iconSource: "../../assets/icons/lucide/arrow-left.svg"; iconRotation: 180
+                            onClicked: root.deck.sessions.moveBrowser(root.editingTab, 1)
+                        }
+                        HubField {
+                            id: groupName
+                            objectName: "feriaTabGroup"
+                            Layout.fillWidth: true
+                            placeholderText: "Group name · clear to ungroup"
+                            maximumLength: 64
+                            onAccepted: root.updateGroup()
+                        }
+                        HubButton { text: "Apply"; variant: "primary"; onClicked: root.updateGroup() }
+                        HubButton { text: "Cancel"; variant: "link"; onClicked: root.editingTab = "" }
+                    }
+                }
                 ListView {
+                    id: tabsList
                     objectName: "feriaBrowserTabsList"
                     Layout.fillWidth: true; Layout.fillHeight: true
                     clip: true
                     spacing: 4
-                    model: root.tabRows
+                    model: root.filteredTabs
+                    onModelChanged: currentIndex = count ? 0 : -1
+                    highlightMoveDuration: 60
+                    highlight: Rectangle { radius: 8; color: tabSearch.activeFocus ? theme.glassHi : "transparent" }
                     ScrollBar.vertical: ScrollBar {}
                     delegate: RowLayout {
                         required property var modelData
@@ -322,7 +430,19 @@ Dialog {
                             Layout.fillWidth: true
                             spacing: 4
                             HubLabel { Layout.fillWidth: true; color: theme.ink; text: modelData.title || modelData.target.title || "New tab"; font.pixelSize: 13 }
-                            HubLabel { Layout.fillWidth: true; text: (modelData.target.privateBrowsing ? "Private · " : "") + (modelData.target.url || "about:blank") }
+                            HubLabel {
+                                Layout.fillWidth: true
+                                text: (modelData.target.privateBrowsing ? "Private · " : "")
+                                    + (modelData.target.pinned ? "Pinned · " : "")
+                                    + (modelData.target.tabGroup ? modelData.target.tabGroup + " · " : "")
+                                    + (modelData.target.url || "about:blank")
+                            }
+                        }
+                        FeriaPageToolButton {
+                            objectName: "feriaTabActions_" + modelData.id
+                            iconSource: "../../assets/icons/lucide/sliders-horizontal.svg"
+                            helpText: "Tab options for " + (modelData.title || "tab")
+                            onClicked: root.showTabActions(modelData.id)
                         }
                         HubButton {
                             objectName: "feriaBrowserSwitch_" + modelData.id
@@ -339,7 +459,7 @@ Dialog {
                             Accessible.name: "Close " + (modelData.title || "tab")
                         }
                     }
-                    HubLabel { anchors.centerIn: parent; visible: !root.tabRows.length; text: "Open a new tab to start browsing." }
+                    HubLabel { anchors.centerIn: parent; visible: !root.filteredTabs.length; text: root.tabRows.length ? "No matching tabs" : "Open a new tab to start browsing." }
                 }
             }
             ColumnLayout {

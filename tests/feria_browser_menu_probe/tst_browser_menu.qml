@@ -241,7 +241,7 @@ Item {
             compare(deck.restores, 1)
             compare(deck.restoredProvider, "mangaplus")
             tryCompare(menu, "visible", false)
-            open(); mouseClick(control("feriaBrowserAddress")); compare(addressSpy.count, 1)
+            open(); mouseClick(control("feriaBrowserOpenAddress")); compare(addressSpy.count, 1)
             open(); mouseClick(control("feriaBrowserPrint")); compare(printSpy.count, 1)
             open(); mouseClick(control("feriaBrowserDownloads")); compare(downloadSpy.count, 1)
         }

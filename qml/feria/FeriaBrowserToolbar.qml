@@ -21,6 +21,11 @@ Item {
     property bool loading: false
     property bool browserReady: false
     property var accountStore: null
+    property var deck: null
+    property int popupOffset: 0
+    signal newTabRequested(string address, bool foreground)
+    signal tabRequested(string id)
+    readonly property bool popupOpen: addressOpen || historyPopup.visible
     property bool addressEdited: false
     readonly property bool addressOpen: addressPanel.visible
     property var suggestionRows: []
@@ -37,17 +42,30 @@ Item {
         }
         // The native store performs matching and ordering. QML only merges.
         var query = address.text.trim()
-        var groups = [accountStore.searchBrowserBookmarks(query),
-                      accountStore.searchBrowserHistory(query)]
+        const scope = /^@(tabs|history|bookmarks)(?:\s+|$)/i.exec(query)
+        if (scope) query = query.substring(scope[0].length)
+        const kind = scope ? scope[1].toLowerCase() : ""
+        const tabs = deck && deck.activeEntry && (!kind || kind === "tabs")
+            ? deck.sessions.browsers().filter(function(row) {
+                if (row.id === root.deck.sessions.activeId
+                        || !!row.target.privateBrowsing !== !!root.deck.activeEntry.descriptor.privateBrowsing)
+                    return false
+                const text = [row.title, row.target.url, row.target.tabGroup].join(" ").toLowerCase()
+                return query.toLowerCase().split(/\s+/).every(word => text.includes(word))
+            }).map(row => ({url: row.target.url, title: row.title, tabId: row.id})) : []
+        const groups = [tabs,
+            !kind || kind === "bookmarks" ? accountStore.searchBrowserBookmarks(query) : [],
+            !kind || kind === "history" ? accountStore.searchBrowserHistory(query) : []]
         var rows = []
         var seen = new Set()
         for (var g = 0; g < groups.length && rows.length < 6; ++g) {
             for (var i = 0; i < groups[g].length && rows.length < 6; ++i) {
                 var row = groups[g][i]
                 var url = row && row.url ? String(row.url) : ""
-                if (!url.length || seen.has(url)) continue
+                if (!url.length || (!row.tabId && seen.has(url))) continue
                 seen.add(url)
-                rows.push({url: url, title: row.title ? String(row.title) : ""})
+                rows.push({url: url, title: row.title ? String(row.title) : "", tabId: row.tabId || "",
+                           source: g === 0 ? "Switch to tab" : g === 1 ? "Bookmark" : "History"})
             }
         }
         suggestionRows = rows
@@ -55,9 +73,10 @@ Item {
     }
     function openSuggestion(index) {
         if (index < 0 || index >= suggestionRows.length) return
-        var url = suggestionRows[index].url
+        const row = suggestionRows[index]
         hideAddress()
-        addressAccepted(url)
+        if (row.tabId) tabRequested(row.tabId)
+        else addressAccepted(row.url)
     }
     signal backRequested()
     signal forwardRequested()
@@ -66,13 +85,21 @@ Item {
     signal editingCancelled()
     signal addressEditingStarted()
     signal findRequested()
-    function focusAddress() {
+    function focusAddress(search) {
         addressEdited = false
         clearSuggestions()
         addressEditingStarted()
         addressPanel.open()
         address.forceActiveFocus()
-        address.selectAll()
+        if (search) {
+            address.text = "? "
+            address.cursorPosition = address.length
+        } else {
+            address.text = root.currentUrl
+            address.selectAll()
+        }
+        addressEdited = false
+        clearSuggestions()
     }
     function hideAddress() { addressPanel.close() }
     function cancelAddressEditing() {
@@ -94,6 +121,7 @@ Item {
             helpText: "Back (Alt+Left)"
             enabled: root.canGoBack
             onClicked: root.backRequested()
+            TapHandler { acceptedButtons: Qt.RightButton; onTapped: root.openHistory(false) }
         }
         FeriaPageToolButton {
             objectName: "feriaBrowserForward"
@@ -101,6 +129,7 @@ Item {
             helpText: "Forward (Alt+Right)"
             enabled: root.canGoForward
             onClicked: root.forwardRequested()
+            TapHandler { acceptedButtons: Qt.RightButton; onTapped: root.openHistory(true) }
         }
         FeriaPageToolButton {
             objectName: "feriaBrowserReload"
@@ -121,12 +150,68 @@ Item {
             }
         }
     }
+    function openHistory(forward) {
+        if (!deck || !deck.activeBrowser) return
+        historyPopup.sessionId = deck.sessions.activeId
+        historyPopup.revision = deck.activeBrowser.navigation.historyRevision
+        historyPopup.forward = forward
+        historyPopup.open()
+    }
+    Popup {
+        id: historyPopup
+        objectName: "feriaPageHistory"
+        property string sessionId: ""
+        property int revision: -1
+        property bool forward: false
+        readonly property var browser: visible && root.deck && root.deck.sessions.activeId === sessionId
+            ? root.deck.activeBrowser : null
+        onBrowserChanged: if (!browser) close()
+        Connections {
+            target: historyPopup.browser ? historyPopup.browser.navigation : null
+            function onHistoryRevisionChanged() { historyPopup.close() }
+        }
+        y: root.height + 8 + root.popupOffset
+        width: Math.min(380, root.overlay ? root.overlay.width - 24 : 380)
+        height: Math.min(336, historyRows.count * 40 + 16)
+        padding: 8
+        focus: true
+        background: Rectangle { radius: 12; color: theme.biblioWashTop; border.color: theme.edge }
+        contentItem: ListView {
+            id: historyRows
+            clip: true
+            model: !historyPopup.browser ? null : historyPopup.forward
+                ? historyPopup.browser.history.forwardItems : historyPopup.browser.history.backItems
+            delegate: AccountUi.AccountButton {
+                required property var model
+                width: historyRows.width
+                height: 40
+                variant: "link"
+                text: model.title || String(model.url)
+                Accessible.name: text
+                contentItem: Text {
+                    textFormat: Text.PlainText
+                    text: parent.text
+                    elide: Text.ElideRight
+                    font.family: theme.ui
+                    font.pixelSize: 13
+                    color: theme.ink
+                    verticalAlignment: Text.AlignVCenter
+                    leftPadding: 8
+                }
+                onClicked: {
+                    const offset = model.offset
+                    historyPopup.close()
+                    root.deck.historyOffset(historyPopup.sessionId, offset, historyPopup.revision)
+                }
+            }
+        }
+    }
     Popup {
         id: addressPanel
         objectName: "feriaBrowserAddressPanel"
         parent: root
         x: root.overlay ? Math.min(0, root.overlay.width - root.mapToItem(root.overlay, 0, 0).x - width - 12) : 0
-        y: root.height + 8
+        y: root.height + 8 + root.popupOffset
         width: root.overlay ? Math.min(520, Math.max(0, root.overlay.width - 24)) : 520
         height: 52 + (suggestions.count > 0 && root.addressEdited
                       ? 6 + suggestions.count * 46 : 0)
@@ -158,12 +243,12 @@ Item {
             selectionColor: theme.gold
             selectedTextColor: "#141207"
             placeholderTextColor: theme.inkDimmer
-            placeholderText: "Enter web address"
+            placeholderText: "Search the web or enter an address"
             font.family: theme.ui
             font.pixelSize: 13
             selectByMouse: true
             Accessible.name: "Web address"
-            Accessible.description: "Ctrl+L to edit, Enter to open, Escape to cancel"
+            Accessible.description: "Enter to open, Alt+Enter for a new tab. Search @tabs, @bookmarks or @history."
             Binding on text {
                 when: !address.activeFocus && !addressMenu.visible
                 value: root.currentUrl
@@ -172,7 +257,8 @@ Item {
             onAccepted: {
                 if (suggestions.currentIndex >= 0)
                     root.openSuggestion(suggestions.currentIndex)
-                else root.addressAccepted(text)
+                else if (!/^@(tabs|history|bookmarks)(?:\s+|$)/i.test(text.trim())) root.addressAccepted(text)
+                else if (suggestions.count) root.openSuggestion(0)
             }
             onTextChanged: {
                 if (addressPanel.visible && address.activeFocus) {
@@ -181,6 +267,14 @@ Item {
                 }
             }
             Keys.onPressed: function(event) {
+                if (root.deck && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                        && (event.modifiers & Qt.AltModifier)) {
+                    event.accepted = true
+                    const row = root.suggestionRows[suggestions.currentIndex]
+                    if (!row && /^@(tabs|history|bookmarks)(?:\s+|$)/i.test(text.trim())) return
+                    root.newTabRequested(row ? row.url : text, !(event.modifiers & Qt.ShiftModifier))
+                    return
+                }
                 if (event.key === Qt.Key_Down && suggestions.count > 0) {
                     suggestions.currentIndex = Math.min(suggestions.count - 1,
                                                         suggestions.currentIndex + 1)
@@ -224,6 +318,15 @@ Item {
                 MenuItem { text: "Cut"; enabled: address.selectedText.length > 0; onTriggered: address.cut() }
                 MenuItem { text: "Copy"; enabled: address.selectedText.length > 0; onTriggered: address.copy() }
                 MenuItem { text: "Paste"; enabled: address.canPaste; onTriggered: address.paste() }
+                MenuItem {
+                    text: "Paste and go"
+                    enabled: address.canPaste
+                    onTriggered: {
+                        address.clear()
+                        address.paste()
+                        if (address.text.trim().length) root.addressAccepted(address.text)
+                    }
+                }
                 MenuItem { objectName: "feriaAddressDelete"; text: "Delete"; enabled: address.selectedText.length > 0; onTriggered: address.remove(address.selectionStart, address.selectionEnd) }
                 MenuSeparator {}
                 MenuItem { text: "Select all"; enabled: address.text.length > 0; onTriggered: address.selectAll() }
@@ -265,7 +368,7 @@ Item {
                         Text {
                             objectName: "feriaAddressSuggestionTitle_" + index
                             width: parent.width
-                            text: modelData.title || modelData.url
+                            text: modelData.source + " · " + (modelData.title || modelData.url)
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             wrapMode: Text.NoWrap

@@ -66,6 +66,20 @@ private slots:
         QCOMPARE(QUrlQuery(url).queryItems().size(), 1);
         QCOMPARE(QUrlQuery(policy.omniboxUrl("httpfoo")).queryItemValue("q"), "httpfoo");
     }
+    void omniboxSearchModeAndTls() {
+        FeriaBrowserPolicy policy;
+        QCOMPARE(policy.omniboxUrl("example.org/guide").toString(), "https://example.org/guide");
+        QCOMPARE(policy.omniboxUrl("http://example.org").scheme(), "http");
+        QCOMPARE(policy.omniboxUrl("127.0.0.1").scheme(), "http");
+        QCOMPARE(policy.omniboxUrl("example.org:8080").scheme(), "http");
+        QVERIFY(policy.omniboxUrl("user@private.example.org").isEmpty());
+        QVERIFY(policy.omniboxUrl("?  ").isEmpty());
+        const auto result = policy.omniboxUrl("? example.org", "google");
+        QCOMPARE(result.host(), "www.google.com");
+        QCOMPARE(QUrlQuery(result).queryItemValue("q"), "example.org");
+        QCOMPARE(policy.omniboxUrl("a + b", "bing").host(), "www.bing.com");
+    }
+
     void rejectedInput_data() {
         QTest::addColumn<QString>("input");
         for (const auto *text : {"javascript:alert(1)", "file:///tmp/test", "data:text/html,test",
@@ -79,6 +93,37 @@ private slots:
         QFETCH(QString, input); FeriaBrowserPolicy policy;
         QVERIFY2(policy.omniboxUrl(input).isEmpty(), qPrintable(input));
     }
+    void tabOrganizationPreservesSessions() {
+        SessionStore store;
+        store.setBrowserProfile("profile");
+        const QVariantMap desc{{"providerId", "youtube"}, {"url", "https://example.org"}};
+        const QString a = store.openBrowser(desc, true);
+        const QString b = store.openBrowser(desc, true);
+        const QString c = store.openBrowser(desc, true);
+        const auto identity = store.browserIdentity(b);
+        auto order = [&] {
+            QStringList ids;
+            for (const auto &record : store.browsers()) ids.append(record.toMap().value("id").toString());
+            return ids;
+        };
+        QVERIFY(store.organizeBrowser(b, true, "   Books   to read "));
+        QCOMPARE(order(), QStringList({b, a, c}));
+        QCOMPARE(store.get(b).value("target").toMap().value("tabGroup").toString(), "Books to read");
+        QVERIFY(!store.moveBrowser(b, 1));
+        QVERIFY(!store.moveBrowser(a, -1));
+        QVERIFY(!store.moveBrowser(a, 2));
+        QVERIFY(store.moveBrowser(a, 1));
+        QCOMPARE(order(), QStringList({b, c, a}));
+        QCOMPARE(store.activeId(), c);
+        QCOMPARE(store.browserIdentity(b), identity);
+        QVERIFY(!store.organizeBrowser(b, false, QString(65, 'x')));
+        QVERIFY(store.organizeBrowser(b, false, ""));
+        QCOMPARE(order(), QStringList({c, b, a}));
+        store.setBrowserProfile("another");
+        QVERIFY(!store.organizeBrowser(b, true, "keep"));
+        QVERIFY(!store.moveBrowser(c, 1));
+    }
+
     void canonicalSpaces() {
         SessionStore store; store.setBrowserProfile("fixture");
         QVariantMap d{{"providerId", "youtube"}, {"providerName", "YouTube"},

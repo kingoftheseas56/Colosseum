@@ -34,6 +34,44 @@ Item {
         root.optionsOpen = false
         browserMenu.openSection(section || "tabs")
     }
+    readonly property bool webTab: retained && controller.hostApp === "browser"
+    readonly property bool newWebTab: webTab && !!browserItem && String(browserItem.url) === "about:blank"
+    readonly property bool browserShortcuts: root.visible && root.retained && !root.fullScreenActive
+        && !browserMenu.visible && !root.controller.browserDeck.embeddedConsent
+    function focusStart() {
+        if (newWebTab && root.visible && !browserMenu.visible && !navigationBar.popupOpen && !root.optionsOpen)
+            startField.forceActiveFocus()
+    }
+    onNewWebTabChanged: if (newWebTab) Qt.callLater(root.focusStart)
+    function showAddress(search) {
+        if (!root.visible || root.fullScreenActive) return
+        root.revealToolbarForAction()
+        navigationBar.focusAddress(search)
+    }
+    function newTab(privateMode) {
+        controller.openBrowser(privateMode)
+    }
+    function saveBookmark() {
+        const store = controller.accountStore
+        if (!store || !/^https?:\/\//i.test(currentUrl)) return
+        if (!store.isBrowserBookmarked(currentUrl)
+                && !store.setBrowserBookmark(currentUrl, pageTitle || currentUrl, true, store.browserGeneration)) {
+            controller.setToast("Could not save bookmark")
+            return
+        }
+        showBrowserTools("bookmarks")
+        browserMenu.beginEdit({url: currentUrl, title: pageTitle || currentUrl})
+    }
+    function openAddressInTab(address, foreground) {
+        if (!retained) return
+        const prefs = controller.accountStore.browserPreferences
+        const url = String(FeriaBrowserPolicy.omniboxUrl(address, prefs.searchEngine || "duckduckgo"))
+        if (!url.length || !controller.browserDeck.newTab(browserMenu.privateBrowsing, url, foreground)) {
+            controller.setToast("Enter a web address or search")
+            return
+        }
+        focusApp()
+    }
     function cycleBrowserTab(step) {
         var deck = root.controller.browserDeck
         if (!deck) return
@@ -43,25 +81,52 @@ Item {
         deck.activate(records[(current + step + records.length) % records.length].id)
     }
     Shortcut {
-        sequence: "Ctrl+T"
+        sequences: ["Ctrl+T", "Ctrl+N"]
         enabled: root.visible && root.retained
         onActivated: {
-            root.controller.browserDeck.newSpace(root.controller.hostSessionId, browserMenu.privateBrowsing, true)
+            root.newTab(browserMenu.privateBrowsing)
         }
     }
     Shortcut {
         sequence: "Ctrl+Shift+N"
         enabled: root.visible && root.retained
         onActivated: {
-            root.controller.browserDeck.newSpace(root.controller.hostSessionId, true, true)
+            root.newTab(true)
         }
     }
-    Shortcut { sequence: "Ctrl+W"; enabled: root.visible && root.retained; onActivated: root.controller.browserDeck.closeTab(root.controller.hostSessionId) }
-    Shortcut { sequence: "Ctrl+Tab"; enabled: root.visible && root.retained; onActivated: root.cycleBrowserTab(1) }
-    Shortcut { sequence: "Ctrl+Shift+Tab"; enabled: root.visible && root.retained; onActivated: root.cycleBrowserTab(-1) }
+    Repeater {
+        model: 9
+        delegate: Item {
+            required property int index
+            Shortcut {
+                sequence: "Ctrl+" + (index + 1)
+                enabled: root.browserShortcuts
+                onActivated: {
+                    const records = tabStrip.records
+                    const target = records[index === 8 ? records.length - 1 : index]
+                    if (target) root.controller.browserDeck.activate(target.id)
+                }
+            }
+        }
+    }
+    Shortcut { sequence: "Ctrl+Shift+PgUp"; enabled: root.browserShortcuts; onActivated: root.controller.browserDeck.sessions.moveBrowser(root.controller.hostSessionId, -1) }
+    Shortcut { sequence: "Ctrl+Shift+PgDown"; enabled: root.browserShortcuts; onActivated: root.controller.browserDeck.sessions.moveBrowser(root.controller.hostSessionId, 1) }
+    Shortcut { sequence: "Ctrl+Shift+A"; enabled: root.browserShortcuts; onActivated: browserMenu.searchTabs() }
+    Shortcut { sequence: "Ctrl+Shift+O"; enabled: root.browserShortcuts; onActivated: root.showBrowserTools("bookmarks") }
+    Shortcut { sequence: "Ctrl+M"; enabled: root.browserShortcuts; onActivated: root.controller.browserDeck.toggleTabMute(root.controller.hostSessionId) }
+    Shortcut { sequence: "Alt+Home"; enabled: root.browserShortcuts; onActivated: root.appHome() }
+    Shortcut { sequences: ["Ctrl+K", "Ctrl+E"]; enabled: root.browserShortcuts; onActivated: root.showAddress(true) }
+    Shortcut {
+        sequences: ["Ctrl+Shift+R", "Ctrl+F5", "Shift+F5"]
+        enabled: root.browserShortcuts && root.browserReady
+        onActivated: { root.controller.browserDeck.reload(root.controller.hostSessionId, true); root.focusApp() }
+    }
+    Shortcut { sequence: "Ctrl+W"; enabled: root.visible && root.retained; onActivated: root.controller.browserDeck.closePage(root.controller.hostSessionId) }
+    Shortcut { sequences: ["Ctrl+Tab", "Ctrl+PgDown"]; enabled: root.visible && root.retained; onActivated: root.cycleBrowserTab(1) }
+    Shortcut { sequences: ["Ctrl+Shift+Tab", "Ctrl+PgUp"]; enabled: root.visible && root.retained; onActivated: root.cycleBrowserTab(-1) }
     Shortcut { sequence: "Ctrl+Shift+T"; enabled: root.visible && root.retained; onActivated: root.controller.browserDeck.restoreClosedTab() }
     Shortcut { sequence: "Ctrl+H"; enabled: root.visible && root.retained; onActivated: root.showBrowserTools("history") }
-    Shortcut { sequence: "Ctrl+D"; enabled: root.visible && root.retained; onActivated: root.showBrowserTools("bookmarks") }
+    Shortcut { sequence: "Ctrl+D"; enabled: root.browserShortcuts; onActivated: root.saveBookmark() }
     Shortcut { sequence: "Ctrl+J"; enabled: root.visible && root.retained; onActivated: root.controller.browserDeck.showDownloads() }
     Shortcut { sequence: "Ctrl+P"; enabled: root.visible && root.retained && root.browserItem; onActivated: root.browserItem.browserRequests.printPage() }
     FeriaFindBar {
@@ -89,7 +154,7 @@ Item {
         }
         return false
     }
-    readonly property bool toolbarPinned: root.optionsOpen || navigationBar.addressOpen
+    readonly property bool toolbarPinned: root.webTab || root.optionsOpen || navigationBar.popupOpen
         || browserMenu.opened || root.stripHasFocus
     readonly property bool toolbarShown: !root.fullScreenActive
         && (root.topEdgeRevealed || root.toolbarPinned)
@@ -112,8 +177,8 @@ Item {
     }
     function applyRetainedOptions() {
         if (!retained || !browserItem) return
-        browserItem.appLayout = appOptions.layout !== false
-        browserItem.appKeyboard = appOptions.keyboard !== false
+        browserItem.appLayout = !webTab && appOptions.layout !== false
+        browserItem.appKeyboard = !webTab && appOptions.keyboard !== false
         browserItem.appAccent = String(controller.gold)
     }
     onAppOptionsChanged: applyRetainedOptions()
@@ -126,7 +191,14 @@ Item {
         loading = browserItem.loadActive
         errorText = controller.browserDeck.activeError
     }
-    onBrowserItemChanged: syncRetainedState()
+    onBrowserItemChanged: {
+        navigationBar.hideAddress()
+        syncRetainedState()
+        if (root.newWebTab) {
+            startField.clear()
+            Qt.callLater(root.focusStart)
+        }
+    }
     Connections {
         target: root.controller.browserDeck
         function onActiveErrorChanged() { root.syncRetainedState() }
@@ -170,7 +242,10 @@ Item {
         }
         if (!root.browserItem) return
         if (retained) {
-            controller.browserDeck.navigateInput(controller.hostSessionId, address)
+            if (!controller.browserDeck.navigateInput(controller.hostSessionId, address, prefs.searchEngine || "duckduckgo")) {
+                controller.setToast("Could not open this address")
+                return
+            }
             focusApp()
             return
         }
@@ -212,6 +287,7 @@ Item {
         root.browserItem.runJavaScript(script)
     }
     function appHome() {
+        if (webTab) { newTab(browserMenu.privateBrowsing); return }
         var provider = Data.P[controller.hostApp]
         if (root.browserItem && provider && provider.d) {
             controller.hostResumePosition = 0
@@ -284,12 +360,9 @@ Item {
         onActivated: root.exitFullScreen()
     }
     Shortcut {
-        sequence: "Ctrl+L"
-        enabled: root.visible && !root.fullScreenActive
-        onActivated: {
-            root.revealToolbarForAction()
-            navigationBar.focusAddress()
-        }
+        sequences: ["Ctrl+L", "Alt+D", "F6"]
+        enabled: root.visible && !root.fullScreenActive && !browserMenu.visible
+        onActivated: root.showAddress(false)
     }
     Shortcut {
         sequence: "Alt+Left"
@@ -353,7 +426,11 @@ Item {
                     iconSource: "../../assets/icons/lucide/minus.svg"; crossBar: true
                     helpText: "New session"
                     visible: !!root.controller.browserDeck && root.engine === "qtwebengine"
-                    onClicked: { root.optionsOpen = false; root.controller.openHost(root.controller.hostApp, "", "home", "", 0, null, true) }
+                    onClicked: {
+                        root.optionsOpen = false
+                        if (root.webTab) root.newTab(browserMenu.privateBrowsing)
+                        else root.controller.browserDeck.newSpace(root.controller.hostSessionId, browserMenu.privateBrowsing, true)
+                    }
                 }
                 FeriaPageToolButton {
                     objectName: "feriaFindAction"
@@ -368,7 +445,7 @@ Item {
                     objectName: "feriaAppHome"
                     iconSource: "../../assets/icons/reader2/return.svg"
                     helpText: "App home"
-                    enabled: !!Data.P[controller.hostApp]
+                    enabled: root.webTab || !!Data.P[controller.hostApp]
                     onClicked: { root.optionsOpen = false; root.appHome() }
                 }
                 Item { Layout.fillWidth: true }
@@ -434,6 +511,7 @@ Item {
                 }
                 BrowserAction {
                     objectName: "feriaAppLayout"
+                    visible: !root.webTab
                     Layout.fillWidth: true
                     text: "App layout: " + (root.appOptions.layout !== false ? "On" : "Off")
                     Accessible.checkable: true; Accessible.checked: root.appOptions.layout !== false
@@ -441,6 +519,7 @@ Item {
                 }
                 BrowserAction {
                     objectName: "feriaAppKeyboard"
+                    visible: !root.webTab
                     Layout.fillWidth: true
                     text: "Arrow navigation: " + (root.appOptions.keyboard !== false ? "On" : "Off")
                     Accessible.checkable: true; Accessible.checked: root.appOptions.keyboard !== false
@@ -468,6 +547,85 @@ Item {
         id: browserSlot
         objectName: "feriaBrowserSlot"
         anchors { left: parent.left; right: siteSidebarSlot.left; top: parent.top; bottom: parent.bottom }
+        anchors.topMargin: root.webTab && !root.fullScreenActive ? strip.height : 0
+    }
+    Rectangle {
+        id: startPage
+        objectName: "feriaStartPage"
+        anchors.fill: browserSlot
+        visible: root.newWebTab
+        color: root.controller.night
+        onVisibleChanged: {
+            startField.clear()
+            if (visible) Qt.callLater(root.focusStart)
+        }
+        MouseArea { anchors.fill: parent; onClicked: startField.forceActiveFocus() }
+        ColumnLayout {
+            anchors.centerIn: parent
+            width: Math.max(0, Math.min(608, parent.width - 64))
+            spacing: 20
+            Text {
+                Layout.alignment: Qt.AlignHCenter
+                text: browserMenu.privateBrowsing ? "Private browsing" : "Feria Browser"
+                color: startTheme.ink
+                font.family: startTheme.display
+                font.pixelSize: startPage.width < 700 ? 32 : 40
+                font.weight: Font.DemiBold
+            }
+            TextField {
+                id: startField
+                objectName: "feriaStartAddress"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 52
+                leftPadding: 48
+                rightPadding: 16
+                selectByMouse: true
+                maximumLength: 8192
+                font.family: startTheme.ui
+                font.pixelSize: 16
+                color: startTheme.ink
+                placeholderText: "Search the web or enter an address"
+                placeholderTextColor: startTheme.inkDim
+                Accessible.name: placeholderText
+                background: Rectangle {
+                    radius: 16
+                    color: startTheme.glassTint
+                    border.color: startField.activeFocus ? startTheme.gold : startTheme.edge
+                    Image {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 18; height: 18
+                        source: "../../assets/icons/lucide/search.svg"
+                    }
+                }
+                onAccepted: if (text.trim().length) root.navigate(text)
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: browserMenu.privateBrowsing
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: "These tabs share a temporary session. History and tabs are not saved. Downloads and bookmarks you choose to keep stay on this device."
+                color: startTheme.inkDim
+                font.family: startTheme.ui
+                font.pixelSize: 13
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignHCenter
+                spacing: 10
+                Repeater {
+                    model: ["Tabs", "Bookmarks", "History", "Settings"]
+                    delegate: BrowserAction {
+                        required property string modelData
+                        text: modelData
+                        variant: "link"
+                        onClicked: root.showBrowserTools(modelData.toLowerCase())
+                    }
+                }
+            }
+        }
+        Colosseum.Theme { id: startTheme }
     }
     // Generous top-edge hover reveal matching Taskbar's instant corner behavior (no dwell delay).
     Item {
@@ -495,7 +653,7 @@ Item {
         objectName: "feriaAppBar"
         anchors { left: parent.left; right: parent.right }
         z: 20
-        height: 52
+        height: tabStrip.records.length > 1 ? 94 : 52
         y: root.toolbarShown ? 0 : -height
         visible: !root.fullScreenActive && (root.toolbarShown || y > -height)
         enabled: root.toolbarShown
@@ -541,6 +699,7 @@ Item {
             }
             Text {
                 text: controller.providerName(controller.hostApp)
+                visible: !root.webTab || strip.width >= 1040
                 Layout.maximumWidth: strip.width < 900 ? 120 : 240
                 Layout.minimumWidth: 0
                 elide: Text.ElideRight
@@ -553,7 +712,8 @@ Item {
                 Layout.preferredWidth: implicitWidth
                 Layout.minimumWidth: implicitWidth
                 Layout.preferredHeight: implicitHeight
-                currentUrl: root.currentUrl
+                currentUrl: root.newWebTab ? "" : root.currentUrl
+                popupOffset: strip.height - 52
                 canGoBack: root.engineCanGoBack
                 canGoForward: root.engineCanGoForward
                 loading: root.pageLoading
@@ -562,20 +722,56 @@ Item {
                 onBackRequested: root.pageBack()
                 onForwardRequested: root.pageForward()
                 onReloadRequested: root.reloadOrStop()
+                deck: root.retained ? root.controller.browserDeck : null
                 onAddressAccepted: function(address) { root.navigate(address) }
+                onNewTabRequested: (address, foreground) => root.openAddressInTab(address, foreground)
+                onTabRequested: function(id) { if (deck) deck.activate(id) }
                 onEditingCancelled: root.focusApp()
                 onAddressEditingStarted: if (root.pageTools) root.pageTools.closeFind(false)
                 onFindRequested: if (root.pageTools) root.pageTools.openFind()
             }
+            AccountUi.AccountButton {
+                objectName: "feriaCurrentAddress"
+                visible: root.webTab && !root.newWebTab
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                implicitHeight: 34
+                text: root.currentUrl
+                Accessible.name: "Current address " + text
+                onClicked: root.showAddress(false)
+                contentItem: Text {
+                    text: root.currentUrl
+                    textFormat: Text.PlainText
+                    color: theme.ink
+                    font.family: theme.ui
+                    font.pixelSize: 13
+                    leftPadding: 12; rightPadding: 12
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    Colosseum.Theme { id: theme }
+                }
+            }
             Text {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
+                visible: !root.webTab || root.newWebTab
                 text: root.errorText || (root.pageLoading ? "Opening " + controller.providerName(controller.hostApp) + "…" : controller.toast || "")
                 color: controller.slate
                 font.family: controller.uiFont
                 font.pixelSize: 13
                 elide: Text.ElideRight
                 Accessible.role: Accessible.StatusBar
+            }
+            AccountUi.AccountButton {
+                objectName: "feriaTabOverview"
+                visible: root.retained
+                implicitWidth: 78
+                implicitHeight: 32
+                text: (browserMenu.privateBrowsing ? "Private" : "Tabs") + " " + tabStrip.records.length
+                variant: "tab"
+                selected: browserMenu.privateBrowsing
+                Accessible.name: "Search tabs (Ctrl+Shift+A)"
+                onClicked: browserMenu.searchTabs()
             }
             FeriaPageToolButton {
                 objectName: "feriaSaveReadingPlace"
@@ -617,6 +813,20 @@ Item {
                     compactSessionTile: true
                     namePrefix: "feriaHost"
                 }
+            }
+        }
+        FeriaTabStrip {
+            id: tabStrip
+            deck: root.retained ? root.controller.browserDeck : null
+            visible: records.length > 1
+            anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 52 }
+            anchors.leftMargin: controller.marginX
+            anchors.rightMargin: controller.marginX
+            height: 36
+            onNewRequested: root.newTab(browserMenu.privateBrowsing)
+            onEditRequested: function(id) {
+                root.showBrowserTools("tabs")
+                browserMenu.showTabActions(id)
             }
         }
         // Engine load feedback: a real percentage where the engine reports one,
@@ -704,9 +914,12 @@ Item {
         // being recorded, so a private tab, or any tab with recording paused,
         // showed no title at all after it navigated.
         function onTitleChanged() { if (root.browserItem) root.pageTitle = root.browserItem.title }
+        function onUrlChanged() { if (root.browserItem) root.currentUrl = String(root.browserItem.url) }
         function onResumeUnavailable() { controller.setToast("The saved page is open. Use the provider's controls to restore your position.") }
         function onStarted(location) {
-            FeriaBrowserPolicy.rememberOrigin(controller.hostApp, location)
+            // The retained deck already records regular origins. Recording
+            // here as well would persist origins from private tabs.
+            if (!root.retained) FeriaBrowserPolicy.rememberOrigin(controller.hostApp, location)
             root.pageTitle = ""
             root.currentUrl = location
             root.loading = true
@@ -716,6 +929,7 @@ Item {
         }
         function onCompleted(location, success) {
             root.currentUrl = location
+            if (root.newWebTab) Qt.callLater(root.focusStart)
             root.loading = false
             root.loadSucceeded = success
             root.errorText = success ? "" : "Could not open the app. Try Reload."

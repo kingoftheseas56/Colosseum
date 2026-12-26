@@ -17,6 +17,22 @@ Item {
     signal browserOpenRequested(var descriptor, bool fresh, bool navigate, real siteClickMs)
     signal browserParkRequested(bool returnToFeria)
     signal browserCloseRequested(string sessionId)
+    function openBrowser(privateMode) {
+        if (!browserDeck || !browserDeck.ready || !browserDeck.openWebTab(privateMode, true))
+            setToast("Wait for the browser to finish closing.")
+    }
+    Shortcut {
+        sequences: ["Ctrl+T", "Ctrl+L", "Ctrl+N"]
+        enabled: shell.visible && shell.lifecycleActive && !!shell.browserDeck && !shell.browserSuppressed
+            && (shell.viewState === "home" || shell.viewState === "apps")
+        onActivated: shell.openBrowser(false)
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+N"
+        enabled: shell.visible && shell.lifecycleActive && !!shell.browserDeck && !shell.browserSuppressed
+            && (shell.viewState === "home" || shell.viewState === "apps")
+        onActivated: shell.openBrowser(true)
+    }
     function activateBrowserRecord(record) {
         if (!record || record.contentKind !== "browser") return
         var target = record.target || ({})
@@ -264,7 +280,7 @@ Item {
             if (viewState === "title") requestAvailability(titleObj(selectedTitle))
         }
     }
-    function providerName(pk) { return Data.P[pk] ? Data.P[pk].n : (contentStore ? contentStore.providerLabel(pk) : pk) }
+    function providerName(pk) { return pk === "browser" ? "Feria Browser" : Data.P[pk] ? Data.P[pk].n : (contentStore ? contentStore.providerLabel(pk) : pk) }
     function isReadingProvider(pk) { return !!Data.P[pk] && Data.P[pk].v === "read" }
     function titleObj(id) {
         if (liveDiscovery) { contentStore.revision; var live = contentStore.title(id); if (live && live.t) return live; }

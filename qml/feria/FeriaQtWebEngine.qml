@@ -292,7 +292,7 @@ WebEngineView {
     property bool appKeyboard: true
     property string appAccent: "#f2c94c"
     function applyAppMode() {
-        if (providerId.length > 0 && documentReady && !clearingSession)
+        if (providerId.length > 0 && providerId !== "browser" && documentReady && !clearingSession)
             // Navigation can replace the document after this IPC is queued.
             // Guard DOM availability at execution, not only at QML dispatch.
             evaluateJavaScript("(()=>{if(!document.documentElement||!document.head)return;"
@@ -303,7 +303,7 @@ WebEngineView {
     onProviderIdChanged: applyAppMode()
     Timer {
         interval:1500; repeat:true; running:!browser.closingSession && browser.documentReady && !browser.clearingSession
-            && browser.providerId.length > 0 && browser.lifecycleState === WebEngineView.LifecycleState.Active
+            && browser.providerId.length > 0 && browser.providerId !== "browser" && browser.lifecycleState === WebEngineView.LifecycleState.Active
         onTriggered:browser.applyAppMode()
     }
     signal playbackObserved(var observation)

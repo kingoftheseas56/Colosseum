@@ -133,8 +133,8 @@ Item {
         }
     }
     Shortcut { sequence: "Ctrl+F"; context: Qt.WindowShortcut; enabled: tools.active; onActivated: tools.openFind() }
-    Shortcut { sequence: "F3"; context: Qt.WindowShortcut; enabled: tools.active; onActivated: tools.findNext() }
-    Shortcut { sequence: "Shift+F3"; context: Qt.WindowShortcut; enabled: tools.active; onActivated: tools.findPrevious() }
+    Shortcut { sequences: ["F3", "Ctrl+G"]; context: Qt.WindowShortcut; enabled: tools.active; onActivated: tools.findNext() }
+    Shortcut { sequences: ["Shift+F3", "Ctrl+Shift+G"]; context: Qt.WindowShortcut; enabled: tools.active; onActivated: tools.findPrevious() }
     Shortcut { sequences: ["Ctrl++", "Ctrl+="]; context: Qt.WindowShortcut; enabled: tools.active; onActivated: tools.zoomIn() }
     Shortcut { sequence: "Ctrl+-"; context: Qt.WindowShortcut; enabled: tools.active; onActivated: tools.zoomOut() }
     Shortcut { sequence: "Ctrl+0"; context: Qt.WindowShortcut; enabled: tools.active; onActivated: tools.resetZoom() }

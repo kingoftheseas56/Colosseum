@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "PorticoData.js" as Data
 import ".." as Colosseum
+import "../account" as AccountUi
 
 Item {
     id: home
@@ -603,13 +604,27 @@ Item {
                         }
                     }
 
-                    Colosseum.WidgetHeader {
-                        id: appsHeader
+                    RowLayout {
                         width: parent.width
-                        title: "Your apps"
-                        moreLabel: "See all"
-                        automationId: "feriaAppsSeeAll"
-                        onMoreClicked: controller.openApps()
+                        spacing: 16
+                        Colosseum.WidgetHeader {
+                            id: appsHeader
+                            Layout.fillWidth: true
+                            title: "Your apps"
+                            moreLabel: "See all"
+                            automationId: "feriaAppsSeeAll"
+                            onMoreClicked: controller.openApps()
+                        }
+                        AccountUi.AccountButton {
+                            objectName: "feriaOpenBrowser"
+                            visible: !!controller.browserDeck
+                            text: "Open browser"
+                            implicitWidth: 144
+                            implicitHeight: 36
+                            icon.source: "../../assets/icons/lucide/link.svg"
+                            Accessible.name: "Open Feria Browser (Ctrl+T)"
+                            onClicked: controller.openBrowser(false)
+                        }
                     }
                     GridLayout {
                         id: appsGrid

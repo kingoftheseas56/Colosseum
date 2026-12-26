@@ -1,0 +1,210 @@
+import QtQuick
+import QtQuick.Window
+import QtTest
+import "../../qml/feria" as Feria
+
+// Exercise the actual host with the native runtime, session registry, account
+// and loopback WebEngine pages. Like Main, place web content below the host.
+Item {
+    id: stage
+    width: 1280
+    height: 720
+    Rectangle { anchors.fill: parent; color: "#101117" }
+    Feria.FeriaSessionDeck {
+        id: deck
+        x: world.browserViewport.x; y: world.browserViewport.y
+        width: world.browserViewport.width; height: world.browserViewport.height
+        sessions: Sessions
+        accountStore: FeriaAccount
+        policy: FeriaBrowserPolicy
+        displayed: true
+    }
+    Feria.FeriaWorld {
+        id: world
+        anchors.fill: parent
+        lifecycleActive: true
+        sharedAccount: true
+        browserDeck: deck
+        onBrowserOpenRequested: (descriptor, fresh, navigate) => deck.open(descriptor, fresh, navigate, true)
+    }
+    Connections {
+        target: Sessions
+        function onActiveChangedProp() {
+            if (Sessions.activeId) world.activateBrowserRecord(Sessions.get(Sessions.activeId))
+        }
+    }
+    TestCase {
+        id: suite
+        name: "FeriaBrowser"
+        when: windowShown
+        property int serial: 0
+        function host() { return findChild(world, "feriaBrowserHost") }
+        function menu() { return findChild(host(), "feriaBrowserMenu") }
+        function resize(w, h) {
+            stage.Window.window.width = w; stage.Window.window.height = h
+            stage.width = w; stage.height = h
+            tryCompare(stage.Window.window, "width", w)
+            stage.Window.window.update()
+            verify(waitForRendering(stage))
+        }
+        function init() {
+            failOnWarning(/TypeError|ReferenceError|incompatible arguments|Could not convert argument|Binding loop/)
+            stage.Window.window.requestActivate()
+            tryCompare(stage.Window.window, "active", true)
+            resize(1280, 720)
+            Fixture.switchProfile("browser-" + (++serial))
+            tryCompare(deck, "ready", true, 10000)
+        }
+        function cleanup() {
+            if (menu()) menu().close()
+            world.restoreBrowserWorld()
+            deck.startQuiescence(false)
+            tryCompare(deck, "quiescing", false, 20000)
+        }
+        function open(path, privateMode) {
+            const id = deck.open({url: FixtureUrl + path, startUrl: FixtureUrl + "/a",
+                providerId: "youtube", providerName: "YouTube", mode: "watch",
+                title: "Test page", privateBrowsing: !!privateMode}, true, false, true)
+            verify(id.length > 0)
+            tryCompare(world, "hostSessionId", id)
+            tryVerify(() => deck.activeBrowser && deck.activeBrowser.documentReady, 15000)
+            deck.activeBrowser.forceActiveFocus()
+            tryCompare(deck.activeBrowser, "activeFocus", true)
+            wait(100)
+            return id
+        }
+        function address() { return findChild(findChild(host(), "feriaBrowserAddressPanel").contentItem, "feriaBrowserAddress") }
+        function shot(name) {
+            if (!Fixture.evidenceRoot.length) return
+            waitForRendering(stage)
+            verify(Fixture.captureWindow(stage, name + ".png"))
+        }
+        function test_standaloneBrowserAndPrivateProfile() {
+            verify(findChild(world, "feriaOpenBrowser") !== null)
+            keyClick(Qt.Key_T, Qt.ControlModifier)
+            tryCompare(world, "hostApp", "browser")
+            const field = findChild(host(), "feriaStartAddress")
+            tryVerify(() => field.visible && field.activeFocus, 10000)
+            wait(300)
+            shot("start")
+            field.text = FixtureUrl + "/browser"
+            keyClick(Qt.Key_Return)
+            tryVerify(() => deck.activeBrowser.documentReady && String(deck.activeBrowser.url) === FixtureUrl + "/browser", 10000)
+            tryVerify(() => FeriaAccount.browserHistory.some(row => row.url === FixtureUrl + "/browser"), 10000)
+            verify(!deck.activeBrowser.observationEnabled)
+            keyClick(Qt.Key_N, Qt.ControlModifier | Qt.ShiftModifier)
+            tryVerify(() => field.visible && field.activeFocus, 10000)
+            compare(field.text, "")
+            verify(deck.activeBrowser.profile.offTheRecord)
+            field.text = FixtureUrl + "/private"
+            keyClick(Qt.Key_Return)
+            tryVerify(() => deck.activeBrowser.documentReady && String(deck.activeBrowser.url) === FixtureUrl + "/private", 10000)
+            deck.persistTabs()
+            compare(FeriaAccount.browserTabs.length, 1)
+            compare(FeriaAccount.browserTabs[0].providerId, "browser")
+            compare(FeriaAccount.browserHistory.length, 1)
+        }
+        function test_closeAndReopen() {
+            const a = open("/a")
+            open("/private", true)
+            const b = open("/b")
+            keyClick(Qt.Key_W, Qt.ControlModifier)
+            tryCompare(Sessions, "activeId", a, 10000)
+            verify(!deck.entries[b])
+            compare(deck.closedTabs.length, 1)
+            keyClick(Qt.Key_T, Qt.ControlModifier | Qt.ShiftModifier)
+            tryVerify(() => deck.activeBrowser && String(deck.activeBrowser.url) === FixtureUrl + "/b"
+                      && deck.activeBrowser.documentReady, 10000)
+            tryCompare(deck, "closedTabs", [], 10000)
+            verify(Sessions.activeId !== b)
+            verify(!deck.activeBrowser.profile.offTheRecord)
+        }
+        function test_tabsAndPrivacy() {
+            const a = open("/a")
+            const b = open("/b")
+            const secret = open("/private", true)
+            verify(deck.activate(b))
+            tryCompare(world, "hostSessionId", b)
+            verify(Sessions.organizeBrowser(b, true, "  Research  "))
+            compare(Sessions.browsers()[0].id, b)
+            const original = deck.activeBrowser
+            verify(deck.toggleTabMute(b))
+            compare(original.audioMuted, true)
+            verify(!deck.entries[a].browser.audioMuted)
+            const copy = deck.duplicateTab(b)
+            verify(copy && copy !== b)
+            tryVerify(() => deck.activeBrowser && deck.activeBrowser.documentReady, 15000)
+            compare(String(deck.activeBrowser.url), FixtureUrl + "/b")
+            compare(Sessions.get(copy).target.tabGroup, "Research")
+            verify(!Sessions.get(copy).target.pinned)
+            deck.persistTabs()
+            compare(FeriaAccount.browserTabs.length, 3)
+            compare(FeriaAccount.browserTabs[0].tabGroup, "Research")
+            compare(FeriaAccount.browserTabs[0].pinned, true)
+            verify(!JSON.stringify(FeriaAccount.browserTabs).includes("/private"))
+            keyClick(Qt.Key_1, Qt.ControlModifier)
+            tryCompare(world, "hostSessionId", b)
+            compare(deck.activeBrowser, original)
+            verify(original.audioMuted)
+            keyClick(Qt.Key_9, Qt.ControlModifier)
+            tryCompare(world, "hostSessionId", copy)
+            keyClick(Qt.Key_A, Qt.ControlModifier | Qt.ShiftModifier)
+            tryCompare(menu(), "opened", true)
+            const search = findChild(menu(), "feriaTabSearch")
+            tryCompare(search, "activeFocus", true)
+            search.text = "research"
+            compare(menu().filteredTabs.length, 2)
+            menu().showTabActions(b)
+            wait(180)
+            shot("tabs-organize")
+            menu().close()
+            verify(deck.activate(secret))
+            const duplicate = deck.duplicateTab(secret)
+            verify(duplicate && Sessions.get(duplicate).target.privateBrowsing)
+            deck.persistTabs()
+            compare(FeriaAccount.browserTabs.length, 3)
+        }
+        function test_addressAndNavigation() {
+            const a = open("/a")
+            open("/private", true)
+            const b = open("/b")
+            keyClick(Qt.Key_K, Qt.ControlModifier)
+            tryCompare(address(), "activeFocus", true)
+            compare(address().text, "? ")
+            address().text = "@tabs "
+            const suggestions = findChild(host(), "feriaAddressSuggestions")
+            tryCompare(suggestions, "count", 1)
+            keyClick(Qt.Key_Return)
+            tryCompare(world, "hostSessionId", a)
+            keyClick(Qt.Key_D, Qt.AltModifier)
+            tryCompare(address(), "activeFocus", true)
+            address().text = FixtureUrl + "/c"
+            keyClick(Qt.Key_Return, Qt.AltModifier)
+            tryCompare(world, "hostUrl", FixtureUrl + "/c")
+            compare(Sessions.browsers().length, 4)
+            compare(Sessions.get(a).target.url, FixtureUrl + "/a")
+            verify(deck.activate(b))
+            host().navigate(FixtureUrl + "/c")
+            tryVerify(() => deck.activeBrowser.documentReady && String(deck.activeBrowser.url) === FixtureUrl + "/c", 15000)
+            tryCompare(deck.activeBrowser, "canGoBack", true, 10000)
+            host().showAddress(false)
+            tryCompare(address(), "activeFocus", true)
+            wait(200)
+            shot("browser-wide")
+            keyClick(Qt.Key_Escape)
+            host().topEdgeRevealed = true
+            mouseMove(findChild(host(), "feriaBrowserBack"))
+            wait(160)
+            mouseClick(findChild(host(), "feriaBrowserBack"), 16, 16, Qt.RightButton)
+            const history = findChild(host(), "feriaPageHistory")
+            tryCompare(history, "visible", true)
+            tryVerify(() => history.contentItem.itemAtIndex(0) !== null)
+            mouseClick(history.contentItem.itemAtIndex(0))
+            tryVerify(() => String(deck.activeBrowser.url) === FixtureUrl + "/b", 10000)
+            resize(800, 600)
+            host().showAddress(false)
+            wait(180)
+            shot("browser-compact")
+        }
+    }
+}

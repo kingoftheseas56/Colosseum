@@ -123,11 +123,52 @@ public:
         bump();
     }
     Q_INVOKABLE QVariantList browsers() const {
-        QVariantList result;
-        for (const QVariant &value : m_sessions)
-            if (value.toMap().value(QStringLiteral("contentKind")) == QStringLiteral("browser"))
-                result.append(value);
-        return result;
+        QVariantList pinned, other;
+        for (const QVariant &value : m_sessions) {
+            const auto record = value.toMap();
+            if (record.value(QStringLiteral("contentKind")) != QStringLiteral("browser")) continue;
+            const auto target = record.value(QStringLiteral("target")).toMap();
+            (target.value(QStringLiteral("pinned")).toBool() ? pinned : other).append(value);
+        }
+        return pinned + other;
+    }
+
+    // Change only tab presentation. Page identity, leases, account and provider
+    // grouping remain exactly as they were when the tab was opened.
+    Q_INVOKABLE bool organizeBrowser(const QString &id, bool pinned, const QString &group) {
+        const int index = indexOf(id);
+        if (index < 0 || group.size() > 64) return false;
+        auto record = m_sessions.at(index).toMap();
+        if (record.value(QStringLiteral("contentKind")) != QStringLiteral("browser")
+            || !record.value(QStringLiteral("browserCloseAttempt")).toString().isEmpty()) return false;
+        auto target = record.value(QStringLiteral("target")).toMap();
+        target.insert(QStringLiteral("pinned"), pinned);
+        target.insert(QStringLiteral("tabGroup"), group.simplified());
+        if (record.value(QStringLiteral("target")).toMap() == target) return true;
+        record.insert(QStringLiteral("target"), target);
+        m_sessions[index] = record;
+        bump();
+        return true;
+    }
+
+    Q_INVOKABLE bool moveBrowser(const QString &id, int step) {
+        if (step != 1 && step != -1) return false;
+        const int index = indexOf(id);
+        if (index < 0) return false;
+        const auto record = m_sessions.at(index).toMap();
+        if (record.value(QStringLiteral("contentKind")) != QStringLiteral("browser")) return false;
+        const bool pinned = record.value(QStringLiteral("target")).toMap().value(QStringLiteral("pinned")).toBool();
+        // Exchange only browser slots. Never move a parked reader/player.
+        for (int i = index + step; i >= 0 && i < m_sessions.size(); i += step) {
+            const auto other = m_sessions.at(i).toMap();
+            if (other.value(QStringLiteral("contentKind")) != QStringLiteral("browser")
+                || other.value(QStringLiteral("target")).toMap().value(QStringLiteral("pinned")).toBool() != pinned)
+                continue;
+            m_sessions.swapItemsAt(index, i);
+            bump();
+            return true;
+        }
+        return false;
     }
     // Read-only app/space projections over the canonical activity registry.
     // No parallel tab IDs, URL identity, account store or persisted selection.
@@ -605,6 +646,10 @@ private:
         const QString engineId = target.value(QStringLiteral("engineId")).toString();
         if (engineId == QStringLiteral("qtwebengine") || engineId == QStringLiteral("webview2"))
             result.insert(QStringLiteral("engineId"), QStringLiteral("qtwebengine"));
+        if (target.value(QStringLiteral("pinned")).toBool())
+            result.insert(QStringLiteral("pinned"), true);
+        const QString group = target.value(QStringLiteral("tabGroup")).toString().simplified().left(64);
+        if (!group.isEmpty()) result.insert(QStringLiteral("tabGroup"), group);
         const auto restoreId = target.value(QStringLiteral("restoreId"));
         if (restoreId.metaType().id() == QMetaType::QString && !restoreId.toString().isEmpty()
             && restoreId.toString().size() <= 100) result.insert(QStringLiteral("restoreId"), restoreId);

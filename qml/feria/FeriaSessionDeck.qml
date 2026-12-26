@@ -191,7 +191,7 @@ Item {
     function command(id, name, args) { return runtime.command(id, name, args || {}).accepted === true }
     function back(id) { return command(id, "back") }
     function forward(id) { return command(id, "forward") }
-    function reload(id) { return command(id, "reload") }
+    function reload(id, bypassCache) { return command(id, "reload", { bypassCache: !!bypassCache }) }
     function activate(id) { return command(id, "activate") }
     function recover(id) { return command(id, "recover") }
     FeriaSiteOpenTiming {
@@ -214,11 +214,13 @@ Item {
         if (request.name === "navigate")
             return engineNavigate(id, request.url, request.position || 0, request.locator || null,
                                   request.context || null)
+        if (request.name === "reload" && request.bypassCache)
+            return dispatchNavigation(id, "hardReload")
         if (request.name === "back" || request.name === "forward" || request.name === "reload")
             return dispatchNavigation(id, request.name)
         if (request.name === "stop") { var nav = navigationForSession(id); return nav ? nav.stop() : false }
         if (request.name === "close")
-            return entry && !entry.retiring && entry.browser ? entry.closeController.begin(true) : false
+            return entry && !entry.retiring && entry.browser ? entry.closeController.begin(true, request.nextTabId) : false
         if (request.name === "recover") return recoverSession(id)
         return false
     }
@@ -301,10 +303,38 @@ Item {
     function navigateInput(id, text, searchEngine) {
         return command(id, "navigate", {text: String(text || ""), searchEngine: searchEngine || "duckduckgo"})
     }
+    function duplicateTab(id) {
+        const source = entries[id]
+        const record = sessions.get(id)
+        if (!ready || !source || source.retiring || source.closePending || !record.target) return ""
+        const target = record.target
+        const url = String(target.url || "")
+        if (!policy.allowsNavigation(url) || !/^https?:\/\//i.test(url)) return ""
+        // Duplicate the current address, never the opener, a POST body, a
+        // restore offer, pending adoption, login request or playback locator.
+        return open({providerId: target.providerId, providerName: target.providerName || target.providerId,
+                     title: record.title || url, mode: target.mode || "watch", url: url,
+                     logo: target.logo || "", privateBrowsing: !!target.privateBrowsing,
+                     tabGroup: target.tabGroup || "", startUrl: target.startUrl || ""},
+                    true, false, true)
+    }
+    function toggleTabMute(id) {
+        const entry = entries[id]
+        if (!ready || !entry || !entry.browser || entry.retiring || entry.closePending) return false
+        entry.browser.audioMuted = !entry.browser.audioMuted
+        return true
+    }
+    function openWebTab(privateBrowsing, activate) {
+        if (!ready) return ""
+        return open({providerId: "browser", providerName: "Feria Browser", mode: "browser",
+                     title: "New tab", url: "about:blank", privateBrowsing: !!privateBrowsing,
+                     logo: String(Qt.resolvedUrl("../../assets/icons/feria.svg"))}, true, false, activate)
+    }
     function newSpace(sourceId, privateBrowsing, activate) {
         var source = entries[sourceId]
         if (!source || source.retiring || !ready) return ""
         var descriptor = Object.assign({}, source.descriptor)
+        if (descriptor.providerId === "browser") return openWebTab(privateBrowsing, activate)
         var provider = ProviderData.P[descriptor.providerId]
         // Explicit fixture/integration startUrl is validated, never a page URL.
         var start = String(descriptor.startUrl || (provider ? "https://" + provider.d : ""))
@@ -312,6 +342,7 @@ Item {
         if (!start || !normalizedStart.length) return ""
         descriptor.url = normalizedStart
         descriptor.title = descriptor.providerName || descriptor.providerId
+        delete descriptor.pinned; delete descriptor.tabGroup
         descriptor.privateBrowsing = Boolean(privateBrowsing)
         delete descriptor.restoreId
         delete descriptor.position; delete descriptor.locator; delete descriptor.titleId
@@ -324,6 +355,7 @@ Item {
         if (!ready || !policy.allowsNavigation(url)) return ""
         var descriptor = Object.assign({}, activeEntry.descriptor)
         descriptor.url = url
+        delete descriptor.pinned; delete descriptor.tabGroup
         descriptor.privateBrowsing = Boolean(privateBrowsing)
         delete descriptor.restoreId
         delete descriptor.position; delete descriptor.locator; delete descriptor.titleId
@@ -332,6 +364,20 @@ Item {
     // With a live view the engine is asked to unload; an activity whose view
     // never came up is closed by the runtime through the same close ledger.
     function closeTab(id) { return command(id, "close") }
+    // Only an explicit tab close advances. The shell Close button and
+    // shutdown still reveal the world behind, never a parked activity.
+    function closePage(id) {
+        if (sessions.activeId !== id || !activeEntry) return closeTab(id)
+        const privateMode = !!activeEntry.descriptor.privateBrowsing
+        const tabs = sessions.browsers().filter(row => !!row.target.privateBrowsing === privateMode
+            && entries[row.id] && !entries[row.id].hostWindow && !entries[row.id].closePending)
+        const index = tabs.findIndex(row => row.id === id)
+        const next = index >= 0 ? tabs[index + 1] || tabs[index - 1] : null
+        return command(id, "close", {nextTabId: next ? next.id : ""})
+    }
+    function selectAfterClose(id) {
+        if (ready && !sessions.activeId && entries[id] && !entries[id].closePending) activate(id)
+    }
     function answerClose(id, attempt, leave) {
         var entry = entries[id]
         return entry && !entry.retiring ? entry.closeController.answer(attempt, leave) : false
@@ -471,6 +517,7 @@ Item {
         if (!policy.allowsNavigation(destination)) return
         var descriptor = Object.assign({}, source.descriptor)
         descriptor.url = "about:blank"
+        delete descriptor.pinned
         descriptor.title = "New tab"
         // An empty initial URL avoids queueing script callbacks on a temporary
         // blank WebContents that openIn() will replace immediately.
@@ -859,6 +906,7 @@ Item {
                     retirementAllowed: entry.liveAdoptedChildren === 0
                     onBlocked: (reason) => { entry.errorText = reason; deck.message(entry.sessionId, reason) }
                     onCancellationSettled: Qt.callLater(deck.resumePendingNavigation, entry.sessionId)
+                    onNextTabRequested: id => Qt.callLater(deck.selectAfterClose, id)
                     onChanged: {
                         ++deck.presentationRevision
                         Qt.callLater(deck.restoreInactiveMax, entry.sessionId)
@@ -976,6 +1024,7 @@ Item {
                     accountSessionId: entry.sessionId
                     observationMode: entry.descriptor.mode || "watch"
                     observationEnabled: deck.accountStore.recording && !entry.descriptor.privateBrowsing
+                        && entry.descriptor.providerId !== "browser"
                     resumePosition: Number(entry.descriptor.position || 0)
                     resumeLocator: entry.descriptor.locator || null
                     suppressed: !entry.visible

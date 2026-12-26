@@ -36,6 +36,7 @@ Item {
     signal changed()
     signal blocked(string reason)
     signal cancellationSettled()
+    signal nextTabRequested(string id)
 
     function identityMatches(key) {
         if (!key) return false
@@ -65,7 +66,7 @@ Item {
         retryExternalCancellation = false
         changed()
     }
-    function begin(dispatch) {
+    function begin(dispatch, nextTabId) {
         if (!retirementAllowed) {
             blocked("Close this space's child windows first. This Qt runtime still needs their creation view.")
             return false
@@ -86,7 +87,7 @@ Item {
         var capturedIdentity = Object.assign({}, identity), capturedAttempt = attempt
         closeAcknowledgement = function() {
             if (controller.attempt !== capturedAttempt || !controller.identityMatches(capturedIdentity)) return
-            controller.acknowledgeAttempt()
+            controller.acknowledgeAttempt(nextTabId)
         }
         // New explicit intent may follow an external Stay; its own terminal
         // callback is still required. Other unresolved barriers block admission.
@@ -236,7 +237,7 @@ Item {
         if (externalRejection) externalRecoveryOnly = true
         return true
     }
-    function acknowledgeAttempt() {
+    function acknowledgeAttempt(nextTabId) {
         if (!pending || !matches()) return
         if (cancellationRequested) { settleCancellation(); return }
         if (awaitingRejection || request) return
@@ -247,6 +248,7 @@ Item {
         }
         var key = identity, token = attempt
         var descriptor = {url: String(browser.url), title: browser.title}
+        const advance = nextTabId && sessions.activeId === sessionId
         engineClosed = true
         clearLocal()
         var settled = operations().settleOperation(key, token, "succeeded", "window-close",
@@ -255,6 +257,8 @@ Item {
             engineClosed = false
             failure = "This Qt runtime did not verify the close. The space is unchanged."
             changed()
+        } else if (advance && !sessions.activeId) {
+            nextTabRequested(nextTabId)
         }
     }
     function acknowledge() {

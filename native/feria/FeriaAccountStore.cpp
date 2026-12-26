@@ -96,7 +96,9 @@ QVariantList uniqueBrowserHistory(const QVariantList &rows) {
 }
 
 bool knownBrowserProvider(const QString &provider) {
-    return PorticoAppStateBridge::currentPorticoProviderIds().contains(provider);
+    // The independent browser uses the same private/history/restore fences,
+    // but is never a media provider or a discovery catalogue.
+    return provider == "browser" || PorticoAppStateBridge::currentPorticoProviderIds().contains(provider);
 }
 
 QVariantMap validatedBrowserPreferences(const QVariantMap &stored) {
@@ -127,6 +129,11 @@ QVariantList validatedBrowserDescriptors(const QVariantList &descriptors) {
         const auto url = browserUrl(inputUrl.toString(), true);
         if (url.isEmpty() || url.size() > 8192) continue;
         QVariantMap row{{"url", url}, {"providerId", provider}};
+        const auto pinned = descriptor.value("pinned");
+        if (pinned.metaType().id() == QMetaType::Bool && pinned.toBool()) row.insert("pinned", true);
+        const auto group = descriptor.value("tabGroup");
+        if (group.metaType().id() == QMetaType::QString && !group.toString().simplified().isEmpty())
+            row.insert("tabGroup", group.toString().simplified().left(64));
         bool valid = true;
         for (const auto &key : {"providerName", "title", "mode", "launchMode", "titleId", "logo", "restoreId"}) {
             if (!descriptor.contains(key)) continue;
@@ -525,7 +532,7 @@ bool FeriaAccountStore::commit(const QVariantMap &state) {
 QString FeriaAccountStore::beginSessionVisit(const QString &sessionId, const QVariantMap &context) {
     endSessionVisit(sessionId);
     if (sessionId.isEmpty() || m_path.isEmpty() || (!m_error.isEmpty() && !m_writeFailed)
-        || !PorticoAppStateBridge::currentPorticoProviderIds().contains(context.value("pk").toString())) return {};
+        || !knownBrowserProvider(context.value("pk").toString())) return {};
     Visit visit;
     visit.context = context;
     visit.privateBrowsing = context.value("privateBrowsing").toBool();
@@ -567,7 +574,7 @@ bool FeriaAccountStore::observe(const QVariantMap &sample) {
     return visit && observeVisit(*visit, sample);
 }
 bool FeriaAccountStore::observeVisit(Visit &visit, const QVariantMap &sample) {
-    if (visit.privateBrowsing) return false;
+    if (visit.privateBrowsing || visit.context.value("pk").toString() == "browser") return false;
     if (sample.contains("visitToken") && sample.value("visitToken").toString() != visit.token) return false;
     const bool reading = sample.value("kind").toString() == "book";
     if (reading && !QStringList{"kindle", "playbooks", "mangaplus", "viz", "webtoon", "dcui", "marvel"}.contains(visit.context.value("pk").toString())) return false;
@@ -587,6 +594,7 @@ bool FeriaAccountStore::saveSessionReadingPlace(const QString &id, const QString
     return visit && saveReadingPlace(*visit, url, title);
 }
 bool FeriaAccountStore::saveReadingPlace(Visit &visit, const QString &url, const QString &title) {
+    if (visit.context.value("pk").toString() == "browser") return false;
     QVariantMap sample{{"href", url}, {"title", title}};
     auto rows = sessions();
     rows.append(m_state.value("retainedContinue").toList());

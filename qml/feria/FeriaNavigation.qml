@@ -57,11 +57,13 @@ Item {
         browser.goForward()
         return true
     }
-    function reload() {
+    function hardReload() { return reload(true) }
+    function reload(bypassCache) {
         if (!usable) return false
         browser.admitNavigation("reload")
         browser.wakePage()
-        browser.reload()
+        if (bypassCache) browser.reloadAndBypassCache()
+        else browser.reload()
         return true
     }
     function stop() {

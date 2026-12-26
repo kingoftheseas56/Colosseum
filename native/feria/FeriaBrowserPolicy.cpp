@@ -84,15 +84,33 @@ QUrl FeriaBrowserPolicy::omniboxUrl(const QString &text, const QString &searchEn
     if (invalidAddressInput(text)) return {};
     const QString input = text.trimmed();
     if (input.isEmpty() || input.startsWith('/') || input.startsWith('\\')) return {};
+    // Ctrl+K enters explicit search mode, including for domain-shaped terms.
+    const bool forceSearch = input.startsWith('?');
+    const QString term = forceSearch ? input.mid(1).trimmed() : input;
+    if (term.isEmpty()) return {};
     static const QRegularExpression scheme(QStringLiteral("^[a-zA-Z][a-zA-Z0-9+.-]*:"));
-    if (hostWithPort(input) || scheme.match(input).hasMatch()) return navigationUrl(input);
+    if (!forceSearch && (hostWithPort(input) || scheme.match(input).hasMatch())) return navigationUrl(input);
     static const QRegularExpression localhost(QStringLiteral("^localhost(?=$|[/?#])"),
         QRegularExpression::CaseInsensitiveOption);
-    if (!input.contains(QRegularExpression(QStringLiteral("\\s")))
+    if (!forceSearch && !input.contains(QRegularExpression(QStringLiteral("\\s")))
         && (input.contains('.') || localhost.match(input).hasMatch()
             || input.startsWith('['))) {
         const QUrl address = navigationUrl(input);
-        if (address.isValid() && !address.isEmpty()) return address;
+        if (address.isValid() && !address.isEmpty()) {
+            // Prefer TLS for bare public domain names. Explicit HTTP, local
+            // servers, IP literals and host:port keep their requested scheme.
+            if (address.scheme() == "http" && address.host().contains('.')
+                && !address.host().endsWith(".localhost")
+                && !address.host().endsWith(".local")
+                && !QRegularExpression(QStringLiteral("^[0-9.]+$")).match(address.host()).hasMatch()) {
+                QUrl secure = address;
+                secure.setScheme(QStringLiteral("https"));
+                return secure;
+            }
+            return address;
+        }
+        // Do not send a rejected address with embedded credentials to search.
+        if (input.contains('@')) return {};
     }
     const QString endpoint = searchEngine == QStringLiteral("google") ? QStringLiteral("https://www.google.com/search")
         : searchEngine == QStringLiteral("bing") ? QStringLiteral("https://www.bing.com/search")
@@ -100,7 +118,7 @@ QUrl FeriaBrowserPolicy::omniboxUrl(const QString &text, const QString &searchEn
     QUrl url(endpoint);
     // Encode the complete value, including literal + (form-query servers
     // otherwise interpret it as space). QUrlQuery alone preserves +.
-    url.setQuery(QStringLiteral("q=") + QString::fromLatin1(QUrl::toPercentEncoding(input)));
+    url.setQuery(QStringLiteral("q=") + QString::fromLatin1(QUrl::toPercentEncoding(term)));
     return url;
 }
 
