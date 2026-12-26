@@ -86,6 +86,11 @@ Item {
         }
     }
     readonly property var downloads: sharedProfile ? regularDownloads : null
+    readonly property bool downloading: {
+        if (!activeEntry) return false
+        const manager = activeEntry.descriptor.privateBrowsing ? privateDownloads : regularDownloads
+        return manager.items.some(transfer => !transfer.finished)
+    }
     // The operation/request seam owned by SessionStore. The Qt WebEngine
     // controllers fence through this object.
     readonly property var operations: sessions ? sessions.browserOperations() : null

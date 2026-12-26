@@ -59,6 +59,7 @@ Dialog {
     }
     property var bookmarkRows: []
     property string editReading: ""
+    property bool editShortcut: false
     readonly property var shownBookmarks: {
         if (section !== "bookmarks") return []
         const rows = bookmarkRows.filter(row => (!bookmarkTools.folder || row.folder === bookmarkTools.folder)
@@ -194,13 +195,14 @@ Dialog {
         editAddress.text = String(row.url)
         editFolder.text = row.folder || ""
         editReading = row.reading || ""
+        editShortcut = row.shortcut === true
         editingUrl = String(row.url)
         editTitle.forceActiveFocus()
     }
     function cancelEdit() { editingUrl = ""; editError = "" }
     function saveEdit() {
         var result = accountStore.editBrowserBookmark(rowsGeneration, editingUrl, editAddress.text, editTitle.text,
-                                                      {folder: editFolder.text, reading: editReading})
+                                                      {folder: editFolder.text, reading: editReading, shortcut: editShortcut})
         if (!result.ok) {
             editError = ({
                 "invalid-url": "Enter a web address, like example.com.",
@@ -690,6 +692,14 @@ Dialog {
                             variant: "tab"
                             onClicked: root.editReading = root.editReading ? "" : "unread"
                             Accessible.name: root.editReading ? "Remove from reading list" : "Add to reading list"
+                        }
+                        HubButton {
+                            objectName: "feriaBookmarkShortcut"
+                            text: root.editShortcut ? "On new tabs" : "Add to new tabs"
+                            variant: "tab"
+                            selected: root.editShortcut
+                            Accessible.name: root.editShortcut ? "Remove new tab shortcut" : "Show shortcut on new tabs"
+                            onClicked: root.editShortcut = !root.editShortcut
                         }
                     }
                     HubLabel {

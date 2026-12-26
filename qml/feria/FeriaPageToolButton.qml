@@ -12,6 +12,9 @@ AccountUi.AccountButton {
     implicitWidth: 32
     implicitHeight: 32
     Accessible.name: helpText
+    ToolTip.visible: hovered && !down && !!helpText
+    ToolTip.delay: 600
+    ToolTip.text: helpText.replace(/&/g, "&amp;").replace(/</g, "&lt;")
     contentItem: Item {
         opacity: control.enabled ? 1 : 0.35
         Image {

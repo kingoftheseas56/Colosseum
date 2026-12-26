@@ -145,7 +145,8 @@ bool validPreference(const QString &key, const QVariant &value) {
 }
 
 QVariantMap validatedBrowserPreferences(const QVariantMap &stored) {
-    QVariantMap result{{"restoreTabs", false}, {"freezeBackground", true}, {"searchEngine", "duckduckgo"}};
+    QVariantMap result{{"restoreTabs", false}, {"freezeBackground", true},
+                       {"alwaysShowTabs", true}, {"searchEngine", "duckduckgo"}};
     for (auto it = stored.cbegin(); it != stored.cend(); ++it)
         if (validPreference(it.key(), it.value())) result.insert(it.key(), it.value());
     QVariantMap shortcuts;
@@ -426,6 +427,14 @@ QVariantMap FeriaAccountStore::editBrowserBookmark(int generation, const QString
         if (reading.isEmpty()) row.remove("reading");
         else if (reading == "unread" || reading == "read") row.insert("reading", reading);
         else return refused("invalid-reading-state");
+    }
+    // New-tab shortcuts are a view of explicit bookmarks. Removing a
+    // shortcut never removes history, a folder or reading-list membership.
+    if (options.contains("shortcut")) {
+        const auto shortcut = options.value("shortcut");
+        if (shortcut.metaType().id() != QMetaType::Bool) return refused("invalid-shortcut");
+        if (shortcut.toBool()) row.insert("shortcut", true);
+        else row.remove("shortcut");
     }
     row.insert("url", url); row.insert("title", title);
     if (row == rows.at(index).toMap()) return done;

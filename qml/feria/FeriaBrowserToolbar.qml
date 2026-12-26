@@ -20,6 +20,8 @@ Item {
     property bool canGoForward: false
     property bool loading: false
     property bool browserReady: false
+    property bool showHome: false
+    signal homeRequested()
     property var accountStore: null
     property var deck: null
     property var sourceEntry: deck ? deck.activeEntry || null : null
@@ -155,12 +157,13 @@ Item {
             onClicked: root.reloadRequested()
         }
         FeriaPageToolButton {
-            objectName: "feriaBrowserAddressToggle"
-            iconSource: "../../assets/icons/link.svg"
-            helpText: "Web address (Ctrl+L)"
+            objectName: root.showHome ? "feriaToolbarHome" : "feriaBrowserAddressToggle"
+            iconSource: root.showHome ? "../../assets/icons/tabs/home.svg" : "../../assets/icons/link.svg"
+            helpText: root.showHome ? "Home (Alt+Home)" : "Web address (Ctrl+L)"
             variant: addressPanel.visible ? "secondary" : "link"
-            Accessible.description: "Show or hide the web address"
+            Accessible.description: root.showHome ? "Go to the browser home page" : "Show or hide the web address"
             onClicked: {
+                if (root.showHome) { root.hideAddress(); root.homeRequested(); return }
                 if (addressPanel.visible) root.cancelAddressEditing()
                 else root.focusAddress()
             }

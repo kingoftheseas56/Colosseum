@@ -64,6 +64,16 @@ int main(int argc, char **argv) {
               "Organize and mark for later in one commit");
         check(library.setBrowserBookmark(second, "A <book>", true)
               && library.browserBookmark(second).value("reading") == "unread", "Resaving preserves reading state");
+        check(library.editBrowserBookmark(generation, second, second, "A <book>",
+              {{"shortcut", true}}).value("ok").toBool()
+              && library.browserBookmark(second).value("shortcut").toBool()
+              && library.browserBookmark(second).value("folder") == "Books/Essays", "Pin a bookmark to new tabs");
+        check(!library.editBrowserBookmark(generation, second, second, "A <book>",
+              {{"shortcut", "true"}}).value("ok").toBool()
+              && library.editBrowserBookmark(generation, second, second, "A <book>",
+              {{"shortcut", false}}).value("ok").toBool()
+              && !library.browserBookmark(second).contains("shortcut")
+              && library.browserBookmark(second).value("reading") == "unread", "Removing a shortcut preserves the bookmark");
         const QVariantList tabs{
             QVariantMap{{"url", saved}}, QVariantMap{{"url", "about:blank"}},
             QVariantMap{{"url", "https://example.com/keep"}, {"title", "Keep"}},
@@ -229,7 +239,8 @@ int main(int argc, char **argv) {
     regression(cleanTabs.size() == 1 && !cleanTabs.first().toMap().contains("opener")
         && !cleanTabs.first().toMap().contains("pageGeneration"),
         "Persisted tabs reject private/auth/unknown/oversized/malformed records and strip live state");
-    regression(validated.browserPreferences() == QVariantMap{{"restoreTabs", false}, {"freezeBackground", true}, {"searchEngine", "duckduckgo"}},
+    regression(validated.browserPreferences() == QVariantMap{{"restoreTabs", false}, {"freezeBackground", true},
+        {"alwaysShowTabs", true}, {"searchEngine", "duckduckgo"}},
         "Loaded preferences must enforce the same typed allowlist as writes");
     regression(validated.property("browserRestoreOffers").toList().size() == 1, "Loaded offers use the same descriptor validation");
     regression(validated.saveBrowserTabs(allOffers) && validated.browserTabs().size() == 1,

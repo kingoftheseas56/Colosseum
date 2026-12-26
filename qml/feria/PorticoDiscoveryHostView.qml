@@ -165,6 +165,11 @@ Item {
         showBrowserTools("bookmarks")
         browserMenu.beginEdit(store.browserBookmark(currentUrl))
     }
+    function editBookmark(row) {
+        if (!row || !controller.accountStore || !controller.accountStore.isBrowserBookmarked(row.url)) return
+        showBrowserTools("bookmarks")
+        browserMenu.beginEdit(row)
+    }
     function openAddressInTab(address, foreground) {
         if (!retained) return
         const url = controller.browserDeck.resolveAddress(address)
@@ -767,6 +772,19 @@ Item {
                 font.family: startTheme.ui
                 font.pixelSize: 13
             }
+            FeriaBookmarksBar {
+                id: startShortcuts
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: Math.min(Math.max(0, startPage.width - 64), 608, Math.max(1, pinned.length) * 124 - 10)
+                visible: shown && startPage.height >= 370 && startPage.width >= 530
+                shortcuts: true
+                accountStore: root.newWebTab && !browserMenu.privateBrowsing ? root.controller.accountStore : null
+                onOpenRequested: (url, newTab) => {
+                    if (newTab) root.openAddressInTab(url, false)
+                    else root.navigate(url)
+                }
+                onEditRequested: row => root.editBookmark(row)
+            }
             RowLayout {
                 Layout.alignment: Qt.AlignHCenter
                 spacing: 10
@@ -872,6 +890,8 @@ Item {
                 Layout.preferredHeight: implicitHeight
                 currentUrl: root.newWebTab ? "" : root.currentUrl
                 dock: strip
+                showHome: root.webTab && !root.newWebTab
+                onHomeRequested: root.appHome()
                 canGoBack: root.engineCanGoBack
                 canGoForward: root.engineCanGoForward
                 loading: root.pageLoading
@@ -904,6 +924,9 @@ Item {
                 implicitHeight: 34
                 text: root.currentUrl
                 Accessible.name: "Current address " + text
+                ToolTip.visible: hovered
+                ToolTip.delay: 550
+                ToolTip.text: String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;")
                 onClicked: root.showAddress(false)
                 contentItem: Text {
                     text: root.currentUrl
@@ -927,6 +950,31 @@ Item {
                 font.pixelSize: 13
                 elide: Text.ElideRight
                 Accessible.role: Accessible.StatusBar
+            }
+            FeriaPageToolButton {
+                objectName: "feriaBookmarkPage"
+                visible: root.webTab && !root.newWebTab && root.width >= 780
+                enabled: /^https?:\/\//i.test(root.currentUrl)
+                readonly property bool saved: {
+                    if (!visible || !root.controller.accountStore) return false
+                    root.controller.accountStore.browserBookmarks
+                    return root.controller.accountStore.isBrowserBookmarked(root.currentUrl)
+                }
+                iconSource: saved ? "../../assets/icons/lucide/bookmark-check.svg"
+                                  : "../../assets/icons/lucide/bookmark-plus.svg"
+                helpText: saved ? "Edit bookmark (Ctrl+D)" : "Bookmark this page (Ctrl+D)"
+                variant: "tab"
+                selected: saved
+                onClicked: root.saveBookmark()
+            }
+            FeriaPageToolButton {
+                objectName: "feriaToolbarDownloads"
+                visible: root.webTab && root.width >= 1120
+                iconSource: "../../assets/icons/lucide/download.svg"
+                helpText: selected ? "Downloads in progress (Ctrl+J)" : "Downloads (Ctrl+J)"
+                variant: "tab"
+                selected: !!(root.retained && root.controller.browserDeck.downloading)
+                onClicked: root.controller.browserDeck.showDownloads()
             }
             AccountUi.AccountButton {
                 objectName: "feriaTabOverview"
@@ -1012,6 +1060,7 @@ Item {
         FeriaBookmarksBar {
             id: bookmarkBar
             objectName: "feriaBookmarksBar"
+            onEditRequested: row => root.editBookmark(row)
             accountStore: root.retained ? root.controller.accountStore : null
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom
                       leftMargin: root.controller.marginX; rightMargin: root.controller.marginX }
