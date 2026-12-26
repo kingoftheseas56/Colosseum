@@ -13,7 +13,7 @@ Item {
         sessions: Sessions; accountStore: FeriaAccount; policy: FeriaBrowserPolicy
         displayed: true; fullSizeSurface: fullSize
         x: 25; y: 180; width: 1050; height: 445
-        z: 2
+        z: 1
     }
     QtObject {
         id: fixtureController
@@ -35,6 +35,7 @@ Item {
         property int navigationEpoch: 0
         property var backdrop: skin
         property color gold: "#efc94a"
+        property color night: "#101117"
         property color ink: "#ffffff"
         property color mist: "#acb6c4"
         property color slate: "#acb6c4"
@@ -49,12 +50,15 @@ Item {
         function beginHostVisit() {}
         function openHost() {}
         function back() {}
+        property int fullscreenRequests: 0
+        function fullscreenClicked() { ++fullscreenRequests }
         function browserParkRequested() {}
         function browserCloseRequested(id) { deck.closeTab(id) }
     }
     Loader {
         id: chromeLoader
-        x: 25; y: 128; width: 1050; height: 497
+        x: 25; y: 180; width: 1050; height: 445
+        z: 2
         active: false
         sourceComponent: Feria.PorticoDiscoveryHostView { controller: fixtureController }
     }
@@ -92,13 +96,27 @@ Item {
             tryVerify(function() { return done }, 5000)
             return value
         }
+        function reveal() {
+            var strip = findChild(chromeLoader.item, "feriaAppBar")
+            mouseMove(chromeLoader.item, chromeLoader.width / 2, 3)
+            tryCompare(strip, "enabled", true)
+            tryCompare(strip, "y", 0)
+            root.Window.window.update()
+            verify(waitForRendering(root))
+        }
         function test_realMaxButtonAndEscapePreservePageAndBounds() {
             var id = open(), page = deck.browserForSession(id)
             var bounds = Qt.size(page.width, page.height)
             js(page, "window.shellMarker=911")
+            reveal()
+            fixtureController.fullscreenRequests = 0
             var action = findChild(chromeLoader.item, "feriaHostFullscreen")
             verify(action !== null)
             mouseClick(action, action.width / 2, action.height / 2)
+            compare(fixtureController.fullscreenRequests, 1)
+            compare(deck.entries[id].fullSizeHost, null)
+            compare(js(page, "window.shellMarker"), 911)
+            verify(deck.toggleAppMax(id))
             tryVerify(function() { return deck.entries[id].fullSizeHost !== null })
             compare(deck.browserForSession(id), page)
             compare(js(page, "window.shellMarker"), 911)
@@ -113,6 +131,7 @@ Item {
             var point = js(page, "(()=>{let r=document.querySelector('#guard').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")
             mouseClick(page, point.x, point.y)
             tryVerify(function() { return js(page, "typeof window.onbeforeunload") === "function" })
+            reveal()
             var action = findChild(chromeLoader.item, "feriaHostClose")
             verify(action !== null)
             mouseClick(action, action.width / 2, action.height / 2)
@@ -127,6 +146,7 @@ Item {
                 return !close.busy
             }, 6000)
             compare(deck.browserForSession(id), page)
+            reveal()
             mouseClick(action, action.width / 2, action.height / 2)
             tryVerify(function() { return deck.entries[id].closeConsent !== null })
             verify(deck.answerClose(id, deck.entries[id].closeConsent.attempt, true))

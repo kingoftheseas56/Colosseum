@@ -747,8 +747,11 @@ Item {
             if (typeof deck.attachConsentSurface === "function") verify(deck.attachConsentSurface(globalChrome))
             Sessions.switchTo("")
             deck.displayed = false; deck.suppressed = true
+            // Verify Chromium has actually hidden the page with its guarded
+            // document intact before testing a close from reserved chrome.
+            tryVerify(function() { return js(p, "document.hidden && navigator.userActivation.hasBeenActive && typeof window.onbeforeunload === 'function'") })
             verify(deck.closeTab(a))
-            tryVerify(function() { return deck.entries[a].closeConsent }, 5000)
+            tryVerify(function() { return deck.entries[a] && deck.entries[a].closeConsent }, 5000)
             var panel = childMatching(globalChrome, function(item) {
                 return String(item).indexOf("FeriaCloseConsent") >= 0 && item.visible
             })

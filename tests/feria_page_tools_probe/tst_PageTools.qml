@@ -25,8 +25,10 @@ Item {
             }
         }
     }
+    Item { id: fullSize; anchors.fill: parent; visible: false; z: 1 }
     Feria.FeriaWorld {
         id: world
+        z: 2
         anchors.fill: parent
         backdrop: wallpaper
         lifecycleActive: true
@@ -48,7 +50,7 @@ Item {
         width: world.browserViewport.width; height: world.browserViewport.height
         sessions: Sessions; accountStore: FeriaAccount; policy: FeriaBrowserPolicy
         displayed: true
-        z: 1
+        fullSizeSurface: fullSize
     }
     SignalSpy { id: nativeFind; target: deck.activeBrowser; signalName: "findTextFinished" }
     SignalSpy { id: parkRequest; target: world; signalName: "browserParkRequested" }
@@ -59,12 +61,16 @@ Item {
         id: suite
         name: "FeriaPageTools"
         when: windowShown
+        function renderStage() {
+            stage.Window.window.update()
+            verify(waitForRendering(stage))
+        }
         function resizeStage(w,h) {
             stage.Window.window.width=w; stage.Window.window.height=h
             stage.width=w; stage.height=h
             tryCompare(stage.Window.window,"width",w,5000)
             tryCompare(stage.Window.window,"height",h,5000)
-            verify(waitForRendering(stage))
+            renderStage()
         }
         function init() {
             stage.Window.window.requestActivate()
@@ -84,12 +90,19 @@ Item {
             verify(id.length>0)
             tryVerify(function(){return deck.entries[id] && deck.entries[id].browser},10000)
             var page=deck.entries[id].browser
-            tryCompare(page,"documentReady",true,15000)
+            tryVerify(function(){return page.documentReady && !page.loading && String(page.url)===FixtureUrl+path},15000)
             verify(page.pageTools !== undefined,"Real browser must expose its native page-tools owner")
             return page
         }
         function select(id) { Sessions.switchTo(id); world.activateBrowserRecord(Sessions.get(id)) }
         function host() { return findChild(world,"feriaBrowserHost") }
+        function reveal() {
+            var strip = findChild(host(), "feriaAppBar")
+            mouseMove(host(), host().width / 2, 3)
+            tryCompare(strip, "enabled", true)
+            tryCompare(strip, "y", 0)
+            renderStage()
+        }
         function panel() { return findChild(host(),"feriaFindPanel") }
         function field() { return panel().input }
         function evaluate(page,script) {
@@ -178,9 +191,9 @@ Item {
         function test_escapeClosesFindBeforeImmersiveMode() {
             var page=open("ytmusic","/fullscreen")
             var entry=deck.activeEntry
-            mouseClick(findChild(host(),"feriaHostFullscreen"))
+            verify(deck.maximizeSession(Sessions.activeId, fullSize))
             tryCompare(entry,"immersive",true,5000)
-            verify(waitForRendering(stage))
+            renderStage()
             page.forceActiveFocus(); keyClick(Qt.Key_F,Qt.ControlModifier)
             tryCompare(panel(),"visible",true,5000)
             keyClick(Qt.Key_Escape)
@@ -189,20 +202,23 @@ Item {
             keyClick(Qt.Key_Escape)
             tryCompare(entry,"immersive",false,5000)
         }
-        function test_compactHeaderIsOptInForProviderRoute() {
+        function test_providerUsesOverlayWithoutWorldBarAtBothWidths() {
             var top=findChild(world,"feriaWorldTopBar")
             resizeStage(760,700)
             compare(top.compactBrowserChrome,false)
             verify(findChild(top,"topBarClock").visible)
             open("mangaplus","/compact-header")
-            compare(top.compactBrowserChrome,true)
-            compare(findChild(top,"topBarClock").visible,false)
+            verify(!top.visible)
+            compare(world.browserViewport,Qt.rect(0,0,760,700))
+            reveal()
+            compare(world.browserViewport,Qt.rect(0,0,760,700))
             resizeStage(1280,820)
-            compare(top.compactBrowserChrome,false)
-            verify(findChild(top,"topBarClock").visible)
+            verify(!top.visible)
+            compare(world.browserViewport,Qt.rect(0,0,1280,820))
         }
         function test_visibleSessionTileTargetsSessionNotApplication() {
             var page=open("ytmusic","/controls"), id=Sessions.activeId
+            reveal()
             var tile=findChild(host(),"feriaSessionControlTile")
             verify(tile.visible && tile.width<=144 && tile.height<=52)
             var minimize=findChild(host(),"feriaHostMinimize")
@@ -222,10 +238,11 @@ Item {
         function test_optionsKeyboardAndSiteDisclosure() {
             var page=open("ytmusic","/options")
             var rect=Qt.rect(page.x,page.y,page.width,page.height)
+            reveal()
             mouseClick(findChild(host(),"feriaAppOptions"))
             var options=findChild(host(),"feriaOptionsPanel")
             tryCompare(options,"visible",true,5000)
-            verify(waitForRendering(stage))
+            renderStage()
             keyClick(Qt.Key_Equal,Qt.ControlModifier); tryCompare(page,"zoomFactor",1.1,5000)
             keyClick(Qt.Key_0,Qt.ControlModifier); tryCompare(page,"zoomFactor",1,5000)
             mouseClick(findChild(host(),"feriaSiteControls"))
@@ -261,9 +278,11 @@ Item {
             var page=open("mangaplus","/visual")
             var geometry=Qt.rect(page.x,page.y,page.width,page.height)
             if(Fixture.evidenceRoot.length) {
-                verify(waitForRendering(stage))
+                renderStage()
+                reveal()
                 verify(Fixture.captureWindow(stage,"chrome-wide.png"))
                 resizeStage(760,700)
+                reveal()
                 verify(Fixture.captureWindow(stage,"chrome-compact.png"))
                 resizeStage(1280,820)
             }
@@ -283,11 +302,12 @@ Item {
             tryVerify(function(){return page.activeFocus},5000)
             var options=findChild(host(),"feriaAppOptions")
             var beforeOptions = Qt.rect(page.x,page.y,page.width,page.height)
+            reveal()
             mouseClick(options)
             compare(Qt.rect(page.x,page.y,page.width,page.height),beforeOptions, "Options must overlay without moving the webpage")
             var optionsPanel=findChild(host(),"feriaOptionsPanel")
             verify(optionsPanel && optionsPanel.visible && optionsPanel.width<=320, "Options must be a compact anchored popover")
-            verify(waitForRendering(stage), "Options layout must be rendered before pointer targeting")
+            renderStage()
             var find=findChild(host(),"feriaFindAction")
             verify(find.visible)
             geometry=Qt.rect(page.x,page.y,page.width,page.height)
@@ -301,21 +321,22 @@ Item {
                 verify(Fixture.captureWindow(stage,"find-wide.png"))
             }
             mouseClick(findChild(panel().contentItem,"feriaFindClose"))
+            reveal()
             mouseClick(options)
             tryCompare(optionsPanel,"visible",true,5000)
-            verify(waitForRendering(stage))
+            renderStage()
             mouseClick(findChild(host(),"feriaZoomIn"))
             compare(page.zoomFactor,1.1)
             mouseClick(findChild(host(),"feriaZoomReset")); compare(page.zoomFactor,1)
             resizeStage(760,700)
             verify(optionsPanel.x>=0 && optionsPanel.x+optionsPanel.width<=host().width)
             if(Fixture.evidenceRoot.length) {
-                verify(waitForRendering(stage))
+                renderStage()
                 verify(Fixture.captureWindow(stage,"options-compact.png"))
             }
             host().focusApp()
             if(Fixture.evidenceRoot.length) {
-                verify(waitForRendering(stage))
+                renderStage()
                 verify(Fixture.captureWindow(stage,"chrome-compact-after-find.png"))
             }
             page.pageTools.openFind(); page.pageTools.search("Comet"); matches(page,3)
@@ -325,13 +346,12 @@ Item {
                 verify(Fixture.captureWindow(stage,"find-compact.png"))
             }
             var top=findChild(world,"feriaWorldTopBar")
-            var picker=findChild(top,"topBarWorldPicker")
-            var system=findChild(top,"topBarSystemChrome")
-            var left=findChild(top,"topBarLeftChrome")
-            verify(top.compactBrowserChrome)
-            compare(findChild(top,"topBarClock").visible,false)
-            verify(left.x+left.width<=picker.x && picker.x+picker.width<=system.x,
-                   "Compact shared header must not overlap")
+            verify(!top.visible)
+            reveal()
+            var tile=findChild(host(),"feriaSessionControlTile")
+            verify(options.mapToItem(tile,options.width,0).x <= 0,
+                   "Options must not overlap the session controls at compact width")
+            verify(tile.mapToItem(host(),tile.width,0).x<=host().width)
             var next=findChild(panel().contentItem,"feriaFindNext")
             next.forceActiveFocus(); keyClick(Qt.Key_Escape)
             tryCompare(panel(),"visible",false,5000)
