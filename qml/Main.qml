@@ -226,6 +226,10 @@ Window {
     readonly property bool feriaBrowserFullscreen: feriaLayer.open
         && !!feriaLayer.item
         && feriaLayer.item.viewState === "host"
+    // The focused desktop browser owns Ctrl+Shift+D (bookmark tabs) and
+    // Ctrl+Shift+V (paste without formatting) while it is in the foreground.
+    readonly property bool feriaBrowserOwnsShortcuts: win.active && win.feriaBrowserFullscreen
+        && feriaLayer.item.managedBrowserRoute && !feriaLayer.item.browserSuppressed
     property var feriaBrowserReturnWindowed: null
     property var feriaBrowserTargetWindowed: null
     onFeriaBrowserFullscreenChanged: {
@@ -9333,6 +9337,7 @@ Window {
     // openVaultPage already deactivates the other taskbar layers; Escape's law closes it).
     Shortcut {
         sequences: openVaultCommand.sequences
+        enabled: !win.feriaBrowserOwnsShortcuts
         context: Qt.ApplicationShortcut
         onActivated: openVaultCommand.invoke("shortcut")
     }
@@ -9340,6 +9345,7 @@ Window {
     // Arc 41 essentials: direct doors for utility pages.
     Shortcut {
         sequences: openDownloadsCommand.sequences
+        enabled: !win.feriaBrowserOwnsShortcuts
         context: Qt.ApplicationShortcut
         onActivated: openDownloadsCommand.invoke("shortcut")
     }

@@ -1,4 +1,5 @@
 #include "FeriaAccountStore.h"
+#include "FeriaBookmarkHtml.h"
 #include "app-state/PorticoAppStateBridge.h"
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -64,19 +65,21 @@ QString typedBrowserUrl(const QString &value) {
     return url.size() > 8192 ? QString() : url;
 }
 
-QVariantList matchingBrowserRows(const QVariantList &rows, const QString &query) {
+QVariantList matchingBrowserRows(const QVariantList &rows, const QString &query, int limit = 0) {
     const auto terms = query.simplified().split(' ', Qt::SkipEmptyParts);
-    if (terms.isEmpty()) return rows;
+    if (terms.isEmpty()) return limit > 0 ? rows.mid(0, limit) : rows;
     QVariantList result;
     for (const auto &value : rows) {
         const auto row = value.toMap();
         const QString url = row.value("url").toString();
         // The address is searched as stored and as a person reads it.
-        const QString text = row.value("title").toString() + '\n' + url + '\n'
+        const QString text = row.value("title").toString() + '\n' + row.value("folder").toString() + '\n' + url + '\n'
             + QUrl::fromPercentEncoding(url.toUtf8());
         if (std::all_of(terms.cbegin(), terms.cend(), [&text](const QString &term) {
-                return text.contains(term, Qt::CaseInsensitive); }))
+                return text.contains(term, Qt::CaseInsensitive); })) {
             result.append(value);
+            if (limit > 0 && result.size() == limit) break;
+        }
     }
     return result;
 }
@@ -142,7 +145,7 @@ QVariantMap validatedBrowserSites(const QVariantMap &stored) {
 
 QVariantMap validatedBrowserPreferences(const QVariantMap &stored) {
     QVariantMap result{{"restoreTabs", false}, {"freezeBackground", true}, {"searchEngine", "duckduckgo"}};
-    for (const auto &key : {"restoreTabs", "freezeBackground"}) {
+    for (const auto &key : {"restoreTabs", "freezeBackground", "bookmarksBar"}) {
         const auto value = stored.value(key);
         if (value.metaType().id() == QMetaType::Bool) result.insert(key, value);
     }
@@ -256,6 +259,7 @@ void FeriaAccountStore::setStoragePath(const QString &path) {
     // Profile observers may immediately save restore offers. Release our read
     // handle before their atomic replacement of this file, especially on Windows.
     file.close();
+    emit browserBookmarksChanged();
     emit browserSitesChanged();
     emit changed();
     emit profileChanged();
@@ -273,18 +277,99 @@ QVariantMap FeriaAccountStore::browserPreferences() const {
     return validatedBrowserPreferences(m_state.value("browserPreferences").toMap());
 }
 
-QVariantList FeriaAccountStore::searchBrowserBookmarks(const QString &query) const {
-    return matchingBrowserRows(browserBookmarks(), query);
+QVariantList FeriaAccountStore::searchBrowserBookmarks(const QString &query, int limit) const {
+    return matchingBrowserRows(browserBookmarks(), query, limit);
 }
 QVariantList FeriaAccountStore::searchBrowserHistory(const QString &query) const {
     return matchingBrowserRows(browserHistory(), query);
 }
 bool FeriaAccountStore::isBrowserBookmarked(const QString &value) const {
+    return !browserBookmark(value).isEmpty();
+}
+
+QVariantMap FeriaAccountStore::browserBookmark(const QString &value) const {
     const QString url = browserUrl(value, false);
-    if (url.isEmpty()) return false;
-    for (const auto &row : browserBookmarks())
-        if (row.toMap().value("url").toString() == url) return true;
-    return false;
+    if (!url.isEmpty()) {
+        for (const auto &row : browserBookmarks())
+            if (row.toMap().value("url").toString() == url) return row.toMap();
+    }
+    return {};
+}
+
+QVariantMap FeriaAccountStore::bookmarkBrowserTabs(int generation, const QVariantList &tabs, const QString &folder) {
+    if (generation != m_generation) return {{"ok", false}, {"reason", "stale-account"}};
+    return mergeBrowserBookmarks(tabs, true, folder);
+}
+
+QVariantMap FeriaAccountStore::mergeBrowserBookmarks(const QVariantList &candidates, bool fromTabs,
+                                                      const QString &folder) {
+    auto existing = browserBookmarks();
+    QSet<QString> seen;
+    for (const auto &item : existing) seen.insert(item.toMap().value("url").toString());
+    QVariantList added;
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    bool full = false;
+    for (const auto &candidate : candidates) {
+        const auto data = candidate.toMap();
+        if (data.value("privateBrowsing").toBool()) continue;
+        const auto input = data.value("url").toString();
+        const auto url = browserUrl(input, true);
+        if (url.isEmpty() || url.size() > 8192 || seen.contains(url)) continue;
+        if (existing.size() + added.size() >= FeriaBookmarkHtml::maxBookmarks) { full = true; break; }
+        const auto title = data.value("title").toString().trimmed();
+        QVariantMap row{{"url", url}, {"title", title == input ? url : title.left(300)}, {"at", now}};
+        const auto path = FeriaBookmarkHtml::folderPath(fromTabs ? folder : data.value("folder").toString());
+        if (!path.isEmpty()) row.insert("folder", path);
+        const auto reading = data.value("reading").toString();
+        if (!fromTabs && (reading == "unread" || reading == "read")) row.insert("reading", reading);
+        added.append(row);
+        seen.insert(url);
+    }
+    if (!added.isEmpty()) {
+        auto state = m_state;
+        state.insert("browserBookmarks", added + existing);
+        if (!commit(state)) return {{"ok", false}, {"reason", "save-failed"}};
+    }
+    return {{"ok", true}, {"added", added.size()}, {"skipped", candidates.size() - added.size()}, {"full", full}};
+}
+
+static bool localBookmarkFile(const QUrl &file) {
+    const QString path = file.toLocalFile();
+    return file.isLocalFile() && file.host().isEmpty() && !file.hasQuery() && !file.hasFragment()
+        && !path.startsWith("//") && QDir::isAbsolutePath(path)
+        && (path.endsWith(".html", Qt::CaseInsensitive) || path.endsWith(".htm", Qt::CaseInsensitive));
+}
+
+QVariantMap FeriaAccountStore::importBrowserBookmarks(int generation, const QUrl &file) {
+    if (generation != m_generation) return {{"ok", false}, {"reason", "stale-account"}};
+    QFile input(file.toLocalFile());
+    if (!localBookmarkFile(file) || !QFileInfo(input).isFile() || !input.open(QIODevice::ReadOnly))
+        return {{"ok", false}, {"reason", "read-failed"}};
+    constexpr qint64 maxFile = 32 * 1024 * 1024;
+    if (input.size() > maxFile) return {{"ok", false}, {"reason", "too-large"}};
+    const QByteArray html = input.read(maxFile + 1);
+    if (html.size() > maxFile || input.error() != QFileDevice::NoError)
+        return {{"ok", false}, {"reason", "read-failed"}};
+    bool valid = false;
+    const auto rows = FeriaBookmarkHtml::decode(html, &valid);
+    if (!valid) return {{"ok", false}, {"reason", "invalid-format"}};
+    return mergeBrowserBookmarks(rows, false, {});
+}
+
+bool FeriaAccountStore::exportBrowserBookmarks(int generation, const QUrl &file) const {
+    if (generation != m_generation || !localBookmarkFile(file) || m_path.isEmpty()) return false;
+    QVariantList rows;
+    for (const auto &value : browserBookmarks()) {
+        auto row = value.toMap();
+        const auto url = browserUrl(row.value("url").toString(), false);
+        if (url.isEmpty() || url.size() > 8192) continue;
+        row.insert("url", url);
+        rows.append(row);
+    }
+    if (rows.isEmpty()) return false;
+    const auto bytes = FeriaBookmarkHtml::encode(rows);
+    QSaveFile output(file.toLocalFile());
+    return output.open(QIODevice::WriteOnly) && output.write(bytes) == bytes.size() && output.commit();
 }
 
 bool FeriaAccountStore::setBrowserBookmark(const QString &value, const QString &title, bool saved,
@@ -295,14 +380,21 @@ bool FeriaAccountStore::setBrowserBookmark(const QString &value, const QString &
     auto rows = browserBookmarks();
     for (qsizetype i = rows.size(); i-- > 0;)
         if (rows.at(i).toMap().value("url").toString() == url) rows.removeAt(i);
-    if (saved) rows.prepend(QVariantMap{{"url", url}, {"title", title.trimmed().left(300)},
-                                      {"at", QDateTime::currentMSecsSinceEpoch()}});
-    while (rows.size() > 500) rows.removeLast();
+    if (saved) {
+        // An explicit bookmark must never silently evict an older one.
+        if (url.size() > 8192 || rows.size() >= FeriaBookmarkHtml::maxBookmarks) return false;
+        auto row = browserBookmark(value);
+        row.insert("url", url);
+        row.insert("title", title.trimmed() == value.trimmed() ? url : title.trimmed().left(300));
+        row.insert("at", QDateTime::currentMSecsSinceEpoch());
+        rows.prepend(row);
+    }
     auto state = m_state; state.insert("browserBookmarks", rows); return commit(state);
 }
 
 QVariantMap FeriaAccountStore::editBrowserBookmark(int generation, const QString &value,
-                                                  const QString &newValue, const QString &newTitle) {
+                                                  const QString &newValue, const QString &newTitle,
+                                                  const QVariantMap &options) {
     const auto refused = [](const char *reason) {
         return QVariantMap{{"ok", false}, {"reason", QLatin1String(reason)}};
     };
@@ -319,8 +411,19 @@ QVariantMap FeriaAccountStore::editBrowserBookmark(int generation, const QString
     auto row = rows.at(index).toMap();
     const QString title = newTitle.trimmed().left(300);
     const QVariantMap done{{"ok", true}, {"reason", QString()}, {"url", url}, {"title", title}};
-    if (row.value("url").toString() == url && row.value("title").toString() == title) return done;
+    if (options.contains("folder")) {
+        const auto folder = FeriaBookmarkHtml::folderPath(options.value("folder").toString());
+        if (folder.isEmpty()) row.remove("folder");
+        else row.insert("folder", folder);
+    }
+    if (options.contains("reading")) {
+        const auto reading = options.value("reading").toString();
+        if (reading.isEmpty()) row.remove("reading");
+        else if (reading == "unread" || reading == "read") row.insert("reading", reading);
+        else return refused("invalid-reading-state");
+    }
     row.insert("url", url); row.insert("title", title);
+    if (row == rows.at(index).toMap()) return done;
     rows[index] = row;
     auto state = m_state; state.insert("browserBookmarks", rows);
     return commit(state) ? done : refused("save-failed");
@@ -405,7 +508,7 @@ bool FeriaAccountStore::clearBrowserHistory(int generation) {
 }
 
 bool FeriaAccountStore::setBrowserPreference(const QString &key, const QVariant &value) {
-    if (key == "restoreTabs" || key == "freezeBackground") {
+    if (key == "restoreTabs" || key == "freezeBackground" || key == "bookmarksBar") {
         if (value.metaType().id() != QMetaType::Bool) return false;
     } else if (key == "searchEngine") {
         if (value.metaType().id() != QMetaType::QString
@@ -548,6 +651,16 @@ bool FeriaAccountStore::recordBrowserDownload(const QVariantMap &descriptor) {
     return saved;
 }
 
+bool FeriaAccountStore::removeBrowserDownload(int generation, const QString &id) {
+    if (generation != m_generation || id.isEmpty()) return false;
+    auto rows = browserDownloadHistory();
+    if (!rows.removeIf([&](const QVariant &entry) { return entry.toMap().value("id").toString() == id; }))
+        return false;
+    auto state = m_state;
+    state.insert("browserDownloadHistory", rows);
+    return commit(state);
+}
+
 bool FeriaAccountStore::clearBrowserDownloads() {
     auto state = m_state; state.insert("browserDownloadHistory", QVariantList{}); return commit(state);
 }
@@ -603,9 +716,11 @@ bool FeriaAccountStore::commit(const QVariantMap &state) {
         emit changed();
         return false;
     }
+    const bool bookmarksChanged = m_state.value("browserBookmarks") != next.value("browserBookmarks");
     m_state = next;
     m_writeFailed = false;
     m_error.clear();
+    if (bookmarksChanged) emit browserBookmarksChanged();
     emit changed();
     return true;
 }

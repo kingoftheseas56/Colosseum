@@ -23,13 +23,99 @@ Item {
     // into another account. Component doubles stay unmanaged (-1).
     property var runtime: null
     property bool active: profile !== null
+    property bool foreground: true
     property bool panelOpen: false
+    property int serial: 0
+    property string query: ""
+    property bool unfinishedOnly: false
+    property string panelStatus: ""
     property var items: []
     readonly property var history: !privateBrowsing && accountStore ? accountStore.browserDownloadHistory || [] : []
     signal message(string text)
     Theme { id: theme }
 
-    function openPanel() { panelOpen = true }
+    onForegroundChanged: if (!foreground) panelOpen = false
+    readonly property var visibleRows: {
+        if (!panelOpen) return []
+        const words = query.trim().toLowerCase().split(/\s+/)
+        const savedIds = new Set(history.map(row => row.id))
+        const liveIds = new Set()
+        const rows = []
+        function matches(name, source) {
+            const text = [name, root.hostName(source)].join(" ").toLowerCase()
+            return words.every(word => text.includes(word))
+        }
+        for (let i = items.length - 1; i >= 0; --i) {
+            const entry = items[i]
+            if (!entry) continue
+            liveIds.add(entry.receiptId)
+            if (entry.persisted && !savedIds.has(entry.receiptId)) continue
+            if (unfinishedOnly && entry.finished && !entry.metadataPending) continue
+            if (matches(entry.name, entry.sourceUrl))
+                rows.push({live: entry, name: entry.name, source: entry.sourceUrl, path: entry.path,
+                           receiptId: entry.persisted ? entry.receiptId : ""})
+        }
+        if (!unfinishedOnly) {
+            for (const row of history) {
+                if (liveIds.has(row.id) || !matches(row.fileName, row.url)) continue
+                rows.push({live: null, name: row.fileName || qsTr("Downloaded file"), source: row.url || "",
+                           receiptId: row.id, path: row.path || "", bytes: Number(row.receivedBytes || 0), at: row.at})
+            }
+        }
+        return rows
+    }
+    function hostName(url) {
+        const match = /^https?:\/\/([^/?#]+)/i.exec(String(url || ""))
+        return match ? match[1].replace(/^.*@/, "") : ""
+    }
+    function sizeText(value) {
+        if (value < 0) return ""
+        const units = ["B", "KB", "MB", "GB", "TB"]
+        let amount = Number(value || 0), unit = 0
+        while (amount >= 1000 && unit < units.length - 1) { amount /= 1000; ++unit }
+        return amount.toFixed(unit ? 1 : 0) + " " + units[unit]
+    }
+    function openPanel() {
+        if (!foreground) return
+        panelOpen = true
+        Qt.callLater(function() { if (root.panelOpen) search.forceActiveFocus() })
+    }
+    function forgetFinished(entry) {
+        if (!entry || !entry.finished || entry.metadataPending || !items.includes(entry)) return
+        items = items.filter(item => item !== entry)
+        entry.releaseAuthorization()
+        entry.releaseWork()
+        entry.request = null
+        entry.destroy()
+    }
+    function forget(row) {
+        if (!panelOpen || !row || (row.live && (!row.live.finished || row.live.metadataPending))) return
+        if (row.receiptId && !privateBrowsing
+            && !accountStore.removeBrowserDownload(accountStore.browserGeneration, row.receiptId)) {
+            panelStatus = qsTr("Could not remove this entry.")
+            return
+        }
+        if (row.live) forgetFinished(row.live)
+        panelStatus = qsTr("Removed from Downloads. The file stays on disk.")
+    }
+    function clearFinished() {
+        if (!panelOpen || !active) return
+        if (!privateBrowsing && history.length
+            && !accountStore.clearBrowsingData(accountStore.browserGeneration, 0, false, true, false)) {
+            panelStatus = qsTr("Could not clear download history.")
+            return
+        }
+        for (const entry of items.slice()) forgetFinished(entry)
+        panelStatus = qsTr("Cleared finished entries. Files stay on disk.")
+    }
+    function reconcileHistory() {
+        if (privateBrowsing || !active) return
+        const ids = new Set(history.map(row => row.id))
+        for (const entry of items.slice()) {
+            if (entry && entry.persisted && !ids.has(entry.receiptId)) forgetFinished(entry)
+        }
+    }
+    onHistoryChanged: if (items.length) Qt.callLater(reconcileHistory)
     function cancelActive() { retire() }
     function fileUrl(path) {
         var normalized = String(path || "").replace(/\\/g, "/")
@@ -54,6 +140,7 @@ Item {
             ? accountStore.authorizeBrowserDownload(sessionId, visitToken) : ""
         var entry = downloadEntry.createObject(root, {
             request: request, privateDownload: privateDownload,
+            receiptId: String(Date.now()) + "-" + (++serial),
             metadataStore: accountStore, owningProfile: profile, downloadToken: token,
             sessionId: sessionId, visitToken: visitToken, work: work
         })
@@ -64,7 +151,12 @@ Item {
         }
         items = items.concat([entry])
         request.accept()
-        panelOpen = true
+        if (foreground) {
+            query = ""
+            unfinishedOnly = false
+            panelStatus = ""
+            panelOpen = true
+        }
     }
     function retire() {
         var previous = items
@@ -105,7 +197,9 @@ Item {
                 if (work > 0 && root.runtime) root.runtime.releaseWork(work)
                 if (work > 0) work = 0
             }
+            required property string receiptId
             property bool recorded: false
+            property bool persisted: false
             property bool metadataPending: false
             property bool notified: false
             property string name: request ? request.downloadFileName : ""
@@ -129,10 +223,11 @@ Item {
                     if (!notified) { notified = true; root.message(qsTr("Downloaded %1.").arg(name)) }
                     if (!privateDownload && downloadToken.length && workLive() && root.active && owningProfile === root.profile
                             && metadataStore && metadataStore === root.accountStore && typeof metadataStore.recordBrowserDownload === "function") {
-                        recorded = metadataStore.recordBrowserDownload({url: sourceUrl, path: path, fileName: name,
+                        recorded = metadataStore.recordBrowserDownload({id: receiptId, url: sourceUrl, path: path, fileName: name,
                             mimeType: request.mimeType, receivedBytes: request.receivedBytes,
                             totalBytes: Math.max(0, request.totalBytes), state: "completed",
                             sessionId: sessionId, visitToken: visitToken, downloadToken: downloadToken}) === true
+                        persisted = recorded
                         metadataPending = !recorded
                         if (!recorded) {
                             root.message(qsTr("The file downloaded, but its history could not be saved. Retry saving history."))
@@ -163,86 +258,232 @@ Item {
             }
         }
     }
+    component ActionButton: Account.AccountButton {
+        implicitWidth: Math.max(74, contentItem.implicitWidth + 24)
+        implicitHeight: 34
+        Accessible.name: text
+    }
+    component LabelText: Text {
+        textFormat: Text.PlainText
+        color: theme.inkDim
+        font.family: theme.ui
+        font.pixelSize: 13
+        elide: Text.ElideRight
+    }
     Dialog {
         id: panel
         objectName: "feriaBrowserDownloadsPanel"
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: Math.min(650, parent ? parent.width - 32 : 650)
-        height: Math.min(560, parent ? parent.height - 32 : 560)
-        visible: root.panelOpen
+        width: Math.min(680, Math.max(0, parent ? parent.width - 32 : 680))
+        height: Math.min(560, Math.max(0, parent ? parent.height - 32 : 560))
+        visible: root.panelOpen && root.foreground
         modal: false
-        title: qsTr("Downloads")
+        padding: 20
+        focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        onClosed: root.panelOpen = false
-        background: Rectangle { color: "#202027"; radius: 16; border.color: theme.edge }
+        onClosed: {
+            root.panelOpen = false
+            root.query = ""
+            root.panelStatus = ""
+            root.unfinishedOnly = false
+        }
+        background: Rectangle { color: theme.biblioWashTop; radius: 16; border.color: theme.edge }
         contentItem: ColumnLayout {
-            Text {
-                visible: root.items.length === 0 && root.history.length === 0
-                text: qsTr("Your downloads will appear here.")
-                color: theme.inkDim; font.family: theme.ui
+            spacing: 12
+            RowLayout {
+                Layout.fillWidth: true
+                LabelText {
+                    Layout.fillWidth: true
+                    text: root.privateBrowsing ? qsTr("Private downloads") : qsTr("Downloads")
+                    color: theme.ink
+                    font.family: theme.display
+                    font.pixelSize: 26
+                }
+                ActionButton {
+                    objectName: "feriaClearFinishedDownloads"
+                    text: qsTr("Clear finished")
+                    variant: "link"
+                    enabled: root.history.length > 0 || root.items.some(item => item && item.finished && !item.metadataPending)
+                    onClicked: root.clearFinished()
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Remove all finished entries, keeping files on disk")
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                TextField {
+                    id: search
+                    objectName: "feriaDownloadSearch"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    implicitHeight: 38
+                    leftPadding: 12
+                    rightPadding: 12
+                    color: theme.ink
+                    placeholderTextColor: theme.inkDim
+                    placeholderText: qsTr("Search files or sites")
+                    Accessible.name: placeholderText
+                    font.family: theme.ui
+                    font.pixelSize: 14
+                    text: root.query
+                    onTextEdited: root.query = text
+                    selectByMouse: true
+                    background: Rectangle {
+                        radius: 9
+                        color: theme.glassTint
+                        border.color: search.activeFocus ? theme.gold : theme.edge
+                    }
+                }
+                ActionButton {
+                    objectName: "feriaUnfinishedDownloads"
+                    text: qsTr("In progress")
+                    variant: "tab"
+                    selected: root.unfinishedOnly
+                    onClicked: root.unfinishedOnly = !root.unfinishedOnly
+                }
             }
             ListView {
-                Layout.fillWidth: true; Layout.fillHeight: true
-                clip: true; spacing: 16
-                model: root.items
-                delegate: ColumnLayout {
+                id: list
+                objectName: "feriaDownloadList"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 8
+                model: root.visibleRows
+                ScrollBar.vertical: HouseScrollBar { flick: list }
+                delegate: Rectangle {
+                    id: cell
                     required property var modelData
-                    width: ListView.view.width
-                    Text { Layout.fillWidth: true; text: modelData.name; textFormat: Text.PlainText; elide: Text.ElideMiddle; color: theme.ink; font.family: theme.ui }
-                    Text { text: modelData.status; color: theme.inkDim; font.family: theme.ui }
-                    ProgressBar { Layout.fillWidth: true; from: 0; to: Math.max(1, modelData.total); value: modelData.received; indeterminate: modelData.total <= 0 && !modelData.finished }
-                    RowLayout {
-                        Account.AccountButton {
-                            implicitWidth: 150; implicitHeight: 36
-                            visible: modelData.metadataPending
-                            text: qsTr("Retry saving history"); onClicked: modelData.update()
+                    required property int index
+                    readonly property var live: modelData.live
+                    readonly property bool done: !live || live.completed
+                    readonly property bool finished: !live || live.finished
+                    readonly property bool needsRetry: !!(live && live.metadataPending)
+                    readonly property bool interrupted: !!(live && live.state === WebEngineDownloadRequest.DownloadInterrupted)
+                    readonly property string statusText: {
+                        if (needsRetry) return qsTr("File saved. Could not save its history.")
+                        if (!live) return modelData.at ? Qt.formatDateTime(new Date(Number(modelData.at)), "dd MMM yyyy  hh:mm") : qsTr("Completed")
+                        if (interrupted && live.request && live.request.interruptReasonString)
+                            return live.request.interruptReasonString
+                        if (live.finished || live.total <= 0) return live.status
+                        return live.status + "  " + Math.min(100, Math.floor(100 * live.received / live.total)) + "%"
+                    }
+                    width: Math.max(0, list.width - 16)
+                    height: record.implicitHeight + 24
+                    radius: 12
+                    color: theme.glassTint
+                    ColumnLayout {
+                        id: record
+                        anchors { left: parent.left; top: parent.top; right: parent.right; margins: 12 }
+                        spacing: 6
+                        RowLayout {
+                            Layout.fillWidth: true
+                            LabelText {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: cell.modelData.name
+                                elide: Text.ElideMiddle
+                                font.pixelSize: 15
+                                color: theme.ink
+                            }
+                            LabelText {
+                                text: cell.live ? root.sizeText(cell.live.received)
+                                    + (!cell.finished && cell.live.total > 0 ? " / " + root.sizeText(cell.live.total) : "")
+                                    : root.sizeText(cell.modelData.bytes)
+                            }
                         }
-                        Account.AccountButton {
-                            implicitWidth: 110; implicitHeight: 36
-                            visible: !modelData.completed && modelData.state !== WebEngineDownloadRequest.DownloadCancelled
-                            text: modelData.paused || modelData.state === WebEngineDownloadRequest.DownloadInterrupted ? qsTr("Resume") : qsTr("Pause")
-                            onClicked: modelData.togglePause()
+                        LabelText {
+                            Layout.fillWidth: true
+                            text: [cell.statusText, root.hostName(cell.modelData.source)].filter(Boolean).join("  ·  ")
+                            color: cell.needsRetry || cell.interrupted ? theme.gold : theme.inkDim
                         }
-                        Account.AccountButton {
-                            implicitWidth: 110; implicitHeight: 36
-                            visible: !modelData.finished
-                            text: qsTr("Cancel"); onClicked: modelData.cancel()
+                        ProgressBar {
+                            id: progress
+                            visible: !!cell.live && !cell.finished
+                            Layout.fillWidth: true
+                            implicitHeight: 4
+                            from: 0
+                            to: Math.max(1, cell.live ? cell.live.total : 1)
+                            value: cell.live ? cell.live.received : 0
+                            indeterminate: !!cell.live && cell.live.total <= 0 && !cell.finished
+                            background: Rectangle { radius: 2; color: theme.edge }
+                            contentItem: Item {
+                                Rectangle {
+                                    id: downloadProgress
+                                    radius: 2
+                                    color: theme.gold
+                                    height: parent.height
+                                    width: parent.width * (progress.indeterminate ? 0.3 : progress.visualPosition)
+                                    SequentialAnimation on x {
+                                        running: progress.visible && progress.indeterminate
+                                        loops: Animation.Infinite
+                                        NumberAnimation { from: 0; to: progress.width * 0.7; duration: 800 }
+                                        NumberAnimation { to: 0; duration: 800 }
+                                        onStopped: downloadProgress.x = 0
+                                    }
+                                }
+                            }
                         }
-                        Account.AccountButton {
-                            implicitWidth: 110; implicitHeight: 36; visible: modelData.completed
-                            text: qsTr("Open"); onClicked: Qt.openUrlExternally(root.fileUrl(modelData.path))
-                        }
-                        Account.AccountButton {
-                            implicitWidth: 130; implicitHeight: 36; visible: modelData.completed
-                            text: qsTr("Open folder"); onClicked: Qt.openUrlExternally(root.fileUrl(modelData.directory))
+                        RowLayout {
+                            Layout.fillWidth: true
+                            ActionButton {
+                                visible: cell.needsRetry
+                                text: qsTr("Retry saving history")
+                                onClicked: cell.live.update()
+                            }
+                            ActionButton {
+                                visible: !!cell.live && !cell.done && cell.live.state !== WebEngineDownloadRequest.DownloadCancelled
+                                text: cell.live && (cell.live.paused || cell.interrupted) ? qsTr("Resume") : qsTr("Pause")
+                                onClicked: cell.live.togglePause()
+                            }
+                            ActionButton {
+                                visible: !cell.finished
+                                text: qsTr("Cancel")
+                                onClicked: cell.live.cancel()
+                            }
+                            ActionButton {
+                                objectName: "feriaOpenDownload_" + cell.index
+                                visible: cell.done && !!cell.modelData.path
+                                text: qsTr("Open")
+                                onClicked: Qt.openUrlExternally(root.fileUrl(cell.modelData.path))
+                            }
+                            ActionButton {
+                                visible: cell.done && !!cell.modelData.path
+                                text: qsTr("Open folder")
+                                onClicked: Qt.openUrlExternally(root.fileUrl(String(cell.modelData.path).replace(/[\\/][^\\/]*$/, "")))
+                            }
+                            Item { Layout.fillWidth: true }
+                            ActionButton {
+                                objectName: "feriaRemoveDownload_" + cell.index
+                                visible: cell.finished && !cell.needsRetry
+                                text: qsTr("Remove")
+                                variant: "link"
+                                onClicked: root.forget(cell.modelData)
+                                Accessible.name: qsTr("Remove %1 from the list").arg(cell.modelData.name)
+                            }
                         }
                     }
                 }
-                footer: Column {
-                    width: parent.width; spacing: 8
-                    Repeater {
-                        model: root.history
-                        delegate: RowLayout {
-                            required property var modelData
-                            width: parent.width
-                            Text { Layout.fillWidth: true; text: modelData.fileName || qsTr("Downloaded file"); textFormat: Text.PlainText; elide: Text.ElideMiddle; color: theme.inkDim; font.family: theme.ui }
-                            Account.AccountButton {
-                                implicitWidth: 90; implicitHeight: 36
-                                text: qsTr("Open"); onClicked: Qt.openUrlExternally(root.fileUrl(modelData.path))
-                            }
-                            Account.AccountButton {
-                                implicitWidth: 120; implicitHeight: 36
-                                text: qsTr("Open folder")
-                                onClicked: Qt.openUrlExternally(root.fileUrl(String(modelData.path).replace(/[\\/][^\\/]*$/, "")))
-                            }
-                        }
-                    }
+                LabelText {
+                    anchors.centerIn: parent
+                    visible: !list.count
+                    text: root.query.trim() ? qsTr("No matching downloads")
+                          : root.unfinishedOnly ? qsTr("No downloads in progress") : qsTr("Your downloads will appear here.")
                 }
             }
-            Account.AccountButton {
-                Layout.alignment: Qt.AlignRight
-                text: qsTr("Close"); onClicked: root.panelOpen = false
+            RowLayout {
+                Layout.fillWidth: true
+                LabelText {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: root.panelStatus || (root.privateBrowsing
+                        ? qsTr("The list clears when the last private tab closes. Files remain on disk.")
+                        : qsTr("Removing an entry keeps the file on disk."))
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
+                }
+                ActionButton { text: qsTr("Close"); onClicked: root.panelOpen = false }
             }
         }
     }

@@ -8,6 +8,7 @@ set(ROOT "${CMAKE_CURRENT_LIST_DIR}/../..")
 add_library(foundation_owners STATIC
     "${ROOT}/native/SessionStore.h"
     "${ROOT}/native/feria/FeriaAccountStore.cpp"
+    "${ROOT}/native/feria/FeriaBookmarkHtml.cpp"
     "${ROOT}/native/feria/FeriaBrowserPolicy.cpp"
     "${ROOT}/native/feria/FeriaBrowserOperations.cpp"
     "${ROOT}/native/feria/FeriaBrowserRuntime.cpp"

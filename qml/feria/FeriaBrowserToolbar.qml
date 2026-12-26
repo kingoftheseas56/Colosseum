@@ -54,7 +54,7 @@ Item {
                 return query.toLowerCase().split(/\s+/).every(word => text.includes(word))
             }).map(row => ({url: row.target.url, title: row.title, tabId: row.id})) : []
         const groups = [tabs,
-            !kind || kind === "bookmarks" ? accountStore.searchBrowserBookmarks(query) : [],
+            !kind || kind === "bookmarks" ? accountStore.searchBrowserBookmarks(query, 6) : [],
             !kind || kind === "history" ? accountStore.searchBrowserHistory(query) : []]
         var rows = []
         var seen = new Set()

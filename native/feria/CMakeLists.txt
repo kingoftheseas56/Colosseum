@@ -14,6 +14,8 @@ file(GLOB FERIA_BACKEND_SOURCES CONFIGURE_DEPENDS
 
 add_library(feria_discovery STATIC
     FeriaAccountStore.cpp
+    FeriaBookmarkHtml.cpp
+    FeriaBookmarkHtml.h
     FeriaAccountStore.h
     FeriaBrowserPolicy.h
     FeriaBrowserPolicy.cpp

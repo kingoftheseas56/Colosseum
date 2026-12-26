@@ -165,6 +165,75 @@ Item {
             compare(FeriaAccount.browserTabs.length, 3)
         }
         function privacy() { return findChild(host(), "feriaPrivacyDialog") }
+        function tool(name) {
+            const control = findChild(menu().contentItem, name)
+            verify(control && control.visible && control.enabled, name)
+            return control
+        }
+        function test_foldersReadingListAndBar() {
+            const a = open("/reading")
+            keyClick(Qt.Key_D, Qt.ControlModifier)
+            tryCompare(menu(), "opened", true)
+            tryVerify(() => menu().editingUrl === FixtureUrl + "/reading")
+            waitForRendering(stage)
+            tool("feriaBrowserBookmarkEditTitle").text = "Night reading"
+            tool("feriaBookmarkEditFolder").text = "Research/Evening"
+            mouseClick(tool("feriaBookmarkReadLater"))
+            compare(menu().editReading, "unread")
+            wait(100)
+            shot("bookmark-folder")
+            mouseClick(tool("feriaBrowserBookmarkEditSave"))
+            compare(FeriaAccount.browserBookmarks[0].reading, "unread")
+            compare(FeriaAccount.browserBookmarks[0].folder, "Research/Evening")
+            menu().close()
+            keyClick(Qt.Key_D, Qt.ControlModifier)
+            tryCompare(menu(), "opened", true)
+            compare(tool("feriaBrowserBookmarkEditTitle").text, "Night reading")
+            compare(tool("feriaBookmarkEditFolder").text, "Research/Evening")
+            menu().close()
+            keyClick(Qt.Key_B, Qt.ControlModifier | Qt.ShiftModifier)
+            const bar = findChild(host(), "feriaBookmarksBar")
+            tryCompare(bar, "shown", true)
+            host().topEdgeRevealed = true
+            tryVerify(() => bar.visible && findChild(bar, "feriaBookmarkBarReading") !== null)
+            mouseMove(findChild(bar, "feriaBookmarkBarReading"))
+            wait(160)
+            mouseClick(findChild(bar, "feriaBookmarkBarReading"))
+            tryCompare(menu(), "opened", true)
+            compare(menu().section, "bookmarks")
+            compare(menu().shownBookmarks.length, 1)
+            waitForRendering(stage)
+            mouseClick(tool("feriaBookmarkRead_0"))
+            compare(FeriaAccount.browserBookmarks[0].reading, "read")
+            menu().close()
+            open("/no-private-bookmark", true)
+            const b = open("/second")
+            keyClick(Qt.Key_D, Qt.ControlModifier | Qt.ShiftModifier)
+            tryCompare(menu(), "opened", true)
+            waitForRendering(stage)
+            tool("feriaBookmarkTabsFolder").text = "Collected"
+            mouseClick(tool("feriaSaveTabBookmarks"))
+            compare(FeriaAccount.browserBookmarks.length, 2)
+            compare(FeriaAccount.browserBookmarks[0].url, FixtureUrl + "/second")
+            compare(FeriaAccount.browserBookmarks[0].folder, "Collected")
+            compare(FeriaAccount.browserBookmarks[1].title, "Night reading")
+            wait(140)
+            shot("bookmark-library")
+            const list = tool("feriaBrowserBookmarksList")
+            mouseClick(tool("feriaBookmarkReadingFilter"))
+            compare(list.count, 1)
+            mouseClick(tool("feriaBookmarkReadingFilter"))
+            compare(list.count, 2)
+            mouseClick(tool("feriaBookmarkFolderFilter"))
+            const chooser = findChild(menu(), "feriaBookmarkFolderMenu")
+            tryCompare(chooser, "opened", true)
+            tryCompare(chooser.contentItem, "count", 3)
+            tryVerify(() => chooser.contentItem.itemAtIndex(1) !== null)
+            mouseClick(chooser.contentItem.itemAtIndex(1))
+            compare(list.count, 1)
+            compare(menu().shownBookmarks[0].folder, "Collected")
+            menu().close()
+        }
         function test_siteSettingsAndPrivateBoundary() {
             const a = open("/site-a")
             const regular = deck.activeBrowser
@@ -214,6 +283,52 @@ Item {
             tryCompare(second, "zoomFactor", 1)
             compare(FeriaAccount.browserSites[FixtureUrl], undefined)
             dialog.close()
+        }
+        function test_downloadSearchAndForget() {
+            const a = open("/downloads")
+            const owner = deck.downloads
+            const browser = deck.activeBrowser
+            browser.profile.downloadPath = Fixture.downloadRoot
+            mouseClick(browser, 290, 220)
+            tryVerify(() => owner.items.length === 1 && owner.items[0].completed, 20000)
+            const entry = owner.items[0]
+            const path = entry.path
+            const size = new Uint8Array(Fixture.downloadedContent(path)).length
+            verify(size > 0)
+            tryCompare(entry, "persisted", true, 10000)
+            compare(FeriaAccount.browserDownloadHistory.length, 1)
+            const panel = findChild(owner, "feriaBrowserDownloadsPanel")
+            tryCompare(panel, "opened", true)
+            const list = findChild(panel.contentItem, "feriaDownloadList")
+            tryCompare(list, "count", 1)
+            wait(140)
+            shot("downloads")
+            const search = findChild(panel.contentItem, "feriaDownloadSearch")
+            search.forceActiveFocus()
+            keyClick(Qt.Key_Q)
+            keyClick(Qt.Key_Q)
+            tryCompare(list, "count", 0)
+            keyClick(Qt.Key_A, Qt.ControlModifier)
+            keyClick(Qt.Key_Backspace)
+            tryCompare(list, "count", 1)
+            mouseClick(findChild(panel.contentItem, "feriaUnfinishedDownloads"))
+            tryCompare(list, "count", 0)
+            const secret = open("/downloads-private", true)
+            tryCompare(panel, "visible", false)
+            compare(owner.foreground, false)
+            verify(deck.activate(a))
+            tryCompare(owner, "foreground", true)
+            keyClick(Qt.Key_J, Qt.ControlModifier)
+            tryCompare(panel, "opened", true)
+            tryCompare(list, "count", 1)
+            tryVerify(() => list.itemAtIndex(0) !== null)
+            waitForRendering(stage)
+            mouseClick(findChild(list.itemAtIndex(0), "feriaRemoveDownload_0"))
+            tryCompare(list, "count", 0)
+            compare(FeriaAccount.browserDownloadHistory.length, 0)
+            compare(owner.items.length, 0)
+            compare(new Uint8Array(Fixture.downloadedContent(path)).length, size)
+            owner.panelOpen = false
         }
         function test_savePageUsesOwnedDownload() {
             open("/archive")

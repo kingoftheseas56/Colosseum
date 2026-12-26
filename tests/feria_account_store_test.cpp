@@ -23,6 +23,73 @@ int main(int argc, char **argv) {
         if (!ok) { regressionsPass = false; qCritical() << "REGRESSION:" << message; }
     };
     {
+        FeriaAccountStore library;
+        library.setStoragePath(temp.filePath("bookmark-transfer.json"));
+        const int generation = library.browserGeneration();
+        const QString original = "https://example.com/?q=A&sort=2";
+        const QString second = "https://example.com/read";
+        const QString saved = "https://example.com/first";
+        const auto imported = QUrl::fromLocalFile(temp.filePath("sample bookmarks.html"));
+        const auto exported = QUrl::fromLocalFile(temp.filePath("export bookmarks.html"));
+        QFile html(imported.toLocalFile());
+        check(html.open(QIODevice::WriteOnly), "Create browser bookmarks HTML");
+        html.write(R"HTML(<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<TITLE>Bookmarks</TITLE><DL><p>
+<DT><H3>Music &amp; reading</H3><DL><p>
+<DT><A HREF="https://example.com/?q=A&amp;sort=2" ADD_DATE="100" ICON="data:ignored">&#x41; &amp; &lt;B&gt;</A>
+<DT><H3>Long reads</H3><DL><p>
+<DT><a href='https://example.com/read'>An &#39;article&#39;</a>
+<DT><A HREF="javascript:alert(1)">Script</A>
+<DT><A HREF="file:///C:/private">Local</A>
+<DT><A HREF="https://example.com/login?token=x">Signin</A>
+</DL><p></DL><p>
+<DT><A HREF="https://example.com/first">Do not replace</A>
+</DL><p>)HTML");
+        html.close();
+        check(library.setBrowserBookmark(saved, "My title", true), "Save an existing bookmark");
+        auto result = library.importBrowserBookmarks(generation, imported);
+        check(result.value("ok").toBool() && result.value("added") == 2 && result.value("skipped") == 4,
+              "Import safe web links only, append once, count duplicates and refused records");
+        check(library.browserBookmark(saved).value("title") == "My title"
+              && library.browserBookmark(original).value("title") == "A & <B>"
+              && library.browserBookmark(second).value("folder") == "Music & reading/Long reads"
+              && library.searchBrowserBookmarks("article music").size() == 1, "Preserve names, folders and entities");
+        check(library.importBrowserBookmarks(generation, imported).value("added") == 0, "Idempotent import");
+        check(!library.importBrowserBookmarks(generation, QUrl("https://example.com/links.html")).value("ok").toBool()
+              && !library.exportBrowserBookmarks(generation, QUrl::fromLocalFile(temp.filePath("out.exe"))),
+              "Transfer only local bookmark HTML");
+        check(library.editBrowserBookmark(generation, second, second, "A <book>",
+              {{"reading", "unread"}, {"folder", " Books  /  Essays / "}}).value("ok").toBool()
+              && library.browserBookmark(second).value("folder") == "Books/Essays",
+              "Organize and mark for later in one commit");
+        check(library.setBrowserBookmark(second, "A <book>", true)
+              && library.browserBookmark(second).value("reading") == "unread", "Resaving preserves reading state");
+        const QVariantList tabs{
+            QVariantMap{{"url", saved}}, QVariantMap{{"url", "about:blank"}},
+            QVariantMap{{"url", "https://example.com/keep"}, {"title", "Keep"}},
+            QVariantMap{{"url", "https://example.com/private"}, {"privateBrowsing", true}},
+            QVariantMap{{"url", "https://example.com/auth?token=123"}}};
+        result = library.bookmarkBrowserTabs(generation, tabs, "Research");
+        check(result.value("added") == 1 && result.value("skipped") == 4
+              && library.searchBrowserBookmarks("research keep").size() == 1, "Bulk save excludes private, login and duplicates");
+        check(library.exportBrowserBookmarks(generation, exported), "Export browser-compatible HTML");
+        QFile output(exported.toLocalFile());
+        check(output.open(QIODevice::ReadOnly), "Open export");
+        const auto bytes = output.readAll();
+        check(bytes.contains("NETSCAPE-Bookmark-file-1") && bytes.contains("A &lt;book&gt;")
+              && !bytes.contains("private") && !bytes.contains("token") && !bytes.contains("javascript:"),
+              "HTML export is escaped and contains only the saved web addresses");
+        output.close();
+        library.setStoragePath(temp.filePath("bookmark-transfer-two.json"));
+        check(!library.exportBrowserBookmarks(generation, exported)
+              && !library.importBrowserBookmarks(generation, imported).value("ok").toBool()
+              && !library.bookmarkBrowserTabs(generation, tabs, "").value("ok").toBool(), "Block stale pickers and batch actions");
+        check(library.importBrowserBookmarks(library.browserGeneration(), exported).value("added") == 4
+              && library.browserBookmark(second).value("reading") == "unread"
+              && library.browserBookmark(second).value("title") == "A <book>"
+              && library.browserBookmark(original).value("folder") == "Music & reading", "Reimport retains metadata");
+    }
+    {
         FeriaAccountStore settings;
         const auto path = temp.filePath("preferences/account.json");
         settings.setStoragePath(path);
@@ -483,13 +550,27 @@ int main(int argc, char **argv) {
         manyBookmarks.append(row); manyHistory.append(row); manyDownloads.append(row);
         manyTabs.append(regularTab);
     }
+    {
+        QFile full(temp.filePath("full-bookmarks.json"));
+        auto bookmarks = manyBookmarks;
+        for (int i = 1100; i < 10000; ++i)
+            bookmarks.append(QVariantMap{{"url", QStringLiteral("https://example.com/%1").arg(i)}});
+        check(full.open(QIODevice::WriteOnly), "Create full bookmark library");
+        full.write(QJsonDocument::fromVariant(QVariantMap{{"version", 1}, {"browserBookmarks", bookmarks}}).toJson());
+        full.close();
+        browser.setStoragePath(full.fileName());
+        check(!bookmark(webUrl, "No evictions", true) && browser.browserBookmarks().size() == 10000
+              && browser.isBrowserBookmarked("https://example.com/9999"), "Refuse to silently evict at capacity");
+    }
     check(capsFile.open(QIODevice::WriteOnly), "Create bounded persistence fixture");
     capsFile.write(QJsonDocument::fromVariant(QVariantMap{{"version", 1}, {"browserBookmarks", manyBookmarks},
         {"browserHistory", manyHistory}, {"browserDownloadHistory", manyDownloads}}).toJson());
     capsFile.close(); browser.setStoragePath(capsFile.fileName());
     const auto cappedToken = browser.beginSessionVisit("cap", {{"pk", "youtube"}});
-    check(bookmark(webUrl, "Capped", true) && browser.property("browserBookmarks").toList().size() == 500,
-          "Bookmarks are capped at 500");
+    check(bookmark(webUrl, "Beyond 500", true) && browser.browserBookmarks().size() == 1101
+          && browser.isBrowserBookmarked("https://example.com/1099"), "Larger folders keep earlier bookmarks");
+    check(browser.searchBrowserBookmarks("example", 6).size() == 6
+          && browser.searchBrowserBookmarks("", 6).size() == 6, "Bound the address bar projection of larger libraries");
     check(visit("cap", cappedToken, webUrl) && browser.property("browserHistory").toList().size() == 1000,
           "Browser history is capped at 1000");
     check(tabs(manyTabs) && browser.property("browserTabs").toList().size() == 50, "Restored tabs are capped at 50");
@@ -498,6 +579,12 @@ int main(int argc, char **argv) {
     check(download({{"id", "latest"}, {"url", webUrl}, {"state", "completed"}, {"sessionId", "cap"}, {"visitToken", cappedToken}})
           && browser.property("browserDownloadHistory").toList().size() == 100,
           "Download progress updates one record rather than creating duplicates");
+    check(!browser.removeBrowserDownload(browser.browserGeneration() - 1, "latest")
+          && !browser.removeBrowserDownload(browser.browserGeneration(), "")
+          && browser.removeBrowserDownload(browser.browserGeneration(), "latest")
+          && browser.browserDownloadHistory().size() == 99
+          && !browser.removeBrowserDownload(browser.browserGeneration(), "latest"),
+          "Delete one download receipt only in the correct profile");
     check(!download({{"url", webUrl}, {"sessionId", "cap"}, {"visitToken", "stale"}}),
           "Download callbacks with stale tokens cannot write");
     const auto bookmarksBeforeClear = browser.property("browserBookmarks");

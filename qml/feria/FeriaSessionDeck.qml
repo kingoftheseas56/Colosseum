@@ -112,18 +112,20 @@ Item {
 
     FeriaBrowserDownloads {
         id: regularDownloads
+        foreground: deck.displayed && !!deck.activeEntry && !deck.activeEntry.descriptor.privateBrowsing
         profile: deck.sharedProfile
         accountStore: deck.accountStore
         runtime: deck.runtime
-        onMessage: (text) => deck.message(deck.sessions.activeId, text)
+        onMessage: (text) => { if (foreground) deck.message(deck.sessions.activeId, text) }
     }
     FeriaBrowserDownloads {
         id: privateDownloads
+        foreground: deck.displayed && !!deck.activeEntry && !!deck.activeEntry.descriptor.privateBrowsing
         profile: deck.privateProfile
         accountStore: deck.accountStore
         runtime: deck.runtime
         privateBrowsing: true
-        onMessage: (text) => deck.message(deck.sessions.activeId, text)
+        onMessage: (text) => { if (foreground) deck.message(deck.sessions.activeId, text) }
     }
     function showDownloads() {
         if (activeEntry && activeEntry.descriptor.privateBrowsing) privateDownloads.openPanel()

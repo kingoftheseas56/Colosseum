@@ -45,6 +45,29 @@ Dialog {
         Qt.callLater(function() { if (root.visible) tabSearch.forceActiveFocus() })
     }
     property var bookmarkRows: []
+    property string editReading: ""
+    readonly property var shownBookmarks: {
+        if (section !== "bookmarks") return []
+        const rows = bookmarkRows.filter(row => (!bookmarkTools.folder || row.folder === bookmarkTools.folder)
+            && (!bookmarkTools.readingOnly || row.reading))
+        if (bookmarkTools.readingOnly)
+            rows.sort((a, b) => Number(a.reading === "read") - Number(b.reading === "read"))
+        return rows
+    }
+    function openReadingList() {
+        openSection("bookmarks")
+        bookmarkTools.readingOnly = true
+    }
+    function bookmarkTabs() {
+        openSection("bookmarks")
+        bookmarkTools.startBatch()
+    }
+    function toggleRead(row) {
+        const result = accountStore.editBrowserBookmark(rowsGeneration, row.url, row.url, row.title || "",
+                                                        {reading: row.reading === "read" ? "unread" : "read"})
+        if (!result.ok) notify("Could not update reading list.")
+        refreshRows()
+    }
     property var historyRows: []
     // Filtering, validation and duplicate rules are the account store's. The
     // menu holds what was typed and the generation its rows were read under.
@@ -85,8 +108,8 @@ Dialog {
         rowsGeneration = accountStore ? accountStore.browserGeneration : 0
         bookmarkTotal = accountStore ? (accountStore.browserBookmarks || []).length : 0
         historyTotal = accountStore ? (accountStore.browserHistory || []).length : 0
-        bookmarkRows = accountStore ? accountStore.searchBrowserBookmarks(bookmarkQuery) : []
-        historyRows = accountStore ? accountStore.searchBrowserHistory(historyQuery) : []
+        bookmarkRows = accountStore && section === "bookmarks" ? accountStore.searchBrowserBookmarks(bookmarkQuery) : []
+        historyRows = accountStore && section === "history" ? accountStore.searchBrowserHistory(historyQuery) : []
         currentBookmarked = !!accountStore && accountStore.isBrowserBookmarked(currentUrl)
         preferences = accountStore ? accountStore.browserPreferences || ({}) : ({})
         savedTabCount = deck ? (typeof deck.restorableCountForProvider === "function"
@@ -97,6 +120,7 @@ Dialog {
         statusText = ""
         editingTab = ""
         tabSearch.text = ""
+        bookmarkTools.reset()
         bookmarkSearch.text = ""
         historySearch.text = ""
         cancelEdit()
@@ -132,12 +156,15 @@ Dialog {
         editError = ""
         editTitle.text = String(row.title || "")
         editAddress.text = String(row.url)
+        editFolder.text = row.folder || ""
+        editReading = row.reading || ""
         editingUrl = String(row.url)
         editTitle.forceActiveFocus()
     }
     function cancelEdit() { editingUrl = ""; editError = "" }
     function saveEdit() {
-        var result = accountStore.editBrowserBookmark(rowsGeneration, editingUrl, editAddress.text, editTitle.text)
+        var result = accountStore.editBrowserBookmark(rowsGeneration, editingUrl, editAddress.text, editTitle.text,
+                                                      {folder: editFolder.text, reading: editReading})
         if (!result.ok) {
             editError = ({
                 "invalid-url": "Enter a web address, like example.com.",
@@ -166,29 +193,43 @@ Dialog {
             notify("Couldn't save this setting.")
         refreshRows()
     }
-    onOpened: tabsSection.forceActiveFocus()
+    onOpened: {
+        if (editingUrl) editTitle.forceActiveFocus()
+        else if (!bookmarkTools.savingTabs) tabsSection.forceActiveFocus()
+    }
     onCurrentUrlChanged: {
         if (visible) close()
         currentBookmarked = !!accountStore && accountStore.isBrowserBookmarked(currentUrl)
     }
-    onSectionChanged: { cancelEdit(); editingTab = "" }
-    onClosed: { cancelEdit(); editingTab = ""; tabSearch.text = "" }
+    onSectionChanged: {
+        cancelEdit()
+        editingTab = ""
+        if (visible) refreshRows()
+    }
+    onClosed: {
+        cancelEdit()
+        bookmarkTools.reset()
+        editingTab = ""
+        tabSearch.text = ""
+        bookmarkRows = []
+        historyRows = []
+    }
     onProviderIdChanged: if (visible) close()
     onAccountStoreChanged: if (visible) close()
     Connections {
         target: root.deck ? root.deck.sessions : null
-        function onChanged() { root.refreshRows() }
+        function onChanged() { if (root.visible) root.refreshRows() }
         function onActiveChangedProp() { root.close() }
     }
     Connections {
         target: root.accountStore
-        function onChanged() { root.refreshRows() }
-        function onProfileChanged() { root.close(); root.refreshRows() }
+        function onChanged() { if (root.visible) root.refreshRows() }
+        function onProfileChanged() { root.close(); root.bookmarkRows = []; root.historyRows = [] }
     }
     Connections {
         target: root.deck
         function onQuiescingChanged() { if (root.deck.quiescing) root.close() }
-        function onRestorableTabCountChanged() { root.refreshRows() }
+        function onRestorableTabCountChanged() { if (root.visible) root.refreshRows() }
     }
     background: Rectangle {
         color: theme.biblioWashTop
@@ -200,6 +241,7 @@ Dialog {
 
     component HubButton: AccountUi.AccountButton {
         id: hubButton
+        property bool leftAligned: false
         implicitWidth: Math.max(76, contentItem.implicitWidth + 24)
         implicitHeight: 36
         Accessible.name: text
@@ -212,7 +254,7 @@ Dialog {
             font.family: theme.ui
             font.pixelSize: 13
             font.weight: Font.DemiBold
-            horizontalAlignment: Text.AlignHCenter
+            horizontalAlignment: hubButton.leftAligned ? Text.AlignLeft : Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
         }
@@ -489,6 +531,18 @@ Dialog {
                         onClicked: root.setBookmark(root.currentUrl, root.currentTitle || root.currentUrl, !root.currentBookmarked)
                     }
                 }
+                FeriaBookmarkTools {
+                    id: bookmarkTools
+                    objectName: "feriaBookmarkTools"
+                    Layout.fillWidth: true
+                    visible: !root.editingUrl.length
+                    accountStore: root.accountStore
+                    deck: root.deck
+                    generation: root.rowsGeneration
+                    total: root.bookmarkTotal
+                    onMessage: text => root.notify(text)
+                    onChanged: root.refreshRows()
+                }
                 ColumnLayout {
                     objectName: "feriaBrowserBookmarkEditor"
                     Layout.fillWidth: true; Layout.fillHeight: true
@@ -511,6 +565,25 @@ Dialog {
                         inputMethodHints: Qt.ImhUrlCharactersOnly
                         onAccepted: root.saveEdit()
                     }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        HubField {
+                            id: editFolder
+                            objectName: "feriaBookmarkEditFolder"
+                            Layout.fillWidth: true
+                            placeholderText: "Folder  ·  e.g. Travel/Japan"
+                            maximumLength: 240
+                            onAccepted: root.saveEdit()
+                        }
+                        HubButton {
+                            objectName: "feriaBookmarkReadLater"
+                            text: root.editReading ? "In reading list" : "Read later"
+                            selected: !!root.editReading
+                            variant: "tab"
+                            onClicked: root.editReading = root.editReading ? "" : "unread"
+                            Accessible.name: root.editReading ? "Remove from reading list" : "Add to reading list"
+                        }
+                    }
                     HubLabel {
                         objectName: "feriaBrowserBookmarkEditError"
                         Layout.fillWidth: true
@@ -532,7 +605,7 @@ Dialog {
                     visible: !root.editingUrl.length
                     clip: true
                     spacing: 4
-                    model: root.bookmarkRows
+                    model: root.shownBookmarks
                     ScrollBar.vertical: ScrollBar {}
                     delegate: RowLayout {
                         required property var modelData
@@ -544,12 +617,24 @@ Dialog {
                             spacing: 0
                             HubButton {
                                 objectName: "feriaBrowserBookmark_" + index
+                                leftAligned: true
                                 Layout.fillWidth: true
                                 text: modelData.title || modelData.url
                                 variant: "link"
                                 onClicked: root.navigate(modelData.url)
                             }
-                            HubLabel { Layout.fillWidth: true; text: modelData.url }
+                            HubLabel {
+                                Layout.fillWidth: true
+                                text: (modelData.folder ? modelData.folder + "  ·  " : "") + modelData.url
+                            }
+                        }
+                        HubButton {
+                            objectName: "feriaBookmarkRead_" + index
+                            visible: !!modelData.reading
+                            variant: "link"
+                            text: modelData.reading === "read" ? "Read" : "Unread"
+                            Accessible.name: modelData.reading === "read" ? "Mark unread" : "Mark as read"
+                            onClicked: root.toggleRead(modelData)
                         }
                         HubButton {
                             objectName: "feriaBrowserBookmarkEdit_" + index
@@ -570,8 +655,10 @@ Dialog {
                         objectName: "feriaBrowserBookmarksEmpty"
                         anchors.centerIn: parent
                         width: Math.min(implicitWidth, parent.width - 24)
-                        visible: !root.bookmarkRows.length
-                        text: root.bookmarkTotal ? "No bookmarks match \u201c" + root.bookmarkQuery.trim() + "\u201d."
+                        visible: !root.shownBookmarks.length
+                        text: bookmarkTools.readingOnly ? "Choose Read later when editing a bookmark."
+                            : bookmarkTools.folder ? "No matching bookmarks in this folder."
+                            : root.bookmarkTotal ? "No bookmarks match \u201c" + root.bookmarkQuery.trim() + "\u201d."
                                                  : "Save a page to find it here later."
                     }
                 }
@@ -612,6 +699,7 @@ Dialog {
                             spacing: 0
                             HubButton {
                                 objectName: "feriaBrowserHistory_" + index
+                                leftAligned: true
                                 Layout.fillWidth: true
                                 text: modelData.title || modelData.url
                                 variant: "link"

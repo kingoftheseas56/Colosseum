@@ -5,6 +5,7 @@
 #include <QVariantMap>
 #include <QVariantList>
 #include <QHash>
+#include <QUrl>
 
 // Local, profile-owned Feria activity. Provider credentials stay in the browser.
 class FeriaAccountStore final : public QObject {
@@ -13,7 +14,7 @@ class FeriaAccountStore final : public QObject {
     Q_PROPERTY(QVariantList continueItems READ continueItems NOTIFY changed)
     Q_PROPERTY(bool recording READ recording NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
-    Q_PROPERTY(QVariantList browserBookmarks READ browserBookmarks NOTIFY changed)
+    Q_PROPERTY(QVariantList browserBookmarks READ browserBookmarks NOTIFY browserBookmarksChanged)
     Q_PROPERTY(QVariantList browserHistory READ browserHistory NOTIFY changed)
     Q_PROPERTY(QVariantMap browserPreferences READ browserPreferences NOTIFY changed)
     Q_PROPERTY(QVariantMap browserSites READ browserSites NOTIFY browserSitesChanged)
@@ -55,15 +56,21 @@ public:
     // 0 is the unguarded form for callers that hold no rows.
     int browserGeneration() const { return m_generation; }
     // Every word of the query must appear in the title or the address.
-    Q_INVOKABLE QVariantList searchBrowserBookmarks(const QString &query) const;
+    Q_INVOKABLE QVariantList searchBrowserBookmarks(const QString &query, int limit = 0) const;
     Q_INVOKABLE QVariantList searchBrowserHistory(const QString &query) const;
     Q_INVOKABLE bool isBrowserBookmarked(const QString &url) const;
+    Q_INVOKABLE QVariantMap browserBookmark(const QString &url) const;
+    Q_INVOKABLE QVariantMap bookmarkBrowserTabs(int generation, const QVariantList &tabs,
+                                                const QString &folder);
+    Q_INVOKABLE QVariantMap importBrowserBookmarks(int generation, const QUrl &file);
+    Q_INVOKABLE bool exportBrowserBookmarks(int generation, const QUrl &file) const;
     Q_INVOKABLE bool setBrowserBookmark(const QString &url, const QString &title, bool saved,
                                        int generation = 0);
     // {ok, reason, url, title}; reasons: stale-account, not-found, invalid-url,
     // duplicate, save-failed. The bookmark keeps its place and saved time.
     Q_INVOKABLE QVariantMap editBrowserBookmark(int generation, const QString &url,
-                                               const QString &newUrl, const QString &newTitle);
+                                               const QString &newUrl, const QString &newTitle,
+                                               const QVariantMap &options = QVariantMap());
     Q_INVOKABLE bool removeBrowserBookmark(int generation, const QString &url);
     // History holds one row per address, newest visit first. `document` is the
     // tab's document serial; an observation older than the one this visit last
@@ -89,11 +96,14 @@ public:
     Q_INVOKABLE bool cancelBrowserDownload(const QString &downloadToken);
     Q_INVOKABLE bool recordBrowserDownload(const QVariantMap &descriptor);
     Q_INVOKABLE bool clearBrowserDownloads();
+    Q_INVOKABLE bool removeBrowserDownload(int generation, const QString &id);
 signals:
     void changed();
     void profileChanged();
     void browserSitesChanged();
+    void browserBookmarksChanged();
 private:
+    QVariantMap mergeBrowserBookmarks(const QVariantList &candidates, bool fromTabs, const QString &folder);
     struct Visit {
         QVariantMap context;
         QString sessionId, lastItem, token, historyUrl;

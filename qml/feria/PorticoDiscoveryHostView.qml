@@ -30,7 +30,7 @@ Item {
         onPrivacyRequested: privacyDialog.showData()
         onSavePageRequested: if (root.browserItem && root.browserItem.browserRequests) root.browserItem.browserRequests.savePage()
         onPrintRequested: if (root.browserItem && root.browserItem.browserRequests) root.browserItem.browserRequests.printPage()
-        onMessage: (text) => root.controller.setToast(text)
+        onMessage: (text) => { if (!browserMenu.visible) root.controller.setToast(text) }
     }
     FeriaPrivacyDialog {
         id: privacyDialog
@@ -51,6 +51,7 @@ Item {
     readonly property bool webTab: retained && controller.hostApp === "browser"
     readonly property bool newWebTab: webTab && !!browserItem && String(browserItem.url) === "about:blank"
     readonly property bool browserShortcuts: root.visible && root.retained && !root.fullScreenActive
+        && !root.controller.browserSuppressed
         && !browserMenu.visible && !privacyDialog.visible && !root.controller.browserDeck.embeddedConsent
     function focusStart() {
         if (newWebTab && root.visible && !browserMenu.visible && !navigationBar.popupOpen && !root.optionsOpen)
@@ -74,7 +75,7 @@ Item {
             return
         }
         showBrowserTools("bookmarks")
-        browserMenu.beginEdit({url: currentUrl, title: pageTitle || currentUrl})
+        browserMenu.beginEdit(store.browserBookmark(currentUrl))
     }
     function openAddressInTab(address, foreground) {
         if (!retained) return
@@ -126,6 +127,17 @@ Item {
     Shortcut { sequence: "Ctrl+Shift+PgUp"; enabled: root.browserShortcuts; onActivated: root.controller.browserDeck.sessions.moveBrowser(root.controller.hostSessionId, -1) }
     Shortcut { sequence: "Ctrl+Shift+PgDown"; enabled: root.browserShortcuts; onActivated: root.controller.browserDeck.sessions.moveBrowser(root.controller.hostSessionId, 1) }
     Shortcut { sequence: "Ctrl+Shift+A"; enabled: root.browserShortcuts; onActivated: browserMenu.searchTabs() }
+    Shortcut {
+        sequence: "Ctrl+Shift+B"
+        enabled: root.browserShortcuts
+        onActivated: {
+            const account = root.controller.accountStore
+            if (!account.setBrowserPreference("bookmarksBar", !account.browserPreferences.bookmarksBar))
+                root.controller.setToast("Could not toggle the bookmarks bar.")
+            root.revealToolbarForAction()
+        }
+    }
+    Shortcut { sequence: "Ctrl+Shift+D"; enabled: root.browserShortcuts; onActivated: browserMenu.bookmarkTabs() }
     Shortcut { sequence: "Ctrl+Shift+O"; enabled: root.browserShortcuts; onActivated: root.showBrowserTools("bookmarks") }
     Shortcut { sequence: "Ctrl+M"; enabled: root.browserShortcuts; onActivated: root.controller.browserDeck.toggleTabMute(root.controller.hostSessionId) }
     Shortcut { sequence: "Alt+Home"; enabled: root.browserShortcuts; onActivated: root.appHome() }
@@ -665,7 +677,7 @@ Item {
         objectName: "feriaAppBar"
         anchors { left: parent.left; right: parent.right }
         z: 20
-        height: tabStrip.records.length > 1 ? 94 : 52
+        height: (tabStrip.records.length > 1 ? 94 : 52) + (bookmarkBar.shown ? 36 : 0)
         y: root.toolbarShown ? 0 : -height
         visible: !root.fullScreenActive && (root.toolbarShown || y > -height)
         enabled: root.toolbarShown
@@ -848,6 +860,21 @@ Item {
                 root.showBrowserTools("tabs")
                 browserMenu.showTabActions(id)
             }
+        }
+        FeriaBookmarksBar {
+            id: bookmarkBar
+            objectName: "feriaBookmarksBar"
+            accountStore: root.retained ? root.controller.accountStore : null
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom
+                      leftMargin: root.controller.marginX; rightMargin: root.controller.marginX }
+            height: 36
+            visible: shown
+            onOpenRequested: (url, newTab) => {
+                if (newTab) root.openAddressInTab(url, false)
+                else root.navigate(url)
+            }
+            onLibraryRequested: root.showBrowserTools("bookmarks")
+            onReadingListRequested: browserMenu.openReadingList()
         }
         // Engine load feedback: a real percentage where the engine reports one,
         // an honest indeterminate sweep where it does not.
