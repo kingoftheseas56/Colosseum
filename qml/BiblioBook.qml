@@ -283,11 +283,13 @@ Item {
     function readAlong() {
         if (pairer.book || detail.alongKey === "race") return
         detail.clearAudioIntent()
+        console.info("Read Along pressed")
         if (detail.selectedRecording) detail.readBook(detail.selectedRecording)
         else if (detail.pairCandidates().length || detail.audioSearching) {
             pairer.copies = []
             pairer.silent = {}
             detail.readBook("race")
+            if (detail.alongKey === "race") pairer.prefetchYoutube()
             Qt.callLater(detail.describeAudio)
         }
         else detail.pickAudio()
@@ -366,7 +368,7 @@ Item {
             live.unshift({ key: pairKey + "#youtube", youtube: book.title })
         return own.concat(live).filter(row => !seen[row.key] && (seen[row.key] = true))
     }
-    readonly property bool youtubeAvailable: !!audioStreamsRef?.rememberYoutube && !!pairKey
+    property bool youtubeAvailable: !!audioStreamsRef?.rememberYoutube && !!pairKey
         && typeof VinylProvider !== "undefined" && !!VinylProvider
         && typeof VinylResolverAddon !== "undefined" && !!VinylResolverAddon?.version
     property var narrationRef: typeof ReadAlong !== "undefined" ? ReadAlong : null
@@ -378,8 +380,9 @@ Item {
         streams: detail.audioStreamsRef
         isOther: name => BiblioApi.isOtherText(name, detail.book.title)
         searching: detail.audioSearching
-        recordings: book ? detail.pairCandidates() : []
+        recordings: (book || detail.alongKey === "race") ? detail.pairCandidates() : []
         onPaired: recording => {
+            console.info("Read Along winner", recording.videoId ? "YouTube" : recording.request ? "torrent" : "local")
             if (recording.videoId) {
                 const request = { pairKey: detail.pairKey, videoId: recording.videoId,
                     title: detail.book.title, author: detail.book.author, workId: detail.audiobookBridge?.workId || "" }
@@ -1125,7 +1128,8 @@ Item {
         detail.pendingReadTotal = 0
         detail.alongKey = ""
     }
-    function _invalidateReadIntent() {
+    function _invalidateReadIntent(keepLookup) {
+        if (keepLookup !== true) pairer.cancelYoutube()
         detail.pendingReadGeneration += 1
         detail._clearReadIntent()
     }
@@ -1338,6 +1342,7 @@ Item {
         if (along === "race") {
             pairer.opening = { path: path, metadata: metadata }
             pairer.copies = pairer.copies.concat(String(metadata.editionId || "").toLowerCase())
+            console.info("Read Along EPUB ready")
             pairer.start(path)
             return
         }
@@ -1424,7 +1429,7 @@ Item {
             return
         }
         const along = detail.alongKey
-        detail._invalidateReadIntent()
+        detail._invalidateReadIntent(along === "race")
         detail.readError = ""
         detail.requestReading(confirmed.path, Object.assign({}, detail.book, { id: confirmed.id }), along)
     }
@@ -1647,7 +1652,7 @@ Item {
     function openEdition(transport, id, path) {
         const along = detail.alongKey
         detail.pendingReadLive = false        // it has arrived
-        detail._invalidateReadIntent()
+        detail._invalidateReadIntent(along === "race")
         detail.readError = ""
         detail.requestReading(path, Object.assign({}, detail.book, {
             editionId: id, editionTransport: transport

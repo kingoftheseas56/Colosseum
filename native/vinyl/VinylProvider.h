@@ -311,6 +311,7 @@ public:
             const auto seed=payload.value("seed").toMap();for(auto it=seed.cbegin();it!=seed.cend();++it)if(!seedFields.contains(it.key()))return -1;
         }
         QJsonObject input=QJsonObject::fromVariantMap(payload);input["operation"]=operation;input["value"]=value;
+        if(lane=="read-along-resume")input["readAlong"]=true;
         const auto requestBytes=QJsonDocument(input).toJson(QJsonDocument::Compact);if(requestBytes.size()>(home?256*1024:1024*1024))return -1;
         // Only accepted foreground work may preempt optional startup preparation.
         if(!warming&&(operation=="resolve"||operation=="resolveVideo")){

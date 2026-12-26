@@ -289,6 +289,18 @@ QString decoder() {
 #endif
     return QStandardPaths::findExecutable("ffmpeg");
 }
+// Bound HTTPS reads for short narration windows. Older FFmpeg builds lack request_size.
+QStringList audioInput(const QString &audio) {
+    if (audio.startsWith("https://") && QUrl(audio).host().endsWith(".googlevideo.com")) {
+        static const bool chunks = [] {
+            QProcess help;
+            help.start(decoder(), {"-hide_banner", "-h", "protocol=https"});
+            return help.waitForFinished(3000) && help.readAllStandardOutput().contains("-request_size ");
+        }();
+        if (chunks) return {"-request_size","1048576","-multiple_requests","1","-i",audio};
+    }
+    return {"-i",audio};
+}
 void finish(QProcess &ff, const QString &audio, const std::function<bool()> &stale) {
     if (!ff.waitForStarted()) throw QStringLiteral("The audio decoder is unavailable.");
     QElapsedTimer clock; clock.start();
@@ -305,7 +317,7 @@ void finish(QProcess &ff, const QString &audio, const std::function<bool()> &sta
 qint64 lengthOf([[maybe_unused]] const QString &audio, [[maybe_unused]] const std::function<bool()> &stale) {
 #ifndef Q_OS_ANDROID
     QProcess ff;
-    ff.start(decoder(),{"-hide_banner","-nostdin","-i",audio});   // exits with an error: there is no output
+    ff.start(decoder(),QStringList{"-hide_banner","-nostdin"} + audioInput(audio));   // exits with an error: there is no output
     finish(ff,audio,stale);
     const auto said=QString::fromUtf8(ff.readAllStandardError());
     static const QRegularExpression duration("Duration: (?:(\\d+):(\\d\\d):(\\d\\d\\.\\d+)|N/A)");
@@ -474,14 +486,21 @@ struct Worker {
                 const int from=jump ? qMax(0,anchor-2000) : origin;
                 QStringList args{"-v","error","-nostdin"};
                 if (jump) args<<"-fflags"<<"+fastseek";
-                args<<"-ss"<<QString::number(from/1000)<<"-i"<<audio;
+                args<<"-ss"<<QString::number(from/1000);
+                args+=audioInput(audio);
                 if (origin>from) args<<"-ss"<<QString::number(origin/1000-from/1000);
                 args<<"-map"<<"0:a:0"<<"-t"<<QString::number((start+hop+2000-origin)/1000)
                     <<"-ar"<<"16000"<<"-ac"<<"1"<<"-f"<<"f32le"<<"pipe:1";
                 ff.start(decoder(),args);
                 finish(ff,audio,stale);
-                if (ff.exitStatus()!=QProcess::NormalExit || ff.exitCode()!=0)
+                if (ff.exitStatus()!=QProcess::NormalExit || ff.exitCode()!=0) {
+                    // Never log stderr directly: it includes the signed media URL.
+                    if (ff.readAllStandardError().contains("403 Forbidden"))
+                        throw QStringLiteral("Audio server refused the stream (HTTP 403).");
                     throw QStringLiteral("Couldn’t decode this recording.");
+                }
+                if (start==0 && heard && !ff.peek(1).isEmpty())
+                    qInfo()<<"Read Along decoded opening"<<(audio.startsWith("https://") ? "HTTPS" : "local or torrent");
                 // A stream cut short looks like the end of the recording, but isn't.
                 if (streamed(audio) && ff.readAllStandardError().contains("prematurely"))
                     throw QStringLiteral("The recording stopped arriving.");

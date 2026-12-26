@@ -202,6 +202,7 @@ FocusScope {
     }
     property string syncRecording: ""
     property string syncFile: ""
+    property bool firstHighlightPending: false
     property bool resumeSyncPlayback: true
     property bool syncPausePending: false
     property bool syncSeekHeld: false
@@ -258,6 +259,7 @@ FocusScope {
         syncPausePending = false
         resumeSyncPlayback = syncFile ? !audioSession.paused : !bookMeta?.parked
         syncFile = file
+        firstHighlightPending = true
         syncSpine = ""
         followOn = true
         lastPlayhead = null
@@ -566,6 +568,7 @@ FocusScope {
             if (Math.abs(shell.audioSession.position * 1000 - ms) > 100)
                 shell.audioSession.seekTo(ms/1000)
             if (shell.resumeSyncPlayback) {
+                console.info("Read Along playback requested")
                 shell.audioSession.play()
                 if (shell.syncSeekHeld) seekProgress.arm(ms / 1000)
             }
@@ -577,6 +580,10 @@ FocusScope {
             if (pluto.item) pluto.item.resting = true
         }
         function onPaintRequested(cue) {
+            if (shell.firstHighlightPending) {
+                shell.firstHighlightPending = false
+                console.info("Read Along first highlight requested")
+            }
             const speed = shell.audioSession?.speed || 1
             const timed = Object.assign({}, cue, { durationMs: cue.durationMs / speed || 0 })
             if (pluto.item) pluto.item.paint(timed)

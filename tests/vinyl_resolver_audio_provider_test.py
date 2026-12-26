@@ -32,14 +32,29 @@ class ResolverAudioTests(unittest.TestCase):
         credits = "This is Audible. The Fault in Our Stars by John Green, performed by Kate Rudd."
         audio.urlopen.return_value = io.BytesIO(json.dumps({
             "events": [{"tStartMs": 1000, "segs": [{"utf8": credits}]}]}).encode())
+        stream = io.BytesIO(b"audio")
+        stream.status = 206
         with patch.object(provider, "_youtube_dl", side_effect=[
-                contextlib.nullcontext(search), contextlib.nullcontext(audio)]):
+                contextlib.nullcontext(search), contextlib.nullcontext(audio)]), patch.object(
+                provider.urllib.request, "urlopen", return_value=stream):
             result = provider.handle({"operation": "youtubeAudiobook", "value": "The Fault in Our Stars"})
         self.assertEqual(result["videoId"], VIDEO)
         audio.extract_info.assert_called_once()
         self.assertFalse(provider._book_credits("Dune", credits))
         self.assertFalse(provider._book_credits("The Fault in Our Stars", credits + " Preview"))
         self.assertFalse(provider._book_credits("Dune", "This is Audible. Dune."))
+
+    def test_read_along_refreshes_rejected_address_for_same_video(self):
+        fresh = dict(RESOURCE, url="https://fixture.googlevideo.com/fresh")
+        denied = provider.urllib.error.HTTPError(RESOURCE["url"], 403, "Forbidden", {}, None)
+        stream = io.BytesIO(b"audio")
+        stream.status = 206
+        with patch.object(provider, "resolve", side_effect=[RESOURCE, fresh]) as resolve, patch.object(
+                provider.urllib.request, "urlopen", side_effect=[denied, stream]) as probe:
+            result = provider.handle({"operation": "resolve", "value": VIDEO, "readAlong": True})
+        self.assertEqual(result["url"], fresh["url"])
+        self.assertEqual([c.args[0] for c in resolve.call_args_list], [VIDEO, VIDEO])
+        self.assertEqual([c.args[0].full_url for c in probe.call_args_list], [RESOURCE["url"], fresh["url"]])
 
     def test_valid_audio_uses_one_request(self):
         client = Mock()

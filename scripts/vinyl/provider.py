@@ -995,6 +995,27 @@ def _book_credits(title, opening):
             and bool(re.search(r"\b(narrated|read|performed) by \w+", credits)))
 
 
+def _read_along_audio(video, location=None):
+    # A successful extraction can still return an unusable stream. Test the same
+    # open-ended range as the decoder. Close immediately, never save the audio.
+    for attempt in range(3):
+        if location is None:
+            location = resolve(video)
+        request = urllib.request.Request(location["url"], headers={"Range": "bytes=0-"})
+        try:
+            with urllib.request.urlopen(request, timeout=4) as response:
+                if response.status == 206 and response.read(1):
+                    return dict(location, streamAttempts=attempt + 1)
+        except urllib.error.HTTPError as error:
+            error.close()
+            if error.code not in (403, 404, 410):
+                break
+        except OSError:
+            break
+        location = None
+    raise ProviderUnavailableError("YouTube audiobook stream unavailable.")
+
+
 def youtube_audiobook(title):
     # Search by title only. The credits qualify a candidate, Read Along verifies the text.
     with _youtube_dl("audio", flat_search=True) as search:
@@ -1016,7 +1037,7 @@ def youtube_audiobook(title):
                 opening = " ".join(seg.get("utf8", "") for event in captions["events"]
                                    if event.get("tStartMs", 0) < 60000 for seg in event.get("segs", []))
                 if _book_credits(title, opening):
-                    return _audio_location(data, video)
+                    return _read_along_audio(video, _audio_location(data, video))
             except Exception:
                 # Unavailable uploads and missing caption tracks must not prevent other sources.
                 continue
@@ -6109,6 +6130,8 @@ def handle(request, client=None, mb_client=None, population_client=None, source_
         with _youtube_dl("audio"), _youtube_dl("video"):
             return {"ready": True, "audioReady": True, "videoReady": True}
     if operation == "resolve":
+        if request.get("readAlong") is True:
+            return _read_along_audio(value)
         return resolve_audio_request(value, request, region, client)
     if operation == "resolveVideo":
         return resolve_video(value)

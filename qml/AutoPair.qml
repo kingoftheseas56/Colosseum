@@ -10,6 +10,7 @@ QtObject {
     property var provider: typeof VinylProvider !== "undefined" ? VinylProvider : null
     property int youtubeRequest: -1
     property string youtubeKey: ""
+    property var youtubeResult: null
     property string book: ""             // the EPUB being paired; "" while there is no race
     property var recordings: []          // { key, files } on this device, then { key, request } to stream
     property bool searching: false       // more may still turn up
@@ -28,7 +29,7 @@ QtObject {
     // Starting again with another copy of the book reuses what was heard; stop() forgets it.
     // One that nobody answers for is asked once more, after the others; alone, it isn't worth the wait.
     function start(path) {
-        clear()
+        clear(true)
         book = path
         next()
     }
@@ -36,14 +37,51 @@ QtObject {
         clear()
         if (narration) narration.stopPairing()
     }
+    // Discovery may finish either side of the EPUB. Only next() admits a runner.
+    function prefetchYoutube() {
+        if (recordings.some(row => row.files)) return
+        const row = recordings.find(row => row.youtube)
+        if (row) lookupYoutube(row)
+    }
+    function lookupYoutube(row) {
+        if (youtubeKey !== row.key) cancelYoutube()
+        if (youtubeRequest >= 0) return
+        youtubeKey = row.key
+        if (!youtubeResult) {
+            console.info("Read Along YouTube lookup started")
+            youtubeRequest = provider.request("read-along", "youtubeAudiobook", row.youtube)
+            if (youtubeRequest >= 0) return
+            youtubeResult = {}
+        }
+        acceptYoutube()
+    }
+    function acceptYoutube() {
+        const key = youtubeKey, data = youtubeResult
+        if (!book || !running[key]) return
+        silent[key] = 2
+        youtubeResult = null
+        if (!data?.videoId || !data.url) {
+            drop(key, false)
+            return
+        }
+        const recording = key + ":" + data.videoId
+        const active = Object.assign({}, running)
+        delete active[key]
+        active[recording] = { key: recording, videoId: data.videoId, url: data.url }
+        running = active
+        console.info("Read Along checking YouTube", data.videoId)
+        narration.pair(book, recording, [data.url])
+    }
     function cancelYoutube() {
+        youtubeKey = ""
+        youtubeResult = null
         if (youtubeRequest >= 0) {
             youtubeRequest = -1
             provider.cancel("read-along")
         }
     }
-    function clear() {
-        cancelYoutube()
+    function clear(keepLookup) {
+        if (!keepLookup) cancelYoutube()
         book = ""
         out = {}; running = {}; heard = false
         if (streams) streams.stopFinding()
@@ -60,14 +98,10 @@ QtObject {
             running = Object.assign({}, running, { [row.key]: row })
             if (row.files) narration.pair(book, row.key, row.files)
             else if (row.youtube) {
-                youtubeKey = row.key
-                youtubeRequest = provider.request("read-along", "youtubeAudiobook", row.youtube)
-                if (youtubeRequest < 0) {
-                    silent[row.key] = 2
-                    drop(row.key, false)
-                    return
-                }
-            } else streams.find(row.request)
+                lookupYoutube(row)
+                if (!book) return
+            }
+            else streams.find(row.request)
         }
         if (!count && !searching) {
             const listened = heard, other = Object.keys(out).length > 0
@@ -90,23 +124,12 @@ QtObject {
         target: race.provider
         ignoreUnknownSignals: true
         function onCompleted(lane, id, data, error) {
-            if (lane !== "read-along" || id !== race.youtubeRequest || !race.book) return
+            if (lane !== "read-along" || id < 0 || id !== race.youtubeRequest) return
             race.youtubeRequest = -1
-            const key = race.youtubeKey
-            if (error || !data?.videoId || !data.url) {
-                race.silent[key] = 2
-                race.drop(key, false)
-                return
-            }
-            // Keep the signed address only for the winning session. The recording ID survives renewals.
-            const recording = key + ":" + data.videoId
-            const active = Object.assign({}, race.running)
-            delete active[key]
-            active[recording] = { key: recording, videoId: data.videoId, url: data.url }
-            race.running = active
-            race.silent[key] = 2
-            console.info("Read Along checking YouTube", data.videoId)
-            race.narration.pair(race.book, recording, [data.url])
+            race.youtubeResult = error ? {} : (data || {})
+            console.info("Read Along YouTube lookup finished", data?.videoId || "unavailable",
+                         "attempts", data?.streamAttempts || 0)
+            race.acceptYoutube()
         }
     }
     property Connections finding: Connections {

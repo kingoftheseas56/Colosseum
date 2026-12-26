@@ -1087,9 +1087,39 @@ TestCase {
         id: youtubeProvider
         QtObject {
             signal completed(string lane, int requestId, var data, string error)
-            function request(lane, operation, title) { return 42 }
-            function cancel(lane) {}
+            property int requests: 0
+            property int cancellations: 0
+            function request(lane, operation, title) { return 41 + (++requests) }
+            function cancel(lane) { ++cancellations }
         }
+    }
+    function test_youtube_and_epub_start_together() {
+        const item = racingPage([])
+        const provider = createTemporaryObject(youtubeProvider, suite)
+        item.autoPair.provider = provider
+        item.youtubeAvailable = true
+        item.readAlong()
+        compare(item.bookStreamsRef.asked.length, 1)
+        compare(provider.requests, 1)
+        const match = { videoId: "abcdefghijk", url: "https://fixture.googlevideo.com/audio" }
+        provider.completed("read-along", 42, match, "")
+        compare(item.narrationRef.heard.length, 0)
+        item.bookStreamsRef.finished(md5, "/cache/book.epub", "", "")
+        compare(provider.requests, 1)
+        compare(item.narrationRef.heard.length, 1)
+        compare(item.narrationRef.heard[0][2], [match.url])
+    }
+    function test_youtube_cancel_before_epub() {
+        const item = racingPage([])
+        const provider = createTemporaryObject(youtubeProvider, suite)
+        item.autoPair.provider = provider
+        item.youtubeAvailable = true
+        item.readAlong()
+        item._invalidateReadIntent()
+        compare(provider.cancellations, 1)
+        provider.completed("read-along", 42, {videoId: "abcdefghijk", url: "stale"}, "")
+        compare(item.narrationRef.heard.length, 0)
+        compare(item.autoPair.youtubeResult, null)
     }
     function test_youtube_needs_a_confirmed_pair() {
         const item = racingPage([])
