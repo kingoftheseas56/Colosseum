@@ -83,6 +83,57 @@ Item {
             waitForRendering(stage)
             verify(Fixture.captureWindow(stage, name + ".png"))
         }
+        function test_addressSuggestionsFromStartPage() {
+            const first = open("/only-regular")
+            tryVerify(() => FeriaAccount.browserHistory.some(row => row.url === FixtureUrl + "/only-regular"))
+            verify(FeriaAccount.setBrowserBookmark(FixtureUrl + "/book", "A saved page", true))
+            const blank = deck.openWebTab(false, true)
+            tryVerify(() => host().newWebTab)
+            const field = findChild(host(), "feriaStartAddress")
+            const list = findChild(host(), "feriaStartAddressSuggestions")
+            tryCompare(field, "activeFocus", true)
+            field.text = "@history only-regular"
+            tryCompare(list, "count", 1)
+            tryCompare(list, "visible", true)
+            keyClick(Qt.Key_Down)
+            compare(list.currentIndex, 0)
+            keyClick(Qt.Key_Delete, Qt.ShiftModifier)
+            tryCompare(list, "count", 0)
+            verify(!FeriaAccount.browserHistory.some(row => row.url === FixtureUrl + "/only-regular"))
+            field.text = "@tabs only-regular"
+            tryCompare(list, "count", 1)
+            wait(120)
+            shot("start-tabs")
+            keyClick(Qt.Key_Return)
+            tryCompare(Sessions, "activeId", first)
+            verify(deck.activate(blank))
+            tryCompare(field, "activeFocus", true)
+            compare(field.text, "")
+            field.text = "unfinished regular query"
+            const secret = deck.openWebTab(true, true)
+            tryCompare(Sessions, "activeId", secret)
+            tryCompare(field, "activeFocus", true)
+            compare(field.text, "")
+            field.text = "@tabs only-regular"
+            compare(list.count, 0)
+            keyClick(Qt.Key_Return)
+            compare(Sessions.activeId, secret)
+            compare(String(deck.activeBrowser.url), "about:blank")
+            field.text = "private query"
+            verify(deck.activate(blank))
+            tryCompare(field, "activeFocus", true)
+            compare(field.text, "")
+            resize(800, 600)
+            field.text = "@bookmarks saved"
+            tryVerify(() => list.count === 1 && !!list.itemAtIndex(0))
+            const row = list.itemAtIndex(0)
+            waitForRendering(stage)
+            verify(row.mapToItem(stage, 0, row.height).y <= stage.height)
+            mouseClick(row)
+            tryVerify(() => deck.activeBrowser && deck.activeBrowser.documentReady
+                      && String(deck.activeBrowser.url) === FixtureUrl + "/book", 15000)
+            compare(Sessions.activeId, blank)
+        }
         function test_standaloneBrowserAndPrivateProfile() {
             verify(findChild(world, "feriaOpenBrowser") !== null)
             keyClick(Qt.Key_T, Qt.ControlModifier)

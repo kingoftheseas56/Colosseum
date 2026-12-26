@@ -1,0 +1,328 @@
+// Copyright (C) 2022 The Qt Company Ltd.
+// SPDX-License-Identifier: BSD-3-Clause
+// Adapted from Qt Quick Nano Browser's WebToolBar.qml and BrowserWindow.qml,
+// qt/qtwebengine c8e817ac60146921c9d73de2e420e1445c9cf513 (Qt 6.11).
+// See NanoBrowser-LICENSE.txt. Feria supplies engine actions and Colosseum styling.
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import ".." as Colosseum
+
+// One input for the new-tab page and the address popup in every host.
+// Suggestions stay local. Both entry points share privacy, activation and
+// deletion rules. A page only sees text submitted for navigation.
+FocusScope {
+    id: root
+    required property var toolbar
+    property bool start: false
+    property int availableHeight: 276
+    readonly property int inputHeight: start ? 52 : 36
+    readonly property string prefix: start ? "feriaStartAddress" : "feriaAddress"
+    readonly property var accountStore: toolbar.accountStore
+    readonly property var deck: toolbar.deck
+    readonly property var sourceEntry: toolbar.sourceEntry
+    readonly property string sourceId: toolbar.sourceId
+    property bool addressEdited: false
+    property bool initializing: false
+    implicitHeight: inputHeight
+    readonly property int extraHeight: suggestions.visible ? 6 + suggestions.height : 0
+
+    Colosseum.Theme { id: theme }
+
+    function begin(search) {
+        initializing = true
+        clearSuggestions()
+        address.forceActiveFocus()
+        if (search) {
+            address.text = "? "
+            address.cursorPosition = address.length
+        } else {
+            address.text = toolbar.currentUrl
+            address.selectAll()
+        }
+        addressEdited = false
+        initializing = false
+    }
+    function dismiss() {
+        addressEdited = false
+        clearSuggestions()
+        addressMenu.close()
+        if (!start) toolbar.hideAddress()
+    }
+    function clear() {
+        initializing = true
+        addressMenu.close()
+        addressEdited = false
+        clearSuggestions()
+        address.text = start ? "" : toolbar.currentUrl
+        initializing = false
+    }
+    onSourceIdChanged: if (start) clear()
+    onVisibleChanged: if (!visible && start) clear()
+    property var suggestionRows: []
+    function clearSuggestions() {
+        suggestionRows = []
+        suggestions.currentIndex = -1
+    }
+    function updateSuggestions() {
+        suggestions.currentIndex = -1
+        if (!visible || !addressEdited || !accountStore
+                || !address.text.trim().length) {
+            clearSuggestions()
+            return
+        }
+        // The native store performs matching and ordering. QML only merges.
+        var query = address.text.trim()
+        const scope = /^@(tabs|history|bookmarks|reading)(?:\s+|$)/i.exec(query)
+        if (scope) query = query.substring(scope[0].length)
+        const kind = scope ? scope[1].toLowerCase() : ""
+        const tabs = deck && sourceEntry && (!kind || kind === "tabs")
+            ? deck.sessions.browsers().filter(function(row) {
+                if (row.id === root.sourceId
+                        || !!row.target.privateBrowsing !== !!root.sourceEntry.descriptor.privateBrowsing)
+                    return false
+                const text = [row.title, row.target.url, row.target.tabGroup].join(" ").toLowerCase()
+                return query.toLowerCase().split(/\s+/).every(word => text.includes(word))
+            }).map(row => ({url: row.target.url, title: row.title, tabId: row.id})) : []
+        const privateTab = !!(sourceEntry && sourceEntry.descriptor.privateBrowsing)
+        const groups = [tabs,
+            kind === "reading" ? accountStore.searchBrowserBookmarks(query).filter(row => !!row.reading)
+                : !kind || kind === "bookmarks" ? accountStore.searchBrowserBookmarks(query, 6) : [],
+            !privateTab && (!kind || kind === "history") ? accountStore.searchBrowserHistory(query) : []]
+        var rows = []
+        var seen = new Set()
+        for (var g = 0; g < groups.length && rows.length < 6; ++g) {
+            for (var i = 0; i < groups[g].length && rows.length < 6; ++i) {
+                var row = groups[g][i]
+                var url = row && row.url ? String(row.url) : ""
+                if (!url.length || (!row.tabId && seen.has(url))) continue
+                seen.add(url)
+                rows.push({url: url, title: row.title ? String(row.title) : "", tabId: row.tabId || "",
+                           visit: g === 2 ? row : null, generation: accountStore.browserGeneration,
+                           source: g === 0 ? "Switch to tab" : g === 1
+                               ? (kind === "reading" ? "Reading list" : "Bookmark") : "History"})
+            }
+        }
+        suggestionRows = rows
+        suggestions.currentIndex = -1
+    }
+    function forgetSuggestion(index) {
+        const row = suggestionRows[index]
+        if (!row || !row.visit || !accountStore || row.generation !== accountStore.browserGeneration) return
+        accountStore.removeBrowserHistoryEntries(row.generation, [row.visit])
+        updateSuggestions()
+        suggestions.currentIndex = Math.min(index, suggestions.count - 1)
+    }
+    function openSuggestion(index) {
+        if (index < 0 || index >= suggestionRows.length || !accountStore) return
+        if (suggestionRows[index].generation !== accountStore.browserGeneration) { dismiss(); return }
+        const row = suggestionRows[index]
+        dismiss()
+        if (row.tabId) toolbar.tabRequested(row.tabId)
+        else toolbar.addressAccepted(row.url)
+    }
+
+    TextField {
+        id: address
+        width: parent.width
+        height: root.inputHeight
+        objectName: root.start ? "feriaStartAddress" : "feriaBrowserAddress"
+        focus: true
+        leftPadding: root.start ? 48 : 12
+        rightPadding: root.start ? 16 : 12
+        maximumLength: 8192
+        color: theme.ink
+        selectionColor: theme.gold
+        selectedTextColor: "#141207"
+        placeholderTextColor: theme.inkDimmer
+        placeholderText: "Search the web or enter an address"
+        font.family: theme.ui
+        font.pixelSize: root.start ? 16 : 13
+        selectByMouse: true
+        Accessible.name: "Web address"
+        Accessible.description: "Enter to open, Alt+Enter for a new tab. Search @tabs, @bookmarks, @reading or @history."
+        Binding on text {
+            when: !root.start && !address.activeFocus && !addressMenu.visible
+            value: root.toolbar.currentUrl
+            restoreMode: Binding.RestoreNone
+        }
+        onAccepted: {
+            if (!text.trim().length) return
+            if (suggestions.currentIndex >= 0)
+                root.openSuggestion(suggestions.currentIndex)
+            else if (!/^@(tabs|history|bookmarks|reading)(?:\s+|$)/i.test(text.trim())) root.toolbar.addressAccepted(text)
+            else if (suggestions.count) root.openSuggestion(0)
+        }
+        onTextChanged: {
+            if (root.visible && address.activeFocus && !root.initializing) {
+                root.addressEdited = true
+                root.updateSuggestions()
+            }
+        }
+        Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Delete && event.modifiers === Qt.ShiftModifier && suggestions.currentIndex >= 0) {
+                root.forgetSuggestion(suggestions.currentIndex)
+                event.accepted = true
+                return
+            }
+            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                    && event.modifiers === Qt.ControlModifier
+                    && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(text.trim())) {
+                event.accepted = true
+                root.toolbar.addressAccepted("https://www." + text.trim() + ".com")
+                return
+            }
+            if (root.deck && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                    && (event.modifiers & Qt.AltModifier)) {
+                event.accepted = true
+                const row = root.suggestionRows[suggestions.currentIndex]
+                if (!row && /^@(tabs|history|bookmarks|reading)(?:\s+|$)/i.test(text.trim())) return
+                root.toolbar.newTabRequested(row ? row.url : text, !(event.modifiers & Qt.ShiftModifier))
+                return
+            }
+            if (event.key === Qt.Key_Down && suggestions.count > 0) {
+                suggestions.currentIndex = Math.min(suggestions.count - 1,
+                                                    suggestions.currentIndex + 1)
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_Up && suggestions.currentIndex >= 0) {
+                suggestions.currentIndex -= 1
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier)) {
+                root.toolbar.findRequested()
+                event.accepted = true
+            }
+        }
+        Keys.onEscapePressed: function(event) {
+            if (root.start) root.clear()
+            else root.toolbar.cancelAddressEditing()
+            event.accepted = true
+        }
+        background: Rectangle {
+            radius: root.start ? 16 : 10
+            color: theme.glassTint
+            border.width: 1
+            border.color: address.activeFocus ? theme.gold : theme.edge
+            Image {
+                visible: root.start
+                anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
+                width: 18; height: 18
+                source: visible ? "../../assets/icons/lucide/search.svg" : ""
+            }
+        }
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.RightButton
+            onClicked: function(mouse) { addressMenu.popup(mouse.x, mouse.y) }
+        }
+        Menu {
+            id: addressMenu
+            objectName: root.prefix + "Menu"
+            palette.window: theme.biblioWashTop
+            palette.windowText: theme.ink
+            palette.text: theme.ink
+            palette.highlight: theme.glassHi
+            palette.highlightedText: theme.ink
+            font.family: theme.ui
+            MenuItem { text: "Cut"; enabled: address.selectedText.length > 0; onTriggered: address.cut() }
+            MenuItem { text: "Copy"; enabled: address.selectedText.length > 0; onTriggered: address.copy() }
+            MenuItem { text: "Paste"; enabled: address.canPaste; onTriggered: address.paste() }
+            MenuItem {
+                text: "Paste and go"
+                enabled: address.canPaste
+                onTriggered: {
+                    address.clear()
+                    address.paste()
+                    if (address.text.trim().length) root.toolbar.addressAccepted(address.text)
+                }
+            }
+            MenuItem { objectName: root.prefix + "Delete"; text: "Delete"; enabled: address.selectedText.length > 0; onTriggered: address.remove(address.selectionStart, address.selectionEnd) }
+            MenuSeparator {}
+            MenuItem { text: "Select all"; enabled: address.text.length > 0; onTriggered: address.selectAll() }
+        }
+    }
+
+    Rectangle {
+        visible: root.start && suggestions.visible
+        anchors.fill: suggestions
+        anchors.margins: -4
+        radius: 10
+        color: theme.biblioWashTop
+        border.color: theme.edge
+    }
+    ListView {
+        id: suggestions
+        objectName: root.prefix + "Suggestions"
+        Accessible.role: Accessible.List
+        Accessible.name: qsTr("Address suggestions")
+        width: parent.width
+        y: address.height + 6
+        height: visible ? Math.min(count * 46, Math.max(46, root.availableHeight)) : 0
+        visible: root.addressEdited && count > 0 && (!root.start || root.activeFocus)
+        model: root.suggestionRows
+        currentIndex: -1
+        interactive: contentHeight > height
+        clip: true
+        spacing: 2
+        delegate: Rectangle {
+            required property int index
+            required property var modelData
+            objectName: root.prefix + "Suggestion_" + index
+            Accessible.role: Accessible.ListItem
+            Accessible.name: modelData.title && modelData.title !== modelData.url
+                             ? modelData.title + " - " + modelData.url : modelData.url
+            Accessible.selected: index === suggestions.currentIndex
+            Accessible.onPressAction: root.openSuggestion(index)
+            width: suggestions.width
+            height: 44
+            radius: 8
+            color: index === suggestions.currentIndex ? theme.glassHi : "transparent"
+            Column {
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: modelData.visit ? 46 : 12
+                anchors.topMargin: 5
+                spacing: 2
+                Text {
+                    objectName: root.prefix + "SuggestionTitle_" + index
+                    width: parent.width
+                    text: modelData.source + " · " + (modelData.title || modelData.url)
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    wrapMode: Text.NoWrap
+                    color: theme.ink
+                    font.family: theme.ui
+                    font.pixelSize: 13
+                }
+                Text {
+                    objectName: root.prefix + "SuggestionUrl_" + index
+                    width: parent.width
+                    text: modelData.url
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    wrapMode: Text.NoWrap
+                    color: theme.inkDim
+                    font.family: theme.ui
+                    font.pixelSize: 11
+                }
+            }
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.openSuggestion(index)
+            }
+            FeriaPageToolButton {
+                objectName: (root.start ? "feriaStartForgetSuggestion_" : "feriaForgetSuggestion_") + index
+                anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                visible: !!modelData.visit
+                focusPolicy: Qt.NoFocus
+                iconSource: "../../assets/icons/reader2/close.svg"
+                helpText: "Remove from history (Shift+Delete)"
+                onClicked: root.forgetSuggestion(index)
+            }
+        }
+    }
+}

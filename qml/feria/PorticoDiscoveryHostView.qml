@@ -518,17 +518,20 @@ Item {
     Popup {
         id: optionsPanel
         objectName: "feriaOptionsPanel"
-        parent: root
+        // A press on the opener belongs to its toggle, not to outside-click
+        // dismissal. Closing on press and reopening on click made it impossible
+        // to dismiss Options with the same button.
+        parent: optionsButton
         width: Math.min(260, Math.max(0, root.width - 24))
         height: optionsContent.implicitHeight + 24
         padding: 12
-        x: Math.max(12, Math.min(root.width - width - 12,
-            optionsButton.mapToItem(root, optionsButton.width, 0).x - width))
-        y: strip.height + 8
+        x: optionsButton.width - width
+        y: strip.height + 8 - (52 - optionsButton.height) / 2
+        margins: 12
         visible: root.optionsOpen && root.visible && !root.fullScreenActive
         modal: false
         focus: true
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         onClosed: root.optionsOpen = false
         property bool siteControlsView: false
         onOpened: { siteControlsView = false; appHomeButton.forceActiveFocus() }
@@ -733,34 +736,13 @@ Item {
                 font.pixelSize: startPage.width < 700 ? 32 : 40
                 font.weight: Font.DemiBold
             }
-            TextField {
+            FeriaAddressInput {
                 id: startField
-                objectName: "feriaStartAddress"
                 Layout.fillWidth: true
-                Layout.preferredHeight: 52
-                leftPadding: 48
-                rightPadding: 16
-                selectByMouse: true
-                maximumLength: 8192
-                font.family: startTheme.ui
-                font.pixelSize: 16
-                color: startTheme.ink
-                placeholderText: "Search the web or enter an address"
-                placeholderTextColor: startTheme.inkDim
-                Accessible.name: placeholderText
-                background: Rectangle {
-                    radius: 16
-                    color: startTheme.glassTint
-                    border.color: startField.activeFocus ? startTheme.gold : startTheme.edge
-                    Image {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 18; height: 18
-                        source: "../../assets/icons/lucide/search.svg"
-                    }
-                }
-                onAccepted: if (text.trim().length) root.navigate(text)
+                z: 1
+                start: true
+                toolbar: navigationBar
+                availableHeight: startPage.height - parent.y - y - inputHeight - 18
             }
             Text {
                 Layout.fillWidth: true

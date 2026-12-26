@@ -19,10 +19,21 @@ Item {
             return findChild(item, name)
         }
         function openAddress() {
+            reveal()
             var address = find(feria, "feriaBrowserAddress")
             mouseClick(find(feria, "feriaBrowserAddressToggle"))
             tryVerify(function() { return address.visible && address.activeFocus })
             return address
+        }
+        function reveal() {
+            // The provider toolbar is a top-edge overlay. Exercise the real
+            // pointer reveal and wait for it to reach its hit-test position.
+            var strip = find(feria, "feriaAppBar")
+            mouseMove(feria, 64, 130)
+            mouseMove(feria, 64, 4)
+            tryCompare(host, "toolbarShown", true)
+            tryCompare(strip, "y", 0)
+            verify(strip.visible && strip.enabled)
         }
         function initTestCase() {
             host = find(feria, "feriaBrowserHost")
@@ -53,12 +64,16 @@ Item {
         }
         function test_controls_available_without_options() {
             compare(host.optionsOpen, false)
+            var viewportY = browser.mapToItem(feria, 0, 0).y
+            reveal()
+            compare(browser.mapToItem(feria, 0, 0).y, viewportY, "Revealing the provider bar keeps the viewport fixed")
             var names = ["feriaBrowserBack", "feriaBrowserForward", "feriaBrowserReload", "feriaBrowserAddressToggle"]
             for (var i = 0; i < names.length; ++i) {
                 var control = find(feria, names[i])
                 verify(control !== null, names[i] + " exists")
                 verify(control.visible, names[i] + " is visible without opening Options")
-                verify(control.mapToItem(feria, 0, 0).y + control.height <= browser.mapToItem(feria, 0, 0).y)
+                var y = control.mapToItem(feria, 0, 0).y
+                verify(y >= 0 && y + control.height <= find(feria, "feriaAppBar").height)
             }
             compare(find(feria, "feriaBrowserAddress").visible, false)
             compare(find(feria, "feriaAppBar").height, 52)
@@ -74,10 +89,15 @@ Item {
             compare(feria.viewState, "host")
         }
         function test_options_pointer_and_close() {
+            reveal()
             var options = find(feria, "feriaAppOptions")
             mouseClick(options)
             tryCompare(host, "optionsOpen", true)
-            verify(find(feria, "feriaAppLayout").visible)
+            var site = find(feria, "feriaSiteControls")
+            tryCompare(site, "visible", true)
+            waitForRendering(scene)
+            mouseClick(site)
+            tryCompare(find(feria, "feriaAppLayout"), "visible", true)
             mouseClick(options)
             tryCompare(host, "optionsOpen", false)
         }
@@ -94,6 +114,7 @@ Item {
             tryCompare(address, "visible", false)
             tryVerify(function() { return !host.pageLoading && host.currentUrl.endsWith("page?b") && host.engineCanGoBack }, 10000)
             var back = find(feria, "feriaBrowserBack")
+            reveal()
             verify(back.visible && back.enabled)
             mouseClick(back)
             tryVerify(function() { return !host.pageLoading && host.currentUrl.endsWith("page?a") && host.engineCanGoForward }, 10000)
@@ -159,6 +180,7 @@ Item {
             compare(address.visible, false)
         }
         function test_reload_and_stop() {
+            reveal()
             var reload = find(feria, "feriaBrowserReload")
             var completed = 0
             function observed() { completed++ }
@@ -177,10 +199,11 @@ Item {
             address.text = feriaBrowserTestBaseUrl + "slow-image"
             keyClick(Qt.Key_Return)
             tryCompare(host, "pageLoading", true)
-            compare(reload.text, "×")
+            reveal()
+            compare(reload.helpText, "Stop loading")
             mouseClick(reload)
             tryCompare(host, "pageLoading", false)
-            compare(reload.text, "↻")
+            compare(reload.helpText, "Reload (Ctrl+R / F5)")
         }
         function test_address_normalization() {
             verify(typeof FeriaBrowserPolicy.navigationUrl === "function", "Native address parsing is available")
@@ -194,6 +217,7 @@ Item {
         function test_narrow_controls_do_not_overlap() {
             scene.width = 760
             wait(50)
+            reveal()
             var address = find(feria, "feriaBrowserAddress")
             verify(address !== null, "Editable address field exists")
             grabImage(feria).save(feriaBrowserTestOutput + "/toolbar-narrow.png")
