@@ -205,8 +205,8 @@ public:
         prune();
     }
     Q_INVOKABLE int requestPayload(const QString &lane,const QString &operation,const QString &value,const QVariantMap &payload){
-        static const QStringList operations{"browseCategories","browseCatalogue","resolveCatalogueItem","resolveCatalogueArt","chartWeek","wikipediaList","mostStreamed","mediaWarmup","search","catalogueSearch","cataloguePage","playlistPage","discover","playlist","album","resolve","resolveVideo","relatedVideo","artist","artistReleases","artistVideos","artistIdentity","artistArtwork","artistCandidates","songCandidates","recommendationIdentity","recommendationDiscography","chartCandidates","similarArtists","artistTopTracks","recordingMatch","populationCandidates","lyrics","songAlbum"};
-        static const QStringList lanes{"catalogue-categories","catalogue-songs","catalogue-albums","catalogue-artists","catalogue-item","catalogue-art","dock-songs","dock-song-art","dock-song","media-warmup","browse","queue","play","playFallback","prepare-next","video-match","video-stream","playlist-page","search-albums","search-artists","search-songs","search-playlists","taste-artists","discover-new-releases","discover-trending","discover-artists","discover-charts","artist","artist-albums","artist-singles","artist-videos","artist-identity","artist-artwork","home-seed-0","home-seed-1","home-identity","home-population","home-listening-0","home-listening-1","named-collections","lyrics","song-album"};
+        static const QStringList operations{"youtubeAudiobook","browseCategories","browseCatalogue","resolveCatalogueItem","resolveCatalogueArt","chartWeek","wikipediaList","mostStreamed","mediaWarmup","search","catalogueSearch","cataloguePage","playlistPage","discover","playlist","album","resolve","resolveVideo","relatedVideo","artist","artistReleases","artistVideos","artistIdentity","artistArtwork","artistCandidates","songCandidates","recommendationIdentity","recommendationDiscography","chartCandidates","similarArtists","artistTopTracks","recordingMatch","populationCandidates","lyrics","songAlbum"};
+        static const QStringList lanes{"read-along","read-along-resume","catalogue-categories","catalogue-songs","catalogue-albums","catalogue-artists","catalogue-item","catalogue-art","dock-songs","dock-song-art","dock-song","media-warmup","browse","queue","play","playFallback","prepare-next","video-match","video-stream","playlist-page","search-albums","search-artists","search-songs","search-playlists","taste-artists","discover-new-releases","discover-trending","discover-artists","discover-charts","artist","artist-albums","artist-singles","artist-videos","artist-identity","artist-artwork","home-seed-0","home-seed-1","home-identity","home-population","home-listening-0","home-listening-1","named-collections","lyrics","song-album"};
         static const QStringList chartKinds{"songs","albums","artists"};
         static const QStringList wikiLists{"hot100-2025","global-200-2025","year-end-100-2025",
                                          "mainstream-rock-2020s","hot100-1990s"};
@@ -234,6 +234,9 @@ public:
         const bool metadataLane=lane=="home-metadata-0"||lane=="home-metadata-1";
         const bool metadata=VinylSourcePool::metadataOperation(operation);
         if(!operations.contains(operation)||(!lanes.contains(lane)&&!songLane&&!metadataLane&&!downloadLane&&!exploreLane&&!heroArt)||value.size()>300)return -1;
+        const bool audiobook=operation=="youtubeAudiobook";
+        if(audiobook!=(lane=="read-along") || (audiobook && (value.trimmed().isEmpty() || !payload.isEmpty())))return -1;
+        if(lane=="read-along-resume" && (operation!="resolve" || !payload.isEmpty()))return -1;
         // Reject malformed enrichment before it can cancel an accepted request.
         if(metadata!=metadataLane||(metadata&&!VinylSourcePool::validMetadataRequest(operation,value,payload)))return -1;
         if(operation=="browseCategories"){
@@ -300,7 +303,7 @@ public:
             &&QStringList{"vinyl","lastfm","jiosaavn"}.contains(payload.value("catalogueSource").toString());
         const bool discoverResolver=operation=="resolveCatalogueItem"||operation=="resolveCatalogueArt";
         const bool chartArt=operation=="resolveCatalogueArt"&&(value=="kworb"||value=="listenbrainz"||editorialArt||heroArt);
-        const bool cacheable=!warming&&!editorial&&operation!="resolve"&&operation!="resolveVideo"&&!discoverBrowse&&!discoverResolver;
+        const bool cacheable=!audiobook&&!warming&&!editorial&&operation!="resolve"&&operation!="resolveVideo"&&!discoverBrowse&&!discoverResolver;
         if(home&&!metadata){
             const QSet<QString> allowed{"seed","recording","refresh","region","fetchedAt","limit"};
             for(auto it=payload.cbegin();it!=payload.cend();++it)if(!allowed.contains(it.key()))return -1;
@@ -319,10 +322,10 @@ public:
         const auto key=QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(cacheInput).toJson(QJsonDocument::Compact),QCryptographicHash::Sha256).toHex());
         const auto path=m_cacheRoot+"/"+key+".json";
         WarmSlot *warm=nullptr;
-        const bool usesResolver = warming || operation == "resolve" || operation == "resolveVideo";
+        const bool usesResolver = audiobook || warming || operation == "resolve" || operation == "resolveVideo";
         const QString mediaArchive = usesResolver && m_resolverArchive ? m_resolverArchive() : QString();
         const bool missingResolver = usesResolver && m_resolverArchive && mediaArchive.isEmpty();
-        if(usesResolver && !missingResolver)warm=&m_mediaWarm;
+        if(usesResolver && !audiobook && !missingResolver)warm=&m_mediaWarm;
         else if(operation=="lyrics")warm=&m_lyricsWarm;
         else if(home)warm=availableWorker(m_homeWarm);
         else if(lane.startsWith("home-listening-"))warm=&m_homeListeningWarm;
@@ -608,7 +611,7 @@ public:
             if(home)m_homeRunning.insert(process);
             if(home)deadline->start(operation=="artistCandidates"?8000:operation=="recommendationDiscography"?30000
                 :operation=="recommendationIdentity"||operation=="songCandidates"?20000:12000);
-            else deadline->start(operation=="lyrics"?12000:operation=="discover"?18000:operation=="artistIdentity"?180000:90000);
+            else deadline->start(operation=="youtubeAudiobook"?35000:operation=="lyrics"?12000:operation=="discover"?18000:operation=="artistIdentity"?180000:90000);
             if(m_transport) {
                 m_transport(process,requestBytes,parseReply);
                 return;

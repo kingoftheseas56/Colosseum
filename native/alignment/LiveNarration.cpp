@@ -10,6 +10,7 @@
 #include <QMutex>
 #include <QTimer>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QLibrary>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -363,6 +364,12 @@ bool streamed(const QString &audio) { return audio.startsWith(QStringLiteral("ht
 QString timingDirectory(const QString &epub, const QString &audio) {
     QCryptographicHash hash(QCryptographicHash::Sha256);
     for (auto path : {epub,audio}) {
+        if (path.startsWith("https://") && QUrl(path).host().endsWith(".googlevideo.com")) {
+            // Signed stream URLs expire. The CDN path alone is /videoplayback for every book.
+            const auto id = QUrlQuery(QUrl(path)).queryItemValue("id");
+            hash.addData(id.isEmpty() ? path.toUtf8() : QByteArray("youtube:") + id.toUtf8());
+            continue;
+        }
         if (streamed(path)) {   // out of a torrent: its hash and file number name it, whatever the engine's port
             hash.addData(QUrl(path).path().toUtf8());
             continue;

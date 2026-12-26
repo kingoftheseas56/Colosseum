@@ -985,6 +985,44 @@ def resolve_audio_request(video, request, region, client=None):
         return resolve(video)
 
 
+def _book_credits(title, opening):
+    def words(text):
+        return " ".join(re.findall(r"\w+", text.casefold()))
+    credits = words(opening)
+    return (bool(words(title)) and " " + words(title) + " " in " " + credits + " "
+            and not re.search(r"\b(abridged|summary|preview|sample)\b", credits)
+            and bool(re.search(r"\b(this is audible|unabridged|audio presents)\b", credits))
+            and bool(re.search(r"\b(narrated|read|performed) by \w+", credits)))
+
+
+def youtube_audiobook(title):
+    # Search by title only. The credits qualify a candidate, Read Along verifies the text.
+    with _youtube_dl("audio", flat_search=True) as search:
+        hits = search.extract_info("ytsearch6:" + title + " audiobook", download=False)
+    with _youtube_dl("audio") as dl:
+        for hit in hits.get("entries") or []:
+            video = (hit or {}).get("id", "")
+            if not youtube_video_id(video) or (hit.get("duration") or 0) < 1800:
+                continue
+            try:
+                data = dl.extract_info("https://www.youtube.com/watch?v=" + video, download=False)
+                tracks = [track for kind in ("subtitles", "automatic_captions")
+                          for lang in ("en-orig", "en")
+                          for track in (data.get(kind) or {}).get(lang, []) if track.get("ext") == "json3"]
+                if not tracks:
+                    continue
+                with dl.urlopen(tracks[0]["url"]) as response:
+                    captions = json.loads(response.read(24 * 1024 * 1024))
+                opening = " ".join(seg.get("utf8", "") for event in captions["events"]
+                                   if event.get("tStartMs", 0) < 60000 for seg in event.get("segs", []))
+                if _book_credits(title, opening):
+                    return _audio_location(data, video)
+            except Exception:
+                # Unavailable uploads and missing caption tracks must not prevent other sources.
+                continue
+    return {}
+
+
 def resolve(video):
     if not youtube_video_id(video):
         raise ValueError("Invalid YouTube video ID")
@@ -1002,6 +1040,10 @@ def resolve(video):
                 # solver. Retry the same recording with QuickJS when it needs one.
                 with _youtube_dl("audio", javascript_fallback=True) as fallback:
                     data = fallback.extract_info(watch_url, download=False)
+    return _audio_location(data, video)
+
+
+def _audio_location(data, video):
     url = data.get("url", "")
     parsed = urlparse(url)
     if parsed.scheme != "https" or not (parsed.hostname or "").endswith(".googlevideo.com"):
@@ -6057,6 +6099,8 @@ def handle(request, client=None, mb_client=None, population_client=None, source_
         if operation == "playlistPage" and not source_key(value):
             raise InvalidArgumentError("Invalid playlist identity")
         validate_page_request(request, operation, value, kind, region)
+    if operation == "youtubeAudiobook":
+        return youtube_audiobook(value)
     if operation == "mediaWarmup":
         if request.get("value") != "" or set(request) != {"operation", "value"}:
             raise InvalidArgumentError("Media warmup does not accept content or options")

@@ -15,6 +15,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
+#include <QUrl>
 #include <algorithm>
 #include <utility>
 
@@ -84,6 +85,34 @@ bool AudiobookStream::remember(const QVariantMap &request)
     if (m_known.value(key).value(QStringLiteral("infoHash")) == infoHash) row = m_known.value(key);   // keeps the names
     row.insert(request);
     row.insert(QStringLiteral("infoHash"), infoHash);
+    keep(key, row);
+    return true;
+}
+
+static bool youtubeAudio(const QString &address)
+{
+    const QUrl url(address);
+    return url.scheme() == "https" && url.host().endsWith(".googlevideo.com") && url.userInfo().isEmpty();
+}
+
+bool AudiobookStream::rememberYoutube(const QVariantMap &request, const QString &url)
+{
+    const auto video = request.value("videoId").toString();
+    const auto pair = request.value("pairKey").toString();
+    const auto key = pair + "#youtube:" + video;
+    static const QRegularExpression valid("^[a-zA-Z0-9_-]{11}$");
+    if (pair.isEmpty() || !valid.match(video).hasMatch() || !youtubeAudio(url)) return false;
+    // Hand off the exact address already paired. Only the video identity goes to disk.
+    m_pendingVideo = video;
+    m_pendingUrl = url;
+    keep(key, {{"pairKey", pair}, {"recordingKey", key}, {"videoId", video}, {"sourceKind", "youtube"},
+               {"title", request.value("title")}, {"author", request.value("author")},
+               {"workId", request.value("workId")}, {"names", QStringList{request.value("title").toString()}}});
+    return true;
+}
+
+void AudiobookStream::keep(const QString &key, QVariantMap row)
+{
     row.insert(QStringLiteral("streamed"), true);
     row.insert(QStringLiteral("playedAt"), QDateTime::currentMSecsSinceEpoch());
     m_known.insert(key, row);
@@ -92,7 +121,6 @@ bool AudiobookStream::remember(const QVariantMap &request)
             return a.value(QStringLiteral("playedAt")).toLongLong() < b.value(QStringLiteral("playedAt")).toLongLong();
         }));
     save();
-    return true;
 }
 
 void AudiobookStream::forget(const QString &recordingKey)
@@ -105,7 +133,7 @@ QVariantList AudiobookStream::recordingsForWork(const QString &pairKey) const
 {
     QList<QVariantMap> rows;
     for (const auto &row : m_known)
-        if (!pairKey.isEmpty() && row.value(QStringLiteral("pairKey")).toString() == pairKey) rows.append(row);
+        if (row.value("sourceKind") != "youtube" && !pairKey.isEmpty() && row.value(QStringLiteral("pairKey")).toString() == pairKey) rows.append(row);
     std::sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) {
         return a.value(QStringLiteral("playedAt")).toLongLong() > b.value(QStringLiteral("playedAt")).toLongLong();
     });
@@ -120,7 +148,31 @@ void AudiobookStream::open(const QString &recordingKey)
     m_key = recordingKey;
     m_hash = m_known.value(recordingKey).value(QStringLiteral("infoHash")).toString();
     m_patience.start();
+    const auto video = m_known.value(recordingKey).value("videoId").toString();
+    if (!video.isEmpty() && m_hash.isEmpty()) {
+        if (video == m_pendingVideo && !m_pendingUrl.isEmpty()) {
+            m_playingUrl = std::exchange(m_pendingUrl, {});
+            m_patience.stop();
+            emit ready(m_key);
+        } else {
+            m_youtubeRequest = resolveYoutube ? resolveYoutube(video) : -1;
+            if (m_youtubeRequest < 0) fail(tr("YouTube is unavailable."));
+        }
+        return;
+    }
     ask();
+}
+
+void AudiobookStream::youtubeResolved(int id, const QVariantMap &result)
+{
+    if (id < 0 || id != m_youtubeRequest) return;
+    m_youtubeRequest = -1;
+    m_patience.stop();
+    const auto url = result.value("url").toString();
+    if (result.value("videoId") != m_known.value(m_key).value("videoId") || !youtubeAudio(url))
+        return fail(tr("Couldn’t reopen this YouTube audiobook."));
+    m_playingUrl = url;
+    emit ready(m_key);
 }
 
 void AudiobookStream::close(const QString &recordingKey)
@@ -131,6 +183,8 @@ void AudiobookStream::close(const QString &recordingKey)
     if (!m_token.isEmpty()) m_stream->cancelRequest(std::exchange(m_token, {}));
     if (!m_files.isEmpty()) m_stream->queueFiles(m_hash, {});
     m_files.clear();
+    m_youtubeRequest = -1;
+    m_playingUrl.clear();
     m_key.clear();
     m_hash.clear();
 }
@@ -188,6 +242,7 @@ QStringList AudiobookStream::addresses(const QString &hash, const QList<File> &f
 
 QStringList AudiobookStream::files(const QString &recordingKey) const
 {
+    if (recordingKey == m_key && !m_playingUrl.isEmpty()) return {m_playingUrl};
     return recordingKey == m_key ? addresses(m_hash, m_files) : QStringList();
 }
 

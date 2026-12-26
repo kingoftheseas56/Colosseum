@@ -7,6 +7,9 @@ QtObject {
 
     property var narration: typeof ReadAlong !== "undefined" ? ReadAlong : null
     property var streams: null
+    property var provider: typeof VinylProvider !== "undefined" ? VinylProvider : null
+    property int youtubeRequest: -1
+    property string youtubeKey: ""
     property string book: ""             // the EPUB being paired; "" while there is no race
     property var recordings: []          // { key, files } on this device, then { key, request } to stream
     property bool searching: false       // more may still turn up
@@ -33,7 +36,14 @@ QtObject {
         clear()
         if (narration) narration.stopPairing()
     }
+    function cancelYoutube() {
+        if (youtubeRequest >= 0) {
+            youtubeRequest = -1
+            provider.cancel("read-along")
+        }
+    }
     function clear() {
+        cancelYoutube()
         book = ""
         out = {}; running = {}; heard = false
         if (streams) streams.stopFinding()
@@ -49,7 +59,15 @@ QtObject {
             if (own && !row.files) continue          // nothing is fetched while one on this device may fit
             running = Object.assign({}, running, { [row.key]: row })
             if (row.files) narration.pair(book, row.key, row.files)
-            else streams.find(row.request)
+            else if (row.youtube) {
+                youtubeKey = row.key
+                youtubeRequest = provider.request("read-along", "youtubeAudiobook", row.youtube)
+                if (youtubeRequest < 0) {
+                    silent[row.key] = 2
+                    drop(row.key, false)
+                    return
+                }
+            } else streams.find(row.request)
         }
         if (!count && !searching) {
             const listened = heard, other = Object.keys(out).length > 0
@@ -68,6 +86,29 @@ QtObject {
     onRecordingsChanged: if (book) Qt.callLater(next)
     onSearchingChanged: if (book) Qt.callLater(next)
 
+    property Connections youtubeLookup: Connections {
+        target: race.provider
+        ignoreUnknownSignals: true
+        function onCompleted(lane, id, data, error) {
+            if (lane !== "read-along" || id !== race.youtubeRequest || !race.book) return
+            race.youtubeRequest = -1
+            const key = race.youtubeKey
+            if (error || !data?.videoId || !data.url) {
+                race.silent[key] = 2
+                race.drop(key, false)
+                return
+            }
+            // Keep the signed address only for the winning session. The recording ID survives renewals.
+            const recording = key + ":" + data.videoId
+            const active = Object.assign({}, race.running)
+            delete active[key]
+            active[recording] = { key: recording, videoId: data.videoId, url: data.url }
+            race.running = active
+            race.silent[key] = 2
+            console.info("Read Along checking YouTube", data.videoId)
+            race.narration.pair(race.book, recording, [data.url])
+        }
+    }
     property Connections finding: Connections {
         target: race.streams
         ignoreUnknownSignals: true
@@ -89,6 +130,7 @@ QtObject {
             const won = race.running[key]
             if (!won) return
             race.book = ""                           // the winner's timing stays for the reader
+            race.cancelYoutube()
             race.running = {}
             if (race.streams) race.streams.stopFinding()
             race.paired(won)

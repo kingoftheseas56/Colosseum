@@ -1,4 +1,6 @@
 import contextlib
+import io
+import json
 import importlib.util
 from pathlib import Path
 import sys
@@ -21,6 +23,24 @@ class DownloadError(Exception):
 
 
 class ResolverAudioTests(unittest.TestCase):
+    def test_read_along_uses_spoken_credits_and_skips_samples(self):
+        search, audio = Mock(), Mock()
+        search.extract_info.return_value = {"entries": [{"id": VIDEO, "duration": 180},
+                                                       {"id": VIDEO, "duration": 23000}]}
+        audio.extract_info.return_value = dict(RESOURCE, description="", automatic_captions={
+            "en-orig": [{"ext": "json3", "url": "https://example.org/captions"}]})
+        credits = "This is Audible. The Fault in Our Stars by John Green, performed by Kate Rudd."
+        audio.urlopen.return_value = io.BytesIO(json.dumps({
+            "events": [{"tStartMs": 1000, "segs": [{"utf8": credits}]}]}).encode())
+        with patch.object(provider, "_youtube_dl", side_effect=[
+                contextlib.nullcontext(search), contextlib.nullcontext(audio)]):
+            result = provider.handle({"operation": "youtubeAudiobook", "value": "The Fault in Our Stars"})
+        self.assertEqual(result["videoId"], VIDEO)
+        audio.extract_info.assert_called_once()
+        self.assertFalse(provider._book_credits("Dune", credits))
+        self.assertFalse(provider._book_credits("The Fault in Our Stars", credits + " Preview"))
+        self.assertFalse(provider._book_credits("Dune", "This is Audible. Dune."))
+
     def test_valid_audio_uses_one_request(self):
         client = Mock()
         client.extract_info.return_value = RESOURCE

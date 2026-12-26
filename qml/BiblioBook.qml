@@ -362,8 +362,13 @@ Item {
         const live = (streamRecording ? [streamRecording] : []).concat(namedAudio().map(audiobookRequest))
             .map(request => ({ key: request.recordingKey, request: request }))
         const seen = {}
+        if (youtubeAvailable)
+            live.unshift({ key: pairKey + "#youtube", youtube: book.title })
         return own.concat(live).filter(row => !seen[row.key] && (seen[row.key] = true))
     }
+    readonly property bool youtubeAvailable: !!audioStreamsRef?.rememberYoutube && !!pairKey
+        && typeof VinylProvider !== "undefined" && !!VinylProvider
+        && typeof VinylResolverAddon !== "undefined" && !!VinylResolverAddon?.version
     property var narrationRef: typeof ReadAlong !== "undefined" ? ReadAlong : null
     readonly property AutoPair autoPair: AutoPair {
         id: pairer
@@ -375,7 +380,15 @@ Item {
         searching: detail.audioSearching
         recordings: book ? detail.pairCandidates() : []
         onPaired: recording => {
-            if (recording.request) detail.audioStreamsRef.remember(recording.request)
+            if (recording.videoId) {
+                const request = { pairKey: detail.pairKey, videoId: recording.videoId,
+                    title: detail.book.title, author: detail.book.author, workId: detail.audiobookBridge?.workId || "" }
+                if (!detail.audioStreamsRef.rememberYoutube(request, recording.url)) {
+                    detail.pickAudio()
+                    return
+                }
+                console.info("Read Along paired YouTube", recording.videoId)
+            } else if (recording.request) detail.audioStreamsRef.remember(recording.request)
             detail.requestReading(opening.path, opening.metadata, recording.key)
         }
         onFailed: (heard, other) => {
@@ -2203,7 +2216,7 @@ Item {
                         readonly property bool lifted: !missing && (hovered || visualFocus)
                         width: actions.width - 2 * (actions.side + actions.spacing)
                         featured: actions.best === "both" && !missing
-                        missing: detail.bookMissing || detail.audioMissing
+                        missing: detail.bookMissing || (detail.audioMissing && !detail.youtubeAvailable)
                         symbol: "narration"
                         text: qsTr("Read Along")
                         enabled: !!detail.book.title

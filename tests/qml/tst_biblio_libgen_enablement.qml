@@ -1062,6 +1062,7 @@ TestCase {
             signal found(string key, var files, var names)
             function recordingsForWork(key) { return remembered }
             function remember(request) { remembered = [request]; ++revision; return true }
+            function rememberYoutube(request, url) { return remember(request) }
             function find(request) { asked.push(request.recordingKey) }
             function stopFinding() {}
         }
@@ -1081,6 +1082,35 @@ TestCase {
     function audioRow(item, letter) {
         return { slug: letter, infoHash: letter.repeat(40), title: letter, narrators: [],
                  request: { sourceKind: "tankorent", infoHash: letter.repeat(40), recordingKey: letter, pairKey: item.pairKey } }
+    }
+    Component {
+        id: youtubeProvider
+        QtObject {
+            signal completed(string lane, int requestId, var data, string error)
+            function request(lane, operation, title) { return 42 }
+            function cancel(lane) {}
+        }
+    }
+    function test_youtube_needs_a_confirmed_pair() {
+        const item = racingPage([])
+        const race = item.autoPair
+        race.provider = createTemporaryObject(youtubeProvider, suite)
+        const key = item.pairKey + "#youtube"
+        race.recordings = [{ key: key, youtube: "Dune" }]
+        race.opening = { path: "/book.epub", metadata: {} }
+        race.start("/book.epub")
+        const match = { videoId: "abcdefghijk", url: "https://fixture.googlevideo.com/test" }
+        race.provider.completed("read-along", 41, match, "")
+        compare(item.narrationRef.heard.length, 0)
+        race.provider.completed("read-along", 42, match, "")
+        const recording = key + ":" + match.videoId
+        compare(item.narrationRef.heard, [["/book.epub", recording, [match.url]]])
+        compare(alongs.count, 0)
+        item.narrationRef.paired(recording)
+        compare(alongs.count, 1)
+        compare(alongs.signalArguments[0][1], recording)
+        compare(item.audioStreamsRef.remembered[0].videoId, match.videoId)
+        verify(!item.audioStreamsRef.remembered[0].url)
     }
     function test_read_along_races_the_recordings() {
         const item = racingPage(["a", "b", "c", "d"])

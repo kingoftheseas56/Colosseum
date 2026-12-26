@@ -167,12 +167,14 @@ FocusScope {
 
     function selectAudioRecording(key, remember) {
         const entry = audioBridge.recordings.find(row => row.recordingKey === key)
-        if (!entry || !audioPairingStore || !bookId) return false
+        // A YouTube pairing is private to Read Along, outside the Listen source list.
+        const youtube = !entry && audiobookStreams?.entry?.(key)?.sourceKind === "youtube"
+        if ((!entry && !youtube) || !audioPairingStore || !bookId) return false
         if (remember !== false && audiobookDownloads.setDefaultRecording)
             audiobookDownloads.setDefaultRecording(audioBridge.pairKey, key)
         audioPairingStore.savePairing(bookId, {
             pairKey: audioBridge.pairKey, recordingKey: key,
-            dirPath: audiobookDownloads.localAudiobook(key)
+            dirPath: youtube ? "" : audiobookDownloads.localAudiobook(key)
         })
         return true
     }
