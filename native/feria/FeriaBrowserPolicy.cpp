@@ -1,4 +1,9 @@
 #include "FeriaBrowserPolicy.h"
+#include "FeriaSearchEngines.h"
+#include <QDir>
+#include <QLibraryInfo>
+#include <QtWebEngineQuick/QQuickWebEngineProfile>
+#include <QtWebEngineCore/QWebEngineCookieStore>
 #include <QRegularExpression>
 #include <QUrlQuery>
 #include <QGuiApplication>
@@ -112,17 +117,58 @@ QUrl FeriaBrowserPolicy::omniboxUrl(const QString &text, const QString &searchEn
         // Do not send a rejected address with embedded credentials to search.
         if (input.contains('@')) return {};
     }
-    const QString endpoint = searchEngine == QStringLiteral("google") ? QStringLiteral("https://www.google.com/search")
-        : searchEngine == QStringLiteral("bing") ? QStringLiteral("https://www.bing.com/search")
-        : QStringLiteral("https://duckduckgo.com/");
-    QUrl url(endpoint);
+    const auto *engine = FeriaSearch::find(searchEngine);
+    if (!engine) engine = &FeriaSearch::engines[0];
+    QUrl url(QString::fromLatin1(engine->endpoint));
     // Encode the complete value, including literal + (form-query servers
     // otherwise interpret it as space). QUrlQuery alone preserves +.
-    url.setQuery(QStringLiteral("q=") + QString::fromLatin1(QUrl::toPercentEncoding(term)));
+    url.setQuery(QString::fromLatin1(engine->queryKey) + '=' + QString::fromLatin1(QUrl::toPercentEncoding(term)));
     return url;
 }
 
-#include <QDir>
+bool FeriaBrowserPolicy::setThirdPartyCookieBlocking(QObject *object, bool blocked)
+{
+    auto *profile = qobject_cast<QQuickWebEngineProfile *>(object);
+    if (!profile || !m_runtime->hasProfile(profile)) return false;
+    auto *store = profile->cookieStore();
+    if (!store) return false;
+    // Chromium invokes this on its IO thread. Never touch QML or the account
+    // store here. The engine classifies the request relative to the top site.
+    store->setCookieFilter([blocked](const QWebEngineCookieStore::FilterRequest &request) {
+        return !blocked || !request.thirdParty;
+    });
+    return true;
+}
+
+bool FeriaBrowserPolicy::requestCookieDeletion(QObject *object)
+{
+    auto *profile = qobject_cast<QQuickWebEngineProfile *>(object);
+    if (!profile || !m_runtime->hasProfile(profile) || profile->isOffTheRecord()) return false;
+    auto *store = profile->cookieStore();
+    if (!store) return false;
+    store->deleteAllCookies(); // Asynchronous, Qt has no "all removed" callback.
+    return true;
+}
+
+QStringList FeriaBrowserPolicy::spellDictionaries() const
+{
+    const auto overridePath = qEnvironmentVariable("QTWEBENGINE_DICTIONARIES_PATH");
+    const QStringList locations = overridePath.isEmpty()
+        ? QStringList{QCoreApplication::applicationDirPath() + "/qtwebengine_dictionaries",
+                      QLibraryInfo::path(QLibraryInfo::DataPath) + "/qtwebengine_dictionaries"}
+        : QStringList{overridePath};
+    static const QRegularExpression language(QStringLiteral("^[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8})*$"));
+    for (const auto &location : locations) {
+        QStringList available;
+        const auto entries = QDir(location).entryInfoList({"*.bdic"}, QDir::Files | QDir::Readable, QDir::Name);
+        for (const auto &entry : entries)
+            if (entry.size() > 0 && language.match(entry.completeBaseName()).hasMatch())
+                available.append(entry.completeBaseName());
+        if (!available.isEmpty()) return available;
+    }
+    return {};
+}
+
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>

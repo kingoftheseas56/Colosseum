@@ -725,76 +725,17 @@ Dialog {
                     }
                 }
             }
-            ColumnLayout {
-                spacing: 12
-                CheckBox {
-                    id: freezePreference
-                    objectName: "feriaBrowserFreezeBackgroundPreference"
-                    text: "Freeze inactive tabs when the browser allows it"
-                    checked: root.preferences.freezeBackground === true
-                    onClicked: root.setPreference("freezeBackground", checked)
-                    contentItem: HubLabel { text: freezePreference.text; color: theme.ink; leftPadding: 32; verticalAlignment: Text.AlignVCenter; font.pixelSize: 13 }
-                    indicator: Rectangle {
-                        x: 0; y: (freezePreference.height - height) / 2
-                        width: 22; height: 22; radius: 6
-                        color: freezePreference.checked ? theme.gold : theme.glassTint
-                        border.color: freezePreference.activeFocus ? theme.gold : theme.edge
-                        Text { anchors.centerIn: parent; text: freezePreference.checked ? "✓" : ""; color: theme.biblioWashBottom }
-                    }
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    HubLabel { text: "Search engine"; font.pixelSize: 13; color: theme.ink }
-                    ComboBox {
-                        id: searchEngine
-                        objectName: "feriaBrowserSearchEngine"
-                        Layout.fillWidth: true
-                        model: ["DuckDuckGo", "Google", "Bing"]
-                        property var keys: ["duckduckgo", "google", "bing"]
-                        currentIndex: Math.max(0, keys.indexOf(root.preferences.searchEngine || "duckduckgo"))
-                        onActivated: root.setPreference("searchEngine", keys[currentIndex])
-                        Accessible.name: "Search engine"
-                        contentItem: HubLabel { text: searchEngine.displayText; color: theme.ink; leftPadding: 10; rightPadding: 32; verticalAlignment: Text.AlignVCenter; font.pixelSize: 13 }
-                        indicator: Text {
-                            x: searchEngine.width - width - 12
-                            y: (searchEngine.height - height) / 2
-                            text: "⌄"; color: theme.inkDim; font.pixelSize: 18
-                        }
-                        background: Rectangle { radius: 8; color: theme.glassTint; border.color: searchEngine.activeFocus ? theme.gold : theme.edge }
-                        delegate: ItemDelegate {
-                            required property var modelData
-                            required property int index
-                            width: searchEngine.width
-                            text: modelData
-                            highlighted: searchEngine.highlightedIndex === index
-                            contentItem: HubLabel { text: modelData; color: theme.ink; font.pixelSize: 13 }
-                            background: Rectangle { color: parent.highlighted ? theme.glassHi : theme.biblioWashTop }
-                        }
-                        popup.background: Rectangle { color: theme.biblioWashTop; radius: 8; border.color: theme.edge }
-                    }
-                }
-                HubButton {
-                    objectName: "feriaBrowserPrivacySettings"
-                    text: "Privacy and browsing data"
-                    onClicked: { root.close(); root.privacyRequested() }
-                }
-                HubLabel { Layout.fillWidth: true; text: "Private tabs are excluded from browsing history and tab restore."; wrapMode: Text.WordWrap; elide: Text.ElideNone }
-                RowLayout {
-                    HubButton {
-                        objectName: "feriaBrowserRestorePrevious"
-                        text: "Restore previous tabs (" + root.savedTabCount + ")"
-                        enabled: root.savedTabCount > 0
-                        onClicked: { root.close(); root.deck.restoreTabs(root.providerId) }
-                    }
-                    HubButton {
-                        objectName: "feriaBrowserDismissPrevious"
-                        text: "Dismiss previous tabs"
-                        enabled: root.savedTabCount > 0
-                        variant: "link"
-                        onClicked: { root.deck.dismissRestoreTabs(root.providerId); root.refreshRows() }
-                    }
-                }
-                Item { Layout.fillHeight: true }
+            FeriaBrowserSettings {
+                objectName: "feriaBrowserPreferences"
+                accountStore: root.accountStore
+                preferences: root.preferences
+                currentUrl: root.currentUrl
+                savedTabCount: root.savedTabCount
+                onPreferenceRequested: (key, value) => root.setPreference(key, value)
+                onPrivacyRequested: { root.close(); root.privacyRequested() }
+                onRestoreRequested: { root.close(); root.deck.restoreTabs(root.providerId) }
+                onDismissRequested: { root.deck.dismissRestoreTabs(root.providerId); root.refreshRows() }
+                onMessage: text => root.notify(text)
             }
         }
         RowLayout {

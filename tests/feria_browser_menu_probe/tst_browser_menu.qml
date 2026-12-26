@@ -22,6 +22,8 @@ Item {
     QtObject {
         id: account
         property var browserBookmarks: []
+        property var browserSearchEngines: [{key:"duckduckgo", label:"DuckDuckGo"},
+            {key:"google", label:"Google"}, {key:"bing", label:"Bing"}]
         property var browserHistory: [{ url: "https://example.com/read", title: "Earlier reading" }]
         property var browserPreferences: ({ restoreTabs: true, freezeBackground: true, searchEngine: "duckduckgo" })
         property var browserTabs: [{ url: "https://example.com/previous" }]

@@ -456,8 +456,17 @@ WebEngineView {
         sharedProfile.privateSites = sites
         return true
     }
-    readonly property real savedZoom: siteOptions.zoom || 1
+    readonly property real savedZoom: siteOptions.zoom || (siteStore && siteStore.browserPreferences
+        ? siteStore.browserPreferences.defaultZoom || 1 : 1)
     onSavedZoomChanged: if (!closingSession && siteOrigin) zoomFactor = savedZoom
+    onSiteOriginChanged: {
+        const origin = siteOrigin
+        if (!origin) return
+        Qt.callLater(function() {
+            if (!browser.closingSession && browser.siteOrigin === origin) browser.zoomFactor = browser.savedZoom
+        })
+    }
+    settings.scrollAnimatorEnabled: !!(siteStore && siteStore.browserPreferences && siteStore.browserPreferences.smoothScroll)
     settings.javascriptCanOpenWindows: !siteOptions.blockPopups
     settings.javascriptEnabled: !siteOptions.noScripts
     settings.autoLoadImages: !siteOptions.noImages

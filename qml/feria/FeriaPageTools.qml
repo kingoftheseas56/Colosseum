@@ -113,7 +113,7 @@ Item {
             if (zoomSteps[i] < browser.zoomFactor - 0.001) { browser.zoomFactor = zoomSteps[i]; return }
         }
     }
-    function resetZoom() { if (active) browser.zoomFactor = 1 }
+    function resetZoom() { if (active) browser.zoomFactor = browser.savedZoom || 1 }
     onActiveChanged: if (!active) closeFind(false, true)
     Connections {
         target: tools.browser

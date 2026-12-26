@@ -628,6 +628,10 @@ Item {
             required property string accountRoot
             property bool privateMode: false
             property var privateSites: ({})
+            property bool cookieFilterActive: false
+            property string activeDictionary: ""
+            property string initialDownloadPath: ""
+            property string chosenDownloadPath: ""
             property double cacheTicket: 0
             readonly property bool clearingCache: cacheTicket > 0
             onClearHttpCacheCompleted: {
@@ -641,6 +645,29 @@ Item {
             persistentStoragePath: privateMode ? "" : accountRoot + "/qtwebengine"
             cachePath: privateMode ? "" : accountRoot + "/qtwebengine-cache"
             persistentCookiesPolicy: privateMode ? WebEngineProfile.NoPersistentCookies : WebEngineProfile.ForcePersistentCookies
+        }
+    }
+    function configureProfile(profile) {
+        if (!ready || !profile || !runtime.hasProfile(profile) || profile.accountRoot !== policy.storageRoot)
+            return
+        const prefs = accountStore.browserPreferences || {}
+        const block = !!prefs.blockThirdPartyCookies
+        if (block !== profile.cookieFilterActive && policy.setThirdPartyCookieBlocking(profile, block))
+            profile.cookieFilterActive = block
+        const language = prefs.spellLanguage || ""
+        if (language !== profile.activeDictionary) {
+            const available = language.length && policy.spellDictionaries().includes(language)
+            profile.spellCheckLanguages = available ? [language] : []
+            profile.spellCheckEnabled = !!available
+            profile.activeDictionary = language
+        }
+        // Remember Qt's own default for a reset. An unchanged preference never
+        // interferes with a host-selected destination, including isolated tests.
+        if (!profile.initialDownloadPath) profile.initialDownloadPath = profile.downloadPath
+        const folder = prefs.downloadFolder || ""
+        if (folder !== profile.chosenDownloadPath) {
+            profile.downloadPath = folder || profile.initialDownloadPath
+            profile.chosenDownloadPath = folder
         }
     }
     function selectActive(activate) {
@@ -690,11 +717,17 @@ Item {
         if (ready) {
             if (!sharedProfile && records.some(function(r) { return !r.target.privateBrowsing })) {
                 sharedProfile = profileFactory.createObject(deck, { accountRoot: policy.storageRoot })
-                if (sharedProfile) policy.registerRuntimeProfile(sharedProfile)
+                if (sharedProfile) {
+                    policy.registerRuntimeProfile(sharedProfile)
+                    configureProfile(sharedProfile)
+                }
             }
             if (!privateProfile && !privateProfileRetiring && records.some(function(r) { return r.target.privateBrowsing })) {
                 privateProfile = profileFactory.createObject(deck, { accountRoot: policy.storageRoot, privateMode: true })
-                if (privateProfile) policy.registerRuntimeProfile(privateProfile)
+                if (privateProfile) {
+                    policy.registerRuntimeProfile(privateProfile)
+                    configureProfile(privateProfile)
+                }
             }
             for (var current of records) {
                 if (entries[current.id]) continue
@@ -811,6 +844,11 @@ Item {
     }
     Connections {
         target: deck.accountStore
+        ignoreUnknownSignals: true
+        function onBrowserPreferencesChanged() {
+            deck.configureProfile(deck.sharedProfile)
+            deck.configureProfile(deck.privateProfile)
+        }
         function onProfileChanged() {
             snapshotTimer.stop()
             deck.restoredProfile = false
@@ -1056,7 +1094,8 @@ Item {
                     resumePosition: Number(entry.descriptor.position || 0)
                     resumeLocator: entry.descriptor.locator || null
                     suppressed: !entry.visible
-                    freezeBackground: deck.accountStore.browserPreferences.freezeBackground !== false
+                    freezeBackground: deck.accountStore.browserPreferences.freezeBackground !== false && !siteOptions.keepAwake
+                    freezeDelay: 1000 * (deck.accountStore.browserPreferences.freezeDelay || 30)
                     lifecycleBlocked: entry.closeController ? entry.closeController.busy : false
                     activitySuspended: !deck.displayed
                         || (deck.Window.window && deck.Window.window.visibility === Window.Minimized)

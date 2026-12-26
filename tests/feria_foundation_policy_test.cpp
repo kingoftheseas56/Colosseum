@@ -78,6 +78,14 @@ private slots:
         QCOMPARE(result.host(), "www.google.com");
         QCOMPARE(QUrlQuery(result).queryItemValue("q"), "example.org");
         QCOMPARE(policy.omniboxUrl("a + b", "bing").host(), "www.bing.com");
+        QCOMPARE(policy.omniboxUrl("a + b", "brave").host(), "search.brave.com");
+        QCOMPARE(policy.omniboxUrl("a + b", "ecosia").host(), "www.ecosia.org");
+        QCOMPARE(policy.omniboxUrl("a + b", "startpage").query(QUrl::FullyEncoded), "query=a%20%2B%20b");
+        QCOMPARE(policy.omniboxUrl("a + b", "wikipedia").query(QUrl::FullyEncoded), "search=a%20%2B%20b");
+        QCOMPARE(policy.omniboxUrl("search", "not-an-engine").host(), "duckduckgo.com");
+        QObject unknownProfile;
+        QVERIFY(!policy.setThirdPartyCookieBlocking(&unknownProfile, true));
+        QVERIFY(!policy.requestCookieDeletion(&unknownProfile));
     }
 
     void rejectedInput_data() {

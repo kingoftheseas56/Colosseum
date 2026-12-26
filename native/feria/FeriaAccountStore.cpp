@@ -1,5 +1,6 @@
 #include "FeriaAccountStore.h"
 #include "FeriaBookmarkHtml.h"
+#include "FeriaSearchEngines.h"
 #include "app-state/PorticoAppStateBridge.h"
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -125,7 +126,7 @@ bool validSiteOptions(const QVariantMap &options) {
             if ((type != QMetaType::Int && type != QMetaType::LongLong && type != QMetaType::Double)
                 || !(zoom >= 0.25 && zoom <= 5.0)) return false;
         } else if (!QStringList{"dark", "noImages", "noScripts", "pauseAutoplay", "blockPopups",
-                               "hideLocalIPs", "noAnimation", "noPdf"}.contains(it.key())
+                               "hideLocalIPs", "noAnimation", "noPdf", "keepAwake"}.contains(it.key())
                    || it->metaType().id() != QMetaType::Bool) {
             return false;
         }
@@ -143,16 +144,39 @@ QVariantMap validatedBrowserSites(const QVariantMap &stored) {
     return result;
 }
 
+bool validPreference(const QString &key, const QVariant &value) {
+    const auto type = value.metaType().id();
+    if (QStringList{"restoreTabs", "freezeBackground", "bookmarksBar", "blockThirdPartyCookies",
+                    "smoothScroll", "readerSerif", "alwaysShowTabs"}.contains(key))
+        return type == QMetaType::Bool;
+    if (type == QMetaType::QString) {
+        const auto text = value.toString();
+        if (key == "searchEngine") return FeriaSearch::find(text) != nullptr;
+        if (key == "readerTheme") return QStringList{"paper", "sepia", "night"}.contains(text);
+        if (key == "spellLanguage") {
+            static const QRegularExpression language("^[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8})*$");
+            return text.isEmpty() || (text.size() <= 40 && language.match(text).hasMatch());
+        }
+        if (key == "homePage")
+            return text.isEmpty() || (text.size() <= 8192 && browserUrl(text, true) == text);
+        if (key == "downloadFolder")
+            return text.isEmpty() || (QDir::isAbsolutePath(text) && !text.startsWith("//") && !text.contains('\\'));
+        return false;
+    }
+    if (type != QMetaType::Int && type != QMetaType::LongLong && type != QMetaType::Double) return false;
+    const double number = value.toDouble();
+    if (!std::isfinite(number)) return false;
+    if (key == "defaultZoom") return number >= 0.5 && number <= 3;
+    if (key == "freezeDelay") return QList<double>{30, 60, 180, 300, 900, 1800}.contains(number);
+    if (key == "readerSize") return number >= 14 && number <= 40 && std::floor(number) == number;
+    if (key == "readerWidth") return QList<double>{540, 680, 800, 960}.contains(number);
+    return false;
+}
+
 QVariantMap validatedBrowserPreferences(const QVariantMap &stored) {
     QVariantMap result{{"restoreTabs", false}, {"freezeBackground", true}, {"searchEngine", "duckduckgo"}};
-    for (const auto &key : {"restoreTabs", "freezeBackground", "bookmarksBar"}) {
-        const auto value = stored.value(key);
-        if (value.metaType().id() == QMetaType::Bool) result.insert(key, value);
-    }
-    const auto search = stored.value("searchEngine");
-    if (search.metaType().id() == QMetaType::QString
-        && QStringList{"duckduckgo", "google", "bing"}.contains(search.toString()))
-        result.insert("searchEngine", search);
+    for (auto it = stored.cbegin(); it != stored.cend(); ++it)
+        if (validPreference(it.key(), it.value())) result.insert(it.key(), it.value());
     return result;
 }
 
@@ -260,6 +284,7 @@ void FeriaAccountStore::setStoragePath(const QString &path) {
     // handle before their atomic replacement of this file, especially on Windows.
     file.close();
     emit browserBookmarksChanged();
+    emit browserPreferencesChanged();
     emit browserSitesChanged();
     emit changed();
     emit profileChanged();
@@ -507,14 +532,44 @@ bool FeriaAccountStore::clearBrowserHistory(int generation) {
     auto state = m_state; state.insert("browserHistory", QVariantList{}); return commit(state);
 }
 
+QVariantList FeriaAccountStore::browserSearchEngines() const {
+    QVariantList result;
+    for (const auto &engine : FeriaSearch::engines)
+        result.append(QVariantMap{{"key", QString::fromLatin1(engine.id)}, {"label", QString::fromLatin1(engine.name)}});
+    return result;
+}
+
 bool FeriaAccountStore::setBrowserPreference(const QString &key, const QVariant &value) {
-    if (key == "restoreTabs" || key == "freezeBackground" || key == "bookmarksBar") {
-        if (value.metaType().id() != QMetaType::Bool) return false;
-    } else if (key == "searchEngine") {
-        if (value.metaType().id() != QMetaType::QString
-            || !QStringList{"duckduckgo", "google", "bing"}.contains(value.toString())) return false;
-    } else return false;
-    auto preferences = browserPreferences(); preferences.insert(key, value);
+    if (key == "downloadFolder") return false; // only the generation-bound folder picker
+    auto next = value;
+    if (key == "homePage" && value.metaType().id() == QMetaType::QString) {
+        const QString text = value.toString().trimmed();
+        if (text.isEmpty()) next = QString();
+        else {
+            const auto url = typedBrowserUrl(text);
+            if (url.isEmpty()) return false;
+            next = url;
+        }
+    }
+    if (!validPreference(key, next)) return false;
+    auto preferences = browserPreferences();
+    if (preferences.value(key) == next) return true;
+    preferences.insert(key, next);
+    auto state = m_state; state.insert("browserPreferences", preferences); return commit(state);
+}
+
+bool FeriaAccountStore::setBrowserDownloadFolder(int generation, const QUrl &folder) {
+    if (generation != m_generation) return false;
+    auto preferences = browserPreferences();
+    if (folder.isEmpty()) preferences.remove("downloadFolder");
+    else {
+        if (!folder.isLocalFile() || !folder.host().isEmpty() || folder.hasQuery() || folder.hasFragment()) return false;
+        const auto path = QDir::fromNativeSeparators(folder.toLocalFile());
+        if (!validPreference("downloadFolder", path)) return false;
+        const QFileInfo info(path);
+        if (!info.isDir() || !info.isWritable()) return false;
+        preferences.insert("downloadFolder", info.absoluteFilePath());
+    }
     auto state = m_state; state.insert("browserPreferences", preferences); return commit(state);
 }
 
@@ -716,11 +771,13 @@ bool FeriaAccountStore::commit(const QVariantMap &state) {
         emit changed();
         return false;
     }
+    const bool preferencesChanged = m_state.value("browserPreferences") != next.value("browserPreferences");
     const bool bookmarksChanged = m_state.value("browserBookmarks") != next.value("browserBookmarks");
     m_state = next;
     m_writeFailed = false;
     m_error.clear();
     if (bookmarksChanged) emit browserBookmarksChanged();
+    if (preferencesChanged) emit browserPreferencesChanged();
     emit changed();
     return true;
 }

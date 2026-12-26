@@ -314,7 +314,12 @@ Item {
         root.browserItem.runJavaScript(script)
     }
     function appHome() {
-        if (webTab) { newTab(browserMenu.privateBrowsing); return }
+        if (webTab) {
+            const destination = controller.accountStore.browserPreferences.homePage
+            if (destination) navigate(destination)
+            else controller.browserDeck.navigateSession(controller.hostSessionId, "about:blank")
+            return
+        }
         var provider = Data.P[controller.hostApp]
         if (root.browserItem && provider && provider.d) {
             controller.hostResumePosition = 0
@@ -677,7 +682,9 @@ Item {
         objectName: "feriaAppBar"
         anchors { left: parent.left; right: parent.right }
         z: 20
-        height: (tabStrip.records.length > 1 ? 94 : 52) + (bookmarkBar.shown ? 36 : 0)
+        readonly property bool showTabStrip: tabStrip.records.length > 1
+            || (root.webTab && !!root.controller.accountStore.browserPreferences.alwaysShowTabs)
+        height: (showTabStrip ? 94 : 52) + (bookmarkBar.shown ? 36 : 0)
         y: root.toolbarShown ? 0 : -height
         visible: !root.fullScreenActive && (root.toolbarShown || y > -height)
         enabled: root.toolbarShown
@@ -850,7 +857,7 @@ Item {
         FeriaTabStrip {
             id: tabStrip
             deck: root.retained ? root.controller.browserDeck : null
-            visible: records.length > 1
+            visible: strip.showTabStrip
             anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 52 }
             anchors.leftMargin: controller.marginX
             anchors.rightMargin: controller.marginX

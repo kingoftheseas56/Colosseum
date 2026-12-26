@@ -18,6 +18,7 @@ add_library(feria_discovery STATIC
     FeriaBookmarkHtml.h
     FeriaAccountStore.h
     FeriaBrowserPolicy.h
+    FeriaSearchEngines.h
     FeriaBrowserPolicy.cpp
     FeriaBrowserOperations.h
     FeriaBrowserOperations.cpp

@@ -16,7 +16,8 @@ class FeriaAccountStore final : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QVariantList browserBookmarks READ browserBookmarks NOTIFY browserBookmarksChanged)
     Q_PROPERTY(QVariantList browserHistory READ browserHistory NOTIFY changed)
-    Q_PROPERTY(QVariantMap browserPreferences READ browserPreferences NOTIFY changed)
+    Q_PROPERTY(QVariantMap browserPreferences READ browserPreferences NOTIFY browserPreferencesChanged)
+    Q_PROPERTY(QVariantList browserSearchEngines READ browserSearchEngines CONSTANT)
     Q_PROPERTY(QVariantMap browserSites READ browserSites NOTIFY browserSitesChanged)
     Q_PROPERTY(QVariantList browserTabs READ browserTabs NOTIFY changed)
     Q_PROPERTY(QVariantList browserRestoreOffers READ browserRestoreOffers NOTIFY changed)
@@ -48,6 +49,8 @@ public:
     QVariantList browserBookmarks() const;
     QVariantList browserHistory() const;
     QVariantMap browserPreferences() const;
+    QVariantList browserSearchEngines() const;
+    Q_INVOKABLE bool setBrowserDownloadFolder(int generation, const QUrl &folder);
     QVariantList browserTabs() const;
     QVariantList browserRestoreOffers() const;
     QVariantList browserDownloadHistory() const;
@@ -102,6 +105,7 @@ signals:
     void profileChanged();
     void browserSitesChanged();
     void browserBookmarksChanged();
+    void browserPreferencesChanged();
 private:
     QVariantMap mergeBrowserBookmarks(const QVariantList &candidates, bool fromTabs, const QString &folder);
     struct Visit {

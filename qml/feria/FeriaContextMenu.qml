@@ -49,6 +49,7 @@ Menu {
     property bool hasSelection: false
     property int editFlags: 0
     property string selectedText: ""
+    property var corrections: []
     property string imageAddress: ""
     property real hitX: 0
     property real hitY: 0
@@ -58,8 +59,13 @@ Menu {
         // before the selected contextual action is dispatched.
         const serial = contextSerial
         Qt.callLater(function() {
-            if (pageMenu.contextSerial === serial && !pageMenu.visible)
+            if (pageMenu.contextSerial === serial && !pageMenu.visible) {
                 pageMenu.contextActive = false
+                pageMenu.corrections = []
+                pageMenu.selectedText = ""
+                pageMenu.linkAddress = ""
+                pageMenu.imageAddress = ""
+            }
         })
     }
     function live() {
@@ -88,6 +94,8 @@ Menu {
         hasImage = request.mediaType === ContextMenuRequest.MediaTypeImage
             && imageAddress.length > 0
         isEditable = Boolean(request.isContentEditable)
+        corrections = isEditable && browser.profile.spellCheckEnabled && request.misspelledWord
+            ? Array.from(request.spellCheckerSuggestions || []).slice(0, 3) : []
         selectedText = isEditable ? "" : String(request.selectedText).trim()
         hasSelection = !isEditable && selectedText.length > 0
         editFlags = Number(request.editFlags)
@@ -133,7 +141,8 @@ Menu {
         // without relying on a private Qt overlay delegate implementation.
         return [openLink, backgroundLink, privateLink, saveLink, copyLink,
             openImage, saveImage, imagePixels, copyImage, playMedia, muteMedia, loopMedia,
-            controlsMedia, saveMedia, copyMedia, undoEdit, redoEdit, cutText, copyText,
+            controlsMedia, saveMedia, copyMedia, spelling0, spelling1, spelling2,
+            undoEdit, redoEdit, cutText, copyText,
             searchText, pasteText, plainPaste, selectAll, back, forward, reload]
     }
     function visibleEntries() {
@@ -279,6 +288,26 @@ Menu {
         objectName: "feriaPageMenuBeforeEditDivider"
         visible: (pageMenu.isEditable || pageMenu.hasSelection)
             && (pageMenu.hasLink || pageMenu.hasImage)
+        height: visible ? implicitHeight : 0
+    }
+    component Correction: MenuItem {
+        required property int position
+        objectName: "feriaSpellSuggestion_" + position
+        visible: position < pageMenu.corrections.length
+        height: visible ? implicitHeight : 0
+        text: pageMenu.corrections[position] || ""
+        onTriggered: {
+            if (!pageMenu.live() || !pageMenu.isEditable || !text) return
+            const suggestion = text
+            pageMenu.cancel()
+            pageMenu.browser.replaceMisspelledWord(suggestion)
+        }
+    }
+    Correction { id: spelling0; position: 0 }
+    Correction { id: spelling1; position: 1 }
+    Correction { id: spelling2; position: 2 }
+    MenuSeparator {
+        visible: pageMenu.corrections.length > 0
         height: visible ? implicitHeight : 0
     }
     CommandItem {

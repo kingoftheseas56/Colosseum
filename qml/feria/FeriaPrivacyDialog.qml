@@ -19,6 +19,7 @@ Dialog {
     property var permissions: []
     property bool modified: false
     property bool pendingCache: false
+    property bool cookieRequested: false
     readonly property bool site: !!origin
     readonly property var browser: deck ? deck.activeBrowser : null
     readonly property bool valid: !!(deck && deck.ready && accountStore
@@ -35,7 +36,7 @@ Dialog {
     focus: true
     closePolicy: pendingCache ? Popup.NoAutoClose : Popup.CloseOnEscape | Popup.CloseOnPressOutside
     width: Math.min(540, Math.max(0, parent ? parent.width - 32 : 540))
-    height: Math.min(site ? 622 : 540, Math.max(0, parent ? parent.height - 32 : 540))
+    height: Math.min(site ? 676 : 596, Math.max(0, parent ? parent.height - 32 : 540))
     x: parent ? Math.round((parent.width - width) / 2) : 0
     y: parent ? Math.round((parent.height - height) / 2) : 0
     padding: 22
@@ -50,6 +51,7 @@ Dialog {
         generation = accountStore.browserGeneration
         notice = ""
         modified = false
+        cookieRequested = false
         if (!valid) return
         refreshPermissions()
         open()
@@ -63,7 +65,7 @@ Dialog {
         history.checked = true
         downloads.checked = false
         sites.checked = false
-        cache.checked = false
+        cache.checked = cookies.checked = grants.checked = false
         prepare("")
     }
     function refreshPermissions() {
@@ -87,27 +89,45 @@ Dialog {
     }
     function clearSelected() {
         if (!valid || site || pendingCache) return
+        cookieRequested = false
         const hours = [1, 24, 168, 672, 0][period.currentIndex]
         const clearSites = allTime && sites.checked
-        const clearCache = allTime && cache.checked
+        const clearCache = allTime && cache.visible && cache.checked
+        const deleteCookies = allTime && cookies.visible && cookies.checked
+        const resetPermissions = allTime && grants.visible && grants.checked
         if (history.checked || downloads.checked || clearSites) {
             if (!accountStore.clearBrowsingData(generation, hours, history.checked, downloads.checked, clearSites)) {
                 notice = "Could not clear browsing data."
                 return
             }
         }
+        history.checked = downloads.checked = sites.checked = false
+        if (resetPermissions) {
+            const list = deck.sharedProfile.listAllPermissions()
+            for (const permission of list)
+                if (permission.isValid) permission.reset()
+            grants.checked = false
+        }
+        if (deleteCookies) {
+            if (!deck.policy.requestCookieDeletion(deck.sharedProfile)) {
+                notice = "Could not start cookie removal."
+                return
+            }
+            cookies.checked = false
+            cookieRequested = true
+        }
         if (clearCache) {
             pendingCache = deck.clearWebCache()
+            if (pendingCache) cache.checked = false
             notice = pendingCache ? "Clearing cached files…" : "Cache busy. Wait for page loads and downloads to finish, then retry."
-        } else notice = "Selected records cleared."
-        history.checked = downloads.checked = sites.checked = cache.checked = false
+        } else notice = cookieRequested ? "Cookie removal requested. Other selected records cleared." : "Selected records cleared."
     }
     Connections {
         target: panel.deck
         function onCacheClearingChanged() {
             if (panel.pendingCache && !panel.deck.cacheClearing) {
                 panel.pendingCache = false
-                panel.notice = "Selected data cleared."
+                panel.notice = panel.cookieRequested ? "Cache cleared. Cookie removal requested." : "Selected data cleared."
             }
         }
     }
@@ -123,29 +143,6 @@ Dialog {
         implicitWidth: Math.max(72, contentItem.implicitWidth + 28)
         implicitHeight: 36
         Accessible.name: text
-    }
-    component Choice: CheckBox {
-        id: choice
-        Layout.fillWidth: true
-        implicitHeight: 37
-        hoverEnabled: true
-        indicator: Rectangle {
-            x: 2; y: Math.round((choice.height - height) / 2)
-            width: 20; height: 20; radius: 6
-            color: theme.glassTint
-            border.color: choice.activeFocus || choice.hovered || choice.checked ? theme.gold : theme.edge
-            Rectangle {
-                anchors.centerIn: parent
-                width: 10; height: 10; radius: 3
-                visible: choice.checked
-                color: theme.gold
-            }
-        }
-        contentItem: LabelText {
-            leftPadding: 32
-            verticalAlignment: Text.AlignVCenter
-            text: choice.text
-        }
     }
     contentItem: ColumnLayout {
         spacing: 12
@@ -195,9 +192,10 @@ Dialog {
                             {key:"noAnimation", label:"Stop animated images"},
                             {key:"noScripts", label:"Disable JavaScript"},
                             {key:"hideLocalIPs", label:"Limit WebRTC to public interfaces"},
-                            {key:"noPdf", label:"Download PDFs instead of viewing them"}
+                            {key:"noPdf", label:"Download PDFs instead of viewing them"},
+                            {key:"keepAwake", label:"Keep this site active in the background"}
                         ]
-                        delegate: Choice {
+                        delegate: FeriaBrowserCheckBox {
                             required property var modelData
                             objectName: "feriaSite_" + modelData.key
                             text: modelData.label
@@ -264,18 +262,30 @@ Dialog {
                         }
                         QtObject { id: period; property int currentIndex: 0 }
                     }
-                    Choice { id: history; objectName: "feriaClearVisits"; text: "Browsing history" }
-                    Choice { id: downloads; objectName: "feriaClearDownloadList"; text: "Download history" }
-                    Choice { id: sites; objectName: "feriaClearSiteSettings"; visible: panel.allTime; text: "Saved site settings and zoom levels" }
-                    Choice {
+                    FeriaBrowserCheckBox { id: history; objectName: "feriaClearVisits"; text: "Browsing history" }
+                    FeriaBrowserCheckBox { id: downloads; objectName: "feriaClearDownloadList"; text: "Download history" }
+                    FeriaBrowserCheckBox { id: sites; objectName: "feriaClearSiteSettings"; visible: panel.allTime; text: "Saved site settings and zoom levels" }
+                    FeriaBrowserCheckBox {
                         id: cache
                         objectName: "feriaClearCache"
                         visible: panel.allTime && !!(panel.deck && panel.deck.sharedProfile)
                         text: "Cached web files"
                     }
+                    FeriaBrowserCheckBox {
+                        id: grants
+                        objectName: "feriaClearPermissions"
+                        visible: panel.allTime && !!(panel.deck && panel.deck.sharedProfile)
+                        text: "Saved website permissions"
+                    }
+                    FeriaBrowserCheckBox {
+                        id: cookies
+                        objectName: "feriaClearCookies"
+                        visible: panel.allTime && !!(panel.deck && panel.deck.sharedProfile)
+                        text: "All cookies · May sign you out of sites"
+                    }
                     LabelText {
-                        text: panel.allTime ? "Cookies and permissions are unchanged."
-                            : "Choose All time to also clear site settings or cached files."
+                        text: panel.allTime ? "Site storage such as IndexedDB stays in place."
+                            : "Choose All time for site settings, permissions, cookies and cache."
                         color: theme.inkDim
                     }
                 }
@@ -306,7 +316,8 @@ Dialog {
                 objectName: "feriaPrivacyApply"
                 variant: "primary"
                 enabled: panel.valid && !panel.pendingCache && (panel.site || history.checked || downloads.checked
-                    || (panel.allTime && (sites.checked || (cache.visible && cache.checked))))
+                    || (panel.allTime && (sites.checked || (cache.visible && cache.checked)
+                        || (cookies.visible && cookies.checked) || (grants.visible && grants.checked))))
                 text: panel.site ? "Reload" : "Clear selected"
                 onClicked: {
                     if (panel.site) { panel.close(); panel.reloadRequested() }

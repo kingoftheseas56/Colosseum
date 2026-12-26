@@ -52,6 +52,9 @@ public:
     Q_INVOKABLE void registerRuntimeProfile(QObject *profile) { m_runtime->registerProfile(profile); }
     Q_INVOKABLE void rememberOrigin(const QString &provider, const QUrl &url);
     Q_INVOKABLE QVariantMap sessionScope(const QString &provider) const;
+    Q_INVOKABLE bool setThirdPartyCookieBlocking(QObject *profile, bool blocked);
+    Q_INVOKABLE bool requestCookieDeletion(QObject *profile);
+    Q_INVOKABLE QStringList spellDictionaries() const;
     Q_INVOKABLE int clearQtCookies(const QString &profilePath, const QStringList &domains);
     static bool cookieInScope(QString domain, const QStringList &domains) {
         while (domain.startsWith('.')) domain.remove(0, 1);

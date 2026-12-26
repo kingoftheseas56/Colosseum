@@ -94,6 +94,20 @@ int main(int argc, char **argv) {
         const auto path = temp.filePath("preferences/account.json");
         settings.setStoragePath(path);
         const int generation = settings.browserGeneration();
+        check(settings.setBrowserPreference("homePage", "example.org/home") &&
+              settings.browserPreferences().value("homePage") == "https://example.org/home" &&
+              !settings.setBrowserPreference("homePage", "javascript:alert(1)") &&
+              !settings.setBrowserPreference("homePage", "file:///secret"), "Validate home addresses");
+        check(settings.setBrowserPreference("searchEngine", "brave") &&
+              settings.setBrowserPreference("blockThirdPartyCookies", true) &&
+              settings.setBrowserPreference("freezeDelay", 300) &&
+              !settings.setBrowserPreference("freezeDelay", "30") &&
+              settings.setBrowserPreference("defaultZoom", 1.25) &&
+              !settings.setBrowserPreference("defaultZoom", 0.1) &&
+              !settings.setBrowserPreference("spellLanguage", "../private"), "Validate profile options");
+        check(settings.setBrowserDownloadFolder(generation, QUrl::fromLocalFile(temp.path())) &&
+              !settings.setBrowserDownloadFolder(generation, QUrl("https://example.org/downloads")) &&
+              !settings.setBrowserPreference("downloadFolder", temp.path()), "Download folder from local picker only");
         const QString address = "https://user@EXAMPLE.org:443/book?token=secret#detail";
         const QString origin = "https://example.org";
         check(settings.browserOrigin(address) == origin, "normalizes site origin");
@@ -109,6 +123,12 @@ int main(int argc, char **argv) {
         settings.setStoragePath(path);
         check(settings.browserSites().value(origin).toMap().value("zoom").toDouble() == 1.25, "persist zoom");
         check(!settings.setBrowserSite(generation, address, {}), "reject write from stale UI");
+        check(settings.browserPreferences().value("downloadFolder") == temp.path() &&
+              settings.browserPreferences().value("freezeDelay") == 300 &&
+              settings.browserPreferences().value("homePage") == "https://example.org/home" &&
+              settings.browserPreferences().value("blockThirdPartyCookies") == true &&
+              !settings.setBrowserDownloadFolder(generation, QUrl()) &&
+              settings.setBrowserDownloadFolder(settings.browserGeneration(), QUrl()), "Preferences survive reload with generation guard");
         check(!settings.clearBrowsingData(generation, 0, true, true, true), "reject stale clear");
         const auto current = settings.browserGeneration();
         const auto token = settings.beginSessionVisit("tab", {{"pk", "browser"}});

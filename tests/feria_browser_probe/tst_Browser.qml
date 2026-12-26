@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import QtTest
+import QtWebEngine
 import "../../qml/feria" as Feria
 
 // Exercise the actual host with the native runtime, session registry, account
@@ -163,6 +164,96 @@ Item {
             verify(duplicate && Sessions.get(duplicate).target.privateBrowsing)
             deck.persistTabs()
             compare(FeriaAccount.browserTabs.length, 3)
+        }
+        function js(page, script) {
+            let done = false
+            let value = undefined
+            verify(page.evaluateJavaScript(script, result => { value = result; done = true }))
+            tryVerify(() => done, 10000)
+            return value
+        }
+        function test_preferencesAndCookies() {
+            const a = open("/prefs")
+            const page = deck.activeBrowser
+            compare(page.freezeDelay, 30000)
+            host().showBrowserTools("settings")
+            tryCompare(menu(), "opened", true)
+            waitForRendering(stage)
+            const settings = tool("feriaBrowserPreferences")
+            const thirdParty = tool("feriaThirdPartyCookies")
+            mouseClick(thirdParty)
+            tryCompare(deck.sharedProfile, "cookieFilterActive", true)
+            verify(FeriaAccount.browserPreferences.blockThirdPartyCookies)
+            compare(js(page, "document.cookie='feriaFixture=regular; path=/'; document.cookie.includes('feriaFixture=regular')"), true)
+            const permission = page.profile.queryPermission(page.url, WebEnginePermission.PermissionType.Geolocation)
+            verify(permission.isValid)
+            permission.deny()
+            tryVerify(() => page.profile.listPermissionsForOrigin(page.url).length > 0)
+            verify(FeriaAccount.setBrowserPreference("freezeDelay", 300))
+            tryCompare(page, "freezeDelay", 300000)
+            verify(FeriaAccount.setBrowserSite(FeriaAccount.browserGeneration, FixtureUrl, {keepAwake:true}))
+            tryCompare(page, "freezeBackground", false)
+            verify(FeriaAccount.setBrowserPreference("defaultZoom", 1.25))
+            tryCompare(page, "zoomFactor", 1.25)
+            verify(FeriaAccount.setBrowserPreference("smoothScroll", true))
+            tryCompare(page.settings, "scrollAnimatorEnabled", true)
+            verify(FeriaAccount.setBrowserDownloadFolder(FeriaAccount.browserGeneration, deck.downloads.fileUrl(Fixture.downloadRoot)))
+            compare(page.profile.downloadPath.replace(/\\/g, "/"), Fixture.downloadRoot.replace(/\\/g, "/"))
+            wait(150)
+            shot("preferences")
+            settings.contentY = Math.max(0, settings.contentHeight - settings.height)
+            waitForRendering(stage)
+            const home = tool("feriaHomePageField")
+            home.text = FixtureUrl + "/chosen-home"
+            mouseClick(tool("feriaSaveHomePage"))
+            tryVerify(() => FeriaAccount.browserPreferences.homePage === FixtureUrl + "/chosen-home")
+            shot("preferences-downloads")
+            menu().close()
+            const secret = open("/private", true)
+            const temporary = deck.activeBrowser
+            verify(temporary.profile.cookieFilterActive)
+            compare(js(temporary, "document.cookie='feriaFixture=temporary; path=/'; document.cookie.includes('feriaFixture=temporary')"), true)
+            verify(!FeriaBrowserPolicy.requestCookieDeletion(temporary.profile))
+            verify(deck.activate(a))
+            tryCompare(world, "hostSessionId", a)
+            const dialog = privacy()
+            dialog.showSite()
+            tryCompare(dialog, "opened", true)
+            verify(dialog.permissions.length > 0)
+            dialog.close()
+            dialog.showData()
+            tryCompare(dialog, "opened", true)
+            waitForRendering(stage)
+            mouseClick(findChild(dialog.contentItem, "feriaDataPeriod_4"))
+            tryCompare(dialog, "allTime", true)
+            waitForRendering(stage)
+            const cookies = findChild(dialog.contentItem, "feriaClearCookies")
+            const grants = findChild(dialog.contentItem, "feriaClearPermissions")
+            mouseClick(cookies)
+            mouseClick(grants)
+            verify(cookies.checked && grants.checked)
+            mouseClick(findChild(dialog.contentItem, "feriaPrivacyApply"))
+            tryVerify(() => dialog.notice.includes("Cookie removal requested"))
+            tryVerify(() => !js(page, "document.cookie.includes('feriaFixture=regular')"), 10000)
+            tryVerify(() => page.profile.listPermissionsForOrigin(page.url).length === 0)
+            dialog.close()
+            verify(deck.activate(secret))
+            tryCompare(world, "hostSessionId", secret)
+            compare(js(temporary, "document.cookie.includes('feriaFixture=temporary')"), true)
+        }
+        function test_browserHome() {
+            const id = deck.openWebTab(false, true, FixtureUrl + "/from")
+            tryVerify(() => deck.activeBrowser && deck.activeBrowser.documentReady, 20000)
+            verify(FeriaAccount.setBrowserPreference("homePage", FixtureUrl + "/home"))
+            keyClick(Qt.Key_Home, Qt.AltModifier)
+            tryVerify(() => String(deck.activeBrowser.url) === FixtureUrl + "/home" && deck.activeBrowser.documentReady, 15000)
+            compare(Sessions.activeId, id)
+            verify(FeriaAccount.setBrowserPreference("homePage", ""))
+            keyClick(Qt.Key_Home, Qt.AltModifier)
+            tryCompare(host(), "newWebTab", true, 10000)
+            tryCompare(host(), "currentUrl", "about:blank")
+            compare(String(deck.activeBrowser.url), "about:blank")
+            compare(Sessions.activeId, id)
         }
         function privacy() { return findChild(host(), "feriaPrivacyDialog") }
         function tool(name) {
