@@ -140,7 +140,11 @@ Dialog {
         close()
         deck.openWebTab(isPrivate, true)
     }
-    function switchTab(id) { close(); deck.activate(id) }
+    function switchTab(id) {
+        close()
+        if (deck.presentTab) deck.presentTab(id)
+        else deck.activate(id)
+    }
     function closeTab(id) {
         deck.closePage(id)
         refreshRows()
@@ -462,6 +466,17 @@ Dialog {
                             }
                         }
                         HubButton {
+                            objectName: "feriaTabWindow"
+                            text: "Window"
+                            Accessible.name: "Move tab to a new window"
+                            enabled: !!root.selectedView && !root.deck.entries[root.editingTab].hostWindow
+                            onClicked: {
+                                const id = root.editingTab
+                                root.close()
+                                root.deck.detachTab(id)
+                            }
+                        }
+                        HubButton {
                             objectName: "feriaTabPin"
                             text: root.selectedTab && root.selectedTab.target.pinned ? "Unpin" : "Pin"
                             onClicked: if (root.selectedTab) root.deck.sessions.organizeBrowser(
@@ -540,7 +555,8 @@ Dialog {
                         }
                         HubButton {
                             objectName: "feriaBrowserSwitch_" + modelData.id
-                            text: root.deck.sessions.activeId === modelData.id ? "Current" : "Switch"
+                            text: modelData.browserIdentity && String(modelData.browserIdentity.hostId).startsWith("desktop:")
+                                ? "Window" : root.deck.sessions.activeId === modelData.id ? "Current" : "Switch"
                             variant: "link"
                             onClicked: root.switchTab(modelData.id)
                             Accessible.name: "Switch to " + (modelData.title || "tab")
@@ -786,6 +802,14 @@ Dialog {
         RowLayout {
             Layout.fillWidth: true
             HubLabel { Layout.fillWidth: true; text: root.statusText; Accessible.name: text }
+            HubButton {
+                objectName: "feriaBrowserNewWindow"
+                visible: root.section === "tabs" && !!root.deck && !!root.deck.openDesktopTab
+                text: "New window"
+                Accessible.name: "New window (Ctrl+N)"
+                variant: "link"
+                onClicked: { root.close(); root.deck.openDesktopTab(root.privateBrowsing) }
+            }
             HubButton {
                 objectName: "feriaBrowserInspector"
                 visible: root.inspectorAvailable

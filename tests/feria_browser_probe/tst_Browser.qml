@@ -291,6 +291,80 @@ Item {
             tryCompare(world, "hostSessionId", secret)
             compare(js(temporary, "document.cookie.includes('feriaFixture=temporary')"), true)
         }
+        function test_desktopWindow() {
+            const a = open("/a")
+            keyClick(Qt.Key_N, Qt.ControlModifier)
+            tryCompare(Sessions, "activeId", a)
+            tryVerify(() => Sessions.browsers().length === 2)
+            const id = Sessions.browsers().find(row => row.id !== a).id
+            const entry = deck.entries[id]
+            tryVerify(() => entry && entry.hostWindow && entry.hostWindow.visible)
+            const desk = entry.hostWindow
+            const page = entry.browser
+            const lease = desk.lease
+            compare(page.Window.window, desk)
+            const toolbar = findChild(desk.contentItem, "feriaWindowToolbar")
+            tryCompare(toolbar, "addressOpen", true, 10000)
+            const field = findChild(findChild(toolbar, "feriaBrowserAddressPanel").contentItem, "feriaBrowserAddress")
+            tryCompare(field, "activeFocus", true)
+            field.text = FixtureUrl + "/detached"
+            keyClick(Qt.Key_Return)
+            tryVerify(() => String(page.url) === FixtureUrl + "/detached" && page.documentReady, 15000)
+            compare(Sessions.activeId, a)
+            compare(deck.activeBrowser, deck.browserForSession(a))
+            verify(Fixture.focusWindowMatches(desk))
+            keyClick(Qt.Key_L, Qt.ControlModifier)
+            tryCompare(field, "activeFocus", true)
+            compare(field.text, FixtureUrl + "/detached")
+            field.text = FixtureUrl + "/elsewhere"
+            keyClick(Qt.Key_Return)
+            tryVerify(() => String(page.url) === FixtureUrl + "/elsewhere" && page.documentReady, 15000)
+            tryCompare(toolbar, "canGoBack", true)
+            keyClick(Qt.Key_Left, Qt.AltModifier)
+            tryVerify(() => String(page.url) === FixtureUrl + "/detached" && page.documentReady, 15000)
+            keyClick(Qt.Key_F, Qt.ControlModifier)
+            tryCompare(page.pageTools, "findOpen", true)
+            const find = desk.findPanel
+            tryCompare(find, "opened", true)
+            tryCompare(find.input, "activeFocus", true)
+            for (const letter of "comet") keyClick(letter)
+            tryCompare(page.pageTools, "numberOfMatches", 3, 10000)
+            if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(page, "desktop.png"))
+            keyClick(Qt.Key_Escape)
+            tryCompare(page.pageTools, "findOpen", false)
+            compare(js(page, "window.sessionMarker=32; window.sessionMarker"), 32)
+            mouseClick(findChild(desk.contentItem, "feriaWindowReturn"))
+            tryCompare(Sessions, "activeId", id)
+            tryCompare(entry, "hostWindow", null)
+            compare(page, deck.activeBrowser)
+            compare(page.Window.window, stage.Window.window)
+            verify(!deck.hostCommand(lease, "navigate", FixtureUrl + "/wrong-window"))
+            compare(js(page, "window.sessionMarker"), 32)
+        }
+        function test_detachExistingPage() {
+            const a = open("/a", true)
+            const b = open("/b", true)
+            const view = deck.activeBrowser
+            compare(js(view, "window.sessionMarker=17; window.sessionMarker"), 17)
+            host().showBrowserTools("tabs")
+            tryCompare(menu(), "opened", true)
+            menu().showTabActions(b)
+            waitForRendering(stage)
+            mouseClick(tool("feriaTabWindow"))
+            tryCompare(Sessions, "activeId", a)
+            const entry = deck.entries[b]
+            tryVerify(() => !!entry.hostWindow && entry.hostWindow.visible)
+            const desk = entry.hostWindow
+            compare(view.Window.window, desk)
+            verify(desk.privateMode)
+            verify(view.profile.offTheRecord)
+            compare(js(view, "window.sessionMarker"), 17)
+            tryCompare(findChild(host(), "feriaTabStrip"), "count", 1)
+            desk.close()
+            tryVerify(() => !deck.entries[b], 15000)
+            compare(Sessions.activeId, a)
+            compare(deck.closedTabs.length, 0)
+        }
         function test_developerTools() {
             const id = deck.openWebTab(false, true, FixtureUrl + "/inspection")
             tryVerify(() => deck.activeBrowser && deck.activeBrowser.documentReady, 15000)

@@ -338,8 +338,15 @@ Item {
         // Presentation moves stay with this adapter; everything else is a
         // leased native command.
         if (action === "restore") return hostLeaseCurrent(lease) && restoreSession(lease.spaceId)
+        if (action === "attach") {
+            if (!hostLeaseCurrent(lease) || !entries[lease.spaceId].hostWindow) return false
+            const id = lease.spaceId
+            if (!returnToEmbedded(id)) return false
+            return activate(id)
+        }
         return runtime.execute(lease, action,
-            action === "navigate" ? {text: String(value || "")} : {}).accepted === true
+            action === "navigate" ? {text: String(value || ""),
+                searchEngine: accountStore.browserPreferences.searchEngine || "duckduckgo"} : {}).accepted === true
     }
     function stop(id) { return command(id, "stop") }
     function historyOffset(id, offset, revision) {
@@ -444,10 +451,53 @@ Item {
             full.destroy()
         }
     }
+    function openDesktopTab(privateMode) {
+        const id = openWebTab(!!privateMode, false)
+        const entry = id ? entries[id] : null
+        if (!entry) return ""
+        if (moveToDesktop(id)) {
+            const window = entry.hostWindow
+            Qt.callLater(function() {
+                if (window && window.live()) window.editAddress(false)
+            })
+        } else {
+            // A host that cannot be allocated must leave a reachable tab.
+            activate(id)
+            message(id, "Could not create a window. Opened a tab instead.")
+        }
+        return id
+    }
+    function detachTab(id) {
+        const entry = entries[id]
+        if (!entry || entry.hostWindow || !moveToDesktop(id)) return false
+        if (sessions.activeId === id) {
+            const mode = !!entry.descriptor.privateBrowsing
+            const next = sessions.browsers().find(row => row.id !== id && !!row.target.privateBrowsing === mode
+                && entries[row.id] && !entries[row.id].hostWindow && !entries[row.id].closePending)
+            if (next) activate(next.id)
+            else openWebTab(mode, true)
+        }
+        const window = entry.hostWindow
+        Qt.callLater(function() {
+            if (window && window.live()) { window.raise(); window.requestActivate() }
+        })
+        return true
+    }
+    function presentTab(id) {
+        const entry = entries[id]
+        if (!entry || !entry.hostWindow) return activate(id)
+        return moveToDesktop(id)
+    }
     function moveToDesktop(id, geometry, dialogWindow, originatingWindow, originatingScreenName) {
         var entry = entries[id]
         if (!entry || !entry.browser || entry.retiring || !entry.closeController.canTransfer()) return false
-        if (entry.hostWindow) { entry.hostWindow.show(); entry.hostWindow.raise(); entry.hostWindow.requestActivate(); return true }
+        if (entry.hostWindow) {
+            if (entry.hostWindow.visibility === Window.Minimized) entry.hostWindow.showNormal()
+            else entry.hostWindow.show()
+            entry.hostWindow.raise()
+            entry.hostWindow.requestActivate()
+            return true
+        }
         if (entry.fullSizeHost && !restoreSession(id)) return false
         var host = desktopHostFactory.createObject(deck, {deck: deck, sessionId: id, dialogWindow: !!dialogWindow})
         if (!host) return false
@@ -470,6 +520,7 @@ Item {
         entry.closeController.hostTransferred(identity)
         host.lease = Object.assign({}, identity)
         if (split.containsId(id)) split.end()
+        entry.browser.pageTools.closeFind(false)
         savePlacement(entry)
         entry.hostWindow = host
         entry.parent = host.viewport
@@ -520,6 +571,7 @@ Item {
         if (!identity.spaceId) { entry.restoring = false; return false }
         entry.closeController.hostTransferred(identity)
         entry.savedPlacement = null
+        if (entry.browser) entry.browser.pageTools.closeFind(false)
         entry.anchors.fill = null
         entry.parent = saved.parent
         entry.x = saved.x; entry.y = saved.y

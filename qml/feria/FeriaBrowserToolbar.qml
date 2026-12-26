@@ -22,6 +22,9 @@ Item {
     property bool browserReady: false
     property var accountStore: null
     property var deck: null
+    property var sourceEntry: deck ? deck.activeEntry || null : null
+    property var sourceBrowser: deck ? deck.activeBrowser || null : null
+    property string sourceId: deck && deck.sessions ? deck.sessions.activeId : ""
     property int popupOffset: 0
     signal newTabRequested(string address, bool foreground)
     signal tabRequested(string id)
@@ -45,10 +48,10 @@ Item {
         const scope = /^@(tabs|history|bookmarks)(?:\s+|$)/i.exec(query)
         if (scope) query = query.substring(scope[0].length)
         const kind = scope ? scope[1].toLowerCase() : ""
-        const tabs = deck && deck.activeEntry && (!kind || kind === "tabs")
+        const tabs = deck && sourceEntry && (!kind || kind === "tabs")
             ? deck.sessions.browsers().filter(function(row) {
-                if (row.id === root.deck.sessions.activeId
-                        || !!row.target.privateBrowsing !== !!root.deck.activeEntry.descriptor.privateBrowsing)
+                if (row.id === root.sourceId
+                        || !!row.target.privateBrowsing !== !!root.sourceEntry.descriptor.privateBrowsing)
                     return false
                 const text = [row.title, row.target.url, row.target.tabGroup].join(" ").toLowerCase()
                 return query.toLowerCase().split(/\s+/).every(word => text.includes(word))
@@ -151,9 +154,9 @@ Item {
         }
     }
     function openHistory(forward) {
-        if (!deck || !deck.activeBrowser) return
-        historyPopup.sessionId = deck.sessions.activeId
-        historyPopup.revision = deck.activeBrowser.navigation.historyRevision
+        if (!deck || !sourceBrowser || !sourceId) return
+        historyPopup.sessionId = sourceId
+        historyPopup.revision = sourceBrowser.navigation.historyRevision
         historyPopup.forward = forward
         historyPopup.open()
     }
@@ -163,8 +166,8 @@ Item {
         property string sessionId: ""
         property int revision: -1
         property bool forward: false
-        readonly property var browser: visible && root.deck && root.deck.sessions.activeId === sessionId
-            ? root.deck.activeBrowser : null
+        readonly property var browser: visible && root.deck && root.sourceId === sessionId
+            ? root.sourceBrowser : null
         onBrowserChanged: if (!browser) close()
         Connections {
             target: historyPopup.browser ? historyPopup.browser.navigation : null

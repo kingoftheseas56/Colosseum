@@ -14,7 +14,8 @@ RowLayout {
     readonly property var partition: {
         if (!deck || !deck.sessions) return {tabs:[], switchTo:""}
         deck.sessions.revision
-        return TabModel.partition(deck.sessions.browsers(), privateMode)
+        return TabModel.partition(deck.sessions.browsers().filter(row =>
+            !row.browserIdentity || !String(row.browserIdentity.hostId).startsWith("desktop:")), privateMode)
     }
     readonly property var records: partition.tabs
     readonly property var groups: TabModel.groups(records, deck ? deck.sessions.activeId : "")

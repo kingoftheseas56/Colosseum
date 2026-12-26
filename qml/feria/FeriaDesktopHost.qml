@@ -2,6 +2,8 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../account" as AccountUi
+import ".." as Colosseum
 
 // Disposable native presentation only. The deck retains QObject ownership and
 // creation context of every live entry/view; this host never owns WebContents.
@@ -14,7 +16,10 @@ Window {
     property var lease: null
     readonly property var entry: { deck.presentationRevision; return deck.entries[sessionId] || null }
     readonly property alias viewport: viewport
-    title: entry && entry.browser ? entry.browser.title : "Feria"
+    readonly property alias findPanel: windowFind
+    objectName: "feriaDesktopHost"
+    title: (privateMode ? "Private  ·  " : "") + (page && page.title || "Feria")
+    transientParent: dialogWindow ? deck.Window.window : null
     flags: dialogWindow ? Qt.Dialog : Qt.Window
     width: 900; height: 700
     function applyGeometry(rect) {
@@ -31,23 +36,164 @@ Window {
     // Native focus is window-local, not another writer of sidebar selection.
     // Foreground requests/selecting a space use SessionStore explicitly; a late
     // platform activation event cannot undo a newer canonical selection.
+    readonly property var page: entry && !retiring ? entry.browser : null
+    readonly property bool privateMode: !!(entry && entry.descriptor.privateBrowsing)
+    readonly property bool blank: !!page && !entry.initialWindowRequest && String(page.url) === "about:blank"
+    readonly property bool fullscreenPage: !!page && page.fullScreenActive
+    property bool previouslyMaximized: false
+    property string notice: ""
+    color: theme.biblioWashTop
+    Colosseum.Theme { id: theme }
+    function live() {
+        return !!(page && !retiring && entry.hostWindow === host && deck.hostLeaseCurrent(lease))
+    }
+    function command(action, value) {
+        if (!live()) return false
+        return deck.hostCommand(lease, action, value || "")
+    }
+    function editAddress(search) {
+        if (!live() || fullscreenPage) return
+        notice = ""
+        page.pageTools.closeFind(false)
+        navigation.focusAddress(search)
+    }
+    function navigate(text) {
+        if (!command("navigate", text)) {
+            notice = "Enter a web address or search."
+            return
+        }
+        notice = ""
+        navigation.hideAddress()
+        if (page) page.forceActiveFocus()
+    }
+    function newTab(text, foreground) {
+        if (!live()) return
+        const engine = deck.accountStore.browserPreferences.searchEngine || "duckduckgo"
+        const url = text ? String(deck.policy.omniboxUrl(text, engine)) : ""
+        if (text && !url) { notice = "Enter a web address or search."; return }
+        if (deck.openWebTab(privateMode, foreground, url)) navigation.hideAddress()
+    }
+    onFullscreenPageChanged: {
+        if (!live()) return
+        if (fullscreenPage) {
+            previouslyMaximized = visibility === Window.Maximized
+            showFullScreen()
+        } else if (previouslyMaximized) showMaximized()
+        else showNormal()
+    }
+    Item {
+        Shortcut { sequences: ["Ctrl+L", "Alt+D", "F6"]; onActivated: host.editAddress(false) }
+        Shortcut { sequences: ["Ctrl+K", "Ctrl+E"]; onActivated: host.editAddress(true) }
+        Shortcut { sequences: ["Ctrl+R", "F5"]; onActivated: host.command("reload") }
+        Shortcut { sequence: "Alt+Left"; onActivated: host.command("back") }
+        Shortcut { sequence: "Alt+Right"; onActivated: host.command("forward") }
+        Shortcut { sequence: "Ctrl+W"; onActivated: host.command("close") }
+        Shortcut { sequence: "Ctrl+T"; onActivated: host.newTab("", true) }
+        Shortcut { sequence: "Ctrl+N"; onActivated: if (host.live()) host.deck.openDesktopTab(host.privateMode) }
+        Shortcut { sequence: "Ctrl+Shift+N"; onActivated: if (host.live()) host.deck.openDesktopTab(true) }
+        Shortcut { sequence: "Ctrl+P"; onActivated: if (host.live()) host.page.browserRequests.printPage() }
+        Shortcut { sequence: "Ctrl+S"; onActivated: if (host.live()) host.page.browserRequests.savePage() }
+    }
     ColumnLayout {
-        anchors.fill: parent; spacing: 0
+        anchors.fill: parent
+        spacing: 0
         RowLayout {
             Layout.fillWidth: true
-            Button { text: "Back"; onClicked: host.deck.hostCommand(host.lease, "back", "") }
-            Button { text: "Forward"; onClicked: host.deck.hostCommand(host.lease, "forward", "") }
-            Button { text: "Reload"; onClicked: host.deck.hostCommand(host.lease, "reload", "") }
-            Button { text: "Address"; checkable: true; onToggled: address.visible = checked }
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            Layout.preferredHeight: 50
+            visible: !host.fullscreenPage
+            spacing: 8
+            FeriaBrowserToolbar {
+                id: navigation
+                objectName: "feriaWindowToolbar"
+                deck: host.deck
+                sourceEntry: host.entry
+                sourceBrowser: host.page
+                sourceId: host.sessionId
+                accountStore: host.deck.accountStore
+                currentUrl: host.page && !host.blank ? String(host.page.url) : ""
+                canGoBack: !!host.page && host.page.navCanGoBack
+                canGoForward: !!host.page && host.page.navCanGoForward
+                loading: !!host.page && host.page.loading
+                browserReady: !!host.page && host.page.ready
+                onBackRequested: host.command("back")
+                onForwardRequested: host.command("forward")
+                onReloadRequested: host.command(loading ? "stop" : "reload")
+                onEditingCancelled: if (host.page) host.page.forceActiveFocus()
+                onAddressAccepted: text => host.navigate(text)
+                onNewTabRequested: (text, foreground) => host.newTab(text, foreground)
+                onTabRequested: id => { if (host.live()) host.deck.presentTab(id) }
+                onFindRequested: if (host.live()) host.page.pageTools.openFind()
+            }
+            AccountUi.AccountButton {
+                id: addressDisplay
+                objectName: "feriaWindowAddress"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                implicitHeight: 34
+                text: (host.privateMode ? "Private  ·  " : "") + (navigation.currentUrl || "Search or enter address")
+                Accessible.name: text
+                onClicked: host.editAddress(false)
+                contentItem: Text {
+                    text: addressDisplay.text
+                    textFormat: Text.PlainText
+                    color: host.privateMode ? theme.gold : theme.ink
+                    font.family: theme.ui
+                    font.pixelSize: 13
+                    leftPadding: 12; rightPadding: 12
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                }
+            }
+            AccountUi.AccountButton {
+                objectName: "feriaWindowReturn"
+                text: "Return to Feria"
+                implicitWidth: contentItem.implicitWidth + 24
+                implicitHeight: 34
+                visible: !host.dialogWindow && host.width >= 500
+                onClicked: host.command("attach")
+            }
         }
-        TextField { id: address; visible: false; Layout.fillWidth: true; placeholderText: "Address or search"
-            onAccepted: host.deck.hostCommand(host.lease, "navigate", text) }
-        Label {
+        Text {
             Layout.fillWidth: true
-            visible: text.length > 0
-            text: host.entry ? host.entry.errorText : ""
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            visible: !!text && !host.fullscreenPage
+            text: host.notice || (host.entry ? host.entry.errorText : "")
+            textFormat: Text.PlainText
+            font.family: theme.ui
+            font.pixelSize: 12
+            color: theme.gold
             wrapMode: Text.WordWrap
         }
-        Item { id: viewport; Layout.fillWidth: true; Layout.fillHeight: true }
+        Item {
+            id: viewport
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Rectangle {
+                anchors.fill: parent
+                z: 10
+                visible: host.blank
+                color: theme.biblioWashTop
+                Text {
+                    anchors.centerIn: parent
+                    text: host.privateMode ? "Private window" : "Feria"
+                    color: host.privateMode ? theme.gold : theme.ink
+                    font.family: theme.display
+                    font.pixelSize: 32
+                }
+                TapHandler { onTapped: host.editAddress(false) }
+            }
+            FeriaFindBar {
+                id: windowFind
+                parent: viewport
+                tools: host.page && host.page.Window.window === host ? host.page.pageTools : null
+                backdrop: null
+                x: Math.max(8, viewport.width - width - 16)
+                y: 8
+                width: Math.min(382, Math.max(0, viewport.width - 16))
+            }
+        }
     }
 }

@@ -12,7 +12,8 @@ Item {
     required property var controller
     readonly property bool retained: controller.browserDeck && controller.managedBrowserRoute
     readonly property var browserItem: retained ? controller.browserDeck.activeBrowser : browserLoader.item
-    readonly property var pageTools: engine === "qtwebengine" && browserItem ? browserItem.pageTools || null : null
+    readonly property var pageTools: engine === "qtwebengine" && browserItem
+        && browserItem.Window.window === root.Window.window ? browserItem.pageTools || null : null
     FeriaBrowserMenu {
         id: browserMenu
         parent: Overlay.overlay
@@ -122,7 +123,8 @@ Item {
         enabled: root.browserShortcuts && root.paired
         onActivated: root.splitView.select(root.splitView.first)
     }
-    readonly property bool newWebTab: webTab && !!browserItem && String(browserItem.url) === "about:blank"
+    readonly property bool newWebTab: webTab && !!browserItem && !!controller.browserDeck.activeEntry
+        && !controller.browserDeck.activeEntry.initialWindowRequest && String(browserItem.url) === "about:blank"
     readonly property bool browserShortcuts: root.visible && root.retained && !root.fullScreenActive
         && !root.controller.browserSuppressed
         && !browserMenu.visible && !privacyDialog.visible && !readingPane.visible && !root.controller.browserDeck.embeddedConsent
@@ -169,11 +171,16 @@ Item {
         deck.activate(records[(current + step + records.length) % records.length].id)
     }
     Shortcut {
-        sequences: ["Ctrl+T", "Ctrl+N"]
+        sequence: "Ctrl+T"
         enabled: root.visible && root.retained
         onActivated: {
             root.newTab(browserMenu.privateBrowsing)
         }
+    }
+    Shortcut {
+        sequence: "Ctrl+N"
+        enabled: root.browserShortcuts
+        onActivated: root.controller.browserDeck.openDesktopTab(browserMenu.privateBrowsing)
     }
     Shortcut {
         sequence: "Ctrl+Shift+N"
@@ -507,7 +514,8 @@ Item {
         onOpened: { siteControlsView = false; appHomeButton.forceActiveFocus() }
         background: Colosseum.Glass {
             backdrop: root.controller.backdrop
-            contentBackdrop: root.browserItem && root.engine === "qtwebengine" ? root.browserItem : null
+            contentBackdrop: optionsPanel.visible && root.browserItem && root.engine === "qtwebengine"
+                && root.browserItem.Window.window === root.Window.window ? root.browserItem : null
             contentTrack: root.browserItem && root.engine === "qtwebengine" ? root.browserItem.scrollPosition.y : 0
             track: optionsPanel.x + optionsPanel.y
             radius: 18; tint: 0.08; scrim: 0.66
@@ -829,7 +837,7 @@ Item {
                 deck: root.retained ? root.controller.browserDeck : null
                 onAddressAccepted: function(address) { root.navigate(address) }
                 onNewTabRequested: (address, foreground) => root.openAddressInTab(address, foreground)
-                onTabRequested: function(id) { if (deck) deck.activate(id) }
+                onTabRequested: function(id) { if (deck) deck.presentTab(id) }
                 onEditingCancelled: root.focusApp()
                 onAddressEditingStarted: if (root.pageTools) root.pageTools.closeFind(false)
                 onFindRequested: if (root.pageTools) root.pageTools.openFind()

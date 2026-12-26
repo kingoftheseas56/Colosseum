@@ -31,7 +31,10 @@ Popup {
     Colosseum.Theme { id: theme }
     background: Colosseum.Glass {
         backdrop: panel.backdrop
-        contentBackdrop: panel.tools ? panel.tools.browser : null
+        // A dormant glass surface must release its texture source before
+        // the retained view is moved to a different QQuickWindow.
+        contentBackdrop: panel.visible && panel.tools && panel.tools.browser && panel.parent
+            && panel.tools.browser.Window.window === panel.parent.Window.window ? panel.tools.browser : null
         contentTrack: panel.tools && panel.tools.browser ? panel.tools.browser.scrollPosition.y : 0
         track: panel.x + panel.y + panel.width + panel.height
         radius: 16; tint: 0.10; scrim: 0.70

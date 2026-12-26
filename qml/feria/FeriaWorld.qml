@@ -22,10 +22,16 @@ Item {
             setToast("Wait for the browser to finish closing.")
     }
     Shortcut {
-        sequences: ["Ctrl+T", "Ctrl+L", "Ctrl+N"]
+        sequences: ["Ctrl+T", "Ctrl+L"]
         enabled: shell.visible && shell.lifecycleActive && !!shell.browserDeck && !shell.browserSuppressed
             && (shell.viewState === "home" || shell.viewState === "apps")
         onActivated: shell.openBrowser(false)
+    }
+    Shortcut {
+        sequence: "Ctrl+N"
+        enabled: shell.visible && shell.lifecycleActive && !!shell.browserDeck && !shell.browserSuppressed
+            && (shell.viewState === "home" || shell.viewState === "apps")
+        onActivated: shell.browserDeck.openDesktopTab(false)
     }
     Shortcut {
         sequence: "Ctrl+Shift+N"
