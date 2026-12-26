@@ -92,6 +92,8 @@ WebEngineView {
     signal message(string text)
     signal tabRequested(var request)
     signal imageTabRequested(string imageUrl)
+    signal searchSelectionRequested(string query)
+    signal linkTabRequested(string linkUrl, bool makePrivate)
     property bool managedBeforeUnload: false
     property var windowAdmission: null
     property int windowAdmissionSerial: 0

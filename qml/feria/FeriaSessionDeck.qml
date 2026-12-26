@@ -337,10 +337,12 @@ Item {
         entry.browser.audioMuted = !entry.browser.audioMuted
         return true
     }
-    function openWebTab(privateBrowsing, activate) {
+    function openWebTab(privateBrowsing, activate, initialUrl) {
         if (!ready) return ""
+        const url = initialUrl ? String(policy.navigationUrl(String(initialUrl))) : "about:blank"
+        if (!url || (initialUrl && !/^https?:\/\//i.test(url))) return ""
         return open({providerId: "browser", providerName: "Feria Browser", mode: "browser",
-                     title: "New tab", url: "about:blank", privateBrowsing: !!privateBrowsing,
+                     title: initialUrl ? url : "New tab", url: url, privateBrowsing: !!privateBrowsing,
                      logo: String(Qt.resolvedUrl("../../assets/icons/feria.svg"))}, true, false, activate)
     }
     function newSpace(sourceId, privateBrowsing, activate) {
@@ -1137,6 +1139,20 @@ Item {
                     if (entry.reopenRecordId) entry.rollbackReopen(entry.reopenRecordId)
                 }
                 function onTabRequested(request) { deck.openWindow(entry.sessionId, request) }
+                function onSearchSelectionRequested(query) {
+                    if (!entry.browser || entry.retiring || deck.activeEntry !== entry || !query.trim()) return
+                    const engine = deck.accountStore.browserPreferences.searchEngine || "duckduckgo"
+                    const url = String(deck.policy.omniboxUrl("? " + query, engine))
+                    if (url) deck.openWebTab(!!entry.descriptor.privateBrowsing, true, url)
+                }
+                function onLinkTabRequested(linkUrl, makePrivate) {
+                    // This is an explicit menu action on a captured HTTP link.
+                    // No WebEngineNewWindowRequest exists to adopt.
+                    if (!entry.browser || entry.retiring || deck.activeEntry !== entry
+                        || !linkUrl || !deck.policy.allowsNavigation(linkUrl)) return
+                    if (makePrivate) deck.openWebTab(true, true, linkUrl)
+                    else deck.newTab(!!entry.descriptor.privateBrowsing, linkUrl, false)
+                }
                 function onImageTabRequested(imageUrl) {
                     // An image URL has no WebEngineNewWindowRequest to adopt. Use
                     // the existing owned tab constructor, only for the live source tab.

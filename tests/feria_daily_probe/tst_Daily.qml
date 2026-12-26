@@ -372,15 +372,53 @@ Item {
             console.log("DAILY_ASSERT_MENU_RELOAD before=" + before
                 + " after=" + page.navigationGeneration + " ready=" + page.documentReady)
         }
+        function test_context_backgroundAndPrivate() {
+            const first = open("/daily", false)
+            const page = deck.browserForSession(first)
+            const menu = menuFor(page, 70, 95)
+            waitForRendering(root)
+            choose(menu, "feriaPageMenuBackgroundLink")
+            tryCompare(menu, "visible", false)
+            tryVerify(() => Sessions.browsers().length === 2, 10000)
+            compare(Sessions.activeId, first)
+            const background = Sessions.browsers().find(row => row.id !== first)
+            loaded(deck.browserForSession(background.id), "/b")
+            compare(deck.browserForSession(background.id).profile, page.profile)
+            menuFor(page, 70, 95)
+            waitForRendering(root)
+            choose(menu, "feriaPageMenuPrivateLink")
+            tryVerify(() => Sessions.browsers().length === 3, 10000)
+            const privatePage = deck.activeBrowser
+            loaded(privatePage, "/b")
+            verify(privatePage.profile.offTheRecord)
+            verify(privatePage.profile !== page.profile)
+            deck.persistTabs()
+            compare(FeriaAccount.browserTabs.length, 2)
+            verify(FeriaAccount.browserTabs.every(row => !row.privateBrowsing && row.providerId === "mangaplus"))
+        }
+        function test_context_mediaActions() {
+            const first = open("/media", false)
+            const page = deck.browserForSession(first)
+            tryVerify(() => js(page, "document.getElementById('audio').readyState") > 0, 10000)
+            const menu = menuFor(page, 340, 132)
+            verify(menu.hasMedia)
+            verify(menu.entry("feriaPageMenuPlayMedia").visible)
+            verify(menu.entry("feriaPageMenuCopyMedia").visible)
+            compare(js(page, "document.getElementById('audio').loop"), true)
+            choose(menu, "feriaPageMenuLoopMedia")
+            tryVerify(() => !js(page, "document.getElementById('audio').loop"), 4000)
+        }
         function test_context_linkOpensOwnedTab() {
             var id = open("/daily", false)
             var source = deck.browserForSession(id)
             var before = Sessions.browsers().length
             var menu = menuFor(source, 70, 95)
-            menuRows(menu, ["feriaPageMenuOpenLink","feriaPageMenuCopyLinkAddress",
+            menuRows(menu, ["feriaPageMenuOpenLink","feriaPageMenuBackgroundLink",
+                "feriaPageMenuPrivateLink","feriaPageMenuSaveLink","feriaPageMenuCopyLinkAddress",
                 "feriaPageMenuBack","feriaPageMenuForward","feriaPageMenuReload"])
             var layout = checkMenuStructure(menu, [
-                "feriaPageMenuOpenLink","feriaPageMenuCopyLinkAddress",
+                "feriaPageMenuOpenLink","feriaPageMenuBackgroundLink",
+                "feriaPageMenuPrivateLink","feriaPageMenuSaveLink","feriaPageMenuCopyLinkAddress",
                 "feriaPageMenuBeforeNavigationDivider",
                 "feriaPageMenuBack","feriaPageMenuForward","feriaPageMenuReload"],
                 "link and navigation have exactly one separator")
@@ -413,6 +451,7 @@ Item {
             var before = deck.downloads.items.length
             var menu = menuFor(page, 65, 175)
             menuRows(menu, ["feriaPageMenuOpenImage","feriaPageMenuSaveImage",
+                "feriaPageMenuCopyImage",
                 "feriaPageMenuCopyImageAddress","feriaPageMenuBack",
                 "feriaPageMenuForward","feriaPageMenuReload"])
             verify(menu.entry("feriaPageMenuCopyImageAddress").enabled,
@@ -451,11 +490,13 @@ Item {
             var id = open("/daily", false)
             var page = deck.browserForSession(id)
             var menu = menuFor(page, 65, 270)
-            menuRows(menu, ["feriaPageMenuCut","feriaPageMenuCopy",
-                "feriaPageMenuPaste","feriaPageMenuSelectAll",
+            menuRows(menu, ["feriaPageMenuUndo","feriaPageMenuRedo",
+                "feriaPageMenuCut","feriaPageMenuCopy",
+                "feriaPageMenuPaste","feriaPageMenuPastePlain","feriaPageMenuSelectAll",
                 "feriaPageMenuBack","feriaPageMenuForward","feriaPageMenuReload"])
             var layout = checkMenuStructure(menu, [
-                "feriaPageMenuCut","feriaPageMenuCopy","feriaPageMenuPaste",
+                "feriaPageMenuUndo","feriaPageMenuRedo",
+                "feriaPageMenuCut","feriaPageMenuCopy","feriaPageMenuPaste","feriaPageMenuPastePlain",
                 "feriaPageMenuSelectAll","feriaPageMenuBeforeNavigationDivider",
                 "feriaPageMenuBack","feriaPageMenuForward","feriaPageMenuReload"],
                 "editable and navigation have exactly one separator")
@@ -505,7 +546,7 @@ Item {
                 + " request=" + JSON.stringify(requested))
             compare(requested, rect.selected,
                 "Qt's actual right-click request must retain the selection at its computed rectangle")
-            menuRows(menu, ["feriaPageMenuCopy","feriaPageMenuBack",
+            menuRows(menu, ["feriaPageMenuCopy","feriaPageMenuSearch","feriaPageMenuBack",
                 "feriaPageMenuForward","feriaPageMenuReload"])
             verify(menu.entry("feriaPageMenuCopy").enabled)
             menu.cancel()
@@ -574,14 +615,18 @@ Item {
             var menu = menuFor(page, 65, 175)
             compare(menu.hasLink, true)
             compare(menu.hasImage, true)
-            menuRows(menu, ["feriaPageMenuOpenLink","feriaPageMenuCopyLinkAddress",
+            menuRows(menu, ["feriaPageMenuOpenLink","feriaPageMenuBackgroundLink",
+                "feriaPageMenuPrivateLink","feriaPageMenuSaveLink","feriaPageMenuCopyLinkAddress",
                 "feriaPageMenuOpenImage","feriaPageMenuSaveImage",
+                "feriaPageMenuCopyImage",
                 "feriaPageMenuCopyImageAddress","feriaPageMenuBack",
                 "feriaPageMenuForward","feriaPageMenuReload"])
             var layout = checkMenuStructure(menu, [
-                "feriaPageMenuOpenLink","feriaPageMenuCopyLinkAddress",
+                "feriaPageMenuOpenLink","feriaPageMenuBackgroundLink",
+                "feriaPageMenuPrivateLink","feriaPageMenuSaveLink","feriaPageMenuCopyLinkAddress",
                 "feriaPageMenuLinkImageDivider",
                 "feriaPageMenuOpenImage","feriaPageMenuSaveImage",
+                "feriaPageMenuCopyImage",
                 "feriaPageMenuCopyImageAddress","feriaPageMenuBeforeNavigationDivider",
                 "feriaPageMenuBack","feriaPageMenuForward","feriaPageMenuReload"],
                 "linked image has three groups and exactly two separators")

@@ -67,10 +67,10 @@ Item {
         property string restoredProvider: ""
         property int restorableTabCount: 2
         property int dismissals: 0
-        function newSpace(sourceId, privateBrowsing, activate) {
-            newAction = { sourceId: sourceId, privateBrowsing: privateBrowsing, activate: activate }
+        function openWebTab(privateBrowsing, activate) {
+            newAction = { privateBrowsing: privateBrowsing, activate: activate }
         }
-        function closeTab(id) { closedId = id }
+        function closePage(id) { closedId = id }
         // The real deck routes activation through the native command door.
         function activate(id) { sessions.switchTo(id); return true }
         function restoreTabs(provider) { restores++; restoredProvider = provider || "" }
@@ -140,7 +140,6 @@ Item {
             open()
             mouseClick(control("feriaBrowserNewPrivate"))
             compare(deck.newAction.privateBrowsing, true)
-            compare(deck.newAction.sourceId, "tab-a")
             compare(deck.newAction.activate, true)
             tryCompare(menu, "visible", false)
             open()

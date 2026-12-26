@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtWebEngine
@@ -38,6 +39,11 @@ Menu {
     property int contextSerial: 0
     property int documentGeneration: -1
     property bool hasLink: false
+    property string linkAddress: ""
+    property int mediaFlags: 0
+    property bool hasMedia: false
+    readonly property bool downloadableLink: hasLink && /^https?:\/\//i.test(linkAddress)
+    function media(flag) { return (mediaFlags & flag) !== 0 }
     property bool hasImage: false
     property bool isEditable: false
     property bool hasSelection: false
@@ -73,12 +79,16 @@ Menu {
             || browser.adoptingWindowRequest || browser.rendererLost) return
         // QWebEngineContextMenuRequest is valid for this synchronous signal
         // only. Do not hold it in a QML property or an asynchronous closure.
-        hasLink = String(request.linkUrl).length > 0
+        linkAddress = String(request.linkUrl)
+        hasLink = linkAddress.length > 0
+        mediaFlags = Number(request.mediaFlags)
+        hasMedia = request.mediaType === ContextMenuRequest.MediaTypeVideo
+            || request.mediaType === ContextMenuRequest.MediaTypeAudio
         imageAddress = String(request.mediaUrl)
         hasImage = request.mediaType === ContextMenuRequest.MediaTypeImage
             && imageAddress.length > 0
         isEditable = Boolean(request.isContentEditable)
-        selectedText = String(request.selectedText)
+        selectedText = isEditable ? "" : String(request.selectedText).trim()
         hasSelection = !isEditable && selectedText.length > 0
         editFlags = Number(request.editFlags)
         // ContextMenuRequest exposes a 'position' point, not x/y members.
@@ -121,8 +131,10 @@ Menu {
     function entries() {
         // Also provides deterministic inspection of actual MenuItem objects
         // without relying on a private Qt overlay delegate implementation.
-        return [openLink, copyLink, openImage, saveImage, copyImage,
-            cutText, copyText, pasteText, selectAll, back, forward, reload]
+        return [openLink, backgroundLink, privateLink, saveLink, copyLink,
+            openImage, saveImage, imagePixels, copyImage, playMedia, muteMedia, loopMedia,
+            controlsMedia, saveMedia, copyMedia, undoEdit, redoEdit, cutText, copyText,
+            searchText, pasteText, plainPaste, selectAll, back, forward, reload]
     }
     function visibleEntries() {
         return entries().filter(function(item) { return item.visible })
@@ -135,6 +147,11 @@ Menu {
         return null
     }
 
+    component CommandItem: MenuItem {
+        required property int command
+        height: visible ? implicitHeight : 0
+        onTriggered: pageMenu.invoke(command)
+    }
     MenuItem {
         id: openLink
         objectName: "feriaPageMenuOpenLink"
@@ -142,6 +159,35 @@ Menu {
         visible: pageMenu.hasLink
         height: visible ? implicitHeight : 0
         onTriggered: pageMenu.invoke(WebEngineView.OpenLinkInNewTab)
+    }
+    function openLinkTab(makePrivate) {
+        if (!live() || !downloadableLink) return
+        const url = linkAddress
+        cancel()
+        browser.linkTabRequested(url, makePrivate)
+    }
+    MenuItem {
+        id: backgroundLink
+        objectName: "feriaPageMenuBackgroundLink"
+        text: "Open link in background"
+        visible: pageMenu.downloadableLink
+        height: visible ? implicitHeight : 0
+        onTriggered: pageMenu.openLinkTab(false)
+    }
+    MenuItem {
+        id: privateLink
+        objectName: "feriaPageMenuPrivateLink"
+        text: "Open link in private tab"
+        visible: pageMenu.downloadableLink && !!pageMenu.browser && !pageMenu.browser.temporarySettings
+        height: visible ? implicitHeight : 0
+        onTriggered: pageMenu.openLinkTab(true)
+    }
+    CommandItem {
+        id: saveLink
+        objectName: "feriaPageMenuSaveLink"
+        text: "Download link"
+        visible: pageMenu.downloadableLink
+        command: WebEngineView.DownloadLinkToDisk
     }
     MenuItem {
         id: copyLink
@@ -172,6 +218,13 @@ Menu {
         height: visible ? implicitHeight : 0
         onTriggered: pageMenu.invoke(WebEngineView.DownloadImageToDisk)
     }
+    CommandItem {
+        id: imagePixels
+        objectName: "feriaPageMenuCopyImage"
+        text: "Copy image"
+        visible: pageMenu.hasImage
+        command: WebEngineView.CopyImageToClipboard
+    }
     MenuItem {
         id: copyImage
         objectName: "feriaPageMenuCopyImageAddress"
@@ -180,11 +233,69 @@ Menu {
         height: visible ? implicitHeight : 0
         onTriggered: pageMenu.invoke(WebEngineView.CopyImageUrlToClipboard)
     }
+    CommandItem {
+        id: playMedia
+        objectName: "feriaPageMenuPlayMedia"
+        text: pageMenu.media(ContextMenuRequest.MediaPaused) ? "Play" : "Pause"
+        visible: pageMenu.hasMedia
+        command: WebEngineView.ToggleMediaPlayPause
+    }
+    CommandItem {
+        id: muteMedia
+        objectName: "feriaPageMenuMuteMedia"
+        text: pageMenu.media(ContextMenuRequest.MediaMuted) ? "Unmute" : "Mute"
+        visible: pageMenu.hasMedia && pageMenu.media(ContextMenuRequest.MediaHasAudio)
+        command: WebEngineView.ToggleMediaMute
+    }
+    CommandItem {
+        id: loopMedia
+        objectName: "feriaPageMenuLoopMedia"
+        text: pageMenu.media(ContextMenuRequest.MediaLoop) ? "Stop looping" : "Loop"
+        visible: pageMenu.hasMedia
+        command: WebEngineView.ToggleMediaLoop
+    }
+    CommandItem {
+        id: controlsMedia
+        objectName: "feriaPageMenuControlsMedia"
+        text: pageMenu.media(ContextMenuRequest.MediaControls) ? "Hide controls" : "Show controls"
+        visible: pageMenu.hasMedia && pageMenu.media(ContextMenuRequest.MediaCanToggleControls)
+        command: WebEngineView.ToggleMediaControls
+    }
+    CommandItem {
+        id: saveMedia
+        objectName: "feriaPageMenuSaveMedia"
+        text: "Save media"
+        visible: pageMenu.hasMedia && pageMenu.media(ContextMenuRequest.MediaCanSave)
+        command: WebEngineView.DownloadMediaToDisk
+    }
+    CommandItem {
+        id: copyMedia
+        objectName: "feriaPageMenuCopyMedia"
+        text: "Copy media address"
+        visible: pageMenu.hasMedia && /^https?:\/\//i.test(pageMenu.imageAddress)
+        command: WebEngineView.CopyMediaUrlToClipboard
+    }
     MenuSeparator {
         objectName: "feriaPageMenuBeforeEditDivider"
         visible: (pageMenu.isEditable || pageMenu.hasSelection)
             && (pageMenu.hasLink || pageMenu.hasImage)
         height: visible ? implicitHeight : 0
+    }
+    CommandItem {
+        id: undoEdit
+        objectName: "feriaPageMenuUndo"
+        text: "Undo"
+        visible: pageMenu.isEditable
+        enabled: (pageMenu.editFlags & ContextMenuRequest.CanUndo) !== 0
+        command: WebEngineView.Undo
+    }
+    CommandItem {
+        id: redoEdit
+        objectName: "feriaPageMenuRedo"
+        text: "Redo"
+        visible: pageMenu.isEditable
+        enabled: (pageMenu.editFlags & ContextMenuRequest.CanRedo) !== 0
+        command: WebEngineView.Redo
     }
     MenuItem {
         id: cutText
@@ -206,6 +317,19 @@ Menu {
         onTriggered: pageMenu.invoke(WebEngineView.Copy)
     }
     MenuItem {
+        id: searchText
+        objectName: "feriaPageMenuSearch"
+        text: "Search the web for selection"
+        visible: pageMenu.hasSelection && pageMenu.selectedText.length <= 1500
+        height: visible ? implicitHeight : 0
+        onTriggered: {
+            if (!pageMenu.live()) return
+            const query = pageMenu.selectedText
+            pageMenu.cancel()
+            pageMenu.browser.searchSelectionRequested(query)
+        }
+    }
+    MenuItem {
         id: pasteText
         objectName: "feriaPageMenuPaste"
         text: "Paste"
@@ -213,6 +337,14 @@ Menu {
         height: visible ? implicitHeight : 0
         enabled: (pageMenu.editFlags & ContextMenuRequest.CanPaste) !== 0
         onTriggered: pageMenu.invoke(WebEngineView.Paste)
+    }
+    CommandItem {
+        id: plainPaste
+        objectName: "feriaPageMenuPastePlain"
+        text: "Paste as plain text"
+        visible: pageMenu.isEditable
+        enabled: (pageMenu.editFlags & ContextMenuRequest.CanPaste) !== 0
+        command: WebEngineView.PasteAndMatchStyle
     }
     MenuItem {
         id: selectAll
@@ -225,7 +357,7 @@ Menu {
     }
     MenuSeparator {
         objectName: "feriaPageMenuBeforeNavigationDivider"
-        visible: pageMenu.hasLink || pageMenu.hasImage
+        visible: pageMenu.hasLink || pageMenu.hasImage || pageMenu.hasMedia
             || pageMenu.isEditable || pageMenu.hasSelection
         height: visible ? implicitHeight : 0
     }

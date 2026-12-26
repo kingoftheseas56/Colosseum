@@ -105,15 +105,12 @@ Dialog {
     }
     function notify(text) { statusText = text; message(text) }
     function newTab(isPrivate) {
-        var sourceId = deck.sessions.activeId
         close()
-        if (typeof deck.openWebTab === "function") deck.openWebTab(isPrivate, true)
-        else deck.newSpace(sourceId, isPrivate, true)
+        deck.openWebTab(isPrivate, true)
     }
     function switchTab(id) { close(); deck.activate(id) }
     function closeTab(id) {
-        if (typeof deck.closePage === "function") deck.closePage(id)
-        else deck.closeTab(id)
+        deck.closePage(id)
         refreshRows()
     }
     function navigate(url) { close(); navigateRequested(String(url)) }
