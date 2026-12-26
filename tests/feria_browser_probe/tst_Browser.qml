@@ -2202,6 +2202,78 @@ Item {
             tryCompare(list, "count", 6)
             verify(FeriaAccount.isBrowserBookmarked(FixtureUrl + "/visit/6"))
         }
+        function test_startupChoice() {
+            const page = webPage("/startup")
+            const regular = Sessions.activeId
+            const saved = FeriaAccount.saveBrowserGroup(FeriaAccount.browserGeneration, "", "Morning", [
+                {providerId: "browser", url: FixtureUrl + "/first"},
+                {providerId: "browser", url: FixtureUrl + "/second"}])
+            verify(saved.ok)
+            resize(760, 540)
+            host().showBrowserTools("settings")
+            tryCompare(menu(), "opened", true)
+            waitForRendering(stage)
+            const field = tool("feriaHomePageField")
+            field.forceActiveFocus()
+            field.text = FixtureUrl + "/start-here"
+            keyClick(Qt.Key_Return)
+            tryVerify(() => FeriaAccount.browserPreferences.homePage === FixtureUrl + "/start-here")
+            const choice = tool("feriaBrowserStartup")
+            compare(choice.currentText, "New tab")
+            choice.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            tryVerify(() => FeriaAccount.browserPreferences.browserStartup === "home")
+            menu().close()
+            tryCompare(menu(), "visible", false)
+            world.launchBrowser()
+            tryVerify(() => deck.activeBrowser?.documentReady && String(deck.activeBrowser.url) === FixtureUrl + "/start-here", 15000)
+            const home = Sessions.activeId
+            verify(home !== regular)
+            keyClick(Qt.Key_T, Qt.ControlModifier)
+            tryVerify(() => host().newWebTab && Sessions.activeId !== home)
+            verify(deck.activate(regular))
+            tryCompare(deck, "activeBrowser", page)
+            host().showBrowserTools("settings")
+            tryCompare(menu(), "opened", true)
+            choice.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            tryVerify(() => FeriaAccount.browserPreferences.browserStartup === "continue")
+            verify(tool("feriaBrowserPreferences").contentY > 0)
+            shot("startup")
+            keyClick(Qt.Key_Down)
+            tryVerify(() => FeriaAccount.browserPreferences.browserStartup === "group:" + saved.id)
+            compare(choice.currentText, "Group · Morning")
+            menu().close()
+            tryCompare(menu(), "visible", false)
+            world.launchBrowser()
+            tryVerify(() => deck.activeBrowser?.documentReady && String(deck.activeBrowser.url) === FixtureUrl + "/first", 15000)
+            compare(deck.unopenedTabCount, 1)
+            webPage("/private", true)
+            host().showBrowserTools("settings")
+            tryCompare(menu(), "opened", true)
+            verify(!choice.visible)
+            verify(!choice.values.includes("group:" + saved.id))
+        }
+        function test_startupExcludesForms() {
+            webPage("/normal")
+            const page = webPage("/submit")
+            const generation = page.navigationGeneration
+            page.evaluateJavaScript("document.forms[0].target='_self'; document.forms[0].submit()")
+            tryVerify(() => page.navigationGeneration > generation && page.documentReady && !page.loading
+                && String(page.url) === FixtureUrl + "/post", 15000)
+            verify(page.formSubmission)
+            const secret = webPage("/secret", true)
+            verify(secret.profile.offTheRecord)
+            open("/provider")
+            deck.persistTabs()
+            const saved = FeriaAccount.browserTabs
+            verify(!saved.some(row => row.url.includes("secret")))
+            verify(saved.some(row => row.url.endsWith("/post") && !row.resumeOnOpen))
+            const eligible = saved.filter(row => row.resumeOnOpen)
+            compare(eligible.length, 1)
+            compare(eligible[0].url, FixtureUrl + "/normal")
+            verify(eligible[0].selected)
+        }
         function test_browserHome() {
             const id = deck.openWebTab(false, true, FixtureUrl + "/from")
             tryVerify(() => deck.activeBrowser && deck.activeBrowser.documentReady, 20000)

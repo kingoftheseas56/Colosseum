@@ -55,7 +55,15 @@ int main(int argc, char **argv) {
               "No runtime handles, progress or duplicate bookmarks");
         check(library.saveBrowserGroup(generation, id, "Evenings", {page, page}).value("saved") == 2,
               "An explicit update can preserve duplicate tabs");
+        check(!library.setBrowserPreference("browserStartup", true)
+              && !library.setBrowserPreference("browserStartup", "https://a.example/")
+              && !library.setBrowserPreference("browserStartup", "group:5102bc49-9ef4-4c22-b660-13da08497b70")
+              && library.setBrowserPreference("browserStartup", "group:" + id),
+              "Startup can only reference this account's saved group");
         library.setStoragePath(temp.filePath("other-groups.json"));
+        check(!library.browserPreferences().contains("browserStartup")
+              && !library.setBrowserPreference("browserStartup", "group:" + id),
+              "Startup settings stay with the selected account");
         check(library.savedBrowserGroups().isEmpty()
               && !library.saveBrowserGroup(generation, {}, "Wrong account", {page}).value("ok").toBool(),
               "Profile switch isolates saved groups and rejects late writes");
@@ -65,8 +73,10 @@ int main(int argc, char **argv) {
               && library.savedBrowserGroups().constFirst().toMap().value("tabs").toList().size() == 2,
               "Named snapshots survive reopening the profile");
         check(!library.removeBrowserGroup(generation, id)
+              && library.browserPreferences().value("browserStartup").toString() == "group:" + id
               && library.removeBrowserGroup(library.browserGeneration(), id)
               && library.savedBrowserGroups().isEmpty(), "Only the current profile can remove its saved group");
+        check(!library.browserPreferences().contains("browserStartup"), "Removing a group clears its startup choice");
     }
     {
         FeriaAccountStore library;

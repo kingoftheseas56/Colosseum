@@ -35,6 +35,115 @@ Item {
             verify(scene.deck !== null)
             tryCompare(scene.deck, "ready", true)
         }
+        function eligible(path, selected) {
+            return Object.assign(saved(path, "browser"), {resumeOnOpen: true, selected: !!selected,
+                                 mode: "browser", tabGroup: "Last session"})
+        }
+        function test_explicitLaunchLoadsSelectedPageOnly() {
+            verify(FeriaAccount.setBrowserPreference("browserStartup", "continue"))
+            verify(FeriaAccount.saveBrowserRestoreOffers([eligible("/old-failed")]))
+            create([eligible("/first"), Object.assign(eligible("/focus", true), {pinned: true}),
+                    eligible("/first"), saved("/manual", "browser"), saved("/provider"),
+                    eligible("/sign-in"), eligible("/?code=xyz"),
+                    Object.assign(eligible("/secret"), {privateBrowsing: true})])
+            wait(150)
+            compare(Sessions.browsers().length, 0)
+            compare(scene.deck.startupIds.length, 3)
+            compare(scene.deck.restorableTabCount, 6)
+            verify(scene.deck.launchBrowser())
+            const rows = Sessions.browsers()
+            compare(rows.length, 3)
+            verify(rows.every(row => row.target.providerId === "browser" && !row.target.privateBrowsing))
+            const chosen = Sessions.get(Sessions.activeId)
+            compare(chosen.target.url, FixtureUrl + "/focus")
+            compare(chosen.target.tabGroup, "Last session")
+            verify(chosen.target.pinned)
+            tryCompare(scene.deck, "restorableTabCount", 5, 15000)
+            tryCompare(scene.deck, "unopenedTabCount", 2)
+            tryCompare(FeriaBrowserPolicy, "runtimeViewCount", 1)
+            compare(FeriaAccount.browserHistory.length, 1)
+            const peers = rows.filter(row => row.id !== chosen.id)
+            verify(peers[0].id !== peers[1].id && peers[0].target.url === peers[1].target.url)
+            verify(scene.deck.launchBrowser())
+            compare(Sessions.activeId, chosen.id)
+            compare(Sessions.browsers().length, 3)
+            verify(scene.deck.activate(peers[1].id))
+            tryCompare(scene.deck, "restorableTabCount", 4, 15000)
+            tryCompare(scene.deck, "unopenedTabCount", 1)
+            scene.deck.persistTabs()
+            const next = FeriaAccount.browserTabs
+            compare(next.length, 3)
+            verify(next.every(row => row.resumeOnOpen))
+            compare(next.filter(row => row.selected).length, 1)
+            compare(next.find(row => row.selected).restoreId, peers[1].id)
+            verify(next.some(row => row.restoreId === peers[0].target.restoreId))
+            verify(scene.deck.restoreSource.some(row => row.url === FixtureUrl + "/old-failed"))
+            verify(scene.deck.restoreSource.some(row => row.url === FixtureUrl + "/provider"))
+        }
+        function test_unchangedPagesCanContinueOnSuccessiveRuns() {
+            verify(FeriaAccount.setBrowserPreference("browserStartup", "continue"))
+            create([eligible("/same", true)])
+            const account = "restore-v1-" + serial
+            for (let i = 0; i < 3; ++i) {
+                compare(scene.deck.startupIds.length, 1)
+                verify(scene.deck.launchBrowser())
+                tryCompare(scene.deck, "restorableTabCount", 0, 15000)
+                compare(String(scene.deck.activeBrowser.url), FixtureUrl + "/same")
+                scene.deck.persistTabs()
+                const nextId = Sessions.activeId
+                compare(FeriaAccount.browserTabs[0].restoreId, nextId)
+                scene.deck.startQuiescence(false)
+                tryCompare(scene.deck, "quiescing", false, 15000)
+                Fixture.switchProfile("alternate-" + serial)
+                tryCompare(scene.deck, "ready", true, 15000)
+                compare(scene.deck.startupIds.length, 0)
+                Fixture.switchProfile(account)
+                tryCompare(scene.deck, "ready", true, 15000)
+                compare(scene.deck.startupIds[0], nextId)
+                compare(scene.deck.restorableTabCount, 1)
+                compare(Sessions.browsers().length, 0)
+            }
+        }
+        function test_privateLaunchDoesNotConsumeStartup() {
+            verify(FeriaAccount.setBrowserPreference("browserStartup", "continue"))
+            create([eligible("/normal", true)])
+            const privateId = scene.deck.openWebTab(true, true, FixtureUrl + "/secret")
+            verify(!!privateId)
+            tryVerify(() => scene.deck.activeBrowser?.documentReady, 15000)
+            scene.deck.persistTabs()
+            compare(FeriaAccount.browserTabs.length, 0)
+            compare(scene.deck.restorableTabCount, 1)
+            verify(scene.deck.launchBrowser())
+            verify(Sessions.activeId !== privateId)
+            tryCompare(scene.deck, "restorableTabCount", 0, 15000)
+            compare(String(scene.deck.activeBrowser.url), FixtureUrl + "/normal")
+            verify(!scene.deck.activeBrowser.profile.offTheRecord)
+            compare(Sessions.browsers().length, 2)
+        }
+        function test_dismissedAndLegacyPagesStayParked() {
+            verify(FeriaAccount.setBrowserPreference("browserStartup", "continue"))
+            create([saved("/legacy", "browser"), eligible("/dismissed", true)])
+            verify(scene.deck.dismissRestoreTabs("browser"))
+            verify(scene.deck.launchBrowser())
+            compare(Sessions.browsers().length, 1)
+            compare(Sessions.get(Sessions.activeId).target.url, "about:blank")
+            compare(scene.deck.restorableTabCount, 0)
+        }
+        function test_startupGroupWithoutAnActiveTab() {
+            const result = FeriaAccount.saveBrowserGroup(FeriaAccount.browserGeneration, "", "Evening",
+                [saved("/one", "browser"), saved("/two", "browser")])
+            verify(result.ok)
+            verify(FeriaAccount.setBrowserPreference("browserStartup", "group:" + result.id))
+            create([])
+            compare(Sessions.browsers().length, 0)
+            verify(scene.deck.launchBrowser())
+            tryVerify(() => scene.deck.activeBrowser?.documentReady, 15000)
+            compare(String(scene.deck.activeBrowser.url), FixtureUrl + "/one")
+            compare(Sessions.browsers().length, 2)
+            compare(scene.deck.unopenedTabCount, 1)
+            verify(scene.deck.launchBrowser())
+            compare(Sessions.browsers().length, 2)
+        }
         function test_failedLoadKeepsOfferAndRetryReusesSpace() {
             create([saved("/broken")])
             compare(scene.deck.restorableTabCount, 1)

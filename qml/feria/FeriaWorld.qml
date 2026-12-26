@@ -21,6 +21,10 @@ Item {
         if (!browserDeck || !browserDeck.ready || !browserDeck.openWebTab(privateMode, true))
             setToast("Wait for the browser to finish closing.")
     }
+    function launchBrowser() {
+        if (!browserDeck || !browserDeck.launchBrowser())
+            setToast("The browser couldn’t open. Try again after pending tabs have closed.")
+    }
     Shortcut {
         sequences: ["Ctrl+T", "Ctrl+L"]
         enabled: shell.visible && shell.lifecycleActive && !!shell.browserDeck && !shell.browserSuppressed

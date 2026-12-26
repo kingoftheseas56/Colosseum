@@ -13,6 +13,8 @@ Flickable {
     required property var preferences
     required property int savedTabCount
     required property string currentUrl
+    property bool webSettings: false
+    readonly property var startupGroups: webSettings && accountStore ? accountStore.savedBrowserGroups || [] : []
     property int folderGeneration: -1
     property int generation: -1
     property var dictionaries: []
@@ -34,9 +36,10 @@ Flickable {
     function reveal(item) {
         if (!visible || !item.activeFocus) return
         const y = item.mapToItem(body, 0, 0).y
+        const bottom = y + item.height + 4 + (item === startup ? startupDetail.implicitHeight + 10 : 0)
         if (y < contentY) contentY = Math.max(0, y - 4)
-        else if (y + item.height + 4 > contentY + height)
-            contentY = Math.min(Math.max(0, contentHeight - height), y + item.height + 4 - height)
+        else if (bottom > contentY + height)
+            contentY = Math.min(Math.max(0, contentHeight - height), bottom - height)
     }
     onVisibleChanged: {
         if (visible) {
@@ -321,6 +324,7 @@ Flickable {
         Toggle { objectName: "feriaAlwaysTabs"; text: "Show the tab strip with a single browser tab"; key: "alwaysShowTabs" }
         Toggle { objectName: "feriaVerticalTabs"; text: "Show tabs on the left when space allows (Ctrl+Alt+V)"; key: "verticalTabs" }
         Toggle { objectName: "feriaAlwaysBookmarks"; text: "Show bookmarks bar"; key: "bookmarksBar" }
+        Heading { text: "Home and startup" }
         LabelText { text: "Browser home page  ·  Alt+Home" }
         RowLayout {
             Layout.fillWidth: true
@@ -339,6 +343,41 @@ Flickable {
                 onClicked: homeField.text = settings.currentUrl
             }
             ActionButton { objectName: "feriaSaveHomePage"; text: "Save"; onClicked: settings.saveHome() }
+        }
+        RowLayout {
+            visible: settings.webSettings
+            Layout.fillWidth: true
+            LabelText { text: "Open browser"; Layout.preferredWidth: 160 }
+            Picker {
+                id: startup
+                objectName: "feriaBrowserStartup"
+                label: "When I choose Open browser on Feria home"
+                key: "browserStartup"
+                model: ["New tab", "Home page", "Continue where I left off"]
+                    .concat(settings.startupGroups.map(row => "Group · " + row.name))
+                values: ["blank", "home", "continue"].concat(settings.startupGroups.map(row => "group:" + row.id))
+            }
+        }
+        LabelText {
+            id: startupDetail
+            visible: settings.webSettings
+            onImplicitHeightChanged: if (startup && startup.activeFocus) Qt.callLater(settings.reveal, startup)
+            Layout.fillWidth: true
+            color: theme.inkDim
+            wrapMode: Text.Wrap
+            elide: Text.ElideNone
+            text: {
+                const selected = settings.preferences.browserStartup || "blank"
+                let detail = ""
+                if (selected === "continue")
+                    detail = "Return to the last regular tab or reopen eligible pages from the previous session. Private tabs, provider apps, sign-ins and submitted forms are excluded."
+                else if (selected === "home")
+                    detail = settings.preferences.homePage ? "Open your saved home page." : "Save an address above to open your home page."
+                else if (selected.startsWith("group:"))
+                    detail = "Open the saved group and load its other pages when selected."
+                else detail = "Open a fresh tab. Save a tab group to add it to this list."
+                return detail + " Ctrl+T always opens a new tab."
+            }
         }
         Heading { text: "Downloads" }
         RowLayout {

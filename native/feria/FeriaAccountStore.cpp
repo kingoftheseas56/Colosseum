@@ -124,6 +124,9 @@ bool validPreference(const QString &key, const QVariant &value) {
     if (type == QMetaType::QString) {
         const auto text = value.toString();
         if (key == "searchEngine") return FeriaSearch::find(text) != nullptr;
+        if (key == "browserStartup")
+            return text == "blank" || text == "home" || text == "continue"
+                || (text.startsWith("group:") && text.size() <= 44 && !QUuid(text.mid(6)).isNull());
         if (key == "blockedHosts")
             return text.size() <= 4096 && FeriaRequestRules::valid(text.split(' ', Qt::SkipEmptyParts));
         if (key == "readerTheme") return QStringList{"paper", "sepia", "night"}.contains(text);
@@ -154,11 +157,20 @@ bool validPreference(const QString &key, const QVariant &value) {
     return false;
 }
 
-QVariantMap validatedBrowserPreferences(const QVariantMap &stored) {
+bool availableStartup(const QString &option, const QVariantList &groups) {
+    if (!option.startsWith("group:")) return true;
+    const auto id = option.mid(6);
+    for (const auto &group : groups)
+        if (group.toMap().value("id").toString() == id) return true;
+    return false;
+}
+
+QVariantMap validatedBrowserPreferences(const QVariantMap &stored, const QVariantList &groups) {
     QVariantMap result{{"restoreTabs", false}, {"freezeBackground", true},
                        {"alwaysShowTabs", true}, {"searchEngine", "duckduckgo"}};
     for (auto it = stored.cbegin(); it != stored.cend(); ++it)
         if (validPreference(it.key(), it.value())) result.insert(it.key(), it.value());
+    if (!availableStartup(result.value("browserStartup").toString(), groups)) result.remove("browserStartup");
     QVariantMap shortcuts;
     const auto saved = stored.value("siteSearches").toMap();
     for (auto it = saved.cbegin(); it != saved.cend() && shortcuts.size() < 24; ++it)
@@ -186,6 +198,15 @@ QVariantList validatedBrowserDescriptors(const QVariantList &descriptors) {
         const auto url = browserUrl(inputUrl.toString(), true);
         if (url.isEmpty() || url.size() > 8192) continue;
         QVariantMap row{{"url", url}, {"providerId", provider}};
+        // Eligibility is opt-in, distinct from a manual restore offer. Older
+        // snapshots lack the form and navigation checks, so require a gesture.
+        const auto eligible = descriptor.value("resumeOnOpen");
+        if (provider.toString() == "browser" && eligible.metaType().id() == QMetaType::Bool
+            && eligible.toBool() && QUrl(inputUrl.toString()).userInfo().isEmpty()) {
+            row.insert("resumeOnOpen", true);
+            const auto selected = descriptor.value("selected");
+            if (selected.metaType().id() == QMetaType::Bool && selected.toBool()) row.insert("selected", true);
+        }
         const auto pinned = descriptor.value("pinned");
         if (pinned.metaType().id() == QMetaType::Bool && pinned.toBool()) row.insert("pinned", true);
         const auto group = descriptor.value("tabGroup");
@@ -309,7 +330,8 @@ void FeriaAccountStore::setStoragePath(const QString &path) {
                 m_state.insert("browserTabs", validatedBrowserDescriptors(m_state.value("browserTabs").toList()));
                 m_state.insert("savedBrowserGroups", validatedGroups(m_state.value("savedBrowserGroups").toList()));
                 m_state.insert("browserRestoreOffers", validatedBrowserDescriptors(m_state.value("browserRestoreOffers").toList()));
-                m_state.insert("browserPreferences", validatedBrowserPreferences(m_state.value("browserPreferences").toMap()));
+                m_state.insert("browserPreferences", validatedBrowserPreferences(
+                    m_state.value("browserPreferences").toMap(), savedBrowserGroups()));
                 m_state.insert("browserSites", validatedBrowserSites(m_state.value("browserSites").toMap()));
                 m_state.insert("browserHistory", uniqueBrowserHistory(m_state.value("browserHistory").toList()));
             }
@@ -370,12 +392,17 @@ bool FeriaAccountStore::removeBrowserGroup(int generation, const QString &id) {
     if (!groups.removeIf([&id](const QVariant &item) { return item.toMap().value("id") == id; })) return false;
     auto state = m_state;
     state.insert("savedBrowserGroups", groups);
+    auto preferences = browserPreferences();
+    if (preferences.value("browserStartup").toString() == "group:" + id) {
+        preferences.remove("browserStartup");
+        state.insert("browserPreferences", preferences);
+    }
     return commit(state);
 }
 QVariantList FeriaAccountStore::browserRestoreOffers() const { return m_state.value("browserRestoreOffers").toList(); }
 QVariantList FeriaAccountStore::browserDownloadHistory() const { return m_state.value("browserDownloadHistory").toList(); }
 QVariantMap FeriaAccountStore::browserPreferences() const {
-    return validatedBrowserPreferences(m_state.value("browserPreferences").toMap());
+    return validatedBrowserPreferences(m_state.value("browserPreferences").toMap(), savedBrowserGroups());
 }
 
 QVariantList FeriaAccountStore::searchBrowserBookmarks(const QString &query, int limit) const {
@@ -685,6 +712,7 @@ bool FeriaAccountStore::setBrowserShortcut(int generation, const QString &keywor
 
 bool FeriaAccountStore::setBrowserPreference(const QString &key, const QVariant &value) {
     if (key == "downloadFolder") return false; // only the generation-bound folder picker
+    if (key == "browserStartup" && !availableStartup(value.toString(), savedBrowserGroups())) return false;
     auto next = value;
     if (key == "siteLanguages" && value.metaType().id() == QMetaType::QString) {
         if (value.toString().size() > 160 || value.toString().contains(QRegularExpression("[\\x00-\\x1f\\x7f]")))

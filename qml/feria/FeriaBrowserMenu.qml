@@ -848,6 +848,7 @@ Dialog {
             }
             FeriaBrowserSettings {
                 objectName: "feriaBrowserPreferences"
+                webSettings: root.providerId === "browser" && !root.privateBrowsing
                 onSitesRequested: root.section = "sites"
                 sitesAvailable: !!(root.deck && root.deck.activeBrowser && root.deck.activeBrowser.profile)
                 accountStore: root.accountStore

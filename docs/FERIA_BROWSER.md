@@ -4,6 +4,16 @@ Open **Feria → Open browser** or press **Ctrl+T** on Feria home. Type an addre
 
 This guide covers a development build with Feria enabled. The release switch stays separate.
 
+## Opening the browser
+
+From a regular web tab, go to **Settings → Home and startup**. Choose what **Open browser** on Feria home does. **Ctrl+T** still opens a fresh tab. Starting Colosseum leaves the pages parked.
+
+- **New tab** is the default. **Home page** opens the address you saved for Alt+Home.
+- **Continue where I left off** returns to the most recent regular browser tab if one is still open. Otherwise it restores eligible pages from the previous run and focuses the most recently used one. The remaining pages wait for you to select them.
+- Choose a **saved group** to start with its current list of pages. Removing that group returns the choice to New tab.
+
+This follows [Chrome’s startup choices](https://support.google.com/chrome/answer/95314?hl=en&co=GENIE.Platform%3DDesktop). Feria saves addresses, names, tab groups and pins. Private tabs, provider spaces, detected sign-in links, submitted forms and pop-ups are excluded from automatic startup. An older session or failed page can still appear under **Restore previous tabs**. Reopening loads an address from scratch. It cannot recover unsaved work or a form body.
+
 ## Working with pages
 
 | Action | Keys or control |

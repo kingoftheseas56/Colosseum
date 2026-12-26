@@ -30,7 +30,10 @@ Item {
         return true
     }
     property bool privateProfileRetiring: false
-    property bool restoredProfile: false
+    // Record only the last run's eligible IDs before a provider, private tab
+    // or fresh Ctrl+T replaces the snapshot. Never load pages on app start.
+    property int startupGeneration: -1
+    property var startupIds: []
     readonly property var restoreSource: accountStore ? (accountStore.browserRestoreOffers || []) : []
     readonly property int restorableTabCount: restoreSource.length
     property string snapshotRoot: ""
@@ -190,12 +193,35 @@ Item {
         else regularDownloads.openPanel()
     }
     function tabDescriptors() {
-        return sessions.browsers().map(function(record) {
+        let recent = null, order = -1
+        const tabs = sessions.browsers().map(function(record) {
             var descriptor = Object.assign({}, record.target)
-            descriptor.title = record.title
+            // Older and as-yet unvisited offers may not have a title.
+            descriptor.title = String(record.title || descriptor.url || "").slice(0, 300)
             descriptor.restoreId = descriptor.restoreId || record.id
+            delete descriptor.selected
+            delete descriptor.resumeOnOpen
+            const item = entries[record.id]
+            if (descriptor.providerId !== "browser" || descriptor.privateBrowsing || !item
+                    || item.initialWindowRequest || item.retiring || item.closePending
+                    || !policy.canReloadAutomatically(descriptor.url)) return descriptor
+            const page = item.browser
+            // Keep manual recovery separate from the pages that may reopen
+            // by preference. Never promote a pending or form-originated visit.
+            if (!item.deferred && (!page || !item.mainLoadSucceeded || !page.documentReady
+                    || page.rendererLost || page.formSubmission || page.replacementLoadPending
+                    || page.loading || String(page.url) !== String(descriptor.url))) return descriptor
+            descriptor.resumeOnOpen = true
+            // A successfully resumed visit belongs to a new session even
+            // when its URL and title didn't change. Keeping the consumed
+            // offer ID can make the next run look like a dismissed snapshot.
+            if (!item.deferred && !item.restoreOfferId) descriptor.restoreId = record.id
+            const used = record.browserUseOrder || 0
+            if (!recent || used > order) { recent = descriptor; order = used }
             return descriptor
         })
+        if (recent) recent.selected = true
+        return tabs
     }
     function persistTabs() {
         if (ready && !quiescing && captureRestoreSource()) accountStore.saveBrowserTabs(tabDescriptors())
@@ -204,6 +230,11 @@ Item {
     function captureRestoreSource() {
         if (!ready || !accountStore) return false
         var captured = accountStore.captureBrowserRestoreOffers()
+        if (captured && startupGeneration !== accountStore.browserGeneration) {
+            startupGeneration = accountStore.browserGeneration
+            startupIds = (accountStore.browserTabs || []).filter(row => row.providerId === "browser"
+                && row.resumeOnOpen === true).map(row => row.restoreId)
+        }
         if (!captured)
             message("", "Could not prepare previous spaces. The saved snapshot is still available.")
         return captured
@@ -428,9 +459,10 @@ Item {
         return Object.keys(entries).filter(id => entries[id].deferred
             && !!entries[id].descriptor.privateBrowsing === !!activeEntry.descriptor.privateBrowsing).length
     }
-    function openPageGroup(name, pages, generation) {
-        if (!ready || generation !== accountStore.browserGeneration || !activeEntry
-                || activeEntry.descriptor.privateBrowsing || closeQueue.busy || embeddedConsent
+    function openPageGroup(name, pages, generation, fromHome) {
+        if (!ready || generation !== accountStore.browserGeneration
+                || (!fromHome && (!activeEntry || activeEntry.descriptor.privateBrowsing))
+                || closeQueue.busy || embeddedConsent
                 || !pages.length || pages.length > 50) return false
         const group = name.trim().replace(/\s+/g, " ").slice(0, 64)
         if (!group) return false
@@ -734,30 +766,47 @@ Item {
         }
         else { if (id) sessions.close(id); message(sourceId, "Could not open the new tab") }
     }
-    function restoreTabs(provider) {
-        if (!ready || !captureRestoreSource()) return
+    function restoreTabs(provider, startup) {
+        if (!ready || !captureRestoreSource() || closeQueue.busy || embeddedConsent) return false
         provider = provider || (activeEntry ? activeEntry.descriptor.providerId : "")
         var saved = restoreSource.filter(function(row) { return !provider || row.providerId === provider })
+        const generation = accountStore.browserGeneration
+        if (startup) {
+            if (generation !== startupGeneration || provider !== "browser") return false
+            // Offers can include older failed pages. Open only the matching
+            // recent snapshot, in its own order, and consume this attempt once.
+            const byId = new Map(saved.filter(row => row.resumeOnOpen === true).map(row => [row.restoreId, row]))
+            saved = startupIds.map(id => byId.get(id)).filter(row => row && policy.canReloadAutomatically(row.url))
+            startupIds = []
+        }
         var existing = sessions.browsers().slice()
         var used = ({})
         var last = ""
-        restoredProfile = true
+        let selected = ""
         for (var descriptor of saved) {
+            if (!ready || generation !== accountStore.browserGeneration) return false
             var candidates = existing.filter(function(record) {
                 return !used[record.id] && !record.target.privateBrowsing
                     && record.target.providerId === descriptor.providerId
             })
             var match = candidates.find(function(record) { return record.target.restoreId === descriptor.restoreId })
                 || candidates.find(function(record) { return !record.target.restoreId && record.target.url === descriptor.url })
-            var id = match ? match.id : sessions.openBrowser(descriptor, true, false, false)
+            const target = Object.assign({}, descriptor)
+            delete target.resumeOnOpen
+            delete target.selected
+            if (provider === "browser") target.deferUntilSelected = true
+            var id = match ? match.id : sessions.openBrowser(target, true, false, false)
             var entry = entries[id]
-            if (!entry || !entry.browser) continue
+            if (!entry || entry.closePending || entry.retiring || (!entry.browser && !entry.deferred)) continue
             last = id; used[id] = true
+            if (descriptor.selected) selected = id
             entry.restoreOfferId = descriptor.restoreId
             if (entry.mainLoadSucceeded) completeRestore(entry)
-            else if (match && !entry.browser.loading) reload(id)
+            else if (match && entry.browser && !entry.browser.loading) reload(id)
         }
-        if (last) sessions.switchTo(last)
+        if (!last) return false
+        sessions.switchTo(selected || last)
+        return sessions.activeId === (selected || last)
     }
     function reopenClosedSpace(provider, recordId) {
         if (!ready || !provider || (activeEntry && activeEntry.descriptor.privateBrowsing)) return ""
@@ -778,10 +827,26 @@ Item {
     function restoreClosedTab() {
         return activeEntry ? reopenClosedSpace(activeEntry.descriptor.providerId) : ""
     }
-    function considerRestore() {
-        if (!ready || restoredProfile) return
-        restoredProfile = true
-        // Previous spaces remain parked as offers until an explicit app action.
+    function launchBrowser() {
+        if (!ready || closeQueue.busy || embeddedConsent) return false
+        const prefs = accountStore.browserPreferences || {}
+        const option = prefs.browserStartup || "blank"
+        if (option === "continue") {
+            // Return to the most recently used regular tab if already open.
+            const running = sessions.browsers().filter(row => row.target.providerId === "browser"
+                && !row.target.privateBrowsing && entries[row.id] && !entries[row.id].closePending)
+            if (running.length) {
+                running.sort((a,b) => (b.browserUseOrder || 0) - (a.browserUseOrder || 0))
+                return activate(running[0].id)
+            }
+            if (restoreTabs("browser", true)) return true
+        } else if (option === "home" && prefs.homePage && policy.canReloadAutomatically(prefs.homePage)) {
+            return !!openWebTab(false, true, prefs.homePage)
+        } else if (option.startsWith("group:")) {
+            const group = accountStore.savedBrowserGroups.find(row => row.id === option.slice(6))
+            if (group) return openPageGroup(group.name, group.tabs, accountStore.browserGeneration, true)
+        }
+        return !!openWebTab(false, true)
     }
 
     Component {
@@ -1044,9 +1109,9 @@ Item {
         function onBrowserSitesChanged() { deck.configureFilter(deck.sharedProfile) }
         function onProfileChanged() {
             snapshotTimer.stop()
-            deck.restoredProfile = false
+            deck.startupIds = []
+            deck.startupGeneration = -1
             deck.captureRestoreSource()
-            Qt.callLater(deck.considerRestore)
         }
     }
     Connections {
@@ -1073,7 +1138,6 @@ Item {
         if (consentSurface && !consentPresentation) attachConsentSurface(consentSurface)
         captureRestoreSource()
         syncSessions()
-        Qt.callLater(considerRestore)
     }
     onReadyChanged: if (ready) initializeRuntime()
     Component.onCompleted: { initializeRuntime() }
