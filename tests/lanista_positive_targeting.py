@@ -6,9 +6,9 @@ from lanista_live import LanistaPlayback, LanistaError
 def run():
     scene = Path(__file__).with_name("lanista_targeting.qml").resolve()
     with LanistaPlayback(media_root=scene.parent, qml=scene) as app:
-        def refused(target, code):
+        def refused(target, code, **payload):
             try:
-                app._call("ui-click", target=target)
+                app._call("ui-click", target=target, **payload)
             except LanistaError as error:
                 assert error.code == code, error
             else:
@@ -19,7 +19,13 @@ def run():
 
         refused("duplicate", "AMBIGUOUS_TARGET")
         refused("under", "TARGET_OBSTRUCTED")
+        refused("under", "TARGET_OBSTRUCTED", button="right")
+        refused("cover", "BAD_BUTTON", button="other")
         observe("idle")
+        app._call("ui-click", target="cover", button="right")
+        observe("context")
+        app._call("ui-click", target="under", button="middle")
+        observe("middle")
         app._call("ui-click", target="cover")
         observe("cover")
         choices = [item["handle"] for item in app._call("ui-snapshot")["elements"]

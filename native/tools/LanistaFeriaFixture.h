@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QDir>
+#include <QDataStream>
+#include <QFile>
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -38,7 +40,17 @@ public:
         m_ready.acquire();
         if (!m_port) return false;
         auto data = QJsonDocument(steps).toJson(QJsonDocument::Compact);
-        data.replace("{{FERIA_ORIGIN}}", "http://127.0.0.1:" + QByteArray::number(m_port));
+        const QByteArray origin = "http://127.0.0.1:" + QByteArray::number(m_port);
+        if (data.contains("{{FERIA_BOOKMARKS}}")) {
+            QFile file(m_folder.filePath(QStringLiteral("bookmarks.html")));
+            const QByteArray html = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p><DT><H3>Lakes</H3>"
+                "<DL><p><DT><A HREF=\"" + origin + "/edition\">Newspaper</A>"
+                "<DT><A HREF=\"" + origin + "/reading\">Lake shore</A></DL></DL>\n";
+            if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly) || file.write(html) != html.size()
+                    || !file.flush()) return false;
+            data.replace("{{FERIA_BOOKMARKS}}", QUrl::fromLocalFile(file.fileName()).toEncoded());
+        }
+        data.replace("{{FERIA_ORIGIN}}", origin);
         data.replace("{{FERIA_FOLDER}}", QUrl::fromLocalFile(m_folder.path()).toEncoded());
         const auto expanded = QJsonDocument::fromJson(data).array();
         if (expanded.size() != steps.size()) return false;
@@ -58,7 +70,7 @@ public:
     }
 
 private:
-    static QByteArray response(const QByteArray &request)
+    static QByteArray response(const QByteArray &request, quint16 port)
     {
         const auto line = request.first(request.indexOf('\n')).trimmed();
         const bool book = line == "GET /reading HTTP/1.1";
@@ -70,7 +82,8 @@ private:
             const QByteArray title = book ? "A walk by the lake" : "Evening edition";
             header += "Content-Type: text/html; charset=utf-8\r\n";
             body = "<!doctype html><html lang=en><meta charset=utf-8><title>" + title
-                + "</title><main><article><h1>" + title + "</h1>"
+                + "</title><style>@media print{a:first-of-type{display:block;break-before:page}}</style>"
+                  "<main><article><h1>" + title + "</h1>"
                 "<p>At the edge of the lake, a pair of herons settled among the reeds. "
                 "Clouds slipped away from the hill behind them and the wind dropped. "
                 "On the far bank, a narrow trail followed the trees into a small fishing village.</p>"
@@ -81,6 +94,36 @@ private:
                 "of newspapers all the way from the city. We traded our last apples for a copy "
                 "and read it on the slow journey across the water.</p>"
                 "</article></main><a href=/edition>Next</a> <a href=/download>Download</a></html>";
+        } else if (line == "GET /media HTTP/1.1") {
+            // Local silence with a real media clock. Publish observed events
+            // as the document title so the journey checks the underlying tab.
+            QByteArray wav;
+            QDataStream out(&wav, QIODevice::WriteOnly);
+            out.setByteOrder(QDataStream::LittleEndian);
+            constexpr int size = 4 * 8000 * 2;
+            out.writeRawData("RIFF", 4);
+            out << quint32(36 + size);
+            out.writeRawData("WAVEfmt ", 8);
+            out << quint32(16) << quint16(1) << quint16(1) << quint32(8000)
+                << quint32(16000) << quint16(2) << quint16(16);
+            out.writeRawData("data", 4);
+            out << quint32(size);
+            wav.append(QByteArray(size, '\0'));
+            header += "Content-Type: text/html; charset=utf-8\r\n";
+            body = "<!doctype html><title>Silent player</title><audio controls loop preload=auto "
+                "onplaying=\"document.title='Playing'\" onpause=\"document.title='Paused'\" "
+                "onratechange=\"document.title='Speed '+this.playbackRate\" "
+                "src=\"data:audio/wav;base64," + wav.toBase64() + "\"></audio>";
+        } else if (line == "GET /resources HTTP/1.1") {
+            // A second loopback host makes a third-party script request. The
+            // journey must prove the script works before enabling the filter.
+            header += "Content-Type: text/html; charset=utf-8\r\n";
+            body = "<!doctype html><title>Loading script</title><p>Resource controls</p>"
+                "<script src=\"http://localhost:" + QByteArray::number(port) + "/check.js\" "
+                "onerror=\"document.title='Script unavailable'\"></script>";
+        } else if (line == "GET /check.js HTTP/1.1") {
+            header += "Content-Type: application/javascript\r\n";
+            body = "document.title='Script loaded'";
         } else if (download) {
             header += "Content-Type: text/plain\r\nContent-Disposition: attachment; filename=chapter.txt\r\n";
             body = "Chapter one.\n";
@@ -108,7 +151,7 @@ private:
                 connect(socket, &QTcpSocket::readyRead, socket, [socket] {
                     if (socket->state() != QAbstractSocket::ConnectedState
                         || !socket->peek(16384).contains("\r\n\r\n")) return;
-                    socket->write(response(socket->readAll()));
+                    socket->write(response(socket->readAll(), socket->localPort()));
                     socket->disconnectFromHost();
                 });
             }

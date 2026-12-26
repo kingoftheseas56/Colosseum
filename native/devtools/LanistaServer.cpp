@@ -213,37 +213,39 @@ QQuickItem* walkNamed(QQuickItem* item, const QString& name, bool& ambiguous)
 
 // Check input-bearing branches painted above the target. Decorative items
 // and hover-only handlers do not obstruct a click.
-bool interceptsPoint(QQuickItem* item, const QPointF& point, bool wheel)
+bool interceptsPoint(QQuickItem* item, const QPointF& point, Qt::MouseButton button)
 {
+    const bool wheel = button == Qt::NoButton;
     if (!item->isVisible() || !item->isEnabled()) return false;
     const bool inside = item->contains(item->mapFromScene(point));
     if (!inside && item->clip()) return false;
     if (inside) {
         if (wheel && item->inherits("QQuickFlickable"))
             return true;
-        // A plain Item with a TapHandler can report all mouse buttons even
-        // when the handler accepts only Back. In Main.qml that item spans
-        // the window above every page. Check the handler's own button mask
-        // before treating its passive parent as a left-click target.
+        // A TapHandler can register all buttons on a decorative parent even
+        // when it handles only Back (the window-wide gesture in Main.qml)
+        // or only left and right. Limit this exception to plain primitives.
+        // Controls and custom items may still accept presses independently.
         bool passiveParent = false;
         for (QObject* child : item->children()) {
             if (!(wheel ? child->inherits("QQuickWheelHandler")
                         : (child->inherits("QQuickTapHandler") || child->inherits("QQuickDragHandler"))))
                 continue;
-            passiveParent = item->metaObject() == &QQuickItem::staticMetaObject;
+            passiveParent = item->metaObject() == &QQuickItem::staticMetaObject
+                || qstrcmp(item->metaObject()->className(), "QQuickRectangle") == 0;
             if (!child->property("enabled").toBool()) continue;
-            if (wheel || (child->property("acceptedButtons").toInt() & Qt::LeftButton)) return true;
+            if (wheel || (child->property("acceptedButtons").toInt() & button)) return true;
         }
-        if (!wheel && !passiveParent && item->acceptedMouseButtons().testFlag(Qt::LeftButton))
+        if (!wheel && !passiveParent && item->acceptedMouseButtons().testFlag(button))
             return true;
     }
     const auto children = item->childItems();
     for (auto* child : children)
-        if (interceptsPoint(child, point, wheel)) return true;
+        if (interceptsPoint(child, point, button)) return true;
     return false;
 }
 
-bool unobstructed(QQuickItem* item, const QPointF& point, bool wheel)
+bool unobstructed(QQuickItem* item, const QPointF& point, Qt::MouseButton button)
 {
     if (!item->isVisible() || !item->isEnabled() || !item->window()->isVisible()
         || !QRectF(QPointF(), item->window()->size()).contains(point)
@@ -258,7 +260,7 @@ bool unobstructed(QQuickItem* item, const QPointF& point, bool wheel)
         for (auto* sibling : siblings) {
             if (sibling == branch) { later = true; continue; }
             if ((sibling->z() > branch->z() || (later && sibling->z() == branch->z()))
-                && interceptsPoint(sibling, point, wheel)) return false;
+                && interceptsPoint(sibling, point, button)) return false;
         }
     }
     return true;
@@ -1947,12 +1949,21 @@ QJsonObject LanistaServer::cmdUiSnapshot(const QJsonObject&)
 // the client names the item, the item hands us the point. The DRIVE gate is
 // enforced centrally in dispatch(); none of these re-check it.
 
-// ui-click: press+release LeftButton at the item's scene center. The window
+// ui-click: press+release at the item's scene center (left by default). The window
 // routes the press to the item under the point and the release to the grabber,
 // so a MouseArea sees a real click (onClicked fires). Drop the release and no
 // click is synthesised — the whole reason both events are sent.
 void LanistaServer::cmdUiClick(const QJsonObject& p, Replier reply) const
 {
+    const QString name = p.contains(QStringLiteral("button")) ? p.value(QStringLiteral("button")).toString()
+                                                              : QStringLiteral("left");
+    Qt::MouseButton button = Qt::LeftButton;
+    if (name == QStringLiteral("right")) button = Qt::RightButton;
+    else if (name == QStringLiteral("middle")) button = Qt::MiddleButton;
+    else if (name != QStringLiteral("left")) {
+        reply.fail("BAD_BUTTON", QStringLiteral("Use left, middle or right."));
+        return;
+    }
     const QString ref = p.value(QStringLiteral("target")).toString();
     bool ambiguous = false;
     QQuickItem* item = resolveTarget(ref, &ambiguous);
@@ -1970,20 +1981,21 @@ void LanistaServer::cmdUiClick(const QJsonObject& p, Replier reply) const
     const QString clickedName = item->objectName();
     const QPointF scenePos =
         item->mapToScene(QPointF(item->width() / 2.0, item->height() / 2.0));
-    if (!unobstructed(item, scenePos, false)) {
+    if (!unobstructed(item, scenePos, button)) {
         reply.fail("TARGET_OBSTRUCTED", ref);
         return;
     }
     const QPointF globalPos = w->mapToGlobal(scenePos.toPoint());
     QMouseEvent press(QEvent::MouseButtonPress, scenePos, globalPos,
-                      Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+                      button, button, Qt::NoModifier);
     press.setTimestamp(m_inputClock.elapsed());
     QCoreApplication::sendEvent(w, &press);
     QMouseEvent release(QEvent::MouseButtonRelease, scenePos, globalPos,
-                        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+                        button, Qt::NoButton, Qt::NoModifier);
     release.setTimestamp(m_inputClock.elapsed());
     QCoreApplication::sendEvent(w, &release);
     reply.reply({{QStringLiteral("clicked"), clickedName},
+                 {QStringLiteral("button"), name},
                  {QStringLiteral("atX"), scenePos.x()},
                  {QStringLiteral("atY"), scenePos.y()}});
 }
@@ -2094,7 +2106,7 @@ void LanistaServer::cmdUiScroll(const QJsonObject& p, Replier reply) const
     }
     const QPointF scenePos = item->mapToScene(
         QPointF(item->width() * xFraction, item->height() * yFraction));
-    if (!unobstructed(item, scenePos, true)) {
+    if (!unobstructed(item, scenePos, Qt::NoButton)) {
         reply.fail("TARGET_OBSTRUCTED", ref);
         return;
     }

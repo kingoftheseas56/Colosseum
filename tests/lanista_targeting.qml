@@ -11,12 +11,19 @@ Window {
     Rectangle {
         x: 20; y: 20; width: 100; height: 80
         objectName: "under"
-        MouseArea { anchors.fill: parent; onClicked: result.text = "under" }
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+            onClicked: mouse => result.text = mouse.button === Qt.MiddleButton ? "middle" : "under"
+        }
     }
     Rectangle {
         x: 20; y: 20; width: 100; height: 80
         objectName: "cover"
-        TapHandler { onTapped: result.text = "cover" }
+        TapHandler {
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onTapped: (point, button) => result.text = button === Qt.RightButton ? "context" : "cover"
+        }
     }
     Repeater {
         model: 2
