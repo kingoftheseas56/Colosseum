@@ -1,5 +1,7 @@
 # Feria Plan
 
+**2026-12-26 browser parity decision.** Hemanth authorized an isolated worktree to pursue the desktop capabilities of Chrome and other Chromium browsers inside Feria’s Qt WebEngine. Browser fundamentals and built-in tools can now proceed alongside the provider experience. This supersedes the earlier implementation hold for this scope. It leaves release availability, the engine choice and the website notification decision unchanged. See the [desktop browser guide](FERIA_BROWSER.md) for controls and limits.
+
 **Current plan, revised 2026-12-06** (installed by Agent 0 (Claude) after the full Codex archive read). This is the one place for Feria's product decisions; every Feria worker reads it first. Reconciled from the previous consolidated plan, all 21 Codex archive slice reports, the separate sidebar hunt, the 22-site check, the Widevine research and read-only checks of master. See EVIDENCE.md for provenance and CODEX_START_HERE.md for the working order.
 
 Hemanth's words are quoted. A later dated decision replaces an earlier one; suggestions, prototypes and worker reports do not become decisions or release claims merely by being recorded. Change this document when Hemanth decides otherwise, recording the date. Evidence snapshot: master and locally tracked origin/master e77b53cf4c2a950f80ed73480ac939dfaca1d712, 2026-12-06; no builds or runtime tests in this handoff.
