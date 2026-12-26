@@ -219,15 +219,23 @@ bool interceptsPoint(QQuickItem* item, const QPointF& point, bool wheel)
     const bool inside = item->contains(item->mapFromScene(point));
     if (!inside && item->clip()) return false;
     if (inside) {
-        if (wheel ? item->inherits("QQuickFlickable") : item->acceptedMouseButtons().testFlag(Qt::LeftButton))
+        if (wheel && item->inherits("QQuickFlickable"))
             return true;
+        // A plain Item with a TapHandler can report all mouse buttons even
+        // when the handler accepts only Back. In Main.qml that item spans
+        // the window above every page. Check the handler's own button mask
+        // before treating its passive parent as a left-click target.
+        bool passiveParent = false;
         for (QObject* child : item->children()) {
             if (!(wheel ? child->inherits("QQuickWheelHandler")
                         : (child->inherits("QQuickTapHandler") || child->inherits("QQuickDragHandler"))))
                 continue;
+            passiveParent = item->metaObject() == &QQuickItem::staticMetaObject;
             if (!child->property("enabled").toBool()) continue;
             if (wheel || (child->property("acceptedButtons").toInt() & Qt::LeftButton)) return true;
         }
+        if (!wheel && !passiveParent && item->acceptedMouseButtons().testFlag(Qt::LeftButton))
+            return true;
     }
     const auto children = item->childItems();
     for (auto* child : children)

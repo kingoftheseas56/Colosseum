@@ -27,4 +27,15 @@ Window {
             TapHandler { onTapped: result.text = "picked" }
         }
     }
+    // Like the full-window mouse Back gesture in Main.qml, this layer lets
+    // normal clicks through. The left-button cover above still intercepts.
+    Item {
+        anchors.fill: parent
+        z: 100000
+        TapHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            acceptedButtons: Qt.BackButton
+            onTapped: result.text = "back"
+        }
+    }
 }
