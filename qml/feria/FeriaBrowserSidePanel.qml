@@ -16,7 +16,8 @@ Rectangle {
     property string section: "Tabs"
     property real preferredWidth: 346
     property bool expanded: false
-    readonly property bool roomy: parent.width >= 840 && parent.height >= 400
+    readonly property real maximumWidth: Math.min(500, parent.width - 480)
+    readonly property bool roomy: maximumWidth >= 320 && parent.height >= 400
     readonly property bool showing: expanded && roomy && !!deck && deck.ready
     signal dismissRequested()
     signal openRequested(string url, bool newTab)
@@ -272,7 +273,7 @@ Rectangle {
         onPressed: event => offset = event.x
         onPositionChanged: event => {
             if (!pressed) return
-            panel.preferredWidth = Math.round(Math.max(310, Math.min(500, panel.parent.width - 510,
+            panel.preferredWidth = Math.round(Math.max(310, Math.min(panel.maximumWidth,
                 panel.width + offset - event.x)))
         }
     }

@@ -1257,6 +1257,11 @@ Item {
             const search = findChild(panel, "feriaPanelSearch")
             search.text = "saved"
             tryCompare(list, "count", 1)
+            resize(800, 640)
+            tryCompare(panel, "width", 320)
+            tryCompare(page, "width", 480)
+            tryVerify(() => Math.abs(js(page, "innerWidth") - page.width) < 2)
+            shot("library-compact")
             resize(780, 640)
             tryCompare(panel, "visible", false)
             tryCompare(page, "width", stage.width)

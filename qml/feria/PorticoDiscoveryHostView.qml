@@ -688,7 +688,7 @@ Item {
         objectName: "feriaSiteSidebarSlot"
         anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
         anchors.topMargin: browserSlot.y
-        width: visible ? Math.min(preferredWidth, root.width - 510) : 0
+        width: visible ? Math.min(preferredWidth, maximumWidth) : 0
         visible: root.webTab && !root.fullScreenActive && showing
         deck: root.retained ? root.controller.browserDeck : null
         accountStore: root.controller.accountStore
@@ -937,7 +937,8 @@ Item {
             }
             FeriaPageToolButton {
                 objectName: "feriaBookmarkPage"
-                visible: root.webTab && !root.newWebTab && root.width >= 780
+                visible: root.webTab && !root.newWebTab && (root.width >= 840 || !siteSidebarSlot.roomy)
+                    && root.width >= 780
                 enabled: /^https?:\/\//i.test(root.currentUrl)
                 readonly property bool saved: {
                     if (!visible || !root.controller.accountStore) return false

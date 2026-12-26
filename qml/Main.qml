@@ -8564,7 +8564,7 @@ Window {
     Loader {
         id: feriaSessionDeck
         parent: dockScene
-        objectName: "feriaSessionDeck"
+        objectName: "feriaSessionDeckLoader"
         active: win.feriaAvailable && !win.feriaComingSoon && win.feriaRuntimeReady
         // Required properties must exist during construction; onLoaded is too late.
         // Defer until the native enabledChanged handler has exposed Feria services.
