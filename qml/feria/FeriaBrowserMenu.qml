@@ -92,6 +92,7 @@ Dialog {
     signal readRequested()
     property bool inspectorAvailable: false
     signal inspectorRequested()
+    signal tasksRequested()
     signal printRequested()
     signal savePageRequested()
     signal downloadsRequested()
@@ -802,6 +803,14 @@ Dialog {
         RowLayout {
             Layout.fillWidth: true
             HubLabel { Layout.fillWidth: true; text: root.statusText; Accessible.name: text }
+            HubButton {
+                objectName: "feriaBrowserTaskManager"
+                visible: !!root.deck && !!root.deck.policy
+                text: "Tab activity"
+                Accessible.name: "Tab activity and task manager (Shift+Escape)"
+                variant: "link"
+                onClicked: { root.close(); root.tasksRequested() }
+            }
             HubButton {
                 objectName: "feriaBrowserNewWindow"
                 visible: root.section === "tabs" && !!root.deck && !!root.deck.openDesktopTab

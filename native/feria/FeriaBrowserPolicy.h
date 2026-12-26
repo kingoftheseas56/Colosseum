@@ -37,6 +37,8 @@ public:
     // The runtime is the one tracker of live engine views and profiles; these
     // remain as the names existing callers use.
     int runtimeViewCount() const { return m_runtime->viewCount(); }
+    Q_INVOKABLE QVariantMap engineVersions() const;
+    Q_INVOKABLE QVariantMap rendererSample(QObject *view) const;
     // This marker is supplied by our patched Qt constructor, not by a version
     // string. Stock 6.11.1 must retain its creation-view lifetime guard.
     Q_INVOKABLE bool independentAdoptionAvailable(QObject *view) const {

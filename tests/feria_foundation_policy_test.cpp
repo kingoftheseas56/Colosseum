@@ -101,6 +101,16 @@ private slots:
         QFETCH(QString, input); FeriaBrowserPolicy policy;
         QVERIFY2(policy.omniboxUrl(input).isEmpty(), qPrintable(input));
     }
+    void engineIdentityAndUnregisteredView() {
+        FeriaBrowserPolicy policy;
+        const auto versions = policy.engineVersions();
+        QVERIFY(!versions.value("webEngine").toString().isEmpty());
+        QVERIFY(!versions.value("chromium").toString().isEmpty());
+        QObject unrelated;
+        unrelated.setProperty("renderProcessPid", 1);
+        QVERIFY(policy.rendererSample(nullptr).isEmpty());
+        QVERIFY(policy.rendererSample(&unrelated).isEmpty());
+    }
     void tabOrganizationPreservesSessions() {
         SessionStore store;
         store.setBrowserProfile("profile");

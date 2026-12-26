@@ -4,6 +4,14 @@
 #include <QLibraryInfo>
 #include <QtWebEngineQuick/QQuickWebEngineProfile>
 #include <QtWebEngineCore/QWebEngineCookieStore>
+#include <QtWebEngineCore/qtwebenginecoreglobal.h>
+#include <QThread>
+#include <QFileInfo>
+#include <chrono>
+#ifdef Q_OS_WIN
+#include <QtCore/qt_windows.h>
+#include <psapi.h>
+#endif
 #include <QRegularExpression>
 #include <QUrlQuery>
 #include <QGuiApplication>
@@ -33,6 +41,53 @@ FeriaBrowserPolicy::FeriaBrowserPolicy(QObject *parent)
             this, &FeriaBrowserPolicy::runtimeViewCountChanged);
     connect(m_runtime, &FeriaBrowserRuntime::profileCountChanged,
             this, &FeriaBrowserPolicy::runtimeProfileCountChanged);
+}
+
+QVariantMap FeriaBrowserPolicy::engineVersions() const
+{
+    return {{"webEngine", QString::fromLatin1(qWebEngineVersion())},
+            {"chromium", QString::fromLatin1(qWebEngineChromiumVersion())},
+            {"securityPatch", QString::fromLatin1(qWebEngineChromiumSecurityPatchVersion())}};
+}
+
+QVariantMap FeriaBrowserPolicy::rendererSample(QObject *view) const
+{
+    // Only sample the renderer reported by a registered WebEngine view.
+    // Renderers can be shared, so these are process values, never per-tab
+    // allocations. No process handle, timer or history survives the call.
+    if (!view || !m_runtime->hasView(view)) return {};
+    const qint64 pid = view->property("renderProcessPid").toLongLong();
+    if (pid <= 0) return {};
+    QVariantMap sample{{"pid", pid}};
+#ifdef Q_OS_WIN
+    if (pid > MAXDWORD) return sample;
+    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(pid));
+    if (!process) return sample;
+    wchar_t image[1024];
+    DWORD length = DWORD(std::size(image));
+    if (QueryFullProcessImageNameW(process, 0, image, &length)) {
+        const QString name = QFileInfo(QString::fromWCharArray(image, int(length))).completeBaseName();
+        const QString expected = QFileInfo(QString::fromLatin1(qWebEngineProcessName())).completeBaseName();
+        if (name.compare(expected, Qt::CaseInsensitive) == 0) {
+            PROCESS_MEMORY_COUNTERS counters{};
+            if (GetProcessMemoryInfo(process, &counters, sizeof(counters)))
+                sample.insert("workingSet", qulonglong(counters.WorkingSetSize));
+            FILETIME start{}, end{}, kernel{}, user{};
+            if (GetProcessTimes(process, &start, &end, &kernel, &user)) {
+                const auto ticks = [](const FILETIME &time) -> quint64 {
+                    return (quint64(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+                };
+                using namespace std::chrono;
+                sample.insert("started", QString::number(ticks(start)));
+                sample.insert("sampleMs", qint64(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count()));
+                sample.insert("cpuMs", double(ticks(kernel) + ticks(user)) / 10000.0);
+                sample.insert("processors", std::max(1, QThread::idealThreadCount()));
+            }
+        }
+    }
+    CloseHandle(process);
+#endif
+    return sample;
 }
 
 QRect FeriaBrowserPolicy::windowWorkArea(QObject *object) const

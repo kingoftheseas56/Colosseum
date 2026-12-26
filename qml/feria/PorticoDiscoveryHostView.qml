@@ -30,12 +30,24 @@ Item {
         onDownloadsRequested: if (deck) deck.showDownloads()
         readerAvailable: readingPane.available
         inspectorAvailable: root.canInspect
+        onTasksRequested: taskPanel.open()
         onInspectorRequested: root.inspect(false)
         onReadRequested: root.readPage()
         onPrivacyRequested: privacyDialog.showData()
         onSavePageRequested: if (root.browserItem && root.browserItem.browserRequests) root.browserItem.browserRequests.savePage()
         onPrintRequested: if (root.browserItem && root.browserItem.browserRequests) root.browserItem.browserRequests.printPage()
         onMessage: (text) => { if (!browserMenu.visible) root.controller.setToast(text) }
+    }
+    FeriaTaskManager {
+        id: taskPanel
+        parent: Overlay.overlay
+        deck: root.retained ? root.controller.browserDeck : null
+        presented: root.visible && root.retained && !root.fullScreenActive && !root.controller.browserSuppressed
+    }
+    Shortcut {
+        sequence: "Shift+Esc"
+        enabled: root.browserShortcuts && !taskPanel.visible
+        onActivated: { navigationBar.hideAddress(); root.optionsOpen = false; taskPanel.open() }
     }
     FeriaReader {
         id: readingPane
@@ -127,7 +139,8 @@ Item {
         && !controller.browserDeck.activeEntry.initialWindowRequest && String(browserItem.url) === "about:blank"
     readonly property bool browserShortcuts: root.visible && root.retained && !root.fullScreenActive
         && !root.controller.browserSuppressed
-        && !browserMenu.visible && !privacyDialog.visible && !readingPane.visible && !root.controller.browserDeck.embeddedConsent
+        && !browserMenu.visible && !privacyDialog.visible && !readingPane.visible && !taskPanel.visible
+        && !root.controller.browserDeck.embeddedConsent
     function focusStart() {
         if (newWebTab && root.visible && !browserMenu.visible && !navigationBar.popupOpen && !root.optionsOpen)
             startField.forceActiveFocus()

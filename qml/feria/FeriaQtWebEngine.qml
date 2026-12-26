@@ -145,19 +145,23 @@ WebEngineView {
         else contextMenuController.cancel()
     }
     onFreezeBackgroundChanged: if (!freezeBackground) wakePage()
+    readonly property bool freezeEligible: !visible && !closingSession && !clearingSession
+        && !lifecycleBlocked && !rendererLost && !adoptingWindowRequest && !recentlyAudible
+        && !siteOptions.keepAwake && !devToolsView
+        && recommendedState !== WebEngineView.LifecycleState.Active
+        && lifecycleState === WebEngineView.LifecycleState.Active
+    readonly property bool canFreezeNow: freezeEligible && !loading && pendingJavaScript === 0
+        && !requestsController.current && !requestsController.printTicket && !requestsController.archiveTicket
+    function freezeNow() {
+        if (!canFreezeNow) return false
+        lifecycleState = WebEngineView.LifecycleState.Frozen
+        return lifecycleState === WebEngineView.LifecycleState.Frozen
+    }
     Timer {
         id: freezeTimer
         interval: browser.freezeDelay
-        running: browser.freezeBackground && !browser.visible && !browser.closingSession
-            && !browser.lifecycleBlocked && !browser.rendererLost && !browser.adoptingWindowRequest
-            && !browser.recentlyAudible
-            && browser.recommendedState !== WebEngineView.LifecycleState.Active
-            && browser.lifecycleState === WebEngineView.LifecycleState.Active
-        onTriggered: {
-            if (browser.pendingJavaScript === 0 && !browser.lifecycleBlocked)
-                browser.lifecycleState = WebEngineView.LifecycleState.Frozen
-            else restart()
-        }
+        running: browser.freezeBackground && browser.freezeEligible
+        onTriggered: if (!browser.freezeNow() && browser.freezeEligible) restart()
     }
     // Drain callbacks before the owner destroys this view. In Qt 6.11.1 a
     // pending JavaScript callback can reach a torn-down QML context on close.
