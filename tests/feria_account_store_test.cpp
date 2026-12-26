@@ -24,6 +24,52 @@ int main(int argc, char **argv) {
     };
     {
         FeriaAccountStore library;
+        const QString path = temp.filePath("groups.json");
+        library.setStoragePath(path);
+        const int generation = library.browserGeneration();
+        const QVariantMap page{{"providerId", "browser"}, {"url", "https://example.org/read"},
+                              {"title", "Article"}, {"restoreId", "not-saved"}, {"position", 60}};
+        QVariantList candidates{page};
+        for (const auto &value : QVariantList{
+                QVariantMap{{"privateBrowsing", true}}, QVariantMap{{"privateBrowsing", "false"}},
+                QVariantMap{{"providerId", "youtube"}}, QVariantMap{{"url", "about:blank"}},
+                QVariantMap{{"url", "https://example.org/read#access_token=secret"}},
+                QVariantMap{{"url", "https://example.org/sign-in"}}, QVariantMap{{"url", "https://id@example.org/"}}}) {
+            auto changed = page;
+            changed.insert(value.toMap());
+            candidates.append(changed);
+        }
+        auto result = library.saveBrowserGroup(generation, {}, "  Read  this  ", candidates);
+        const auto id = result.value("id").toString();
+        check(!id.isEmpty() && result.value("saved") == 1 && result.value("skipped") == candidates.size() - 1,
+              "Only regular web pages may enter named snapshots");
+        check(!library.saveBrowserGroup(generation, {}, "read THIS", {page}).value("ok").toBool()
+              && !library.saveBrowserGroup(generation, "other", "Title", {page}).value("ok").toBool()
+              && !library.saveBrowserGroup(generation, id, "Empty", {}).value("ok").toBool()
+              && !library.saveBrowserGroup(generation, id, "Big", QVariantList(51, page)).value("ok").toBool(),
+              "No accidental replacement or silent truncation of a saved group");
+        auto row = library.savedBrowserGroups().constFirst().toMap();
+        const auto tabs = row.value("tabs").toList();
+        check(row.value("name") == "Read this" && tabs.constFirst().toMap().size() == 3
+              && tabs.constFirst().toMap().value("title") == "Article" && library.browserBookmarks().isEmpty(),
+              "No runtime handles, progress or duplicate bookmarks");
+        check(library.saveBrowserGroup(generation, id, "Evenings", {page, page}).value("saved") == 2,
+              "An explicit update can preserve duplicate tabs");
+        library.setStoragePath(temp.filePath("other-groups.json"));
+        check(library.savedBrowserGroups().isEmpty()
+              && !library.saveBrowserGroup(generation, {}, "Wrong account", {page}).value("ok").toBool(),
+              "Profile switch isolates saved groups and rejects late writes");
+        library.setStoragePath(path);
+        check(library.savedBrowserGroups().size() == 1
+              && library.savedBrowserGroups().constFirst().toMap().value("name") == "Evenings"
+              && library.savedBrowserGroups().constFirst().toMap().value("tabs").toList().size() == 2,
+              "Named snapshots survive reopening the profile");
+        check(!library.removeBrowserGroup(generation, id)
+              && library.removeBrowserGroup(library.browserGeneration(), id)
+              && library.savedBrowserGroups().isEmpty(), "Only the current profile can remove its saved group");
+    }
+    {
+        FeriaAccountStore library;
         library.setStoragePath(temp.filePath("bookmark-transfer.json"));
         const int generation = library.browserGeneration();
         const QString original = "https://example.com/?q=A&sort=2";

@@ -204,6 +204,49 @@ QVariantList validatedBrowserDescriptors(const QVariantList &descriptors) {
     return rows;
 }
 
+// A saved group is an explicit snapshot of ordinary Web tabs. Never retain
+// runtime IDs, provider identities, restore offers, playback or form state.
+constexpr int maxSavedGroups = 32;
+constexpr int maxGroupTabs = 50;
+QVariantList groupPages(const QVariantList &tabs) {
+    QVariantList result;
+    for (const auto &item : tabs) {
+        const auto tab = item.toMap();
+        const auto url = tab.value("url");
+        const auto privacy = tab.value("privateBrowsing", false);
+        if (privacy.metaType().id() != QMetaType::Bool || privacy.toBool()
+                || tab.value("providerId").toString() != "browser"
+                || url.metaType().id() != QMetaType::QString || url.toString().size() > 8192
+                || !QUrl(url.toString()).userInfo().isEmpty()) continue;
+        const auto address = browserUrl(url.toString(), true);
+        if (address.isEmpty() || address.size() > 8192) continue;
+        const auto title = tab.value("title").toString().simplified().left(300);
+        result.append(QVariantMap{{"providerId", "browser"}, {"url", address},
+                                  {"title", title.isEmpty() ? address.left(300) : title}});
+        if (result.size() > maxGroupTabs) break;
+    }
+    return result;
+}
+
+QVariantList validatedGroups(const QVariantList &groups) {
+    QVariantList result;
+    QSet<QString> names, ids;
+    for (const auto &item : groups) {
+        const auto group = item.toMap();
+        const auto id = group.value("id").toString();
+        const auto name = group.value("name").toString().simplified();
+        if (QUuid(id).isNull() || ids.contains(id) || name.isEmpty()
+                || name.size() > 64 || names.contains(name.toCaseFolded())) continue;
+        const auto tabs = groupPages(group.value("tabs").toList());
+        if (tabs.isEmpty() || tabs.size() > maxGroupTabs) continue;
+        ids.insert(id);
+        names.insert(name.toCaseFolded());
+        result.append(QVariantMap{{"id", id}, {"name", name}, {"tabs", tabs}});
+        if (result.size() == maxSavedGroups) break;
+    }
+    return result;
+}
+
 // Only a provider-specific rule can qualify an external media ID. Context comes
 // from beginVisit(), never from the page payload. Other providers remain legacy.
 QString youtubeMusicId(const QString &href) {
@@ -254,6 +297,7 @@ void FeriaAccountStore::setStoragePath(const QString &path) {
             else {
                 m_state = doc.object().toVariantMap();
                 m_state.insert("browserTabs", validatedBrowserDescriptors(m_state.value("browserTabs").toList()));
+                m_state.insert("savedBrowserGroups", validatedGroups(m_state.value("savedBrowserGroups").toList()));
                 m_state.insert("browserRestoreOffers", validatedBrowserDescriptors(m_state.value("browserRestoreOffers").toList()));
                 m_state.insert("browserPreferences", validatedBrowserPreferences(m_state.value("browserPreferences").toMap()));
                 m_state.insert("browserSites", validatedBrowserSites(m_state.value("browserSites").toMap()));
@@ -265,6 +309,7 @@ void FeriaAccountStore::setStoragePath(const QString &path) {
     // handle before their atomic replacement of this file, especially on Windows.
     file.close();
     emit browserBookmarksChanged();
+    emit savedBrowserGroupsChanged();
     emit browserPreferencesChanged();
     emit browserSitesChanged();
     emit changed();
@@ -277,6 +322,46 @@ bool FeriaAccountStore::recording() const { return m_state.value("recording", tr
 QVariantList FeriaAccountStore::browserBookmarks() const { return m_state.value("browserBookmarks").toList(); }
 QVariantList FeriaAccountStore::browserHistory() const { return m_state.value("browserHistory").toList(); }
 QVariantList FeriaAccountStore::browserTabs() const { return m_state.value("browserTabs").toList(); }
+QVariantList FeriaAccountStore::savedBrowserGroups() const { return m_state.value("savedBrowserGroups").toList(); }
+
+QVariantMap FeriaAccountStore::saveBrowserGroup(int generation, const QString &id, const QString &label,
+                                                const QVariantList &tabs) {
+    const auto fail = [](const char *reason) {
+        return QVariantMap{{"ok", false}, {"reason", QString::fromLatin1(reason)}};
+    };
+    if (generation != m_generation) return fail("stale-account");
+    const auto name = label.simplified();
+    if (name.isEmpty() || name.size() > 64) return fail("invalid-name");
+    auto groups = savedBrowserGroups();
+    int replacing = -1;
+    for (int i = 0; i < groups.size(); ++i) {
+        const auto group = groups.at(i).toMap();
+        if (group.value("id") == id) replacing = i;
+        else if (group.value("name").toString().compare(name, Qt::CaseInsensitive) == 0)
+            return fail("name-in-use");
+    }
+    if (!id.isEmpty() && replacing < 0) return fail("unknown-group");
+    if (replacing < 0 && groups.size() >= maxSavedGroups) return fail("group-limit");
+    const auto selected = groupPages(tabs);
+    if (selected.isEmpty()) return fail("empty-group");
+    if (selected.size() > maxGroupTabs) return fail("tab-limit");
+    if (replacing >= 0) groups.removeAt(replacing);
+    const auto key = id.isEmpty() ? QUuid::createUuid().toString(QUuid::WithoutBraces) : id;
+    groups.prepend(QVariantMap{{"id", key}, {"name", name}, {"tabs", selected}});
+    auto state = m_state;
+    state.insert("savedBrowserGroups", groups);
+    if (!commit(state)) return fail("save-failed");
+    return {{"ok", true}, {"id", key}, {"saved", selected.size()}, {"skipped", tabs.size() - selected.size()}};
+}
+
+bool FeriaAccountStore::removeBrowserGroup(int generation, const QString &id) {
+    if (generation != m_generation || id.isEmpty()) return false;
+    auto groups = savedBrowserGroups();
+    if (!groups.removeIf([&id](const QVariant &item) { return item.toMap().value("id") == id; })) return false;
+    auto state = m_state;
+    state.insert("savedBrowserGroups", groups);
+    return commit(state);
+}
 QVariantList FeriaAccountStore::browserRestoreOffers() const { return m_state.value("browserRestoreOffers").toList(); }
 QVariantList FeriaAccountStore::browserDownloadHistory() const { return m_state.value("browserDownloadHistory").toList(); }
 QVariantMap FeriaAccountStore::browserPreferences() const {
@@ -828,11 +913,13 @@ bool FeriaAccountStore::commit(const QVariantMap &state) {
         return false;
     }
     const bool preferencesChanged = m_state.value("browserPreferences") != next.value("browserPreferences");
+    const bool groupsChanged = m_state.value("savedBrowserGroups") != next.value("savedBrowserGroups");
     const bool bookmarksChanged = m_state.value("browserBookmarks") != next.value("browserBookmarks");
     m_state = next;
     m_writeFailed = false;
     m_error.clear();
     if (bookmarksChanged) emit browserBookmarksChanged();
+    if (groupsChanged) emit savedBrowserGroupsChanged();
     if (preferencesChanged) emit browserPreferencesChanged();
     emit changed();
     return true;

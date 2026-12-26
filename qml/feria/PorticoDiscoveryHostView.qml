@@ -237,6 +237,7 @@ Item {
     }
     Shortcut { sequence: "Ctrl+Shift+D"; enabled: root.browserShortcuts; onActivated: browserMenu.bookmarkTabs() }
     Shortcut { sequence: "Ctrl+Shift+O"; enabled: root.browserShortcuts; onActivated: root.showBrowserTools("bookmarks") }
+    Shortcut { sequence: "Ctrl+Alt+G"; enabled: root.browserShortcuts && browserMenu.groupsAvailable; onActivated: root.showBrowserTools("groups") }
     Shortcut { sequence: "Ctrl+M"; enabled: root.browserShortcuts; onActivated: root.controller.browserDeck.toggleTabMute(root.controller.hostSessionId) }
     Shortcut { sequence: "Alt+Home"; enabled: root.browserShortcuts; onActivated: root.appHome() }
     Shortcut { sequences: ["Ctrl+K", "Ctrl+E"]; enabled: root.browserShortcuts; onActivated: root.showAddress(true) }

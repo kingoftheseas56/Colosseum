@@ -100,12 +100,12 @@ RowLayout {
                 text: (cell.tab.privateBrowsing ? "Private · " : "") + (cell.tab.pinned ? "Pinned · " : "")
                     + (cell.tab.tabGroup ? cell.tab.tabGroup + " · " : "")
                     + ((cell.row && cell.row.title) || cell.tab.url || "New tab")
-                Accessible.name: text
+                Accessible.name: text + (cell.view ? "" : " · Loads when selected")
                 Accessible.role: Accessible.PageTab
                 Accessible.selected: selected
                 ToolTip.visible: hovered && !closeButton.hovered && !muteButton.hovered && !strip.dragging
                 ToolTip.delay: 650
-                ToolTip.text: text.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                ToolTip.text: Accessible.name.replace(/&/g, "&amp;").replace(/</g, "&lt;")
                 onClicked: strip.deck.activate(cell.sessionId)
                 Keys.onMenuPressed: actions.showAt(cell.sessionId, select, 0, select.height)
                 contentItem: Text {

@@ -165,7 +165,7 @@ Dialog {
                             color: row.foreground ? theme.gold : theme.inkDim
                             text: {
                                 const page = row.page
-                                if (!page) return "Starting"
+                                if (!page) return tasks.deck.entries[row.sessionId]?.deferred ? "Loads when selected" : "Starting"
                                 const state = page.rendererLost ? "Renderer unavailable" : page.loading ? "Loading"
                                     : row.frozen ? "Frozen" : row.foreground ? "Visible"
                                     : page.siteOptions.keepAwake ? "Kept active" : "Background"
@@ -201,7 +201,8 @@ Dialog {
                     Action {
                         text: "Switch"
                         variant: "tab"
-                        enabled: !!row.page && tasks.deck.sessions.activeId !== row.sessionId
+                        enabled: tasks.deck.sessions.activeId !== row.sessionId && (!!row.page
+                            || !!tasks.deck.entries[row.sessionId]?.deferred)
                         onClicked: {
                             const session = row.sessionId
                             tasks.close()

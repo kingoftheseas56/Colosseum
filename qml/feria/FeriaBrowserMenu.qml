@@ -115,7 +115,9 @@ Dialog {
     signal privacyRequested()
     signal message(string text)
 
-    readonly property bool libraryPage: section === "history" || section === "bookmarks"
+    readonly property bool libraryPage: section === "history" || section === "bookmarks" || section === "groups"
+    readonly property bool groupsAvailable: providerId === "browser" && !privateBrowsing && !!deck && !!deck.openPageGroup
+    onGroupsAvailableChanged: if (!groupsAvailable && section === "groups") section = "tabs"
                                         || section === "settings" || section === "sites"
     width: libraryPage && parent ? parent.width : Math.min(680, Math.max(0, parent ? parent.width - 32 : 680))
     height: libraryPage && parent ? parent.height : Math.min(600, Math.max(0, parent ? parent.height - 32 : 600))
@@ -146,7 +148,8 @@ Dialog {
     }
     function openSection(nextSection) {
         showingClosed = false
-        section = ["tabs", "bookmarks", "history", "settings"].indexOf(nextSection) >= 0 ? nextSection : "tabs"
+        section = nextSection === "groups" && groupsAvailable ? "groups"
+            : ["tabs", "bookmarks", "history", "settings"].indexOf(nextSection) >= 0 ? nextSection : "tabs"
         statusText = ""
         editingTab = ""
         tabSearch.text = ""
@@ -351,6 +354,7 @@ Dialog {
                 Text {
                     Layout.fillWidth: true
                     text: root.section === "sites" ? "Site settings and permissions"
+                        : root.section === "groups" ? "Saved groups"
                         : root.section === "history" ? "History" : root.section === "settings" ? "Browser settings"
                         : root.section === "bookmarks" ? (bookmarkTools.readingOnly ? "Reading list" : "Bookmarks") : "Browser"
                     color: theme.ink
@@ -435,6 +439,15 @@ Dialog {
                 onClicked: root.section = "tabs"
             }
             HubButton {
+                objectName: "feriaBrowserGroupsSection"
+                visible: root.groupsAvailable
+                text: "Groups"
+                Layout.fillWidth: true
+                variant: root.section === "groups" ? "primary" : "link"
+                Accessible.name: "Saved groups (Ctrl+Alt+G)"
+                onClicked: root.section = "groups"
+            }
+            HubButton {
                 objectName: "feriaBrowserBookmarksSection"
                 text: "Bookmarks"
                 Layout.fillWidth: true
@@ -462,7 +475,7 @@ Dialog {
             Layout.minimumHeight: 0
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: ["tabs", "bookmarks", "history", "settings", "sites"].indexOf(root.section)
+            currentIndex: ["tabs", "bookmarks", "history", "settings", "sites", "groups"].indexOf(root.section)
             ColumnLayout {
                 spacing: 10
                 RowLayout {
@@ -471,7 +484,9 @@ Dialog {
                         id: tabSearch
                         objectName: "feriaTabSearch"
                         Layout.fillWidth: true
-                        placeholderText: root.showingClosed ? "Search recently closed tabs" : "Search " + root.tabRows.length + " tabs or groups"
+                        placeholderText: root.showingClosed ? "Search recently closed tabs"
+                            : "Search " + root.tabRows.length + " tabs or groups"
+                                + (root.deck?.unopenedTabCount ? " · " + root.deck.unopenedTabCount + " unloaded" : "")
                         onAccepted: if (tabsList.currentItem) root.switchTab(tabsList.currentItem.modelData.id)
                         Keys.onDownPressed: tabsList.incrementCurrentIndex()
                         Keys.onUpPressed: tabsList.decrementCurrentIndex()
@@ -655,6 +670,7 @@ Dialog {
                     deck: root.deck
                     generation: root.rowsGeneration
                     total: root.bookmarkTotal
+                    onGroupOpened: root.close()
                     onMessage: text => root.notify(text)
                     onChanged: root.refreshRows()
                 }
@@ -826,6 +842,12 @@ Dialog {
                 accountStore: root.accountStore
                 deck: root.deck
                 onBackRequested: root.section = "settings"
+                onMessage: text => root.notify(text)
+            }
+            FeriaSavedGroups {
+                deck: root.deck
+                accountStore: root.accountStore
+                onOpened: root.close()
                 onMessage: text => root.notify(text)
             }
         }

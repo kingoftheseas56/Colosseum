@@ -13,7 +13,9 @@ Menu {
     readonly property var tab: row ? row.target : ({})
     readonly property var page: row && deck.entries[targetId] ? deck.entries[targetId].browser : null
     readonly property bool web: /^https?:\/\//i.test(tab.url || "")
-    readonly property bool available: !!(row && page && !page.closingSession && deck.ready && !deck.embeddedConsent)
+    readonly property bool deferred: !!(row && deck.entries[targetId]?.deferred)
+    readonly property bool available: !!(row && (deferred || (page && !page.closingSession))
+        && deck.ready && !deck.embeddedConsent)
     onAvailableChanged: if (!available && visible) close()
     onClosed: Qt.callLater(function() { if (!menu.visible) menu.targetId = "" })
 
@@ -80,11 +82,12 @@ Menu {
     }
     ActionItem {
         objectName: "feriaTabDetach"; text: "Move to new window"
+        enabled: menu.available && !menu.deferred
         onTriggered: menu.deck.detachTab(menu.targetId)
     }
     Line {}
     ActionItem {
-        text: "Reload"; enabled: menu.available && menu.web
+        text: "Reload"; enabled: menu.available && menu.web && !menu.deferred
         onTriggered: menu.deck.reload(menu.targetId, false)
     }
     ActionItem {
@@ -98,11 +101,12 @@ Menu {
     }
     ActionItem {
         text: menu.page && menu.page.audioMuted ? "Unmute tab" : "Mute tab"
+        enabled: menu.available && !!menu.page
         onTriggered: menu.deck.toggleTabMute(menu.targetId)
     }
     ActionItem {
         objectName: "feriaTabSplitMenu"; text: "Split with current tab"
-        enabled: menu.available && menu.deck.sessions.activeId !== menu.targetId
+        enabled: menu.available && !menu.deferred && menu.deck.sessions.activeId !== menu.targetId
             && !!menu.deck.splitView.partner(menu.targetId) && menu.deck.splitView.roomy
         onTriggered: menu.deck.splitView.start(menu.targetId)
     }
@@ -114,4 +118,13 @@ Menu {
     Batch { objectName: "feriaCloseDuplicates"; caption: "Close duplicate tabs"; operation: "duplicates" }
     Batch { objectName: "feriaCloseOthers"; caption: "Close other tabs"; operation: "others" }
     Batch { objectName: "feriaCloseRight"; caption: "Close tabs to the right"; operation: "right" }
+    ActionItem {
+        objectName: "feriaCloseGroup"
+        visible: !!menu.tab.tabGroup && menu.tab.providerId === "browser" && !menu.tab.privateBrowsing
+        height: visible ? implicitHeight : 0
+        text: "Close group (keep pinned)"
+        enabled: menu.available && !menu.deck.closeQueue.busy && menu.strip.records.some(item =>
+            item.target.providerId === "browser" && !item.target.pinned && item.target.tabGroup === menu.tab.tabGroup)
+        onTriggered: menu.deck.closeQueue.closeGroup(menu.tab.tabGroup)
+    }
 }

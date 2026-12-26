@@ -28,6 +28,9 @@ RowLayout {
     }
     signal message(string text)
     signal changed()
+    signal groupOpened()
+    readonly property var folderPages: visible && folder && accountStore
+        ? accountStore.browserBookmarks.filter(row => row.folder === folder) : []
     spacing: 6
     Colosseum.Theme { id: theme }
 
@@ -221,6 +224,21 @@ RowLayout {
                     enabled: tools.total > 0
                     text: "Export to HTML"
                     onClicked: { manage.close(); tools.chooseFile(true) }
+                }
+                ActionButton {
+                    objectName: "feriaBookmarkOpenGroup"
+                    Layout.fillWidth: true
+                    visible: !!tools.folder && !!tools.deck && !!tools.deck.openPageGroup
+                        && !!tools.deck.activeEntry && !tools.deck.activeEntry.descriptor.privateBrowsing
+                    enabled: tools.folderPages.length > 0 && tools.folderPages.length <= 50
+                    text: tools.folderPages.length > 50 ? "Group limit is 50 tabs"
+                        : "Open folder as group (" + tools.folderPages.length + ")"
+                    onClicked: {
+                        manage.close()
+                        const label = tools.folder.split("/").pop()
+                        if (tools.deck.openPageGroup(label, tools.folderPages, tools.generation)) tools.groupOpened()
+                        else tools.message("Could not open the folder as a tab group.")
+                    }
                 }
             }
             onOpened: barToggle.forceActiveFocus()

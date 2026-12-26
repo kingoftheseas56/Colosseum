@@ -420,6 +420,40 @@ Item {
                      title: initialUrl ? url : "New tab", url: url, privateBrowsing: !!privateBrowsing,
                      logo: String(Qt.resolvedUrl("../../assets/icons/feria.svg"))}, true, false, activate)
     }
+    // Loading a large saved group should cost a single renderer until the
+    // user selects a second tab. The canonical records exist immediately.
+    readonly property int unopenedTabCount: {
+        presentationRevision
+        if (!activeEntry) return 0
+        return Object.keys(entries).filter(id => entries[id].deferred
+            && !!entries[id].descriptor.privateBrowsing === !!activeEntry.descriptor.privateBrowsing).length
+    }
+    function openPageGroup(name, pages, generation) {
+        if (!ready || generation !== accountStore.browserGeneration || !activeEntry
+                || activeEntry.descriptor.privateBrowsing || closeQueue.busy || embeddedConsent
+                || !pages.length || pages.length > 50) return false
+        const group = name.trim().replace(/\s+/g, " ").slice(0, 64)
+        if (!group) return false
+        const existing = sessions.browsers().filter(row => row.target.providerId === "browser"
+            && !row.target.privateBrowsing && row.target.tabGroup === group
+            && entries[row.id] && !entries[row.id].hostWindow && !entries[row.id].closePending)
+        let first = ""
+        for (const page of pages) {
+            if (!ready || generation !== accountStore.browserGeneration) break
+            if (page.privateBrowsing || !/^https?:\/\//i.test(page.url || "")) continue
+            const url = String(policy.navigationUrl(page.url))
+            if (!url) continue
+            // Consume a match once, preserving intentional duplicate tabs
+            // without multiplying them every time the user opens this group.
+            const match = existing.findIndex(row => row.target.url === url)
+            const id = match >= 0 ? existing.splice(match, 1)[0].id
+                : open({providerId: "browser", providerName: "Feria Browser", mode: "browser",
+                        url, title: page.title || url, tabGroup: group, deferUntilSelected: true,
+                        logo: String(Qt.resolvedUrl("../../assets/icons/feria.svg"))}, true, false, false)
+            if (!first) first = id
+        }
+        return !!first && activate(first)
+    }
     function newSpace(sourceId, privateBrowsing, activate) {
         var source = entries[sourceId]
         if (!source || source.retiring || !ready) return ""
@@ -809,6 +843,7 @@ Item {
     }
     function selectActive(activate) {
         var next = entries[sessions.activeId] || null
+        if (next && next.deferred && ready) next.createInitialView()
         if (inspector && (!next || inspector.sourcePage !== next.browser)) closeInspector()
         var selectionChanged = activeEntry !== next
         if (activeEntry && activeEntry !== next && activeEntry.fullSizeHost
@@ -873,8 +908,11 @@ Item {
                 var descriptor = Object.assign({}, current.target)
                 var adopting = descriptor.adoptWindowRequest === true
                 delete descriptor.adoptWindowRequest
+                const deferred = !adopting && descriptor.providerId === "browser"
+                    && descriptor.deferUntilSelected === true && current.id !== sessions.activeId
+                delete descriptor.deferUntilSelected
                 var entry = sessionFactory.createObject(deck, {
-                    sessionId: current.id, descriptor: descriptor, initialWindowRequest: adopting
+                    sessionId: current.id, descriptor: descriptor, initialWindowRequest: adopting, deferred: deferred
                 })
                 if (entry) entries[current.id] = entry
             }
@@ -1039,6 +1077,7 @@ Item {
             readonly property var ownerDeck: deck
             required property var descriptor
             property bool initialWindowRequest: false
+            property bool deferred: false
             // Qt WebEngine is Feria's only engine. Spaces saved under the
             // retired "webview2" engine open here like any other space.
             property var visitContext: descriptor.visitContext || ({ title: descriptor.title || "", cover: "" })
@@ -1205,7 +1244,10 @@ Item {
                 if (creationEntry) --creationEntry.liveAdoptedChildren
                 Qt.callLater(deck.drainRetirements)
             }
-            Component.onCompleted: {
+            Component.onCompleted: if (!deferred) createInitialView()
+            function createInitialView() {
+                if (retiring || token) return
+                deferred = false
                 // The instance exists (creating) before any engine object does.
                 deck.runtime.beginInstance(sessionId)
                 token = deck.accountStore.beginSessionVisit(sessionId, {

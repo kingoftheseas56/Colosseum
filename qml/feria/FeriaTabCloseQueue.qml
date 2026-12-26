@@ -9,7 +9,7 @@ QtObject {
     property var batch: null
     readonly property bool busy: batch !== null
 
-    function choices(records, keep, kind) {
+    function choices(records, keep, kind, group) {
         const anchor = records.findIndex(row => row.id === keep)
         if (anchor < 0) return []
         const target = records[anchor].target
@@ -17,6 +17,8 @@ QtObject {
             if (row.id === keep || row.target.pinned
                     || !!row.target.privateBrowsing !== !!target.privateBrowsing) return false
             if (kind === "others") return true
+            if (kind === "group") return !!group && row.target.tabGroup === group
+                && row.target.providerId === "browser"
             if (kind === "right") return index > anchor
             if (kind !== "duplicates" || target.providerId !== row.target.providerId) return false
             return /^https?:\/\//i.test(target.url) && target.url === row.target.url
@@ -25,30 +27,42 @@ QtObject {
     function available() {
         return deck.sessions.browsers().filter(row => {
             const entry = deck.entries[row.id]
-            return entry && entry.browser && !entry.hostWindow && !entry.fullSizeHost && !entry.retiring
+            return entry && (entry.browser || entry.deferred) && !entry.hostWindow && !entry.fullSizeHost && !entry.retiring
         })
     }
     function snapshot(row) {
         const entry = deck.entries[row.id]
-        return {id: row.id, url: row.target.url, document: entry.browser.navigationGeneration,
+        return {id: row.id, url: row.target.url, document: entry.browser?.navigationGeneration ?? -1,
                 host: row.browserIdentity.hostGeneration}
     }
     function current(item) {
         const entry = deck.entries[item.id]
-        if (!entry || !entry.browser || entry.retiring || entry.closePending || entry.hostWindow || entry.fullSizeHost
-                || entry.browser.navigationGeneration !== item.document) return false
+        if (!entry || (!entry.browser && !entry.deferred) || entry.retiring || entry.closePending
+                || entry.hostWindow || entry.fullSizeHost
+                || (entry.browser?.navigationGeneration ?? -1) !== item.document) return false
         const row = deck.sessions.get(item.id)
         return row.target && row.target.url === item.url && row.browserIdentity.hostGeneration === item.host
     }
-    function start(keep, kind) {
+    function closeGroup(name) {
+        if (!name || busy || !deck.ready || deck.embeddedConsent || !deck.activeEntry
+                || deck.activeEntry.descriptor.privateBrowsing) return false
+        const regular = available().filter(row => !row.target.privateBrowsing)
+        const member = row => row.target.providerId === "browser" && row.target.tabGroup === name && !row.target.pinned
+        if (!regular.some(member)) return false
+        const keep = regular.find(row => row.id === deck.sessions.activeId && !member(row))
+            || regular.find(row => !member(row))
+        const id = keep ? keep.id : deck.openWebTab(false, false)
+        return !!id && start(id, "group", name)
+    }
+    function start(keep, kind, group) {
         if (busy || !deck.ready || deck.embeddedConsent) return false
         const rows = available()
-        const selected = choices(rows, keep, kind)
+        const selected = choices(rows, keep, kind, group)
         if (!selected.length) return false
-        const anchor = snapshot(rows.find(row => row.id === keep))
         const pending = selected.map(snapshot).reverse()
         if (selected.some(row => row.id === deck.sessions.activeId) && !deck.activate(keep)) return false
-        batch = {anchor: anchor, pending: pending, kind: kind, activeId: deck.sessions.activeId, waiting: ""}
+        const anchor = snapshot(rows.find(row => row.id === keep))
+        batch = {anchor, pending, kind, group, activeId: deck.sessions.activeId, waiting: ""}
         advance()
         return true
     }
@@ -75,7 +89,7 @@ QtObject {
         const target = job.pending.shift()
         // Never target new tabs or tabs that navigated, moved to a different
         // host, were pinned or moved outside this command while consent was up.
-        if (!current(target) || !choices(available(), job.anchor.id, job.kind).some(row => row.id === target.id)) {
+        if (!current(target) || !choices(available(), job.anchor.id, job.kind, job.group).some(row => row.id === target.id)) {
             batch = null
             return
         }

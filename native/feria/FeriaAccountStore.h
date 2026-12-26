@@ -20,6 +20,7 @@ class FeriaAccountStore final : public QObject {
     Q_PROPERTY(QVariantList browserSearchEngines READ browserSearchEngines NOTIFY browserPreferencesChanged)
     Q_PROPERTY(QVariantMap browserSites READ browserSites NOTIFY browserSitesChanged)
     Q_PROPERTY(QVariantList browserTabs READ browserTabs NOTIFY changed)
+    Q_PROPERTY(QVariantList savedBrowserGroups READ savedBrowserGroups NOTIFY savedBrowserGroupsChanged)
     Q_PROPERTY(QVariantList browserRestoreOffers READ browserRestoreOffers NOTIFY changed)
     Q_PROPERTY(QVariantList browserDownloadHistory READ browserDownloadHistory NOTIFY changed)
     Q_PROPERTY(int browserGeneration READ browserGeneration NOTIFY profileChanged)
@@ -54,6 +55,10 @@ public:
                                         const QString &pattern);
     Q_INVOKABLE bool setBrowserDownloadFolder(int generation, const QUrl &folder);
     QVariantList browserTabs() const;
+    QVariantList savedBrowserGroups() const;
+    Q_INVOKABLE QVariantMap saveBrowserGroup(int generation, const QString &id, const QString &name,
+                                            const QVariantList &tabs);
+    Q_INVOKABLE bool removeBrowserGroup(int generation, const QString &id);
     QVariantList browserRestoreOffers() const;
     QVariantList browserDownloadHistory() const;
     // Moves with every account change. A management call names the generation
@@ -108,6 +113,7 @@ signals:
     void profileChanged();
     void browserSitesChanged();
     void browserBookmarksChanged();
+    void savedBrowserGroupsChanged();
     void browserPreferencesChanged();
 private:
     QVariantMap mergeBrowserBookmarks(const QVariantList &candidates, bool fromTabs, const QString &folder);
