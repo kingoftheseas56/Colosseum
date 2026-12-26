@@ -5,6 +5,8 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QDataStream>
+#include <QBuffer>
+#include <QImage>
 #include <QDir>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -440,9 +442,16 @@ if (navigator.mediaSession && window.MediaMetadata) {
 <p id="dailyText" style="position:absolute;left:25px;top:340px;width:450px;height:50px">Selected daily context menu sentence.</p>
 <input id="dailyInput" style="position:absolute;left:25px;top:420px;width:300px;height:40px" value="plain input">
 </body></html>)HTML";
+                    } else if (path == "/browser-icon.png") {
+                        mime = "image/png";
+                        QBuffer output(&body);
+                        output.open(QIODevice::WriteOnly);
+                        QImage icon(32, 32, QImage::Format_RGB32);
+                        icon.fill(QColor(36, 171, 113));
+                        icon.save(&output, "PNG");
                     } else if (path == "/icon-doc") {
                         body = "<!doctype html><title>Page icon</title>"
-                            "<link rel='icon' type='image/png' href='/daily-image.png'><p>With a favicon</p>";
+                            "<link rel='icon' sizes='32x32' type='image/png' href='/browser-icon.png'><p>With a favicon</p>";
                     } else if (path == "/tone.wav" || path == "/evening-audio") {
                         const bool silent = path == "/evening-audio";
                         mime = "audio/wav";

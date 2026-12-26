@@ -282,6 +282,7 @@ Flickable {
         }
         Toggle { objectName: "feriaSmoothScroll"; text: "Smooth scrolling"; key: "smoothScroll" }
         Toggle { objectName: "feriaAlwaysTabs"; text: "Show the tab strip with a single browser tab"; key: "alwaysShowTabs" }
+        Toggle { objectName: "feriaVerticalTabs"; text: "Show tabs on the left when space allows (Ctrl+Alt+V)"; key: "verticalTabs" }
         Toggle { objectName: "feriaAlwaysBookmarks"; text: "Show bookmarks bar"; key: "bookmarksBar" }
         LabelText { text: "Browser home page  ·  Alt+Home" }
         RowLayout {

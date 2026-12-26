@@ -122,7 +122,11 @@ Menu {
     }
     Batch { objectName: "feriaCloseDuplicates"; caption: "Close duplicate tabs"; operation: "duplicates" }
     Batch { objectName: "feriaCloseOthers"; caption: "Close other tabs"; operation: "others" }
-    Batch { objectName: "feriaCloseRight"; caption: "Close tabs to the right"; operation: "right" }
+    Batch {
+        objectName: "feriaCloseRight"
+        caption: menu.strip.vertical ? "Close tabs below" : "Close tabs to the right"
+        operation: "right"
+    }
     ActionItem {
         objectName: "feriaCloseGroup"
         visible: !!menu.tab.tabGroup && menu.tab.providerId === "browser" && !menu.tab.privateBrowsing

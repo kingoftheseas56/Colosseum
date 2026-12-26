@@ -319,6 +319,23 @@ Item {
         }
     }
     readonly property real chromeHeight: strip.height
+    // Use one strip and keep the browser's actual viewport next to it.
+    // Prefer the horizontal row when the library needs the available width.
+    readonly property real leftTabWidth: Math.max(218, Math.min(306, Math.round(width * 0.21)))
+    readonly property bool sideTabs: root.webTab && !root.fullScreenActive && strip.showTabStrip
+        && !!root.controller.accountStore.browserPreferences.verticalTabs
+        && root.height >= 420 && root.width >= 800
+        && root.width - siteSidebarSlot.width - root.leftTabWidth >= 480
+    Shortcut {
+        sequence: "Ctrl+Alt+V"
+        enabled: root.browserShortcuts && root.webTab
+        onActivated: {
+            const store = root.controller.accountStore
+            const requested = !store.browserPreferences.verticalTabs
+            store.setBrowserPreference("verticalTabs", requested)
+            if (requested && !root.sideTabs) root.controller.setToast("Tabs move to the left when space allows.")
+        }
+    }
     readonly property real chromeMargin: webTab ? Math.max(10, Math.min(28, Math.round(width / 50)))
         : controller.marginX
     readonly property rect viewportRect: {
@@ -736,6 +753,7 @@ Item {
         id: browserSlot
         objectName: "feriaBrowserSlot"
         anchors { left: parent.left; right: siteSidebarSlot.left; top: parent.top; bottom: parent.bottom }
+        anchors.leftMargin: root.sideTabs ? root.leftTabWidth : 0
         anchors.topMargin: root.fullScreenActive ? 0 : navigationBar.addressOpen ? strip.height + navigationBar.addressHeight
             : (root.webTab || root.paired) ? strip.height : 0
     }
@@ -837,7 +855,7 @@ Item {
         z: 20
         readonly property bool showTabStrip: tabStrip.records.length > 1 || !!tabStrip.partition.switchTo
             || (root.webTab && !!root.controller.accountStore.browserPreferences.alwaysShowTabs)
-        height: (showTabStrip ? 94 : 52) + (bookmarkBar.shown ? 36 : 0)
+        height: (showTabStrip && !root.sideTabs ? 94 : 52) + (bookmarkBar.shown ? 36 : 0)
         y: root.toolbarShown ? 0 : -height
         visible: !root.fullScreenActive && (root.toolbarShown || y > -height)
         enabled: root.toolbarShown
@@ -1067,14 +1085,26 @@ Item {
                 }
             }
         }
+        Rectangle {
+            visible: root.sideTabs
+            y: strip.height
+            width: root.leftTabWidth
+            height: Math.max(0, root.height - y)
+            color: controller.night
+            Rectangle {
+                anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+                width: 1; color: controller.ink; opacity: 0.12
+            }
+        }
         FeriaTabStrip {
             id: tabStrip
             deck: root.retained ? root.controller.browserDeck : null
             visible: strip.showTabStrip
-            anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 52 }
-            anchors.leftMargin: root.chromeMargin
-            anchors.rightMargin: root.chromeMargin
-            height: 36
+            vertical: root.sideTabs
+            x: vertical ? 8 : root.chromeMargin
+            y: vertical ? strip.height + 6 : 52
+            width: Math.max(0, (vertical ? root.leftTabWidth : strip.width) - 2 * x)
+            height: vertical ? Math.max(0, root.height - y - 8) : 36
             onNewRequested: root.newTab(browserMenu.privateBrowsing)
             onEditRequested: function(id) {
                 root.showBrowserTools("tabs")

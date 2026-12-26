@@ -192,6 +192,8 @@ int main(int argc, char **argv) {
         check(settings.setBrowserPreference("searchEngine", "brave") &&
               settings.setBrowserPreference("blockThirdPartyCookies", true) &&
               settings.setBrowserPreference("freezeDelay", 300) &&
+              settings.setBrowserPreference("verticalTabs", true) &&
+              !settings.setBrowserPreference("verticalTabs", "false") &&
               !settings.setBrowserPreference("freezeDelay", "30") &&
               settings.setBrowserPreference("defaultZoom", 1.25) &&
               !settings.setBrowserPreference("defaultZoom", 0.1) &&
@@ -222,6 +224,7 @@ int main(int argc, char **argv) {
         check(!settings.setBrowserSite(generation, address, {}), "reject write from stale UI");
         check(settings.browserPreferences().value("downloadFolder") == temp.path() &&
               settings.browserPreferences().value("freezeDelay") == 300 &&
+              settings.browserPreferences().value("verticalTabs") == true &&
               settings.browserPreferences().value("homePage") == "https://example.org/home" &&
               settings.browserPreferences().value("blockThirdPartyCookies") == true &&
               !settings.setBrowserDownloadFolder(generation, QUrl()) &&

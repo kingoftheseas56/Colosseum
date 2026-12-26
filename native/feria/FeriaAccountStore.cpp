@@ -116,7 +116,8 @@ QVariantMap validatedBrowserSites(const QVariantMap &stored) {
 bool validPreference(const QString &key, const QVariant &value) {
     const auto type = value.metaType().id();
     if (QStringList{"restoreTabs", "freezeBackground", "bookmarksBar", "blockThirdPartyCookies",
-                    "smoothScroll", "readerSerif", "alwaysShowTabs", "askDownloadLocation", "blockTrackers"}.contains(key))
+                    "smoothScroll", "readerSerif", "alwaysShowTabs", "verticalTabs",
+                    "askDownloadLocation", "blockTrackers"}.contains(key))
         return type == QMetaType::Bool;
     if (type == QMetaType::QString) {
         const auto text = value.toString();

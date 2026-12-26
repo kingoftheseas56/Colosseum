@@ -7,9 +7,11 @@ import "../account" as AccountUi
 import "FeriaTabModel.js" as TabModel
 
 // A projection of the shell's sessions. No second tab registry or page owners.
-RowLayout {
+GridLayout {
     id: strip
     required property var deck
+    property bool vertical: false
+    columns: vertical ? 1 : 2
     readonly property bool privateMode: !!(deck && deck.activeEntry && deck.activeEntry.descriptor.privateBrowsing)
     readonly property var partition: {
         if (!deck || !deck.sessions) return {tabs:[], switchTo:""}
@@ -38,9 +40,10 @@ RowLayout {
     }
     function targetAt(cell, point) {
         const p = cell.mapToItem(tabs.contentItem, point.x, point.y)
-        const target = displayed[tabs.indexAt(p.x, tabs.height / 2)]
+        const target = displayed[vertical ? tabs.indexAt(tabs.width / 2, p.y) : tabs.indexAt(p.x, tabs.height / 2)]
         destination = target && (!!target.target.pinned === !!cell.tab.pinned)
-                        && Math.abs(p.y - tabs.height / 2) < tabs.height ? target.id : ""
+            && (vertical ? Math.abs(p.x - tabs.width / 2) < tabs.width
+                         : Math.abs(p.y - tabs.height / 2) < tabs.height) ? target.id : ""
     }
     function finishDrag() {
         const id = dragging, target = destination
@@ -51,7 +54,8 @@ RowLayout {
     readonly property int selectedIndex: displayed.findIndex(row => row.id === deck.sessions.activeId)
     signal editRequested(string sessionId)
     signal newRequested()
-    spacing: 6
+    rowSpacing: 6
+    columnSpacing: 6
     Colosseum.Theme { id: theme }
     FeriaTabContextMenu { id: actions; strip: strip }
     ListView {
@@ -59,7 +63,11 @@ RowLayout {
         objectName: "feriaTabStrip"
         Layout.fillWidth: true
         Layout.fillHeight: true
-        orientation: ListView.Horizontal
+        Layout.minimumWidth: 0
+        Layout.minimumHeight: 0
+        orientation: strip.vertical ? ListView.Vertical : ListView.Horizontal
+        readonly property bool sideTabs: strip.vertical
+        ScrollBar.vertical: Colosseum.HouseScrollBar { id: scrolling; objectName: "feriaVerticalTabScroll"; flick: tabs }
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         spacing: 4
@@ -67,8 +75,17 @@ RowLayout {
         interactive: !strip.dragging
         currentIndex: strip.selectedIndex
         highlightMoveDuration: 100
-        onWidthChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
+        function bringIntoView() {
+            if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
+        }
+        onWidthChanged: bringIntoView()
+        onHeightChanged: bringIntoView()
+        onOrientationChanged: {
+            contentX = 0; contentY = 0
+            Qt.callLater(bringIntoView)
+        }
         WheelHandler {
+            enabled: !strip.vertical
             onWheel: event => {
                 const delta = event.pixelDelta.x || event.pixelDelta.y || event.angleDelta.x || event.angleDelta.y
                 tabs.contentX = Math.max(0, Math.min(tabs.contentWidth - tabs.width, tabs.contentX - delta))
@@ -88,8 +105,9 @@ RowLayout {
             readonly property var group: tab.tabGroup ? strip.groups["$" + tab.tabGroup] : null
             readonly property bool collapsed: !!group && strip.folded.includes(tab.tabGroup)
             readonly property bool sound: view && (view.recentlyAudible || view.audioMuted)
-            width: Math.min(252, Math.max(172, (tabs.width + 4) / Math.max(1, tabs.count) - 4))
-            height: tabs.height
+            width: strip.vertical ? Math.max(0, tabs.width - (scrolling.policy === ScrollBar.AlwaysOn ? 16 : 0))
+                    : Math.min(252, Math.max(172, (tabs.width + 4) / Math.max(1, tabs.count) - 4))
+            height: strip.vertical ? 42 : tabs.height
             opacity: strip.dragging && strip.dragging === sessionId ? 0.55 : 1
             AccountUi.AccountButton {
                 id: select
@@ -111,14 +129,29 @@ RowLayout {
                 contentItem: Text {
                     text: (cell.view && cell.view.discarded ? "↻  " : "") + select.text
                     textFormat: Text.PlainText
-                    leftPadding: groupButton.visible ? groupButton.width + 4 : 10
+                    leftPadding: favicon.x + (favicon.visible ? 22 : 0)
                     rightPadding: (cell.sound ? 32 : 0) + (closeButton.visible ? 34 : 8)
                     verticalAlignment: Text.AlignVCenter
                     font.family: theme.ui
-                    font.pixelSize: 12
+                    font.pixelSize: strip.vertical ? 13 : 12
                     font.weight: cell.current ? Font.DemiBold : Font.Medium
                     color: cell.current ? theme.gold : (!cell.view || cell.view.discarded) ? theme.inkDim : theme.ink
                     elide: Text.ElideRight
+                }
+                Image {
+                    id: favicon
+                    objectName: "feriaTabIcon_" + cell.sessionId
+                    x: groupButton.visible ? groupButton.width + 4 : 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 16; height: 16
+                    sourceSize: Qt.size(16, 16)
+                    cache: false
+                    visible: status === Image.Ready
+                    // Only the live view's engine-managed icon is eligible.
+                    // Do not fetch URLs from tab records or another profile.
+                    source: cell.view && !cell.view.discarded && !strip.privateMode
+                            && String(cell.view.icon).startsWith("image://favicon/")
+                        ? cell.view.icon : ""
                 }
                 TapHandler {
                     acceptedButtons: Qt.MiddleButton | Qt.RightButton
@@ -133,7 +166,8 @@ RowLayout {
                 target: null
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 acceptedButtons: Qt.LeftButton
-                yAxis.enabled: false
+                xAxis.enabled: !strip.vertical
+                yAxis.enabled: strip.vertical
                 onActiveChanged: {
                     if (active) {
                         strip.dragging = cell.sessionId
@@ -187,33 +221,37 @@ RowLayout {
             }
         }
     }
-    AccountUi.AccountButton {
-        objectName: "feriaStripBrowsingMode"
-        visible: !!strip.partition.switchTo
-        text: strip.privateMode ? "Regular" : "Private"
-        Accessible.name: "Switch to " + text + " tabs"
-        variant: "tab"
-        implicitWidth: contentItem.implicitWidth + 20
-        implicitHeight: 32
-        onClicked: strip.deck.activate(strip.partition.switchTo)
-    }
-    AccountUi.AccountButton {
-        objectName: "feriaStripSplit"
-        readonly property var split: strip.deck ? strip.deck.splitView || null : null
-        visible: !!split && (split.selected || split.possible) && strip.width >= 640
-        selected: !!split && split.selected
-        text: selected ? "Unsplit" : "Split"
-        variant: "tab"
-        implicitWidth: contentItem.implicitWidth + 22
-        implicitHeight: 32
-        Accessible.name: text + " view (Alt+Shift+N)"
-        onClicked: split.toggle()
-    }
-    FeriaPageToolButton {
-        objectName: "feriaStripNew"
-        iconSource: "../../assets/icons/lucide/minus.svg"
-        crossBar: true
-        helpText: "New tab (Ctrl+T)"
-        onClicked: strip.newRequested()
+    RowLayout {
+        Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
+        spacing: 6
+        AccountUi.AccountButton {
+            objectName: "feriaStripBrowsingMode"
+            visible: !!strip.partition.switchTo
+            text: strip.privateMode ? "Regular" : "Private"
+            Accessible.name: "Switch to " + text + " tabs"
+            variant: "tab"
+            implicitWidth: contentItem.implicitWidth + 20
+            implicitHeight: 32
+            onClicked: strip.deck.activate(strip.partition.switchTo)
+        }
+        AccountUi.AccountButton {
+            objectName: "feriaStripSplit"
+            readonly property var split: strip.deck ? strip.deck.splitView || null : null
+            visible: !!split && (split.selected || split.possible) && (strip.vertical || strip.width >= 640)
+            selected: !!split && split.selected
+            text: selected ? "Unsplit" : "Split"
+            variant: "tab"
+            implicitWidth: contentItem.implicitWidth + 22
+            implicitHeight: 32
+            Accessible.name: text + " view (Alt+Shift+N)"
+            onClicked: split.toggle()
+        }
+        FeriaPageToolButton {
+            objectName: "feriaStripNew"
+            iconSource: "../../assets/icons/lucide/minus.svg"
+            crossBar: true
+            helpText: "New tab (Ctrl+T)"
+            onClicked: strip.newRequested()
+        }
     }
 }
