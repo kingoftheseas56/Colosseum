@@ -342,7 +342,12 @@ Item {
             compare(page.zoomFactor,1.1)
             mouseClick(findChild(host(),"feriaZoomReset")); compare(page.zoomFactor,1)
             resizeStage(760,700)
-            verify(optionsPanel.x>=0 && optionsPanel.x+optionsPanel.width<=host().width)
+            // The popup is parented to its opener. Check the rendered surface
+            // in host coordinates, including the popup's own padding.
+            var edge = optionsPanel.contentItem.mapToItem(host(), -optionsPanel.leftPadding, -optionsPanel.topPadding)
+            verify(edge.x >= 0 && edge.x + optionsPanel.width <= host().width,
+                "Options extends outside the web host at " + edge.x + " + " + optionsPanel.width)
+            verify(edge.y >= 0 && edge.y + optionsPanel.height <= host().height)
             if(Fixture.evidenceRoot.length) {
                 renderStage()
                 verify(Fixture.captureWindow(stage,"options-compact.png"))

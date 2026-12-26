@@ -49,6 +49,7 @@ Item {
         function setToast(text) { toast = text }
         function beginHostVisit() {}
         function openHost() {}
+        function openBrowser(privateMode) { return deck.openWebTab(privateMode, true) }
         function back() {}
         property int fullscreenRequests: 0
         function fullscreenClicked() { ++fullscreenRequests }
@@ -152,23 +153,27 @@ Item {
             verify(deck.answerClose(id, deck.entries[id].closeConsent.attempt, true))
             tryVerify(function() { return !deck.entries[id] }, 10000)
         }
-        function test_shortcutsOpenAppStartInCorrectProfiles() {
+        function test_shortcutsOpenNewBrowserTabsInCorrectProfiles() {
             var id = open(), original = deck.browserForSession(id)
             original.forceActiveFocus()
             keyClick(Qt.Key_T, Qt.ControlModifier)
             tryVerify(function() { return Sessions.browsers().length === 2 })
             var next = deck.activeBrowser
             verify(next !== original)
-            tryVerify(function() { return next.documentReady && String(next.url) === FixtureUrl + "/home" }, 10000)
+            compare(deck.activeEntry.descriptor.providerId, "browser")
+            tryCompare(next, "url", "about:blank")
             compare(next.profile, original.profile)
             next.forceActiveFocus()
             keyClick(Qt.Key_N, Qt.ControlModifier | Qt.ShiftModifier)
             tryVerify(function() { return Sessions.browsers().length === 3 })
             var privatePage = deck.activeBrowser
             verify(privatePage !== next)
-            tryVerify(function() { return privatePage.documentReady && String(privatePage.url) === FixtureUrl + "/home" }, 10000)
+            compare(deck.activeEntry.descriptor.providerId, "browser")
+            tryCompare(privatePage, "url", "about:blank")
             verify(privatePage.profile.offTheRecord)
             verify(privatePage.profile !== original.profile)
+            compare(deck.browserForSession(id), original)
+            compare(String(original.url), FixtureUrl + "/hosting")
         }
         function test_siteFullscreenEscapeThenAppMaxEscape() {
             var id = open(), page = deck.browserForSession(id)

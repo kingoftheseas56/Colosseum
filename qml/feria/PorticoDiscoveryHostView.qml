@@ -1230,6 +1230,9 @@ Item {
         }
         function onCompleted(location, success) {
             root.currentUrl = location
+            // Reload and reactivation can restore the same title. In that
+            // case the view has no titleChanged signal after onStarted.
+            if (success && root.browserItem) root.pageTitle = root.browserItem.title
             if (root.newWebTab) Qt.callLater(root.focusStart)
             root.loading = false
             root.loadSucceeded = success

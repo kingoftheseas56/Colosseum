@@ -781,6 +781,11 @@ Item {
             tryVerify(() => page.documentReady && !page.loading && page.navigationGeneration > generation, 15000)
             compare(js(page, "window.sessionMarker"), 0)
             compare(js(page, "document.title"), "Fixture /idle")
+            tryCompare(host(), "pageTitle", "Fixture /idle")
+            const reloaded = page.navigationGeneration
+            keyClick(Qt.Key_R, Qt.ControlModifier)
+            tryVerify(() => page.documentReady && !page.loading && page.navigationGeneration > reloaded, 15000)
+            tryCompare(host(), "pageTitle", "Fixture /idle")
             verify(deck.activate(b))
             tryVerify(() => page.canUnload, 15000)
             verify(page.freezeNow())
