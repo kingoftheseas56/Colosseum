@@ -154,7 +154,33 @@ Flickable {
         LabelText {
             Layout.fillWidth: true
             color: theme.inkDim
-            text: "Playing audio, visible pages and sites marked Keep active stay awake."
+            text: "Visible pages, audio and sites marked Keep active stay awake."
+            wrapMode: Text.Wrap
+            elide: Text.ElideNone
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            LabelText {
+                Layout.fillWidth: true
+                text: "Unload frozen tabs after"
+            }
+            Picker {
+                objectName: "feriaBrowserDiscardDelay"
+                key: "discardDelay"
+                label: "Unload frozen tabs"
+                enabled: freeze.checked
+                opacity: enabled ? 1 : 0.55
+                Layout.maximumWidth: 210
+                model: ["Never", "5 minutes", "15 minutes", "30 minutes", "1 hour"]
+                values: [0, 300, 900, 1800, 3600]
+            }
+        }
+        LabelText {
+            Layout.fillWidth: true
+            text: "Unloading saves memory. Pages reload when selected and may lose unsaved work. Pin a tab or mark a site Keep active to protect it."
+            color: theme.inkDim
+            wrapMode: Text.Wrap
+            elide: Text.ElideNone
         }
         RowLayout {
             Layout.fillWidth: true

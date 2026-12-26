@@ -116,9 +116,9 @@ Dialog {
     signal message(string text)
 
     readonly property bool libraryPage: section === "history" || section === "bookmarks" || section === "groups"
+        || section === "settings" || section === "sites"
     readonly property bool groupsAvailable: providerId === "browser" && !privateBrowsing && !!deck && !!deck.openPageGroup
     onGroupsAvailableChanged: if (!groupsAvailable && section === "groups") section = "tabs"
-                                        || section === "settings" || section === "sites"
     width: libraryPage && parent ? parent.width : Math.min(680, Math.max(0, parent ? parent.width - 32 : 680))
     height: libraryPage && parent ? parent.height : Math.min(600, Math.max(0, parent ? parent.height - 32 : 600))
     x: parent ? Math.round((parent.width - width) / 2) : 0

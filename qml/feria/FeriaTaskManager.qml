@@ -40,7 +40,7 @@ Dialog {
         const seen = {}
         for (let row of rows) {
             const page = deck.browserForSession(row.id)
-            if (!page) continue
+            if (!page || page.discarded) continue
             const pid = page.renderProcessPid
             if (pid <= 0) continue
             const sample = seen[pid] || deck.policy.rendererSample(page)
@@ -136,6 +136,7 @@ Dialog {
             ScrollBar.vertical: Colosseum.HouseScrollBar { flick: list }
             delegate: Rectangle {
                 id: row
+                required property int index
                 required property var modelData
                 readonly property string sessionId: modelData.id
                 readonly property var page: tasks.deck ? tasks.deck.browserForSession(sessionId) : null
@@ -161,13 +162,17 @@ Dialog {
                             font.weight: Font.DemiBold
                         }
                         LabelText {
+                            objectName: "feriaTaskState_" + row.index
+                            readonly property bool unloaded: !!row.page && row.page.discarded
                             Layout.fillWidth: true
                             color: row.foreground ? theme.gold : theme.inkDim
                             text: {
                                 const page = row.page
                                 if (!page) return tasks.deck.entries[row.sessionId]?.deferred ? "Loads when selected" : "Starting"
                                 const state = page.rendererLost ? "Renderer unavailable" : page.loading ? "Loading"
-                                    : row.frozen ? "Frozen" : row.foreground ? "Visible"
+                                    : unloaded ? "Unloaded" : page.checkingForDiscard ? "Checking page"
+                                    : row.foreground ? "Visible" : page.unloadDeclined ? "Protected page"
+                                    : row.frozen ? "Frozen"
                                     : page.siteOptions.keepAwake ? "Kept active" : "Background"
                                 return state + (page.audioMuted ? " · Muted" : page.recentlyAudible ? " · Playing audio" : "")
                                     + (page.siteOrigin ? " · " + page.siteOrigin : "")
@@ -177,7 +182,8 @@ Dialog {
                             objectName: "feriaRenderer_" + row.sessionId
                             Layout.fillWidth: true
                             font.pixelSize: 12
-                            text: row.stats.pid ? "PID " + row.stats.pid + (row.stats.workingSet !== undefined
+                            text: row.page && row.page.discarded ? "Reloads when selected"
+                                : row.stats.pid ? "PID " + row.stats.pid + (row.stats.workingSet !== undefined
                                  ? "   ·   " + (row.stats.workingSet / 1048576).toFixed(1) + " MiB" : "")
                                  + (row.stats.cpu !== undefined ? "   ·   " + row.stats.cpu.toFixed(1) + "% CPU" : "")
                                  : "No renderer sample"
@@ -188,6 +194,16 @@ Dialog {
                         visible: tasks.width >= 640
                         enabled: !!row.page
                         onClicked: tasks.deck.toggleTabMute(row.sessionId)
+                    }
+                    Action {
+                        objectName: "feriaUnloadTab_" + row.index
+                        text: row.page && row.page.discarded ? "Reload" : "Unload"
+                        visible: !tasks.privateMode && row.modelData.target.providerId === "browser" && tasks.width >= 530
+                        enabled: !!row.page && (row.page.discarded || row.page.canUnload)
+                        onClicked: {
+                            if (row.page.discarded) row.page.wakePage()
+                            else if (!row.page.unloadIdle()) tasks.notice = "This tab is still active."
+                        }
                     }
                     Action {
                         objectName: "feriaFreezeTab_" + row.sessionId
@@ -210,6 +226,7 @@ Dialog {
                         }
                     }
                     FeriaPageToolButton {
+                        objectName: "feriaTaskClose_" + row.index
                         iconSource: "../../assets/icons/lucide/x.svg"
                         helpText: "Close this tab"
                         onClicked: {
@@ -223,7 +240,9 @@ Dialog {
         }
         LabelText {
             Layout.fillWidth: true
-            text: tasks.notice || "Freezing pauses background work in eligible tabs. Switching back wakes them."
+            text: tasks.notice || (tasks.privateMode
+                ? "Freezing pauses background work. Switching back wakes the tab."
+                : "Freeze pauses work. Unload frees memory and reloads the tab when selected. Unsaved work can be lost.")
             wrapMode: Text.Wrap
             elide: Text.ElideNone
             Accessible.role: Accessible.StatusBar

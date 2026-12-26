@@ -1,4 +1,5 @@
 #include "FeriaBrowserPolicy.h"
+#include "FeriaBrowserAddress.h"
 #include "FeriaSearchEngines.h"
 #include <QDir>
 #include <QLibraryInfo>
@@ -123,6 +124,12 @@ QRect FeriaBrowserPolicy::clampWindowGeometry(const QRect &requested, const QRec
     const qint64 y = std::clamp<qint64>(requested.y(), qint64(area.y()) + top,
                                        qint64(area.y()) + area.height() - bottom - height);
     return QRect(int(x), int(y), int(width), int(height));
+}
+
+bool FeriaBrowserPolicy::canReloadAutomatically(const QUrl &url) const
+{
+    return url.userInfo().isEmpty()
+        && !FeriaAddress::browserUrl(url.toString(QUrl::FullyEncoded), true).isEmpty();
 }
 
 QUrl FeriaBrowserPolicy::navigationUrl(const QString &text) const

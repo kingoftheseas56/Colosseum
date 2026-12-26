@@ -24,6 +24,9 @@ const QStringList kCloseSuccessEvidence{
     // The activity has no engine view (creation failed or its engine is
     // unavailable): there is no document whose unload could be consulted.
     QStringLiteral("no-engine-instance"),
+    // A successful Qt lifecycle discard destroyed the document. Closing the
+    // remaining view must not reload a website simply to ask it to leave.
+    QStringLiteral("discarded-document"),
 };
 
 const QStringList kOutcomes{

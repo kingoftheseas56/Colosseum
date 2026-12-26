@@ -119,11 +119,18 @@ WebEngineView {
     // engine says it is safe; audible pages and pending callbacks stay active.
     property bool freezeBackground: true
     property int freezeDelay: 30000
+    property int discardDelay: 0
+    property bool protectContents: true
+    readonly property bool discarded: lifecycleState === WebEngineView.LifecycleState.Discarded
+    property bool formSubmission: false
+    property bool unloadDeclined: false
+    property int discardCheck: -1
+    readonly property bool checkingForDiscard: discardCheck >= 0
     property bool lifecycleBlocked: false
     property bool activitySuspended: false
     property int presentationSerial: 0
     function applyPresentationActivity() {
-        if (closingSession || rendererLost || replacementLoadPending || !documentReady) return
+        if (closingSession || rendererLost || replacementLoadPending || !documentReady || discarded) return
         wakePage()
         evaluateJavaScript(Playback.presentationMedia(activitySuspended, navigationGeneration, presentationSerial))
     }
@@ -134,7 +141,7 @@ WebEngineView {
             if (browser && serial === browser.presentationSerial) browser.applyPresentationActivity()
         })
     }
-    onLifecycleBlockedChanged: if (lifecycleBlocked) wakePage()
+    onLifecycleBlockedChanged: if (lifecycleBlocked && !discarded) wakePage()
     function wakePage() {
         // Eligibility owns the timer. Stopping it here while already Active
         // leaves an eligible hidden view stopped until a dependency changes.
@@ -145,7 +152,7 @@ WebEngineView {
         if (visible) wakePage()
         else contextMenuController.cancel()
     }
-    onFreezeBackgroundChanged: if (!freezeBackground) wakePage()
+    onFreezeBackgroundChanged: if (!freezeBackground && !discarded) wakePage()
     readonly property bool freezeEligible: !visible && !closingSession && !clearingSession
         && !lifecycleBlocked && !rendererLost && !adoptingWindowRequest && !recentlyAudible
         && !siteOptions.keepAwake && !devToolsView
@@ -153,6 +160,69 @@ WebEngineView {
         && lifecycleState === WebEngineView.LifecycleState.Active
     readonly property bool canFreezeNow: freezeEligible && !loading && pendingJavaScript === 0
         && !requestsController.current && !requestsController.printTicket && !requestsController.archiveTicket
+    readonly property bool canUnload: !protectContents && providerId === "browser" && !temporarySettings
+        && !visible && !closingSession && !clearingSession && !lifecycleBlocked && !rendererLost
+        && !loading && documentReady && !replacementLoadPending && !recentlyAudible && !siteOptions.keepAwake
+        && !adoptingWindowRequest && !devToolsView && !requestsController.current
+        && !requestsController.printTicket && !requestsController.archiveTicket && !requestsController.fileTicket
+        && !pendingJavaScript && !discarded && !checkingForDiscard && settings.javascriptEnabled
+        && !formSubmission && recommendedState !== WebEngineView.LifecycleState.Active
+        && FeriaBrowserPolicy.canReloadAutomatically(url)
+    // The check returns one boolean in the isolated world. No form values or
+    // page content cross into Feria. Leave editors, forms with drafts, frames
+    // and media in progress in memory even when Qt recommends discarding.
+    function unloadIdle() {
+        if (!canUnload) return false
+        const wasFrozen = lifecycleState === WebEngineView.LifecycleState.Frozen
+        const generation = navigationGeneration
+        unloadDeclined = false
+        discardCheck = generation
+        if (wasFrozen) wakePage()
+        const sent = evaluateJavaScript(`(() => {
+            if (document.visibilityState !== 'hidden' || document.querySelector(
+                'iframe, frame, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return false
+            for (const field of document.querySelectorAll('input, textarea, select')) {
+                if (field.type === 'hidden') continue
+                if (field.options) {
+                    if (Array.from(field.options).some(option => option.defaultSelected !== option.selected)) return false
+                } else if (field.value !== field.defaultValue || field.checked !== field.defaultChecked
+                        || field.type === 'file' || field.type === 'password') return false
+            }
+            return !Array.from(document.querySelectorAll('video, audio')).some(media =>
+                !media.paused || (!media.ended && media.currentTime > 0))
+        })()`, function(safe) {
+            // Leave Qt's JS delivery stack before changing the renderer.
+            Qt.callLater(function() {
+                if (!browser || browser.discardCheck !== generation) return
+                browser.discardCheck = -1
+                if (browser.navigationGeneration !== generation || browser.visible) return
+                if (safe !== true || !browser.canUnload || !browser.freezeNow()) {
+                    browser.unloadDeclined = true
+                    if (wasFrozen) browser.freezeNow()
+                    return
+                }
+                // Qt can recommend discard only once the tab is frozen.
+                if (!browser.canUnload || browser.recommendedState !== WebEngineView.LifecycleState.Discarded) {
+                    browser.unloadDeclined = true
+                    if (!wasFrozen) browser.wakePage()
+                    return
+                }
+                browser.lifecycleState = WebEngineView.LifecycleState.Discarded
+                if (browser.discarded) {
+                    browser.documentReady = false
+                    ++browser.javascriptEpoch
+                } else {
+                    browser.unloadDeclined = true
+                    if (!wasFrozen) browser.wakePage()
+                }
+            })
+        }, WebEngineScript.ApplicationWorld)
+        if (!sent) {
+            discardCheck = -1
+            if (wasFrozen) freezeNow()
+        }
+        return sent
+    }
     function freezeNow() {
         if (!canFreezeNow) return false
         lifecycleState = WebEngineView.LifecycleState.Frozen
@@ -163,6 +233,13 @@ WebEngineView {
         interval: browser.freezeDelay
         running: browser.freezeBackground && browser.freezeEligible
         onTriggered: if (!browser.freezeNow() && browser.freezeEligible) restart()
+    }
+    Timer {
+        interval: Math.max(1000, browser.discardDelay)
+        running: browser.discardDelay > 0 && browser.freezeBackground && browser.canUnload
+            && browser.lifecycleState === WebEngineView.LifecycleState.Frozen
+            && browser.recommendedState === WebEngineView.LifecycleState.Discarded
+        onTriggered: browser.unloadIdle()
     }
     // Drain callbacks before the owner destroys this view. In Qt 6.11.1 a
     // pending JavaScript callback can reach a torn-down QML context on close.
@@ -175,14 +252,18 @@ WebEngineView {
     property int javascriptEpoch: 0
     // Every document boundary this adapter observes moves the native epoch
     // that script and prompt tickets are bound to.
-    onJavascriptEpochChanged: runtime.documentChanged(browser)
+    onJavascriptEpochChanged: {
+        discardCheck = -1
+        unloadDeclined = false
+        runtime.documentChanged(browser)
+    }
     property bool destructionNotified: false
     signal safeToDestroy()
     function notifySafeToDestroy() {
         if (!closingSession || pendingJavaScript !== 0 || destructionNotified
             || !runtime.drained(browser)) return
         destructionNotified = true
-        stop()
+        if (!discarded) stop()
         safeToDestroy()
     }
     function invalidateJavaScriptTickets() {
@@ -242,12 +323,12 @@ WebEngineView {
     }
     function prepareForClose(engineTerminal) {
         if (closingSession) return
-        wakePage()
+        if (!discarded) wakePage()
         // Pause without depending on a provider-specific connector, then drain
         // callbacks before stopping the engine or destroying its QML context.
         // No fresh IPC after an observed engine close terminal: its document
         // has unloaded and may never answer a newly dispatched script.
-        if (!engineTerminal)
+        if (!engineTerminal && !discarded)
             evaluateJavaScript("document.querySelectorAll('video,audio').forEach(function(m){m.pause()})")
         closingSession = true
         runtime.beginRetirement(browser)
@@ -531,7 +612,15 @@ WebEngineView {
         contextMenuController.openForRequest(request)
     }
     onNavigationRequested: function(request) {
-        if (request.isMainFrame) contextMenuController.cancel()
+        if (request.isMainFrame) {
+            contextMenuController.cancel()
+            // Preserve form-originated documents including their redirect chain.
+            if (request.hasFormData || request.navigationType === WebEngineNavigationRequest.FormSubmittedNavigation)
+                formSubmission = true
+            else if (request.navigationType === WebEngineNavigationRequest.TypedNavigation
+                     || request.navigationType === WebEngineNavigationRequest.LinkClickedNavigation)
+                formSubmission = false
+        }
         // loadHtml creates a data URL internally. Permit just the next blank
         // document initiated by cleanup; normal pages retain the URL policy.
         if (clearingSession && cleanupNavigationPending && String(request.url).indexOf("data:text/html") === 0) {

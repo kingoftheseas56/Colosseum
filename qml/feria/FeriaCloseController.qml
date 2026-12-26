@@ -94,6 +94,12 @@ Item {
         staleAcknowledgementFence = false
         changed()
         if (dispatch !== false) {
+            // A discarded page has no live document to unload. Waking it to
+            // close would start a new network load and invalidate this attempt.
+            if (browser.lifecycleState === WebEngineView.LifecycleState.Discarded) {
+                acknowledgeAttempt(nextTabId, true)
+                return true
+            }
             browser.wakePage()
             browser.triggerWebAction(WebEngineView.RequestClose)
         }
@@ -237,8 +243,9 @@ Item {
         if (externalRejection) externalRecoveryOnly = true
         return true
     }
-    function acknowledgeAttempt(nextTabId) {
+    function acknowledgeAttempt(nextTabId, wasDiscarded) {
         if (!pending || !matches()) return
+        if (wasDiscarded && browser.lifecycleState !== WebEngineView.LifecycleState.Discarded) return
         if (cancellationRequested) { settleCancellation(); return }
         if (awaitingRejection || request) return
         if (!retirementAllowed) {
@@ -251,8 +258,9 @@ Item {
         const advance = nextTabId && sessions.activeId === sessionId
         engineClosed = true
         clearLocal()
-        var settled = operations().settleOperation(key, token, "succeeded", "window-close",
-            "window-close-acknowledged", {descriptor: descriptor})
+        var settled = operations().settleOperation(key, token, "succeeded",
+            wasDiscarded ? "discarded-document" : "window-close",
+            wasDiscarded ? "discarded-document" : "window-close-acknowledged", {descriptor: descriptor})
         if (!settled.settled) {
             engineClosed = false
             failure = "This Qt runtime did not verify the close. The space is unchanged."

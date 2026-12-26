@@ -71,6 +71,11 @@ int main(int argc, char **argv) {
     {
         FeriaAccountStore library;
         library.setStoragePath(temp.filePath("bookmark-transfer.json"));
+        check(library.setBrowserPreference("discardDelay", 900)
+              && !library.setBrowserPreference("discardDelay", 1)
+              && !library.setBrowserPreference("discardDelay", "never")
+              && library.browserPreferences().value("discardDelay") == 900
+              && library.setBrowserPreference("discardDelay", 0), "Validate the optional memory saver delay");
         const int generation = library.browserGeneration();
         const QString original = "https://example.com/?q=A&sort=2";
         const QString second = "https://example.com/read";

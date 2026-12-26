@@ -139,6 +139,7 @@ bool validPreference(const QString &key, const QVariant &value) {
     if (!std::isfinite(number)) return false;
     if (key == "defaultZoom") return number >= 0.5 && number <= 3;
     if (key == "freezeDelay") return QList<double>{30, 60, 180, 300, 900, 1800}.contains(number);
+    if (key == "discardDelay") return QList<double>{0, 300, 900, 1800, 3600}.contains(number);
     if (key == "readerSize") return number >= 14 && number <= 40 && std::floor(number) == number;
     if (key == "readerWidth") return QList<double>{540, 680, 800, 960}.contains(number);
     return false;

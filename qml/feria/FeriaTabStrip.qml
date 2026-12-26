@@ -100,7 +100,7 @@ RowLayout {
                 text: (cell.tab.privateBrowsing ? "Private · " : "") + (cell.tab.pinned ? "Pinned · " : "")
                     + (cell.tab.tabGroup ? cell.tab.tabGroup + " · " : "")
                     + ((cell.row && cell.row.title) || cell.tab.url || "New tab")
-                Accessible.name: text + (cell.view ? "" : " · Loads when selected")
+                Accessible.name: text + (cell.view ? (cell.view.discarded ? " · Unloaded" : "") : " · Loads when selected")
                 Accessible.role: Accessible.PageTab
                 Accessible.selected: selected
                 ToolTip.visible: hovered && !closeButton.hovered && !muteButton.hovered && !strip.dragging
@@ -109,7 +109,7 @@ RowLayout {
                 onClicked: strip.deck.activate(cell.sessionId)
                 Keys.onMenuPressed: actions.showAt(cell.sessionId, select, 0, select.height)
                 contentItem: Text {
-                    text: select.text
+                    text: (cell.view && cell.view.discarded ? "↻  " : "") + select.text
                     textFormat: Text.PlainText
                     leftPadding: groupButton.visible ? groupButton.width + 4 : 10
                     rightPadding: (cell.sound ? 32 : 0) + (closeButton.visible ? 34 : 8)
@@ -117,7 +117,7 @@ RowLayout {
                     font.family: theme.ui
                     font.pixelSize: 12
                     font.weight: cell.current ? Font.DemiBold : Font.Medium
-                    color: cell.current ? theme.gold : theme.ink
+                    color: cell.current ? theme.gold : (!cell.view || cell.view.discarded) ? theme.inkDim : theme.ink
                     elide: Text.ElideRight
                 }
                 TapHandler {

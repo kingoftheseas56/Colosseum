@@ -1290,6 +1290,16 @@ Item {
                     suppressed: !entry.visible || secondaryPane
                     freezeBackground: deck.accountStore.browserPreferences.freezeBackground !== false && !siteOptions.keepAwake
                     freezeDelay: 1000 * (deck.accountStore.browserPreferences.freezeDelay || 30)
+                    discardDelay: 1000 * (deck.accountStore.browserPreferences.discardDelay || 0)
+                    protectContents: {
+                        if (!deck.sessions || !deck.ready || deck.activeEntry === entry || entry.retiring
+                                || entry.paired || entry.hostWindow || entry.fullSizeHost || entry.initialWindowRequest
+                                || entry.liveAdoptedChildren || regularDownloads.items.some(row => !row.finished))
+                            return true
+                        deck.sessions.revision
+                        const record = deck.sessions.get(entry.sessionId)
+                        return !record.target || !!record.target.pinned
+                    }
                     lifecycleBlocked: entry.closeController ? entry.closeController.busy : false
                     activitySuspended: !deck.displayed
                         || (deck.Window.window && deck.Window.window.visibility === Window.Minimized)
