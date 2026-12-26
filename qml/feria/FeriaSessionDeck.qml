@@ -792,8 +792,10 @@ Item {
             property var privateSites: ({})
             onPrivateSitesChanged: if (privateMode) deck.configureFilter(deck.privateProfile)
             property bool filterActive: false
+            property bool securePages: false
             property bool cookieFilterActive: false
             property string activeDictionary: ""
+            property var initialLanguages: null
             property string initialDownloadPath: ""
             property string chosenDownloadPath: ""
             property double cacheTicket: 0
@@ -816,12 +818,14 @@ Item {
         if (!ready || !profile || !runtime.hasProfile(profile) || profile.accountRoot !== policy.storageRoot) return
         const prefs = accountStore.browserPreferences || {}
         const enabled = prefs.blockTrackers === true
-        if (!enabled && !profile.filterActive) return
+        const secure = prefs.securePages === true
+        if (!enabled && !profile.filterActive && !secure && !profile.securePages) return
         const extra = (prefs.blockedHosts || "").split(" ").filter(host => host.length)
         const sites = profile.privateMode ? profile.privateSites : accountStore.browserSites || {}
-        if (policy.configureRequestFilter(profile, enabled, extra, sites))
+        if (policy.configureRequestFilter(profile, enabled, extra, sites, secure)) {
             profile.filterActive = enabled
-        else message("", "Could not update tracker blocking for this profile.")
+            profile.securePages = secure
+        } else message("", "Could not apply the network settings for this profile.")
     }
     function configureProfile(profile) {
         if (!ready || !profile || !runtime.hasProfile(profile) || profile.accountRoot !== policy.storageRoot)
@@ -832,6 +836,9 @@ Item {
         if (block !== profile.cookieFilterActive && policy.setThirdPartyCookieBlocking(profile, block))
             profile.cookieFilterActive = block
         const language = prefs.spellLanguage || ""
+        if (profile.initialLanguages === null) profile.initialLanguages = profile.httpAcceptLanguage
+        const preferred = prefs.siteLanguages || profile.initialLanguages
+        if (profile.httpAcceptLanguage !== preferred) profile.httpAcceptLanguage = preferred
         if (language !== profile.activeDictionary) {
             const available = language.length && policy.spellDictionaries().includes(language)
             profile.spellCheckLanguages = available ? [language] : []
@@ -1358,7 +1365,9 @@ Item {
                     if (success) deck.runtime.markReady(entry.browser)
                     entry.observeAdoption()
                     if (entry.browser.rendererLost) entry.errorText = "The browser page stopped responding. Reload to recover; unsaved page state may be lost."
-                    else if (!success && !entry.loadWasStopped) entry.errorText = closeController.failure || "Could not open the page. Try Reload."
+                    else if (!success && !entry.loadWasStopped)
+                        entry.errorText = closeController.failure || (entry.browser.profile.securePages
+                            ? "Could not open the page. HTTPS-only browsing is on." : "Could not open the page. Try Reload.")
                     entry.loadWasStopped = false
                     deck.sessions.updateBrowser(entry.sessionId, location,
                                                 entry.browser ? entry.browser.title : "")

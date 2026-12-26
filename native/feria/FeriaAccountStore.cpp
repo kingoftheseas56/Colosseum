@@ -95,7 +95,8 @@ bool validSiteOptions(const QVariantMap &options) {
             if ((type != QMetaType::Int && type != QMetaType::LongLong && type != QMetaType::Double)
                 || !(zoom >= 0.25 && zoom <= 5.0)) return false;
         } else if (!QStringList{"dark", "noImages", "noScripts", "pauseAutoplay", "blockPopups",
-                               "hideLocalIPs", "noAnimation", "noPdf", "keepAwake", "allowTrackers"}.contains(it.key())
+                               "hideLocalIPs", "noAnimation", "noPdf", "keepAwake", "allowTrackers",
+                               "noCanvasRead"}.contains(it.key())
                    || it->metaType().id() != QMetaType::Bool) {
             return false;
         }
@@ -117,7 +118,8 @@ bool validPreference(const QString &key, const QVariant &value) {
     const auto type = value.metaType().id();
     if (QStringList{"restoreTabs", "freezeBackground", "bookmarksBar", "blockThirdPartyCookies",
                     "smoothScroll", "readerSerif", "alwaysShowTabs", "verticalTabs",
-                    "askDownloadLocation", "blockTrackers"}.contains(key))
+                    "askDownloadLocation", "blockTrackers", "securePages",
+                    "arrowNavigation", "stillImages"}.contains(key))
         return type == QMetaType::Bool;
     if (type == QMetaType::QString) {
         const auto text = value.toString();
@@ -125,6 +127,12 @@ bool validPreference(const QString &key, const QVariant &value) {
         if (key == "blockedHosts")
             return text.size() <= 4096 && FeriaRequestRules::valid(text.split(' ', Qt::SkipEmptyParts));
         if (key == "readerTheme") return QStringList{"paper", "sepia", "night"}.contains(text);
+        if (key == "siteLanguages") {
+            // A preference list, never a free-form HTTP header.
+            static const QRegularExpression tags(QStringLiteral(
+                R"(\A[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}(?:,[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}){0,5}\z)"));
+            return text.isEmpty() || (text.size() <= 150 && tags.match(text).hasMatch());
+        }
         if (key == "spellLanguage") {
             static const QRegularExpression language("^[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8})*$");
             return text.isEmpty() || (text.size() <= 40 && language.match(text).hasMatch());
@@ -678,6 +686,16 @@ bool FeriaAccountStore::setBrowserShortcut(int generation, const QString &keywor
 bool FeriaAccountStore::setBrowserPreference(const QString &key, const QVariant &value) {
     if (key == "downloadFolder") return false; // only the generation-bound folder picker
     auto next = value;
+    if (key == "siteLanguages" && value.metaType().id() == QMetaType::QString) {
+        if (value.toString().size() > 160 || value.toString().contains(QRegularExpression("[\\x00-\\x1f\\x7f]")))
+            return false;
+        QStringList languages;
+        for (const auto &part : value.toString().split(',')) {
+            const auto tag = part.trimmed();
+            if (!tag.isEmpty() && !languages.contains(tag, Qt::CaseInsensitive)) languages.append(tag);
+        }
+        next = languages.join(',');
+    }
     if (key == "blockedHosts" && value.metaType().id() == QMetaType::QString) {
         if (value.toString().size() > 4096) return false;
         auto hosts = value.toString().toLower().replace(',', ' ').simplified().split(' ', Qt::SkipEmptyParts);

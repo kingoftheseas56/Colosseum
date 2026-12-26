@@ -48,7 +48,7 @@ Dialog {
         open()
         return true
     }
-    function reset() {
+    function resetSelection() {
         region = Qt.rect(0, 0, 0, 0)
         problem = ""
     }
@@ -57,7 +57,7 @@ Dialog {
         const old = job
         job = null
         if (old) old.discard()
-        reset()
+        resetSelection()
         owner = null
         address = ""
         generation = documentId = -1
@@ -115,7 +115,7 @@ Dialog {
     }
     Shortcut { sequence: "Ctrl+C"; enabled: pane.visible && pane.ready && !picker.visible; onActivated: pane.copy() }
     Shortcut { sequence: "Ctrl+S"; enabled: pane.visible && pane.ready && !picker.visible; onActivated: picker.open() }
-    Shortcut { sequence: "Ctrl+A"; enabled: pane.visible && pane.ready && !picker.visible; onActivated: pane.reset() }
+    Shortcut { sequence: "Ctrl+A"; enabled: pane.visible && pane.ready && !picker.visible; onActivated: pane.resetSelection() }
 
     modal: true
     focus: true
@@ -233,7 +233,7 @@ Dialog {
                     onPressed: mouse => {
                         area.forceActiveFocus()
                         start = point(mouse.x, mouse.y)
-                        pane.reset()
+                        pane.resetSelection()
                     }
                     onPositionChanged: mouse => { if (pressed) dragTo(mouse.x, mouse.y) }
                     onReleased: mouse => dragTo(mouse.x, mouse.y)
@@ -261,7 +261,7 @@ Dialog {
                 objectName: "feriaCaptureReset"
                 text: "Reset"
                 enabled: pane.ready && pane.cropped
-                onClicked: { pane.reset(); area.forceActiveFocus() }
+                onClicked: { pane.resetSelection(); area.forceActiveFocus() }
             }
             Item { Layout.fillWidth: true }
             Action { objectName: "feriaCaptureCancel"; text: "Cancel"; variant: "link"; onClicked: pane.close() }

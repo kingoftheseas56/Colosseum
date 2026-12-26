@@ -17,6 +17,7 @@ ColumnLayout {
     property int generation: -1
     property int revision: 0
     property double blocked: 0
+    property var transport: ({})
     readonly property var filtered: {
         const words = query.text.toLowerCase().trim().split(/\s+/)
         return items.filter(row => words.every(word => row.search.includes(word)))
@@ -46,6 +47,7 @@ ColumnLayout {
             dark: "Dark colors", keepAwake: "Always active", noAnimation: "Still images",
             noScripts: "JavaScript off", noPdf: "Download PDFs", noImages: "Images off",
             hideLocalIPs: "Public WebRTC interfaces", blockPopups: "Popups blocked",
+            noCanvasRead: "Canvas reading off",
             pauseAutoplay: "Autoplay off", allowTrackers: "Resource blocking off"
         }
         for (const origin of Object.keys(sites)) {
@@ -75,6 +77,7 @@ ColumnLayout {
                   || a.text.localeCompare(b.text))
         items = rows
         blocked = profile.filterActive ? deck.policy.blockedRequestCount(profile) : 0
+        transport = profile.securePages ? deck.policy.pageTransportCounts(profile) : ({})
     }
     function reset(row) {
         if (!profile || !browser || !accountStore || !deck.ready || !row || row.revision !== revision
@@ -145,6 +148,13 @@ ColumnLayout {
         text: "Use site information on an open page to change how that site works. " +
               (panel.profile && panel.profile.filterActive
                ? "Blocked requests since this profile opened · " + panel.blocked : "")
+        wrapMode: Text.Wrap
+    }
+    LabelText {
+        objectName: "feriaSecurePageCounts"
+        visible: !!(panel.profile && panel.profile.securePages)
+        text: "HTTPS upgrade attempts · " + (panel.transport.upgraded || 0)
+              + "     Blocked page requests · " + (panel.transport.refused || 0)
         wrapMode: Text.Wrap
     }
     TextField {

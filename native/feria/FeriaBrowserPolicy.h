@@ -58,14 +58,16 @@ public:
     }
     Q_INVOKABLE void registerRuntimeView(QObject *view) { m_runtime->registerView(view); }
     int runtimeProfileCount() const { return m_runtime->profileCount(); }
-    Q_INVOKABLE void registerRuntimeProfile(QObject *profile) { m_runtime->registerProfile(profile); }
+    Q_INVOKABLE void registerRuntimeProfile(QObject *profile);
     Q_INVOKABLE void rememberOrigin(const QString &provider, const QUrl &url);
     Q_INVOKABLE QVariantMap sessionScope(const QString &provider) const;
     Q_INVOKABLE bool setThirdPartyCookieBlocking(QObject *profile, bool blocked);
     Q_INVOKABLE bool configureRequestFilter(QObject *profile, bool enabled, const QStringList &extra,
-                                             const QVariantMap &origins);
+                                             const QVariantMap &origins, bool securePages = false);
+    Q_INVOKABLE QVariantMap pageTransportCounts(QObject *profile) const;
     Q_INVOKABLE qulonglong blockedRequestCount(QObject *profile) const;
     Q_INVOKABLE bool requestCookieDeletion(QObject *profile);
+    Q_INVOKABLE QObject *reviewSiteCookies(QObject *view) const;
     Q_INVOKABLE QStringList spellDictionaries() const;
     Q_INVOKABLE int clearQtCookies(const QString &profilePath, const QStringList &domains);
     static bool cookieInScope(QString domain, const QStringList &domains) {

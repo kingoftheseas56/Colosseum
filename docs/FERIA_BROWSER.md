@@ -88,6 +88,14 @@ Open the site information control to review the origin, manage permissions or ad
 
 In Settings, **Site settings and permissions** lets you revisit previous choices. You can separately block third-party cookies and selected advertising or analytics hosts. The optional host list starts with a small set of domains, accepts additional hostnames and supports exceptions from the page’s site information. Embedded services and sign-in can break when blocking is on.
 
+Choose **Site information → Review site cookies** to see counts for the current host in the current regular or private profile. Remove host cookies or explicitly include cookies shared with related hosts. Cookies can apply across ports and schemes. The panel waits for [removal events](https://doc.qt.io/qt-6/qwebenginecookiestore.html) before confirming removals. Sites can set new cookies as you browse.
+
+Qt 6.11.1 [doesn’t replay a complete list of previously loaded cookies](https://github.com/qt/qtwebengine/blob/v6.11.1/src/core/net/cookie_monster_delegate_qt.cpp). When a regular Feria profile starts, the browser reads cookie identifiers, paths, domains and security flags from its own store in read-only mode. It skips cookie values. If this information is unavailable, the panel says so. Partitioned cookies may be missing or impossible to target individually. Other storage such as IndexedDB stays in place.
+
+**Require HTTPS for new page visits** applies to new top-level requests. Feria tries HTTPS for ordinary HTTP links, blocks insecure form submissions and redirects, and leaves localhost and literal loopback addresses available. It never silently falls back to an insecure page. Existing documents, embedded resources and separate downloads have their own browser policies. The site settings list shows upgrade attempts and blocked page requests since this profile opened. These totals include unsuccessful attempts.
+
+To change how you move around a page, enable arrow-key navigation or stop animated images under **Browser and appearance**. Use **Languages** to give sites a preferred order, such as `te-IN, hi, en-US`. This changes the [language preference sent with requests](https://doc.qt.io/qt-6/qml-qtwebengine-webengineprofile.html#httpAcceptLanguage-prop). Each site decides what to display. The per-site canvas option limits [pixel readback](https://doc.qt.io/qt-6/qml-qtwebengine-webenginesettings.html#readingFromCanvasEnabled-prop) and can affect image editors.
+
 **Ctrl+Shift+Delete** clears selected classes of regular browsing data. Choose a period for visits and download receipts. All-time options include site settings, permissions, HTTP cache and cookies. Cookie deletion can sign you out. Qt queues that operation, and the dialog distinguishes a request from a confirmed cache completion.
 
 ## Scope and references

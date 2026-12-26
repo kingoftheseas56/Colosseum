@@ -79,6 +79,28 @@ private slots:
         FeriaBrowserPolicy policy;
         QCOMPARE(policy.omniboxUrl(input).toString(), expected);
     }
+    void httpsOnlyPages() {
+        const auto page = [](const char *address, QByteArray method = "GET", bool ordinary = true) {
+            return FeriaRequestRules::securePage(QUrl(address), method, ordinary);
+        };
+        QCOMPARE(page("http://news.example:80/a?q=hello#read"), QUrl("https://news.example/a?q=hello#read"));
+        QCOMPARE(page("http://news.example:8012/b"), QUrl("https://news.example:8012/b"));
+        QCOMPARE(page("https://news.example/", "POST", false), QUrl("https://news.example/"));
+        QCOMPARE(page("http://localhost:1234/a"), QUrl("http://localhost:1234/a"));
+        QCOMPARE(page("http://127.0.0.2:1234/a", "POST"), QUrl("http://127.0.0.2:1234/a"));
+        QCOMPARE(page("http://[::1]:1234/"), QUrl("http://[::1]:1234/"));
+        QCOMPARE(page("http://localhost.news.example/"), QUrl("https://localhost.news.example/"));
+        QVERIFY(page("http://news.example/form", "POST").isEmpty());
+        QVERIFY(page("http://news.example/form", "GET", false).isEmpty());
+        QVERIFY(page("http://news.example/?signature=sample").isEmpty());
+        QVERIFY(page("http://news.example/#access_token=sample").isEmpty());
+        QVERIFY(page("http://name@news.example/a").isEmpty());
+        QVERIFY(page("http://news.example/sign-in").isEmpty());
+        FeriaBrowserPolicy policy;
+        QObject other;
+        QVERIFY(policy.pageTransportCounts(&other).isEmpty());
+        QVERIFY(!policy.reviewSiteCookies(&other));
+    }
     void requestFilterScope() {
         const QUrl page("https://book.example.org/read");
         const QUrl beacon("https://img.metrics.example/collect");

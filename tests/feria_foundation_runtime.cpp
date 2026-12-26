@@ -126,6 +126,9 @@ public:
         qInfo().noquote() << "FERIA_JOURNEY_RESULT" << (passed ? "PASS" : "FAIL") << detail;
         QCoreApplication::exit(passed ? 0 : 1);
     }
+    Q_INVOKABLE int plainRequestsFor(const QString &path) const {
+        return m_routeHits.value(path.toUtf8());
+    }
     Q_INVOKABLE QByteArray downloadedContent(const QString &path) const {
         if (!QDir::cleanPath(path).startsWith(downloadRoot() + '/')) return {};
         QFile file(path);
@@ -242,6 +245,12 @@ public slots:
                 connect(socket, &QTcpSocket::readyRead, socket,
                         [this, socket, buffer = QByteArray{}, replied = false]() mutable {
                     buffer += socket->readAll();
+                    // This fixture speaks only HTTP. Close other protocols
+                    // promptly so an HTTPS-only visit cannot stall the test.
+                    if (!buffer.isEmpty() && (buffer[0] < 'A' || buffer[0] > 'Z')) {
+                        socket->disconnectFromHost();
+                        return;
+                    }
                     if (replied || !buffer.contains("\r\n\r\n")) return;
                     const auto headerEnd = buffer.indexOf("\r\n\r\n");
                     int contentLength = 0;
@@ -254,6 +263,34 @@ public slots:
                     const QByteArray path = buffer.split(' ').value(1);
                     QByteArray body;
                     QByteArray mime("text/html");
+                    if (path.startsWith("/plain-counter")) ++m_routeHits[path];
+                    if (path == "/site-languages") {
+                        QByteArray accepted;
+                        for (const auto &line : buffer.left(headerEnd).split('\n'))
+                            if (line.toLower().startsWith("accept-language:"))
+                                accepted = line.mid(16).trimmed().toLower();
+                        const bool first = accepted.startsWith("te-in");
+                        socket->write(QByteArray("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
+                                                 "Connection: close\r\n\r\n<title>")
+                                      + (first ? "preferred" : "default") + "</title>");
+                        socket->disconnectFromHost();
+                        return;
+                    }
+                    if (path == "/cookie-source") {
+                        socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
+                                      "Set-Cookie: session_test=on; Path=/; HttpOnly; SameSite=Lax\r\n"
+                                      "Connection: close\r\n\r\n<title>Cookie source</title>");
+                        socket->disconnectFromHost();
+                        return;
+                    }
+                    if (path == "/cookie-check") {
+                        const bool retained = buffer.left(headerEnd).contains("session_test=on");
+                        socket->write(QByteArray("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
+                                                 "Connection: close\r\n\r\n<title>")
+                                      + (retained ? "present" : "absent") + "</title>");
+                        socket->disconnectFromHost();
+                        return;
+                    }
                     if (path.startsWith("/reopen-redirect") && ++m_routeHits[path] > 1) {
                         socket->write("HTTP/1.1 302 Found\r\nLocation: /hosting\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                         socket->disconnectFromHost();

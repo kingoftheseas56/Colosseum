@@ -81,6 +81,7 @@ private:
         if (book || edition) {
             const QByteArray title = book ? "A walk by the lake" : "Evening edition";
             header += "Content-Type: text/html; charset=utf-8\r\n";
+            if (edition) header += "Set-Cookie: edition=evening; HttpOnly; Path=/; SameSite=Lax\r\n";
             body = "<!doctype html><html lang=en><meta charset=utf-8><title>" + title
                 + "</title><style>@media print{a:first-of-type{display:block;break-before:page}}</style>"
                   "<main><article><h1>" + title + "</h1>"
@@ -114,6 +115,12 @@ private:
                 "onplaying=\"document.title='Playing'\" onpause=\"document.title='Paused'\" "
                 "onratechange=\"document.title='Speed '+this.playbackRate\" "
                 "src=\"data:audio/wav;base64," + wav.toBase64() + "\"></audio>";
+        } else if (line == "GET /preferences HTTP/1.1") {
+            header += "Content-Type: text/html; charset=utf-8\r\n";
+            const bool language = request.toLower().contains("\r\naccept-language: te-in");
+            const bool cookie = request.contains("edition=evening");
+            body = language && !cookie ? "<title>Preferred language without site cookie</title>"
+                                        : "<title>Check site preferences</title>";
         } else if (line == "GET /resources HTTP/1.1") {
             // A second loopback host makes a third-party script request. The
             // journey must prove the script works before enabling the filter.

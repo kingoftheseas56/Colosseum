@@ -1,11 +1,31 @@
 #pragma once
 
+#include "FeriaBrowserAddress.h"
+#include <QHostAddress>
 #include <QRegularExpression>
 #include <QSet>
 #include <QStringList>
 #include <QUrl>
 
 namespace FeriaRequestRules {
+// Return an empty URL for a navigation which must be refused. Only ordinary
+// GETs are candidates for automatic upgrade, never form submissions, download
+// requests, signed links or an insecure redirect from another destination.
+inline QUrl securePage(const QUrl &page, const QByteArray &method, bool mayRedirect)
+{
+    if (page.scheme() != "http") return page;
+    if (page.host().isEmpty() || !page.userInfo().isEmpty()) return {};
+    auto host = page.host();
+    if (host.endsWith('.')) host.chop(1);
+    if (host == "localhost" || QHostAddress(host).isLoopback()) return page;
+    if (!mayRedirect || method != "GET"
+            || FeriaAddress::browserUrl(page.toString(QUrl::FullyEncoded), true).isEmpty()) return {};
+    auto secure = page;
+    secure.setScheme(QStringLiteral("https"));
+    if (secure.port() == 80) secure.setPort(-1);
+    return secure;
+}
+
 // Plain hostnames only. No arbitrary matcher, script injection or subscription URL.
 inline bool valid(const QStringList &hosts)
 {

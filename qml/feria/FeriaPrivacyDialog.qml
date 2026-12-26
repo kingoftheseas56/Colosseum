@@ -20,6 +20,30 @@ Dialog {
     property bool modified: false
     property bool pendingCache: false
     property bool cookieRequested: false
+    property var cookieList: null
+    property int cookieGeneration: -1
+    function finishCookieReview() {
+        const old = cookieList
+        cookieList = null
+        if (old) old.discard()
+        includeShared.checked = false
+        cookieGeneration = -1
+        notice = ""
+    }
+    function showCookies() {
+        if (!valid || !site || !browser.documentReady) return
+        finishCookieReview()
+        cookieGeneration = browser.navigationGeneration
+        cookieList = deck.policy.reviewSiteCookies(browser)
+        if (!cookieList) notice = "Couldn’t check cookies for this page."
+        else scroll.contentY = 0
+    }
+    Connections {
+        target: panel.cookieList ? panel.browser : null
+        function onNavigationGenerationChanged() {
+            if (panel.browser.navigationGeneration !== panel.cookieGeneration) panel.finishCookieReview()
+        }
+    }
     readonly property bool site: !!origin
     readonly property var browser: deck ? deck.activeBrowser : null
     readonly property bool valid: !!(deck && deck.ready && accountStore
@@ -28,6 +52,7 @@ Dialog {
     readonly property bool allTime: period.currentIndex === 4
     onValidChanged: if (visible && !valid) close()
     onClosed: {
+        finishCookieReview()
         permissions = []
         pendingCache = false
         notice = ""
@@ -36,7 +61,7 @@ Dialog {
     focus: true
     closePolicy: pendingCache ? Popup.NoAutoClose : Popup.CloseOnEscape | Popup.CloseOnPressOutside
     width: Math.min(540, Math.max(0, parent ? parent.width - 32 : 540))
-    height: Math.min(site ? 676 : 596, Math.max(0, parent ? parent.height - 32 : 540))
+    height: Math.min(cookieList ? 476 : site ? 676 : 596, Math.max(0, parent ? parent.height - 32 : 540))
     x: parent ? Math.round((parent.width - width) / 2) : 0
     y: parent ? Math.round((parent.height - height) / 2) : 0
     padding: 22
@@ -46,6 +71,7 @@ Dialog {
 
     function prepare(address) {
         if (!deck || !browser || !accountStore) return
+        finishCookieReview()
         origin = address
         sessionId = deck.sessions.activeId
         generation = accountStore.browserGeneration
@@ -149,7 +175,7 @@ Dialog {
     contentItem: ColumnLayout {
         spacing: 12
         LabelText {
-            text: panel.site ? "Site settings" : "Clear browsing data"
+            text: panel.cookieList ? "Site cookies" : panel.site ? "Site settings" : "Clear browsing data"
             font.family: theme.display
             font.pixelSize: 26
             font.weight: Font.DemiBold
@@ -171,12 +197,26 @@ Dialog {
             contentHeight: body.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: Colosseum.HouseScrollBar { flick: scroll }
+            function reveal(control) {
+                if (!control || !control.activeFocus) return
+                let parentItem = control
+                while (parentItem && parentItem !== body) parentItem = parentItem.parent
+                if (!parentItem) return
+                const top = control.mapToItem(body, 0, 0).y
+                if (top < contentY) contentY = Math.max(0, top - 4)
+                else if (top + control.height + 4 > contentY + height)
+                    contentY = Math.min(Math.max(0, contentHeight - height), top + control.height + 4 - height)
+            }
+            Connections {
+                target: panel.visible ? scroll.Window.window : null
+                function onActiveFocusItemChanged() { scroll.reveal(scroll.Window.window?.activeFocusItem) }
+            }
             ColumnLayout {
                 id: body
                 width: Math.max(0, scroll.width - 18)
                 spacing: 4
                 ColumnLayout {
-                    visible: panel.site
+                    visible: panel.site && !panel.cookieList
                     Layout.fillWidth: true
                     spacing: 4
                     LabelText {
@@ -184,6 +224,13 @@ Dialog {
                             + (panel.browser && panel.browser.temporarySettings
                                 ? " · Changes last until all private tabs close." : " · Saved for this site only.")
                         color: theme.inkDim
+                    }
+                    ActionButton {
+                        objectName: "feriaReviewSiteCookies"
+                        text: "Review site cookies"
+                        visible: !!panel.deck && !!panel.deck.policy && !!panel.deck.policy.reviewSiteCookies
+                        enabled: panel.valid && !!panel.browser && panel.browser.documentReady
+                        onClicked: panel.showCookies()
                     }
                     Repeater {
                         model: [
@@ -194,6 +241,7 @@ Dialog {
                             {key:"noAnimation", label:"Stop animated images"},
                             {key:"noScripts", label:"Disable JavaScript"},
                             {key:"hideLocalIPs", label:"Limit WebRTC to public interfaces"},
+                            {key:"noCanvasRead", label:"Block sites from reading canvas pixels"},
                             {key:"noPdf", label:"Download PDFs instead of viewing them"},
                             {key:"keepAwake", label:"Keep this site active in the background"},
                             {key:"allowTrackers", label:"Allow blocked resources on this site"}
@@ -241,6 +289,69 @@ Dialog {
                                 }
                             }
                         }
+                    }
+                }
+                ColumnLayout {
+                    id: siteCookies
+                    objectName: "feriaSiteCookies"
+                    visible: !!panel.cookieList
+                    Layout.fillWidth: true
+                    spacing: 14
+                    readonly property var review: panel.cookieList
+                    readonly property int hostCount: review ? review.count - review.shared : 0
+                    readonly property int selectedCount: review && includeShared.checked ? review.count : hostCount
+                    readonly property int removed: review ? review.removed : 0
+                    LabelText {
+                        text: panel.browser && panel.browser.temporarySettings
+                            ? "Private browsing only" : "Regular browsing only"
+                        color: theme.gold
+                    }
+                    LabelText {
+                        objectName: "feriaCookieCount"
+                        text: !siteCookies.review || siteCookies.review.busy ? "Checking cookies…"
+                            : siteCookies.review.count ? "Only on this host   " + siteCookies.hostCount
+                                + "     ·     Shared across hosts   " + siteCookies.review.shared
+                            : "No cookies reported for this host."
+                    }
+                    LabelText {
+                        color: theme.inkDim
+                        text: "Cookie removal can sign you out. Sites may set new cookies, and other site storage stays in place."
+                    }
+                    LabelText {
+                        visible: !!siteCookies.review && !siteCookies.review.previousAvailable
+                        color: theme.gold
+                        text: "Earlier cookies were unavailable. Only changes since this browser session began are shown."
+                    }
+                    FeriaBrowserCheckBox {
+                        id: includeShared
+                        objectName: "feriaIncludeSharedCookies"
+                        text: "Also remove cookies shared with related hosts"
+                        visible: !!siteCookies.review && siteCookies.review.shared > 0
+                        enabled: !!siteCookies.review && !siteCookies.review.pending
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        ActionButton {
+                            objectName: "feriaDeleteSiteCookies"
+                            text: "Remove selected (" + siteCookies.selectedCount + ")"
+                            enabled: panel.valid && !!siteCookies.review && !siteCookies.review.busy
+                                && !siteCookies.review.pending && siteCookies.selectedCount > 0
+                            onClicked: {
+                                if (!panel.valid || !panel.cookieList || !panel.cookieList.erase(includeShared.checked))
+                                    panel.notice = "Couldn’t request removal. Check again."
+                            }
+                        }
+                        ActionButton { text: "Check again"; onClicked: panel.showCookies() }
+                    }
+                    LabelText {
+                        visible: !!siteCookies.review && (siteCookies.review.pending > 0 || siteCookies.removed > 0)
+                        text: siteCookies.review && siteCookies.review.delayed
+                            ? "Some removals are still unconfirmed. Check again or reload the site."
+                            : siteCookies.review && siteCookies.review.pending
+                            ? "Waiting for confirmation from the browser · " + siteCookies.review.pending
+                            : "Cookies removed · " + siteCookies.removed
+                        Accessible.role: Accessible.StatusBar
+                        color: theme.gold
                     }
                 }
                 ColumnLayout {
@@ -299,8 +410,14 @@ Dialog {
         RowLayout {
             Layout.fillWidth: true
             ActionButton {
+                objectName: "feriaBackToSite"
+                visible: !!panel.cookieList
+                text: "Back"
+                onClicked: panel.finishCookieReview()
+            }
+            ActionButton {
                 objectName: "feriaBrowserResetPermissions"
-                visible: panel.site
+                visible: panel.site && !panel.cookieList
                 text: "Reset site"
                 onClicked: {
                     if (!panel.valid) return
@@ -316,7 +433,7 @@ Dialog {
                 onClicked: panel.close()
             }
             ActionButton {
-                visible: panel.site ? panel.modified : true
+                visible: panel.site ? panel.modified && !panel.cookieList : true
                 objectName: "feriaPrivacyApply"
                 variant: "primary"
                 enabled: panel.valid && !panel.pendingCache && (panel.site || history.checked || downloads.checked

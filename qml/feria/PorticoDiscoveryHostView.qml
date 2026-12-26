@@ -1256,7 +1256,8 @@ Item {
             if (root.newWebTab) Qt.callLater(root.focusStart)
             root.loading = false
             root.loadSucceeded = success
-            root.errorText = success ? "" : "Could not open the app. Try Reload."
+            root.errorText = success ? "" : (root.retained && root.browserItem?.profile?.securePages
+                ? "Could not open the page. HTTPS-only browsing is on." : "Could not open the app. Try Reload.")
             controller.providerWebViewReady = success
         }
         function onFailed(reason) {

@@ -191,6 +191,14 @@ int main(int argc, char **argv) {
               !settings.setBrowserPreference("homePage", "file:///secret"), "Validate home addresses");
         check(settings.setBrowserPreference("searchEngine", "brave") &&
               settings.setBrowserPreference("blockThirdPartyCookies", true) &&
+              settings.setBrowserPreference("securePages", true) &&
+              settings.setBrowserPreference("arrowNavigation", true) &&
+              settings.setBrowserPreference("stillImages", true) &&
+              settings.setBrowserPreference("siteLanguages", "te-IN, hi, en-US,te-in") &&
+              !settings.setBrowserPreference("siteLanguages", "en\r\nOther: demo") &&
+              !settings.setBrowserPreference("siteLanguages", "en;test") &&
+              !settings.setBrowserPreference("siteLanguages", "en,fr,te,hi,zh,es,de") &&
+              !settings.setBrowserPreference("securePages", "false") &&
               settings.setBrowserPreference("freezeDelay", 300) &&
               settings.setBrowserPreference("verticalTabs", true) &&
               !settings.setBrowserPreference("verticalTabs", "false") &&
@@ -227,6 +235,10 @@ int main(int argc, char **argv) {
               settings.browserPreferences().value("verticalTabs") == true &&
               settings.browserPreferences().value("homePage") == "https://example.org/home" &&
               settings.browserPreferences().value("blockThirdPartyCookies") == true &&
+              settings.browserPreferences().value("securePages") == true &&
+              settings.browserPreferences().value("arrowNavigation") == true &&
+              settings.browserPreferences().value("stillImages") == true &&
+              settings.browserPreferences().value("siteLanguages") == "te-IN,hi,en-US" &&
               !settings.setBrowserDownloadFolder(generation, QUrl()) &&
               settings.setBrowserDownloadFolder(settings.browserGeneration(), QUrl()), "Preferences survive reload with generation guard");
         check(!settings.clearBrowsingData(generation, 0, true, true, true), "reject stale clear");

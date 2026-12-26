@@ -42,6 +42,7 @@ Flickable {
         if (visible) {
             contentY = 0
             homeField.text = preferences.homePage || ""
+            languageField.text = preferences.siteLanguages || ""
             directoryField.text = preferences.downloadFolder || ""
             hostField.text = preferences.blockedHosts || ""
             generation = accountStore.browserGeneration
@@ -50,6 +51,13 @@ Flickable {
             folderGeneration = -1
             folderDialog.close()
         }
+    }
+    function saveLanguages() {
+        if (!accountStore || !visible || generation !== accountStore.browserGeneration) return
+        if (accountStore.setBrowserPreference("siteLanguages", languageField.text)) {
+            languageField.text = accountStore.browserPreferences.siteLanguages || ""
+            message(languageField.text ? "Reload to request your preferred languages." : "Using browser language defaults.")
+        } else message("Use up to six language tags separated by commas.")
     }
     function saveHome() {
         const address = homeField.text.trim()
@@ -96,6 +104,20 @@ Flickable {
         implicitHeight: 34
         Accessible.name: text
         onActiveFocusChanged: settings.reveal(this)
+    }
+    component Input: TextField {
+        id: input
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        implicitHeight: 36
+        leftPadding: 10; rightPadding: 10
+        color: theme.ink
+        font.family: theme.ui
+        font.pixelSize: 13
+        selectByMouse: true
+        placeholderTextColor: theme.inkDim
+        background: Rectangle { radius: 8; color: theme.glassTint; border.color: input.activeFocus ? theme.gold : theme.edge }
+        onActiveFocusChanged: settings.reveal(input)
     }
     component Toggle: FeriaBrowserCheckBox {
         required property string key
@@ -206,6 +228,19 @@ Flickable {
             onClicked: settings.sitesRequested()
         }
         Toggle {
+            id: strictPages
+            objectName: "feriaSecurePages"
+            text: "Require HTTPS for new page visits"
+            key: "securePages"
+        }
+        LabelText {
+            visible: strictPages.checked
+            Layout.fillWidth: true
+            color: theme.inkDim
+            wrapMode: Text.Wrap
+            text: "Feria tries HTTPS for ordinary HTTP pages. Insecure forms and redirects are blocked. Localhost and loopback addresses are exempt. Open tabs keep their current connection until you navigate."
+        }
+        Toggle {
             id: trackerBlocking
             objectName: "feriaBlockTrackers"
             text: "Block selected advertising and analytics hosts on other sites"
@@ -281,31 +316,22 @@ Flickable {
             }
         }
         Toggle { objectName: "feriaSmoothScroll"; text: "Smooth scrolling"; key: "smoothScroll" }
+        Toggle { objectName: "feriaArrowNavigation"; text: "Use arrow keys to move between page links and controls"; key: "arrowNavigation" }
+        Toggle { objectName: "feriaStillImages"; text: "Stop animated images on all sites"; key: "stillImages" }
         Toggle { objectName: "feriaAlwaysTabs"; text: "Show the tab strip with a single browser tab"; key: "alwaysShowTabs" }
         Toggle { objectName: "feriaVerticalTabs"; text: "Show tabs on the left when space allows (Ctrl+Alt+V)"; key: "verticalTabs" }
         Toggle { objectName: "feriaAlwaysBookmarks"; text: "Show bookmarks bar"; key: "bookmarksBar" }
         LabelText { text: "Browser home page  ·  Alt+Home" }
         RowLayout {
             Layout.fillWidth: true
-            TextField {
+            Input {
                 id: homeField
                 objectName: "feriaHomePageField"
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                implicitHeight: 36
                 maximumLength: 8192
-                leftPadding: 10; rightPadding: 10
-                color: theme.ink
-                font.family: theme.ui
-                font.pixelSize: 13
-                selectByMouse: true
-                placeholderTextColor: theme.inkDim
                 placeholderText: "Leave empty for a new tab"
                 Accessible.name: "Browser home address"
                 inputMethodHints: Qt.ImhUrlCharactersOnly
-                background: Rectangle { radius: 8; color: theme.glassTint; border.color: homeField.activeFocus ? theme.gold : theme.edge }
                 onAccepted: settings.saveHome()
-                onActiveFocusChanged: settings.reveal(homeField)
             }
             ActionButton {
                 enabled: /^https?:\/\//i.test(settings.currentUrl)
@@ -360,6 +386,30 @@ Flickable {
             visible: Qt.platform.os === "windows"
             key: "askDownloadLocation"
             text: "Ask where to save each download"
+        }
+        Heading { text: "Languages" }
+        LabelText {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: "Request languages from websites in order of preference. Sites choose which language to show."
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Input {
+                id: languageField
+                objectName: "feriaSiteLanguages"
+                Accessible.name: "Preferred website languages"
+                maximumLength: 160
+                placeholderText: "Browser default, or enter tags like te-IN, hi, en-US"
+                onAccepted: settings.saveLanguages()
+            }
+            ActionButton { text: "Save"; objectName: "feriaSaveLanguages"; onClicked: settings.saveLanguages() }
+            ActionButton {
+                text: "Reset"
+                objectName: "feriaResetLanguages"
+                onClicked: { languageField.clear(); settings.saveLanguages() }
+                variant: "link"
+            }
         }
         Heading { text: "Spell checking" }
         Picker {

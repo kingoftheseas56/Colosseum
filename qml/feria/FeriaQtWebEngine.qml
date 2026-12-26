@@ -582,11 +582,13 @@ WebEngineView {
         })
     }
     settings.scrollAnimatorEnabled: !!(siteStore && siteStore.browserPreferences && siteStore.browserPreferences.smoothScroll)
+    settings.spatialNavigationEnabled: !!(siteStore?.browserPreferences?.arrowNavigation)
+    settings.readingFromCanvasEnabled: !siteOptions.noCanvasRead
     settings.javascriptCanOpenWindows: !siteOptions.blockPopups
     settings.javascriptEnabled: !siteOptions.noScripts
     settings.autoLoadImages: !siteOptions.noImages
     settings.forceDarkMode: !!siteOptions.dark
-    settings.imageAnimationPolicy: siteOptions.noAnimation
+    settings.imageAnimationPolicy: siteOptions.noAnimation || siteStore?.browserPreferences?.stillImages
         ? WebEngineSettings.ImageAnimationPolicy.Disallow : WebEngineSettings.ImageAnimationPolicy.Allow
     settings.webRTCPublicInterfacesOnly: !!siteOptions.hideLocalIPs
     settings.playbackRequiresUserGesture: !!siteOptions.pauseAutoplay
