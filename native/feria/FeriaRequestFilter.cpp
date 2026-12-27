@@ -30,11 +30,12 @@ struct ContentRule {
     bool needed() const { return blocked || !exceptions.isEmpty(); }
     bool excludes(const QWebEngineUrlRequestInfo &info) const {
         if (exceptions.isEmpty()) return blocked;
+        if (info.resourceType() == QWebEngineUrlRequestInfo::ResourceTypeScript)
+            return blocked != exceptions.contains(FeriaRequestRules::scriptOrigin(info.firstPartyUrl(), info.initiator()));
+        // Images can be fetched speculatively in a cross-origin frame.
+        // Retain both restrictions even when the view cancels them later.
         const auto top = FeriaRequestRules::siteOrigin(info.firstPartyUrl());
         if (blocked != exceptions.contains(top)) return true;
-        // A typed URL can become firstPartyUrl while Chromium still sends
-        // requests for the previous document. Honor the initiating frame
-        // as well. The asset host itself is not a page preference.
         const auto frame = FeriaRequestRules::siteOrigin(info.initiator());
         return !frame.isEmpty() && frame != top && blocked != exceptions.contains(frame);
     }

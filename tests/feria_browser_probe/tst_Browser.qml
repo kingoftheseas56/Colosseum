@@ -7029,6 +7029,26 @@ Item {
             tryCompare(page, "zoomFactor", 1.25)
             compare(page.settings.javascriptEnabled, false)
         }
+        function test_websiteFrames_data() {
+            return [{tag:"allowed"}, {tag:"blocked parent", parentBlocked:true},
+                    {tag:"blocked child", childBlocked:true}]
+        }
+        function test_websiteFrames(data) {
+            const frame = FixtureUrl.replace("127.0.0.1", "localhost")
+            const generation = FeriaAccount.browserGeneration
+            if (data.parentBlocked || data.childBlocked)
+                verify(FeriaAccount.setBrowserSite(generation, data.parentBlocked ? FixtureUrl : frame,
+                    {noImages:true, noScripts:true}))
+            const routes = ["frame/name", "script/name", "image/name", "remote/ip"]
+            const count = route => Fixture.plainRequestsFor("/plain-counter-rule-" + route)
+            const before = routes.map(count)
+            const page = webPage("/plain-counter-rule-parent")
+            compare(page.title, "Embedded article")
+            // Wait through an extra compositor frame for speculative requests.
+            waitForRendering(page)
+            const fetched = routes.map((route, i) => count(route) - before[i])
+            compare(fetched, data.parentBlocked || data.childBlocked ? [1,0,0,0] : [1,1,1,1])
+        }
         function test_websiteRulesOnLoad_data() {
             return [{tag:"block by default", block:true}, {tag:"allow by default", block:false}]
         }

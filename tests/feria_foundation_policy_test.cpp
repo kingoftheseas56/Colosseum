@@ -263,6 +263,16 @@ private slots:
         QVERIFY(policy.pageTransportCounts(&other).isEmpty());
         QVERIFY(!policy.reviewSiteCookies(&other));
     }
+    void scriptDocumentDuringNavigation() {
+        const QUrl previous("http://127.0.0.1:8123/article");
+        const QUrl next("http://localhost:8123/edition");
+        using FeriaRequestRules::scriptOrigin;
+        QCOMPARE(scriptOrigin(previous, next), QStringLiteral("http://localhost:8123"));
+        QCOMPARE(scriptOrigin(next, previous), QStringLiteral("http://127.0.0.1:8123"));
+        QCOMPARE(scriptOrigin(next, {}), QStringLiteral("http://localhost:8123"));
+        QCOMPARE(scriptOrigin(next, QUrl("about:blank")), QStringLiteral("http://localhost:8123"));
+        QVERIFY(scriptOrigin({}, {}).isEmpty());
+    }
     void requestFilterScope() {
         const QUrl page("https://book.example.org/read");
         const QUrl beacon("https://img.metrics.example/collect");

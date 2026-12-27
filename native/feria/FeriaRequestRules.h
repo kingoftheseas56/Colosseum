@@ -80,6 +80,16 @@ inline QString siteOrigin(const QUrl &top)
     return origin.toString(QUrl::FullyEncoded);
 }
 
+// The parser can request the next page's first script before WebEngine
+// advances firstPartyUrl on link clicks. On typed loads it can advance
+// before the previous page has stopped. Use the requesting document when
+// known, never the script host (which may be a third-party CDN).
+inline QString scriptOrigin(const QUrl &top, const QUrl &initiator)
+{
+    const auto frame = siteOrigin(initiator);
+    return frame.isEmpty() ? siteOrigin(top) : frame;
+}
+
 inline bool matches(const QSet<QString> &blocked, const QSet<QString> &exceptions,
                     const QUrl &top, const QUrl &request, Match *hit = nullptr,
                     const QSet<QString> &imported = {})

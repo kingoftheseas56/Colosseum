@@ -459,7 +459,11 @@ parent.postMessage([cookie, storage].join(','), '*');
                             "<form method='get' action='/services-autofill' autocomplete='on'>"
                             "<input id='topic' name='topic' type='text' autocomplete='on'>"
                             "<button type='submit'>Submit</button></form>";
-                    } else if (path == "/site-rules") {
+                    } else if (path == "/plain-counter-rule-parent") {
+                        const auto remote = "http://localhost:" + QByteArray::number(m_server.serverPort());
+                        body = "<!doctype html><title>Embedded article</title>"
+                            "<iframe src='" + remote + "/plain-counter-rule-frame'></iframe>";
+                    } else if (path == "/site-rules" || path == "/plain-counter-rule-frame") {
                         const QByteArray other = buffer.left(headerEnd).toLower().contains("\r\nhost: localhost:")
                             ? "127.0.0.1" : "localhost";
                         const auto remote = "http://" + other + ":" + QByteArray::number(m_server.serverPort());
