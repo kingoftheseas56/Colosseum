@@ -556,12 +556,21 @@ Item {
         return open(descriptor, true, false, activate)
     }
     // Compatibility facade; new presentation supplies an explicit source ID.
-    function newTab(privateBrowsing, url, activate) {
-        if (!activeEntry) return ""
-        if (!url) return newSpace(activeEntry.sessionId, privateBrowsing, activate)
+    function currentCommandSource(entry) {
+        if (!ready || !entry || entries[entry.sessionId] !== entry || entry.retiring || entry.closePending
+                || !entry.browser?.visible || entry.browser.suppressed || entry.browser.clearingSession
+                || entry.browser.closingSession) return false
+        const host = entry.hostWindow
+        if (!host) return activeEntry === entry
+        return host.live() && host.visible && host.page === entry.browser && entry.browser.Window.window === host
+    }
+    function newTab(privateBrowsing, url, activate, from) {
+        const source = from || activeEntry
+        if (!source || (from && !currentCommandSource(from))) return ""
+        if (!url) return newSpace(source.sessionId, privateBrowsing, activate)
         if (!ready || !policy.allowsNavigation(url)) return ""
-        var descriptor = Object.assign({}, activeEntry.descriptor)
-        descriptor.workspace = activeWorkspace
+        var descriptor = Object.assign({}, source.descriptor)
+        descriptor.workspace = privateBrowsing ? "" : source.workspace
         descriptor.url = url
         delete descriptor.pinned; delete descriptor.tabGroup; delete descriptor.tabGroupColor
         descriptor.privateBrowsing = Boolean(privateBrowsing)
@@ -634,14 +643,14 @@ Item {
         }
         return id
     }
-    function openDesktopTab(privateMode) {
-        const id = openWebTab(!!privateMode, false)
+    function openDesktopTab(privateMode, initialUrl, workspace) {
+        const id = openWebTab(!!privateMode, false, initialUrl, workspace)
         const entry = id ? entries[id] : null
         if (!entry) return ""
         if (moveToDesktop(id)) {
             const window = entry.hostWindow
             Qt.callLater(function() {
-                if (window && window.live()) window.editAddress(false)
+                if (!initialUrl && window && window.live()) window.editAddress(false)
             })
         } else {
             // A host that cannot be allocated must leave a reachable tab.
@@ -650,10 +659,10 @@ Item {
         }
         return id
     }
-    function detachTab(id, floating) {
+    function detachTab(id, floating, geometry) {
         const entry = entries[id]
         if (!entry || entry.hostWindow || !entry.browser || entry.browser.fullScreenActive) return false
-        if (!moveToDesktop(id, null, false, null, "", !!floating)) return false
+        if (!moveToDesktop(id, geometry, false, null, "", !!floating)) return false
         if (sessions.activeId === id) {
             const mode = !!entry.descriptor.privateBrowsing
             const next = sessions.browsers().find(row => row.id !== id && !!row.target.privateBrowsing === mode
@@ -818,7 +827,10 @@ Item {
         descriptor.adoptWindowRequest = true
         delete descriptor.restoreId
         delete descriptor.position; delete descriptor.locator; delete descriptor.titleId
+        // A standalone window has its own keyboard focus. Keep the opener
+        // available in the app while the new window adopts its WebContents.
         var foreground = request.destination !== WebEngineNewWindowRequest.InNewBackgroundTab
+            && !(nativeDestination && source.descriptor.providerId === "browser")
         var id = sessions.openBrowser(descriptor, true, false, foreground)
         var entry = entries[id]
         // Adopt the original request synchronously: preserving opener/form/SSO
@@ -1556,25 +1568,23 @@ Item {
                 }
                 function onTabRequested(request) { deck.openWindow(entry.sessionId, request) }
                 function onSearchSelectionRequested(query) {
-                    if (!entry.browser || entry.retiring || deck.activeEntry !== entry || !query.trim()) return
+                    if (!deck.currentCommandSource(entry) || !query.trim()) return
                     const url = deck.resolveAddress("? " + query)
-                    if (url) deck.openWebTab(!!entry.descriptor.privateBrowsing, true, url)
+                    if (url) deck.openWebTab(!!entry.descriptor.privateBrowsing, true, url, entry.workspace)
                 }
                 function onSplitLinkRequested(linkUrl) { split.openLink(entry, linkUrl) }
                 function onLinkTabRequested(linkUrl, makePrivate) {
                     // This is an explicit menu action on a captured HTTP link.
                     // No WebEngineNewWindowRequest exists to adopt.
-                    if (!entry.browser || entry.retiring || deck.activeEntry !== entry
-                        || !linkUrl || !deck.policy.allowsNavigation(linkUrl)) return
+                    if (!deck.currentCommandSource(entry) || !linkUrl || !deck.policy.allowsNavigation(linkUrl)) return
                     if (makePrivate) deck.openWebTab(true, true, linkUrl)
-                    else deck.newTab(!!entry.descriptor.privateBrowsing, linkUrl, false)
+                    else deck.newTab(!!entry.descriptor.privateBrowsing, linkUrl, false, entry)
                 }
                 function onImageTabRequested(imageUrl) {
                     // An image URL has no WebEngineNewWindowRequest to adopt. Use
                     // the existing owned tab constructor, only for the live source tab.
-                    if (!entry.browser || entry.retiring || deck.activeEntry !== entry
-                        || !deck.policy.allowsNavigation(imageUrl)) return
-                    deck.newTab(!!entry.descriptor.privateBrowsing, imageUrl, true)
+                    if (!deck.currentCommandSource(entry) || !deck.policy.allowsNavigation(imageUrl)) return
+                    deck.newTab(!!entry.descriptor.privateBrowsing, imageUrl, true, entry)
                 }
                 function onGeometryChangeRequested(geometry) {
                     if (entry.hostWindow && !entry.hostWindow.floating) entry.hostWindow.applyGeometry(geometry)

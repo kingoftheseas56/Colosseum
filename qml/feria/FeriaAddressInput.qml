@@ -52,6 +52,14 @@ FocusScope {
         if (addressEdited) updateSuggestions()
     }
     function showMenu(x, y) { addressMenu.popup(x, y) }
+    function reviewDrop(text) {
+        address.forceActiveFocus()
+        address.text = text
+        address.cursorPosition = address.length
+        address.deselect()
+        addressEdited = true
+        updateSuggestions()
+    }
     function dismiss() {
         addressEdited = false
         clearSuggestions()
@@ -188,6 +196,11 @@ FocusScope {
         width: parent.width
         height: root.inputHeight
         objectName: root.start ? "feriaStartAddress" : "feriaBrowserAddress"
+        FeriaAddressDrop {
+            deck: root.deck
+            entry: root.sourceEntry
+            onDraft: text => root.reviewDrop(text)
+        }
         focus: true
         leftPadding: root.start ? 48 : 12
         rightPadding: closeEditor.visible ? closeEditor.width + 8 : root.start ? 16 : 12
@@ -245,10 +258,15 @@ FocusScope {
                 return
             }
             if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                    && event.modifiers === Qt.ControlModifier
+                    && (event.modifiers === Qt.ControlModifier
+                        || event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier))
                     && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(text.trim())) {
                 event.accepted = true
-                root.toolbar.addressAccepted("https://www." + text.trim() + ".com")
+                const url = "https://www." + text.trim() + ".com"
+                if (event.modifiers & Qt.ShiftModifier) {
+                    if (root.deck?.openDesktopTab && root.deck.currentCommandSource(root.sourceEntry)
+                            && root.deck.openDesktopTab(root.privateTab, url, root.sourceEntry.workspace)) root.dismiss()
+                } else root.toolbar.addressAccepted(url)
                 return
             }
             if (root.deck && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)

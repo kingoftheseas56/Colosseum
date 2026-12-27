@@ -51,6 +51,15 @@ Item {
         addressEditor.begin(search)
     }
     function hideAddress() { addressPanel.close() }
+    FeriaAddressDrop {
+        parent: root.addressDock
+        deck: root.deck
+        entry: root.sourceEntry
+        onDraft: text => {
+            root.focusAddress(false)
+            addressEditor.reviewDrop(text)
+        }
+    }
     function addressContext(x, y) {
         focusAddress(false)
         addressEditor.showMenu(x - addressPanel.x - addressPanel.leftPadding,

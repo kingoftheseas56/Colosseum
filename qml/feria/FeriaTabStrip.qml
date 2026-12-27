@@ -31,6 +31,8 @@ GridLayout {
     property var folded: []
     property string dragging: ""
     property string destination: ""
+    property bool pullingOut: false
+    property point windowPoint: Qt.point(0, 0)
     readonly property var displayed: records.filter(row => {
         if (!row.target.tabGroup || !folded.includes(row.target.tabGroup)) return true
         const group = groups["$" + row.target.tabGroup]
@@ -42,9 +44,15 @@ GridLayout {
         if (picked) picked.clear()
         if (card) card.dismiss()
     }
-    onVisibleChanged: if (!visible && picked) picked.clear()
+    onVisibleChanged: if (!visible) {
+        cancelDrag()
+        if (picked) picked.clear()
+    }
     readonly property string activeId: deck && deck.sessions ? deck.sessions.activeId : ""
-    onActiveIdChanged: if (picked?.ids.length) picked.clear()
+    onActiveIdChanged: {
+        cancelDrag()
+        if (picked?.ids.length) picked.clear()
+    }
     readonly property alias picking: picked.active
     readonly property bool editing: picked.visible || spaces.visible
     function showWorkspaces(ids) {
@@ -70,18 +78,56 @@ GridLayout {
     function toggleGroup(name) {
         folded = folded.includes(name) ? folded.filter(value => value !== name) : folded.concat([name])
     }
-    function targetAt(cell, point) {
-        const p = cell.mapToItem(tabs.contentItem, point.x, point.y)
-        const target = displayed[vertical ? tabs.indexAt(tabs.width / 2, p.y) : tabs.indexAt(p.x, tabs.height / 2)]
-        destination = target && (!!target.target.pinned === !!cell.tab.pinned)
-            && (vertical ? Math.abs(p.x - tabs.width / 2) < tabs.width
-                         : Math.abs(p.y - tabs.height / 2) < tabs.height) ? target.id : ""
+    function beginDrag(point) {
+        const p = tabs.contentItem.mapFromItem(null, point.x, point.y)
+        const source = displayed[tabs.indexAt(p.x, p.y)]
+        if (!source || editing) return
+        picked.clear()
+        dragging = source.id
     }
-    function finishDrag() {
-        const id = dragging, target = destination
+    function targetAt(point) {
+        if (!dragging) return
+        const source = displayed.find(row => row.id === dragging)
+        if (!source || !deck) { cancelDrag(); return }
+        // Flickable delivers handler coordinates in its content item. Use
+        // scene coordinates so a nonzero list origin is only applied once.
+        const cursor = tabs.mapFromItem(null, point.x, point.y)
+        const axis = vertical ? cursor.y : cursor.x
+        const length = vertical ? tabs.height : tabs.width
+        const distance = vertical ? Math.max(-cursor.x, cursor.x - tabs.width)
+                                  : Math.max(-cursor.y, cursor.y - tabs.height)
+        const frame = strip.Window.window?.contentItem
+        const local = frame ? tabs.mapToItem(frame, cursor.x, cursor.y) : null
+        const outside = local && (local.x < 0 || local.x >= frame.width || local.y < 0 || local.y >= frame.height)
+        pullingOut = !!(deck.entries[dragging]?.browser && source.target.providerId === "browser" && deck.ready
+            && !deck.closeQueue.busy && !deck.embeddedConsent && (distance > 38 || outside))
+        edgeScroll.direction = 0
+        if (pullingOut) {
+            windowPoint = tabs.mapToGlobal(cursor.x, cursor.y)
+            destination = ""
+            return
+        }
+        if (distance <= 0 && axis >= 0 && axis <= length && length > 80)
+            edgeScroll.direction = axis < 24 ? -1 : axis > length - 24 ? 1 : 0
+        const p = tabs.mapToItem(tabs.contentItem, cursor.x, cursor.y)
+        const target = displayed[vertical ? tabs.indexAt(tabs.width / 2, p.y) : tabs.indexAt(p.x, tabs.height / 2)]
+        destination = target && (!!target.target.pinned === !!source.target.pinned)
+            && distance < (vertical ? tabs.width : tabs.height) / 2 ? target.id : ""
+    }
+    function cancelDrag() {
         dragging = ""
         destination = ""
-        if (id && target && id !== target && deck) deck.sessions.moveBrowserTo(id, target)
+        pullingOut = false
+        if (edgeScroll) edgeScroll.direction = 0
+    }
+    function finishDrag() {
+        const id = dragging, target = destination, detach = pullingOut
+        cancelDrag()
+        if (!id || !deck || !visible) return
+        if (detach) {
+            const bounds = Qt.rect(Math.round(windowPoint.x - 140), Math.round(windowPoint.y - 22), 900, 700)
+            if (!deck.detachTab(id, false, bounds)) message("This tab can't move to a window right now.")
+        } else if (target && id !== target) deck.sessions.moveBrowserTo(id, target)
     }
     function compact(tab) {
         return !!(tab?.pinned && tab.providerId === "browser" && !tab.tabGroup && !vertical
@@ -168,14 +214,79 @@ GridLayout {
         interactive: !strip.dragging
         currentIndex: strip.selectedIndex
         highlightMoveDuration: 100
+        FeriaAddressDrop {
+            parent: tabs
+            deck: strip.deck
+            newTab: true
+        }
+        Rectangle {
+            parent: tabs
+            z: 2
+            anchors.centerIn: parent
+            visible: strip.pullingOut
+            width: Math.min(tabs.width, hint.implicitWidth + 24)
+            height: 32
+            color: theme.biblioWashTop
+            border.color: theme.gold
+            radius: 7
+            Text {
+                id: hint
+                anchors.centerIn: parent
+                width: parent.width - 12
+                font.family: theme.ui
+                font.pixelSize: 13
+                color: theme.gold
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                text: strip.vertical ? "Release for a window" : "Release to open in a new window  ·  Esc to cancel"
+            }
+        }
         function bringIntoView() {
             if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
         }
         onWidthChanged: bringIntoView()
         onHeightChanged: bringIntoView()
         onOrientationChanged: {
+            strip.cancelDrag()
             contentX = 0; contentY = 0
             Qt.callLater(bringIntoView)
+        }
+        // The viewport keeps the grab even after a recycled delegate
+        // scrolls away. Only tab IDs survive the drag.
+        DragHandler {
+            id: drag
+            parent: tabs
+            target: null
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            acceptedButtons: Qt.LeftButton
+            acceptedModifiers: Qt.NoModifier
+            onActiveChanged: if (active) {
+                strip.beginDrag(centroid.scenePressPosition)
+                strip.targetAt(centroid.scenePosition)
+            }
+            onGrabChanged: function(transition, point) {
+                if (transition === PointerDevice.UngrabExclusive) strip.finishDrag()
+                else if (transition === PointerDevice.CancelGrabExclusive) strip.cancelDrag()
+            }
+            onCentroidChanged: if (active) strip.targetAt(centroid.scenePosition)
+        }
+        Timer {
+            id: edgeScroll
+            property int direction: 0
+            interval: 32
+            repeat: true
+            running: !!strip.dragging && direction !== 0
+            onTriggered: {
+                const side = strip.vertical
+                const origin = side ? tabs.originY : tabs.originX
+                const max = origin + Math.max(0, side ? tabs.contentHeight - tabs.height : tabs.contentWidth - tabs.width)
+                const from = side ? tabs.contentY : tabs.contentX
+                const next = Math.max(origin, Math.min(max, from + direction * (side ? 11 : 24)))
+                if (from === next) { direction = 0; return }
+                if (side) tabs.contentY = next
+                else tabs.contentX = next
+                strip.targetAt(drag.centroid.scenePosition)
+            }
         }
         WheelHandler {
             enabled: !strip.vertical
@@ -307,24 +418,6 @@ GridLayout {
                     }
                 }
             }
-            DragHandler {
-                id: drag
-                target: null
-                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                acceptedButtons: Qt.LeftButton
-                acceptedModifiers: Qt.NoModifier
-                xAxis.enabled: !strip.vertical
-                yAxis.enabled: strip.vertical
-                onActiveChanged: {
-                    if (active) {
-                        picked.clear()
-                        strip.dragging = cell.sessionId
-                        strip.targetAt(cell, centroid.position)
-                    } else strip.finishDrag()
-                }
-                onCentroidChanged: if (active) strip.targetAt(cell, centroid.position)
-                onCanceled: { strip.dragging = ""; strip.destination = "" }
-            }
             AccountUi.AccountButton {
                 id: groupButton
                 objectName: "feriaCollapseGroup_" + cell.sessionId
@@ -414,6 +507,7 @@ GridLayout {
         }
         FeriaPageToolButton {
             objectName: "feriaStripNew"
+            FeriaAddressDrop { deck: strip.deck; newTab: true }
             iconSource: "../../assets/icons/lucide/minus.svg"
             crossBar: true
             helpText: "New tab (Ctrl+T)"

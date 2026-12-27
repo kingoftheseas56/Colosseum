@@ -1237,6 +1237,108 @@ Item {
             compare(String(findChild(host(), "feriaTabIcon_" + other).source), "")
             verify(hidden !== page)
         }
+        function test_dragWindow_data() {
+            return [{tag: "horizontal", vertical: false}, {tag: "private side tabs", vertical: true}]
+        }
+        function test_dragWindow(data) {
+            const vertical = data.vertical
+            webPage("/a", vertical)
+            const first = Sessions.activeId
+            const page = webPage("/b", vertical)
+            const id = Sessions.activeId
+            const profile = page.profile
+            compare(js(page, "window.sessionMarker=782"), 782)
+            const tabs = findChild(host(), "feriaTabStrip")
+            if (vertical) keyClick(Qt.Key_V, Qt.ControlModifier | Qt.AltModifier)
+            tryCompare(tabs, "sideTabs", vertical)
+            const strip = tabs.parent
+            function drag(cancel) {
+                const from = findChild(host(), "feriaStripTab_" + id)
+                waitForRendering(stage)
+                const x = vertical ? from.width + 120 : 48
+                const y = vertical ? 18 : 126
+                mouseMove(from, 48, 18)
+                tryCompare(from, "hovered", true)
+                mousePress(from, 48, 18, Qt.LeftButton)
+                try {
+                    mouseMove(from, vertical ? 80 : 48, vertical ? 18 : 50, 30, Qt.LeftButton)
+                    mouseMove(from, x, y, 30, Qt.LeftButton)
+                    tryCompare(strip, "dragging", id)
+                    tryCompare(strip, "pullingOut", true)
+                    compare(strip.destination, "")
+                    if (cancel) {
+                        waitForRendering(stage)
+                        shot(vertical ? "drag-side" : "drag-top")
+                        keyClick(Qt.Key_Escape)
+                        tryCompare(strip, "dragging", "")
+                        mouseMove(from, x + 4, y + 4, 30, Qt.LeftButton)
+                        compare(strip.pullingOut, false)
+                    }
+                } finally {
+                    mouseRelease(from, x, y, Qt.LeftButton)
+                }
+            }
+            drag(true)
+            compare(deck.desktopTabCount, 0)
+            compare(Sessions.activeId, id)
+            drag(false)
+            tryCompare(deck, "desktopTabCount", 1)
+            const desk = deck.entries[id].hostWindow
+            tryCompare(desk, "visible", true)
+            compare(desk.privateMode, vertical)
+            compare(desk.page, page)
+            compare(page.profile, profile)
+            compare(js(page, "window.sessionMarker"), 782)
+            compare(Sessions.activeId, first)
+            tryCompare(tabs, "count", 1)
+            waitForRendering(page)
+            mouseClick(findChild(desk.contentItem, "feriaWindowReturn"))
+            tryCompare(deck, "desktopTabCount", 0)
+            tryCompare(Sessions, "activeId", id)
+            compare(deck.activeBrowser, page)
+            compare(js(page, "window.sessionMarker"), 782)
+            if (vertical) keyClick(Qt.Key_V, Qt.ControlModifier | Qt.AltModifier)
+        }
+        function test_dragAlongEdge_data() {
+            return [{tag: "top", vertical: false}, {tag: "side", vertical: true}]
+        }
+        function test_dragAlongEdge(data) {
+            const vertical = data.vertical
+            webPage("/a")
+            const pages = []
+            for (let i = 0; i < 18; ++i)
+                pages.push({url: FixtureUrl + "/edge-" + i, title: "Tab " + i})
+            verify(deck.openPageGroup("Long", pages, FeriaAccount.browserGeneration))
+            const current = Sessions.activeId
+            const group = Sessions.browsers().filter(row => row.target.tabGroup === "Long")
+            const source = group[1].id, last = group[group.length - 1].id
+            const tabs = findChild(host(), "feriaTabStrip")
+            resize(840, 480)
+            if (vertical) keyClick(Qt.Key_V, Qt.ControlModifier | Qt.AltModifier)
+            tryCompare(tabs, "sideTabs", vertical)
+            tryCompare(tabs, "count", 19)
+            tryCompare(deck, "unopenedTabCount", 17)
+            const strip = tabs.parent
+            tryVerify(() => !!findChild(host(), "feriaStripTab_" + source))
+            const from = findChild(host(), "feriaStripTab_" + source)
+            waitForRendering(stage)
+            const start = from.mapToItem(tabs, 48, 18)
+            const x = vertical ? 48 : tabs.width - 12
+            const y = vertical ? tabs.height - 12 : 18
+            mousePress(tabs, start.x, start.y, Qt.LeftButton)
+            try {
+                mouseMove(tabs, start.x + 28, start.y, 30, Qt.LeftButton)
+                mouseMove(tabs, x, y, 30, Qt.LeftButton)
+                tryCompare(strip, "dragging", source)
+                tryCompare(strip, "destination", last, 12000)
+            } finally {
+                mouseRelease(tabs, x, y, Qt.LeftButton)
+            }
+            tryVerify(() => Sessions.browsers()[18].id === source)
+            compare(Sessions.activeId, current)
+            compare(deck.unopenedTabCount, 17)
+            compare(deck.desktopTabCount, 0)
+        }
         function test_reorderGroupsAndModeSwitch() {
             const a = open("/first")
             const secret = open("/sensitive-title", true)
@@ -3183,6 +3285,65 @@ Item {
             tryVerify(() => !deck.privateProfile, 15000)
             tryCompare(FeriaBrowserPolicy, "runtimeViewCount", 1, 10000)
         }
+        function test_windowLinkContext() {
+            const desk = detachedPage("/a", true)
+            const page = desk.page
+            const main = deck.activeBrowser
+            const prior = Sessions.browsers().map(row => row.id)
+            mouseClick(page, 32, 76, Qt.RightButton)
+            tryCompare(page.pageMenu, "opened", true)
+            const link = page.pageMenu.entry("feriaPageMenuBackgroundLink")
+            verify(link && link.visible && link.enabled)
+            waitForRendering(page)
+            mouseClick(link)
+            tryVerify(() => Sessions.browsers().length === prior.length + 1)
+            const bg = Sessions.browsers().find(row => !prior.includes(row.id))
+            verify(bg && bg.target.privateBrowsing)
+            const child = deck.entries[bg.id].browser
+            compare(child.profile, page.profile)
+            tryVerify(() => child.documentReady && String(child.url) === FixtureUrl + "/b", 15000)
+            compare(deck.activeBrowser, main)
+            compare(String(page.url), FixtureUrl + "/a")
+            const before = Sessions.browsers().length
+            child.linkTabRequested(FixtureUrl + "/hidden", false)
+            compare(Sessions.browsers().length, before)
+        }
+        function test_linkWindow() {
+            const page = webPage("/a", true)
+            const source = Sessions.activeId
+            waitForRendering(page)
+            mouseClick(page, 32, 76, Qt.RightButton)
+            tryCompare(page.pageMenu, "opened", true)
+            const link = page.pageMenu.entry("feriaPageMenuWindowLink")
+            verify(link && link.visible && link.enabled)
+            waitForRendering(page)
+            mouseClick(link)
+            tryCompare(deck, "desktopTabCount", 1, 15000)
+            const row = Sessions.browsers().find(item => item.id !== source)
+            verify(row && row.target.privateBrowsing)
+            const desk = deck.entries[row.id].hostWindow
+            tryVerify(() => desk?.page?.documentReady && String(desk.page.url) === FixtureUrl + "/b", 15000)
+            compare(desk.page.profile, page.profile)
+            verify(desk.page.profile.offTheRecord)
+            compare(Sessions.activeId, source)
+            verify(page.visible)
+            compare(String(page.url), FixtureUrl + "/a")
+            verify(!FeriaAccount.browserHistory.length)
+        }
+        function test_shiftClickWindow() {
+            const page = webPage("/a")
+            const id = Sessions.activeId
+            waitForRendering(page)
+            mouseClick(page, 32, 76, Qt.LeftButton, Qt.ShiftModifier)
+            tryCompare(deck, "desktopTabCount", 1, 10000)
+            const row = Sessions.browsers().find(item => item.id !== id)
+            const desk = deck.entries[row.id].hostWindow
+            tryVerify(() => desk?.page?.documentReady && String(desk.page.url) === FixtureUrl + "/b", 15000)
+            compare(desk.page.profile, page.profile)
+            verify(!desk.privateMode)
+            compare(Sessions.activeId, id)
+            compare(String(page.url), FixtureUrl + "/a")
+        }
         function test_privateSplitLink() {
             const source = open("/a", true)
             const view = deck.activeBrowser
@@ -5077,6 +5238,106 @@ Item {
             tryCompare(address(), "activeFocus", true)
             address().text = "@history selected"
             compare(suggestions.count, 0)
+        }
+        function test_dropOnAddress() {
+            const page = webPage("/a")
+            const display = findChild(host(), "feriaCurrentAddress")
+            const edit = address()
+            waitForRendering(stage)
+            verify(Fixture.dropData(display, "about planets", []))
+            tryCompare(edit, "activeFocus", true)
+            compare(edit.text, "about planets")
+            compare(String(page.url), FixtureUrl + "/a")
+            verify(Fixture.dropData(edit, "different text", [FixtureUrl + "/b"]))
+            compare(edit.text, FixtureUrl + "/b")
+            compare(String(page.url), FixtureUrl + "/a")
+            keyClick(Qt.Key_Return)
+            tryVerify(() => page.documentReady && String(page.url) === FixtureUrl + "/b", 15000)
+            keyClick(Qt.Key_T, Qt.ControlModifier)
+            const start = findChild(host(), "feriaStartAddress")
+            tryCompare(start, "visible", true)
+            waitForRendering(stage)
+            verify(Fixture.dropData(start, "review before search", []))
+            compare(start.text, "review before search")
+            compare(String(deck.activeBrowser.url), "about:blank")
+        }
+        function test_dropLinkInStrip() {
+            const existing = webPage("/a", true)
+            const profile = existing.profile
+            webPage("/b", true)
+            const tabs = findChild(host(), "feriaTabStrip")
+            tryCompare(tabs, "count", 2)
+            waitForRendering(stage)
+            verify(!Fixture.dropData(tabs, "a search term", []))
+            verify(!Fixture.dropData(tabs, "", ["file:///not-a-page.txt"]))
+            verify(!Fixture.dropData(tabs, FixtureUrl + "/b", ["https://secret@bad.example.org/"]))
+            verify(!Fixture.dropData(tabs, "", [FixtureUrl + "/c", FixtureUrl + "/d"]))
+            verify(!Fixture.dropData(tabs, "javascript:alert(1)", []))
+            verify(!Fixture.dropData(tabs, "data:text/plain,ignore", []))
+            verify(!Fixture.dropData(tabs, FixtureUrl + "/c", [], true))
+            compare(tabs.count, 2)
+            verify(Fixture.dropData(tabs, "", [FixtureUrl + "/c"]))
+            tryCompare(tabs, "count", 3)
+            tryVerify(() => deck.activeBrowser.documentReady && String(deck.activeBrowser.url) === FixtureUrl + "/c", 15000)
+            compare(deck.activeBrowser.profile, profile)
+            verify(profile.offTheRecord)
+            verify(Fixture.dropData(findChild(host(), "feriaStripNew"), FixtureUrl + "/d", []))
+            tryCompare(tabs, "count", 4)
+            tryVerify(() => deck.activeBrowser.documentReady && String(deck.activeBrowser.url) === FixtureUrl + "/d", 15000)
+            compare(String(existing.url), FixtureUrl + "/a")
+            verify(!FeriaAccount.browserHistory.length)
+        }
+        function test_windowDropAddress() {
+            const desk = detachedPage("/a", true)
+            waitForRendering(desk.page)
+            verify(Fixture.dropData(findChild(desk.contentItem, "feriaWindowAddress"), "", [FixtureUrl + "/b"]))
+            const toolbar = findChild(desk.contentItem, "feriaWindowToolbar")
+            tryCompare(toolbar, "addressOpen", true)
+            const edit = findChild(findChild(toolbar, "feriaBrowserAddressPanel").contentItem, "feriaBrowserAddress")
+            tryCompare(edit, "activeFocus", true)
+            compare(edit.text, FixtureUrl + "/b")
+            compare(String(desk.page.url), FixtureUrl + "/a")
+            verify(desk.page.profile.offTheRecord)
+        }
+        Component {
+            id: addressForShortcut
+            Feria.FeriaAddressInput { start: true; width: 520; z: 10 }
+        }
+        function test_completeHostShortcuts() {
+            // Capture the dispatch so no .com site is contacted by the test.
+            const page = webPage("/a", true)
+            const entry = deck.activeEntry
+            let current = "", opened = null
+            const toolbar = {
+                sourceEntry: entry, sourceId: entry.sessionId, accountStore: null, currentUrl: "",
+                addressAccepted: text => current = text,
+                deck: {
+                    currentCommandSource: source => deck.currentCommandSource(source),
+                    openDesktopTab: (mode, url, workspace) => {
+                        opened = [mode, url, workspace]
+                        return deck.openDesktopTab(mode, FixtureUrl + "/b", workspace)
+                    }
+                }
+            }
+            const control = createTemporaryObject(addressForShortcut, stage, {toolbar})
+            verify(!!control)
+            const edit = findChild(control, "feriaStartAddress")
+            edit.forceActiveFocus()
+            tryCompare(edit, "activeFocus", true)
+            edit.text = "example"
+            keyClick(Qt.Key_Return, Qt.ControlModifier)
+            compare(current, "https://www.example.com")
+            compare(opened, null)
+            edit.text = "example-site"
+            keyClick(Qt.Key_Return, Qt.ControlModifier | Qt.ShiftModifier)
+            compare(opened, [true, "https://www.example-site.com", ""])
+            compare(current, "https://www.example.com")
+            tryCompare(deck, "desktopTabCount", 1)
+            const row = Sessions.browsers().find(item => item.id !== entry.sessionId)
+            const desk = deck.entries[row.id].hostWindow
+            tryVerify(() => desk?.page?.documentReady && String(desk.page.url) === FixtureUrl + "/b", 15000)
+            compare(desk.page.profile, page.profile)
+            compare(Sessions.activeId, entry.sessionId)
         }
         function test_completeAndChooseAddress() {
             const page = webPage("/first")

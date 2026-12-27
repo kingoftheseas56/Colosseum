@@ -12,6 +12,8 @@
 #include <QDir>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QDragEnterEvent>
+#include <QMimeData>
 #include <QScreen>
 #include <QSettings>
 #include <QHostAddress>
@@ -264,6 +266,36 @@ public:
     }
     Q_INVOKABLE bool focusWindowMatches(QObject *object) const {
         return qobject_cast<QWindow *>(object) == QGuiApplication::focusWindow();
+    }
+    Q_INVOKABLE bool dropData(QQuickItem *item, const QString &text, const QStringList &urls,
+                              bool moveOnly = false) {
+        if (!item || !item->window() || !item->isVisible() || !item->isEnabled()) return false;
+        auto *window = item->window();
+        const QPoint point = item->mapToScene(item->boundingRect().center()).toPoint();
+        QMimeData mime;
+        if (!text.isEmpty()) mime.setText(text);
+        if (!urls.isEmpty()) {
+            QList<QUrl> links;
+            for (const auto &url : urls) links.append(QUrl(url));
+            mime.setUrls(links);
+        }
+        const auto action = moveOnly ? Qt::MoveAction : Qt::CopyAction;
+        QDragEnterEvent enter(point, action, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &enter);
+        QDragLeaveEvent leave;
+        if (!enter.isAccepted()) {
+            QCoreApplication::sendEvent(window, &leave);
+            return false;
+        }
+        QDragMoveEvent move(point, action, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &move);
+        if (!move.isAccepted()) {
+            QCoreApplication::sendEvent(window, &leave);
+            return false;
+        }
+        QDropEvent drop(point, action, &mime, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &drop);
+        return drop.isAccepted() && drop.dropAction() == Qt::CopyAction;
     }
     Q_INVOKABLE bool captureWindow(QQuickItem *item, const QString &name) {
         if (evidenceRoot().isEmpty() || !item || !item->window()

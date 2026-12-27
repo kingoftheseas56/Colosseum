@@ -379,8 +379,8 @@ Item {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: tabStrip.picking && root.browserShortcuts
-        onActivated: tabStrip.clearSelection()
+        enabled: (tabStrip.picking || !!tabStrip.dragging) && root.browserShortcuts
+        onActivated: { tabStrip.cancelDrag(); tabStrip.clearSelection() }
     }
     Shortcut { sequences: ["Ctrl+Tab", "Ctrl+PgDown"]; enabled: root.visible && root.retained; onActivated: root.cycleBrowserTab(1) }
     Shortcut { sequences: ["Ctrl+Shift+Tab", "Ctrl+PgUp"]; enabled: root.visible && root.retained; onActivated: root.cycleBrowserTab(-1) }
@@ -642,7 +642,7 @@ Item {
         sequence: "Escape"
         enabled: root.visible && root.retained && root.controller.browserDeck.activeEntry
             && root.controller.browserDeck.activeEntry.immersive
-            && !tabStrip.picking && !tabStrip.editing
+            && !tabStrip.picking && !tabStrip.editing && !tabStrip.dragging
             && !(root.browserItem && root.browserItem.fullScreenActive)
             && !(root.pageTools && root.pageTools.findOpen)
         onActivated: root.exitFullScreen()
