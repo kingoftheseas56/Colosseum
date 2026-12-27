@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtCore
 import "../account" as AccountUi
 import "PorticoData.js" as Data
 import ".." as Colosseum
@@ -457,13 +456,6 @@ Item {
         var origin = browserSlot.mapToItem(null, 0, 0)
         return Qt.rect(origin.x, origin.y, browserSlot.width, browserSlot.height)
     }
-    function applyRetainedOptions() {
-        if (!retained || !browserItem) return
-        browserItem.appLayout = !webTab && appOptions.layout !== false
-        browserItem.appKeyboard = !webTab && appOptions.keyboard !== false
-        browserItem.appAccent = String(controller.gold)
-    }
-    onAppOptionsChanged: applyRetainedOptions()
     function syncRetainedState() {
         if (!retained) return
         if (!browserItem) {
@@ -474,7 +466,7 @@ Item {
             errorText = ""
             return
         }
-        applyRetainedOptions()
+        browserItem.appAccent = String(controller.gold)
         currentUrl = String(browserItem.url)
         pageTitle = browserItem.title
         loadSucceeded = browserItem.documentReady
@@ -494,16 +486,17 @@ Item {
         function onActiveErrorChanged() { root.syncRetainedState() }
     }
     readonly property real u: controller.unit
-    property var appPreferences: ({})
     property bool optionsOpen: false
-    readonly property var appOptions: appPreferences[controller.hostApp] || ({layout:true,keyboard:true})
-    function setAppOption(name,value) {
-        var all = JSON.parse(JSON.stringify(appPreferences))
-        var option = Object.assign({layout:true, keyboard:true}, appOptions)
-        option[name] = value
-        all[controller.hostApp] = option
-        appPreferences = all
-        preferences.appsJson = JSON.stringify(all)
+    Loader {
+        id: standaloneOptions
+        active: !root.controller.browserDeck?.serviceOptions
+        sourceComponent: FeriaServiceOptions {}
+    }
+    readonly property var serviceOptions: controller.browserDeck?.serviceOptions || standaloneOptions.item
+    readonly property var appPreferences: serviceOptions?.regular || ({})
+    readonly property var appOptions: serviceOptions?.options(controller.hostApp, browserMenu.privateBrowsing) || ({})
+    function setAppOption(name, value) {
+        serviceOptions?.setOption(controller.hostApp, browserMenu.privateBrowsing, name, value)
     }
     function focusApp() {
         optionsOpen = false
@@ -648,14 +641,6 @@ Item {
     readonly property real pageProgress: root.browserItem
         && typeof root.browserItem.loadProgress === "number"
         ? root.browserItem.loadProgress : -1
-    Settings {
-        id: preferences
-        category: "FeriaBrowser"
-        property string appsJson: "{}"
-    }
-    Component.onCompleted: {
-        try { appPreferences = JSON.parse(preferences.appsJson) } catch (e) { appPreferences = ({}) }
-    }
     onVisibleChanged: if (visible) {
         currentUrl = controller.hostUrl
         errorText = ""
@@ -717,7 +702,9 @@ Item {
         height: optionsContent.implicitHeight + 24
         padding: 12
         x: optionsButton.width - width
-        y: strip.height + 8 - (52 - optionsButton.height) / 2
+        // F10 can open the panel while its parent is sliding on screen.
+        // Keep hit targets at their final position throughout that reveal.
+        y: strip.height + 8 - (52 - optionsButton.height) / 2 - strip.y
         margins: 12
         visible: root.optionsOpen && root.visible && !root.fullScreenActive
         modal: false

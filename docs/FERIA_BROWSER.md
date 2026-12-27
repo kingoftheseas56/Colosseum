@@ -26,6 +26,8 @@ Open a service on Feria home, reveal the toolbar at the top and choose its libra
 
 The page starts at full width. Once opened, the sidebar uses 232 pixels by default. Drag its right edge to resize it on a wide window, or use the chevron to retract it to a 48-pixel strip. On narrow windows it shrinks or hides automatically. Full-size viewing gives the page all the space. Returning restores the sidebar without reloading the page. Regular layout choices are remembered per service on this device. Private changes expire when the last private page closes.
 
+Press **F10** and choose **Site controls** to switch off App layout or Arrow navigation for that service. Arrow navigation follows visible controls. The site keeps its own shortcuts, including arrows inside dialogs, form fields, players and supported readers. Feria keeps links in service footers available. Site controls and the sidebar use separate settings for regular and private spaces.
+
 - **Ctrl+Alt+T** or the plus creates a space at the service’s home. The crossed eye opens a private space. **Alt+Home** returns to the service home in the current space.
 - Choose the magnifying glass to search on a service that has a search route. Only Enter or the arrow sends the query to that service. Escape clears the draft.
 - Right-click a space or use the keyboard Menu key to pin, group, duplicate, mute or move it to a window. A sidebar pin saves the current address as an account bookmark. Closing the page leaves the pin. Unpinning keeps the bookmark. Replacing the saved address removes the old pin. Private spaces have no sidebar pins.

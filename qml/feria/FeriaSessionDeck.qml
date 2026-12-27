@@ -18,6 +18,8 @@ Item {
     property var privateOwner: null
     readonly property var sharedProfile: regularOwner?.engine || null
     readonly property var privateProfile: privateOwner?.engine || null
+    readonly property FeriaServiceOptions serviceOptions: FeriaServiceOptions {}
+    onPrivateProfileChanged: if (!privateProfile) serviceOptions.temporary = ({})
     readonly property bool cacheClearing: !!regularOwner?.clearingCache
     function clearWebCache() {
         if (!ready || !sharedProfile || cacheClearing) return false
@@ -1389,6 +1391,7 @@ Item {
                 deck.policy.clearBlockedSites(deck.sharedProfile)
         }
         function onProfileChanged() {
+            deck.serviceOptions.temporary = ({})
             snapshotTimer.stop()
             deck.startupIds = []
             deck.startupGeneration = -1
@@ -1659,6 +1662,9 @@ Item {
                     siteStore: deck.accountStore
                     temporarySettings: !!entry.descriptor.privateBrowsing
                     providerId: entry.descriptor.providerId
+                    readonly property var options: deck.serviceOptions.options(providerId, temporarySettings)
+                    appLayout: providerId !== "browser" && options.layout !== false
+                    appKeyboard: providerId !== "browser" && options.keyboard !== false
                     accountVisitToken: entry.token
                     accountSessionId: entry.sessionId
                     observationMode: entry.descriptor.mode || "watch"

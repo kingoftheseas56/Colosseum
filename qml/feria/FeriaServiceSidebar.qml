@@ -21,7 +21,7 @@ FocusScope {
         : service?.v === "read" ? "Readspace" : "Watchspace"
     readonly property bool privateMode: strip.privateMode
     readonly property bool available: !!(deck && service && !host.webTab && host.width >= 528 && host.height >= 400)
-    readonly property var options: privateMode ? (privateOptions[provider] || ({})) : host.appOptions
+    readonly property var options: host.appOptions
     readonly property bool compact: host.width < 660 || options.rail === true
     readonly property bool shown: available && !host.fullScreenActive && options.sidebar === true
     readonly property bool working: shown && deck.ready && !deck.embeddedConsent
@@ -31,7 +31,7 @@ FocusScope {
     readonly property int sidebarWidth: compact ? 48 : Math.min(host.width < 900 ? 184 : 280,
         Math.max(180, dragWidth || Number(options.sidebarWidth) || 232))
     property int dragWidth: 0
-    property var privateOptions: ({})
+    readonly property var privateOptions: host.serviceOptions?.temporary || ({})
     width: visible ? sidebarWidth : 0
     visible: shown
     enabled: working
@@ -52,17 +52,7 @@ FocusScope {
     readonly property bool editing: !!target
     Colosseum.Theme { id: theme }
 
-    function remember(key, value) {
-        if (privateMode) {
-            const next = Object.assign({}, privateOptions)
-            const data = Object.assign({}, options)
-            data[key] = value
-            next[provider] = data
-            privateOptions = next
-        } else {
-            host.setAppOption(key, value)
-        }
-    }
+    function remember(key, value) { host.setAppOption(key, value) }
     function toggle() {
         if (!available) return
         const next = !shown
@@ -93,9 +83,7 @@ FocusScope {
         if (!deck.newSpace(activeId, temporary, true)) {
             message("Could not open this service.")
         } else if (temporary) {
-            const next = Object.assign({}, privateOptions)
-            next[serviceId] = Object.assign({}, next[serviceId] || {}, {sidebar: true})
-            privateOptions = next
+            host.serviceOptions.setOption(serviceId, true, "sidebar", true)
         }
     }
     function revealActive() {
@@ -189,15 +177,9 @@ FocusScope {
     onPrivateModeChanged: { reset(); folded = [] }
     onVisibleChanged: { reset(); if (visible) Qt.callLater(revealActive) }
     Connections {
-        target: side.deck
-        function onPrivateProfileChanged() {
-            if (!side.deck?.privateProfile) side.privateOptions = ({})
-        }
-    }
-    Connections {
         target: side.store
         ignoreUnknownSignals: true
-        function onProfileChanged() { side.reset(); side.folded = []; side.privateOptions = ({}) }
+        function onProfileChanged() { side.reset(); side.folded = [] }
     }
     Keys.onEscapePressed: if (!cancelEditing()) focusPage()
 

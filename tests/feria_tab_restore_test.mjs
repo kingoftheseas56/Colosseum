@@ -54,6 +54,7 @@ function fixture(saved = initialTabs, automatic = false) {
         accountStore, sessions, ready: true, quiescing: false, restoredProfile: false,
         startupGeneration: -1, startupIds: [], closeQueue: {busy: false}, embeddedConsent: null,
         consentSurface: null, consentPresentation: null,
+        serviceOptions: {temporary:{}},
         entries: {}, activeEntry: null, closedTabs: [], policy: {
             storageRoot: "profile-a", canReloadAutomatically(url) { return url.startsWith('https://example.org/'); }
         },
@@ -94,11 +95,14 @@ assert.equal(automatic.sessions.rows.length, 0, "legacy automatic preference can
 assert.equal(automatic.context.restoreSource.length, 2);
 
 const profile = fixture();
+profile.context.serviceOptions.temporary.youtube = {keyboard:false};
 profile.accountStore.browserTabs = [{ providerId: "ytmusic", url: "https://example.com/profile-b", title: "Other profile" }];
 profile.accountStore.captured = false;
 profile.accountStore.browserGeneration++;
 const accountConnection = source.indexOf("        target: deck.accountStore");
 runInNewContext(bodyAt(source.indexOf("        function onProfileChanged()", accountConnection)).body, profile.context);
+assert.equal(Object.keys(profile.context.serviceOptions.temporary).length, 0,
+    "a profile switch discards the previous profile's private service controls");
 profile.flush();
 profile.context.restoreTabs();
 assert.deepEqual(profile.sessions.rows.map(row => row.target.url), ["https://example.com/profile-b"],

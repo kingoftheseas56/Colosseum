@@ -6004,6 +6004,55 @@ Item {
             tryCompare(side, "visible", false)
         }
 
+        function test_serviceOptionsPrivate() {
+            const regular = open("/visible")
+            const regularPage = deck.activeBrowser
+            const original = JSON.stringify(host().appPreferences)
+            const originalLayout = regularPage.appLayout, originalKeys = regularPage.appKeyboard
+            const first = open("/private-first", true)
+            const firstPage = deck.activeBrowser
+            const second = open("/private-next", true)
+            const current = deck.activeBrowser
+            verify(current.profile.offTheRecord)
+            compare(current.appLayout, true)
+            compare(current.appKeyboard, true)
+            keyClick(Qt.Key_F10)
+            const panel = findChild(host(), "feriaOptionsPanel")
+            tryCompare(panel, "opened", true)
+            const controls = findChild(host(), "feriaSiteControls")
+            const firstY = controls.mapToItem(stage, 0, 0).y
+            tryCompare(findChild(host(), "feriaAppBar"), "y", 0)
+            stage.Window.window.update()
+            verify(waitForRendering(stage))
+            fuzzyCompare(controls.mapToItem(stage, 0, 0).y, firstY, 1)
+            mouseClick(controls)
+            tryCompare(panel, "siteControlsView", true)
+            stage.Window.window.update()
+            verify(waitForRendering(stage))
+            mouseClick(findChild(host(), "feriaAppLayout"))
+            mouseClick(findChild(host(), "feriaAppKeyboard"))
+            tryCompare(current, "appKeyboard", false)
+            compare(current.appLayout, false)
+            compare(JSON.stringify(host().appPreferences), original)
+            tryCompare(firstPage, "appKeyboard", false)
+            compare(firstPage.appLayout, false)
+            compare(regularPage.appKeyboard, originalKeys)
+            compare(regularPage.appLayout, originalLayout)
+            keyClick(Qt.Key_F10)
+            tryCompare(panel, "visible", false)
+            verify(deck.activate(regular))
+            tryCompare(deck, "activeBrowser", regularPage)
+            compare(regularPage.appKeyboard, originalKeys)
+            compare(regularPage.appLayout, originalLayout)
+            verify(deck.closePage(first))
+            tryVerify(() => !deck.entries[first])
+            verify(deck.closePage(second))
+            tryVerify(() => !deck.privateProfile && !deck.privateProfileRetiring, 15000)
+            open("/next-private", true)
+            compare(deck.activeBrowser.appLayout, true)
+            compare(deck.activeBrowser.appKeyboard, true)
+            compare(JSON.stringify(host().appPreferences), original)
+        }
         function test_servicePrivacy() {
             const id = open("/ordinary-service")
             const side = enableSidebar()
