@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QImage>
 #include <QJSValue>
 #include <QJsonArray>
@@ -209,6 +210,28 @@ QQuickItem* walkNamed(QQuickItem* item, const QString& name, bool& ambiguous)
     });
     if (!visible && count > 1) ambiguous = true;
     return ambiguous ? nullptr : (visible ? visible : fallback);
+}
+
+// Opt-in secondary-window keyboard testing. The caller cannot pick an
+// arbitrary OS window or transfer focus. Only one visible Quick window
+// from this engine may have the requested name, and it must have focus.
+QQuickWindow* activeNamedWindow(QQmlEngine* engine, const QString& name, bool& ambiguous)
+{
+    QQuickWindow* match = nullptr;
+    for (QWindow* candidate : QGuiApplication::allWindows()) {
+        auto* window = qobject_cast<QQuickWindow*>(candidate);
+        if (!window || !window->isVisible() || window->objectName() != name)
+            continue;
+        const QQmlContext* context = QQmlEngine::contextForObject(window);
+        if (!context || context->engine() != engine)
+            continue;
+        if (match) {
+            ambiguous = true;
+            return nullptr;
+        }
+        match = window;
+    }
+    return match == QGuiApplication::focusWindow() ? match : nullptr;
 }
 
 // Check input-bearing branches painted above the target. Decorative items
@@ -2034,9 +2057,20 @@ void LanistaServer::cmdUiKeypress(const QJsonObject& p, Replier reply) const
         reply.fail("BAD_KEY", QStringLiteral("unparseable key: ") + keyStr);
         return;
     }
-    QQuickWindow* w = mainWindow();
+    const auto focus = p.value(QStringLiteral("focusWindow"));
+    if (!focus.isUndefined() && focus.toString().isEmpty()) {
+        reply.fail("BAD_WINDOW", QStringLiteral("focusWindow needs a non-empty object name"));
+        return;
+    }
+    bool ambiguous = false;
+    QPointer<QQuickWindow> w = focus.isUndefined()
+        ? mainWindow() : activeNamedWindow(m_engine, focus.toString(), ambiguous);
+    if (ambiguous) {
+        reply.fail("AMBIGUOUS_TARGET", focus.toString());
+        return;
+    }
     if (!w) {
-        reply.fail("NO_WINDOW", QStringLiteral("no root window to receive the key"));
+        reply.fail("NO_WINDOW", QStringLiteral("no matching window to receive the key"));
         return;
     }
     const QKeyCombination combo = seq[0];
@@ -2050,7 +2084,8 @@ void LanistaServer::cmdUiKeypress(const QJsonObject& p, Replier reply) const
     QCoreApplication::sendEvent(w, &press);
     QKeyEvent release(QEvent::KeyRelease, key, mods, text);
     release.setTimestamp(m_inputClock.elapsed());
-    QCoreApplication::sendEvent(w, &release);
+    if (w)
+        QCoreApplication::sendEvent(w, &release);
     reply.reply({{QStringLiteral("pressed"), keyStr}});
 }
 
@@ -2189,6 +2224,11 @@ void LanistaServer::cmdUiWaitFor(const QJsonObject& p, Replier reply)
     const QString objName = p.value(QStringLiteral("object")).toString();
     const QByteArray propKey = p.value(QStringLiteral("prop")).toString().toUtf8();
     const QJsonValue wanted = p.value(QStringLiteral("value"));
+    const auto focus = p.value(QStringLiteral("focusWindow"));
+    if (!focus.isUndefined() && (focus.toString().isEmpty() || objName.isEmpty())) {
+        reply.fail("BAD_WINDOW", QStringLiteral("focusWindow requires window and item object names"));
+        return;
+    }
     int timeoutMs = p.value(QStringLiteral("timeout_ms")).toInt();
     if (timeoutMs <= 0)
         timeoutMs = 3000;
@@ -2197,7 +2237,8 @@ void LanistaServer::cmdUiWaitFor(const QJsonObject& p, Replier reply)
     auto* timer = new QTimer(this);
     timer->setInterval(50);
     connect(timer, &QTimer::timeout, this,
-            [this, timer, objName, propKey, wanted, deadline, reply]() mutable {
+            [this, timer, objName, propKey, wanted, deadline, reply, focus,
+             pinned = QPointer<QQuickWindow>(), acquired = false]() mutable {
                 if (!reply.canReply()) {   // client vanished: nothing left to answer
                     timer->stop();
                     timer->deleteLater();
@@ -2209,7 +2250,27 @@ void LanistaServer::cmdUiWaitFor(const QJsonObject& p, Replier reply)
                 // a clean miss — so the wait simply rides on to WAIT_TIMEOUT rather
                 // than ever matching the wrong item.
                 bool ambiguous = false;
-                if (QQuickItem* item = resolveTarget(objName, &ambiguous)) {
+                QQuickItem* item = nullptr;
+                if (focus.isUndefined()) {
+                    item = resolveTarget(objName, &ambiguous);
+                } else {
+                    // Secondary windows use their own visual tree, never a
+                    // main-window snapshot handle or QObject fallback. Wait
+                    // for initial activation, then stay with that instance.
+                    auto* window = activeNamedWindow(m_engine, focus.toString(), ambiguous);
+                    if (acquired && (!pinned || window != pinned.data())) {
+                        timer->stop();
+                        timer->deleteLater();
+                        reply.fail("NO_WINDOW", QStringLiteral("the selected window lost focus or closed"));
+                        return;
+                    }
+                    if (window) {
+                        pinned = window;
+                        acquired = true;
+                        item = walkNamed(window->contentItem(), objName, ambiguous);
+                    }
+                }
+                if (item) {
                     if (QJsonValue::fromVariant(item->property(propKey.constData()))
                         == wanted) {
                         timer->stop();

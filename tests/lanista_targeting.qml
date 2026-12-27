@@ -7,6 +7,41 @@ Window {
     visible: true
     function lanistaPlayback(request) { return {} }
 
+    Rectangle {
+        objectName: "launchChild"
+        x: 282; y: 20; width: 40; height: 40
+        TapHandler {
+            onTapped: {
+                child.show()
+                child.requestActivate()
+                childResult.forceActiveFocus()
+            }
+        }
+    }
+    Window {
+        id: child
+        objectName: "targetingChild"
+        width: 180; height: 100
+        Text {
+            id: childResult
+            // Same name as in the primary scene. The override has to
+            // scope both the key event and the following observation.
+            objectName: "result"
+            text: "waiting"
+            focus: true
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_X) {
+                    text = "received"
+                    event.accepted = true
+                }
+            }
+            Keys.onEscapePressed: {
+                child.hide()
+                result.text = "returned"
+            }
+        }
+    }
+
     Text { id: result; objectName: "result"; y: 180; text: "idle" }
     Text { id: hoverState; objectName: "hoverState"; y: 205; text: "idle" }
     Rectangle {

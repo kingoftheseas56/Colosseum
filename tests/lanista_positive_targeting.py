@@ -43,7 +43,24 @@ def run():
         observe("picked")
         app._call("ui-snapshot")
         refused(choices[1], "NO_SUCH_ITEM")
-    print("PASS ambiguity, coverage, handles and stale references")
+        refused("", "BAD_WINDOW", "ui-keypress", key="X", focusWindow="")
+        refused("", "NO_WINDOW", "ui-keypress", key="X", focusWindow="targetingChild")
+        refused("", "WAIT_TIMEOUT", "ui-wait-for", object="result", prop="text",
+                value="picked", focusWindow="targetingChild", timeout_ms=150)
+        app._call("ui-click", target="launchChild")
+
+        def child_text(value):
+            return app._call("ui-wait-for", object="result", prop="text", value=value,
+                             timeout_ms=3000, focusWindow="targetingChild")["matched"]
+
+        assert child_text("waiting")
+        app._call("ui-keypress", key="X", focusWindow="targetingChild")
+        assert child_text("received")
+        observe("picked")
+        app._call("ui-keypress", key="Esc", focusWindow="targetingChild")
+        observe("returned")
+        refused("", "NO_WINDOW", "ui-keypress", key="X", focusWindow="targetingChild")
+    print("PASS ambiguity, coverage, handles, stale references and active secondary window")
 
 
 if __name__ == "__main__":
