@@ -6171,6 +6171,23 @@ Item {
             const nav = createTemporaryObject(component, stage,
                 {x:8, y:8, width:232, provider:"youtube", home:"https://youtube.com/", current:""})
             verify(!!nav)
+            nav.current = "https://www.youtube.com/?test=1"
+            verify(nav.atDestination(nav.links[0].url))
+            nav.current = "https://www.youtube.com/playlist?list=other"
+            verify(!nav.atDestination(nav.links[2].url))
+            nav.current = "https://www.youtube.com/playlist?list=WL&view=1#list"
+            verify(nav.atDestination(nav.links[2].url))
+            nav.provider = "mangaplus"
+            for (const page of ["https://other.example/ranking/hottest",
+                    "https://mangaplus.shueisha.co.jp/rankings"]) {
+                nav.current = page
+                verify(!nav.atDestination(nav.links[2].url))
+            }
+            nav.current = "https://mangaplus.shueisha.co.jp/ranking/hottest"
+            tryCompare(findChild(nav, "feriaServiceDestination_2"), "selected", true)
+            nav.current = "https://mangaplus.shueisha.co.jp/manga_list/ongoing"
+            tryCompare(findChild(nav, "feriaServiceDestination_1"), "selected", true)
+            tryCompare(findChild(nav, "feriaServiceDestination_2"), "selected", false)
             let destinations = []
             nav.requested.connect(url => destinations.push(url))
             const field = findChild(nav, "feriaServiceSearch")
@@ -6190,6 +6207,13 @@ Item {
                 compare(field.text, "")
                 verify(!nav.searching)
             }
+            nav.provider = "ytmusic"
+            nav.home = "https://music.youtube.com"
+            compare(nav.links.length, 3)
+            compare(nav.links[1].url, "https://music.youtube.com/explore")
+            compare(nav.links[2].url, "https://music.youtube.com/library")
+            nav.current = nav.links[1].url + "/"
+            tryCompare(findChild(nav, "feriaServiceDestination_1"), "selected", true)
             nav.beginSearch()
             field.text = "do not send"
             nav.provider = "applebooks"
@@ -6436,6 +6460,148 @@ Item {
             tryCompare(popup, "visible", false)
             tryCompare(list, "count", 0)
             compare(Sessions.activeId, initial)
+        }
+        function test_controlLink_data() {
+            return [
+                {tag:"service-background", service:true, middle:true},
+                {tag:"service-private", service:true, secret:true, ctrl:true, shift:true},
+                {tag:"service-window", service:true, shift:true},
+                {tag:"shortcut", shortcut:true, ctrl:true},
+                {tag:"bookmark-new-window", shift:true},
+                {tag:"bookmark-private", secret:true, ctrl:true},
+                {tag:"bookmark-foreground", ctrl:true, shift:true},
+                {tag:"reading-list", panel:true, ctrl:true},
+                {tag:"reading-list-middle", panel:true, middle:true, shift:true},
+                {tag:"window-background", desk:true, ctrl:true},
+                {tag:"window-private", desk:true, secret:true, ctrl:true, shift:true},
+                {tag:"window-shortcut", desk:true, shortcut:true, middle:true}
+            ]
+        }
+        function test_controlLink(data) {
+            const target = FixtureUrl + (data.service ? "/a" : "/saved")
+            const mode = !!data.secret
+            const window = !!data.shift && !(data.middle || data.ctrl)
+            const foreground = !!data.shift && !window
+            let owner, button, rendering = stage
+            if (data.service) {
+                open("/source", mode)
+                enableSidebar()
+                button = serviceControl("ServiceDestination_0")
+            } else {
+                const generation = FeriaAccount.browserGeneration
+                verify(FeriaAccount.setBrowserBookmark(target, "Test link", true, generation))
+                verify(FeriaAccount.editBrowserBookmark(generation, target, target, "Test link",
+                    {shortcut:true, reading:"unread"}).ok)
+                if (!data.panel && !data.shortcut)
+                    verify(FeriaAccount.setBrowserPreference("bookmarksBar", true))
+                const start = data.shortcut ? "" : FixtureUrl + "/original"
+                if (data.desk) {
+                    webPage("/main")
+                    const id = deck.openDesktopTab(mode, start, "News")
+                    owner = deck.entries[id].hostWindow
+                    tryVerify(() => owner.live() && owner.canSwitch)
+                    owner.requestActivate()
+                    tryVerify(() => Fixture.focusWindowMatches(owner))
+                    rendering = owner.contentItem
+                    if (data.shortcut) {
+                        const bar = findChild(rendering, "feriaWindowToolbar")
+                        tryCompare(bar, "addressOpen", true)
+                        keyClick(Qt.Key_Escape)
+                        tryCompare(bar, "addressOpen", false)
+                    }
+                } else {
+                    const id = deck.openWebTab(mode, true, start, "News")
+                    tryCompare(Sessions, "activeId", id)
+                    tryVerify(() => deck.activeBrowser && (data.shortcut ? host().newWebTab
+                        : deck.activeBrowser.documentReady && !deck.activeBrowser.loading), 15000)
+                }
+                const parent = data.desk ? rendering : host()
+                if (data.panel) {
+                    keyClick(Qt.Key_B, Qt.ControlModifier | Qt.AltModifier)
+                    const panel = findChild(parent, "feriaSiteSidebarSlot")
+                    tryCompare(panel, "visible", true)
+                    tryVerify(() => panel.width > 300 && !!findChild(panel, "feriaPanelReading")?.visible)
+                    stage.Window.window.update()
+                    verify(waitForRendering(panel))
+                    mouseClick(findChild(panel, "feriaPanelReading"))
+                    tryCompare(panel, "section", "Reading")
+                }
+                const name = data.panel ? "feriaPanelRow_0" : data.shortcut
+                    ? "feriaNewTabShortcut_0" : "feriaBookmarkBar_0"
+                tryVerify(() => !!findChild(parent, name)?.visible)
+                button = findChild(parent, name)
+            }
+            const main = Sessions.activeId
+            const source = owner ? owner.entry : deck.activeEntry
+            const original = source.sessionId, current = String(source.browser.url)
+            const before = Object.keys(deck.entries)
+            rendering.Window.window.update()
+            verify(waitForRendering(rendering))
+            verify(button.visible && button.enabled && button.width > 0)
+            mouseClick(button, button.width / 2, button.height / 2,
+                data.middle ? Qt.MiddleButton : Qt.LeftButton,
+                (data.ctrl ? Qt.ControlModifier : 0) | (data.shift ? Qt.ShiftModifier : 0))
+            tryVerify(() => Object.keys(deck.entries).length === before.length + 1)
+            const id = Object.keys(deck.entries).find(key => !before.includes(key))
+            const added = deck.entries[id]
+            tryVerify(() => added.browser?.documentReady && !added.browser.loading, 15000)
+            compare(String(added.browser.url), target)
+            compare(String(source.browser.url), current)
+            compare(added.browser.profile, source.browser.profile)
+            compare(added.browser.profile.offTheRecord, mode)
+            compare(added.workspace, source.workspace)
+            compare(added.descriptor.providerId, source.descriptor.providerId)
+            compare(Sessions.activeId, foreground && !owner ? id : main)
+            if (owner) compare(owner.sessionId, foreground ? id : original)
+            if (window) tryVerify(() => !!added.hostWindow && added.hostWindow.live())
+            else compare(added.hostWindow, owner || null)
+        }
+        function test_controlLinkBinding() {
+            const firstPage = webPage("/origin-one")
+            const first = Sessions.activeId
+            const secondPage = webPage("/origin-two")
+            const second = Sessions.activeId
+            verify(FeriaAccount.setBrowserBookmark(FixtureUrl + "/saved", "Saved", true))
+            verify(FeriaAccount.setBrowserPreference("bookmarksBar", true))
+            const bar = findChild(host(), "feriaBookmarksBar")
+            tryVerify(() => !!findChild(bar, "feriaBookmarkBar_0")?.visible)
+            const button = findChild(bar, "feriaBookmarkBar_0")
+            tryCompare(findChild(host(), "feriaAppBar"), "y", 0)
+            stage.Window.window.update()
+            verify(waitForRendering(bar))
+            const x = button.width / 2, y = button.height / 2
+            mousePress(button, x, y, Qt.LeftButton, Qt.ControlModifier)
+            verify(deck.activate(first))
+            tryCompare(bar, "sourceEntry", deck.entries[first])
+            verify(deck.activate(second))
+            tryCompare(bar, "sourceEntry", deck.entries[second])
+            mouseRelease(button, x, y, Qt.LeftButton, Qt.ControlModifier)
+            compare(Sessions.browsers().length, 2)
+            compare(String(firstPage.url), FixtureUrl + "/origin-one")
+            compare(String(secondPage.url), FixtureUrl + "/origin-two")
+            compare(deck.openControlLink(deck.entries[first], FixtureUrl + "/saved", true, false), "")
+            compare(deck.openControlLink(deck.entries[second], "not a link", true, false), "")
+        }
+        function test_controlPinClick() {
+            const first = open("/saved-service")
+            const side = enableSidebar()
+            serviceClick("SpaceRow_0", Qt.RightButton)
+            serviceClick("SpacePin")
+            tryVerify(() => side.rows[0].kind === "pin" && side.rows[0].id === first)
+            const other = open("/current-service")
+            tryVerify(() => side.working && side.spaces.length === 2)
+            serviceClick("SpaceRow_0", Qt.MiddleButton)
+            tryVerify(() => !deck.entries[first] && !side.rows[0].id)
+            compare(Sessions.activeId, other)
+            compare(side.pins.length, 1)
+            serviceClick("SpaceRow_0", Qt.MiddleButton)
+            tryVerify(() => side.spaces.length === 2 && !!side.rows[0].id)
+            const added = deck.entries[side.rows[0].id]
+            tryVerify(() => added.browser?.documentReady && !added.browser.loading, 15000)
+            compare(String(added.browser.url), FixtureUrl + "/saved-service")
+            compare(added.descriptor.providerId, "youtube")
+            compare(Sessions.activeId, other)
+            compare(side.pins.length, 1)
         }
         function test_newTabShortcuts() {
             const id = deck.openWebTab(false, true, FixtureUrl + "/garden")

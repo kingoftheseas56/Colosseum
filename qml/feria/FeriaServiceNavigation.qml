@@ -13,6 +13,7 @@ ColumnLayout {
     required property string provider
     required property string home
     required property string current
+    property var sourceEntry: null
     property bool searching: false
     readonly property var service: Data.P[provider] || ({})
     readonly property var links: destinations()
@@ -30,6 +31,9 @@ ColumnLayout {
         } else if (provider === "youtube") {
             links.push({name: "Subscriptions", url: "https://www.youtube.com/feed/subscriptions"},
                        {name: "Watch later", url: "https://www.youtube.com/playlist?list=WL"})
+        } else if (provider === "ytmusic") {
+            links.push({name: "Explore", url: "https://music.youtube.com/explore"},
+                       {name: "Library", url: "https://music.youtube.com/library"})
         } else if (provider === "mangaplus") {
             links.push({name: "Titles", url: "https://mangaplus.shueisha.co.jp/manga_list"},
                        {name: "Ranking", url: "https://mangaplus.shueisha.co.jp/ranking"})
@@ -37,6 +41,23 @@ ColumnLayout {
             links.push({name: "Liked Songs", url: "https://open.spotify.com/collection/tracks"})
         }
         return links
+    }
+    function atDestination(url) {
+        const address = current.split("#")[0]
+        // A playlist or custom home may depend on its query. Never mark a
+        // different list as current just because the paths match.
+        if (url.includes("?")) return address === url || address.startsWith(url + "&")
+        const path = address.split("?")[0].replace(/\/$/, "")
+        const target = url.replace(/\/$/, "")
+        if (path === target) return true
+        if (provider === "youtube" && target === "https://youtube.com")
+            return path === "https://www.youtube.com"
+        // MANGA Plus replaces these section URLs with tabs such as
+        // /ranking/hottest and /manga_list/ongoing after the first paint.
+        return provider === "mangaplus"
+            && (target === "https://mangaplus.shueisha.co.jp/ranking"
+                || target === "https://mangaplus.shueisha.co.jp/manga_list")
+            && path.startsWith(target + "/")
     }
     function beginSearch() {
         if (!visible || !service.sp) return
@@ -75,7 +96,7 @@ ColumnLayout {
                 text: modelData.name
                 Accessible.name: text + " · " + nav.service.n
                 variant: "tab"
-                selected: nav.current.replace(/\/$/, "") === modelData.url.replace(/\/$/, "")
+                selected: nav.atDestination(modelData.url)
                 contentItem: Text {
                     id: label
                     text: link.text
@@ -86,6 +107,10 @@ ColumnLayout {
                     verticalAlignment: Text.AlignVCenter
                 }
                 onClicked: nav.requested(modelData.url)
+                FeriaLinkClick {
+                    sourceEntry: nav.sourceEntry
+                    linkUrl: link.modelData.url
+                }
             }
         }
     }

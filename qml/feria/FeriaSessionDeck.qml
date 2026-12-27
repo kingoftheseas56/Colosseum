@@ -604,6 +604,24 @@ Item {
         if (!host) return activeEntry === entry
         return host.live() && host.visible && host.page === entry.browser && entry.browser.Window.window === host
     }
+    // This is an explicit link on a browser control. It carries no opener
+    // or form state and must never be resolved as search text.
+    function openControlLink(source, url, foreground, separate) {
+        if (!currentCommandSource(source) || embeddedConsent || closeQueue.busy) return ""
+        const address = String(policy.navigationUrl(url))
+        if (!/^https?:\/\//i.test(address)) return ""
+        const privateMode = !!source.descriptor.privateBrowsing
+        if (source.descriptor.providerId === "browser") {
+            if (separate) return openDesktopTab(privateMode, address, source.workspace)
+            return openWebTab(privateMode, foreground, address, source.workspace, source.hostWindow)
+        }
+        const id = newTab(privateMode, address, foreground && !separate, source)
+        if (id && separate && !moveToDesktop(id)) {
+            activate(id)
+            message(id, "Could not create a window. Opened a space instead.")
+        }
+        return id
+    }
     function newTab(privateBrowsing, url, activate, from) {
         const source = from || activeEntry
         if (!source || (from && !currentCommandSource(from))) return ""

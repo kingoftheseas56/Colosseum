@@ -1258,6 +1258,7 @@ Item {
             id: bookmarkBar
             onMessage: text => root.controller.setToast(text)
             objectName: "feriaBookmarksBar"
+            sourceEntry: browserMenu.sourceEntry
             onEditRequested: row => root.editBookmark(row)
             accountStore: root.retained ? root.controller.accountStore : null
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom

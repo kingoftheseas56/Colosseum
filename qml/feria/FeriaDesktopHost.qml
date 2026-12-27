@@ -462,6 +462,7 @@ Window {
         FeriaBookmarksBar {
             id: bookmarks
             objectName: "feriaWindowBookmarks"
+            sourceEntry: host.entry
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             Layout.preferredHeight: 36

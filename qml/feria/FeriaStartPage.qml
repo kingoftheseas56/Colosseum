@@ -60,6 +60,7 @@ Rectangle {
             Layout.preferredWidth: Math.min(Math.max(0, landing.width - 64), 608, Math.max(1, pinned.length) * 146 - 10)
             visible: shown && landing.height >= 370 && landing.width >= 530
             shortcuts: true
+            sourceEntry: landing.toolbar.sourceEntry
             accountStore: landing.visible && !landing.privateBrowsing ? landing.toolbar.accountStore : null
             onMessage: text => landing.message(text)
             onSiteWindowRequested: (url, generation) => {

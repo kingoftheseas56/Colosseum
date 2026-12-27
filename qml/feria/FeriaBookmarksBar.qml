@@ -17,6 +17,7 @@ RowLayout {
     readonly property bool shown: shortcuts ? pinned.length > 0
         : !!(accountStore && accountStore.browserPreferences && accountStore.browserPreferences.bookmarksBar)
     readonly property bool paged: shortcuts && pinned.length > 5
+    property var sourceEntry: null
     signal editRequested(var row)
     signal openRequested(string url, bool newTab)
     signal siteWindowRequested(string url, int generation)
@@ -219,9 +220,9 @@ RowLayout {
                 x: bar.dragTo?.after ? parent.width - width : 0
                 color: theme.gold
             }
-            TapHandler {
-                acceptedButtons: Qt.MiddleButton
-                onTapped: bar.openRequested(link.modelData.url, true)
+            FeriaLinkClick {
+                sourceEntry: bar.sourceEntry
+                linkUrl: link.modelData.url
             }
         }
         Text {

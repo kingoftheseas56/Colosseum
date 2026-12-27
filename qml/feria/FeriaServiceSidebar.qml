@@ -281,6 +281,7 @@ FocusScope {
         FeriaServiceNavigation {
             id: nav
             objectName: "feriaServiceNavigation"
+            sourceEntry: side.working ? side.deck.activeEntry : null
             visible: !side.compact && !side.editing
             Layout.fillWidth: true
             Layout.minimumWidth: 0
@@ -384,6 +385,11 @@ FocusScope {
                             }
                         }
                         onClicked: side.choose(row.modelData)
+                        FeriaLinkClick {
+                            enabled: row.pin && !row.modelData.id
+                            sourceEntry: side.working ? side.deck.activeEntry : null
+                            linkUrl: row.modelData.url || ""
+                        }
                         onActiveFocusChanged: if (activeFocus) list.positionViewAtIndex(row.index, ListView.Contain)
                         // Consume the platform context request here. Opening
                         // during a right tap can deliver the very same request
@@ -397,6 +403,7 @@ FocusScope {
                             }
                         }
                         TapHandler {
+                            enabled: !!row.modelData.id
                             acceptedButtons: Qt.MiddleButton
                             onTapped: {
                                 if (row.modelData.id && side.current(row.modelData.id))

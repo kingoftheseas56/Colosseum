@@ -196,6 +196,11 @@ Rectangle {
                     selected: entry.current || (filter.activeFocus && list.currentIndex === entry.index)
                     Accessible.name: entry.label + " " + entry.detail
                     onClicked: panel.visit(entry.modelData, false)
+                    FeriaLinkClick {
+                        enabled: !panel.tabs
+                        sourceEntry: panel.deck?.activeEntry || null
+                        linkUrl: entry.modelData.url || ""
+                    }
                     onActiveFocusChanged: if (activeFocus) list.positionViewAtIndex(entry.index, ListView.Contain)
                     contentItem: Column {
                         spacing: 4
@@ -208,11 +213,11 @@ Rectangle {
                         Caption { width: parent.width; color: theme.inkDim; font.pixelSize: 12; text: entry.detail }
                     }
                     TapHandler {
+                        enabled: panel.tabs
                         acceptedButtons: Qt.MiddleButton | Qt.RightButton
                         onTapped: (point, button) => {
-                            if (button === Qt.RightButton && panel.tabs) panel.editTabRequested(entry.modelData.id)
-                            else if (button === Qt.MiddleButton && panel.tabs) panel.deck.closePage(entry.modelData.id)
-                            else if (button === Qt.MiddleButton) panel.visit(entry.modelData, true)
+                            if (button === Qt.RightButton) panel.editTabRequested(entry.modelData.id)
+                            else panel.deck.closePage(entry.modelData.id)
                         }
                     }
                 }
