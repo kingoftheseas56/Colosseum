@@ -18410,7 +18410,57 @@
         "qml/feria/FeriaPageToolButton.qml",
         "qml/feria/FeriaPageTools.qml",
         "qml/feria/FeriaZoomControls.qml",
-        "qml/feria/FeriaNavigation.qml"
+        "qml/feria/FeriaNavigation.qml",
+        "qml/feria/FeriaAddressDrop.qml",
+        "qml/feria/FeriaAddressInput.qml",
+        "qml/feria/FeriaAddressLabel.qml",
+        "qml/feria/FeriaAddressTools.js",
+        "qml/feria/FeriaBookmarkSelection.qml",
+        "qml/feria/FeriaBookmarkTools.qml",
+        "qml/feria/FeriaBookmarksBar.qml",
+        "qml/feria/FeriaBrowserCheckBox.qml",
+        "qml/feria/FeriaBrowserPicker.qml",
+        "qml/feria/FeriaBrowserSettings.qml",
+        "qml/feria/FeriaBrowserSidePanel.qml",
+        "qml/feria/FeriaDeveloperTools.qml",
+        "qml/feria/FeriaDownloadKind.js",
+        "qml/feria/FeriaHistoryCache.js",
+        "qml/feria/FeriaHistoryPage.qml",
+        "qml/feria/FeriaLinkClick.qml",
+        "qml/feria/FeriaLinkStatus.qml",
+        "qml/feria/FeriaLocalDocument.qml",
+        "qml/feria/FeriaLocalFile.js",
+        "qml/feria/FeriaLocalPdf.qml",
+        "qml/feria/FeriaMenu.qml",
+        "qml/feria/FeriaMenuAction.qml",
+        "qml/feria/FeriaMouseGestures.qml",
+        "qml/feria/FeriaPageCapture.qml",
+        "qml/feria/FeriaPassageEdit.qml",
+        "qml/feria/FeriaPdfMarks.qml",
+        "qml/feria/FeriaPdfOutline.qml",
+        "qml/feria/FeriaPrintPreview.qml",
+        "qml/feria/FeriaPrivacyDialog.qml",
+        "qml/feria/FeriaQuickCommands.qml",
+        "qml/feria/FeriaReadAloud.qml",
+        "qml/feria/FeriaReader.qml",
+        "qml/feria/FeriaReaderText.js",
+        "qml/feria/FeriaScreenAccess.qml",
+        "qml/feria/FeriaScreenNotice.qml",
+        "qml/feria/FeriaScreenPicker.qml",
+        "qml/feria/FeriaScrollCapture.qml",
+        "qml/feria/FeriaSearchSettings.qml",
+        "qml/feria/FeriaServiceNavigation.qml",
+        "qml/feria/FeriaServiceOptions.qml",
+        "qml/feria/FeriaServiceSidebar.qml",
+        "qml/feria/FeriaSharePage.qml",
+        "qml/feria/FeriaSiteOptions.js",
+        "qml/feria/FeriaSiteSearch.js",
+        "qml/feria/FeriaSiteSettings.qml",
+        "qml/feria/FeriaSiteStorage.js",
+        "qml/feria/FeriaSiteStorage.qml",
+        "qml/feria/FeriaStartPage.qml",
+        "qml/feria/FeriaSiteApp.js",
+        "qml/feria/FeriaSiteActions.qml"
       ],
       "entry_points": [
         "qml/feria/PorticoDiscoveryHostView.qml",
@@ -18430,7 +18480,48 @@
         "qml/feria/FeriaPageToolButton.qml",
         "qml/feria/FeriaPageTools.qml",
         "qml/feria/FeriaZoomControls.qml",
-        "qml/feria/FeriaNavigation.qml"
+        "qml/feria/FeriaNavigation.qml",
+        "qml/feria/FeriaAddressDrop.qml",
+        "qml/feria/FeriaAddressInput.qml",
+        "qml/feria/FeriaAddressLabel.qml",
+        "qml/feria/FeriaBookmarkSelection.qml",
+        "qml/feria/FeriaBookmarkTools.qml",
+        "qml/feria/FeriaBookmarksBar.qml",
+        "qml/feria/FeriaBrowserCheckBox.qml",
+        "qml/feria/FeriaBrowserPicker.qml",
+        "qml/feria/FeriaBrowserSettings.qml",
+        "qml/feria/FeriaBrowserSidePanel.qml",
+        "qml/feria/FeriaDeveloperTools.qml",
+        "qml/feria/FeriaHistoryPage.qml",
+        "qml/feria/FeriaLinkClick.qml",
+        "qml/feria/FeriaLinkStatus.qml",
+        "qml/feria/FeriaLocalDocument.qml",
+        "qml/feria/FeriaLocalPdf.qml",
+        "qml/feria/FeriaMenu.qml",
+        "qml/feria/FeriaMenuAction.qml",
+        "qml/feria/FeriaMouseGestures.qml",
+        "qml/feria/FeriaPageCapture.qml",
+        "qml/feria/FeriaPassageEdit.qml",
+        "qml/feria/FeriaPdfMarks.qml",
+        "qml/feria/FeriaPdfOutline.qml",
+        "qml/feria/FeriaPrintPreview.qml",
+        "qml/feria/FeriaPrivacyDialog.qml",
+        "qml/feria/FeriaQuickCommands.qml",
+        "qml/feria/FeriaReadAloud.qml",
+        "qml/feria/FeriaReader.qml",
+        "qml/feria/FeriaScreenAccess.qml",
+        "qml/feria/FeriaScreenNotice.qml",
+        "qml/feria/FeriaScreenPicker.qml",
+        "qml/feria/FeriaScrollCapture.qml",
+        "qml/feria/FeriaSearchSettings.qml",
+        "qml/feria/FeriaServiceNavigation.qml",
+        "qml/feria/FeriaServiceOptions.qml",
+        "qml/feria/FeriaServiceSidebar.qml",
+        "qml/feria/FeriaSharePage.qml",
+        "qml/feria/FeriaSiteSettings.qml",
+        "qml/feria/FeriaSiteStorage.qml",
+        "qml/feria/FeriaStartPage.qml",
+        "qml/feria/FeriaSiteActions.qml"
       ],
       "host": {
         "path": "qml/Main.qml",
@@ -18438,7 +18529,7 @@
         "route": "nested",
         "note": "FeriaWorld instantiates PorticoDiscoveryHostView when viewState is host; retained engine viewport is supplied by the separate deck."
       },
-      "feature_status": "Integrated in master; desktop development/qualification route, release-gated Coming Soon.",
+      "feature_status": "Desktop development builds with Feria enabled. Release builds can show Coming Soon.",
       "related_files": [
         "qml/feria/FeriaWorld.qml",
         "qml/feria/FeriaSessionDeck.qml",
@@ -18465,11 +18556,23 @@
           "name": "FeriaBrowserToolbar",
           "path": "qml/feria/FeriaBrowserToolbar.qml",
           "confidence": "observed",
-          "responsibility": "Back/forward/reload, retractable address panel and suggestions.",
+          "responsibility": "Navigation controls and the address editor popup.",
           "provenance": [
             {
               "path": "qml/feria/FeriaBrowserToolbar.qml",
-              "contains": "objectName: \"feriaAddressSuggestions\""
+              "contains": "contentItem: FeriaAddressInput {"
+            }
+          ]
+        },
+        {
+          "name": "FeriaAddressInput",
+          "path": "qml/feria/FeriaAddressInput.qml",
+          "confidence": "observed",
+          "responsibility": "Shared address field, suggestions and keyboard selection for new tabs and loaded pages.",
+          "provenance": [
+            {
+              "path": "qml/feria/FeriaAddressInput.qml",
+              "contains": "objectName: root.prefix + \"Suggestions\""
             }
           ]
         },
@@ -18543,6 +18646,18 @@
               "path": "qml/feria/FeriaNavigation.qml"
             }
           ]
+        },
+        {
+          "name": "FeriaSiteActions",
+          "path": "qml/feria/FeriaSiteActions.qml",
+          "confidence": "observed",
+          "responsibility": "Review and save same-origin start pages in a site window.",
+          "provenance": [
+            {
+              "path": "qml/feria/FeriaSiteActions.qml",
+              "contains": "objectName: \"feriaSiteActions\""
+            }
+          ]
         }
       ],
       "ctests": [
@@ -18573,10 +18688,23 @@
         "tests/feria_host_probe/FeriaBrowserNavSmoke.qml",
         "tests/feria_host_probe/FeriaChromeSmoke.qml",
         "tests/feria_host_probe/FeriaAppModeSmoke.qml",
-        "tests/feria_services_probe/tst_ServicesDiscovery.qml"
+        "tests/feria_services_probe/tst_ServicesDiscovery.qml",
+        "tests/feria_browser_probe/tst_Browser.qml"
       ],
-      "lanista_scenarios": [],
+      "lanista_scenarios": [
+        "tests/lanista_scenarios/feria_browser_native.json",
+        "tests/lanista_scenarios/feria_browser_navigation.json",
+        "tests/lanista_scenarios/feria_browser_tools.json",
+        "tests/lanista_scenarios/feria_browser_search.json",
+        "tests/lanista_scenarios/feria_browser_services.json"
+      ],
       "context": [
+        {
+          "scope": "repo",
+          "path": "docs/FERIA_BROWSER.md",
+          "role": "contract",
+          "authority": "supporting"
+        },
         {
           "scope": "repo",
           "path": "docs/feria-browser-foundation-set-1.md",
@@ -18620,9 +18748,9 @@
         "downloads"
       ],
       "known_constraints": [
-        "Host shortcuts are window-scoped at the pinned source (Ctrl+W revert); standalone QML probe is not proof of page-focused full-app delivery.",
+        "Check shortcuts with the page focused in a full application window. The standalone QML probes also cover the shared address field and service toolbar.",
         "Browser history/bookmarks and downloads are distinct from Colosseum media activity and downloads.",
-        "No browser-only Lanista journey is mapped; use the explicit existing fixtures and full-app scripts with an enabled desktop build."
+        "Browser journeys use a temporary profile and the Lanista loopback fixture. Live services and protected playback need separate qualification."
       ]
     },
     {
@@ -18651,7 +18779,24 @@
         "qml/feria/FeriaFullSizeHost.qml",
         "qml/feria/FeriaCloseConsent.qml",
         "qml/feria/FeriaCloseController.qml",
-        "qml/feria/FeriaQtWebEngine.qml"
+        "qml/feria/FeriaQtWebEngine.qml",
+        "qml/feria/FeriaBrowserProfile.qml",
+        "qml/feria/FeriaRecovery.qml",
+        "qml/feria/FeriaSavedGroups.qml",
+        "qml/feria/FeriaSplitView.qml",
+        "qml/feria/FeriaTabCard.qml",
+        "qml/feria/FeriaTabCloseQueue.qml",
+        "qml/feria/FeriaTabColors.js",
+        "qml/feria/FeriaTabContextMenu.qml",
+        "qml/feria/FeriaTabCycler.qml",
+        "qml/feria/FeriaTabFilters.qml",
+        "qml/feria/FeriaTabModel.js",
+        "qml/feria/FeriaTabPreviews.qml",
+        "qml/feria/FeriaTabSelection.qml",
+        "qml/feria/FeriaTabStrip.qml",
+        "qml/feria/FeriaTaskManager.qml",
+        "qml/feria/FeriaWindowCommands.qml",
+        "qml/feria/FeriaWorkspaces.qml"
       ],
       "entry_points": [
         "qml/feria/FeriaSessionDeck.qml",
@@ -18664,7 +18809,22 @@
         "qml/feria/FeriaFullSizeHost.qml",
         "qml/feria/FeriaCloseConsent.qml",
         "qml/feria/FeriaCloseController.qml",
-        "qml/feria/FeriaQtWebEngine.qml"
+        "qml/feria/FeriaQtWebEngine.qml",
+        "qml/feria/FeriaBrowserProfile.qml",
+        "qml/feria/FeriaRecovery.qml",
+        "qml/feria/FeriaSavedGroups.qml",
+        "qml/feria/FeriaSplitView.qml",
+        "qml/feria/FeriaTabCard.qml",
+        "qml/feria/FeriaTabCloseQueue.qml",
+        "qml/feria/FeriaTabContextMenu.qml",
+        "qml/feria/FeriaTabCycler.qml",
+        "qml/feria/FeriaTabFilters.qml",
+        "qml/feria/FeriaTabPreviews.qml",
+        "qml/feria/FeriaTabSelection.qml",
+        "qml/feria/FeriaTabStrip.qml",
+        "qml/feria/FeriaTaskManager.qml",
+        "qml/feria/FeriaWindowCommands.qml",
+        "qml/feria/FeriaWorkspaces.qml"
       ],
       "host": {
         "path": "qml/Main.qml",
@@ -18672,7 +18832,7 @@
         "route": "direct",
         "note": "Independent retained loader with permanent full-size/consent surfaces, attached to native Sessions, account and policy."
       },
-      "feature_status": "Integrated in master; desktop development/qualification route, release-gated Coming Soon.",
+      "feature_status": "Desktop development builds with Feria enabled. Release builds can show Coming Soon.",
       "related_files": [
         "qml/Main.qml",
         "qml/feria/FeriaWorld.qml",
@@ -18680,9 +18840,7 @@
         "native/SessionStore.h",
         "native/feria/FeriaBrowserRuntime.cpp",
         "native/feria/FeriaBrowserPolicy.cpp",
-        "native/feria/FeriaBrowserOperations.cpp",
-        "native/feria/provider-host/FeriaHostItem.cpp",
-        "native/feria/provider-host/FeriaProviderHost.cpp"
+        "native/feria/FeriaBrowserOperations.cpp"
       ],
       "owners": [
         {
@@ -18752,6 +18910,30 @@
               "path": "qml/feria/FeriaCloseConsent.qml"
             }
           ]
+        },
+        {
+          "name": "FeriaBrowserProfile",
+          "path": "qml/feria/FeriaBrowserProfile.qml",
+          "confidence": "observed",
+          "responsibility": "Own the Qt WebEngine profile for regular or private browsing.",
+          "provenance": [
+            {
+              "path": "qml/feria/FeriaBrowserProfile.qml",
+              "contains": "WebEngineProfilePrototype {"
+            }
+          ]
+        },
+        {
+          "name": "FeriaWindowCommands",
+          "path": "qml/feria/FeriaWindowCommands.qml",
+          "confidence": "observed",
+          "responsibility": "Route commands to the page and prompts in their own desktop window.",
+          "provenance": [
+            {
+              "path": "qml/feria/FeriaWindowCommands.qml",
+              "contains": "objectName: \"feriaWindowCommands\""
+            }
+          ]
         }
       ],
       "ctests": [
@@ -18792,13 +18974,22 @@
         "tests/feria_host_probe/FeriaSessionRetentionSmoke.qml",
         "tests/feria_tab_restore_test.mjs",
         "tests/feria_shell_quit_test.mjs",
-        "tests/feria_shutdown_test.py"
+        "tests/feria_shutdown_test.py",
+        "tests/feria_browser_probe/tst_Browser.qml"
       ],
       "lanista_scenarios": [
         "tests/lanista_scenarios/feria_taskbar_native.json",
-        "tests/lanista_scenarios/feria_account_native.json"
+        "tests/lanista_scenarios/feria_account_native.json",
+        "tests/lanista_scenarios/feria_browser_groups.json",
+        "tests/lanista_scenarios/feria_browser_windows.json"
       ],
       "context": [
+        {
+          "scope": "repo",
+          "path": "docs/FERIA_BROWSER.md",
+          "role": "contract",
+          "authority": "supporting"
+        },
         {
           "scope": "repo",
           "path": "docs/feria-browser-engine-contract-v1.md",
@@ -18865,7 +19056,12 @@
         "qml/feria/FeriaYouTubeMusic.js",
         "qml/feria/FeriaAppMode.js",
         "qml/feria/FeriaJavaScript.js",
-        "qml/feria/FeriaSession.js"
+        "qml/feria/FeriaSession.js",
+        "qml/feria/FeriaFloatingVideo.qml",
+        "qml/feria/FeriaMediaControls.js",
+        "qml/feria/FeriaMediaControls.qml",
+        "qml/feria/FeriaMediaKeys.qml",
+        "qml/feria/FeriaMediaSupport.qml"
       ],
       "entry_points": [
         "qml/feria/FeriaMediaSession.qml",
@@ -18873,7 +19069,7 @@
         "qml/feria/FeriaResume.js",
         "qml/feria/FeriaAppMode.js"
       ],
-      "feature_status": "Integrated in master; desktop development/qualification route, release-gated Coming Soon.",
+      "feature_status": "Desktop development builds with Feria enabled. Release builds can show Coming Soon.",
       "related_files": [
         "qml/feria/FeriaQtWebEngine.qml",
         "qml/feria/FeriaSessionDeck.qml",
@@ -18947,6 +19143,18 @@
               "path": "qml/feria/FeriaAppMode.js"
             }
           ]
+        },
+        {
+          "name": "FeriaMediaControls",
+          "path": "qml/feria/FeriaMediaControls.qml",
+          "confidence": "observed",
+          "responsibility": "Read and control a live media element in the current browsing mode.",
+          "provenance": [
+            {
+              "path": "qml/feria/FeriaMediaControls.qml",
+              "contains": "objectName: \"feriaMediaControls\""
+            }
+          ]
         }
       ],
       "ctests": [
@@ -18969,13 +19177,23 @@
         "tests/feria_resume_repairs_test.mjs",
         "tests/feria_connectors_test.mjs",
         "tests/feria_youtube_music_test.mjs",
-        "tests/feria_provider_web_compat_test.mjs",
+        "tests/feria_host_probe/ProviderSmoke.qml",
+        "tests/feria_browser_probe/tst_Browser.qml",
         "tests/feria_resume_probe/tst_media_session.qml",
         "tests/feria_wrapper_probe/tst_wrapper_store.qml",
         "tests/feria_host_probe/FeriaReadingSmoke.qml"
       ],
-      "lanista_scenarios": [],
+      "lanista_scenarios": [
+        "tests/lanista_scenarios/feria_browser_media.json",
+        "tests/lanista_scenarios/feria_browser_video.json"
+      ],
       "context": [
+        {
+          "scope": "repo",
+          "path": "docs/FERIA_BROWSER.md",
+          "role": "contract",
+          "authority": "supporting"
+        },
         {
           "scope": "repo",
           "path": "docs/feria-browser-engine-contract-v1.md",
@@ -18996,7 +19214,7 @@
       "known_constraints": [
         "Media observation is explicitly disabled for private sessions in the retained deck.",
         "Node tests are registered by foreach in tests/CMakeLists.txt; their script paths are mapped in checks because the fragment checker only recognizes literal add_test names.",
-        "Provider-specific behaviour requires qualified live engines/services; no runtime checks were run."
+        "The media and video journeys use local fixtures. Provider playback and sign-in depend on live services and the installed Qt WebEngine build."
       ]
     },
     {
