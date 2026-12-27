@@ -1,9 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
-import ".." as Colosseum
 
-Menu {
+FeriaMenu {
     id: menu
     objectName: "feriaTabContext"
     required property var strip
@@ -42,26 +41,9 @@ Menu {
         if (group) deck.sessions.organizeBrowser(fresh, false, group)
     }
 
-    Colosseum.Theme { id: theme }
-    padding: 6
-    margins: 8
-    width: 250
-    background: Rectangle { radius: 10; color: theme.biblioWashTop; border.color: theme.edge }
-    component ActionItem: MenuItem {
-        id: action
-        implicitHeight: 32
+    component ActionItem: FeriaMenuAction {
+        colors: menu.menuColors
         enabled: menu.available
-        leftPadding: 12
-        rightPadding: 12
-        contentItem: Text {
-            text: action.text
-            textFormat: Text.PlainText
-            elide: Text.ElideRight
-            color: action.enabled ? theme.ink : theme.inkDimmer
-            font.family: theme.ui; font.pixelSize: 13
-            verticalAlignment: Text.AlignVCenter
-        }
-        background: Rectangle { radius: 6; color: action.highlighted ? theme.glassHi : "transparent" }
     }
     component Batch: ActionItem {
         required property string operation
@@ -74,7 +56,7 @@ Menu {
     }
     component Line: MenuSeparator {
         padding: 4
-        contentItem: Rectangle { implicitHeight: 1; color: theme.edge }
+        contentItem: Rectangle { implicitHeight: 1; color: menu.menuColors.edge }
     }
     ActionItem {
         objectName: "feriaTabNewRight"; text: "New tab to the right"
@@ -154,7 +136,7 @@ Menu {
         visible: !!menu.tab.tabGroup && menu.tab.providerId === "browser" && !menu.tab.privateBrowsing
         height: visible ? implicitHeight : 0
         text: "Close group (keep pinned)"
-        enabled: menu.available && !menu.deck.closeQueue.busy && menu.strip.records.some(item =>
+        enabled: visible && menu.available && !menu.deck.closeQueue.busy && menu.strip.records.some(item =>
             item.target.providerId === "browser" && !item.target.pinned && item.target.tabGroup === menu.tab.tabGroup)
         onTriggered: menu.deck.closeQueue.closeGroup(menu.tab.tabGroup)
     }

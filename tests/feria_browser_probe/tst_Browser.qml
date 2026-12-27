@@ -3285,6 +3285,61 @@ Item {
             tryVerify(() => !deck.privateProfile, 15000)
             tryCompare(FeriaBrowserPolicy, "runtimeViewCount", 1, 10000)
         }
+        function test_menuSkipsHiddenActions() {
+            const page = webPage("/a")
+            mouseClick(page, 320, 300, Qt.RightButton)
+            const popup = page.pageMenu
+            tryCompare(popup, "opened", true)
+            for (const item of popup.entries()) {
+                if (!item.visible) verify(!item.enabled, item.objectName)
+            }
+            const first = popup.entry("feriaPageMenuShare")
+            const next = popup.entry("feriaPageMenuReload")
+            keyClick(Qt.Key_Down)
+            tryCompare(first, "highlighted", true)
+            keyClick(Qt.Key_Down)
+            tryCompare(next, "highlighted", true)
+            keyClick(Qt.Key_Up)
+            tryCompare(first, "highlighted", true)
+            keyClick(Qt.Key_Escape)
+            tryCompare(popup, "visible", false)
+        }
+
+        function test_shortLinkMenu() {
+            resize(820, 416)
+            const page = webPage("/daily")
+            verify(js(page, "(()=>{const img=document.getElementById('dailyImage'),a=document.createElement('a');a.href='/b';img.before(a);a.append(img);return img.naturalWidth>0})()"))
+            waitForRendering(stage)
+            mouseClick(page, 65, 175, Qt.RightButton)
+            const popup = page.pageMenu
+            tryCompare(popup, "opened", true)
+            const action = popup.entry("feriaPageMenuInspect")
+            verify(action && action.visible && action.enabled)
+            const view = popup.contentItem
+            function inFrame(item) {
+                const p = item.mapToItem(page, 0, 0)
+                const inner = item.mapToItem(view, 0, 0)
+                return p.y >= 0 && p.y + item.height <= page.height
+                    && inner.y >= -0.5 && inner.y + item.height <= view.height + 0.5
+            }
+            tryVerify(() => view.contentHeight > view.height && view.height > 0)
+            tryVerify(() => inFrame(popup.entry("feriaPageMenuWindowLink")))
+            for (let i = 0; i < popup.count + 1 && !action.highlighted; ++i) keyClick(Qt.Key_Down)
+            tryVerify(() => inFrame(view) && inFrame(action))
+            verify(action.highlighted)
+            compare(String(action.background.color), String(popup.menuColors.glassHi))
+            compare(String(action.contentItem.color), String(popup.menuColors.ink))
+            shot("menu-bottom")
+            keyClick(Qt.Key_Escape)
+            tryCompare(popup, "visible", false)
+            mouseClick(page, 65, 175, Qt.RightButton)
+            tryCompare(popup, "opened", true)
+            tryVerify(() => inFrame(popup.entry("feriaPageMenuWindowLink")))
+            shot("menu-reopen")
+            keyClick(Qt.Key_Escape)
+            tryCompare(popup, "visible", false)
+        }
+
         function test_windowLinkContext() {
             const desk = detachedPage("/a", true)
             const page = desk.page

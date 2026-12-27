@@ -2,37 +2,25 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtWebEngine
-import ".." as Colosseum
 
 // Browser-owned menu. A context snapshot never stores Qt's ephemeral request
 // object; all contextual actions go back through the originating WebEngineView.
-Menu {
+FeriaMenu {
     id: pageMenu
     objectName: "feriaPageMenu"
     required property var browser
     parent: browser
+    // Even a tall linked-image menu belongs to the supplying view. The
+    // stock list scrolls while the header and adjacent panes stay clear.
+    height: Math.min(implicitHeight, Math.max(80, (browser?.height || 0) - 2 * margins))
+    width: Math.min(250, Math.max(100, (browser?.width || 0) - 2 * margins))
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    palette.window: theme.biblioWashTop
-    palette.windowText: theme.ink
-    palette.text: theme.ink
-    palette.highlight: theme.glassHi
-    palette.highlightedText: theme.ink
-    // Group dividers use the app's hairline, not the style's bright default.
-    palette.mid: theme.edge
-    font.family: theme.ui
-    Colosseum.Theme { id: theme }
-
-    // Basic MenuItem's IconLabel reads palette.windowText, which did not
-    // inherit the Menu's disabled palette group. Bind the real label instead,
-    // retaining the style's original contentItem layout and plain text.
-    Component.onCompleted: {
-        for (const item of entries()) {
-            if (!item.contentItem) continue
-            const row = item
-            item.contentItem.color = Qt.binding(function() {
-                return row.enabled ? theme.ink : theme.inkDimmer
-            })
-        }
+    // Qt's menu skips disabled rows on arrow navigation but can still
+    // highlight and trigger an invisible, enabled MenuItem.
+    component PageAction: FeriaMenuAction {
+        colors: pageMenu.menuColors
+        property bool permitted: true
+        enabled: visible && permitted
     }
 
     property bool contextActive: false
@@ -107,12 +95,21 @@ Menu {
         ++contextSerial
         // popup() without coordinates uses the mouse cursor, which is wrong
         // for keyboard and programmatically requested context positions.
-        const menuWidth = Math.max(pageMenu.width, pageMenu.implicitWidth)
-        const menuHeight = Math.max(pageMenu.height, pageMenu.implicitHeight)
-        const popupX = Math.max(0, Math.min(hitX, browser.width - menuWidth))
-        const popupY = Math.max(0, Math.min(hitY, browser.height - menuHeight))
-        popup(popupX, popupY)
+        popup(hitX, hitY)
     }
+    // Page-dependent actions may take a layout pass to become visible. Qt
+    // clamps to the window by default, which could cover an adjacent pane.
+    function placeInView() {
+        if (!visible || !browser) return
+        x = Math.max(margins, Math.min(hitX, browser.width - width - margins))
+        y = Math.max(margins, Math.min(hitY, browser.height - height - margins))
+    }
+    onOpened: {
+        if (contentItem && contentItem.forceLayout) contentItem.forceLayout()
+        placeInView()
+    }
+    onHeightChanged: placeInView()
+    onWidthChanged: placeInView()
     function invoke(action) {
         if (!live()) return
         // Dispatch while QtWebEngine's native hit-test context remains current.
@@ -158,17 +155,15 @@ Menu {
         return null
     }
 
-    component CommandItem: MenuItem {
+    component CommandItem: PageAction {
         required property int command
-        height: visible ? implicitHeight : 0
         onTriggered: pageMenu.invoke(command)
     }
-    MenuItem {
+    PageAction {
         id: openLink
         objectName: "feriaPageMenuOpenLink"
         text: "Open link in new tab"
         visible: pageMenu.hasLink
-        height: visible ? implicitHeight : 0
         onTriggered: pageMenu.invoke(WebEngineView.OpenLinkInNewTab)
     }
     function openLinkTab(makePrivate) {
@@ -177,28 +172,25 @@ Menu {
         cancel()
         browser.linkTabRequested(url, makePrivate)
     }
-    MenuItem {
+    PageAction {
         id: backgroundLink
         objectName: "feriaPageMenuBackgroundLink"
         text: "Open link in background"
         visible: pageMenu.downloadableLink
-        height: visible ? implicitHeight : 0
         onTriggered: pageMenu.openLinkTab(false)
     }
-    MenuItem {
+    PageAction {
         id: windowLink
         objectName: "feriaPageMenuWindowLink"
         text: "Open link in new window"
         visible: pageMenu.downloadableLink && !!pageMenu.browser?.sharedProfile
-        height: visible ? implicitHeight : 0
         onTriggered: pageMenu.invoke(WebEngineView.OpenLinkInNewWindow)
     }
-    MenuItem {
+    PageAction {
         id: splitLink
         objectName: "feriaPageMenuSplitLink"
         text: "Open link in split view"
         visible: pageMenu.downloadableLink && !!pageMenu.browser && pageMenu.browser.canSplitLink
-        height: visible ? implicitHeight : 0
         onTriggered: {
             if (!pageMenu.live() || !visible) return
             const link = pageMenu.linkAddress
@@ -206,12 +198,11 @@ Menu {
             pageMenu.browser.splitLinkRequested(link)
         }
     }
-    MenuItem {
+    PageAction {
         id: privateLink
         objectName: "feriaPageMenuPrivateLink"
         text: "Open link in private tab"
         visible: pageMenu.downloadableLink && !!pageMenu.browser && !pageMenu.browser.temporarySettings
-        height: visible ? implicitHeight : 0
         onTriggered: pageMenu.openLinkTab(true)
     }
     CommandItem {
@@ -221,12 +212,11 @@ Menu {
         visible: pageMenu.downloadableLink
         command: WebEngineView.DownloadLinkToDisk
     }
-    MenuItem {
+    PageAction {
         id: copyLink
         objectName: "feriaPageMenuCopyLinkAddress"
         text: "Copy link address"
         visible: pageMenu.hasLink
-        height: visible ? implicitHeight : 0
         onTriggered: pageMenu.invoke(WebEngineView.CopyLinkToClipboard)
     }
     MenuSeparator {
@@ -234,20 +224,18 @@ Menu {
         visible: pageMenu.hasLink && pageMenu.hasImage
         height: visible ? implicitHeight : 0
     }
-    MenuItem {
+    PageAction {
         id: openImage
         objectName: "feriaPageMenuOpenImage"
         text: "Open image in new tab"
         visible: pageMenu.hasImage
-        height: visible ? implicitHeight : 0
         onTriggered: pageMenu.openImageTab()
     }
-    MenuItem {
+    PageAction {
         id: saveImage
         objectName: "feriaPageMenuSaveImage"
         text: "Save image"
         visible: pageMenu.hasImage
-        height: visible ? implicitHeight : 0
         onTriggered: pageMenu.invoke(WebEngineView.DownloadImageToDisk)
     }
     CommandItem {
@@ -257,12 +245,11 @@ Menu {
         visible: pageMenu.hasImage
         command: WebEngineView.CopyImageToClipboard
     }
-    MenuItem {
+    PageAction {
         id: copyImage
         objectName: "feriaPageMenuCopyImageAddress"
         text: "Copy image address"
         visible: pageMenu.hasImage
-        height: visible ? implicitHeight : 0
         onTriggered: pageMenu.invoke(WebEngineView.CopyImageUrlToClipboard)
     }
     CommandItem {
@@ -313,11 +300,10 @@ Menu {
             && (pageMenu.hasLink || pageMenu.hasImage)
         height: visible ? implicitHeight : 0
     }
-    component Correction: MenuItem {
+    component Correction: PageAction {
         required property int position
         objectName: "feriaSpellSuggestion_" + position
         visible: position < pageMenu.corrections.length
-        height: visible ? implicitHeight : 0
         text: pageMenu.corrections[position] || ""
         onTriggered: {
             if (!pageMenu.live() || !pageMenu.isEditable || !text) return
@@ -338,7 +324,7 @@ Menu {
         objectName: "feriaPageMenuUndo"
         text: "Undo"
         visible: pageMenu.isEditable
-        enabled: (pageMenu.editFlags & ContextMenuRequest.CanUndo) !== 0
+        permitted: (pageMenu.editFlags & ContextMenuRequest.CanUndo) !== 0
         command: WebEngineView.Undo
     }
     CommandItem {
@@ -346,46 +332,42 @@ Menu {
         objectName: "feriaPageMenuRedo"
         text: "Redo"
         visible: pageMenu.isEditable
-        enabled: (pageMenu.editFlags & ContextMenuRequest.CanRedo) !== 0
+        permitted: (pageMenu.editFlags & ContextMenuRequest.CanRedo) !== 0
         command: WebEngineView.Redo
     }
-    MenuItem {
+    PageAction {
         id: cutText
         objectName: "feriaPageMenuCut"
         text: "Cut"
         visible: pageMenu.isEditable
-        height: visible ? implicitHeight : 0
-        enabled: (pageMenu.editFlags & ContextMenuRequest.CanCut) !== 0
+        permitted: (pageMenu.editFlags & ContextMenuRequest.CanCut) !== 0
         onTriggered: pageMenu.invoke(WebEngineView.Cut)
     }
-    MenuItem {
+    PageAction {
         id: copyText
         objectName: "feriaPageMenuCopy"
         text: "Copy"
         visible: pageMenu.isEditable || pageMenu.hasSelection
-        height: visible ? implicitHeight : 0
-        enabled: !pageMenu.isEditable
+        permitted: !pageMenu.isEditable
             || (pageMenu.editFlags & ContextMenuRequest.CanCopy) !== 0
         onTriggered: pageMenu.invoke(WebEngineView.Copy)
     }
-    MenuItem {
+    PageAction {
         id: readText
         objectName: "feriaPageMenuRead"
         text: "Read selection"
         visible: pageMenu.hasSelection && pageMenu.selectedText.length > 0 && !!pageMenu.browser && pageMenu.browser.readerAvailable
-        height: visible ? implicitHeight : 0
         onTriggered: {
             if (!pageMenu.live() || !visible) return
             pageMenu.cancel()
             pageMenu.browser.readRequested()
         }
     }
-    MenuItem {
+    PageAction {
         id: searchText
         objectName: "feriaPageMenuSearch"
         text: "Search the web for selection"
         visible: pageMenu.hasSelection && pageMenu.selectedText.length <= 1500
-        height: visible ? implicitHeight : 0
         onTriggered: {
             if (!pageMenu.live()) return
             const query = pageMenu.selectedText
@@ -393,7 +375,7 @@ Menu {
             pageMenu.browser.searchSelectionRequested(query)
         }
     }
-    MenuItem {
+    PageAction {
         id: share
         objectName: "feriaPageMenuShare"
         visible: !!pageMenu.browser?.shareAvailable && !pageMenu.isEditable
@@ -401,7 +383,6 @@ Menu {
                 || (!pageMenu.hasLink && !pageMenu.hasImage && !pageMenu.hasMedia))
         text: pageMenu.hasSelection ? "Link to highlighted text…"
             : pageMenu.hasLink ? "Share link…" : "Share page…"
-        height: visible ? implicitHeight : 0
         onTriggered: {
             if (!pageMenu.live() || !visible || pageMenu.isEditable) return
             const quote = pageMenu.hasSelection ? pageMenu.selectedText : ""
@@ -410,13 +391,12 @@ Menu {
             pageMenu.browser.shareRequested(url, quote)
         }
     }
-    MenuItem {
+    PageAction {
         id: pasteText
         objectName: "feriaPageMenuPaste"
         text: "Paste"
         visible: pageMenu.isEditable
-        height: visible ? implicitHeight : 0
-        enabled: (pageMenu.editFlags & ContextMenuRequest.CanPaste) !== 0
+        permitted: (pageMenu.editFlags & ContextMenuRequest.CanPaste) !== 0
         onTriggered: pageMenu.invoke(WebEngineView.Paste)
     }
     CommandItem {
@@ -424,16 +404,15 @@ Menu {
         objectName: "feriaPageMenuPastePlain"
         text: "Paste as plain text"
         visible: pageMenu.isEditable
-        enabled: (pageMenu.editFlags & ContextMenuRequest.CanPaste) !== 0
+        permitted: (pageMenu.editFlags & ContextMenuRequest.CanPaste) !== 0
         command: WebEngineView.PasteAndMatchStyle
     }
-    MenuItem {
+    PageAction {
         id: selectAll
         objectName: "feriaPageMenuSelectAll"
         text: "Select all"
         visible: pageMenu.isEditable
-        height: visible ? implicitHeight : 0
-        enabled: (pageMenu.editFlags & ContextMenuRequest.CanSelectAll) !== 0
+        permitted: (pageMenu.editFlags & ContextMenuRequest.CanSelectAll) !== 0
         onTriggered: pageMenu.invoke(WebEngineView.SelectAll)
     }
     MenuSeparator {
@@ -442,46 +421,44 @@ Menu {
             || pageMenu.isEditable || pageMenu.hasSelection
         height: visible ? implicitHeight : 0
     }
-    MenuItem {
+    PageAction {
         id: back
         objectName: "feriaPageMenuBack"
         text: "Back"
-        enabled: pageMenu.browser ? pageMenu.browser.navCanGoBack : false
+        permitted: pageMenu.browser ? pageMenu.browser.navCanGoBack : false
         onTriggered: pageMenu.navigate("back")
     }
-    MenuItem {
+    PageAction {
         id: forward
         objectName: "feriaPageMenuForward"
         text: "Forward"
-        enabled: pageMenu.browser ? pageMenu.browser.navCanGoForward : false
+        permitted: pageMenu.browser ? pageMenu.browser.navCanGoForward : false
         onTriggered: pageMenu.navigate("forward")
     }
-    MenuItem {
+    PageAction {
         id: reload
         objectName: "feriaPageMenuReload"
         text: "Reload"
-        enabled: pageMenu.browser && !pageMenu.browser.closingSession
+        permitted: pageMenu.browser && !pageMenu.browser.closingSession
         onTriggered: pageMenu.navigate("reload")
     }
-    MenuItem {
+    PageAction {
         id: viewSource
         objectName: "feriaPageMenuSource"
         text: "View page source"
         visible: !!pageMenu.browser && pageMenu.browser.inspectorAvailable && pageMenu.browser.documentReady
             && !pageMenu.browser.loading
-        height: visible ? implicitHeight : 0
         onTriggered: {
             if (!pageMenu.live() || !visible) return
             pageMenu.cancel()
             pageMenu.browser.viewSourceRequested()
         }
     }
-    MenuItem {
+    PageAction {
         id: inspect
         objectName: "feriaPageMenuInspect"
         text: "Inspect"
         visible: !!pageMenu.browser && pageMenu.browser.inspectorAvailable
-        height: visible ? implicitHeight : 0
         onTriggered: {
             if (!pageMenu.live() || !visible) return
             pageMenu.cancel()

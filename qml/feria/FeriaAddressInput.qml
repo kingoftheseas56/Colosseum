@@ -330,19 +330,15 @@ FocusScope {
             acceptedButtons: Qt.RightButton
             onClicked: function(mouse) { addressMenu.popup(mouse.x, mouse.y) }
         }
-        Menu {
+        FeriaMenu {
             id: addressMenu
             objectName: root.prefix + "Menu"
-            palette.window: theme.biblioWashTop
-            palette.windowText: theme.ink
-            palette.text: theme.ink
-            palette.highlight: theme.glassHi
-            palette.highlightedText: theme.ink
-            font.family: theme.ui
-            MenuItem { text: "Cut"; enabled: address.selectedText.length > 0; onTriggered: address.cut() }
-            MenuItem { text: "Copy"; enabled: address.selectedText.length > 0; onTriggered: address.copy() }
-            MenuItem { text: "Paste"; enabled: address.canPaste; onTriggered: address.paste() }
-            MenuItem {
+            width: 200
+            component AddressAction: FeriaMenuAction { colors: addressMenu.menuColors }
+            AddressAction { text: "Cut"; enabled: address.selectedText.length > 0; onTriggered: address.cut() }
+            AddressAction { text: "Copy"; enabled: address.selectedText.length > 0; onTriggered: address.copy() }
+            AddressAction { text: "Paste"; enabled: address.canPaste; onTriggered: address.paste() }
+            AddressAction {
                 text: "Paste and go"
                 enabled: address.canPaste
                 onTriggered: {
@@ -356,9 +352,9 @@ FocusScope {
                     } else if (input) root.toolbar.addressAccepted(input)
                 }
             }
-            MenuItem { objectName: root.prefix + "Delete"; text: "Delete"; enabled: address.selectedText.length > 0; onTriggered: address.remove(address.selectionStart, address.selectionEnd) }
+            AddressAction { objectName: root.prefix + "Delete"; text: "Delete"; enabled: address.selectedText.length > 0; onTriggered: address.remove(address.selectionStart, address.selectionEnd) }
             MenuSeparator {}
-            MenuItem { text: "Select all"; enabled: address.text.length > 0; onTriggered: address.selectAll() }
+            AddressAction { text: "Select all"; enabled: address.text.length > 0; onTriggered: address.selectAll() }
         }
     }
 
