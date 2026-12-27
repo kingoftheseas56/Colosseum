@@ -17,6 +17,9 @@ WebEngineProfilePrototype {
     property var engine: null
     // The engine settles pending requests of a given origin and type together.
     signal permissionAnswered(string origin, int type)
+    // Temporary, shared by this browsing mode only. No audio rule is
+    // persisted, and a newly created tab can be quiet before it loads.
+    property string soundOwner: ""
     property var privateSites: ({})
     onPrivateSitesChanged: if (privateMode && engine) configureFilter()
     property bool filterActive: false

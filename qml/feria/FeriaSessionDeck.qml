@@ -503,13 +503,24 @@ Item {
         entry.browser.setTabMuted(!entry.browser.audioMuted)
         return true
     }
+    function muteOtherTabs(id, expectedOwner) {
+        const page = browserForSession(id)
+        const entry = entries[id]
+        if (!page || !page.profileState || page.closingSession || page.clearingSession
+                || entry.closePending || entry.closeConsent || page.accountSessionId !== id
+                || page.profileState.soundOwner !== expectedOwner) return false
+        const profile = entry.descriptor.privateBrowsing ? privateOwner : regularOwner
+        if (profile !== page.profileState) return false
+        profile.soundOwner = expectedOwner ? "" : id
+        return true
+    }
     function toggleSiteMute(id, origin, generation) {
         const entry = entries[id]
         const page = entry?.browser
         if (!ready || !origin || !page || entry.retiring || entry.closePending || page.loading
                 || page.replacementLoadPending || !page.documentReady || page.siteOrigin !== origin) return false
         const ok = page.changeSiteSound(origin, generation, page.siteSilent ? 1 : 2)
-        if (ok) message(id, page.siteSilent ? "Muted this site" : page.tabSilent
+        if (ok) message(id, page.siteSilent ? "Muted this site" : page.tabSilent || page.mutedForOthers
             ? "Sound allowed on this site. This tab is still muted." : "Sound allowed on this site")
         else message(id, "Could not change site sound.")
         return ok
@@ -1320,6 +1331,10 @@ Item {
         for (var id of Object.keys(entries)) {
             if (live[id] && !quiescing) continue
             var previous = entries[id]
+            if (!quiescing) {
+                const owner = previous.descriptor.privateBrowsing ? privateOwner : regularOwner
+                if (owner?.soundOwner === id) owner.soundOwner = ""
+            }
             if (split.containsId(id)) split.end()
             delete entries[id]
             if (accountStore) accountStore.endSessionVisit(id)

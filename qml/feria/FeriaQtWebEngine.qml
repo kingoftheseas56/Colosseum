@@ -684,12 +684,17 @@ WebEngineView {
     readonly property bool muteByDefault: siteStore?.browserPreferences?.muteSites === true
     readonly property int siteSound: siteOptions.muteSite === true ? 2 : siteOptions.muteSite === false ? 1 : 0
     readonly property bool siteSilent: siteSound === 2 || (siteSound === 0 && muteByDefault)
-    audioMuted: tabSilent || (siteSilent && !tabAllowed)
+    readonly property string soundOwner: profileState?.soundOwner || ""
+    property bool allowDuringFocus: false
+    readonly property bool mutedForOthers: !!soundOwner && soundOwner !== accountSessionId && !allowDuringFocus
+    onSoundOwnerChanged: allowDuringFocus = false
+    audioMuted: mutedForOthers || tabSilent || (siteSilent && !tabAllowed)
     onSiteSoundChanged: tabAllowed = false
     onMuteByDefaultChanged: if (siteSound === 0) tabAllowed = false
     function setTabMuted(value) {
         if (closingSession || clearingSession) return
         tabAllowed = !value && siteSilent && !!siteOrigin
+        allowDuringFocus = !value && !!soundOwner && soundOwner !== accountSessionId
         tabSilent = !!value
     }
     function changeSiteSound(origin, generation, setting) {
@@ -706,6 +711,7 @@ WebEngineView {
     onSavedZoomChanged: if (!closingSession && siteOrigin) zoomFactor = savedZoom
     onSiteOriginChanged: {
         tabAllowed = false
+        allowDuringFocus = false
         const origin = siteOrigin
         if (!origin) return
         Qt.callLater(function() {

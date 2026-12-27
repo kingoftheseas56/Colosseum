@@ -154,6 +154,12 @@ FeriaMenu {
         onTriggered: tabMenu.deck.toggleTabMute(tabMenu.targetId)
     }
     ActionItem {
+        objectName: "feriaTabMuteOthers"
+        text: tabMenu.page?.soundOwner ? "Undo mute other tabs" : "Mute other tabs"
+        enabled: tabMenu.available && !!tabMenu.page
+        onTriggered: tabMenu.deck.muteOtherTabs(tabMenu.targetId, tabMenu.page.soundOwner)
+    }
+    ActionItem {
         objectName: "feriaTabSiteMute"
         text: tabMenu.page?.siteSilent ? "Unmute site" : "Mute site"
         enabled: tabMenu.available && !!tabMenu.origin && tabMenu.page?.siteOrigin === tabMenu.origin

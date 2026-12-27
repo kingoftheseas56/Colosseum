@@ -90,7 +90,13 @@ function calculate(expression) {
 // chooses one, since the current page can change while the address bar is open.
 function commands(provider, search, stamp, session) {
     const words = search.trim().toLowerCase().split(/\s+/)
-    return provider.entries().filter(row => {
+    const entries = provider.entries()
+    // "Mute tab" also matches "Mute other tabs" by keyword. Keep an
+    // exact command unambiguous for Enter and keyboard selection.
+    const phrase = words.join(" ")
+    const exact = entries.find(row => row.title.toLowerCase() === phrase)
+    return entries.filter(row => {
+        if (exact) return row === exact
         const text = [row.title, row.shortcut, row.keywords].join(" ").toLowerCase()
         return words.every(word => text.includes(word))
     }).map(row => ({source:"Command", title:row.title, url:row.shortcut || "Enter to run",

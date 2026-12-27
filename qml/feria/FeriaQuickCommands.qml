@@ -72,6 +72,10 @@ QtObject {
         add("duplicate", "Duplicate tab", "", "clone copy page", () => deck.duplicateTab(id))
         if (!desktop) add("split", host.paired ? "Leave split view" : "Open split view", "Alt+Shift+N", "compare panes", () => host.toggleSplit())
         add("mute", page.audioMuted ? "Unmute tab" : "Mute tab", "Ctrl+M", "sound", () => deck.toggleTabMute(id))
+        const soundOwner = page.soundOwner
+        add(soundOwner ? "restore-others" : "mute-others",
+            soundOwner ? "Undo mute other tabs" : "Mute other tabs", "", "sound across tabs",
+            () => deck.muteOtherTabs(id, soundOwner))
         add("site-mute", page.siteSilent ? "Unmute site" : "Mute site", "", "sound at this site",
             () => deck.toggleSiteMute(id, page.siteOrigin, deck.accountStore.browserGeneration), !!page.siteOrigin)
         add("float", "Float tab above windows", desktop ? "" : "Ctrl+Alt+P", "picture in picture", () => deck.detachTab(id, true))

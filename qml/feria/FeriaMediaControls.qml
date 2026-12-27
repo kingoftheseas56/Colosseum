@@ -18,6 +18,7 @@ Dialog {
     required property bool presented
     property var sourceEntry: deck ? deck.activeEntry : null
     readonly property bool privateMode: !!sourceEntry?.descriptor.privateBrowsing
+    readonly property string soundOwner: sourceEntry?.browser?.soundOwner || ""
     property int epoch: 0
     property int cursor: 0
     property int serial: 0
@@ -128,6 +129,9 @@ Dialog {
             const window = deck.entries[id]?.hostWindow
             if (target && window) window.focusVideo(target)
             close()
+        } else if (action === "muteOthers") {
+            deck.muteOtherTabs(id, "")
+            refresh()
         } else if (action === "tabMute") {
             deck.toggleTabMute(id)
             refresh()
@@ -227,6 +231,12 @@ Dialog {
                 required property var model
                 readonly property bool compact: width < 550
                 readonly property bool wide: width >= 460
+                component MuteOthers: Action {
+                    objectName: visible ? "feriaMuteOthers_" + row.index : ""
+                    text: "Mute others"
+                    Accessible.description: "Mute other tabs and service spaces in this browsing mode"
+                    onClicked: row.send("muteOthers")
+                }
                 function send(action, value) {
                     controls.change(model.space, model.mediaKey, action, Number(value || 0))
                 }
@@ -255,9 +265,13 @@ Dialog {
                             }
                             LabelText {
                                 Layout.fillWidth: true
+                                color: controls.soundOwner === row.model.space ? theme.gold : theme.inkDim
                                 text: row.model.kind + "  ·  " + row.model.origin
+                                    + (controls.soundOwner === row.model.space ? "  ·  Other tabs muted" : "")
+                                Accessible.name: text
                             }
                         }
+                        MuteOthers { visible: row.wide && !controls.soundOwner }
                         Action {
                             objectName: "feriaMediaPopOut_" + row.index
                             text: "Float video"
@@ -411,6 +425,7 @@ Dialog {
                             }
                         }
                     }
+                    MuteOthers { visible: !row.wide && !controls.soundOwner }
                     LabelText {
                         Layout.fillWidth: true
                         visible: row.model.denied
@@ -420,13 +435,28 @@ Dialog {
                 }
             }
         }
-        LabelText {
+        RowLayout {
             Layout.fillWidth: true
-            text: controls.notice || "One player per live tab. Some embedded players only respond on their own page."
             visible: !controls.showFormats
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
-            Accessible.role: Accessible.StatusBar
+            LabelText {
+                Layout.fillWidth: true
+                text: controls.notice || (controls.soundOwner
+                    ? "Other tabs muted in this browsing mode. Site and tab mute settings still apply."
+                    : "One player per live tab. Some embedded players only respond on their own page.")
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+                Accessible.role: Accessible.StatusBar
+            }
+            Action {
+                objectName: "feriaRestoreTabSound"
+                text: "Undo"
+                visible: !!controls.soundOwner
+                Accessible.name: "Undo mute other tabs"
+                onClicked: {
+                    if (controls.soundOwner && controls.deck.muteOtherTabs(controls.sourceEntry.sessionId, controls.soundOwner))
+                        controls.refresh()
+                }
+            }
         }
     }
 }
