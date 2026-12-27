@@ -6994,6 +6994,41 @@ Item {
             tryVerify(() => !deck.privateProfile, 15000)
             verify(!webPage("/site-rules", true).settings.autoLoadImages)
         }
+        function test_displaySpaces_data() {
+            return [{tag:"regular", temporary:false}, {tag:"private", temporary:true}]
+        }
+        function test_displaySpaces(data) {
+            const path = "/a%20walk?place=new%20town#section%202"
+            const page = webPage(path, data.temporary)
+            const generation = FeriaAccount.browserGeneration
+            compare(page.siteOrigin, FixtureUrl)
+            compare(js(page, "location.href"), FixtureUrl + path)
+            compare(FeriaAccount.browserOrigin(Sessions.get(Sessions.activeId).target.url), FixtureUrl)
+            verify(page.changeSite(FixtureUrl, generation, {zoom:1.25, noScripts:true}))
+            tryCompare(page, "zoomFactor", 1.25)
+            compare(page.settings.javascriptEnabled, false)
+            compare(!!FeriaAccount.browserSites[FixtureUrl]?.noScripts, !data.temporary)
+            const dialog = sharePanel()
+            verify(!dialog.begin(FixtureUrl + "/a walk?token=secret", ""))
+            verify(!dialog.begin(FixtureUrl + "/a walk?bad=%ZZ", ""))
+            verify(dialog.begin(String(page.url), ""))
+            tryCompare(dialog, "opened", true)
+            compare(dialog.destination, FixtureUrl + path)
+            dialog.close()
+            tryCompare(dialog, "visible", false)
+            const other = FixtureUrl.replace("127.0.0.1", "localhost")
+            function loadRules(origin, title) {
+                const previous = page.navigationGeneration
+                page.url = origin + "/site-rules#section%202"
+                tryVerify(() => page.navigationGeneration > previous && !page.loading && page.documentReady
+                    && !page.replacementLoadPending && page.siteOrigin === origin, 15000)
+                tryCompare(page, "title", title)
+            }
+            loadRules(other, "Script ran external")
+            loadRules(FixtureUrl, "No script")
+            tryCompare(page, "zoomFactor", 1.25)
+            compare(page.settings.javascriptEnabled, false)
+        }
         function test_websiteRulesOnLoad_data() {
             return [{tag:"block by default", block:true}, {tag:"allow by default", block:false}]
         }

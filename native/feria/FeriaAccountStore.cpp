@@ -90,7 +90,7 @@ bool knownBrowserProvider(const QString &provider) {
 }
 
 QString siteOrigin(const QString &address) {
-    return FeriaRequestRules::siteOrigin(QUrl(address, QUrl::StrictMode));
+    return FeriaRequestRules::siteOrigin(FeriaAddress::fromDisplayedUrl(address));
 }
 
 bool validSiteOptions(const QVariantMap &options) {

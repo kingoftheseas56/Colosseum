@@ -1,4 +1,5 @@
 #include "FeriaBrowserPolicy.h"
+#include "FeriaBrowserAddress.h"
 #include "FeriaPageImage.h"
 #include "FeriaShareLink.h"
 #include "../third_party/qrcodegen/qrcodegen.hpp"
@@ -116,7 +117,7 @@ QObject *FeriaBrowserPolicy::sharePage(QObject *object, const QString &target, c
         || (!target.isEmpty() && !selection.isEmpty())) return nullptr;
     const auto source = view->property("url").toUrl();
     if (!allows(source) || target.size() > 8192) return nullptr;
-    const QUrl address = target.isEmpty() ? source : QUrl(target, QUrl::StrictMode);
+    const QUrl address = target.isEmpty() ? source : FeriaAddress::fromDisplayedUrl(target);
     if (!allows(address)) return nullptr;
     const auto links = FeriaShare::forPage(address, selection);
     if (links.original.isEmpty()) return nullptr;

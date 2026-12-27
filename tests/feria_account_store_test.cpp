@@ -308,6 +308,15 @@ int main(int argc, char **argv) {
         check(settings.browserOrigin(address) == origin, "normalizes site origin");
         check(settings.browserOrigin("file:///x").isEmpty(), "no local settings origin");
         check(settings.browserOrigin("http://localhost:3030/a") == "http://localhost:3030", "retains ports");
+        check(settings.browserOrigin("https://EXAMPLE.org:443/a b?term=a b#part 2") == origin
+              && settings.browserOrigin("https://example.org?term=a b") == origin
+              && settings.browserOrigin("https://example.org#part 2") == origin,
+              "Display spaces in paths, queries and fragments preserve site origin");
+        check(settings.browserOrigin("https://example .org/path").isEmpty()
+              && settings.browserOrigin("https://a b@example.org/path").isEmpty()
+              && settings.browserOrigin("https://example.org/a b?bad=%ZZ").isEmpty()
+              && settings.browserOrigin("https://example.org/\t").isEmpty(),
+              "Malformed addresses remain invalid even with displayed spaces");
         for (const QString &key : QStringList{"dark", "noScripts", "noImages", "blockPopups",
                                              "pauseAutoplay", "noPdf", "hideLocalIPs", "noCanvasRead"}) {
             check(settings.setBrowserPreference(key, true) && !settings.setBrowserPreference(key, 1),

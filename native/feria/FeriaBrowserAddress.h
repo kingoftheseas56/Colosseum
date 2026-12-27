@@ -8,6 +8,19 @@
 // Automatic recovery is stricter than a bookmark a person explicitly saves.
 // Apply the same rule to persisted history, startup offers and closed tabs.
 namespace FeriaAddress {
+// QML String(view.url) and String(request.linkUrl) display %20 as a
+// space. Restore only those spaces outside the authority so a site rule
+// or a share target survives that round trip. Keep strict URL validation.
+inline QUrl fromDisplayedUrl(QString address) {
+    if (address.contains(' ')) {
+        static const QRegularExpression prefix(QStringLiteral("^https?://[^/?# ]+[/?#]"),
+                                                QRegularExpression::CaseInsensitiveOption);
+        if (!prefix.match(address).hasMatch()) return {};
+        address.replace(' ', QStringLiteral("%20"));
+    }
+    return QUrl(address, QUrl::StrictMode);
+}
+
 inline bool sensitiveBrowserKey(const QString &key) {
     // A fragment can contain a route followed by its own query.
     const auto decoded = QUrl::fromPercentEncoding(key.toUtf8());
