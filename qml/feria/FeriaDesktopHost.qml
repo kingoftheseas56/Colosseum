@@ -23,6 +23,7 @@ Window {
     Connections {
         target: host.siteWindow ? host.deck.accountStore : null
         function onBrowserBookmarksChanged() {
+            shortcuts.expanded = false
             const store = host.deck.accountStore
             host.siteApp = store.browserSiteWindow(store.browserGeneration, host.siteApp.url)
         }
@@ -166,7 +167,8 @@ Window {
         if (!siteWindow || !live()) return
         const store = deck.accountStore
         const target = store.browserSiteWindow(store.browserGeneration, siteApp.url)
-        if (target.url) navigate(target.url)
+        shortcuts.expanded = false
+        if (target.url) navigate(target.startUrl || target.url)
     }
     function focusContent() {
         if (!live() || actions?.blocked) return
@@ -229,6 +231,12 @@ Window {
         HostKey { sequence: "Alt+Left"; onActivated: host.command("back") }
         HostKey { sequence: "Alt+Right"; onActivated: host.command("forward") }
         HostKey { sequence: "Alt+Home"; onActivated: host.appHome() }
+        Shortcut {
+            sequence: "Alt+Shift+Home"
+            enabled: shortcuts.eligible
+            autoRepeat: false
+            onActivated: shortcuts.toggle()
+        }
         HostKey { sequence: "Ctrl+M"; onActivated: if (host.live()) host.deck.toggleTabMute(host.sessionId) }
         HostKey {
             sequences: ["Ctrl+W", "Ctrl+F4"]
@@ -360,6 +368,15 @@ Window {
                 onFindRequested: if (host.live()) host.page.pageTools.openFind()
             }
             FeriaPageToolButton {
+                objectName: "feriaWindowSiteActions"
+                visible: host.compactSite
+                enabled: shortcuts.eligible
+                iconSource: "../../assets/icons/lucide/chevron-right.svg"
+                iconRotation: shortcuts.expanded ? -90 : 90
+                helpText: "Site shortcuts and window start (Alt+Shift+Home)"
+                onClicked: shortcuts.toggle()
+            }
+            FeriaPageToolButton {
                 objectName: "feriaFloatingVideoPlay"
                 visible: host.videoFocused
                 enabled: videoSurface.ready && !videoSurface.acting
@@ -369,7 +386,7 @@ Window {
             }
             FeriaPageToolButton {
                 objectName: "feriaWindowMute"
-                visible: (host.floating || host.compactSite) && !!host.page
+                visible: (host.floating || (host.compactSite && host.width >= 440)) && !!host.page
                 iconSource: host.page && host.page.audioMuted
                     ? "../../assets/icons/lucide/volume-x.svg" : "../../assets/icons/lucide/volume-2.svg"
                 helpText: host.page && host.page.audioMuted ? "Unmute tab" : "Mute tab"
@@ -461,6 +478,34 @@ Window {
                     if (!host.previewing) host.command("attach")
                     else if (!host.deck.keepPreview(host.lease)) host.alert("Finish the action in the other window first.")
                 }
+            }
+        }
+        Loader {
+            id: shortcuts
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            Layout.topMargin: 4
+            Layout.bottomMargin: 10
+            property bool expanded: false
+            readonly property bool eligible: !!(host.compactSite && host.keysEnabled && host.actions?.available
+                && host.width >= 320 && host.height >= 290 && !host.page.pageTools.findOpen)
+            onEligibleChanged: if (!eligible) expanded = false
+            active: eligible && expanded
+            visible: active
+            function toggle() {
+                expanded = !expanded
+                if (!expanded) host.focusContent()
+            }
+            Connections {
+                target: shortcuts.active ? host.page : null
+                function onUrlChanged() { shortcuts.expanded = false }
+                function onJavascriptEpochChanged() { shortcuts.expanded = false }
+            }
+            sourceComponent: FeriaSiteActions {
+                host: commandSlot.hostWindow
+                onDismiss: shortcuts.toggle()
             }
         }
         FeriaScreenNotice {

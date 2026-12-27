@@ -3465,6 +3465,200 @@ Item {
             tryCompare(entry, "hostWindow", null)
             verify(deck.activeBrowser === page)
         }
+        function test_siteWindowDestinations() {
+            const account = FeriaAccount.browserGeneration
+            const saved = FixtureUrl + "/paper"
+            const current = FixtureUrl + "/local"
+            webPage("/newspaper")
+            verify(FeriaAccount.setBrowserBookmark(saved, "Paper", true))
+            verify(FeriaAccount.editBrowserBookmark(account, saved, saved, "Paper", {shortcut:true, siteWindow:true}).ok)
+            const id = deck.openSiteWindow(saved, account)
+            verify(id)
+            const win = deck.entries[id].hostWindow
+            const page = deck.entries[id].browser
+            const tool = name => findChild(win.contentItem, "feria" + name)
+            tryCompare(win, "compactSite", true, 15000)
+            const first = page.javascriptEpoch
+            verify(win.command("navigate", current))
+            tryVerify(() => page.javascriptEpoch > first && win.compactSite && String(page.url) === current, 15000)
+            win.width = 385
+            win.height = 420
+            waitForRendering(page)
+            mouseClick(tool("WindowSiteActions"))
+            tryVerify(() => !!tool("SiteActions")?.visible)
+            tryCompare(tool("WindowDestinations"), "count", 2)
+            compare(tool("WindowDestination").text, saved)
+            mouseClick(tool("CheckSite"))
+            tryCompare(tool("SiteActions"), "status", "No additional public shortcuts found.")
+            keyClick(Qt.Key_Down)
+            tryCompare(tool("WindowDestination"), "text", current)
+            waitForRendering(page)
+            if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(page, "window-start-small.png"))
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => !tool("SiteActions")?.visible)
+            tryCompare(page, "activeFocus", true)
+            keyClick(Qt.Key_Home, Qt.AltModifier | Qt.ShiftModifier)
+            tryVerify(() => !!tool("SiteActions")?.visible)
+            keyClick(Qt.Key_Down)
+            tryCompare(tool("WindowDestination"), "text", current)
+            mouseClick(tool("SaveDestination"))
+            tryVerify(() => !tool("SiteActions")?.visible)
+            tryCompare(page, "activeFocus", true)
+            compare(win.siteApp.startUrl, current)
+            compare(String(page.url), current)
+            mouseClick(tool("WindowSiteActions"))
+            tryVerify(() => !!tool("SiteActions")?.visible)
+            tryCompare(tool("WindowDestinations"), "count", 2)
+            compare(tool("WindowDestination").text, current)
+            verify(!tool("SaveDestination").enabled)
+            keyClick(Qt.Key_Down)
+            tryCompare(tool("WindowDestination"), "text", saved)
+            const local = page.javascriptEpoch
+            mouseClick(tool("OpenDestination"))
+            tryVerify(() => page.javascriptEpoch > local && win.compactSite && String(page.url) === saved, 15000)
+            const beforeHome = page.javascriptEpoch
+            keyClick(Qt.Key_Home, Qt.AltModifier)
+            tryVerify(() => page.javascriptEpoch > beforeHome && win.compactSite && String(page.url) === current, 15000)
+            mouseClick(tool("WindowSiteActions"))
+            tryVerify(() => !!tool("SiteActions")?.visible)
+            verify(js(page, "history.pushState(null, '', '/new-location'); true"))
+            tryVerify(() => !tool("SiteActions")?.visible)
+            verify(js(page, "history.pushState(null, '', '/long/' + 'a'.repeat(600)); true"))
+            tryVerify(() => String(page.url).includes("/long/"))
+            mouseClick(tool("WindowSiteActions"))
+            tryVerify(() => !!tool("SiteActions")?.visible)
+            tryCompare(tool("WindowDestinations"), "count", 3)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            tryVerify(() => tool("WindowDestination").text.includes("/long/"))
+            tryCompare(tool("WindowDestination"), "truncated", true)
+            verify(!tool("SaveDestination").enabled && !tool("OpenDestination").enabled)
+            compare(win.siteApp.startUrl, current)
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => !tool("SiteActions")?.visible)
+            verify(win.command("close"))
+            tryVerify(() => !deck.entries[id])
+        }
+        function test_siteWindowPublicManifest() {
+            const account = FeriaAccount.browserGeneration
+            const origin = FixtureUrl
+            const saved = origin + "/window-daily"
+            const start = origin + "/mail/inbox"
+            const compose = origin + "/mail/compose?mode=plain"
+            webPage("/personal")
+            verify(FeriaAccount.setBrowserBookmark(saved, "Morning news", true))
+            verify(FeriaAccount.editBrowserBookmark(account, saved, saved, "Morning news", {shortcut:true, siteWindow:true}).ok)
+            const id = deck.openSiteWindow(saved, account)
+            verify(id)
+            const win = deck.entries[id].hostWindow
+            const page = deck.entries[id].browser
+            const tool = name => findChild(win.contentItem, "feria" + name)
+            tryCompare(win, "compactSite", true, 15000)
+            verify(js(page, "document.cookie='daily=ok;path=/'; document.cookie.includes('daily=ok')"))
+            // Page scripts must not be able to supply the manifest by replacing fetch.
+            verify(js(page, "window.fetch=()=>Promise.reject('page'); true"))
+            waitForRendering(page)
+            mouseClick(tool("WindowSiteActions"))
+            tryVerify(() => !!tool("SiteActions")?.visible)
+            tryCompare(tool("WindowDestinations"), "count", 1)
+            waitForRendering(page)
+            mouseClick(tool("CheckSite"))
+            tryCompare(tool("SiteActions"), "token", "", 10000)
+            compare(tool("WindowDestinations").count, 4)
+            compare(tool("WindowDestinations").currentIndex, 1)
+            compare(tool("WindowDestination").text, start)
+            verify(!FeriaAccount.browserBookmark(saved).windowStart)
+            compare(String(page.url), saved)
+            keyClick(Qt.Key_Down)
+            tryCompare(tool("WindowDestination"), "text", compose)
+            compare(tool("WindowDestinations").currentText, "Site · Compose")
+            keyClick(Qt.Key_Down)
+            tryCompare(tool("WindowDestination"), "text", origin + "/mail/archive%20box")
+            compare(tool("WindowDestinations").currentText, "Site · Archive")
+            keyClick(Qt.Key_Up)
+            tryCompare(tool("WindowDestination"), "text", compose)
+            waitForRendering(page)
+            if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(page, "window-site-shortcuts.png"))
+            mouseClick(tool("SaveDestination"))
+            tryVerify(() => !tool("SiteActions")?.visible)
+            compare(win.siteApp.startUrl, compose)
+            compare(String(page.url), saved)
+            compare(FeriaAccount.browserBookmark(saved).title, "Morning news")
+            compare(FeriaAccount.browserBookmark(saved).windowStart, compose)
+            verify(!FeriaAccount.isBrowserBookmarked(compose))
+            verify(win.command("close"))
+            tryVerify(() => !deck.entries[id])
+            const reopened = deck.openSiteWindow(saved, account)
+            verify(reopened)
+            const entry = deck.entries[reopened]
+            tryCompare(entry.hostWindow, "compactSite", true, 15000)
+            compare(String(entry.browser.url), compose)
+            compare(deck.openSiteWindow(saved, account), reopened)
+            const panel = name => findChild(entry.hostWindow.contentItem, "feria" + name)
+            waitForRendering(entry.browser)
+            mouseClick(panel("WindowSiteActions"))
+            tryVerify(() => !!panel("SiteActions")?.visible)
+            keyClick(Qt.Key_Down)
+            tryCompare(panel("WindowDestination"), "text", saved)
+            mouseClick(panel("SaveDestination"))
+            tryVerify(() => !panel("SiteActions")?.visible)
+            compare(entry.hostWindow.siteApp.startUrl, saved)
+            verify(!FeriaAccount.browserBookmark(saved).windowStart)
+            compare(String(entry.browser.url), compose)
+            verify(entry.hostWindow.command("close"))
+            tryVerify(() => !deck.entries[reopened])
+        }
+        function test_siteWindowRefusedManifest() {
+            const account = FeriaAccount.browserGeneration
+            const origin = FixtureUrl
+            const saved = origin + "/window-daily"
+            webPage("/personal")
+            verify(FeriaAccount.setBrowserBookmark(saved, "Morning news", true))
+            verify(FeriaAccount.editBrowserBookmark(account, saved, saved, "News", {shortcut:true, siteWindow:true}).ok)
+            const id = deck.openSiteWindow(saved, account)
+            verify(id)
+            const win = deck.entries[id].hostWindow
+            const page = deck.entries[id].browser
+            const tool = name => findChild(win.contentItem, "feria" + name)
+            tryCompare(win, "compactSite", true, 15000)
+            for (const path of ["/mail/oversized", "/mail/broken", "/mail/wrong-media",
+                                "/mail/site.webmanifest"]) {
+                verify(js(page, "var l = document.querySelector('link[rel=manifest]'); !!l"))
+                verify(js(page, "l.href=" + JSON.stringify(path) + "; true"))
+                if (path.endsWith(".webmanifest")) verify(js(page, "l.crossOrigin='use-credentials'; true"))
+                waitForRendering(page)
+                mouseClick(tool("WindowSiteActions"))
+                tryVerify(() => !!tool("SiteActions")?.visible)
+                waitForRendering(page)
+                mouseClick(tool("CheckSite"))
+                tryCompare(tool("SiteActions"), "status", "No additional public shortcuts found.", 10000)
+                compare(tool("WindowDestinations").count, 1)
+                compare(tool("WindowDestination").text, saved)
+                keyClick(Qt.Key_Escape)
+                tryVerify(() => !tool("SiteActions")?.visible)
+            }
+            verify(js(page, "l.removeAttribute('crossorigin'); l.href='/slow'; true"))
+            mouseClick(tool("WindowSiteActions"))
+            tryVerify(() => !!tool("SiteActions")?.visible)
+            waitForRendering(page)
+            mouseClick(tool("CheckSite"))
+            tryVerify(() => !!tool("SiteActions").token)
+            function inFlight() {
+                let result
+                verify(page.evaluateJavaScript("!!globalThis.__feriaSiteApp",
+                    value => result = value, WebEngineScript.ApplicationWorld))
+                tryVerify(() => result !== undefined)
+                return result
+            }
+            tryVerify(inFlight)
+            verify(FeriaAccount.setBrowserBookmark(origin + "/other", "Another", true))
+            tryVerify(() => !tool("SiteActions")?.visible)
+            tryVerify(() => !inFlight())
+            tryCompare(page, "pendingJavaScript", 0)
+            verify(!FeriaAccount.browserBookmark(saved).windowStart)
+            verify(win.command("close"))
+            tryVerify(() => !deck.entries[id])
+        }
         function test_siteWindowPrivate() {
             const account = FeriaAccount.browserGeneration
             const url = FixtureUrl + "/paper"

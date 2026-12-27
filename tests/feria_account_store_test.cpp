@@ -202,10 +202,41 @@ int main(int argc, char **argv) {
                   .value("ok").toBool()
               && library.browserSiteWindow(generation, second).value("origin") == "https://example.com"
               && library.browserSiteWindow(generation - 1, second).isEmpty(), "Scope window launches by account");
+        const QString start = "https://example.com/news/Today%20Only";
+        const auto changeStart = [&](const QString &target) {
+            return library.setBrowserWindowStart(generation, library.browserBookmarkRevision(), second, target);
+        };
+        const int beforeStart = library.browserBookmarkRevision();
+        for (const auto &bad : QStringList{"https://example.com:8080/", "https://example.com.other.test/",
+                 "https://a.example.com/", "https://example.com@other.test/", "http://example.com/",
+                 "https://person@example.com/", "https://example.com/login", "https://example.com/#token=private",
+                 "file:///page", "about:blank", "/local", ""})
+            check(!changeStart(bad), "Refuse non-site or sensitive starts");
+        check(!library.setBrowserWindowStart(generation - 1, beforeStart, second, start)
+              && !library.setBrowserWindowStart(generation, beforeStart, saved, start)
+              && library.browserBookmarkRevision() == beforeStart
+              && library.browserSiteWindow(generation, second).value("startUrl") == second
+              && changeStart("https://example.com/news/Today Only")
+              && !library.setBrowserWindowStart(generation, beforeStart, second, second)
+              && library.browserBookmark(second).value("windowStart") == start
+              && library.browserBookmark(second).value("title") == "A <book>",
+              "Only a fresh review can change a window start, independently of its bookmark");
         FeriaAccountStore reopened;
         reopened.setStoragePath(temp.filePath("bookmark-transfer.json"));
-        check(reopened.browserSiteWindow(reopened.browserGeneration(), second).value("url") == second,
+        const auto app = reopened.browserSiteWindow(reopened.browserGeneration(), second);
+        check(app.value("url") == second && app.value("startUrl") == start,
               "Site launch preference survives reload");
+        const QString moved = "https://example.com/moved";
+        check(changeStart(second) && !library.browserBookmark(second).contains("windowStart")
+              && changeStart(start)
+              && library.editBrowserBookmark(generation, second, second, "A <book>", {{"siteWindow", false}}).value("ok").toBool()
+              && !library.browserBookmark(second).contains("windowStart")
+              && library.editBrowserBookmark(generation, second, second, "A <book>", {{"siteWindow", true}}).value("ok").toBool()
+              && changeStart(start)
+              && library.editBrowserBookmark(generation, second, moved, "A <book>").value("ok").toBool()
+              && !library.browserBookmark(moved).contains("windowStart")
+              && library.editBrowserBookmark(generation, moved, second, "A <book>").value("ok").toBool()
+              && changeStart(start), "Reset, disable and retarget clear the old start");
         check(!library.editBrowserBookmark(generation, second, second, "A <book>",
               {{"shortcut", "true"}}).value("ok").toBool()
               && library.editBrowserBookmark(generation, second, second, "A <book>",
@@ -213,6 +244,7 @@ int main(int argc, char **argv) {
               && !library.browserBookmark(second).contains("shortcut")
               && library.browserSiteWindow(generation, second).isEmpty()
               && !library.browserBookmark(second).contains("siteWindow")
+              && !library.browserBookmark(second).contains("windowStart")
               && library.browserBookmark(second).value("reading") == "unread", "Removing a shortcut preserves the bookmark");
         const QVariantList tabs{
             QVariantMap{{"url", saved}}, QVariantMap{{"url", "about:blank"}},

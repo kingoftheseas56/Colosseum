@@ -729,7 +729,7 @@ Item {
                 return moveToDesktop(id) ? id : ""
             }
         }
-        const id = openWebTab(false, false, app.url, source.workspace)
+        const id = openWebTab(false, false, app.startUrl || app.url, source.workspace)
         if (!id) return ""
         if (!moveToDesktop(id, null, false, null, "", false, app)) {
             activate(id)

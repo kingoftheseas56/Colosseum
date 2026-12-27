@@ -104,7 +104,8 @@ private:
             header += "Content-Type: text/html; charset=utf-8\r\n";
             if (edition && !history) header += "Set-Cookie: edition=evening; HttpOnly; Path=/; SameSite=Lax\r\n";
             body = "<!doctype html><html lang=en><meta charset=utf-8><title>" + title
-                + "</title><style>@media print{a:first-of-type{display:block;break-before:page}}</style>"
+                + "</title><link rel='manifest' href='/site.webmanifest'>"
+                  "<style>@media print{a:first-of-type{display:block;break-before:page}}</style>"
                   "<main><article><h1>" + title + "</h1>"
                 "<p>At the edge of the lake, a pair of herons settled among the reeds. "
                 "Clouds slipped away from the hill behind them and the wind dropped. "
@@ -122,6 +123,9 @@ private:
             else if (edition)
                 body += "<script>localStorage.setItem('savedEdition','evening');"
                         "sessionStorage.setItem('sessionEdition','active')</script>";
+        } else if (line == "GET /site.webmanifest HTTP/1.1") {
+            header += "Content-Type: application/manifest+json\r\n";
+            body = R"({"start_url":"/edition","shortcuts":[{"name":"Today","url":"/reading"}]})";
         } else if (line == "GET /permission HTTP/1.1") {
             header += "Content-Type: text/html; charset=utf-8\r\n";
             // Exercise Chromium's actual prompt without requesting clipboard

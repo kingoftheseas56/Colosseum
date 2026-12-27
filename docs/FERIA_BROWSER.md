@@ -195,7 +195,11 @@ The video must fit in the visible page. If a site changes the player, covers it 
 
 Press **Ctrl+D** on a regular browser page, select **Open shortcut in its own window** and save. Open the shortcut from a new tab or choose **Window** in Bookmarks. Launching it again in that workspace brings back the existing window. Middle-click the new-tab shortcut for a regular background tab.
 
-The compact bar shows the origin. Click it or use Ctrl+L for the full address. Navigating to another origin or a detected sign-in page restores the regular toolbar. Alt+Home returns to the shortcut. Choose **Open in tab** to bring that same live page back into Feria.
+The compact bar shows the origin. Click it or use Ctrl+L for the full address. Navigating to another origin or a detected sign-in page restores the regular toolbar. Alt+Home returns to the window’s start page. Choose **Open in tab** to bring that same live page back into Feria.
+
+To change where the window opens, use the arrow next to Home or press Alt+Shift+Home. Choose the current page or the original bookmark, review the address, then select **Open** for one visit or **Use as start** to remember it for Alt+Home and future launches. Choosing the original bookmark as the start resets the preference. Changing the bookmark’s address or disabling its window also resets it.
+
+Some [web apps](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DDesktop&hl=en) publish a [start page](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest/Reference/start_url) and [shortcuts](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest/Reference/shortcuts) such as Inbox. Choose **Check site** to look for them. Feria requests a public JSON manifest from the same origin without sending cookies or a referrer. It skips redirects, files over 64 KiB and links outside that origin or [app scope](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest/Reference/scope). You can review up to eight additional destinations. Feria saves only the start address you choose.
 
 In a site window or a detached browser tab, use **Menu** or Alt+F to open the library. Ctrl+D bookmarks the page in that window. F9 opens its reader, Ctrl+Alt+S shares its address and Ctrl+Shift+S captures it. Ctrl+U and F12 target that page even when a different tab is selected in the app. Ctrl+J opens the downloads for that profile. Shift+Esc and Ctrl+Alt+M list tasks and media in the same browsing mode.
 

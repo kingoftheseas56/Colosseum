@@ -664,6 +664,30 @@ if (navigator.mediaSession && window.MediaMetadata) {
 <p id="dailyText" style="position:absolute;left:25px;top:340px;width:450px;height:50px">Selected daily context menu sentence.</p>
 <input id="dailyInput" style="position:absolute;left:25px;top:420px;width:300px;height:40px" value="plain input">
 </body></html>)HTML";
+                    } else if (path == "/window-daily") {
+                        body = "<!doctype html><title>The daily</title><link rel='manifest' href='/mail/site.webmanifest'>"
+                            "<main><h1>The daily</h1><p>Local site window</p></main>";
+                    } else if (path == "/mail/site.webmanifest") {
+                        // The lookup must remain public even after the reader sets a cookie.
+                        mime = "application/manifest+json; charset=utf-8";
+                        const auto headers = buffer.left(headerEnd).toLower();
+                        body = headers.contains("\ncookie:") || headers.contains("\nreferer:") ? "{}" :
+                            "{"
+                            "\"name\":\"The daily\",\"start_url\":\"inbox\",\"scope\":\"./\",\"shortcuts\":["
+                            "{\"name\":\"Compose\",\"url\":\"./compose?mode=plain\"},{\"name\":\"Outside\",\"url\":\"../elsewhere\"},"
+                            "{\"name\":\"Other host\",\"url\":\"https://example.com/mail/\"},"
+                            "{\"name\":\"Login\",\"url\":\"login\"},{\"name\":\"Secret\",\"url\":\"page#token=redacted\"},"
+                            "{\"name\":\"No scheme\",\"url\":\"javascript:alert(1)\"},{\"name\":\"Duplicate\",\"url\":\"inbox\"},"
+                            "{\"name\":\"\\u202eArchive\\u2066\",\"url\":\"archive%20box\"},{\"name\":\"No URL\"},false,null]"
+                            "}";
+                    } else if (path == "/mail/oversized") {
+                        mime = "application/json";
+                        body = QByteArray(66000, ' ') + R"({"start_url":"/huge"})";
+                    } else if (path == "/mail/wrong-media") {
+                        body = R"({"start_url":"/unsafe"})";
+                    } else if (path == "/mail/broken") {
+                        mime = "application/json";
+                        body = "{\"shortcuts\":[";
                     } else if (path == "/storage-worker.js") {
                         mime = "application/javascript";
                         body = "self.addEventListener('install', e => e.waitUntil(self.skipWaiting()))";
