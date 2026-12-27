@@ -126,6 +126,13 @@ WebEngineView {
     property bool protectContents: true
     readonly property bool discarded: lifecycleState === WebEngineView.LifecycleState.Discarded
     property bool formSubmission: false
+    readonly property bool thumbnailAllowed: !!(siteStore?.browserPreferences?.tabImages === true
+        && providerId === "browser" && !temporarySettings && !adoptingWindowRequest && !formSubmission
+        && documentReady && settings.javascriptEnabled && !loading && !closingSession && !clearingSession && !rendererLost
+        && !replacementLoadPending && !discarded && !fullScreenActive && !recentlyAudible
+        && !mediaGate.state.blocked && !requestsController.current && !requestsController.printTicket
+        && !requestsController.archiveTicket && !requestsController.fileTicket
+        && FeriaBrowserPolicy.canReloadAutomatically(url))
     property bool unloadDeclined: false
     property int discardCheck: -1
     readonly property bool checkingForDiscard: discardCheck >= 0

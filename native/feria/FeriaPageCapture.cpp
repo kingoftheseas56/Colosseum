@@ -5,6 +5,7 @@
 #include <QQuickItem>
 #include <QQuickItemGrabResult>
 #include <QQuickWindow>
+#include <QtWebEngineQuick/QQuickWebEngineProfile>
 
 namespace {
 class PageCapture final : public QObject
@@ -15,18 +16,22 @@ class PageCapture final : public QObject
     Q_PROPERTY(bool failed READ failed NOTIFY changed)
 
 public:
-    PageCapture(const FeriaBrowserPolicy *policy, QQuickItem *item, qint64 work)
+    PageCapture(const FeriaBrowserPolicy *policy, QQuickItem *item, qint64 work, QSize target)
         : QObject(item), m_policy(policy), m_item(item), m_work(work),
-          m_url(item->property("url").toUrl())
+          m_url(item->property("url").toUrl()), m_thumbnail(target.isValid())
     {
         // Request only this QQuickItem's subtree. Never take a desktop or
         // whole-window screenshot, even when the page is in a split view.
-        m_result = item->grabToImage();
+        m_result = item->grabToImage(target);
         if (!m_result) return;
         connect(m_result.data(), &QQuickItemGrabResult::ready, this, [this] {
-            if (!live()) return;
-            m_pixels = m_result->image().size();
-            if (!m_pixels.isEmpty()) m_preview = m_result->url();
+            if (live()) {
+                m_pixels = m_result->image().size();
+                if (!m_pixels.isEmpty()) m_preview = m_result->url();
+            }
+            // An in-memory thumbnail has no subsequent crop, copy or save
+            // operation. Don't hold an engine work ticket while it is cached.
+            if (m_thumbnail) finishWork();
             emit changed();
         });
     }
@@ -52,10 +57,14 @@ signals:
     void changed();
 
 private:
-    void release()
+    void finishWork()
     {
         if (m_policy && m_work) m_policy->runtime()->releaseWork(m_work);
         m_work = 0;
+    }
+    void release()
+    {
+        finishWork();
         m_result.clear();
     }
     bool live() const
@@ -76,13 +85,14 @@ private:
     QPointer<QQuickItem> m_item;
     qint64 m_work;
     QUrl m_url;
+    const bool m_thumbnail;
     QSharedPointer<QQuickItemGrabResult> m_result;
     QSize m_pixels;
     QUrl m_preview;
 };
 }
 
-QObject *FeriaBrowserPolicy::capturePage(QObject *view) const
+QObject *FeriaBrowserPolicy::capturePage(QObject *view, bool thumbnail) const
 {
     auto *item = qobject_cast<QQuickItem *>(view);
     if (!FeriaPageImage::currentPage(item) || !m_runtime->hasView(item)) return nullptr;
@@ -91,8 +101,17 @@ QObject *FeriaBrowserPolicy::capturePage(QObject *view) const
     const auto size = item->size() * item->window()->effectiveDevicePixelRatio();
     if (size.isEmpty() || size.width() > 8192 || size.height() > 8192
         || size.width() * size.height() > 24000000) return nullptr;
+    QSize target;
+    if (thumbnail) {
+        auto *profile = qobject_cast<QQuickWebEngineProfile *>(view->property("profile").value<QObject *>());
+        if (!profile || profile->isOffTheRecord() || !m_runtime->hasProfile(profile)
+            || !view->property("thumbnailAllowed").toBool() || !canReloadAutomatically(url))
+            return nullptr;
+        target = item->size().scaled(360, 216, Qt::KeepAspectRatio).toSize();
+        if (target.isEmpty()) return nullptr;
+    }
     const auto work = m_runtime->admitWork(item, QStringLiteral("request"));
-    return work ? new PageCapture(this, item, work) : nullptr;
+    return work ? new PageCapture(this, item, work, target) : nullptr;
 }
 
 #include "FeriaPageCapture.moc"

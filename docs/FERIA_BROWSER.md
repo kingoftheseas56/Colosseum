@@ -87,6 +87,10 @@ Give a group a color when creating it. To recolor it, select the whole group. Ct
 
 To keep tabs on the left, enable **Show tabs on the left** in Settings. The strip moves back to the top automatically in a narrow window or when the library needs the space. Your preference stays saved. Both layouts use the same tabs and support pinning, folding groups and dragging to rearrange them.
 
+Hover over a tab to see the title, site, activity and, on Windows, the renderer’s working memory. This number can include other pages in the same process. Like [Chrome’s tab hover cards](https://support.google.com/chrome/answer/12929150?hl=en), **Settings** lets you hide the memory figure.
+
+**Show page images** is off by default. Enable it to keep up to 12 small previews in memory from regular tabs you’ve viewed. The images can contain personal information. Feria skips private pages, recognized sign-in links and pages where it detects password fields or embedded frames. It drops previews when you disable the feature or enter private browsing. Hovering never wakes an unloaded page.
+
 Right-click a tab to open a neighbor or to close duplicates, other tabs or tabs to its right. The menu shows the number of tabs affected. If a site asks about unsaved work, choosing to stay stops the remaining closes. In the tab list, **Recently closed** lets you reopen a specific regular page or forget it.
 
 Save all regular browser tabs or a named group together. A saved group remembers addresses, titles and order. It stays available after you close the tabs. Use **Replace with selected tabs** to replace the snapshot. Opening a group loads the selected page first and waits until you select the others. You can also open a bookmark folder as a group. Private pages, provider spaces and sign-in links are excluded from snapshots.

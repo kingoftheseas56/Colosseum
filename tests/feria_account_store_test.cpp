@@ -219,6 +219,9 @@ int main(int argc, char **argv) {
               settings.setBrowserPreference("freezeDelay", 300) &&
               settings.setBrowserPreference("verticalTabs", true) &&
               !settings.setBrowserPreference("verticalTabs", "false") &&
+              settings.setBrowserPreference("tabImages", true) &&
+              settings.setBrowserPreference("tabMemory", false) &&
+              !settings.setBrowserPreference("tabImages", "true") &&
               !settings.setBrowserPreference("freezeDelay", "30") &&
               settings.setBrowserPreference("defaultZoom", 1.25) &&
               !settings.setBrowserPreference("defaultZoom", 0.1) &&
@@ -250,6 +253,8 @@ int main(int argc, char **argv) {
         check(settings.browserPreferences().value("downloadFolder") == temp.path() &&
               settings.browserPreferences().value("freezeDelay") == 300 &&
               settings.browserPreferences().value("verticalTabs") == true &&
+              settings.browserPreferences().value("tabImages") == true &&
+              settings.browserPreferences().value("tabMemory") == false &&
               settings.browserPreferences().value("homePage") == "https://example.org/home" &&
               settings.browserPreferences().value("blockThirdPartyCookies") == true &&
               settings.browserPreferences().value("securePages") == true &&
@@ -324,6 +329,7 @@ int main(int argc, char **argv) {
     validationFile.write(QJsonDocument::fromVariant(QVariantMap{{"version", 1}, {"browserTabs", allOffers},
         {"browserRestoreOffers", allOffers}, {"browserPreferences", QVariantMap{{"restoreTabs", "true"},
         {"suggestTabs", 0}, {"suggestHistory", false}, {"suggestBookmarks", "false"}, {"completeHost", QVariantList{1}},
+        {"tabImages", "false"}, {"tabMemory", QVariantList{1}},
         {"freezeBackground", 0}, {"searchEngine", "unapproved"}, {"unknown", "ignored"}}}}).toJson());
     validationFile.close();
     FeriaAccountStore validated; validated.setStoragePath(validationPath);
@@ -333,7 +339,7 @@ int main(int argc, char **argv) {
         "Persisted tabs reject private/auth/unknown/oversized/malformed records and strip live state");
     regression(validated.browserPreferences() == QVariantMap{{"restoreTabs", false}, {"freezeBackground", true},
         {"suggestTabs", true}, {"suggestHistory", false}, {"suggestBookmarks", true}, {"completeHost", true},
-        {"alwaysShowTabs", true}, {"searchEngine", "duckduckgo"}},
+        {"alwaysShowTabs", true}, {"tabMemory", true}, {"searchEngine", "duckduckgo"}},
         "Loaded preferences must enforce the same typed allowlist as writes");
     regression(validated.property("browserRestoreOffers").toList().size() == 1, "Loaded offers use the same descriptor validation");
     regression(validated.saveBrowserTabs(allOffers) && validated.browserTabs().size() == 1,

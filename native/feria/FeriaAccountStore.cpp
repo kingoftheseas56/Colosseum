@@ -118,6 +118,7 @@ bool validPreference(const QString &key, const QVariant &value) {
     const auto type = value.metaType().id();
     if (QStringList{"restoreTabs", "freezeBackground", "bookmarksBar", "blockThirdPartyCookies",
                     "smoothScroll", "readerSerif", "alwaysShowTabs", "verticalTabs",
+                    "tabImages", "tabMemory",
                     "suggestTabs", "suggestHistory", "suggestBookmarks", "completeHost",
                     "askDownloadLocation", "blockTrackers", "securePages",
                     "arrowNavigation", "stillImages"}.contains(key))
@@ -169,7 +170,7 @@ bool availableStartup(const QString &option, const QVariantList &groups) {
 QVariantMap validatedBrowserPreferences(const QVariantMap &stored, const QVariantList &groups) {
     QVariantMap result{{"restoreTabs", false}, {"freezeBackground", true},
                        {"suggestTabs", true}, {"suggestHistory", true}, {"suggestBookmarks", true}, {"completeHost", true},
-                       {"alwaysShowTabs", true}, {"searchEngine", "duckduckgo"}};
+                       {"alwaysShowTabs", true}, {"tabMemory", true}, {"searchEngine", "duckduckgo"}};
     for (auto it = stored.cbegin(); it != stored.cend(); ++it)
         if (validPreference(it.key(), it.value())) result.insert(it.key(), it.value());
     if (!availableStartup(result.value("browserStartup").toString(), groups)) result.remove("browserStartup");

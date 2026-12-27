@@ -12,6 +12,7 @@ GridLayout {
     id: strip
     required property var deck
     property bool vertical: false
+    property bool allowHover: true
     columns: vertical ? 1 : 2
     readonly property bool privateMode: !!(deck && deck.activeEntry && deck.activeEntry.descriptor.privateBrowsing)
     readonly property var partition: {
@@ -74,6 +75,17 @@ GridLayout {
     rowSpacing: 6
     columnSpacing: 6
     Colosseum.Theme { id: theme }
+    FeriaTabPreviews {
+        id: thumbnails
+        deck: strip.deck
+        presented: strip.visible && !strip.privateMode
+    }
+    FeriaTabCard {
+        id: card
+        parent: strip.Window.window?.contentItem || null
+        strip: strip
+        previews: thumbnails
+    }
     FeriaTabContextMenu { id: actions; strip: strip }
     FeriaTabSelection {
         id: picked
@@ -148,9 +160,9 @@ GridLayout {
                 Accessible.role: Accessible.PageTab
                 Accessible.selected: picked.active ? cell.marked : cell.current
                 Accessible.description: "Ctrl-click to select individual tabs or Shift-click for a range. Use the menu for selection actions."
-                ToolTip.visible: hovered && !closeButton.hovered && !muteButton.hovered && !strip.dragging
-                ToolTip.delay: 650
-                ToolTip.text: Accessible.name.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                readonly property bool hint: hovered && !down && !closeButton.hovered && !muteButton.hovered
+                    && !strip.dragging && !tabs.moving && !picked.visible && !actions.visible && strip.allowHover
+                onHintChanged: if (hint) card.enter(cell); else card.dismiss(cell)
                 onClicked: { picked.clear(); strip.deck.activate(cell.sessionId) }
                 Keys.onMenuPressed: strip.showContext(cell.sessionId, select, 0, select.height)
                 Keys.onPressed: function(event) {

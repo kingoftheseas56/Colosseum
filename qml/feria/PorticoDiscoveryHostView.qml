@@ -1204,6 +1204,8 @@ Item {
             deck: root.retained ? root.controller.browserDeck : null
             visible: strip.showTabStrip
             vertical: root.sideTabs
+            allowHover: root.browserShortcuts && !navigationBar.popupOpen && !root.optionsOpen
+                && !root.pageTools?.findOpen && !root.browserItem?.browserRequests?.current
             x: vertical ? 8 : root.chromeMargin
             y: vertical ? strip.height + 6 : 52
             width: Math.max(0, (vertical ? root.leftTabWidth : strip.width) - 2 * x)

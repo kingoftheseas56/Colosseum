@@ -335,6 +335,15 @@ Flickable {
         Toggle { objectName: "feriaStillImages"; text: "Stop animated images on all sites"; key: "stillImages" }
         Toggle { objectName: "feriaAlwaysTabs"; text: "Show the tab strip with a single browser tab"; key: "alwaysShowTabs" }
         Toggle { objectName: "feriaVerticalTabs"; text: "Show tabs on the left when space allows (Ctrl+Alt+V)"; key: "verticalTabs" }
+        Toggle { objectName: "feriaTabMemory"; text: "Show renderer memory on tab hover when available"; key: "tabMemory" }
+        Toggle { objectName: "feriaTabImages"; text: "Show page images when hovering over regular tabs"; key: "tabImages" }
+        LabelText {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            elide: Text.ElideNone
+            color: theme.inkDim
+            text: "Page images can include personal information. Feria keeps up to 12 in memory and clears them when you enter private browsing."
+        }
         Toggle { objectName: "feriaAlwaysBookmarks"; text: "Show bookmarks bar"; key: "bookmarksBar" }
         Heading { text: "Home and startup" }
         LabelText { text: "Browser home page  ·  Alt+Home" }
