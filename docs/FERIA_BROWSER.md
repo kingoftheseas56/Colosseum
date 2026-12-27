@@ -208,6 +208,16 @@ Drag a bookmark on the bar or a shortcut on a new tab to change its position. Bo
 
 ## Profiles and site controls
 
+### Sharing a screen or window
+
+In a regular tab on an HTTPS site, open **Site information → Screen or window sharing → Let page ask once**. Start presenting in the page within two minutes. The blue bar shows when the page can ask. Use **Cancel** to withdraw the invitation. Feria also allows the loopback addresses used for local development. Service views and private tabs keep screen access off.
+
+1. Select a window or an entire screen from the [sources that Qt reports](https://doc.qt.io/qt-6/qwebenginedesktopmediarequest.html). An entire screen can include notifications and other windows. The list can change while you choose. Verify the selected name and choose **Continue**.
+2. Check the requesting site, the source name and whether the site requested audio. Choose **Share window** or **Share screen** to grant access. Escape cancels. A request from a different origin is refused. Availability and actual audio support depend on your platform.
+3. End the presentation in the page or **Close tab**. If the page asks about unsaved work, confirm leaving to close it. **Screen access allowed** records the [permission decision](https://doc.qt.io/qt-6/qwebenginepermission.html). Qt does not tell Feria when a page stops streaming. The notice stays until the document is replaced or closed. Use **Show tab** to return from another tab.
+
+For another presentation, reload the page or use a new tab and [grant access again](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia#security). Reloading can end a call or discard unsaved changes.
+
 ### Working on local files
 
 On compatible sites, an editor can use [File System Access](https://developer.chrome.com/docs/capabilities/web-apis/file-system-access) to open or save a file you choose. Check the site name in the picker. Selecting a file can give the site access to its contents.

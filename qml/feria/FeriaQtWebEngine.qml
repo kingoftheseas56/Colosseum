@@ -91,6 +91,8 @@ WebEngineView {
     readonly property alias pageMenu: contextMenuController
     FeriaContextMenu { id: contextMenuController; browser: browser }
     readonly property alias browserRequests: requestsController
+    readonly property string screenAccessOrigin: requestsController.screenAccess.allowedOrigin
+    readonly property bool screenRequestOpen: requestsController.screenAccess.armed
     signal message(string text)
     signal tabRequested(var request)
     signal imageTabRequested(string imageUrl)
@@ -131,6 +133,7 @@ WebEngineView {
         && providerId === "browser" && !temporarySettings && !adoptingWindowRequest && !formSubmission
         && documentReady && settings.javascriptEnabled && !loading && !closingSession && !clearingSession && !rendererLost
         && !replacementLoadPending && !discarded && !fullScreenActive && !recentlyAudible
+        && !screenAccessOrigin && !screenRequestOpen
         && !mediaGate.state.blocked && !requestsController.current && !requestsController.printTicket
         && !requestsController.archiveTicket && !requestsController.fileTicket
         && FeriaBrowserPolicy.canReloadAutomatically(url))
@@ -165,6 +168,7 @@ WebEngineView {
     }
     onFreezeBackgroundChanged: if (!freezeBackground && !discarded) wakePage()
     readonly property bool freezeEligible: !visible && !closingSession && !clearingSession
+        && !screenAccessOrigin
         && !lifecycleBlocked && !rendererLost && !adoptingWindowRequest && !recentlyAudible
         && !siteOptions.keepAwake && !devToolsView
         && recommendedState !== WebEngineView.LifecycleState.Active
@@ -172,6 +176,7 @@ WebEngineView {
     readonly property bool canFreezeNow: freezeEligible && !loading && pendingJavaScript === 0
         && !requestsController.current && !requestsController.printTicket && !requestsController.archiveTicket
     readonly property bool canUnload: !protectContents && providerId === "browser" && !temporarySettings
+        && !screenAccessOrigin
         && !visible && !closingSession && !clearingSession && !lifecycleBlocked && !rendererLost
         && !loading && documentReady && !replacementLoadPending && !recentlyAudible && !siteOptions.keepAwake
         && !adoptingWindowRequest && !devToolsView && !requestsController.current
@@ -662,7 +667,9 @@ WebEngineView {
     settings.webRTCPublicInterfacesOnly: !!siteOptions.hideLocalIPs
     settings.playbackRequiresUserGesture: !!siteOptions.pauseAutoplay
     settings.fullScreenSupportEnabled: true
+    settings.screenCaptureEnabled: screenRequestOpen
     readonly property bool historyCache: providerId === "browser" && !temporarySettings
+        && !screenAccessOrigin && !screenRequestOpen
         && !!siteStore?.browserPreferences?.historyCache
     settings.backForwardCacheEnabled: historyCache
     onHistoryCacheChanged: if (historyCache && documentReady && !replacementLoadPending && !loading) rememberPage()
@@ -750,6 +757,7 @@ WebEngineView {
     }
     function loadedDocument(location, response, restored) {
         if (!replacementLoadPending || loading || location !== String(url)) return
+        requestsController.screenAccess.replaced()
         stopRequested = false
         historyDeadline.stop()
         documentCheck.stop()
@@ -890,6 +898,7 @@ WebEngineView {
         }
     }
     onRenderProcessTerminated: function(status, exitCode) {
+        requestsController.screenAccess.replaced()
         // A terminal can arrive while live-close callbacks are still draining.
         // Those requests can no longer answer; retire them and release once.
         if (closingSession) {
@@ -924,7 +933,10 @@ WebEngineView {
         completed(String(url), false)
     }
     onFullScreenRequested: function(request) {
-        if (secondaryPane && request.toggleOn) { request.reject(); return }
+        if ((secondaryPane || screenRequestOpen || screenAccessOrigin) && request.toggleOn) {
+            request.reject()
+            return
+        }
         request.accept()
         fullScreenActive = request.toggleOn
     }

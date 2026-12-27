@@ -5943,6 +5943,154 @@ Item {
             compare(clean.siteSound, 0)
             compare(clean.audioMuted, false)
         }
+        function test_movedPageDialog() {
+            const desk = detachedPage("/moved-prompt", false)
+            const page = desk.page, id = desk.sessionId
+            const requests = page.browserRequests
+            const dialog = findChild(requests, "feriaBrowserPermissionDialog")
+            function confirmIn(owner, accept) {
+                let answer = null
+                verify(page.evaluateJavaScript("window.confirm('Move with this tab?')", result => { answer = result }))
+                tryCompare(dialog, "opened", true)
+                verify(dialog.parent.Window.window === owner)
+                verify(requests.pageDialog)
+                const choice = findChild(dialog.contentItem, accept ? "feriaRequestAccept" : "feriaRequestCancel")
+                waitForRendering(page)
+                mouseClick(choice)
+                tryCompare(dialog, "visible", false)
+                tryVerify(() => answer === accept)
+            }
+            confirmIn(desk, true)
+            verify(desk.command("attach"))
+            tryCompare(Sessions, "activeId", id)
+            tryVerify(() => deck.activeBrowser === page && page.Window.window === stage.Window.window)
+            stage.Window.window.requestActivate()
+            tryCompare(stage.Window.window, "active", true)
+            confirmIn(stage.Window.window, false)
+        }
+        function armSharing(view, desk) {
+            verify(!view.settings.screenCaptureEnabled)
+            const shell = desk ? desk.contentItem : host()
+            mouseClick(findChild(shell, desk ? "feriaWindowSite" : "feriaSiteInformation"))
+            const panel = desk ? findChild(desk.actions, "feriaPrivacyDialog") : privacy()
+            tryCompare(panel, "opened", true)
+            const ask = findChild(panel.contentItem, "feriaAskToShare")
+            tryCompare(ask, "visible", true)
+            ask.forceActiveFocus()
+            waitForRendering(shell)
+            if (!desk) shot("screen-request")
+            keyClick(Qt.Key_Space)
+            tryCompare(panel, "visible", false)
+            tryCompare(view.settings, "screenCaptureEnabled", true)
+            tryCompare(findChild(shell, "feriaScreenAccessAction"), "text", "Cancel")
+        }
+        // Only use synthetic sources. Do not ask the OS to capture a screen.
+        function syntheticShare(view, desk) {
+            const requests = view.browserRequests
+            const prompt = findChild(requests, "feriaBrowserPermissionDialog")
+            const request = { screensModel: FixtureDisplays, windowsModel: FixtureWindows, selected: -1,
+                selectScreen: function(index) { this.selected = index.row },
+                selectWindow: function(index) { this.selected = 10 + index.row },
+                cancel: function() { this.selected = -2 } }
+            requests.enqueue("desktop", request, view.url)
+            tryCompare(prompt, "opened", true)
+            verify(prompt.parent.Window.window === view.Window.window)
+            verify(findChild(requests, "feriaSiteFolderPicker").parentWindow === view.Window.window)
+            verify(findChild(requests, "feriaSiteFilePicker").parentWindow === view.Window.window)
+            const allow = findChild(prompt.contentItem, "feriaRequestAccept")
+            const refuse = findChild(prompt.contentItem, "feriaRequestCancel")
+            const window = findChild(prompt.contentItem, "feriaShareWindow_1")
+            tryCompare(refuse, "activeFocus", true)
+            verify(!allow.enabled)
+            waitForRendering(view)
+            mouseClick(window)
+            tryCompare(window, "selected", true)
+            compare(request.selected, -1)
+            if (!desk) shot("screen-picker")
+            mouseClick(allow)
+            compare(request.selected, 11)
+            const p = { isValid: true, permissionType: WebEnginePermission.PermissionType.DesktopVideoCapture,
+                value: "", grant: function() { this.value = "grant" }, deny: function() { this.value = "deny" },
+                reset: function() { this.isValid = false } }
+            requests.enqueue("permission", p, FixtureUrl)
+            tryCompare(prompt, "opened", true)
+            tryCompare(refuse, "activeFocus", true)
+            compare(p.value, "")
+            verify(requests.promptText().includes("Slides <b>draft</b>"))
+            compare(allow.text, "Share window")
+            waitForRendering(view)
+            if (!desk) shot("screen-confirm")
+            mouseClick(allow)
+            compare(p.value, "grant")
+            verify(!p.isValid)
+            tryCompare(view.settings, "screenCaptureEnabled", false)
+            tryCompare(view, "screenAccessOrigin", FixtureUrl)
+        }
+        function test_screenConsent_data() {
+            return [{tag:"embedded", windowed:false}, {tag:"detached", windowed:true}]
+        }
+        function test_screenConsent(data) {
+            const desk = data.windowed ? detachedPage("/first", false) : null
+            const page = desk ? desk.page : webPage("/first")
+            const first = desk ? desk.sessionId : Sessions.activeId
+            const shell = desk ? desk.contentItem : host()
+            const notice = findChild(shell, "feriaScreenAccessNotice")
+            const action = findChild(shell, "feriaScreenAccessAction")
+            verify(!!notice && !notice.visible)
+            armSharing(page, desk)
+            syntheticShare(page, desk)
+            tryCompare(notice, "visible", true)
+            verify(notice.text.includes(FixtureUrl))
+            compare(action.text, "Close tab")
+            if (!desk) shot("screen-grant")
+            // A change within the same page cannot clear a grant.
+            js(page, "location.hash = 'one'")
+            tryVerify(() => String(page.url).endsWith("#one"))
+            compare(page.screenAccessOrigin, FixtureUrl)
+            const other = desk ? windowTab(desk, "/different").browser : webPage("/different")
+            verify(!other.settings.screenCaptureEnabled)
+            verify(!page.freezeEligible && !page.canUnload)
+            tryCompare(action, "text", "Show tab")
+            verify(notice.visible)
+            waitForRendering(shell)
+            if (!desk) shot("screen-background")
+            mouseClick(action)
+            tryVerify(() => (desk ? desk.page : deck.activeBrowser) === page)
+            tryCompare(action, "text", "Close tab")
+            waitForRendering(shell)
+            mouseClick(action)
+            tryVerify(() => !deck.entries[first], 15000)
+            tryVerify(() => (desk ? desk.page : deck.activeBrowser) === other)
+            tryCompare(notice, "visible", false)
+        }
+        function test_screenConsentExpiry() {
+            const view = webPage("/first")
+            const gate = view.browserRequests.screenAccess
+            armSharing(view, null)
+            const action = findChild(host(), "feriaScreenAccessAction")
+            waitForRendering(view)
+            mouseClick(action)
+            tryCompare(view.settings, "screenCaptureEnabled", false)
+            armSharing(view, null)
+            const id = Sessions.activeId
+            const other = webPage("/other")
+            tryCompare(view.settings, "screenCaptureEnabled", false)
+            verify(deck.activate(id))
+            tryVerify(() => view.visible && deck.activeBrowser === view)
+            verify(!gate.armed)
+            armSharing(view, null)
+            syntheticShare(view, null)
+            view.reload()
+            tryVerify(() => !view.screenAccessOrigin && view.documentReady && !view.loading, 15000)
+            verify(!gate.armed)
+            verify(!view.settings.screenCaptureEnabled)
+            const temporary = webPage("/first", true)
+            verify(!temporary.browserRequests.screenAccess.enableOnce())
+            verify(!temporary.settings.screenCaptureEnabled)
+            const service = open("/other")
+            verify(!deck.activeBrowser.browserRequests.screenAccess.enableOnce())
+            verify(!deck.activeBrowser.settings.screenCaptureEnabled)
+        }
         function test_siteSettingsAndPrivateBoundary() {
             const a = open("/site-a")
             const regular = deck.activeBrowser

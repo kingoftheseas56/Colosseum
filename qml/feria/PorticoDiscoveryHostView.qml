@@ -416,7 +416,7 @@ Item {
     }
     readonly property bool serviceSidebarShown: serviceSide.visible
     readonly property bool toolbarPinned: root.webTab || root.paired || root.serviceSidebarShown || root.optionsOpen || navigationBar.popupOpen
-        || browserMenu.opened || privacyDialog.opened || root.stripHasFocus
+        || browserMenu.opened || privacyDialog.opened || root.stripHasFocus || screenNotice.shown
     readonly property bool toolbarShown: !root.fullScreenActive
         && (root.topEdgeRevealed || root.toolbarPinned)
     function revealToolbarForAction() {
@@ -947,6 +947,7 @@ Item {
             || !!tabStrip.partition.switchTo || !!tabStrip.workspace
             || (root.webTab && (tabStrip.windowCount > 0 || !!root.controller.accountStore.browserPreferences.alwaysShowTabs)))
         height: (showTabStrip && !root.sideTabs ? 94 : 52) + (bookmarkBar.shown ? 36 : 0)
+            + (screenNotice.shown ? screenNotice.implicitHeight : 0)
         y: root.toolbarShown ? 0 : -height
         visible: !root.fullScreenActive && (root.toolbarShown || y > -height)
         enabled: root.toolbarShown
@@ -1227,6 +1228,12 @@ Item {
                 root.showBrowserTools("tabs")
                 browserMenu.showTabActions(id)
             }
+        }
+        FeriaScreenNotice {
+            id: screenNotice
+            strip: tabStrip
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            anchors.bottomMargin: bookmarkBar.shown ? 36 : 0
         }
         FeriaBookmarksBar {
             id: bookmarkBar

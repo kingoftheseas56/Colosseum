@@ -19,6 +19,13 @@ Item {
     objectName: active ? "feriaActiveBrowserRequests" : ""
     readonly property bool printPromptPending: printTicket !== null
     required property var browser
+    // A retained view moves between top-level windows. A Popup's own
+    // overlay may still belong to the window where the view was created.
+    readonly property var ownerWindow: browser ? browser.Window.window : null
+    onOwnerWindowChanged: {
+        if (current || pending.length || fileTicket || archiveTicket || printTicket) cancelPending()
+        else if (screen?.armed) screen.withdraw()
+    }
     property bool closingSession: browser ? !!browser.closingSession : false
     property bool active: browser && browser.visible && !browser.secondaryPane && !closingSession
     signal message(string text)
@@ -41,6 +48,13 @@ Item {
     // every prompt follows the same queue, fences and look.
     readonly property bool pageDialog: current !== null && current.kind === "dialog"
     readonly property var fileAccess: current?.kind === "filesystem" ? current.access : null
+    readonly property alias screenAccess: screen
+    FeriaScreenAccess {
+        id: screen
+        browser: root.browser
+        foreground: root.active
+        onWithdrawn: if (root.current?.capture) root.answer(root.current.id, false)
+    }
     readonly property int pageDialogType: pageDialog ? current.request.type : -1
     readonly property bool signingIn: current !== null && current.kind === "signin"
     property var fileTicket: null
@@ -90,10 +104,12 @@ Item {
     }
     function reject(entry) {
         if (!entry) return
+        if (entry.capture) screen.withdraw()
         settleWork(entry)
         if (!entry.request) return
         if (entry.kind === "permission") {
             if (entry.request.isValid) entry.request.deny()
+            if (entry.capture && entry.request.isValid) entry.request.reset()
         } else if (entry.kind === "filesystem") entry.request.reject()
         else if (entry.kind === "certificate") entry.request.selectNone()
         else if (entry.kind === "desktop" || entry.kind === "webauth") entry.request.cancel()
@@ -143,6 +159,18 @@ Item {
                         : kind === "proxy" ? String(origin) : originLabel(origin)}
         if (kind === "proxy") { entry.kind = "signin"; entry.proxy = true }
         if (!active) { reject(entry); return }
+        if (kind === "desktop" || (kind === "permission" && screen.isDisplay(request.permissionType))) {
+            // Qt falls back to the primary screen on destruction of an
+            // unanswered desktop request. Reject explicitly on every exit.
+            entry.location = String(browser.url)
+            entry.source = screen.selection
+            if (current || pending.length || !screen.current(entry)) {
+                reject(entry)
+                if (kind === "permission" && screen.selection && !current?.capture) screen.withdraw()
+                return
+            }
+            entry.capture = true
+        }
         if (kind === "filesystem") {
             entry.location = String(browser.url)
             entry.access = fileAccessDetails(request)
@@ -158,7 +186,8 @@ Item {
         if (current || !active || !pending.length) return
         var next = pending[0]
         pending = pending.slice(1)
-        if (next.kind === "filesystem" && (!workLive(next) || !fileAccessCurrent(next))) {
+        if ((next.kind === "filesystem" && (!workLive(next) || !fileAccessCurrent(next)))
+                || (next.capture && (!workLive(next) || !screen.current(next)))) {
             reject(next)
             Qt.callLater(showNext)
             return
@@ -177,13 +206,17 @@ Item {
         if (allow && entry.kind === "webauth") return false
         // What was typed is read before the prompt is cleared with its request.
         var typed = dialogInput.text, user = signInUser.text, secret = signInPassword.text
+        const choice = allow && entry.kind === "desktop" ? picker.resolve(id) : null
         current = null
         prompt.close()
         // An answer for a document that has since been replaced is a denial.
         if (allow && !workLive(entry)) allow = false
         if (allow && entry.kind === "filesystem" && !fileAccessCurrent(entry)) allow = false
+        if (allow && entry.capture && (!screen.current(entry) || (entry.kind === "desktop" && !choice))) allow = false
         settleWork(entry)
         if (!allow) reject(entry)
+        else if (entry.kind === "desktop") screen.select(entry, choice)
+        else if (entry.capture) screen.allow(entry)
         else if (entry.kind === "filesystem") entry.request.accept()
         else if (entry.kind === "permission") {
             if (entry.request.isValid) entry.request.grant()
@@ -195,12 +228,6 @@ Item {
             entry.request.dialogAccept(typed)
         } else if (entry.kind === "signin") {
             entry.request.dialogAccept(user, secret)
-        } else {
-            var model = sourceKind === "screen" ? entry.request.screensModel : entry.request.windowsModel
-            if (!model || sourceRow < 0 || sourceRow >= model.rowCount()) {
-                reject(entry)
-            } else if (sourceKind === "screen") entry.request.selectScreen(model.index(sourceRow, 0))
-            else entry.request.selectWindow(model.index(sourceRow, 0))
         }
         Qt.callLater(showNext)
         return true
@@ -297,6 +324,7 @@ Item {
         var entries = pending.slice()
         if (current) entries.unshift(current)
         current = null
+        screen.withdraw()
         pending = []
         endPrint()
         archiveTicket = null
@@ -336,7 +364,14 @@ Item {
         if (pageDialog) return pageDialogType === JavaScriptDialogRequest.DialogTypeBeforeUnload
             ? qsTr("Changes you made may not be saved.") : String(current.request.message || "")
         if (current.kind === "certificate") return qsTr("Choose a certificate to identify yourself to %1.").arg(current.origin)
-        if (current.kind === "desktop") return qsTr("Choose what to share with the page at %1.").arg(current.origin)
+        if (current.kind === "desktop")
+            return qsTr("The page at %1 wants to share a screen or window. Choose a source, then check the requesting site.").arg(current.origin)
+        if (current.capture) {
+            const audio = current.request.permissionType === WebEnginePermission.PermissionType.DesktopAudioVideoCapture
+            const source = current.source.screen ? qsTr("Entire screen") : qsTr("Window")
+            return qsTr("Allow %1 to see this source%2? End sharing in the page or close the tab.\n\n%3 · %4")
+                .arg(current.origin).arg(audio ? qsTr(" and hear audio") : "").arg(source).arg(current.source.name)
+        }
         if (fileAccess) {
             if (fileAccess.directory) {
                 if (!fileAccess.write) return qsTr("Allow %1 to read the files in this folder and its subfolders?").arg(current.origin)
@@ -351,6 +386,8 @@ Item {
         return qsTr("Allow %1 to %2?").arg(current.origin).arg(permissionLabel(current.request.permissionType))
     }
     function acceptLabel() {
+        if (current?.kind === "desktop") return qsTr("Continue")
+        if (current?.capture) return current.source.screen ? qsTr("Share screen") : qsTr("Share window")
         if (fileAccess) return fileAccess.write ? qsTr("Allow edits") : qsTr("Allow reading")
         if (signingIn) return qsTr("Sign in")
         if (pageDialog) return pageDialogType === JavaScriptDialogRequest.DialogTypeBeforeUnload ? qsTr("Leave") : qsTr("OK")
@@ -594,6 +631,7 @@ Item {
     }
     FileDialog {
         id: archivePicker
+        parentWindow: root.ownerWindow
         title: qsTr("Save page from %1").arg(root.archiveTicket ? root.originLabel(root.archiveTicket.url) : "")
         fileMode: FileDialog.SaveFile
         nameFilters: [qsTr("Web page, single archive (*.mhtml *.mht)"),
@@ -604,6 +642,7 @@ Item {
     }
     FileDialog {
         id: printPicker
+        parentWindow: root.ownerWindow
         title: root.printTicket ? qsTr("Save page from %1 as PDF").arg(root.printTicket.origin || root.originLabel(root.browser.url)) : qsTr("Save page as PDF")
         fileMode: FileDialog.SaveFile
         nameFilters: [qsTr("PDF files (*.pdf)")]
@@ -630,6 +669,7 @@ Item {
     }
     FileDialog {
         id: filePicker
+        parentWindow: root.ownerWindow
         objectName: "feriaSiteFilePicker"
         title: (fileMode === FileDialog.SaveFile ? qsTr("Save a file for %1") : qsTr("Choose a file for %1"))
             .arg(root.originLabel(root.browser ? root.browser.url : ""))
@@ -638,6 +678,7 @@ Item {
     }
     FolderDialog {
         id: folderPicker
+        parentWindow: root.ownerWindow
         objectName: "feriaSiteFolderPicker"
         title: qsTr("Choose a folder for %1").arg(root.originLabel(root.browser ? root.browser.url : ""))
         onAccepted: root.finishFiles([selectedFolder])
@@ -646,9 +687,10 @@ Item {
     Dialog {
         id: prompt
         objectName: "feriaBrowserPermissionDialog"
-        parent: Overlay.overlay
+        parent: root.ownerWindow?.contentItem || root
         anchors.centerIn: parent
         width: Math.min(500, parent ? parent.width - 32 : 500)
+        height: root.current?.capture && parent ? Math.min(implicitHeight, parent.height - 16) : implicitHeight
         modal: true
         closePolicy: Popup.CloseOnEscape
         title: root.promptTitle()
@@ -662,11 +704,12 @@ Item {
         onOpened: {
             if (dialogInput.visible) { dialogInput.forceActiveFocus(); dialogInput.selectAll() }
             else if (signInUser.visible) signInUser.forceActiveFocus()
-            else if (root.fileAccess) refuse.forceActiveFocus()
+            else if (root.fileAccess || root.current?.capture) refuse.forceActiveFocus()
         }
         contentItem: ColumnLayout {
             spacing: 14
             Text {
+                id: requestMessage
                 objectName: "feriaRequestMessage"
                 Layout.fillWidth: true
                 Layout.maximumHeight: 260
@@ -794,57 +837,13 @@ Item {
                 color: theme.inkDim; font.family: theme.ui
                 wrapMode: Text.Wrap; textFormat: Text.PlainText
             }
-            ScrollView {
+            FeriaScreenPicker {
+                id: picker
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(300, sources.implicitHeight)
-                visible: root.current && root.current.kind === "desktop"
-                Column {
-                    id: sources
-                    width: parent.width
-                    spacing: 6
-                    Repeater {
-                        model: root.current && root.current.kind === "desktop" ? root.current.request.screensModel : null
-                        delegate: Item {
-                            required property int index
-                            required property string display
-                            width: sources.width
-                            height: screenButton.implicitHeight
-                            Account.AccountButton {
-                                id: screenButton
-                                width: parent.width
-                                text: qsTr("Screen: %1").arg(parent.display)
-                                contentItem: Text {
-                                    text: screenButton.text; textFormat: Text.PlainText
-                                    color: theme.ink; font.family: theme.ui; font.pixelSize: 13
-                                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                                    elide: Text.ElideRight
-                                }
-                                onClicked: root.answer(root.current.id, true, "screen", parent.index)
-                            }
-                        }
-                    }
-                    Repeater {
-                        model: root.current && root.current.kind === "desktop" ? root.current.request.windowsModel : null
-                        delegate: Item {
-                            required property int index
-                            required property string display
-                            width: sources.width
-                            height: windowButton.implicitHeight
-                            Account.AccountButton {
-                                id: windowButton
-                                width: parent.width
-                                text: qsTr("Window: %1").arg(parent.display)
-                                contentItem: Text {
-                                    text: windowButton.text; textFormat: Text.PlainText
-                                    color: theme.ink; font.family: theme.ui; font.pixelSize: 13
-                                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                                    elide: Text.ElideRight
-                                }
-                                onClicked: root.answer(root.current.id, true, "window", parent.index)
-                            }
-                        }
-                    }
-                }
+                Layout.fillHeight: true
+                visible: !!entry
+                entry: root.current?.kind === "desktop" ? root.current : null
+                colors: theme
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -873,7 +872,9 @@ Item {
                 Account.AccountButton {
                     objectName: "feriaRequestAccept"
                     Layout.fillWidth: true; implicitWidth: 100
-                    visible: root.current && (root.current.kind === "permission" || !!root.fileAccess || root.pageDialog || root.signingIn)
+                    visible: root.current && (root.current.kind === "permission" || !!picker.entry
+                        || !!root.fileAccess || root.pageDialog || root.signingIn)
+                    enabled: !root.current?.capture || (!requestMessage.truncated && (!picker.entry || !!picker.choice))
                     variant: "primary"; text: root.acceptLabel()
                     onClicked: if (root.current) root.answer(root.current.id, true)
                 }

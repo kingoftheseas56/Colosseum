@@ -42,6 +42,7 @@ Rectangle {
         else if (page.loading) parts.push("Loading")
         else if (page.lifecycleState === WebEngineView.LifecycleState.Frozen) parts.push("Frozen")
         else if (cell.current) parts.push("Current tab")
+        if (page?.screenAccessOrigin) parts.push("Screen access allowed")
         if (page?.audioMuted) parts.push("Muted")
         else if (page?.recentlyAudible) parts.push("Playing audio")
         if (memory) parts.push(memory)

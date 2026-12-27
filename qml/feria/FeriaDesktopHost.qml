@@ -437,6 +437,11 @@ Window {
                 onClicked: host.command("attach")
             }
         }
+        FeriaScreenNotice {
+            strip: host.tabStrip
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+        }
         FeriaBookmarksBar {
             id: bookmarks
             objectName: "feriaWindowBookmarks"

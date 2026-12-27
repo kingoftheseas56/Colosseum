@@ -380,7 +380,8 @@ GridLayout {
                 objectName: "feriaStripTab_" + cell.sessionId
                 variant: "tab"
                 selected: cell.marked || cell.current
-                text: (cell.tab.privateBrowsing ? "Private · " : "") + (cell.tab.pinned ? "Pinned · " : "")
+                text: (cell.view?.screenAccessOrigin ? "Screen access · " : "")
+                    + (cell.tab.privateBrowsing ? "Private · " : "") + (cell.tab.pinned ? "Pinned · " : "")
                     + (cell.tab.tabGroup ? cell.tab.tabGroup + " · " : "")
                     + ((cell.row && cell.row.title) || cell.tab.url || "New tab")
                 Accessible.name: text + (cell.view ? (cell.view.discarded ? " · Unloaded" : "") : " · Loads when selected")

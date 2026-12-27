@@ -335,6 +335,29 @@ Dialog {
                         }
                     }
                     RowLayout {
+                        id: sharing
+                        readonly property var access: panel.valid ? panel.browser?.browserRequests?.screenAccess : null
+                        visible: !!access?.available
+                        Layout.fillWidth: true
+                        LabelText {
+                            text: sharing.access?.allowedOrigin
+                                ? "Screen access was allowed. End sharing in the page or close the tab."
+                                : "Screen or window sharing"
+                        }
+                        ActionButton {
+                            objectName: "feriaAskToShare"
+                            visible: !sharing.access?.allowedOrigin
+                            text: sharing.access?.armed ? "Cancel request" : "Let page ask once"
+                            Accessible.description: "For two minutes, this page can ask to share a screen or window. You choose the source."
+                            onClicked: {
+                                const gate = sharing.access
+                                if (!gate || gate.origin !== panel.origin || !gate.available) return
+                                if (gate.armed) gate.withdraw()
+                                else if (gate.enableOnce()) panel.close()
+                            }
+                        }
+                    }
+                    RowLayout {
                         Layout.fillWidth: true
                         LabelText { text: "Sound"; Layout.preferredWidth: 96 }
                         FeriaBrowserPicker {

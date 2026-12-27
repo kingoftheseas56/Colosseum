@@ -9,6 +9,13 @@ Item {
     Item {
         id: browser
         property bool closingSession: false
+        property string providerId: "browser"
+        property bool temporarySettings: false
+        property bool documentReady: true
+        property bool fullScreenActive: false
+        property bool rendererLost: false
+        property bool secondaryPane: false
+        readonly property string siteOrigin: requests.originLabel(url)
         property url url: "https://page.example/start"
         property string printed: ""
         property string accountSessionId: "session-a"
@@ -132,6 +139,10 @@ Item {
         }
         function init() {
             browser.visible = true; browser.closingSession = false
+            browser.providerId = "browser"; browser.temporarySettings = false
+            browser.secondaryPane = false; browser.documentReady = true
+            browser.fullScreenActive = false; browser.rendererLost = false
+            requests.screenAccess.replaced()
             browser.url = "https://page.example/start"
             requests.cancelPending(); notices.clear()
             downloads.retire(); downloads.profile = profile; downloads.accountStore = store
@@ -201,18 +212,197 @@ Item {
             compare(row.resets, 1); compare(invalid.resets, 0)
             verify(notices.signalArguments[0][0].indexOf("https://page.example:8443") >= 0)
         }
-        function test_desktop_requires_explicit_source_then_navigation_cancels() {
-            var request = {screensModel: screenSources, windowsModel: windowSources, selected: -1, canceled: 0,
+        function desktop() {
+            return {screensModel: screenSources, windowsModel: windowSources, selected: -1, canceled: 0,
                 selectScreen: function(index) { this.selected = index.row },
                 selectWindow: function(index) { this.selected = 10 + index.row },
                 cancel: function() { this.canceled++ }}
+        }
+        function capture(origin, audio) {
+            const p = permission(origin || "https://page.example/")
+            p.permissionType = audio ? WebEnginePermission.PermissionType.DesktopAudioVideoCapture
+                                     : WebEnginePermission.PermissionType.DesktopVideoCapture
+            p.resets = 0
+            p.reset = function() { this.resets++ }
+            return p
+        }
+        function pickerButton(name) {
+            const dialog = findChild(requests, "feriaBrowserPermissionDialog")
+            tryCompare(dialog, "opened", true)
+            waitForRendering(stage)
+            const item = findChild(dialog.contentItem, name)
+            verify(!!item && item.visible, name)
+            return item
+        }
+        function choose(name) {
+            const request = desktop()
+            verify(requests.screenAccess.enableOnce())
             browser.desktopMediaRequested(request)
             compare(request.selected, -1)
+            const accept = pickerButton("feriaRequestAccept")
+            verify(!accept.enabled)
+            const option = pickerButton(name)
+            mouseClick(option)
+            tryCompare(accept, "enabled", true)
+            verify(option.selected)
+            compare(request.selected, -1)
+            waitForRendering(stage)
+            mouseClick(accept)
+            compare(request.canceled, 0)
+            return request
+        }
+        function test_desktop_explicit_source_and_permission_data() {
+            return [{tag:"window", name:"feriaShareWindow_1", row:11, audio:false},
+                    {tag:"display", name:"feriaShareScreen_0", row:0, audio:true}]
+        }
+        function test_desktop_explicit_source_and_permission(data) {
+            const request = choose(data.name)
+            compare(request.selected, data.row)
+            const second = desktop()
+            browser.desktopMediaRequested(second)
+            compare(second.canceled, 1)
+            const p = capture("", data.audio)
+            browser.permissionRequested(p)
+            const allow = pickerButton("feriaRequestAccept")
+            compare(p.granted, 0)
+            verify(requests.promptText().includes("https://page.example"))
+            verify(requests.promptText().includes(data.audio ? "Display 1" : "Meeting window"))
+            compare(requests.promptText().includes("audio"), data.audio)
+            compare(allow.text, data.audio ? "Share screen" : "Share window")
+            mouseClick(allow)
+            compare(p.granted, 1)
+            compare(p.resets, 1)
+            compare(requests.screenAccess.allowedOrigin, "https://page.example")
+            verify(!requests.screenAccess.armed)
+            verify(!requests.screenAccess.enableOnce())
+            const again = capture()
+            browser.permissionRequested(again)
+            compare(again.denied, 1)
+            browser.visible = false
+            browser.url = "https://page.example/meeting#slide"
+            compare(requests.screenAccess.allowedOrigin, "https://page.example")
+            requests.screenAccess.replaced()
+            compare(requests.screenAccess.allowedOrigin, "")
+        }
+        function test_desktop_requires_explicit_source_then_navigation_cancels() {
+            const blocked = desktop()
+            browser.desktopMediaRequested(blocked)
+            compare(blocked.canceled, 1)
+            const unsolicited = capture()
+            browser.permissionRequested(unsolicited)
+            compare(unsolicited.denied, 1)
+            verify(requests.screenAccess.enableOnce())
+            const unpicked = desktop()
+            browser.desktopMediaRequested(unpicked)
             requests.answer(requests.current.id, true, "window", 1)
-            compare(request.selected, 11)
+            compare(unpicked.canceled, 1)
+            compare(unpicked.selected, -1)
+            const request = desktop()
+            verify(requests.screenAccess.enableOnce())
             browser.desktopMediaRequested(request)
+            const stale = requests.current.id
             browser.navigationRequested({isMainFrame: true})
             compare(request.canceled, 1)
+            verify(!requests.answer(stale, true))
+            verify(!requests.screenAccess.armed)
+        }
+        function test_desktop_source_list_in_small_window() {
+            const host = stage.Window.window
+            const size = Qt.size(host.width, host.height)
+            try {
+                host.width = 460; host.height = 380
+                for (let i = 0; i < 16; ++i) windowSources.append({display:"Whiteboard " + i})
+                const request = desktop()
+                verify(requests.screenAccess.enableOnce())
+                browser.desktopMediaRequested(request)
+                const source = pickerButton("feriaShareWindow_17")
+                source.forceActiveFocus()
+                tryCompare(source, "activeFocus", true)
+                keyClick(Qt.Key_Space)
+                const accept = pickerButton("feriaRequestAccept")
+                verify(accept.enabled && source.selected)
+                const prompt = findChild(requests, "feriaBrowserPermissionDialog")
+                const y = source.mapToItem(host.contentItem, 0, 0).y
+                const footer = accept.mapToItem(host.contentItem, 0, 0).y
+                verify(prompt.height <= host.height && y > 0 && y + source.height <= footer)
+                verify(footer + accept.height <= host.height)
+                mouseClick(accept)
+                compare(request.selected, 27)
+            } finally {
+                if (windowSources.count > 2) windowSources.remove(2, windowSources.count - 2)
+                host.width = size.width; host.height = size.height
+            }
+        }
+        function test_desktop_stale_sources() {
+            const request = desktop()
+            verify(requests.screenAccess.enableOnce())
+            browser.desktopMediaRequested(request)
+            const accept = pickerButton("feriaRequestAccept")
+            try {
+                mouseClick(pickerButton("feriaShareWindow_1"))
+                verify(accept.enabled)
+                windowSources.setProperty(1, "display", "Changed title")
+                tryCompare(accept, "enabled", false)
+                mouseClick(pickerButton("feriaShareWindow_0"))
+                verify(accept.enabled)
+                windowSources.move(0, 1, 1)
+                tryCompare(accept, "enabled", false)
+                windowSources.setProperty(0, "display", "Attack\u202Etitle")
+                verify(!pickerButton("feriaShareWindow_0").enabled)
+                mouseClick(pickerButton("feriaShareScreen_1"))
+                verify(accept.enabled)
+                browser.secondaryPane = true
+                compare(request.canceled, 1)
+                compare(request.selected, -1)
+                compare(requests.current, null)
+            } finally {
+                windowSources.setProperty(0, "display", "Document window")
+                windowSources.setProperty(1, "display", "Meeting window")
+            }
+        }
+        function test_desktop_origin_and_document_fences() {
+            const gate = requests.screenAccess
+            browser.url = "http://page.example/"
+            verify(!gate.enableOnce())
+            browser.url = "https://page.example/"
+            for (const key of ["fullScreenActive", "rendererLost", "temporarySettings", "secondaryPane"]) {
+                browser[key] = true
+                verify(!gate.enableOnce(), key)
+                browser[key] = false
+            }
+            browser.providerId = "youtube"
+            verify(!gate.enableOnce())
+            browser.providerId = "browser"
+            const request = choose("feriaShareScreen_1")
+            compare(request.selected, 1)
+            const otherFrame = capture("https://page.example:8443")
+            browser.permissionRequested(otherFrame)
+            compare(otherFrame.denied, 1)
+            verify(!gate.armed)
+            choose("feriaShareWindow_0")
+            const p = capture()
+            browser.permissionRequested(p)
+            const stale = requests.current.id
+            browser.visible = false
+            compare(p.denied, 1)
+            compare(p.granted, 0)
+            verify(!requests.answer(stale, true))
+            compare(gate.allowedOrigin, "")
+        }
+        function test_desktop_escape_and_reorder_while_pressed() {
+            const request = desktop()
+            verify(requests.screenAccess.enableOnce())
+            browser.desktopMediaRequested(request)
+            const source = pickerButton("feriaShareScreen_1")
+            mousePress(source, 10, 10)
+            screenSources.setProperty(1, "display", "Display B")
+            mouseRelease(source, 10, 10)
+            screenSources.setProperty(1, "display", "Display 2")
+            verify(!pickerButton("feriaRequestAccept").enabled)
+            keyClick(Qt.Key_Escape)
+            tryCompare(requests, "current", null)
+            compare(request.canceled, 1)
+            compare(request.selected, -1)
         }
         function test_certificate_is_rejected_with_site_notice() {
             var error = {url: "https://unsafe.example/page", rejected: 0, rejectCertificate: function() { this.rejected++ }}

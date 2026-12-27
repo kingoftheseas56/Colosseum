@@ -16,6 +16,7 @@
 #include <QMimeData>
 #include <QScreen>
 #include <QSettings>
+#include <QStringListModel>
 #include <QHostAddress>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -648,6 +649,13 @@ if (navigator.mediaSession && window.MediaMetadata) {
         engine->rootContext()->setContextProperty("FeriaAccount", m_account);
         engine->rootContext()->setContextProperty("FeriaBrowserPolicy", m_policy);
         engine->rootContext()->setContextProperty("Fixture", this);
+        // Use Qt::DisplayRole and native model indexes, like the desktop
+        // media dialog, without ever enumerating a person's open windows.
+        auto *windows = new QStringListModel({QStringLiteral("Team whiteboard"),
+                                              QStringLiteral("Slides <b>draft</b>")}, engine);
+        auto *displays = new QStringListModel({QStringLiteral("Example display")}, engine);
+        engine->rootContext()->setContextProperty("FixtureWindows", windows);
+        engine->rootContext()->setContextProperty("FixtureDisplays", displays);
         engine->rootContext()->setContextProperty("FixtureUrl",
             QStringLiteral("http://127.0.0.1:%1").arg(m_server.serverPort()));
         switchProfile(QStringLiteral("initial"));
