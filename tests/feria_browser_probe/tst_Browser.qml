@@ -5345,6 +5345,7 @@ Item {
             }
             tryCompare(owner, "pausedCount", 0)
             compare(owner.transfers.length, 2)
+            verify(owner.items[0].path !== owner.items[1].path)
             tryVerify(() => owner.items.every(item => item.speed > 0 && item.estimate.includes("left")), 10000)
             const status = findChild(panel.contentItem, "feriaDownloadStatus_0")
             tryVerify(() => status.text.includes("/s") && status.text.includes("left"))
@@ -5360,6 +5361,35 @@ Item {
             tryVerify(() => owner.items.every(item => item.finished && !item.estimate))
             tryVerify(() => !Fixture.streamingDownloads(), 10000)
             compare(FeriaAccount.browserDownloadHistory.length, 0)
+        }
+        function test_matchingDownloadNames() {
+            function begin(kind, privateMode) {
+                const page = webPage("/page-" + kind, privateMode)
+                const owner = deck.downloadsFor(null)
+                page.profile.downloadPath = Fixture.downloadRoot
+                verify(page.evaluateJavaScript("const a=document.createElement('a'); a.href='/matching-" + kind + "'; a.click()"))
+                tryVerify(() => owner.items.length === 1 && owner.items[0].received > 0, 15000)
+                owner.panelOpen = false
+                return owner.items[0]
+            }
+            const regular = begin("regular", false)
+            const temporary = begin("private", true)
+            compare(regular.name, "matching.txt")
+            verify(!regular.finished && !temporary.finished)
+            Fixture.releaseMatchingDownloads()
+            tryVerify(() => regular.completed && temporary.completed, 15000)
+            verify(regular.path !== temporary.path)
+            compare(temporary.name, "matching (1).txt")
+            function checkFile(item, byte) {
+                const contents = new Uint8Array(Fixture.downloadedContent(item.path))
+                compare(contents.length, 4096)
+                verify(contents.every(value => value === byte.charCodeAt(0)))
+            }
+            checkFile(regular, "R")
+            checkFile(temporary, "P")
+            tryVerify(() => FeriaAccount.browserDownloadHistory.length === 1)
+            compare(FeriaAccount.browserDownloadHistory[0].path, regular.path)
+            compare(deck.activeDownloadPaths().length, 0)
         }
         function test_privateTransferStopsWithProfile() {
             webPage("/regular")

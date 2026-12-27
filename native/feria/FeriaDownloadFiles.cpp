@@ -38,6 +38,55 @@ bool FeriaBrowserPolicy::localFileName(const QString &path)
     return !base.isEmpty() && !base.endsWith('.') && !base.endsWith(' ');
 }
 
+QString FeriaBrowserPolicy::availableDownloadName(const QString &directory, const QString &name,
+                                                 const QStringList &activePaths, bool explicitPath) const
+{
+    const QDir folder(QDir::fromNativeSeparators(directory));
+    if (directory.isEmpty() || name.isEmpty() || name.contains('/') || name.contains('\\')
+        || !localFileName(folder.filePath(name)))
+        return {};
+
+    // Qt 6.11.1 uses target + ".download" until it replaces the target.
+    // Check both names before accepting. The default name may have been
+    // suggested before another page (even in a different profile) started.
+    const auto key = [](QString path) {
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+        return path.normalized(QString::NormalizationForm_C).toCaseFolded();
+#else
+        return path;
+#endif
+    };
+    const auto parent = [](const QDir &dir) {
+        const auto canonical = dir.canonicalPath();
+        return canonical.isEmpty() ? dir.absolutePath() : canonical;
+    };
+    const QDir target(parent(folder));
+    const QString partial = QStringLiteral(".download");
+    QSet<QString> busy;
+    for (const auto &path : activePaths) {
+        const QFileInfo info(QDir::fromNativeSeparators(path));
+        const auto other = key(QDir(parent(info.dir())).filePath(info.fileName()));
+        busy.insert(other);
+        busy.insert(other + partial);
+    }
+
+    const auto dot = name.lastIndexOf('.');
+    const auto stem = dot > 0 ? name.left(dot) : name;
+    const auto extension = dot > 0 ? name.mid(dot) : QString();
+    for (int number = 0; number < 256; ++number) {
+        const auto leaf = number ? stem + " (" + QString::number(number) + ')' + extension : name;
+        const auto path = target.filePath(leaf);
+        const auto candidate = key(path);
+        const QFileInfo file(path), temporary(path + partial);
+        if (!busy.contains(candidate) && !busy.contains(candidate + partial)
+            && !file.isSymLink() && (!file.exists() || (explicitPath && file.isFile()))
+            && !temporary.isSymLink() && !temporary.exists())
+            return leaf;
+        if (explicitPath) break; // never redirect a confirmed Save As
+    }
+    return {};
+}
+
 bool FeriaBrowserPolicy::canOpenDownload(const QString &file) const
 {
     // A remote Content-Type or display name must never grant execution.
@@ -98,7 +147,7 @@ QVariantMap FeriaBrowserPolicy::chooseDownloadTarget(QObject *view, const QStrin
     const QString host = QString::fromLatin1(QUrl::toAce(source.host())).left(160);
     const auto title = (host.isEmpty() ? tr("Save download") : tr("Save download from %1").arg(host)).toStdWString();
     dialog->SetTitle(title.c_str());
-    // Qt has already resolved a name collision in its default directory.
+    // Suggest Qt's name. Check for live transfers after the dialog returns.
     const QString leaf = QFileInfo(QDir::fromNativeSeparators(name)).fileName();
     if (!leaf.isEmpty() && !leaf.contains(':') && !leaf.contains(QChar::Null))
         dialog->SetFileName(leaf.toStdWString().c_str());

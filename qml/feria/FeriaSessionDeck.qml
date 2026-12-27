@@ -177,8 +177,12 @@ Item {
     signal message(string sessionId, string text)
     signal offlineRequested(url file)
 
+    function activeDownloadPaths() {
+        return regularDownloads.activePaths().concat(privateDownloads.activePaths())
+    }
     FeriaBrowserDownloads {
         id: regularDownloads
+        downloadPaths: deck.activeDownloadPaths
         policy: deck.policy
         foreground: deck.displayed && !!deck.activeEntry && !deck.activeEntry.descriptor.privateBrowsing
         offlineAvailable: foreground && deck.activeEntry?.descriptor.providerId === "browser"
@@ -190,6 +194,7 @@ Item {
     }
     FeriaBrowserDownloads {
         id: privateDownloads
+        downloadPaths: deck.activeDownloadPaths
         policy: deck.policy
         foreground: deck.displayed && !!deck.activeEntry && !!deck.activeEntry.descriptor.privateBrowsing
         offlineAvailable: foreground && deck.activeEntry?.descriptor.providerId === "browser"

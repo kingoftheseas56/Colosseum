@@ -41,6 +41,8 @@ public:
     Q_INVOKABLE QVariantMap rendererSample(QObject *view) const;
     Q_INVOKABLE QVariantMap chooseDownloadTarget(QObject *view, const QString &directory,
                                                 const QString &name, const QUrl &source);
+    Q_INVOKABLE QString availableDownloadName(const QString &directory, const QString &name,
+                                              const QStringList &activePaths, bool explicitPath) const;
     Q_INVOKABLE bool canOpenDownload(const QString &path) const;
     Q_INVOKABLE bool openDownload(const QString &path, bool folder) const;
     Q_INVOKABLE QVariantMap openLocalDocument(QObject *surface, const QUrl &file) const;

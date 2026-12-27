@@ -512,6 +512,19 @@ if (navigator.mediaSession && window.MediaMetadata) {
                         socket->disconnectFromHost();
                         return;
                     }
+                    if (path == "/matching-regular" || path == "/matching-private") {
+                        // Keep both requests alive until the browser has accepted both
+                        // targets. Different payloads detect clobbered or mixed files.
+                        const QByteArray block(2048, path == "/matching-regular" ? 'R' : 'P');
+                        socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+                            "Content-Disposition: attachment; filename=matching.txt\r\n"
+                            "Content-Length: 4096\r\nConnection: close\r\n\r\n" + block);
+                        connect(this, &FeriaRuntimeFixture::releaseMatchingDownloads, socket, [socket, block] {
+                            socket->write(block);
+                            socket->disconnectFromHost();
+                        }, Qt::SingleShotConnection);
+                        return;
+                    }
                     if (path == "/stream-download") {
                         // A measured, finite transfer. Stopping a private
                         // profile must disconnect long before all bytes arrive.
@@ -639,6 +652,8 @@ if (navigator.mediaSession && window.MediaMetadata) {
             QStringLiteral("http://127.0.0.1:%1").arg(m_server.serverPort()));
         switchProfile(QStringLiteral("initial"));
     }
+signals:
+    void releaseMatchingDownloads();
 private:
     QTemporaryDir m_temp;
     std::unique_ptr<QTemporaryDir> m_editFolder;

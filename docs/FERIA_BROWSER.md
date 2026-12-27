@@ -173,6 +173,7 @@ Use **Ctrl+F**, **F3**, zoom and **Ctrl+W** in offline view. To read a PDF, use 
 - **Ctrl+H** searches local visits. Use the date filters or a site name to narrow the list, then remove individual visits or a selection.
 - **Ctrl+J** opens downloads. Filter by file kind or search a filename or host. [Pause, resume or cancel](https://support.google.com/chrome/answer/95759?hl=en&co=GENIE.Platform%3DDesktop) when the engine permits it. Removing an entry leaves the file on disk.
 - In Settings, choose a writable local download folder. On Windows you can ask where to save each download. Open supported media, books, images, text and PDF files explicitly. Use **Open folder** for other file types.
+- If two pages suggest the same name, automatic downloads use a numbered alternative. Feria checks existing files plus active transfers in both regular and private browsing before accepting each download. With **Save As**, choose another name if a transfer is already using the path.
 
 For [automatic downloads](https://support.google.com/chrome/answer/95759?hl=en&co=GENIE.Platform%3DDesktop), Feria allows one file in a new tab. Opening an address, clicking, tapping or pressing Enter or Space on the page allows one more. Download commands in the page menu also work. A website cannot grant itself another download by simulating a click.
 

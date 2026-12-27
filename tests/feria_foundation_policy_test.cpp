@@ -28,6 +28,38 @@ private slots:
             Q_RETURN_ARG(bool, repaired), Q_ARG(QObject *, &view));
         QVERIFY(repaired);
     }
+    void concurrentDownloadTargets() {
+        FeriaBrowserPolicy policy;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto choose = [&](const QString &name, const QStringList &active = {}, bool chosen = false) {
+            return policy.availableDownloadName(dir.path(), name, active, chosen);
+        };
+        const QStringList active{dir.filePath("file.txt")};
+        QCOMPARE(choose("file.txt", {}), "file.txt");
+        QCOMPARE(choose("file.txt", active), "file (1).txt");
+        QVERIFY(choose("file.txt", active, true).isEmpty());
+        QVERIFY(choose("file.txt.download", active, true).isEmpty());
+        QVERIFY(choose("file.txt", {dir.filePath("file.txt.download")}, true).isEmpty());
+        QCOMPARE(choose(".notes", {dir.filePath(".notes")}), ".notes (1)");
+        QCOMPARE(choose("report", {dir.filePath("report")}), "report (1)");
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+        QCOMPARE(choose("FILE.TXT", active), "FILE (1).TXT");
+#endif
+        QFile previous(dir.filePath("file (1).txt"));
+        QVERIFY(previous.open(QIODevice::WriteOnly));
+        previous.close();
+        QFile temp(dir.filePath("file (2).txt.download"));
+        QVERIFY(temp.open(QIODevice::WriteOnly));
+        temp.close();
+        QCOMPARE(choose("file.txt", active), "file (3).txt");
+        QCOMPARE(choose("file (1).txt", {}, true), "file (1).txt");
+        QVERIFY(choose("file (2).txt", {}, true).isEmpty());
+        QVERIFY(choose("../escape").isEmpty());
+        QVERIFY(choose("sub\\file.txt").isEmpty());
+        QVERIFY(choose("").isEmpty());
+        QVERIFY(choose("bad.").isEmpty());
+    }
     void downloadOpenBoundary() {
         FeriaBrowserPolicy policy;
         QTemporaryDir dir;

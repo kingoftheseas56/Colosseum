@@ -19,6 +19,10 @@ Item {
     property var accountStore: null
     property var policy: null
     property bool choosingDestination: false
+    property var downloadPaths: activePaths
+    function activePaths() {
+        return items.filter(entry => !entry.finished).map(entry => entry.path)
+    }
     property bool privateBrowsing: false
     // Native lifecycle owner, supplied by the session deck. Each download of a
     // registered profile holds a work ticket against that profile, so the
@@ -205,8 +209,8 @@ Item {
     }
     function receive(request) {
         if (!active || choosingDestination) { request.cancel(); return }
-        // Unaccepted requests disappear at the end of this signal. Qt resolves
-        // collisions in the default folder. An optional Windows picker returns
+        // Unaccepted requests disappear at the end of this signal.
+        // An optional Windows picker returns
         // synchronously while a work ticket keeps the original profile alive.
         var view = request.view
         if (!request.isSavePageDownload && view && typeof view.allowNextDownload === "function"
@@ -224,6 +228,7 @@ Item {
         var work = runtime && runtime.hasProfile(profile) ? runtime.admitProfileWork(profile, "download") : -1
         if (work === 0) { request.cancel(); return } // the profile is leaving
         const options = accountStore && accountStore.browserPreferences
+        let chosen = !!request.isSavePageDownload
         if (Qt.platform.os === "windows" && options && options.askDownloadLocation === true
                 && !request.isSavePageDownload) {
             const owner = profile, account = accountStore, generation = account.browserGeneration
@@ -249,6 +254,21 @@ Item {
             }
             request.downloadDirectory = result.directory
             request.downloadFileName = result.name
+            chosen = true
+        }
+        // Recheck both profiles after the picker. Inserting the live entry
+        // before accept() reserves the name until this request finishes.
+        if (policy && policy.availableDownloadName) {
+            const name = policy.availableDownloadName(request.downloadDirectory,
+                request.downloadFileName, downloadPaths(), chosen)
+            if (name && !chosen && name !== request.downloadFileName)
+                request.downloadFileName = name
+            if (!name || request.downloadFileName !== name) {
+                request.cancel()
+                if (work > 0) runtime.releaseWork(work)
+                showReceipt(view, qsTr("This download path is unavailable or in use. Try another name or folder."))
+                return
+            }
         }
         var token = !privateDownload && sessionId.length && visitToken.length && accountStore
             && typeof accountStore.authorizeBrowserDownload === "function"
