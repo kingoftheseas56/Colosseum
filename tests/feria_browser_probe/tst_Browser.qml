@@ -1376,6 +1376,21 @@ Item {
             tryCompare(menu(), "opened", true)
             compare(picker.currentIndex, 0)
             verify(!tool("feriaRecentTabsFirst").selected)
+            // Changing section leaves the list even though the menu stays open.
+            resize(1060, 720)
+            const recent = tool("feriaRecentTabsFirst")
+            mouseClick(recent)
+            tryCompare(recent, "selected", true)
+            picker.currentIndex = 2
+            tryCompare(list, "count", 1)
+            mouseClick(tool("feriaBrowserSettingsSection"))
+            tryCompare(menu(), "section", "settings")
+            tryCompare(picker, "currentIndex", 0)
+            verify(!recent.selected)
+            mouseClick(tool("feriaBrowserTabsSection"))
+            tryCompare(menu(), "section", "tabs")
+            tryCompare(list, "count", 3)
+            compare(menu().filteredTabs.map(row => row.id), menu().tabRows.map(row => row.id))
         }
         function test_duplicateReview() {
             const waiting = deck.openWebTab(false, false, FixtureUrl + "/copy", "Other")

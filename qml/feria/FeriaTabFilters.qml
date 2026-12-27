@@ -11,6 +11,7 @@ RowLayout {
     required property var deck
     required property var rows
     required property var matches
+    required property bool listActive
     signal closeCopies(var picks)
     property bool recentFirst: false
     property string workspace: deck?.activeWorkspace || ""
@@ -51,6 +52,9 @@ RowLayout {
         const next = selected.filter(pick => pick.id !== item.id)
         picks = isPicked(item) ? next : next.concat([item])
     }
+    // Clear the controls when leaving the open-tab list. Jumping straight
+    // to a service's settings never needs to initialize or reset them.
+    onListActiveChanged: if (!listActive) reset()
     function reset() {
         mode.currentIndex = 0
         picks = []

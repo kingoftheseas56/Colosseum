@@ -38,7 +38,6 @@ Dialog {
     }
     onClosedRowsChanged: if (!closedRows.length) showingClosed = false
     function switchList() {
-        tabFilters.reset()
         showingClosed = !showingClosed
         editingTab = ""
         tabSearch.clear()
@@ -211,7 +210,8 @@ Dialog {
     }
     function openSection(nextSection) {
         searchingTabs = false
-        tabFilters.reset()
+        // Reopening Tabs in compact view keeps the same list active.
+        if (nextSection === "tabs" && tabFilters.listActive) tabFilters.reset()
         showingClosed = false
         section = nextSection === "groups" && groupsAvailable ? "groups"
             : ["tabs", "bookmarks", "history", "settings"].indexOf(nextSection) >= 0 ? nextSection : "tabs"
@@ -374,7 +374,6 @@ Dialog {
     onSectionChanged: {
         if (bulk) bulk.reset()
         searchingTabs = false
-        if (tabFilters) tabFilters.reset()
         showingClosed = false
         cancelEdit()
         editingTab = ""
@@ -386,7 +385,6 @@ Dialog {
     onClosed: {
         pendingSearch = null
         settingSearch.reset()
-        tabFilters.reset()
         tabRows = []
         switchTo = ""
         cancelEdit()
@@ -709,6 +707,7 @@ Dialog {
                 }
                 FeriaTabFilters {
                     id: tabFilters
+                    listActive: root.visible && root.section === "tabs" && !root.showingClosed
                     workspace: root.workspace
                     allowDuplicates: !root.windowEntry
                     Layout.fillWidth: true
