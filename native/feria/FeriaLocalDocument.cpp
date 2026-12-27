@@ -1,5 +1,5 @@
 #include "FeriaBrowserPolicy.h"
-#include "FeriaPdfSheet.h"
+#include "FeriaImagePreview.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -83,7 +83,7 @@ public:
         if (size.isEmpty() || !std::isfinite(size.width()) || !std::isfinite(size.height())
             || size.width() / size.height() > 256 || size.height() / size.width() > 256) return {};
         if (!m_sheet) {
-            m_sheet = new FeriaPdfSheet(host);
+            m_sheet = new FeriaImagePreview(host);
             m_sheet->setZ(-1);
         }
         m_wanted = page;
@@ -121,7 +121,7 @@ private:
     QPdfDocument m_document;
     QPdfSearchModel m_search;
     QPdfPageRenderer m_renderer;
-    QPointer<FeriaPdfSheet> m_sheet;
+    QPointer<FeriaImagePreview> m_sheet;
     int m_wanted = -1;
     bool m_busy = false;
 };

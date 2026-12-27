@@ -103,6 +103,16 @@ private:
                 "of newspapers all the way from the city. We traded our last apples for a copy "
                 "and read it on the slow journey across the water.</p>"
                 "</article></main><a href=/edition>Next</a> <a href=/download>Download</a></html>";
+        } else if (line == "GET /panorama HTTP/1.1") {
+            header += "Content-Type: text/html; charset=utf-8\r\n";
+            body = "<!doctype html><html><style>body{height:258vh;margin:0;"
+                   "background:linear-gradient(#fcb,#57a)}</style><h1>Harbour map</h1>"
+                   "<script>let atTop=false;"
+                   "addEventListener('load',()=>{scrollTo(0,200);document.title='Harbour map'});"
+                   "addEventListener('scroll',()=>{"
+                   "if(scrollY<1)atTop=true;"
+                   "if(atTop&&Math.abs(scrollY-200)<1)document.title='Map position restored'});"
+                   "</script></html>";
         } else if (line == "GET /media HTTP/1.1") {
             // Local silence with a real media clock. Publish observed events
             // as the document title so the journey checks the underlying tab.

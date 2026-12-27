@@ -2471,6 +2471,130 @@ Item {
             verify(!FeriaAccount.searchBrowserHistory("private-code").length)
         }
         function capture() { return findChild(host(), "feriaPageCapture") }
+        function test_captureFullPage_data() {
+            return [{tag:"normal", zoom:1}, {tag:"zoomed", zoom:1.5}]
+        }
+        function test_captureFullPage(data) {
+            const page = webPage("/big-shot")
+            const ratio = js(page, "window.devicePixelRatio")
+            page.zoomFactor = data.zoom
+            tryVerify(() => Math.abs(js(page, "devicePixelRatio") - ratio * data.zoom) < 0.01, 10000)
+            const scale = js(page, `document.body.innerHTML = ''
+                document.body.style.cssText = "margin:0;width:1820px;height:1830px;position:relative;background:#bc2030"
+                for (let band = 1; band < 6; ++band) {
+                    const section = document.createElement("div")
+                    section.style.cssText = "position:absolute;width:910px;height:610px;left:"
+                        + (band % 2 * 910) + "px;top:" + (Math.floor(band / 2) * 610)
+                        + "px;background:rgb(" + (20 * band) + ", 30, " + (30 + band) + ")"
+                    document.body.appendChild(section)
+                }
+                scrollTo(280, 320)
+                window.devicePixelRatio`)
+            tryVerify(() => js(page, "scrollY===320 && scrollX===280"))
+            const panel = capture()
+            verify(panel.begin())
+            tryVerify(() => panel.opened && panel.ready, 12000)
+            const button = findChild(panel.contentItem, "feriaCaptureFullPage")
+            verify(button.enabled)
+            verify(!panel.job.beginDocument(6000, 4100))
+            verify(!panel.job.beginDocument(0, 1))
+            verify(panel.job.beginDocument(70, 34))
+            verify(!panel.job.grabTile(Qt.rect(0, 0, 32, 32), Qt.point(2, 0)))
+            verify(!panel.job.grabTile(Qt.rect(0, 0, 70, 36), Qt.point(0, 0)))
+            verify(!panel.job.showDocument(findChild(panel.contentItem, "feriaCaptureDocument")))
+            panel.job.cancelDocument()
+            waitForRendering(stage)
+            mouseClick(button)
+            tryVerify(() => panel.scrolling || panel.full || !!panel.problem)
+            tryVerify(() => panel.ready && !panel.scrolling, 32000)
+            verify(panel.full, panel.problem)
+            compare(panel.pixelWidth, Math.round(1820 * scale))
+            compare(panel.pixelHeight, Math.round(1830 * scale))
+            tryVerify(() => js(page, "scrollY===320 && scrollX===280"))
+            const area = findChild(panel.contentItem, "feriaCaptureArea")
+            tryVerify(() => area.width > 300 && area.height > 300)
+            waitForRendering(stage)
+            shot("capture-full-" + data.tag)
+            // QuickTest's grab of an overlay child can include the wrong
+            // window-frame offset. Sample the actual mapped pixels in the window.
+            const image = grabImage(stage)
+            for (let band = 0; band < 6; ++band) {
+                for (const y of [0.06, 0.5, 0.94]) {
+                    const p = area.mapToItem(stage, area.width * (0.25 + 0.5 * (band % 2)),
+                        area.height * (y + Math.floor(band / 2)) / 3)
+                    const px = Math.round(p.x * image.width / stage.width)
+                    const py = Math.round(p.y * image.height / stage.height)
+                    compare(image.red(px, py), band ? 20 * band : 188, "band " + band + " at " + y)
+                }
+            }
+            mouseDrag(area, 20, 40, 100, 120)
+            tryCompare(panel, "cropped", true)
+            verify(panel.selection.height < panel.pixelHeight / 2)
+            keyClick(Qt.Key_A, Qt.ControlModifier)
+            tryCompare(panel, "cropped", false)
+            const path = Fixture.downloadRoot + "/whole.png"
+            verify(panel.save(encodeURI("file:///" + path)))
+            tryCompare(panel, "visible", false)
+            const bytes = new Uint8Array(Fixture.downloadedContent(path))
+            compare(bytes[18] * 256 + bytes[19], Math.round(1820 * scale))
+            compare(bytes[22] * 256 + bytes[23], Math.round(1830 * scale))
+        }
+        function test_captureStop() {
+            const page = webPage("/long-private", true)
+            const panel = capture()
+            verify(js(page, "document.body.style.height='60000px'; scrollTo(0,310); true"))
+            tryVerify(() => js(page, "scrollY===310"))
+            verify(panel.begin())
+            tryVerify(() => panel.opened && panel.ready, 10000)
+            const button = findChild(panel.contentItem, "feriaCaptureFullPage")
+            const original = panel.pixelHeight
+            mouseClick(button)
+            tryVerify(() => panel.problem.includes("too large"), 8000)
+            verify(!panel.full && panel.ready)
+            compare(panel.pixelHeight, original)
+            verify(js(page, "document.body.style.height='7840px'; true"))
+            mouseClick(button)
+            tryVerify(() => panel.scrolling && js(page, "scrollY!==310"), 8000)
+            waitForRendering(stage)
+            mouseClick(button)
+            tryVerify(() => !panel.scrolling && panel.ready && panel.problem.includes("stopped"))
+            compare(panel.pixelHeight, original)
+            tryVerify(() => js(page, "scrollY===310"))
+            mouseClick(button)
+            tryVerify(() => panel.scrolling && js(page, "scrollY!==310"), 8000)
+            verify(js(page, "document.body.style.height='8001px';true"))
+            tryVerify(() => panel.ready && panel.problem.includes("changed size"), 12000)
+            tryVerify(() => js(page, "scrollY===310"))
+            mouseClick(button)
+            tryVerify(() => panel.scrolling && js(page, "scrollY!==310"), 8000)
+            keyClick(Qt.Key_Escape)
+            tryCompare(panel, "visible", false)
+            tryVerify(() => js(page, "scrollY===310"))
+            compare(panel.job, null)
+        }
+        function test_captureInterruption() {
+            const page = webPage("/capture-interruption", true)
+            const panel = capture()
+            verify(js(page, "document.body.style.height='5820px'; scrollTo(0,245); true"))
+            tryVerify(() => js(page, "scrollY===245"))
+            verify(panel.begin())
+            tryVerify(() => panel.opened && panel.ready, 10000)
+            mouseClick(findChild(panel.contentItem, "feriaCaptureFullPage"))
+            tryVerify(() => panel.scrolling && js(page, "scrollY!==245"), 8000)
+            verify(deck.navigateSession(Sessions.activeId, FixtureUrl + "/replacement"))
+            tryCompare(panel, "visible", false)
+            tryVerify(() => page.documentReady && !page.loading && String(page.url) === FixtureUrl + "/replacement", 15000)
+            compare(panel.job, null)
+            compare(panel.owner, null)
+            compare(panel.scrolling, false)
+            compare(js(page, "scrollY"), 0)
+            verify(page.changeSite(page.siteOrigin, FeriaAccount.browserGeneration, {noScripts:true}))
+            verify(panel.begin())
+            tryVerify(() => panel.opened && panel.ready, 10000)
+            verify(!findChild(panel.contentItem, "feriaCaptureFullPage").enabled)
+            panel.close()
+            tryCompare(panel, "visible", false)
+        }
         function test_captureViewport() {
             const page = webPage("/screenshot")
             verify(js(page, "document.body.innerHTML=''; document.body.style.background='#127344'; true"))

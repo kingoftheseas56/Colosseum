@@ -4,12 +4,12 @@
 #include <QPainter>
 #include <QQuickPaintedItem>
 
-// Shared by the browser's print preview and offline PDF reader. Keep one
-// rendered page in memory, without a temporary file or global image cache.
-class FeriaPdfSheet final : public QQuickPaintedItem
+// Shared by print preview, local documents and scrolling screenshots.
+// Never requires a temporary file or a global image cache.
+class FeriaImagePreview final : public QQuickPaintedItem
 {
 public:
-    explicit FeriaPdfSheet(QQuickItem *host) : QQuickPaintedItem(host)
+    explicit FeriaImagePreview(QQuickItem *host) : QQuickPaintedItem(host)
     {
         setSize(host->size());
         connect(host, &QQuickItem::widthChanged, this, [this, host] { setWidth(host->width()); });

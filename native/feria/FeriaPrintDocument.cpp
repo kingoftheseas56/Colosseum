@@ -1,5 +1,5 @@
 #include "FeriaBrowserPolicy.h"
-#include "FeriaPdfSheet.h"
+#include "FeriaImagePreview.h"
 
 #include <QBuffer>
 #include <QDir>
@@ -148,7 +148,7 @@ public:
                 || !host->window() || host->window() != view->window()) return {};
         if (m_sheet && m_sheet->parentItem() != host) return {};
         if (!m_sheet) {
-            m_sheet = new FeriaPdfSheet(host);
+            m_sheet = new FeriaImagePreview(host);
             m_sheet->setParent(this);
         }
         return m_sheet->setImage(renderPage(m_document, page - 1, QSize(1400, 1600)));
@@ -239,7 +239,7 @@ private:
     qint64 m_work;
     QBuffer m_buffer;
     QPdfDocument m_document;
-    QPointer<FeriaPdfSheet> m_sheet;
+    QPointer<FeriaImagePreview> m_sheet;
     bool m_busy = false;
     QStringList m_devices;
 };

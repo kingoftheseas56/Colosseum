@@ -27,7 +27,10 @@ Dialog {
     readonly property bool current: !!(available && page === owner && deck.accountStore
         && generation === deck.accountStore.browserGeneration && documentId === page.navigationGeneration
         && address === String(page.url))
-    readonly property bool ready: !!(current && job && !job.failed && preview.status === Image.Ready)
+    readonly property bool ready: !!(current && job && !job.failed && !scroll.running && preview.status === Image.Ready)
+    readonly property bool full: !!job?.fullPage
+    readonly property bool scrolling: scroll.running
+    FeriaScrollCapture { id: scroll; panel: pane; surface: documentImage }
     readonly property int pixelWidth: ready ? job.pixels.width : 0
     readonly property int pixelHeight: ready ? job.pixels.height : 0
     readonly property rect entire: Qt.rect(0, 0, pixelWidth, pixelHeight)
@@ -54,6 +57,7 @@ Dialog {
         problem = ""
     }
     function release() {
+        scroll.abort("")
         if (picker.visible) picker.close()
         const old = job
         job = null
@@ -83,6 +87,7 @@ Dialog {
     // Drop the pixels immediately when the source page changes. This also
     // invalidates any return from a native file chooser opened by this preview.
     onCurrentChanged: if (!current && job) {
+        scroll.abort("")
         const old = job
         job = null
         old.discard()
@@ -103,7 +108,7 @@ Dialog {
     }
     Timer {
         interval: 10000
-        running: pane.visible && !pane.ready && !!pane.job && !pane.job.failed
+        running: pane.visible && !pane.ready && !scroll.running && !!pane.job && !pane.job.failed
         onTriggered: if (!pane.ready) { pane.close(); pane.message("Couldn’t capture the visible page.") }
     }
     Dialogs.FileDialog {
@@ -151,6 +156,20 @@ Dialog {
                 text: pane.owner ? pane.owner.siteOrigin : ""
                 color: theme.inkDim
             }
+            Action {
+                objectName: "feriaCaptureFullPage"
+                text: scroll.running ? "Stop" : pane.full ? "Visible area" : "Full page"
+                enabled: scroll.running || (pane.ready && (pane.full || !!pane.owner?.settings.javascriptEnabled))
+                Accessible.description: "Scroll through this page, then restore your position. Requires JavaScript."
+                ToolTip.visible: hovered
+                ToolTip.text: !enabled ? "Requires JavaScript and a loaded page."
+                    : pane.full ? "Return to your original screenshot" : "Scroll through this page, then restore your position"
+                onClicked: {
+                    if (scroll.running) scroll.abort("Full-page capture stopped.")
+                    else if (pane.full) { pane.resetSelection(); pane.job.cancelDocument(); area.forceActiveFocus() }
+                    else scroll.start()
+                }
+            }
             Label {
                 objectName: "feriaCaptureDimensions"
                 visible: pane.ready
@@ -168,15 +187,24 @@ Dialog {
                 objectName: "feriaCapturePreview"
                 anchors.fill: parent
                 fillMode: Image.PreserveAspectFit
+                visible: !pane.full && !scroll.running
                 cache: false
                 source: pane.job ? pane.job.preview : ""
+            }
+            Item {
+                id: documentImage
+                objectName: "feriaCaptureDocument"
+                anchors.fill: parent
+                visible: pane.full && !scroll.running
+                readonly property real fit: Math.min(width / Math.max(1, pane.pixelWidth),
+                                                    height / Math.max(1, pane.pixelHeight))
             }
             Item {
                 id: area
                 objectName: "feriaCaptureArea"
                 visible: pane.ready
-                width: preview.paintedWidth
-                height: preview.paintedHeight
+                width: pane.full ? documentImage.fit * pane.pixelWidth : preview.paintedWidth
+                height: pane.full ? documentImage.fit * pane.pixelHeight : preview.paintedHeight
                 anchors.centerIn: preview
                 clip: true
                 Accessible.name: "Drag to select a region. Shift and arrow keys resize. Arrows move. Ctrl+A resets."
@@ -243,7 +271,7 @@ Dialog {
             Label {
                 anchors.centerIn: parent
                 visible: !pane.ready
-                text: (pane.job && pane.job.failed) || preview.status === Image.Error
+                text: scroll.running ? scroll.progress : (pane.job && pane.job.failed) || preview.status === Image.Error
                     ? "Couldn’t capture this page." : "Capturing page…"
             }
         }
@@ -251,7 +279,8 @@ Dialog {
             Layout.fillWidth: true
             color: theme.inkDim
             wrapMode: Text.Wrap
-            text: pane.problem || (pane.page && pane.page.temporarySettings
+            text: pane.problem || (scroll.running ? "Scrolling the page. Fixed headers or moving objects can appear more than once."
+                : pane.page && pane.page.temporarySettings
                 ? "Private tab. Saved images and clipboard copies can remain after closing."
                 : "Drag to crop. Use Shift and arrows to resize, or arrows to move the selection.")
         }
