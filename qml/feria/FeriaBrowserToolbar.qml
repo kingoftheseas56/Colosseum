@@ -36,27 +36,6 @@ Item {
     readonly property int addressHeight: addressOpen && !addressDock ? addressPanel.height : 0
     signal newTabRequested(string address, bool foreground)
     signal tabRequested(string id)
-    property var addressTabs: null
-    // A focused Qt Quick popup can prevent the window's Shortcut objects
-    // from receiving tab keys. Only accept targets in this host's strip.
-    function switchFromAddress(key, modifiers) {
-        if (!addressOpen || !addressTabs?.length) return false
-        const rows = addressTabs
-        const current = rows.findIndex(row => row.id === sourceId)
-        if (current < 0) return false
-        let index
-        if (modifiers === Qt.ControlModifier && key >= Qt.Key_1 && key <= Qt.Key_9)
-            index = key === Qt.Key_9 ? rows.length - 1 : key - Qt.Key_1
-        else if (modifiers === Qt.ControlModifier && (key === Qt.Key_Tab || key === Qt.Key_PageDown))
-            index = (current + 1) % rows.length
-        else if ((modifiers === Qt.ControlModifier && key === Qt.Key_PageUp)
-                || (modifiers === (Qt.ControlModifier | Qt.ShiftModifier)
-                    && (key === Qt.Key_Tab || key === Qt.Key_Backtab)))
-            index = (current + rows.length - 1) % rows.length
-        else return false
-        if (rows[index] && current !== index) tabRequested(rows[index].id)
-        return true
-    }
     readonly property bool popupOpen: addressOpen || historyPopup.visible
     readonly property bool addressOpen: addressPanel.visible
     signal backRequested()
@@ -215,8 +194,15 @@ Item {
         height: 2 * padding + addressEditor.inputHeight + addressEditor.extraHeight
         padding: inlineEditing ? 4 : 8
         focus: true
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+        // Qt blocks every window shortcut behind a CloseOnEscape popup.
+        // The editor already handles Escape. Keep the address field modeless.
+        closePolicy: Popup.CloseOnPressOutsideParent
         onClosed: addressEditor.clear()
+        Connections {
+            target: addressPanel.visible ? root.sourceBrowser?.pageTools || null : null
+            ignoreUnknownSignals: true
+            function onFocusFindRequested() { root.hideAddress() }
+        }
         background: Rectangle {
             radius: root.dock && !root.addressDock ? 0 : 12
             color: theme.biblioWashTop

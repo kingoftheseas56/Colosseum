@@ -7907,6 +7907,49 @@ Item {
             verify(!findChild(host(), "feriaAddressCompletion").visible)
             keyClick(Qt.Key_Escape)
         }
+        function test_addressShellKeys_data() {
+            return [{tag:"main", desk:false}, {tag:"window", desk:true}]
+        }
+        function test_addressShellKeys(data) {
+            const desk = data.desk ? detachedPage("/one", false) : null
+            const page = data.desk ? desk.page : webPage("/one")
+            const navigation = data.desk ? findChild(desk.contentItem, "feriaWindowToolbar") : null
+            const field = data.desk ? findChild(findChild(navigation, "feriaBrowserAddressPanel").contentItem,
+                "feriaBrowserAddress") : address()
+            function edit() {
+                keyClick(Qt.Key_L, Qt.ControlModifier)
+                tryCompare(field, "activeFocus", true)
+                field.text = "unsubmitted"
+            }
+            page.forceActiveFocus()
+            tryCompare(page, "activeFocus", true)
+            edit()
+            keyClick(Qt.Key_K, Qt.ControlModifier)
+            tryCompare(field, "text", "? ")
+            keyClick(Qt.Key_F2)
+            tryCompare(field, "text", "> ")
+            keyClick(Qt.Key_Escape)
+            tryCompare(field, "visible", false)
+            edit()
+            keyClick(Qt.Key_F, Qt.ControlModifier)
+            tryCompare(page.pageTools, "findOpen", true)
+            tryCompare(field, "visible", false)
+            const find = findChild(data.desk ? desk.contentItem : host(), "feriaFindInput")
+            tryCompare(find, "activeFocus", true)
+            keyClick(Qt.Key_Escape)
+            tryCompare(page.pageTools, "findOpen", false)
+            const before = Sessions.browsers().length
+            edit()
+            keyClick(Qt.Key_T, Qt.ControlModifier)
+            tryVerify(() => Sessions.browsers().length === before + 1)
+            tryCompare(data.desk ? desk : host(), data.desk ? "blank" : "newWebTab", true)
+            edit()
+            keyClick(Qt.Key_W, Qt.ControlModifier)
+            tryVerify(() => Sessions.browsers().length === before)
+            tryVerify(() => (data.desk ? desk.page : deck.activeBrowser) === page)
+            tryCompare(field, "visible", false)
+            compare(String(page.url), FixtureUrl + "/one")
+        }
         function test_switchFromAddress_data() { return [{tag:"web", web:true}, {tag:"service", web:false}] }
         function test_switchFromAddress(data) {
             if (data.web) webPage("/first")

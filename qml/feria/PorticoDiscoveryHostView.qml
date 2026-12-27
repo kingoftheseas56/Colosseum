@@ -1020,7 +1020,6 @@ Item {
             }
             FeriaBrowserToolbar {
                 id: navigationBar
-                addressTabs: addressOpen && root.browserShortcuts ? tabStrip.records : null
                 commands: root.webTab ? quickCommands : null
                 compact: strip.width < 720
                 Layout.preferredWidth: implicitWidth

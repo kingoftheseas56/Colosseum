@@ -317,7 +317,6 @@ Window {
                 visible: !host.floating || addressOpen
                 commands: host.tabbed ? host.actions?.commands || null : null
                 objectName: "feriaWindowToolbar"
-                addressTabs: addressOpen && host.canSwitch ? strip.records : null
                 siteWindowMode: host.compactSite
                 showHome: host.siteWindow || !!host.actions
                 onHomeRequested: host.appHome()

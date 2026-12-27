@@ -237,12 +237,11 @@ FocusScope {
                 root.updateSuggestions()
             }
         }
-        Keys.onPressed: function(event) {
-            if (!root.start && !address.inputMethodComposing && (event.modifiers & Qt.ControlModifier)
-                    && root.toolbar.switchFromAddress(event.key, event.modifiers)) {
+        Keys.onShortcutOverride: event => {
+            if (!root.start && event.key === Qt.Key_Escape && !addressMenu.visible)
                 event.accepted = true
-                return
-            }
+        }
+        Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
                 event.accepted = true
                 root.showMenu(address.cursorRectangle.x, address.height)
