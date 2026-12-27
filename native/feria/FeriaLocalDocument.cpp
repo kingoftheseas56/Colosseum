@@ -47,7 +47,8 @@ private:
 class OfflinePdf final : public QObject
 {
     Q_OBJECT
-    Q_PROPERTY(int pageCount READ pageCount CONSTANT)
+    Q_PROPERTY(int pageCount READ pageCount NOTIFY opened)
+    Q_PROPERTY(bool protectedFile READ protectedFile CONSTANT)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
 public:
     OfflinePdf(QQuickItem *holder, const QString &file)
@@ -56,7 +57,31 @@ public:
         if (!m_file.open(QIODevice::ReadOnly) || m_file.size() > 64 * 1024 * 1024
             || !m_file.peek(5).startsWith("%PDF-")) return;
         m_document.load(&m_file);
-        if (!pageCount()) return;
+        m_protected = m_document.error() == QPdfDocument::Error::IncorrectPassword;
+        if (pageCount()) prepare();
+    }
+
+    bool protectedFile() const { return m_protected; }
+    Q_INVOKABLE bool openWithPassword(const QString &password)
+    {
+        auto *holder = qobject_cast<QQuickItem *>(parent());
+        if (!m_protected || pageCount() || !holder || !holder->window() || !holder->isVisible()
+                || password.isEmpty() || password.contains(QChar::Null)
+                || m_file.size() > 64 * 1024 * 1024 || !m_file.seek(0)) return false;
+        // Use the handle already checked by the local file picker. The
+        // password belongs to this one Qt PDF load, never a web profile.
+        m_document.setPassword(password);
+        m_document.load(&m_file);
+        m_document.setPassword({});
+        if (!pageCount()) return false;
+        prepare();
+        emit opened();
+        return true;
+    }
+
+private:
+    void prepare()
+    {
         m_search.setDocument(&m_document);
         connect(&m_search, &QPdfSearchModel::countChanged, this, &OfflinePdf::countChanged);
         m_renderer.setDocument(&m_document);
@@ -73,6 +98,7 @@ public:
         });
     }
 
+public:
     int pageCount() const
     {
         return m_document.status() == QPdfDocument::Status::Ready ? m_document.pageCount() : 0;
@@ -148,7 +174,8 @@ public:
     Q_INVOKABLE QVariantMap selectText(QPointF first, QPointF last, bool wholePage)
     {
         m_selection.reset();
-        if (!m_sheet || m_wanted < 0 || m_busy) return {};
+        // Qt PDF does not report per-document extraction permissions.
+        if (m_protected || !m_sheet || m_wanted < 0 || m_busy) return {};
         // Qt 6.11 normalizes character indices, but still uses the second
         // point to decide whether to include the final glyph. Give the same
         // two endpoints a consistent order for both drag directions.
@@ -172,7 +199,7 @@ public:
     Q_INVOKABLE void clearSelection() { m_selection.reset(); }
     Q_INVOKABLE void copySelection() const
     {
-        if (m_sheet && m_selection) m_selection->copyToClipboard();
+        if (!m_protected && m_sheet && m_selection) m_selection->copyToClipboard();
     }
 
     int count() const { return m_search.count(); }
@@ -192,6 +219,7 @@ public:
     }
 
 signals:
+    void opened();
     void countChanged();
     void rendered(int page, bool ok);
 
@@ -218,6 +246,7 @@ private:
     QPointer<FeriaImagePreview> m_sheet;
     int m_wanted = -1;
     bool m_busy = false;
+    bool m_protected = false;
 };
 
 bool directPath(const QString &file)
@@ -259,9 +288,9 @@ QVariantMap FeriaBrowserPolicy::openLocalDocument(QObject *surface, const QUrl &
     const QUrl selected = QUrl::fromLocalFile(info.absoluteFilePath());
     if (info.suffix().compare("pdf", Qt::CaseInsensitive) == 0) {
         auto *pdf = new OfflinePdf(holder, info.absoluteFilePath());
-        if (pdf->pageCount() <= 0) {
+        if (pdf->pageCount() <= 0 && !pdf->protectedFile()) {
             delete pdf;
-            return {{"error", tr("This PDF is locked, damaged or unreadable.")}};
+            return {{"error", tr("This PDF is damaged or unreadable.")}};
         }
         return {{"pdf", QVariant::fromValue<QObject *>(pdf)}, {"name", info.fileName()}};
     }

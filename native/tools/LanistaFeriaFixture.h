@@ -43,6 +43,13 @@ public:
         if (!m_port) return false;
         auto data = QJsonDocument(steps).toJson(QJsonDocument::Compact);
         const QByteArray origin = "http://127.0.0.1:" + QByteArray::number(m_port);
+        if (data.contains("{{FERIA_PROTECTED_PDF}}")) {
+            QFile file(m_folder.filePath(QStringLiteral("lake.pdf")));
+            const auto pdf = FeriaFixtures::protectedDocument();
+            if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly) || file.write(pdf) != pdf.size()
+                || !file.flush()) return false;
+            data.replace("{{FERIA_PROTECTED_PDF}}", QUrl::fromLocalFile(file.fileName()).toEncoded());
+        }
         if (data.contains("{{FERIA_DOCUMENT}}")) {
             QFile file(m_folder.filePath(QStringLiteral("newspaper.pdf")));
             const auto pdf = FeriaFixtures::dailyDocument(m_port);

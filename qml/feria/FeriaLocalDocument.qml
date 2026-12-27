@@ -19,6 +19,7 @@ Dialog {
     property var owner: null
     property int generation: -1
     property var holder: null
+    property var locked: null
     property var view: null
     property string notice: ""
     property var pageOwner: deck ? deck.activeBrowser : null
@@ -37,7 +38,7 @@ Dialog {
         open()
     }
     function readFile(url) {
-        if (!visible || !current || view) return false
+        if (!visible || !current || view || locked) return false
         if (!url) { notice = "Enter a local file path or choose Browse."; return false }
         const wrapper = surface.createObject(area)
         if (!wrapper) { notice = "Couldn’t open a document here."; return false }
@@ -48,18 +49,43 @@ Dialog {
             return false
         }
         holder = wrapper
-        view = (source.pdf ? pdfViewer : viewer).createObject(wrapper, {record: source})
+        if (source.pdf?.protectedFile) {
+            locked = source
+            path.text = ""
+            notice = ""
+            password.forceActiveFocus()
+            return true
+        }
+        return display(source)
+    }
+    function openProtected() {
+        if (!visible || !current || !locked || !password.text || view) return
+        const source = locked
+        const ready = source.pdf.openWithPassword(password.text)
+        password.text = ""
+        if (!ready) {
+            notice = "Couldn’t open the PDF. Check its password and try again."
+            password.forceActiveFocus()
+            return
+        }
+        locked = null
+        display(source)
+    }
+    function display(source) {
+        view = (source.pdf ? pdfViewer : viewer).createObject(holder, {record: source})
         if (!view) {
             releaseFile()
             notice = "Couldn’t create a document view."
             return false
         }
         notice = ""
-        path.clear()
+        path.text = ""
         view.forceActiveFocus()
         return true
     }
     function releaseFile() {
+        password.text = ""
+        locked = null
         if (view) {
             view.closingSession = true
             view.visible = false
@@ -80,12 +106,12 @@ Dialog {
         if (pending) readFile(pending)
         pending = ""
     }
-    onAboutToHide: picker.active = false
+    onAboutToHide: { password.text = ""; picker.active = false }
     onClosed: {
         const restore = current
         pending = ""
         releaseFile()
-        path.clear()
+        path.text = ""
         owner = null
         generation = -1
         if (restore && available) pageOwner.forceActiveFocus()
@@ -113,6 +139,22 @@ Dialog {
         implicitHeight: 36
         variant: "secondary"
         Accessible.name: text
+    }
+    component LocalEntry: TextField {
+        id: field
+        Layout.fillWidth: true; Layout.minimumWidth: 0
+        implicitHeight: 38
+        leftPadding: 12; rightPadding: 12
+        Accessible.name: placeholderText
+        color: theme.ink; placeholderTextColor: theme.inkDimmer
+        font.family: theme.ui; font.pixelSize: 14
+        verticalAlignment: TextInput.AlignVCenter
+        selectByMouse: true
+        background: Rectangle {
+            radius: 8; color: theme.glassHi
+            border.color: field.activeFocus ? theme.gold : theme.edge
+        }
+        onTextChanged: if (text) panel.notice = ""
     }
     component Caption: Text {
         Layout.fillWidth: true
@@ -157,53 +199,66 @@ Dialog {
             visible: !panel.view
             spacing: 14
             Caption {
-                text: "Open a file"
+                text: panel.locked ? "Open protected PDF" : "Open a file"
                 font.family: theme.display
                 font.pixelSize: 26
                 color: theme.ink
             }
             Caption {
-                text: "Read a saved page, PDF, text file or image up to 64 MB. Offline view blocks scripts and external files. Use a single web archive for pages with pictures."
+                visible: !!panel.locked
+                text: panel.locked?.name || ""
+                color: theme.ink
+                wrapMode: Text.NoWrap
+                elide: Text.ElideMiddle
+            }
+            Caption {
+                text: panel.locked
+                    ? "Feria opens this file locally and won’t save its password. Copying is unavailable."
+                    : "Read a saved page, PDF, text file or image up to 64 MB. Offline view blocks scripts and external files. Use a single web archive for pages with pictures."
             }
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
-                TextField {
+                LocalEntry {
                     id: path
                     objectName: "feriaLocalPath"
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    implicitHeight: 38
-                    leftPadding: 12; rightPadding: 12
+                    visible: !panel.locked
                     placeholderText: "Local file path"
-                    Accessible.name: placeholderText
-                    color: theme.ink; placeholderTextColor: theme.inkDimmer
-                    font.family: theme.ui; font.pixelSize: 14
-                    verticalAlignment: TextInput.AlignVCenter
-                    selectByMouse: true
-                    background: Rectangle {
-                        radius: 8; color: theme.glassHi
-                        border.color: path.activeFocus ? theme.gold : theme.edge
-                    }
                     onAccepted: panel.readFile(LocalFile.fromInput(text))
-                    onTextChanged: if (text) panel.notice = ""
+                }
+                LocalEntry {
+                    id: password
+                    objectName: "feriaLocalPassword"
+                    visible: !!panel.locked
+                    placeholderText: "PDF password"
+                    echoMode: TextInput.Password
+                    passwordMaskDelay: 0
+                    inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData
+                        | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                    onAccepted: panel.openProtected()
                 }
                 Action {
                     objectName: "feriaLocalBrowse"
-                    text: "Browse…"
-                    onClicked: picker.active = true
+                    text: panel.locked ? "Open another" : "Browse…"
+                    onClicked: if (panel.locked) panel.chooseAnother(); else picker.active = true
                 }
             }
-            Caption { visible: !!panel.notice; text: panel.notice; color: theme.gold }
+            Caption {
+                objectName: "feriaLocalFileProblem"
+                visible: !!panel.notice
+                text: panel.notice
+                color: theme.gold
+            }
             RowLayout {
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
                 Action { text: "Cancel"; onClicked: panel.close() }
                 Action {
                     objectName: "feriaLocalOpen"
-                    text: "Open offline"
+                    text: panel.locked ? "Open PDF" : "Open offline"
                     variant: "primary"
-                    enabled: !!path.text.trim()
-                    onClicked: panel.readFile(LocalFile.fromInput(path.text))
+                    enabled: panel.locked ? !!password.text : !!path.text.trim()
+                    onClicked: panel.locked ? panel.openProtected() : panel.readFile(LocalFile.fromInput(path.text))
                 }
             }
         }

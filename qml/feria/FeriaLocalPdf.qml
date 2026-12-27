@@ -148,7 +148,7 @@ Item {
         }
     }
     Shortcut { sequence: "Ctrl+Alt+O"; enabled: reader.turnKeys || outline.editing; onActivated: reader.showOutline() }
-    Shortcut { sequence: "Ctrl+A"; enabled: reader.turnKeys && reader.documentReady; onActivated: marks.selectAll() }
+    Shortcut { sequence: "Ctrl+A"; enabled: reader.turnKeys && reader.documentReady && !reader.document?.protectedFile; onActivated: marks.selectAll() }
     Shortcut { sequence: "Ctrl+C"; enabled: reader.turnKeys && marks.selected; onActivated: reader.document.copySelection() }
     Shortcut { sequence: "Alt+Left"; enabled: reader.turnKeys; onActivated: reader.travel(false) }
     Shortcut { sequence: "Alt+Right"; enabled: reader.turnKeys; onActivated: reader.travel(true) }
@@ -349,7 +349,7 @@ Item {
             objectName: "feriaLocalPdfCopy"
             text: "Copy"
             Accessible.name: "Copy selected text"
-            visible: reader.width >= 500
+            visible: reader.width >= 500 && !reader.document?.protectedFile
             enabled: marks.selected
             variant: "secondary"
             implicitWidth: 66; implicitHeight: 34

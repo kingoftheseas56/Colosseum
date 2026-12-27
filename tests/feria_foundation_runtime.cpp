@@ -174,6 +174,7 @@ public:
             if (!file.open(QIODevice::WriteOnly) || file.write(body) != body.size()) return {};
             return QUrl::fromLocalFile(file.fileName());
         };
+        if (kind == "protected") return write("lake.pdf", FeriaFixtures::protectedDocument());
         if (kind == "pdf") return write("newspaper.pdf", FeriaFixtures::dailyDocument());
         if (kind == "chapters") return write("chapters.pdf", FeriaFixtures::dailyDocument(m_server.serverPort()));
         if (kind == "unreadable") return write("broken.pdf", "Not a PDF");
