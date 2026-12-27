@@ -1345,6 +1345,35 @@ int main(int argc, char **argv) {
               && !group[1].toMap().contains("workspace") && !group[2].toMap().contains("workspace"),
               "Retain normalized workspaces on browser restore only");
     }
+    {
+        const auto path = temp.filePath("window-restore/account.json");
+        FeriaAccountStore tabs;
+        tabs.setStoragePath(path);
+        const QVariantList rect{-22, 8, 720, 530};
+        const QVariantMap original{{"providerId", "browser"}, {"url", "https://example.org/read"},
+            {"resumeOnOpen", true}, {"restoreWindow", 2}, {"windowSelected", true}, {"windowRect", rect}};
+        auto changed = [&](const QString &name, const QVariant &value) {
+            auto copy = original;
+            copy.insert(name, value);
+            return copy;
+        };
+        check(tabs.saveBrowserTabs({original, changed("windowSelected", "true"), changed("windowRect", QVariantList{0, 0, -1, 50}),
+              changed("restoreWindow", 1.5), changed("restoreWindow", "2"), changed("restoreWindow", 9),
+              changed("providerId", "youtube"), changed("resumeOnOpen", false), changed("privateBrowsing", true)}),
+              "Persist a window layout with optional malformed metadata");
+        FeriaAccountStore restart;
+        restart.setStoragePath(path);
+        const auto rows = restart.browserTabs();
+        check(rows.size() == 8 && rows[0].toMap().value("windowRect").toList() == rect
+              && rows[0].toMap().value("restoreWindow").toInt() == 2 && rows[0].toMap().value("windowSelected").toBool(),
+              "Only regular tabs and normalized startup window coordinates survive restart");
+        check(rows.size() == 8 && !rows[1].toMap().contains("windowSelected") && !rows[1].toMap().contains("windowRect")
+              && !rows[2].toMap().contains("windowRect") && rows[2].toMap().value("windowSelected").toBool(),
+              "Incomplete and invalid geometry cannot influence window bounds");
+        for (qsizetype i = 3; i < rows.size(); ++i)
+            check(!rows[i].toMap().contains("restoreWindow") && !rows[i].toMap().contains("windowRect")
+                  && !rows[i].toMap().contains("windowSelected"), "Ignore invalid or ineligible window hints");
+    }
     // The shell's own descriptor: its logo arrives as a url value, not text.
     {
         FeriaAccountStore shellTabs;

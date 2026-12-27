@@ -39,6 +39,145 @@ Item {
             return Object.assign(saved(path, "browser"), {resumeOnOpen: true, selected: !!selected,
                                  mode: "browser", tabGroup: "Last session"})
         }
+        function savedWindow(name, number, selected) {
+            return Object.assign(eligible("/" + name), {restoreWindow:number, windowSelected:!!selected,
+                windowRect:[-6000,-7000,630,441], workspace:"Project", tabGroup:"References"})
+        }
+        function restoredEntry(name) {
+            const record = Sessions.browsers().find(row => row.target.url === FixtureUrl + "/" + name)
+            verify(!!record, name)
+            return scene.deck.entries[record.id]
+        }
+        function restartDeck() {
+            scene.deck.persistTabs()
+            scene.deck.startQuiescence(false)
+            tryCompare(scene.deck, "quiescing", false, 20000)
+            Fixture.switchProfile("alternate-" + serial)
+            tryCompare(scene.deck, "ready", true, 20000)
+            compare(Sessions.browsers().length, 0)
+            compare(scene.deck.startupIds.length, 0)
+            Fixture.switchProfile("restore-v1-" + serial)
+            tryCompare(scene.deck, "ready", true, 20000)
+        }
+        function test_separateWindowsKeepTheirSelection() {
+            failOnWarning(/TypeError|ReferenceError|Binding loop|Cannot read/)
+            verify(FeriaAccount.setBrowserPreference("browserStartup", "continue"))
+            const pinned = Object.assign(savedWindow("pinned", 1, false), {pinned:true})
+            create([eligible("/main", true), pinned, savedWindow("first", 1, true),
+                savedWindow("background", 1, false), savedWindow("second", 2, true)])
+            compare(FeriaBrowserPolicy.runtimeViewCount, 0)
+            verify(scene.deck.launchBrowser())
+            const main = restoredEntry("main")
+            const first = restoredEntry("first"), second = restoredEntry("second")
+            const other = restoredEntry("background"), pin = restoredEntry("pinned")
+            const host = first.hostWindow
+            verify(!!host && !!second.hostWindow && second.hostWindow !== host)
+            compare(main.sessionId, Sessions.activeId)
+            verify(!main.hostWindow)
+            compare(host.sessionId, first.sessionId)
+            compare(host.tabCount, 3)
+            compare(second.hostWindow.tabCount, 1)
+            compare(remaining(host), 2)
+            verify(!pin.browser && !other.browser)
+            tryCompare(FeriaBrowserPolicy, "runtimeViewCount", 3, 15000)
+            tryCompare(scene.deck, "restorableTabCount", 2, 20000)
+            const area = FeriaBrowserPolicy.windowWorkArea(host)
+            verify(host.x >= area.x && host.y >= area.y && host.width <= 630 && host.height <= 441)
+            verify(host.selectTab(other.sessionId))
+            tryCompare(scene.deck, "restorableTabCount", 1, 20000)
+            compare(Sessions.activeId, main.sessionId)
+            compare(host.page, other.browser)
+            compare(remaining(host), 1)
+            compare(host.page.profile, main.browser.profile)
+            // A private window never contributes a page or an extra host.
+            const hidden = scene.deck.openDesktopTab(true, FixtureUrl + "/private-start")
+            verify(!!hidden)
+            tryVerify(() => scene.deck.entries[hidden].browser?.documentReady, 15000)
+            scene.deck.persistTabs()
+            const snapshot = FeriaAccount.browserTabs
+            compare(snapshot.length, 5)
+            compare(snapshot.filter(r => r.selected).length, 1)
+            compare(snapshot.find(r => r.selected).url, FixtureUrl + "/main")
+            compare(snapshot.filter(r => r.windowSelected).length, 2)
+            verify(snapshot.some(r => r.windowSelected && r.url === FixtureUrl + "/background"))
+            restartDeck()
+            compare(scene.deck.startupIds.length, 5)
+            verify(scene.deck.launchBrowser())
+            const restored = restoredEntry("background").hostWindow
+            verify(!!restored)
+            compare(restored.tabCount, 3)
+            compare(restored.sessionId, restoredEntry("background").sessionId)
+            compare(restoredEntry("main").sessionId, Sessions.activeId)
+            compare(restored.tabStrip.records[0].id, restoredEntry("pinned").sessionId)
+            compare(restored.tabStrip.records[1].id, restoredEntry("first").sessionId)
+            compare(restored.tabStrip.records[2].id, restoredEntry("background").sessionId)
+            verify(restoredEntry("second").hostWindow !== restored)
+            verify(!restoredEntry("pinned").browser && !restoredEntry("first").browser)
+            compare(remaining(restored), 2)
+            compare(Sessions.browsers().length, 5)
+            verify(Sessions.browsers().every(row => !row.target.privateBrowsing && !row.target.restoreWindow))
+            tryCompare(FeriaBrowserPolicy, "runtimeViewCount", 3, 20000)
+            verify(scene.deck.closeTab(restoredEntry("pinned").sessionId))
+            tryCompare(restored, "tabCount", 2)
+            compare(remaining(restored), 1)
+            tryCompare(FeriaBrowserPolicy, "runtimeViewCount", 3)
+            verify(scene.deck.presentTab(restoredEntry("first").sessionId))
+            tryCompare(restored, "sessionId", restoredEntry("first").sessionId)
+            tryCompare(FeriaBrowserPolicy, "runtimeViewCount", 4)
+        }
+        function remaining(host) {
+            return host.tabStrip.records.filter(row => scene.deck.entries[row.id].deferred).length
+        }
+        function test_inconsistentLayoutKeepsTabsTogetherInMain() {
+            verify(FeriaAccount.setBrowserPreference("browserStartup", "continue"))
+            const peer = Object.assign(savedWindow("peer", 1, true), {workspace:"Elsewhere"})
+            create([savedWindow("test", 1), peer, savedWindow("invalid", 9)])
+            verify(scene.deck.launchBrowser())
+            compare(Sessions.browsers().length, 3)
+            verify(Sessions.browsers().every(row => !scene.deck.entries[row.id].hostWindow))
+            compare(scene.deck.unopenedTabCount, 2)
+        }
+        function test_manualRestoreKeepsTabsEmbedded() {
+            create([savedWindow("a", 1), savedWindow("b", 1, true)])
+            verify(scene.deck.restoreTabs("browser"))
+            compare(Sessions.browsers().length, 2)
+            verify(Sessions.browsers().every(row => !scene.deck.entries[row.id].hostWindow))
+            compare(scene.deck.unopenedTabCount, 1)
+        }
+        function test_oneDetachedWindowSurvivesPartialSelection() {
+            verify(FeriaAccount.setBrowserPreference("browserStartup", "continue"))
+            // The previous main document is no longer eligible. Retain the
+            // window's own selection, even if the final tab is in the back.
+            create([savedWindow("front", 1, true), savedWindow("later", 1, false)])
+            verify(scene.deck.launchBrowser())
+            const first = restoredEntry("front"), next = restoredEntry("later")
+            const host = first.hostWindow
+            verify(!!host && host === next.hostWindow)
+            compare(host.sessionId, first.sessionId)
+            verify(!next.browser)
+            tryVerify(() => first.browser?.documentReady, 15000)
+            verify(scene.deck.closeTab(first.sessionId))
+            tryCompare(host, "sessionId", next.sessionId)
+            tryVerify(() => next.browser?.documentReady && host.live(), 15000)
+            compare(String(host.page.url), FixtureUrl + "/later")
+            host.closeWindow()
+            tryCompare(FeriaBrowserPolicy, "runtimeViewCount", 0, 15000)
+            compare(Sessions.browsers().length, 0)
+        }
+        function test_closeRestoredWindowBeforeSwitching() {
+            verify(FeriaAccount.setBrowserPreference("browserStartup", "continue"))
+            create([eligible("/current", true), savedWindow("first", 1, true), savedWindow("unopened", 1)])
+            verify(scene.deck.launchBrowser())
+            const main = restoredEntry("current"), first = restoredEntry("first")
+            const host = first.hostWindow
+            tryVerify(() => host.live() && main.browser.documentReady && host.page.documentReady, 15000)
+            verify(!restoredEntry("unopened").browser)
+            host.closeWindow()
+            tryCompare(FeriaBrowserPolicy, "runtimeViewCount", 1, 15000)
+            compare(Sessions.browsers().length, 1)
+            compare(Sessions.activeId, main.sessionId)
+            verify(!FeriaAccount.browserHistory.some(row => row.url === FixtureUrl + "/unopened"))
+        }
         function test_explicitLaunchLoadsSelectedPageOnly() {
             verify(FeriaAccount.setBrowserPreference("browserStartup", "continue"))
             verify(FeriaAccount.saveBrowserRestoreOffers([eligible("/old-failed")]))

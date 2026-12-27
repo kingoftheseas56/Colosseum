@@ -189,11 +189,70 @@ Window {
         ]
     }
 
+    // Persist through the application's shutdown path, then let a fresh
+    // process restore each regular window from the same disposable profile.
+    function windowsWrite() {
+        const ids = {}
+        let host = null
+        return [
+            {name: "open windows", run: function() {
+                if (!FeriaAccount.setBrowserPreference("browserStartup", "continue")) return "startup preference"
+                ids.main = deck.openWebTab(false, true, FixtureUrl + "/main")
+                ids.selected = deck.openDesktopTab(false, FixtureUrl + "/selected", "Project")
+                host = deck.entries[ids.selected]?.hostWindow
+                if (!host || !host.live()) return "no separate window"
+                ids.other = deck.openWebTab(false, false, FixtureUrl + "/other", "Project", host)
+                ids.hidden = deck.openDesktopTab(true, FixtureUrl + "/private-window")
+                return ids.other && ids.hidden ? "" : "could not open all tabs"
+            }, until: function() {
+                return loaded(ids.main, "/main") && loaded(ids.selected, "/selected")
+                    && loaded(ids.other, "/other") && loaded(ids.hidden, "/private-window")
+                    && host.tabCount === 2 && host.sessionId === ids.selected
+            }},
+            {name: "quit with windows", run: function() {
+                if (Sessions.activeId !== ids.main) return "the detached window took the main tab"
+                Fixture.finish(true, "one main tab, two in a second window, one private")
+            }}
+        ]
+    }
+    function windowsRead() {
+        let host = null
+        let ids = {}
+        return [
+            {name: "resume", run: function() {
+                if (Sessions.browsers().length || FeriaBrowserPolicy.runtimeViewCount) return "opened before launch"
+                if (deck.startupIds.length !== 3 || deck.restoreSource.length !== 3) return "unexpected offers"
+                if (!deck.launchBrowser()) return "startup refused"
+                for (const row of Sessions.browsers()) {
+                    if (row.target.privateBrowsing) return "private tab restored"
+                    ids[row.target.url.slice(FixtureUrl.length + 1)] = row.id
+                }
+                if (!ids.main || !ids.selected || !ids.other || Sessions.browsers().length !== 3)
+                    return "unexpected tab set"
+                host = deck.entries[ids.selected].hostWindow
+                if (!host || host !== deck.entries[ids.other].hostWindow) return "no shared detached window"
+                return ""
+            }, until: function() { return loaded(ids.main, "/main") && loaded(ids.selected, "/selected") }},
+            {name: "wake one background tab", run: function() {
+                if (host.sessionId !== ids.selected || host.tabCount !== 2 || Sessions.activeId !== ids.main)
+                    return "wrong selection"
+                if (page(ids.other) || FeriaBrowserPolicy.runtimeViewCount !== 2) return "background page loaded"
+                return host.selectTab(ids.other) ? "" : "could not select a deferred tab"
+            }, until: function() { return loaded(ids.other, "/other") && deck.restorableTabCount === 0 }},
+            {name: "quit restored", run: function() {
+                if (host.sessionId !== ids.other || Sessions.activeId !== ids.main || !host.live()) return "selection lost"
+                Fixture.finish(true, "two regular windows, two initial views, third loaded on selection")
+            }}
+        ]
+    }
+
     Component.onCompleted: {
         Fixture.switchProfile("journey")
         if (Fixture.journey === "shutdown") steps = shutdownJourney()
         else if (Fixture.journey === "retention-write") steps = retentionWrite()
         else if (Fixture.journey === "retention-read") steps = retentionRead()
+        else if (Fixture.journey === "windows-write") steps = windowsWrite()
+        else if (Fixture.journey === "windows-read") steps = windowsRead()
         else Fixture.finish(false, "unknown journey " + Fixture.journey)
     }
 }

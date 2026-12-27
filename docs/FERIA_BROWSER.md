@@ -279,6 +279,12 @@ Chromium manages the lifetime of a file handle. It may block a protected folder 
 
 Regular browsing data belongs to the selected Colosseum account. Previous tabs are offered for restoration. Restoring a tab loads its address again. A form submission, unsent edit or signed link may be unavailable.
 
+Under **Settings → Home and startup**, choose [Continue where I left off](https://support.google.com/chrome/answer/95314?co=GENIE.Platform%3DDesktop&hl=en). **Open browser** returns to an open regular tab if one is available. Otherwise it restores eligible pages from the last session. **Ctrl+T** still opens a fresh tab.
+
+Feria remembers which regular tabs were together, the selected tab in each window, workspaces, pins and groups. It can reopen up to eight separate tabbed windows and fits their saved positions to the current screen. Extra pages stay in the main browser. Only the [selected pages load at first](https://help.vivaldi.com/desktop/appearance-customization/starting-vivaldi/). The other tabs wait until you select them.
+
+Private windows, service spaces, compact site windows, link previews, floating players and web dialogs stay out of automatic window recovery. The manual **Restore previous tabs** action keeps restored pages together in Feria.
+
 If [Qt cannot open the profile](https://doc.qt.io/qt-6/qml-qtwebengine-webengineprofileprototype.html), Feria leaves the tab unloaded. After the profile becomes available, choose **Try again** or press **F5** to open the same address. You can also close the tab with **Ctrl+W**.
 
 If a page [crashes](https://support.google.com/chrome/answer/95669?hl=en), Feria keeps the tab open. Choose **Reload** or press F5 to try again, or **Close** to leave the tab. Unsaved page changes can be lost. If the next request fails, the site or Chromium can display its own error and recovery instructions.

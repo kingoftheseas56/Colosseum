@@ -47,9 +47,11 @@ Window {
     function selectTab(id, requiredChange) {
         const target = deck.entries[id]
         if (retiring || !target || target.hostWindow !== host || target.retiring
-                || !target.browser || !deck.hostLeaseCurrent(target.desktopLease)) return false
+                || !deck.ready || !deck.runtime.leaseCurrent(target.desktopLease)) return false
+        if (id !== sessionId && !requiredChange && (!canSwitch || target.closePending)) return false
+        if (target.deferred) target.createInitialView()
+        if (!target.browser || !deck.hostLeaseCurrent(target.desktopLease)) return false
         if (id === sessionId) return true
-        if (!requiredChange && (!canSwitch || target.closePending)) return false
         if (page) page.pageTools.closeFind(false)
         finishEditing()
         sessionId = id
@@ -103,6 +105,13 @@ Window {
     transientParent: dialogWindow ? deck.Window.window : null
     flags: dialogWindow ? Qt.Dialog : floating ? Qt.Window | Qt.WindowStaysOnTopHint : Qt.Window
     width: 900; height: 700
+    function rememberGeometry() {
+        if (visible && tabbed && !privateMode && !retiring && live()) deck.scheduleSnapshot()
+    }
+    onXChanged: rememberGeometry()
+    onYChanged: rememberGeometry()
+    onWidthChanged: rememberGeometry()
+    onHeightChanged: rememberGeometry()
     function applyGeometry(rect) {
         var bounded = deck.policy.boundedWindowGeometry(rect, host)
         if (bounded.width <= 0 || bounded.height <= 0) return false

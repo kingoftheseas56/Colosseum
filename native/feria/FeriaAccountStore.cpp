@@ -204,6 +204,32 @@ void copyGroupColor(const QVariantMap &source, QVariantMap &destination) {
         destination.insert("tabGroupColor", shade.toInt());
 }
 
+// A window number is local to one startup snapshot. Never persist the live
+// presentation ID, host lease or a screen name. Extra windows open as tabs.
+void copyStartupWindow(const QVariantMap &source, QVariantMap &row) {
+    const auto number = source.value("restoreWindow");
+    const auto numeric = [](const QVariant &value) {
+        const auto type = value.metaType().id();
+        return type == QMetaType::Int || type == QMetaType::Double || type == QMetaType::LongLong;
+    };
+    if (!numeric(number) || !(number.toDouble() >= 1 && number.toDouble() <= 8)
+        || number.toInt() != number.toDouble()) return;
+    row.insert("restoreWindow", number.toInt());
+    const auto active = source.value("windowSelected");
+    if (active.metaType().id() != QMetaType::Bool || !active.toBool()) return;
+    row.insert("windowSelected", true);
+    const auto rect = source.value("windowRect").toList();
+    if (rect.size() != 4) return;
+    QVariantList bounds;
+    for (const auto &value : rect) {
+        const bool size = bounds.size() >= 2;
+        if (!numeric(value) || !(value.toDouble() >= (size ? 1 : -65536) && value.toDouble() <= 65536)
+            || value.toInt() != value.toDouble()) return;
+        bounds.append(value.toInt());
+    }
+    row.insert("windowRect", bounds);
+}
+
 QVariantList validatedBrowserDescriptors(const QVariantList &descriptors) {
     QVariantList rows;
     QSet<QString> ids;
@@ -226,6 +252,7 @@ QVariantList validatedBrowserDescriptors(const QVariantList &descriptors) {
         if (provider.toString() == "browser" && eligible.metaType().id() == QMetaType::Bool
             && eligible.toBool() && QUrl(inputUrl.toString()).userInfo().isEmpty()) {
             row.insert("resumeOnOpen", true);
+            copyStartupWindow(descriptor, row);
             const auto selected = descriptor.value("selected");
             if (selected.metaType().id() == QMetaType::Bool && selected.toBool()) row.insert("selected", true);
         }

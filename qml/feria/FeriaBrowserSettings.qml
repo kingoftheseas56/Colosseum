@@ -660,7 +660,7 @@ Flickable {
                     const selected = settings.preferences.browserStartup || "blank"
                     let detail = ""
                     if (selected === "continue")
-                        detail = "Return to the last regular tab or reopen eligible pages from the previous session. Private tabs, provider apps, sign-ins and submitted forms are excluded."
+                        detail = "Return to an open tab or restore regular tabs and up to eight separate windows. Only selected pages load. Private tabs, provider apps, sign-ins and submitted forms are excluded."
                     else if (selected === "home")
                         detail = settings.preferences.homePage ? "Open your saved home page." : "Save an address above to open your home page."
                     else if (selected.startsWith("group:"))

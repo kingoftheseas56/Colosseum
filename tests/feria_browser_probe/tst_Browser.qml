@@ -3410,6 +3410,12 @@ Item {
             const origin = findChild(win.contentItem, "feriaWindowAddress")
             tryCompare(win, "compactSite", true, 15000)
             verify(win.title.includes("Morning paper"))
+            // The regular tab at this same address is eligible. Its
+            // shortcut window is a separate, manually launched surface.
+            const savedCopies = deck.tabDescriptors().filter(row => row.url === url)
+            compare(savedCopies.length, 2)
+            compare(savedCopies.filter(row => row.resumeOnOpen).length, 1)
+            verify(savedCopies.every(row => !row.restoreWindow))
             compare(String(page.url), url)
             compare(origin.text, FixtureUrl)
             compare(Sessions.activeId, home)
@@ -4779,6 +4785,10 @@ Item {
             const lease = preview.lease
             const generation = child.navigationGeneration
             compare(js(child, "window.previewTest = 'present'"), "present")
+            if (!owner) {
+                const saved = deck.tabDescriptors().find(row => row.restoreId === id)
+                verify(!!saved && !saved.restoreWindow && !saved.resumeOnOpen)
+            }
             const keep = findChild(preview.contentItem, "feriaWindowReturn")
             tryCompare(keep, "text", "Keep tab")
             verify(keep.visible && keep.enabled)

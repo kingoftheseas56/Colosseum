@@ -24,6 +24,8 @@ that goes wrong while the process is torn down. Journeys:
   retention        two processes over one disposable profile and one origin:
                    the first writes ordinary and private site data, the second
                    must find the ordinary data and none of the private data.
+  windows          two processes check regular window restoration, deferred
+                   tabs and private-window exclusion through app shutdown.
 
 Only loopback fixtures and throwaway profiles are used.
 """
@@ -103,6 +105,10 @@ def main():
         shared = {'FERIA_FIXTURE_ROOT': profile, 'FERIA_FIXTURE_PORT': str(free_port())}
         rows.append(run(args.exe, 'retention-write', root, shared, args.qt_bin, overlay))
         rows.append(run(args.exe, 'retention-read', root, shared, args.qt_bin, overlay))
+    with tempfile.TemporaryDirectory(prefix='feria-windows-', ignore_cleanup_errors=True) as profile:
+        shared = {'FERIA_FIXTURE_ROOT': profile, 'FERIA_FIXTURE_PORT': str(free_port())}
+        rows.append(run(args.exe, 'windows-write', root, shared, args.qt_bin, overlay))
+        rows.append(run(args.exe, 'windows-read', root, shared, args.qt_bin, overlay))
 
     ok = True
     for row in rows:

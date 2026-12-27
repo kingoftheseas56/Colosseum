@@ -219,7 +219,8 @@ Item {
         downloadsFor(window).openPanel(window)
     }
     function tabDescriptors() {
-        let recent = null, order = -1
+        let recent = null, recentInWindow = false, order = -1
+        const windows = new Map()
         const tabs = sessions.browsers().map(function(record) {
             var descriptor = Object.assign({}, record.target)
             // Older and as-yet unvisited offers may not have a title.
@@ -227,6 +228,9 @@ Item {
             descriptor.restoreId = descriptor.restoreId || record.id
             delete descriptor.selected
             delete descriptor.resumeOnOpen
+            delete descriptor.restoreWindow
+            delete descriptor.windowSelected
+            delete descriptor.windowRect
             const item = entries[record.id]
             if (descriptor.providerId !== "browser" || descriptor.privateBrowsing || !item
                     || item.initialWindowRequest || item.retiring || item.closePending
@@ -237,13 +241,31 @@ Item {
             if (!item.deferred && (!page || !item.mainLoadSucceeded || !page.documentReady
                     || page.rendererLost || page.formSubmission || page.replacementLoadPending
                     || page.loading || String(page.url) !== String(descriptor.url))) return descriptor
+            const host = item.hostWindow
+            // Dialogs, previews, site shortcuts and floating players aren't
+            // regular startup windows. Keep their manual recovery separate.
+            if (host && (!host.tabbed || host.previewing || host.closingTabs)) return descriptor
+            if (host) {
+                if (!windows.has(host)) windows.set(host, windows.size + 1)
+                descriptor.restoreWindow = windows.get(host)
+                if (host.sessionId === record.id) {
+                    descriptor.windowSelected = true
+                    if (host.visibility === Window.Windowed)
+                        descriptor.windowRect = [host.x, host.y, host.width, host.height]
+                }
+            }
             descriptor.resumeOnOpen = true
             // A successfully resumed visit belongs to a new session even
             // when its URL and title didn't change. Keeping the consumed
             // offer ID can make the next run look like a dismissed snapshot.
             if (!item.deferred && !item.restoreOfferId) descriptor.restoreId = record.id
             const used = record.browserUseOrder || 0
-            if (!recent || used > order) { recent = descriptor; order = used }
+            // A selection in another window does not replace the main tab.
+            if (!recent || (!host && recentInWindow) || (!!host === recentInWindow && used > order)) {
+                recent = descriptor
+                recentInWindow = !!host
+                order = used
+            }
             return descriptor
         })
         if (recent) recent.selected = true
@@ -866,7 +888,7 @@ Item {
         entry.closeController.hostTransferred(identity)
         entry.desktopLease = Object.assign({}, identity)
         if (split.containsId(entry.sessionId)) split.end()
-        entry.browser.pageTools.closeFind(false)
+        if (entry.browser) entry.browser.pageTools.closeFind(false)
         savePlacement(entry)
         entry.hostWindow = host
         entry.parent = host.viewport
@@ -877,17 +899,21 @@ Item {
     }
     function joinDesktop(id, host, foreground) {
         const entry = entries[id]
-        if (!entry || entry.retiring || !entry.browser || entry.hostWindow || entry.fullSizeHost
+        if (!entry || entry.retiring || entry.hostWindow || entry.fullSizeHost
                 || !entry.closeController.canTransfer() || entry.descriptor.providerId !== "browser"
                 || !host?.tabbed || !host.live() || host.deck !== deck || host.closingTabs
-                || entry.browser.profile !== host.page.profile || entry.workspace !== host.entry.workspace
+                || entry.workspace !== host.entry.workspace
+                || !!entry.descriptor.privateBrowsing !== host.privateMode
                 || (foreground && !host.canSwitch)) return false
+        if (entry.deferred) {
+            if (foreground || host.privateMode || host.page.profile !== sharedProfile) return false
+        } else if (!entry.browser || entry.browser.profile !== host.page.profile) return false
         if (!placeOnDesktop(entry, host)) return false
         return !foreground || host.selectTab(id)
     }
     function moveToDesktop(id, geometry, dialogWindow, originatingWindow, originatingScreenName, floating, siteApp) {
         var entry = entries[id]
-        if (!entry || !entry.browser || entry.retiring || !entry.closeController.canTransfer()) return false
+        if (!entry || entry.retiring || !entry.closeController.canTransfer()) return false
         if (entry.hostWindow) {
             if (!entry.hostWindow.selectTab(id)) return false
             if (entry.hostWindow.visibility === Window.Minimized) entry.hostWindow.showNormal()
@@ -896,7 +922,7 @@ Item {
             entry.hostWindow.requestActivate()
             return true
         }
-        return createDesktopWindow(entry, geometry, dialogWindow, originatingWindow, originatingScreenName, floating, siteApp)
+        return !!entry.browser && createDesktopWindow(entry, geometry, dialogWindow, originatingWindow, originatingScreenName, floating, siteApp)
     }
     function createDesktopWindow(entry, geometry, dialogWindow, originatingWindow, originatingScreenName, floating, siteApp, previewSource) {
         const id = entry.sessionId
@@ -1070,6 +1096,22 @@ Item {
         }
         else { if (id) sessions.close(id); message(sourceId, "Could not open the new tab") }
     }
+    // Recreate only the tabbed hosts in the current, eligible startup
+    // snapshot. If a host can't open, keep those tabs in the main browser.
+    function restoreDesktopWindows(windows, generation) {
+        for (const rows of windows.values()) {
+            if (!ready || generation !== accountStore.browserGeneration) return
+            const front = rows.find(row => row.selected) || rows[0]
+            const entry = entries[front.id]
+            if (!entry || rows.some(row => entries[row.id]?.workspace !== entry.workspace)) continue
+            if (entry.deferred) entry.createInitialView()
+            const rect = front.rect
+            const placement = rect ? Qt.rect(rect[0], rect[1], rect[2], rect[3]) : null
+            if (!moveToDesktop(front.id, placement)) continue
+            for (const row of rows)
+                if (row !== front) joinDesktop(row.id, entry.hostWindow, false)
+        }
+    }
     function restoreTabs(provider, startup) {
         if (!ready || !captureRestoreSource() || closeQueue.busy || embeddedConsent) return false
         provider = provider || (activeEntry ? activeEntry.descriptor.providerId : "")
@@ -1087,6 +1129,7 @@ Item {
         var used = ({})
         var last = ""
         let selected = ""
+        const windows = new Map()
         for (var descriptor of saved) {
             if (!ready || generation !== accountStore.browserGeneration) return false
             var candidates = existing.filter(function(record) {
@@ -1099,17 +1142,37 @@ Item {
             const target = Object.assign({}, descriptor)
             delete target.resumeOnOpen
             delete target.selected
+            delete target.restoreWindow
+            delete target.windowSelected
+            delete target.windowRect
             if (provider === "browser") target.deferUntilSelected = true
             var id = match ? match.id : sessions.openBrowser(target, true, false, false)
             var entry = entries[id]
             if (!entry || entry.closePending || entry.retiring || (!entry.browser && !entry.deferred)) continue
             last = id; used[id] = true
             if (descriptor.selected) selected = id
+            if (startup && !match && descriptor.restoreWindow) {
+                const group = descriptor.restoreWindow
+                if (!windows.has(group)) windows.set(group, [])
+                windows.get(group).push({id, selected: descriptor.windowSelected, rect: descriptor.windowRect})
+            }
             entry.restoreOfferId = descriptor.restoreId
             if (entry.mainLoadSucceeded) completeRestore(entry)
             else if (match && entry.browser && !entry.browser.loading) reload(id)
         }
         if (!last) return false
+        if (windows.size) {
+            restoreDesktopWindows(windows, generation)
+            if (!ready || generation !== accountStore.browserGeneration) return false
+            const preferredWindow = entries[selected || last]?.hostWindow
+            if (preferredWindow) {
+                // No main-window selection survived. Prefer another available
+                // embedded tab, otherwise bring its restored window forward.
+                const main = Object.keys(used).find(id => entries[id] && !entries[id].hostWindow)
+                if (!main) return presentTab(preferredWindow.sessionId)
+                selected = main
+            }
+        }
         sessions.switchTo(selected || last)
         return sessions.activeId === (selected || last)
     }
@@ -1186,7 +1249,7 @@ Item {
                 && !row.target.privateBrowsing && entries[row.id] && !entries[row.id].closePending)
             if (running.length) {
                 running.sort((a,b) => (b.browserUseOrder || 0) - (a.browserUseOrder || 0))
-                return activate(running[0].id)
+                return presentTab(running[0].id)
             }
             if (restoreTabs("browser", true)) return true
         } else if (option === "home" && prefs.homePage && policy.canReloadAutomatically(prefs.homePage)) {
