@@ -14,9 +14,11 @@ Item {
     property bool displayed: false
     property bool suppressed: false
     property var entries: ({})
-    property var sharedProfile: null
-    property var privateProfile: null
-    readonly property bool cacheClearing: !!(sharedProfile && sharedProfile.clearingCache)
+    property var regularOwner: null
+    property var privateOwner: null
+    readonly property var sharedProfile: regularOwner?.engine || null
+    readonly property var privateProfile: privateOwner?.engine || null
+    readonly property bool cacheClearing: !!regularOwner?.clearingCache
     function clearWebCache() {
         if (!ready || !sharedProfile || cacheClearing) return false
         for (const id in entries) {
@@ -25,7 +27,7 @@ Item {
         }
         const work = runtime.admitProfileWork(sharedProfile, "clearCache")
         if (!work) return false
-        sharedProfile.cacheTicket = work
+        regularOwner.cacheTicket = work
         sharedProfile.clearHttpCache()
         return true
     }
@@ -386,8 +388,8 @@ Item {
             if (typeof deck.children[i].shutdown === "function" && deck.children[i].sessionId !== undefined)
                 remaining.push(deck.children[i])
         for (var waiting of remaining) waiting.shutdown()
-        var regular = sharedProfile, secret = privateProfile
-        sharedProfile = null; privateProfile = null
+        var regular = regularOwner, secret = privateOwner
+        regularOwner = null; privateOwner = null
         if (regular) regular.destroy()
         if (secret) secret.destroy()
     }
@@ -1175,76 +1177,21 @@ Item {
         return !!openWebTab(false, true)
     }
 
-    Component {
-        id: profileFactory
-        WebEngineProfile {
-            required property string accountRoot
-            property bool privateMode: false
-            property var privateSites: ({})
-            onPrivateSitesChanged: if (privateMode) deck.configureFilter(deck.privateProfile)
-            property bool filterActive: false
-            property bool securePages: false
-            property bool cookieFilterActive: false
-            property string activeDictionary: ""
-            property var initialLanguages: null
-            property string initialDownloadPath: ""
-            property string chosenDownloadPath: ""
-            property double cacheTicket: 0
-            readonly property bool clearingCache: cacheTicket > 0
-            onClearHttpCacheCompleted: {
-                if (!cacheTicket) return
-                deck.runtime.releaseWork(cacheTicket)
-                cacheTicket = 0
-                if (deck.quiescing) Qt.callLater(deck.advanceQuiescence)
-            }
-            onPresentNotification: notification => notification.close()
-            storageName: privateMode ? "" : "feria"
-            offTheRecord: privateMode
-            persistentStoragePath: privateMode ? "" : accountRoot + "/qtwebengine"
-            cachePath: privateMode ? "" : accountRoot + "/qtwebengine-cache"
-            persistentCookiesPolicy: privateMode ? WebEngineProfile.NoPersistentCookies : WebEngineProfile.ForcePersistentCookies
+    Component { id: profileFactory; FeriaBrowserProfile {} }
+    function ensureProfile(privateMode) {
+        if (!ready || (privateMode && privateProfileRetiring)) return false
+        if (privateMode ? privateOwner : regularOwner) return true
+        const owner = profileFactory.createObject(deck, {
+            deck: deck, accountRoot: policy.storageRoot, privateMode: privateMode
+        })
+        if (!owner) return false
+        if (!owner.initialize()) {
+            owner.destroy()
+            return false
         }
-    }
-    function configureFilter(profile) {
-        if (!ready || !profile || !runtime.hasProfile(profile) || profile.accountRoot !== policy.storageRoot) return
-        const prefs = accountStore.browserPreferences || {}
-        const enabled = prefs.blockTrackers === true
-        const secure = prefs.securePages === true
-        const extra = (prefs.blockedHosts || "").split(" ").filter(host => host.length)
-        const sites = profile.privateMode ? profile.privateSites : accountStore.browserSites || {}
-        if (policy.configureRequestFilter(profile, enabled, extra, sites, secure,
-                                          prefs.noImages === true, prefs.noScripts === true)) {
-            profile.filterActive = enabled
-            profile.securePages = secure
-        } else message("", "Could not apply the network settings for this profile.")
-        const block = prefs.blockThirdPartyCookies === true
-        if (policy.setThirdPartyCookieBlocking(profile, block, sites))
-            profile.cookieFilterActive = block
-        else message("", "Could not apply the cookie settings for this profile.")
-    }
-    function configureProfile(profile) {
-        if (!ready || !profile || !runtime.hasProfile(profile) || profile.accountRoot !== policy.storageRoot)
-            return
-        configureFilter(profile)
-        const prefs = accountStore.browserPreferences || {}
-        const language = prefs.spellLanguage || ""
-        if (profile.initialLanguages === null) profile.initialLanguages = profile.httpAcceptLanguage
-        const preferred = prefs.siteLanguages || profile.initialLanguages
-        if (profile.httpAcceptLanguage !== preferred) profile.httpAcceptLanguage = preferred
-        if (language !== profile.activeDictionary) {
-            const available = language.length && policy.spellDictionaries().includes(language)
-            profile.spellCheckLanguages = available ? [language] : []
-            profile.spellCheckEnabled = !!available
-            profile.activeDictionary = language
-        }
-        // Remember Qt's own default for a reset. An unchanged preference never
-        // interferes with a host-selected destination, including isolated tests.
-        if (!profile.initialDownloadPath) profile.initialDownloadPath = profile.downloadPath
-        const folder = prefs.downloadFolder || ""
-        if (folder !== profile.chosenDownloadPath) {
-            profile.downloadPath = folder || profile.initialDownloadPath
-            profile.chosenDownloadPath = folder
-        }
+        if (privateMode) privateOwner = owner
+        else regularOwner = owner
+        return true
     }
     function selectActive(activate) {
         var next = entries[sessions.activeId] || null
@@ -1272,8 +1219,8 @@ Item {
         if (policy.runtimeViewsForProfile(privateProfile) > 0) return
         privateDownloads.cancelActive()
         if (!runtime.profileReleasable(privateProfile)) return
-        var old = privateProfile
-        privateProfile = null
+        var old = privateOwner
+        privateOwner = null
         old.destroy()
     }
     function syncSessions() {
@@ -1296,20 +1243,11 @@ Item {
             else previous.retire() // inherited direct-teardown input hazard is documented
         }
         if (ready) {
-            if (!sharedProfile && records.some(function(r) { return !r.target.privateBrowsing })) {
-                sharedProfile = profileFactory.createObject(deck, { accountRoot: policy.storageRoot })
-                if (sharedProfile) {
-                    policy.registerRuntimeProfile(sharedProfile)
-                    configureProfile(sharedProfile)
-                }
-            }
-            if (!privateProfile && !privateProfileRetiring && records.some(function(r) { return r.target.privateBrowsing })) {
-                privateProfile = profileFactory.createObject(deck, { accountRoot: policy.storageRoot, privateMode: true })
-                if (privateProfile) {
-                    policy.registerRuntimeProfile(privateProfile)
-                    configureProfile(privateProfile)
-                }
-            }
+            // An existing failed tab retries only on explicit recovery.
+            if (!sharedProfile && records.some(r => !r.target.privateBrowsing && !entries[r.id]))
+                ensureProfile(false)
+            if (!privateProfile && records.some(r => r.target.privateBrowsing && !entries[r.id]?.creationSuspended))
+                ensureProfile(true)
             for (var current of records) {
                 if (entries[current.id]) {
                     // Keep the engine's creation descriptor stable. Only the
@@ -1369,15 +1307,15 @@ Item {
         // against it is outstanding.
         if ((sharedProfile && !runtime.profileReleasable(sharedProfile))
             || (privateProfile && !runtime.profileReleasable(privateProfile))) return
-        if (sharedProfile) {
-            var profile = sharedProfile
-            sharedProfile = null
-            profile.destroy()
+        if (regularOwner) {
+            const regular = regularOwner
+            regularOwner = null
+            regular.destroy()
             return
         }
-        if (privateProfile) {
-            var privateContext = privateProfile
-            privateProfile = null
+        if (privateOwner) {
+            const privateContext = privateOwner
+            privateOwner = null
             privateContext.destroy()
             return
         }
@@ -1441,10 +1379,10 @@ Item {
         target: deck.accountStore
         ignoreUnknownSignals: true
         function onBrowserPreferencesChanged() {
-            deck.configureProfile(deck.sharedProfile)
-            deck.configureProfile(deck.privateProfile)
+            deck.regularOwner?.configure()
+            deck.privateOwner?.configure()
         }
-        function onBrowserSitesChanged() { deck.configureFilter(deck.sharedProfile) }
+        function onBrowserSitesChanged() { deck.regularOwner?.configureFilter() }
         function onBrowserDataRemoved() {
             if (deck.sharedProfile && deck.policy?.clearBlockedSites)
                 deck.policy.clearBlockedSites(deck.sharedProfile)
@@ -1459,8 +1397,8 @@ Item {
     Connections {
         target: deck.policy?.reviewHostList ? deck.policy : null
         function onHostListChanged() {
-            deck.configureFilter(deck.sharedProfile)
-            deck.configureFilter(deck.privateProfile)
+            deck.regularOwner?.configureFilter()
+            deck.privateOwner?.configureFilter()
         }
     }
     Connections {
@@ -1607,9 +1545,10 @@ Item {
             function recreate() {
                 if (retiring || browser) return false
                 creationSuspended = true
+                if (!deck.ensureProfile(!!descriptor.privateBrowsing)) return false
                 errorText = ""
                 var started = deck.runtime.beginInstance(sessionId)
-                creationSuspended = false
+                creationSuspended = !started
                 return started
             }
             property var pendingNavigation: null
@@ -1681,6 +1620,15 @@ Item {
                 deferred = false
                 // The instance exists (creating) before any engine object does.
                 deck.runtime.beginInstance(sessionId)
+                // Qt refuses an occupied storage path. Never let the view
+                // silently fall back to a different profile. A private view
+                // requested while its predecessor drains waits for sync.
+                if (descriptor.privateBrowsing ? !deck.privateProfile && !deck.privateProfileRetiring
+                                               : !deck.sharedProfile) {
+                    creationSuspended = true
+                    errorText = "This browser profile is unavailable. Close other windows using it and try again."
+                    deck.runtime.failInstance(sessionId, "profile-unavailable")
+                }
                 token = deck.accountStore.beginSessionVisit(sessionId, {
                     pk: descriptor.providerId, resumePending: Number(descriptor.position || 0) > 0,
                     privateBrowsing: descriptor.privateBrowsing === true,
@@ -1705,7 +1653,8 @@ Item {
                     managedBeforeUnload: true
                     profilePath: deck.policy.storageRoot
                     sessions: deck.sessions
-                    sharedProfile: entry.descriptor.privateBrowsing ? deck.privateProfile : deck.sharedProfile
+                    profileState: entry.descriptor.privateBrowsing ? deck.privateOwner : deck.regularOwner
+                    sharedProfile: profileState?.engine || null
                     siteStore: deck.accountStore
                     temporarySettings: !!entry.descriptor.privateBrowsing
                     providerId: entry.descriptor.providerId
@@ -1787,7 +1736,7 @@ Item {
                     entry.observeAdoption()
                     if (entry.browser.rendererLost) entry.errorText = "The browser page stopped responding. Reload to recover; unsaved page state may be lost."
                     else if (!success && !entry.loadWasStopped)
-                        entry.errorText = closeController.failure || (entry.browser.profile.securePages
+                        entry.errorText = closeController.failure || (entry.browser.profileState?.securePages
                             ? "Could not open the page. HTTPS-only browsing is on." : "Could not open the page. Try Reload.")
                     entry.loadWasStopped = false
                     deck.sessions.updateBrowser(entry.sessionId, location,

@@ -31,7 +31,7 @@ ColumnLayout {
 
     function refresh() {
         ++revision
-        if (!profile || !accountStore || !browser || !browser.browserRequests
+        if (!profile || !accountStore || !browser || !browser.browserRequests || browser.profileState?.engine !== profile
                 || !deck.ready || browser !== sourceBrowser || profile !== sourceBrowser?.profile) {
             items = []
             return
@@ -44,7 +44,7 @@ ColumnLayout {
             items = []
             return
         }
-        const sites = (profile.offTheRecord ? profile.privateSites : accountStore.browserSites) || {}
+        const sites = (profile.offTheRecord ? browser.profileState.privateSites : accountStore.browserSites) || {}
         for (const origin of Object.keys(sites)) {
             const prefs = sites[origin]
             const details = Object.keys(prefs).map(key => SiteOptions.describe(key, prefs[key])).filter(Boolean)
@@ -70,8 +70,8 @@ ColumnLayout {
         rows.sort((a, b) => a.origin.localeCompare(b.origin) || Number(!!a.permission) - Number(!!b.permission)
                   || a.text.localeCompare(b.text))
         items = rows
-        blocked = profile.filterActive ? deck.policy.blockedRequestCount(profile) : 0
-        transport = profile.securePages ? deck.policy.pageTransportCounts(profile) : ({})
+        blocked = browser.profileState.filterActive ? deck.policy.blockedRequestCount(profile) : 0
+        transport = browser.profileState.securePages ? deck.policy.pageTransportCounts(profile) : ({})
     }
     function reset(row) {
         if (!profile || !browser || !accountStore || !deck.ready || !row || row.revision !== revision
@@ -81,9 +81,10 @@ ColumnLayout {
             if (!live.isValid || live.state !== row.state) { refresh(); return }
             live.reset()
         } else if (profile.offTheRecord) {
-            const copy = Object.assign({}, profile.privateSites)
+            if (browser.profileState?.engine !== profile) return
+            const copy = Object.assign({}, browser.profileState.privateSites)
             delete copy[row.origin]
-            profile.privateSites = copy
+            browser.profileState.privateSites = copy
         } else if (!accountStore.setBrowserSite(generation, row.origin, {})) {
             message("Could not reset the settings for this site.")
             return
@@ -140,13 +141,13 @@ ColumnLayout {
     LabelText {
         objectName: "feriaBlockedRequests"
         text: "Use site information on an open page to change how that site works. " +
-              (panel.profile && panel.profile.filterActive
+              (panel.browser?.profileState?.filterActive
                ? "Blocked requests since this profile opened · " + panel.blocked : "")
         wrapMode: Text.Wrap
     }
     LabelText {
         objectName: "feriaSecurePageCounts"
-        visible: !!(panel.profile && panel.profile.securePages)
+        visible: !!panel.browser?.profileState?.securePages
         text: "HTTPS upgrade attempts · " + (panel.transport.upgraded || 0)
               + "     Blocked page requests · " + (panel.transport.refused || 0)
         wrapMode: Text.Wrap

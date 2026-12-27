@@ -11,6 +11,14 @@ Item {
     width: 1280
     height: 720
     Rectangle { anchors.fill: parent; color: "#101117" }
+    Component {
+        id: occupied
+        WebEngineProfilePrototype {
+            storageName: "feria"
+            persistentStoragePath: FeriaBrowserPolicy.storageRoot + "/qtwebengine"
+            cachePath: FeriaBrowserPolicy.storageRoot + "/qtwebengine-cache"
+        }
+    }
     Feria.FeriaSessionDeck {
         id: deck
         x: world.browserViewport.x; y: world.browserViewport.y
@@ -1716,7 +1724,7 @@ Item {
             fetchResult(page, "ok")
             verify(FeriaAccount.setBrowserPreference("blockedHosts", "localhost"))
             verify(FeriaAccount.setBrowserPreference("blockTrackers", true))
-            tryVerify(() => page.profile.filterActive)
+            tryVerify(() => page.profileState.filterActive)
             fetchResult(page, "blocked")
             verify(FeriaBrowserPolicy.blockedRequestCount(page.profile) > 0)
             const dialog = privacy()
@@ -1754,7 +1762,7 @@ Item {
             fetchResult(page, "ok")
             open("/filters", true)
             const temporary = deck.activeBrowser
-            verify(temporary.profile.filterActive)
+            verify(temporary.profileState.filterActive)
             compare(FeriaBrowserPolicy.blockedSiteRequests(temporary).count, 0)
             verify(!FeriaBrowserPolicy.blockedSiteRequests(page).count)
             fetchResult(temporary, "blocked")
@@ -1770,10 +1778,10 @@ Item {
             fetchResult(page, "blocked")
             verify(FeriaBrowserPolicy.blockedSiteRequests(page).count > 0)
             verify(FeriaAccount.setBrowserPreference("blockTrackers", false))
-            tryVerify(() => !page.profile.filterActive && !temporary.profile.filterActive)
+            tryVerify(() => !page.profileState.filterActive && !temporary.profileState.filterActive)
             fetchResult(page, "ok")
             verify(FeriaAccount.setBrowserPreference("blockTrackers", true))
-            tryVerify(() => page.profile.filterActive)
+            tryVerify(() => page.profileState.filterActive)
             compare(FeriaBrowserPolicy.blockedSiteRequests(page).count, 0)
             verify(FeriaAccount.setBrowserPreference("blockTrackers", false))
         }
@@ -1787,6 +1795,53 @@ Item {
             mouseClick(cookies)
             tryVerify(() => !!panel.cookieList)
             tryCompare(panel.cookieList, "busy", false)
+        }
+        function test_occupiedProfile_data() {
+            return [{tag:"button"}, {tag:"shortcut"}, {tag:"close"}]
+        }
+        function test_occupiedProfile(data) {
+            const other = occupied.createObject(stage)
+            const url = FixtureUrl + "/profile-recovery"
+            let id = ""
+            try {
+                verify(!!other.instance())
+                ignoreWarning(/Unable to create new Profile, as another profile is using the same data path/)
+                id = deck.openWebTab(false, true, url)
+                verify(!!id)
+                tryVerify(() => !!deck.activeEntry && deck.activeEntry.creationSuspended)
+                verify(!deck.activeBrowser && !deck.sharedProfile && !deck.privateProfile)
+                verify(deck.activeError.includes("profile"))
+                compare(FeriaBrowserPolicy.runtimeViewCount, 0)
+                compare(FeriaBrowserPolicy.runtimeProfileCount, 0)
+                const retry = findChild(host(), "feriaRetryCreation")
+                tryCompare(retry, "visible", true)
+                tryCompare(retry, "activeFocus", true)
+                if (data.tag === "button" && Fixture.evidenceRoot.length) {
+                    wait(260)
+                    shot("profile-unavailable")
+                }
+                if (data.tag === "close") {
+                    waitForRendering(stage)
+                    mouseClick(findChild(host(), "feriaCloseUnavailable"))
+                    tryCompare(Sessions, "activeId", "")
+                    compare(Sessions.browsers().length, 0)
+                    return
+                }
+                ignoreWarning(/Unable to create new Profile, as another profile is using the same data path/)
+                keyClick(Qt.Key_Return)
+                verify(retry.visible)
+                verify(!deck.activeBrowser && !deck.sharedProfile)
+            } finally { other.destroy() }
+            tryVerify(() => !Qt.isQtObject(other))
+            if (data.tag === "shortcut") keyClick(Qt.Key_F5)
+            else mouseClick(findChild(host(), "feriaRetryCreation"))
+            tryVerify(() => deck.activeBrowser?.documentReady && String(deck.activeBrowser.url) === url, 15000)
+            compare(Sessions.activeId, id)
+            compare(Sessions.browsers().length, 1)
+            compare(deck.activeBrowser.profile, deck.sharedProfile)
+            verify(!deck.activeBrowser.profile.offTheRecord)
+            compare(deck.activeError, "")
+            verify(!findChild(host(), "feriaRetryCreation").visible)
         }
         function test_cookieProfileRestart() {
             const first = webPage("/saved-cookie")
@@ -2082,15 +2137,15 @@ Item {
             tryVerify(() => page.documentReady && !page.loading && String(page.url) === initial
                       && page.title === "Fixture /plain-counter-before", 18000)
             compare(Fixture.plainRequestsFor("/plain-counter-before"), 1)
-            verify(!profile.securePages)
+            verify(!page.profileState.securePages)
             host().showBrowserTools("settings")
             tryCompare(menu(), "opened", true)
             const toggle = tool("feriaSecurePages")
             toggle.forceActiveFocus()
             waitForRendering(stage)
             mouseClick(toggle)
-            tryCompare(profile, "securePages", true)
-            verify(!profile.filterActive)
+            tryCompare(page.profileState, "securePages", true)
+            verify(!page.profileState.filterActive)
             compare(String(page.url), initial)
             menu().close()
             tryCompare(menu(), "visible", false)
@@ -2110,14 +2165,14 @@ Item {
             tryVerify(() => stats(profile).refused > 0, 15000)
             compare(Fixture.plainRequestsFor("/plain-counter-post"), 0)
             const temporary = webPage("/secure-private", true)
-            verify(temporary.profile.securePages)
+            verify(temporary.profileState.securePages)
             compare(stats(temporary.profile).upgraded, 0)
             compare(stats(temporary.profile).refused, 0)
             verify(FeriaAccount.setBrowserPreference("blockTrackers", true))
-            tryVerify(() => profile.filterActive && profile.securePages)
+            tryVerify(() => page.profileState.filterActive && page.profileState.securePages)
             verify(FeriaAccount.setBrowserPreference("securePages", false))
-            tryVerify(() => !profile.securePages && !temporary.profile.securePages)
-            verify(profile.filterActive)
+            tryVerify(() => !page.profileState.securePages && !temporary.profileState.securePages)
+            verify(page.profileState.filterActive)
             verify(deck.navigateSession(Sessions.activeId, localAlias + "/plain-counter-after"))
             tryVerify(() => temporary.documentReady && temporary.title === "Fixture /plain-counter-after", 15000)
             compare(Fixture.plainRequestsFor("/plain-counter-after"), 1)
@@ -2325,7 +2380,7 @@ Item {
             }
             embeddedCookieProbe(page, true)
             verify(FeriaAccount.setBrowserPreference("blockThirdPartyCookies", true))
-            tryCompare(deck.sharedProfile, "cookieFilterActive", true)
+            tryCompare(deck.regularOwner, "cookieFilterActive", true)
             embeddedCookieProbe(page, false)
             change(false)
             compare(FeriaAccount.browserSites[FixtureUrl].blockThirdPartyCookies, false)
@@ -2368,7 +2423,7 @@ Item {
             thirdParty.forceActiveFocus()
             waitForRendering(stage)
             mouseClick(thirdParty)
-            tryCompare(deck.sharedProfile, "cookieFilterActive", true)
+            tryCompare(deck.regularOwner, "cookieFilterActive", true)
             verify(FeriaAccount.browserPreferences.blockThirdPartyCookies)
             compare(js(page, "document.cookie='feriaFixture=regular; path=/'; document.cookie.includes('feriaFixture=regular')"), true)
             const permission = page.profile.queryPermission(page.url, WebEnginePermission.PermissionType.Geolocation)
@@ -2405,7 +2460,7 @@ Item {
             menu().close()
             const secret = open("/private", true)
             const temporary = deck.activeBrowser
-            verify(temporary.profile.cookieFilterActive)
+            verify(temporary.profileState.cookieFilterActive)
             compare(js(temporary, "document.cookie='feriaFixture=temporary; path=/'; document.cookie.includes('feriaFixture=temporary')"), true)
             verify(!FeriaBrowserPolicy.requestCookieDeletion(temporary.profile))
             verify(deck.activate(a))

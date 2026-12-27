@@ -23,7 +23,7 @@ Dialog {
     property bool cookieRequested: false
     property var resourceCounts: ({})
     property bool showingRules: false
-    readonly property bool filtering: !!(valid && site && browser.profile?.filterActive
+    readonly property bool filtering: !!(valid && site && browser.profileState?.filterActive
         && deck.policy?.blockedSiteRequests)
     function refreshRules() {
         resourceCounts = filtering ? deck.policy.blockedSiteRequests(browser) : ({})

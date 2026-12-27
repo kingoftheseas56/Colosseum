@@ -471,7 +471,15 @@ Item {
     }
     onAppOptionsChanged: applyRetainedOptions()
     function syncRetainedState() {
-        if (!retained || !browserItem) return
+        if (!retained) return
+        if (!browserItem) {
+            // Do not leave another tab's title, address or actions available.
+            currentUrl = ""
+            pageTitle = ""
+            loadSucceeded = loading = false
+            errorText = ""
+            return
+        }
         applyRetainedOptions()
         currentUrl = String(browserItem.url)
         pageTitle = browserItem.title
@@ -628,6 +636,12 @@ Item {
         }
     }
     readonly property bool browserReady: root.browserItem ? root.browserItem.ready : false
+    readonly property bool creationFailed: !!(retained && !browserItem && controller.browserDeck.activeError
+        && controller.browserDeck.activeEntry?.sessionId === controller.hostSessionId && controller.browserDeck.ready)
+    function retryCreation() {
+        if (creationFailed && browserShortcuts && controller.browserDeck.recover(controller.hostSessionId))
+            Qt.callLater(root.focusApp)
+    }
     readonly property bool fullScreenActive: (root.browserItem && root.browserItem.fullScreenActive === true)
         || (retained && controller.browserDeck.activeEntry && controller.browserDeck.activeEntry.immersive)
     // Engine-reported navigation state. History comes from engine APIs/events,
@@ -690,8 +704,9 @@ Item {
     }
     Shortcut {
         sequences: ["Ctrl+R", "F5"]
-        enabled: root.visible && !root.fullScreenActive && root.browserReady
+        enabled: root.visible && !root.fullScreenActive && (root.browserReady || (root.creationFailed && root.browserShortcuts))
         onActivated: {
+            if (root.creationFailed) { root.retryCreation(); return }
             if (root.retained) root.controller.browserDeck.reload(root.controller.hostSessionId)
             else root.browserItem.reload()
             root.focusApp()
@@ -913,6 +928,47 @@ Item {
         anchors.leftMargin: root.sideTabs ? root.leftTabWidth : serviceSide.width
         anchors.topMargin: root.fullScreenActive ? 0 : navigationBar.addressHeight ? strip.height + navigationBar.addressHeight
             : (root.webTab || root.paired || root.serviceSidebarShown) ? strip.height : 0
+    }
+    Rectangle {
+        anchors.fill: browserSlot
+        visible: root.creationFailed
+        color: root.controller.night
+        onVisibleChanged: if (visible) Qt.callLater(function() {
+            if (retry.visible && root.browserShortcuts) retry.forceActiveFocus()
+        })
+        ColumnLayout {
+            anchors.centerIn: parent
+            width: Math.min(420, Math.max(0, parent.width - 40))
+            spacing: 18
+            Text {
+                Layout.fillWidth: true
+                text: root.controller.browserDeck?.activeError || ""
+                textFormat: Text.PlainText
+                color: root.controller.ink
+                font.family: root.controller.uiFont
+                font.pixelSize: 16
+                wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignHCenter
+                Accessible.role: Accessible.AlertMessage
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignHCenter
+                spacing: 12
+                BrowserAction {
+                    id: retry
+                    objectName: "feriaRetryCreation"
+                    variant: "primary"
+                    text: "Try again"
+                    onClicked: root.retryCreation()
+                }
+                BrowserAction {
+                    objectName: "feriaCloseUnavailable"
+                    text: "Close"
+                    onClicked: if (root.creationFailed && root.browserShortcuts)
+                        root.controller.browserDeck.closePage(root.controller.hostSessionId, root.serviceSidebarShown)
+                }
+            }
+        }
     }
     FeriaStartPage {
         id: startPage
@@ -1383,7 +1439,7 @@ Item {
             if (root.newWebTab) Qt.callLater(root.focusStart)
             root.loading = false
             root.loadSucceeded = available
-            root.errorText = available ? "" : (root.retained && root.browserItem?.profile?.securePages
+            root.errorText = available ? "" : (root.retained && root.browserItem?.profileState?.securePages
                 ? "Could not open the page. HTTPS-only browsing is on." : "Could not open the app. Try Reload.")
             controller.providerWebViewReady = available
         }

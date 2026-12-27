@@ -16,6 +16,7 @@ WebEngineView {
     required property url sourceUrl
     required property string profilePath
     property var sharedProfile: null
+    property var profileState: null
     // Native lifecycle owner: admits and redeems this view's asynchronous
     // work, and decides when the view has drained and may be destroyed.
     readonly property var runtime: FeriaBrowserPolicy.runtime
@@ -605,7 +606,7 @@ WebEngineView {
         ? siteStore.browserOrigin(String(url)) : ""
     function optionsFor(origin) {
         if (!origin || !siteStore || !sharedProfile) return ({})
-        const sites = temporarySettings ? sharedProfile.privateSites : siteStore.browserSites
+        const sites = temporarySettings ? profileState?.privateSites : siteStore.browserSites
         return sites && sites[origin] ? sites[origin] : ({})
     }
     readonly property var siteOptions: optionsFor(siteOrigin)
@@ -626,10 +627,11 @@ WebEngineView {
         if (!siteStore || !sharedProfile || !origin || origin !== siteOrigin || closingSession
                 || generation !== siteStore.browserGeneration) return false
         if (!temporarySettings) return siteStore.setBrowserSite(generation, origin, options)
-        const sites = Object.assign({}, sharedProfile.privateSites)
+        if (!profileState || sharedProfile !== profileState.engine) return false
+        const sites = Object.assign({}, profileState.privateSites)
         if (Object.keys(options).length) sites[origin] = options
         else delete sites[origin]
-        sharedProfile.privateSites = sites
+        profileState.privateSites = sites
         return true
     }
     // Qt must accept or decline a download before downloadRequested returns.
@@ -747,7 +749,7 @@ WebEngineView {
             cleanupNavigationPending = false
             return
         }
-        if ((sharedProfile && sharedProfile.clearingCache) || !FeriaBrowserPolicy.allowsNavigation(request.url))
+        if (profileState?.clearingCache || !FeriaBrowserPolicy.allowsNavigation(request.url))
             request.reject()
         else if (request.isMainFrame && siteStore && !clearingSession && !closingSession)
             requestedOrigin = siteStore.browserOrigin(String(request.url))
