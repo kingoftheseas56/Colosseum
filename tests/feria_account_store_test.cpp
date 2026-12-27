@@ -1087,8 +1087,69 @@ int main(int argc, char **argv) {
         const auto beforeBlock = manage.browserBookmarks();
         check(QFile::rename(blockedPath, blockedPath + ".kept") && QDir().mkpath(blockedPath), "Block management writes with a directory");
         check(manage.editBrowserBookmark(blocked, a, b, "Moved").value("reason").toString() == "save-failed"
+              && !manage.organizeBrowserBookmarks(blocked, manage.browserBookmarkRevision(), {a}, "remove")
+              && !manage.browserBookmarkUndoAvailable()
               && !manage.removeBrowserBookmark(blocked, a) && manage.browserBookmarks() == beforeBlock,
               "A failed save reports the failure and keeps the bookmarks in memory");
+    }
+    {
+        const auto path = temp.filePath("organize/account.json");
+        const QString a = "https://example.com/a", b = "https://example.com/b", c = "https://example.com/c";
+        FeriaAccountStore store;
+        store.setStoragePath(path);
+        const int profile = store.browserGeneration();
+        check(store.setBrowserBookmark(a, "Alpha", true) && store.setBrowserBookmark(b, "Beta", true)
+              && store.setBrowserBookmark(c, "Gamma", true)
+              && store.editBrowserBookmark(profile, a, a, "Alpha",
+                  {{"folder","Letters"}, {"reading","read"}, {"shortcut",true}, {"siteWindow",true}})
+                  .value("ok").toBool(), "Prepare bookmarks with folder and window metadata");
+        const auto before = store.browserBookmarks();
+        const auto version = store.browserBookmarkRevision();
+        const auto change = [&](const QStringList &urls, const QString &op, const QString &dest = {}) {
+            return store.organizeBrowserBookmarks(profile, store.browserBookmarkRevision(), urls, op, dest);
+        };
+        check(!change({}, "remove") && !change({b,b}, "remove")
+              && !change({a, a + "x"}, "folder", "Travel") && !change({a}, "folder", "//")
+              && !change({a}, "after", a) && !change({b}, "before", b + "x")
+              && !change({a}, "invented") && store.browserBookmarkRevision() == version
+              && !store.browserBookmarkUndoAvailable() && store.browserBookmarks() == before,
+              "An invalid or partially stale selection cannot make any changes");
+        check(change({a,c}, "folder", " Research / Evening ") && store.browserBookmarkUndoAvailable()
+              && store.browserBookmark(c).value("folder") == QString("Research/Evening")
+              && store.browserBookmark(a).value("siteWindow").toBool()
+              && store.browserBookmark(a).value("reading") == QString("read")
+              && !store.browserBookmark(b).contains("folder"), "Move only selected pages and keep metadata");
+        check(!store.organizeBrowserBookmarks(profile, version, {a}, "remove")
+              && !store.undoBrowserBookmarks(profile, version), "Old selections cannot change a newer list");
+        const auto movedRevision = store.browserBookmarkRevision();
+        check(store.setBrowserPreference("bookmarksBar", true)
+              && store.undoBrowserBookmarks(profile, movedRevision)
+              && store.browserBookmarks() == before && store.browserPreferences().value("bookmarksBar").toBool()
+              && !store.undoBrowserBookmarks(profile, store.browserBookmarkRevision()),
+              "Undo restores exactly the bookmarks once and keeps new preferences");
+        check(change({a,b}, "first") && store.browserBookmarks() == QVariantList({before[1],before[2],before[0]})
+              && change({a,b}, "last") && store.browserBookmarks() == before
+              && change({a}, "before", b) && store.browserBookmarks() == QVariantList({before[0],before[2],before[1]})
+              && change({c}, "after", a) && store.browserBookmarks() == QVariantList({before[2],before[0],before[1]}),
+              "Bar and selection moves preserve order and all metadata");
+        check(change({b,c}, "unread") && change({a,b}, "read") && change({c}, "unlist")
+              && !store.browserBookmark(c).contains("reading") && store.browserBookmark(b).value("reading").toString() == "read"
+              && change({a}, "folder") && !store.browserBookmark(a).contains("folder")
+              && change({c,a}, "remove") && store.browserBookmarks().size() == 1,
+              "Set or remove reading states and folders and delete selected bookmarks");
+        FeriaAccountStore restarted;
+        restarted.setStoragePath(path);
+        check(restarted.browserBookmarks() == store.browserBookmarks() && !restarted.browserBookmarkUndoAvailable(),
+              "The new list survives restart and deleted bookmarks are absent from undo");
+        check(store.setBrowserBookmark(a, "New", true) && !store.browserBookmarkUndoAvailable(),
+              "A later independent edit retires the previous batch");
+        check(change({a,b}, "remove") && store.browserBookmarks().isEmpty(), "Remove all");
+        const auto stamp = store.browserBookmarkRevision();
+        store.setStoragePath(temp.filePath("organize/second.json"));
+        check(!store.browserBookmarkUndoAvailable() && !store.undoBrowserBookmarks(profile, stamp)
+              && !store.undoBrowserBookmarks(store.browserGeneration(), store.browserBookmarkRevision())
+              && !change({a}, "read") && store.browserBookmarks().isEmpty(),
+              "Switching profiles retires both the selection and undo");
     }
     {
         const auto path = temp.filePath("workspaces/account.json");

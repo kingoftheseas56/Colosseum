@@ -3566,6 +3566,163 @@ Item {
             compare(FeriaAccount.browserBookmarks[0].title, "From HTML")
             compare(FeriaAccount.browserBookmarks[0].url, url)
         }
+        function seedReading() {
+            const rows = [
+                ["/alpha", "Alpha"], ["/bravo", "Bravo"], ["/charlie", "Charlie"], ["/delta", "Delta"]
+            ]
+            for (const row of rows) {
+                verify(FeriaAccount.setBrowserBookmark(FixtureUrl + row[0], row[1], true))
+                wait(5)
+            }
+            const a = FixtureUrl + "/alpha"
+            verify(FeriaAccount.editBrowserBookmark(FeriaAccount.browserGeneration, a, a, "Alpha",
+                {shortcut:true, folder:"Travel/Stockholm", reading:"unread"}).ok)
+        }
+        function openLibrary() {
+            keyClick(Qt.Key_O, Qt.ControlModifier | Qt.ShiftModifier)
+            tryCompare(menu(), "opened", true)
+            tryCompare(menu(), "section", "bookmarks")
+            waitForRendering(stage)
+        }
+        function bookmarkTitles() {
+            return FeriaAccount.browserBookmarks.map(row => row.title).join(" ")
+        }
+        function bookmarkAction(index) {
+            const picker = tool("feriaBookmarkOperation")
+            picker.currentIndex = index
+            mouseClick(tool("feriaBookmarkApply"))
+        }
+        function test_bookmarkBatches() {
+            webPage("/alpha")
+            seedReading()
+            openLibrary()
+            const barOrder = "Delta Charlie Bravo Alpha"
+            const picker = tool("feriaBookmarkSort")
+            function order() { return menu().shownBookmarks.map(row => row.title).join(" ") }
+            compare(order(), barOrder)
+            picker.currentIndex = 2
+            tryVerify(() => order() === "Alpha Bravo Charlie Delta")
+            picker.currentIndex = 1
+            compare(order(), barOrder)
+            picker.currentIndex = 5
+            compare(order(), "Alpha Delta Charlie Bravo")
+            picker.currentIndex = 3
+            compare(order(), "Alpha Bravo Charlie Delta")
+            compare(bookmarkTitles(), barOrder)
+            mouseClick(tool("feriaBookmarkStartSelection"))
+            const selection = tool("feriaBookmarkSelection")
+            tryCompare(selection, "active", true)
+            waitForRendering(stage)
+            mouseClick(tool("feriaBookmarkPick_0"))
+            mouseClick(tool("feriaBrowserBookmark_2"), 24, 12, Qt.LeftButton, Qt.ShiftModifier)
+            tryCompare(selection, "count", 3)
+            shot("bookmark-selection")
+            bookmarkAction(0)
+            tryCompare(selection, "inFolder", true)
+            tryCompare(tool("feriaBrowserBookmarksList"), "count", 3)
+            compare(selection.displayed.map(row => row.title).join(" "), "Alpha Bravo Charlie")
+            const field = tool("feriaBookmarkDestination")
+            verify(!findChild(selection, "feriaBookmarkMove").enabled)
+            field.text = " Trip / Winter "
+            shot("bookmark-move")
+            mouseClick(tool("feriaBookmarkMove"))
+            tryCompare(selection, "active", false)
+            const a = FixtureUrl + "/alpha"
+            compare(FeriaAccount.browserBookmark(a).folder, "Trip/Winter")
+            verify(FeriaAccount.browserBookmark(a).shortcut)
+            compare(FeriaAccount.browserBookmark(a).reading, "unread")
+            compare(FeriaAccount.browserBookmark(FixtureUrl + "/bravo").folder, "Trip/Winter")
+            compare(FeriaAccount.browserBookmark(FixtureUrl + "/charlie").folder, "Trip/Winter")
+            verify(!FeriaAccount.browserBookmark(FixtureUrl + "/delta").folder)
+            compare(bookmarkTitles(), barOrder)
+            mouseClick(tool("feriaBookmarkUndo"))
+            tryVerify(() => FeriaAccount.browserBookmark(a).folder === "Travel/Stockholm")
+            verify(!FeriaAccount.browserBookmark(FixtureUrl + "/bravo").folder)
+            resize(600, 510)
+            tool("feriaBrowserBookmarkSearch").text = "Bravo"
+            tryCompare(tool("feriaBrowserBookmarksList"), "count", 1)
+            mouseClick(tool("feriaBookmarkStartSelection"))
+            waitForRendering(stage)
+            keyClick(Qt.Key_A, Qt.ControlModifier)
+            tryCompare(selection, "count", 1)
+            bookmarkAction(3)
+            compare(FeriaAccount.browserBookmark(FixtureUrl + "/bravo").reading, "unread")
+            compare(FeriaAccount.browserBookmark(a).reading, "unread")
+            mouseClick(tool("feriaBookmarkStartSelection"))
+            mouseClick(tool("feriaBookmarkPickAll"))
+            bookmarkAction(6)
+            tryCompare(selection, "confirming", true)
+            compare(menu().statusText, "")
+            compare(selection.displayed.length, 1)
+            compare(bookmarkTitles(), barOrder)
+            shot("bookmark-confirm")
+            mouseClick(tool("feriaBookmarkCancel"))
+            compare(selection.count, 1)
+            compare(bookmarkTitles(), barOrder)
+            bookmarkAction(6)
+            mouseClick(tool("feriaBookmarkDelete"))
+            compare(bookmarkTitles(), "Delta Charlie Alpha")
+            mouseClick(tool("feriaBookmarkUndo"))
+            compare(bookmarkTitles(), barOrder)
+            tool("feriaBrowserBookmarkSearch").clear()
+            mouseClick(tool("feriaBookmarkStartSelection"))
+            mouseClick(tool("feriaBookmarkPickAll"))
+            tryCompare(selection, "count", 4)
+            verify(FeriaAccount.setBrowserBookmark(a, "Changed", true))
+            tryCompare(selection, "active", false)
+            compare(selection.count, 0)
+            compare(FeriaAccount.browserBookmark(a).title, "Changed")
+            verify(!FeriaAccount.browserBookmarkUndoAvailable)
+        }
+        function reorderBookmarks(bar, from, to) {
+            waitForRendering(stage)
+            const x = Math.round(from.width / 2), y = Math.round(from.height / 2)
+            const p = to.mapToItem(from, to.width * 0.8, to.height / 2)
+            const url = to.modelData.url
+            verify(p.x > x + 40)
+            mouseMove(from, x, y)
+            mousePress(from, x, y, Qt.LeftButton)
+            try {
+                mouseMove(from, x + 20, y, 30, Qt.LeftButton)
+                mouseMove(from, x + 38, y, 30, Qt.LeftButton)
+                tryVerify(() => !!bar.dragFrom)
+                mouseMove(from, p.x, p.y, 30, Qt.LeftButton)
+                tryVerify(() => bar.dragTo && bar.dragTo.url === url && bar.dragTo.after)
+            } finally {
+                mouseRelease(from, p.x, p.y, Qt.LeftButton)
+            }
+        }
+        function test_bookmarkBarOrder() {
+            const original = webPage("/order")
+            seedReading()
+            keyClick(Qt.Key_B, Qt.ControlModifier | Qt.ShiftModifier)
+            host().topEdgeRevealed = true
+            const bar = findChild(host(), "feriaBookmarksBar")
+            tryCompare(bar, "visible", true)
+            function link(index) { return findChild(bar, "feriaBookmarkBar_" + index) }
+            tryVerify(() => !!link(0) && !!link(3))
+            reorderBookmarks(bar, link(0), link(2))
+            tryVerify(() => bookmarkTitles() === "Charlie Bravo Delta Alpha")
+            compare(String(original.url), FixtureUrl + "/order")
+            verify(FeriaAccount.browserBookmarkUndoAvailable)
+            openLibrary()
+            mouseClick(tool("feriaBookmarkUndo"))
+            tryVerify(() => bookmarkTitles() === "Delta Charlie Bravo Alpha")
+            menu().close()
+            tryCompare(menu(), "visible", false)
+            const c = FixtureUrl + "/charlie"
+            verify(FeriaAccount.editBrowserBookmark(FeriaAccount.browserGeneration, c, c, "Charlie", {shortcut:true}).ok)
+            keyClick(Qt.Key_T, Qt.ControlModifier)
+            tryVerify(() => host().newWebTab)
+            const shortcuts = findChild(host(), "feriaNewTabShortcuts")
+            tryCompare(shortcuts, "count", 2)
+            tryVerify(() => shortcuts.itemAtIndex(0) && shortcuts.itemAtIndex(1))
+            reorderBookmarks(shortcuts.parent, shortcuts.itemAtIndex(0), shortcuts.itemAtIndex(1))
+            tryVerify(() => bookmarkTitles() === "Delta Bravo Alpha Charlie")
+            tryVerify(() => shortcuts.itemAtIndex(0)?.modelData.title === "Alpha")
+            verify(host().newWebTab)
+            compare(String(original.url), FixtureUrl + "/order")
+        }
         function test_foldersReadingListAndBar() {
             const a = open("/reading")
             keyClick(Qt.Key_D, Qt.ControlModifier)

@@ -19,6 +19,37 @@ RowLayout {
     signal siteWindowRequested(string url, int generation)
     signal libraryRequested()
     signal readingListRequested()
+    signal message(string text)
+    property var dragFrom: null
+    property var dragTo: null
+    readonly property int revision: accountStore?.browserBookmarkRevision || 0
+    function cancelDrag() {
+        dragFrom = null
+        dragTo = null
+    }
+    function targetAt(button, location) {
+        if (!dragFrom) return
+        const p = button.mapToItem(list, location.x, location.y)
+        const target = p.x >= 0 && p.x < list.width && p.y >= -4 && p.y < list.height + 4
+            ? list.itemAt(p.x + list.contentX, list.height / 2) : null
+        dragTo = target && target.modelData.url !== dragFrom.url
+            ? {url:target.modelData.url, after:p.x + list.contentX > target.x + target.width / 2} : null
+    }
+    function finishDrag() {
+        const from = dragFrom, to = dragTo
+        cancelDrag()
+        if (!from || !to || !visible || !accountStore) return
+        // The write may recreate the button that currently owns the pointer.
+        Qt.callLater(function() {
+            if (!bar || !bar.visible || !bar.accountStore || bar.accountStore !== from.store) return
+            if (!bar.accountStore.organizeBrowserBookmarks(from.generation, from.revision,
+                [from.url], to.after ? "after" : "before", to.url))
+                bar.message("Couldn't move this bookmark. Check the current list.")
+        })
+    }
+    onRevisionChanged: cancelDrag()
+    onAccountStoreChanged: cancelDrag()
+    onVisibleChanged: if (!visible) cancelDrag()
     spacing: 4
     Colosseum.Theme { id: theme }
     component BookmarkButton: AccountUi.AccountButton {
@@ -59,6 +90,7 @@ RowLayout {
         Layout.fillWidth: true
         Layout.preferredHeight: bar.shortcuts ? 80 : 30
         orientation: ListView.Horizontal
+        interactive: !bar.dragFrom
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         spacing: bar.shortcuts ? 10 : 4
@@ -81,6 +113,7 @@ RowLayout {
             text: modelData.title || modelData.url
             topPadding: bar.shortcuts ? 35 : 0
             readonly property bool siteWindow: bar.shortcuts && modelData.siteWindow === true
+            opacity: bar.dragFrom?.url === modelData.url ? 0.55 : 1
             Accessible.description: siteWindow ? "Open site window. Middle-click to open a tab. Right-click to edit."
                 : bar.shortcuts ? "Open bookmark. Right-click to edit shortcut." : ""
             Image {
@@ -100,7 +133,7 @@ RowLayout {
                 text: Array.from(String((link.siteWindow && link.modelData.title) || link.modelData.url || "")
                     .replace(/^https?:\/\/(www\.)?/i, "").trim())[0]?.toUpperCase() || ""
             }
-            ToolTip.visible: hovered
+            ToolTip.visible: hovered && !bar.dragFrom
             ToolTip.delay: 500
             ToolTip.text: (siteWindow ? "Open in site window · " : "") + String(modelData.url).replace(/&/g, "&amp;").replace(/</g, "&lt;")
             onClicked: {
@@ -109,6 +142,31 @@ RowLayout {
             }
             onActiveFocusChanged: if (activeFocus) list.positionViewAtIndex(index, ListView.Contain)
             Keys.onMenuPressed: bar.editRequested(modelData)
+            DragHandler {
+                id: drag
+                target: null
+                enabled: !!bar.accountStore?.organizeBrowserBookmarks && list.count > 1
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                acceptedButtons: Qt.LeftButton
+                acceptedModifiers: Qt.NoModifier
+                onActiveChanged: {
+                    if (active) {
+                        bar.dragFrom = {url:link.modelData.url, store:bar.accountStore,
+                            generation:bar.accountStore.browserGeneration, revision:bar.revision}
+                        bar.targetAt(link, centroid.position)
+                    } else bar.finishDrag()
+                }
+                onCentroidChanged: if (active) bar.targetAt(link, centroid.position)
+                onCanceled: bar.cancelDrag()
+            }
+            Rectangle {
+                visible: bar.dragTo?.url === link.modelData.url
+                width: 3
+                radius: 1
+                height: parent.height
+                x: bar.dragTo?.after ? parent.width - width : 0
+                color: theme.gold
+            }
             TapHandler {
                 acceptedButtons: Qt.MiddleButton | Qt.RightButton
                 onTapped: (point, button) => {

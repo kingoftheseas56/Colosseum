@@ -149,6 +149,16 @@ Use **Ctrl+F**, **F3**, zoom and **Ctrl+W** in offline view. To read a PDF, use 
 - **Ctrl+J** opens downloads. Filter by file kind or search a filename or host. Pause, resume or cancel when the engine permits it. Removing an entry leaves the file on disk.
 - In Settings, choose a writable local download folder. On Windows you can ask where to save each download. Open supported media, books, images, text and PDF files explicitly. Use **Open folder** for other file types.
 
+### Organizing bookmarks
+
+Use **Ctrl+Shift+O** and the sort menu to browse in bar order, by date saved, alphabetically or by last visit. Sort and search only affect this view. Last visited uses the regular visits still in your history. In the reading list, the default order puts unread pages first.
+
+1. Search or open a folder, then choose **Select**. Click individual pages, Shift-click a range or press **Ctrl+A** to select the visible results.
+2. Choose an action. Move the selection to a folder, to the top or bottom of the bar, or into or out of the reading list. **Delete bookmarks** asks you to confirm the count.
+3. For a folder move, choose an existing destination, type a new path such as `Travel/Paris` or choose **No folder**.
+
+Drag a bookmark on the bar or a shortcut on a new tab to change its position. Both use the same bookmark order. **Undo** in Bookmarks restores the last batch change or drag until another bookmark change, profile switch or restart. This follows [Chrome bookmark management](https://support.google.com/chrome/answer/188842?hl=en-GB).
+
 ## Profiles and site controls
 
 **Settings** opens with a local search field and a category picker. Search for words like `memory saver`, `third party cookies` or `sound`. Press Enter or Down to focus a matching control. **Show all** restores the complete list. As in [Vivaldi’s settings search](https://help.vivaldi.com/desktop/appearance-customization/settings/), the field helps locate a preference. Feria searches control names and keywords and leaves your saved addresses and file paths out of the search.

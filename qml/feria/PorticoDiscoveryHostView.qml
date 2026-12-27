@@ -906,6 +906,7 @@ Item {
             }
             FeriaBookmarksBar {
                 id: startShortcuts
+                onMessage: text => root.controller.setToast(text)
                 Layout.alignment: Qt.AlignHCenter
                 Layout.fillWidth: false
                 Layout.preferredWidth: Math.min(Math.max(0, startPage.width - 64), 608, Math.max(1, pinned.length) * 146 - 10)
@@ -1237,6 +1238,7 @@ Item {
         }
         FeriaBookmarksBar {
             id: bookmarkBar
+            onMessage: text => root.controller.setToast(text)
             objectName: "feriaBookmarksBar"
             onEditRequested: row => root.editBookmark(row)
             accountStore: root.retained ? root.controller.accountStore : null

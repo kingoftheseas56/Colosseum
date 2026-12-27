@@ -5,6 +5,7 @@
 #include <QVariantMap>
 #include <QVariantList>
 #include <QHash>
+#include <QStringList>
 #include <QUrl>
 
 // Local, profile-owned Feria activity. Provider credentials stay in the browser.
@@ -15,6 +16,8 @@ class FeriaAccountStore final : public QObject {
     Q_PROPERTY(bool recording READ recording NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QVariantList browserBookmarks READ browserBookmarks NOTIFY browserBookmarksChanged)
+    Q_PROPERTY(int browserBookmarkRevision READ browserBookmarkRevision NOTIFY browserBookmarksChanged)
+    Q_PROPERTY(bool browserBookmarkUndoAvailable READ browserBookmarkUndoAvailable NOTIFY browserBookmarksChanged)
     Q_PROPERTY(QVariantList browserHistory READ browserHistory NOTIFY changed)
     Q_PROPERTY(QVariantMap browserPreferences READ browserPreferences NOTIFY browserPreferencesChanged)
     Q_PROPERTY(QVariantList browserSearchEngines READ browserSearchEngines NOTIFY browserPreferencesChanged)
@@ -83,6 +86,11 @@ public:
                                                const QString &newUrl, const QString &newTitle,
                                                const QVariantMap &options = QVariantMap());
     Q_INVOKABLE bool removeBrowserBookmark(int generation, const QString &url);
+    int browserBookmarkRevision() const { return m_bookmarkRevision; }
+    bool browserBookmarkUndoAvailable() const { return !m_undoBookmarks.isEmpty(); }
+    Q_INVOKABLE bool organizeBrowserBookmarks(int generation, int revision, const QStringList &urls,
+                                             const QString &action, const QString &destination = QString());
+    Q_INVOKABLE bool undoBrowserBookmarks(int generation, int revision);
     // History holds one row per address, newest visit first. `document` is the
     // tab's document serial; an observation older than the one this visit last
     // recorded is refused.
@@ -135,13 +143,15 @@ private:
     Visit *visitFor(const QString &sessionId, const QString &token);
     bool observeVisit(Visit &visit, const QVariantMap &sample);
     bool saveReadingPlace(Visit &visit, const QString &url, const QString &title);
-    bool commit(const QVariantMap &state);
+    bool commit(const QVariantMap &state, bool rememberBookmarks = false);
     bool record(Visit &visit, const QVariantMap &sample, bool reading);
     QVariantMap m_state;
     QString m_path, m_error, m_legacyToken;
     QHash<QString, Visit> m_visits;
     QHash<QString, DownloadAuthorization> m_downloadAuthorizations;
     int m_generation = 1;
+    int m_bookmarkRevision = 0;
+    QVariantList m_undoBookmarks;
     bool m_restoreCaptured = false;
     bool m_writeFailed = false;
 };

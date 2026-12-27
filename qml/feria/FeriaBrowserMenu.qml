@@ -75,8 +75,23 @@ Dialog {
         if (section !== "bookmarks") return []
         const rows = bookmarkRows.filter(row => (!bookmarkTools.folder || row.folder === bookmarkTools.folder)
             && (!bookmarkTools.readingOnly || row.reading))
-        if (bookmarkTools.readingOnly)
-            rows.sort((a, b) => Number(a.reading === "read") - Number(b.reading === "read"))
+        const order = bookmarkOrder?.currentIndex || 0
+        if (!order && !bookmarkTools.readingOnly) return rows
+        // QML's Array.sort can shuffle equal items. Unvisited bookmarks,
+        // identical names and imports from the same instant keep bar order.
+        const rank = new Map(rows.map((row, i) => [row.url, i]))
+        const stable = (a, b) => rank.get(a.url) - rank.get(b.url)
+        if (order === 1 || order === 2)
+            rows.sort((a, b) => (order === 1 ? -1 : 1) * (Number(a.at || 0) - Number(b.at || 0)) || stable(a, b))
+        else if (order === 3 || order === 4)
+            rows.sort((a, b) => (order === 3 ? 1 : -1) *
+                      (a.title || a.url).localeCompare(b.title || b.url) || stable(a, b))
+        else if (order === 5) {
+            const visits = new Map()
+            for (const visit of accountStore?.browserHistory || []) visits.set(visit.url, Number(visit.at || 0))
+            rows.sort((a, b) => (visits.get(b.url) || 0) - (visits.get(a.url) || 0) || stable(a, b))
+        } else if (bookmarkTools.readingOnly)
+            rows.sort((a, b) => Number(a.reading === "read") - Number(b.reading === "read") || stable(a, b))
         return rows
     }
     function openReadingList() {
@@ -141,7 +156,7 @@ Dialog {
     rightPadding: leftPadding
     modal: true
     focus: true
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    closePolicy: (bulk.active ? 0 : Popup.CloseOnEscape) | Popup.CloseOnPressOutside
     Colosseum.Theme { id: theme }
 
     // These are presentation projections; SessionStore and FeriaAccount own the state.
@@ -169,6 +184,8 @@ Dialog {
         editingTab = ""
         tabSearch.text = ""
         bookmarkTools.reset()
+        bulk.reset()
+        bookmarkOrder.currentIndex = 0
         bookmarkSearch.text = ""
         historyPage.reset()
         cancelEdit()
@@ -269,6 +286,7 @@ Dialog {
         currentBookmarked = !!accountStore && accountStore.isBrowserBookmarked(currentUrl)
     }
     onSectionChanged: {
+        if (bulk) bulk.reset()
         searchingTabs = false
         if (tabFilters) tabFilters.reset()
         showingClosed = false
@@ -286,6 +304,8 @@ Dialog {
         switchTo = ""
         cancelEdit()
         bookmarkTools.reset()
+        bulk.reset()
+        bookmarkOrder.currentIndex = 0
         editingTab = ""
         tabSearch.text = ""
         bookmarkRows = []
@@ -786,22 +806,59 @@ Dialog {
                     HubField {
                         id: bookmarkSearch
                         objectName: "feriaBrowserBookmarkSearch"
+                        enabled: !bulk.active
                         Layout.fillWidth: true
                         placeholderText: "Search bookmarks"
                         onTextChanged: { root.bookmarkQuery = text; root.refreshRows() }
                     }
+                    FeriaBrowserPicker {
+                        id: bookmarkOrder
+                        objectName: "feriaBookmarkSort"
+                        visible: !bulk.active && !bookmarkTools.editing
+                        Layout.fillWidth: false
+                        Layout.preferredWidth: root.width < 700 ? 112 : 148
+                        label: "Sort bookmarks"
+                        model: ["Bar order", "Newest", "Oldest", "A to Z", "Z to A", "Last visited"]
+                    }
+                    HubButton {
+                        objectName: "feriaBookmarkStartSelection"
+                        visible: bulk.available && !bulk.active && !bookmarkTools.editing
+                        enabled: !!root.shownBookmarks.length
+                        text: "Select"
+                        onClicked: { root.statusText = ""; bulk.start() }
+                    }
+                    HubButton {
+                        objectName: "feriaBookmarkUndo"
+                        visible: bulk.undoable && !bulk.active && !bookmarkTools.editing
+                        text: "Undo"
+                        Accessible.name: "Undo last bookmark change"
+                        onClicked: bulk.undo()
+                    }
                     HubButton {
                         objectName: "feriaBrowserBookmarkCurrent"
-                        text: root.currentBookmarked ? "Remove current bookmark" : "Bookmark current page"
+                        visible: !bulk.active
+                        text: root.width < 765 ? (root.currentBookmarked ? "Unsave page" : "Save page")
+                            : root.currentBookmarked ? "Remove current bookmark" : "Bookmark current page"
                         enabled: /^https?:\/\//i.test(root.currentUrl)
                         onClicked: root.setBookmark(root.currentUrl, root.currentTitle || root.currentUrl, !root.currentBookmarked)
                     }
+                }
+                FeriaBookmarkSelection {
+                    id: bulk
+                    objectName: "feriaBookmarkSelection"
+                    Layout.fillWidth: true
+                    store: root.accountStore
+                    generation: root.rowsGeneration
+                    source: root.shownBookmarks
+                    visible: active && !root.editingUrl.length
+                    onMessage: text => root.notify(text)
+                    onChanged: root.refreshRows()
                 }
                 FeriaBookmarkTools {
                     id: bookmarkTools
                     objectName: "feriaBookmarkTools"
                     Layout.fillWidth: true
-                    visible: !root.editingUrl.length
+                    visible: !root.editingUrl.length && !bulk.active
                     accountStore: root.accountStore
                     deck: root.deck
                     generation: root.rowsGeneration
@@ -895,13 +952,32 @@ Dialog {
                     visible: !root.editingUrl.length
                     clip: true
                     spacing: 4
-                    model: root.shownBookmarks
+                    model: bulk.displayed
                     ScrollBar.vertical: Colosseum.HouseScrollBar { flick: bookmarksList }
                     delegate: RowLayout {
+                        id: bookmarkRow
                         required property var modelData
                         required property int index
+                        readonly property bool marked: bulk.active && bulk.picked.has(modelData.url)
                         width: ListView.view.width - 14
                         height: 58
+                        HubButton {
+                            objectName: "feriaBookmarkPick_" + index
+                            visible: bulk.choosing
+                            variant: "tab"
+                            selected: bookmarkRow.marked
+                            text: selected ? "Selected" : "Select"
+                            Layout.preferredWidth: 90
+                            Accessible.name: "Select " + (bookmarkRow.modelData.title || bookmarkRow.modelData.url)
+                            Accessible.checkable: true
+                            Accessible.checked: selected
+                            onClicked: bulk.toggle(bookmarkRow.index, false)
+                            MouseArea {
+                                anchors.fill: parent
+                                onPressed: mouse => { mouse.accepted = !!(mouse.modifiers & Qt.ShiftModifier) }
+                                onClicked: bulk.toggle(bookmarkRow.index, true)
+                            }
+                        }
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 0
@@ -911,7 +987,22 @@ Dialog {
                                 Layout.fillWidth: true
                                 text: modelData.title || modelData.url
                                 variant: "link"
-                                onClicked: root.navigate(modelData.url)
+                                visible: !bulk.step
+                                onClicked: bulk.active ? bulk.toggle(bookmarkRow.index, false) : root.navigate(modelData.url)
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: bulk.choosing
+                                    onPressed: mouse => { mouse.accepted = !!(mouse.modifiers & Qt.ShiftModifier) }
+                                    onClicked: bulk.toggle(bookmarkRow.index, true)
+                                }
+                            }
+                            HubLabel {
+                                visible: !!bulk.step
+                                Layout.fillWidth: true
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: theme.ink
+                                text: bookmarkRow.modelData.title || bookmarkRow.modelData.url
                             }
                             HubLabel {
                                 Layout.fillWidth: true
@@ -920,7 +1011,7 @@ Dialog {
                         }
                         HubButton {
                             objectName: "feriaOpenSiteWindow_" + index
-                            visible: modelData.siteWindow === true && !root.privateBrowsing && root.providerId === "browser"
+                            visible: !bulk.active && modelData.siteWindow === true && !root.privateBrowsing && root.providerId === "browser"
                             variant: "link"
                             text: "Window"
                             Accessible.name: "Open in site window"
@@ -931,7 +1022,7 @@ Dialog {
                         }
                         HubButton {
                             objectName: "feriaBookmarkRead_" + index
-                            visible: !!modelData.reading
+                            visible: !bulk.active && !!modelData.reading
                             variant: "link"
                             text: modelData.reading === "read" ? "Read" : "Unread"
                             Accessible.name: modelData.reading === "read" ? "Mark unread" : "Mark as read"
@@ -939,6 +1030,7 @@ Dialog {
                         }
                         HubButton {
                             objectName: "feriaBrowserBookmarkEdit_" + index
+                            visible: !bulk.active
                             text: "Edit"
                             variant: "link"
                             onClicked: root.beginEdit(modelData)
@@ -946,6 +1038,7 @@ Dialog {
                         }
                         HubButton {
                             objectName: "feriaBrowserBookmarkRemove_" + index
+                            visible: !bulk.active
                             text: "Remove"
                             variant: "link"
                             onClicked: root.removeBookmark(modelData.url)

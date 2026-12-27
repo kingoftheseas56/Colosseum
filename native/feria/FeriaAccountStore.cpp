@@ -340,6 +340,8 @@ FeriaAccountStore::FeriaAccountStore(QObject *parent) : QObject(parent) {}
 
 void FeriaAccountStore::setStoragePath(const QString &path) {
     ++m_generation;
+    ++m_bookmarkRevision;
+    m_undoBookmarks.clear();
     m_restoreCaptured = false;
     m_writeFailed = false;
     m_visits.clear();
@@ -622,6 +624,70 @@ QVariantMap FeriaAccountStore::editBrowserBookmark(int generation, const QString
     rows[index] = row;
     auto state = m_state; state.insert("browserBookmarks", rows);
     return commit(state) ? done : refused("save-failed");
+}
+
+bool FeriaAccountStore::organizeBrowserBookmarks(int generation, int revision, const QStringList &urls,
+                                                const QString &action, const QString &destination) {
+    if (generation != m_generation || revision != m_bookmarkRevision || urls.isEmpty()
+        || urls.size() > FeriaBookmarkHtml::maxBookmarks) return false;
+    const bool relative = action == "before" || action == "after";
+    const bool move = relative || action == "first" || action == "last";
+    if (!move && action != "folder" && action != "remove"
+        && action != "read" && action != "unread" && action != "unlist") return false;
+    const QSet<QString> selected(urls.cbegin(), urls.cend());
+    if (selected.size() != urls.size() || selected.contains(QString())
+        || (relative && (destination.isEmpty() || selected.contains(destination)))) return false;
+    const QString folder = action == "folder" ? FeriaBookmarkHtml::folderPath(destination) : QString();
+    if (action == "folder" && folder.isEmpty() && !destination.trimmed().isEmpty()) return false;
+
+    // Preserve stored order inside the selection, including when the user
+    // picked rows from a sorted search. Resolve every URL before one write.
+    const auto before = browserBookmarks();
+    QVariantList next, picked;
+    QSet<QString> found;
+    qsizetype insertion = -1;
+    next.reserve(before.size());
+    for (const auto &value : before) {
+        auto row = value.toMap();
+        const auto url = row.value("url").toString();
+        if (!selected.contains(url)) {
+            if (relative && url == destination) {
+                if (insertion >= 0) return false;
+                insertion = next.size() + (action == "after" ? 1 : 0);
+            }
+            next.push_back(value);
+            continue;
+        }
+        if (found.contains(url)) return false;
+        found.insert(url);
+        if (move) {
+            picked.push_back(value);
+            continue;
+        }
+        if (action == "remove") continue;
+        if (action == "folder") {
+            if (folder.isEmpty()) row.remove("folder");
+            else row.insert("folder", folder);
+        } else if (action == "unlist") row.remove("reading");
+        else row.insert("reading", action);
+        next.push_back(row);
+    }
+    if (found.size() != selected.size() || (relative && insertion < 0)) return false;
+    if (move) {
+        if (!relative) insertion = action == "first" ? 0 : next.size();
+        next = next.sliced(0, insertion) + picked + next.sliced(insertion);
+    }
+    if (next == before) return true;
+    auto state = m_state;
+    state.insert("browserBookmarks", next);
+    return commit(state, true);
+}
+
+bool FeriaAccountStore::undoBrowserBookmarks(int generation, int revision) {
+    if (generation != m_generation || revision != m_bookmarkRevision || m_undoBookmarks.isEmpty()) return false;
+    auto state = m_state;
+    state.insert("browserBookmarks", m_undoBookmarks);
+    return commit(state);
 }
 
 bool FeriaAccountStore::removeBrowserBookmark(int generation, const QString &value) {
@@ -999,7 +1065,7 @@ QString FeriaAccountStore::safeUrl(const QString &value) {
     return url.toString();
 }
 
-bool FeriaAccountStore::commit(const QVariantMap &state) {
+bool FeriaAccountStore::commit(const QVariantMap &state, bool rememberBookmarks) {
     if (m_path.isEmpty() || (!m_error.isEmpty() && !m_writeFailed)) return false;
     auto next = state;
     next.insert("version", 1);
@@ -1015,6 +1081,13 @@ bool FeriaAccountStore::commit(const QVariantMap &state) {
     const bool preferencesChanged = m_state.value("browserPreferences") != next.value("browserPreferences");
     const bool groupsChanged = m_state.value("savedBrowserGroups") != next.value("savedBrowserGroups");
     const bool bookmarksChanged = m_state.value("browserBookmarks") != next.value("browserBookmarks");
+    if (bookmarksChanged) {
+        // Unrelated account activity need not invalidate a selection or undo.
+        // Never persist the previous bookmark list or use it across profiles.
+        if (rememberBookmarks) m_undoBookmarks = browserBookmarks();
+        else m_undoBookmarks.clear();
+        ++m_bookmarkRevision;
+    }
     m_state = next;
     m_writeFailed = false;
     m_error.clear();
