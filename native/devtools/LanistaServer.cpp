@@ -825,19 +825,23 @@ LanistaServer::LanistaServer(QQmlApplicationEngine* engine, QObject* parent)
              [this](const QJsonObject& p, Replier reply) { cmdUiKeypress(p, std::move(reply)); });
     addDrive(QStringLiteral("ui-text-input"),
              [this](const QJsonObject& p, Replier reply) { cmdUiTextInput(p, std::move(reply)); });
-#if QT_CONFIG(draganddrop) && !defined(Q_OS_ANDROID)
-    addDrive(QStringLiteral("ui-drop-link"), [this](const QJsonObject& p, Replier reply) {
+    const auto feriaPlayback = [this](const QJsonObject& p, Replier& reply) {
         const PlaybackAccess access = playbackAccess(m_server->serverName());
         if (access.error) {
             reply.fail(access.error, access.message);
-            return;
+            return false;
         }
         // dispatch checks the identity supplied by the isolated fixture.
         if (p.value(QStringLiteral("expectedPid")).toInteger(-1) <= 0
             || p.value(QStringLiteral("expectedSessionId")).toString().isEmpty()) {
             reply.fail("IDENTITY_REQUIRED", QStringLiteral("Supply the playback PID and session."));
-            return;
+            return false;
         }
+        return true;
+    };
+#if QT_CONFIG(draganddrop) && !defined(Q_OS_ANDROID)
+    addDrive(QStringLiteral("ui-drop-link"), [this, feriaPlayback](const QJsonObject& p, Replier reply) {
+        if (!feriaPlayback(p, reply)) return;
         const QString ref = p.value(QStringLiteral("target")).toString();
         const QUrl url(p.value(QStringLiteral("url")).toString(), QUrl::StrictMode);
         if ((ref != QStringLiteral("feriaStartAddress") && ref != QStringLiteral("feriaBrowserAddress")
@@ -854,6 +858,45 @@ LanistaServer::LanistaServer(QQmlApplicationEngine* engine, QObject* parent)
         else reply.reply({{QStringLiteral("droppedOn"), ref}});
     });
 #endif
+    // A short, horizontal right-button stroke in a disposable Feria fixture.
+    // Only dispatch the input. The journey must verify the resulting page.
+    addDrive(QStringLiteral("ui-page-swipe"), [this, feriaPlayback](const QJsonObject& p, Replier reply) {
+        if (!feriaPlayback(p, reply)) return;
+        const QString direction = p.value(QStringLiteral("direction")).toString();
+        const QString ref = QStringLiteral("feriaQtWebEngine");
+        if (direction != QStringLiteral("left") && direction != QStringLiteral("right")) {
+            reply.fail("BAD_ARGUMENT", QStringLiteral("Use left or right."));
+            return;
+        }
+        bool ambiguous = false;
+        auto* item = resolveTarget(ref, &ambiguous);
+        if (!item) {
+            reply.fail(ambiguous ? "AMBIGUOUS_TARGET" : "NO_SUCH_ITEM", ref);
+            return;
+        }
+        const QUrl url = item->property("url").toUrl();
+        const QPointer<QQuickWindow> window(item->window());
+        const auto from = item->mapToScene(item->boundingRect().center());
+        const auto to = from + QPointF(direction == QStringLiteral("left") ? -80 : 80, 0);
+        if (!window || window != QGuiApplication::focusWindow()
+            || url.scheme() != QStringLiteral("http") || url.host() != QStringLiteral("127.0.0.1")
+            || url.port() <= 0 || !url.userInfo().isEmpty()
+            || !unobstructed(item, from, Qt::RightButton) || !unobstructed(item, to, Qt::RightButton)) {
+            reply.fail("TARGET_OBSTRUCTED", ref);
+            return;
+        }
+        const auto send = [&](QEvent::Type type, const QPointF& point, Qt::MouseButton button, Qt::MouseButtons down) {
+            if (!window) return;
+            QMouseEvent event(type, point, window->mapToGlobal(point.toPoint()), button, down, Qt::NoModifier);
+            event.setTimestamp(m_inputClock.elapsed());
+            QCoreApplication::sendEvent(window, &event);
+        };
+        send(QEvent::MouseButtonPress, from, Qt::RightButton, Qt::RightButton);
+        send(QEvent::MouseMove, to, Qt::NoButton, Qt::RightButton);
+        send(QEvent::MouseButtonRelease, to, Qt::RightButton, Qt::NoButton);
+        if (window) reply.reply({{QStringLiteral("swiped"), direction}});
+        else reply.fail("NO_WINDOW", ref);
+    });
     addDrive(QStringLiteral("ui-scroll"),
              [this](const QJsonObject& p, Replier reply) { cmdUiScroll(p, std::move(reply)); });
     // J1-Tray-Bridge (2026-08-14): restores a minimized/hidden root window — the

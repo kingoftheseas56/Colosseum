@@ -89,7 +89,7 @@ WebEngineView {
     }
     readonly property alias pageTools: pageToolsController
     FeriaPageTools { id: pageToolsController; browser: browser }
-    FeriaLinkStatus { page: browser }
+    FeriaLinkStatus { page: browser; gesture: gestures.hint }
     readonly property alias pageMenu: contextMenuController
     FeriaContextMenu { id: contextMenuController; browser: browser }
     readonly property alias browserRequests: requestsController
@@ -97,6 +97,7 @@ WebEngineView {
     readonly property bool screenRequestOpen: requestsController.screenAccess.armed
     signal message(string text)
     signal tabRequested(var request)
+    signal gestureRequested(string action)
     signal imageTabRequested(string imageUrl)
     signal searchSelectionRequested(string query, string engine, bool beside)
     property bool siteSearchAvailable: false
@@ -653,12 +654,18 @@ WebEngineView {
         // own renderer child for a click, drag, selection or touch gesture.
         anchors.fill: parent
         z: 2
+        FeriaMouseGestures { id: gestures; page: browser }
         PointHandler {
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton
             onActiveChanged: if (active && !browser.suppressed) browser.downloadAvailable = true
         }
     }
     Keys.onShortcutOverride: event => {
+        if (gestures.active && event.key === Qt.Key_Escape) {
+            gestures.cancel()
+            event.accepted = true
+            return
+        }
         if (!event.isAutoRepeat && !browser.suppressed && (event.key === Qt.Key_Return
                 || event.key === Qt.Key_Enter || event.key === Qt.Key_Space)) downloadAvailable = true
     }
@@ -733,7 +740,7 @@ WebEngineView {
     onContextMenuRequested: function(request) {
         // Claim the request synchronously; Qt must never instantiate its stock menu.
         request.accepted = true
-        contextMenuController.openForRequest(request)
+        if (!gestures.handledMenu(request.position)) contextMenuController.openForRequest(request)
     }
     onNavigationRequested: function(request) {
         if (request.isMainFrame) {

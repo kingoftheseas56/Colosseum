@@ -554,8 +554,8 @@ Flickable {
         Topic {
             id: pageTopic
             title: "Page and sound"
-            keywords: "default zoom scale audio playback mute scrolling spatial navigation accessibility keyboard animations motion images"
-            targets: [zoom, muteDefault, smooth, arrows, animated]
+            keywords: "default zoom scale audio playback mute scrolling spatial navigation accessibility keyboard animations motion images mouse gestures right drag"
+            targets: [zoom, muteDefault, smooth, arrows, gestures, animated]
             RowLayout {
                 Layout.fillWidth: true
                 LabelText { text: "Default zoom"; Layout.preferredWidth: 160 }
@@ -579,6 +579,15 @@ Flickable {
             }
             Toggle { id: smooth; objectName: "feriaSmoothScroll"; text: "Smooth scrolling"; key: "smoothScroll" }
             Toggle { id: arrows; objectName: "feriaArrowNavigation"; text: "Use arrow keys to move between page links and controls"; key: "arrowNavigation" }
+            Toggle { id: gestures; objectName: "feriaMouseGestures"; text: "Use right-button mouse gestures on web pages"; key: "mouseGestures" }
+            LabelText {
+                Layout.fillWidth: true
+                visible: gestures.checked
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+                color: theme.inkDim
+                text: "Hold the right button and drag left to go back, right to go forward or down for a new tab. Drag up then down to reload."
+            }
             Toggle { id: animated; objectName: "feriaStillImages"; text: "Stop animated images by default"; key: "stillImages" }
         }
         Topic {

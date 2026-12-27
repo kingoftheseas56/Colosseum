@@ -8816,6 +8816,139 @@ Item {
                 compare(Sessions.browsers().length, 0, cancel)
             }
         }
+        function test_mouseGestureHistory_data() {
+            return [{tag:"main"}, {tag:"window", separate:true}]
+        }
+        function test_mouseGestureHistory(data) {
+            verify(FeriaAccount.setBrowserPreference("mouseGestures", true))
+            const desk = data.separate ? detachedPage("/gesture-a", false) : null
+            const p = desk ? desk.page : webPage("/gesture-a")
+            const hint = findChild(p, "feriaLinkStatus")
+            const original = Sessions.activeId
+            const target = desk || host()
+            const x = Math.floor(p.width/2), y = Math.floor(p.height/2)
+            function step(url, action) {
+                const generation = p.navigationGeneration
+                waitForRendering(p)
+                action()
+                tryVerify(() => p.navigationGeneration > generation && p.documentReady && !p.loading
+                    && !p.replacementLoadPending && String(p.url) === FixtureUrl + url, 15000)
+                tryVerify(() => !Object.keys(p.pendingNavOps).length)
+                compare(Sessions.activeId, original)
+                compare(hint.gesture, "")
+                verify(!p.pageMenu.visible)
+            }
+            step("/gesture-b", () => target.navigate(FixtureUrl + "/gesture-b"))
+            function drag(dx, dy, message, reload) {
+                mousePress(p,x,y,Qt.RightButton)
+                mouseMove(p,x+dx,y+dy,30,Qt.RightButton)
+                tryCompare(hint,"gesture",message)
+                verify(hint.visible)
+                if (reload) {
+                    mouseMove(p,x,y,30,Qt.RightButton)
+                    tryCompare(hint,"gesture","Release to reload")
+                }
+                mouseRelease(p,reload?x:x+dx,reload?y:y+dy,Qt.RightButton)
+            }
+            step("/gesture-a", () => drag(-80,0,"Release to go back"))
+            step("/gesture-b", () => drag(80,0,"Release to go forward"))
+            step("/gesture-b", () => drag(0,-85,"Move down to reload",true))
+            mouseClick(p,x,y,Qt.RightButton)
+            tryCompare(p.pageMenu,"opened",true)
+            p.pageMenu.close()
+        }
+        function test_mouseGestureCancel() {
+            verify(FeriaAccount.setBrowserPreference("mouseGestures", true))
+            const p = webPage("/gesture-cancel")
+            const id = Sessions.activeId
+            const hint = findChild(p, "feriaLinkStatus")
+            const x = 340, y = 240
+            const before = p.navigationGeneration
+            function press() {
+                mousePress(p,x,y,Qt.RightButton)
+                mouseMove(p,x,y+80,30,Qt.RightButton)
+                tryCompare(hint,"gesture","Release for a new tab")
+            }
+            function release(dx,dy) {
+                mouseRelease(p,x+dx,y+dy,Qt.RightButton)
+                tryCompare(hint,"gesture","")
+                wait(200)
+                verify(!p.pageMenu.visible)
+                compare(Sessions.activeId, id)
+                compare(p.navigationGeneration, before)
+            }
+            press()
+            shot("mouse-gesture")
+            keyClick(Qt.Key_Escape)
+            tryCompare(hint,"gesture","No action")
+            release(0,80)
+            press()
+            mouseMove(p,x+74,y+84,30,Qt.RightButton)
+            tryCompare(hint,"gesture","No action")
+            release(74,84)
+            press()
+            mouseMove(p,x,y,30,Qt.RightButton)
+            tryCompare(hint,"gesture","No action")
+            release(0,0)
+            mousePress(p,x,y,Qt.RightButton)
+            mouseMove(p,x+3,y+6,30,Qt.RightButton)
+            mouseRelease(p,x+3,y+6,Qt.RightButton)
+            tryCompare(p.pageMenu,"opened",true)
+        }
+        function test_mouseGestureTab_data() {
+            return [{tag:"private", privateMode:true}, {tag:"regular"}, {tag:"window", separate:true}]
+        }
+        function test_mouseGestureTab(data) {
+            verify(FeriaAccount.setBrowserPreference("mouseGestures", true))
+            const desk = data.separate ? detachedPage("/drag-tab", false) : null
+            const p = desk ? desk.page : webPage("/drag-tab", !!data.privateMode)
+            const first = p.accountSessionId
+            const main = Sessions.activeId
+            const hint = findChild(p, "feriaLinkStatus")
+            const x = 280, y = 220
+            waitForRendering(p)
+            mousePress(p,x,y,Qt.RightButton)
+            mouseMove(p,x+12,y+110,30,Qt.RightButton)
+            tryCompare(hint,"gesture",data.privateMode ? "Release for a new private tab" : "Release for a new tab")
+            mouseRelease(p,x+12,y+110,Qt.RightButton)
+            tryVerify(() => (desk ? desk.sessionId : Sessions.activeId) !== first)
+            const tab = Sessions.get(desk ? desk.sessionId : Sessions.activeId)
+            compare(!!tab.target.privateBrowsing, !!data.privateMode)
+            compare(String(tab.target.url), "about:blank")
+            if (desk) compare(Sessions.activeId, main)
+            verify(!p.pageMenu.visible)
+        }
+        function test_mouseGestureDefault() {
+            const p = webPage("/gesture-default")
+            const id = Sessions.activeId
+            const hint = findChild(p, "feriaLinkStatus")
+            verify(!FeriaAccount.browserPreferences.mouseGestures)
+            function move() {
+                mousePress(p,320,260,Qt.RightButton)
+                mouseMove(p,320,356,30,Qt.RightButton)
+                compare(hint.gesture,"")
+                mouseRelease(p,320,356,Qt.RightButton)
+                tryCompare(p.pageMenu,"opened",true)
+                p.pageMenu.close()
+                tryCompare(p.pageMenu,"visible",false)
+                compare(Sessions.activeId,id)
+            }
+            move()
+            verify(FeriaAccount.setBrowserPreference("mouseGestures", true))
+            p.formSubmission = true
+            const generation = p.navigationGeneration
+            mousePress(p,320,260,Qt.RightButton)
+            mouseMove(p,320,180,30,Qt.RightButton)
+            mouseMove(p,320,300,30,Qt.RightButton)
+            tryCompare(hint,"gesture","No action")
+            mouseRelease(p,320,300,Qt.RightButton)
+            wait(250)
+            verify(!p.pageMenu.visible)
+            compare(p.navigationGeneration, generation)
+            p.formSubmission = false
+            verify(FeriaAccount.setBrowserPreference("mouseGestures", false))
+            move()
+        }
         function test_mouseHistory_data() {
             return [{tag:"main"}, {tag:"window", separate:true}]
         }

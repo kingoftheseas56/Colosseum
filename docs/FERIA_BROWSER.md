@@ -319,6 +319,10 @@ Check the categories you intend to remove and confirm. Removing offline work can
 
 To change how you move around a page, enable arrow-key navigation or stop animated images under **Browser and appearance**. Use **Languages** to give sites a preferred order, such as `te-IN, hi, en-US`. This changes the [language preference sent with requests](https://doc.qt.io/qt-6/qml-qtwebengine-webengineprofile.html#httpAcceptLanguage-prop). Each site decides what to display. The per-site canvas option limits [pixel readback](https://doc.qt.io/qt-6/qml-qtwebengine-webenginesettings.html#readingFromCanvasEnabled-prop) and can affect image editors.
 
+For [mouse gestures](https://help.opera.com/en/latest/shortcuts/), turn on **Use right-button mouse gestures** in **Settings → Page and sound**. Hold the right button over the main page of a web tab. Drag left to go back, right to go forward, down for a new tab or up then down to reload. Watch the action in the link strip, then release. Press Escape while dragging to cancel. A normal right-click still opens the menu.
+
+Gestures stay within the same window and browsing mode. They pause while the page loads, during fullscreen video and in the second pane of a split. Reload gestures skip pages reached by submitting a form. Websites that handle right-clicks may also show their own controls.
+
 **Ctrl+Shift+Delete** clears selected classes of regular browsing data. Choose a period for visits and download receipts. All-time options include site settings, permissions, HTTP cache and cookies. Cookie deletion can sign you out. Qt queues that operation, and the dialog distinguishes a request from a confirmed cache completion.
 
 ## Scope and references

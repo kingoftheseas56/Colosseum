@@ -1770,6 +1770,13 @@ Item {
                     if (entry.reopenRecordId) entry.rollbackReopen(entry.reopenRecordId)
                 }
                 function onTabRequested(request) { deck.openWindow(entry.sessionId, request) }
+                function onGestureRequested(action) {
+                    if (!deck.currentCommandSource(entry)) return
+                    if (action === "tab") deck.newTab(!!entry.descriptor.privateBrowsing, "", true, entry)
+                    else if (action === "back") deck.back(entry.sessionId)
+                    else if (action === "forward") deck.forward(entry.sessionId)
+                    else if (action === "reload" && !entry.browser.formSubmission) deck.reload(entry.sessionId)
+                }
                 function onSearchSelectionRequested(query, engine, beside) {
                     if (!deck.currentCommandSource(entry) || !query.trim() || query.length > 1500) return
                     // Recheck the chosen provider. If another window removed
