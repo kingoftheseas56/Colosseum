@@ -4,11 +4,15 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFile>
+#include <QPdfBookmarkModel>
 #include <QPdfDocument>
+#include <QPdfLinkModel>
 #include <QPdfPageRenderer>
 #include <QPdfSearchModel>
+#include <QPdfSelection>
 #include <QPointer>
 #include <cmath>
+#include <optional>
 #include <QQuickItem>
 #include <QtWebEngineCore/QWebEngineCookieStore>
 #include <QtWebEngineCore/QWebEngineUrlRequestInfo>
@@ -87,9 +91,90 @@ public:
             m_sheet->setZ(-1);
         }
         m_wanted = page;
+        m_selection.reset();
         if (!m_busy) render();
         return size;
     }
+    // Read the outline on demand. Keep labels plain and bounded, and never
+    // execute actions associated with a heading.
+    Q_INVOKABLE QVariantList outline()
+    {
+        QPdfBookmarkModel model;
+        model.setDocument(&m_document);
+        using Role = QPdfBookmarkModel::Role;
+        QVariantList rows;
+        const auto visit = [&](auto &self, const QModelIndex &parent, int depth) -> void {
+            const int count = model.rowCount(parent);
+            for (int i = 0; i < count && rows.size() < 4096; ++i) {
+                const auto item = model.index(i, 0, parent);
+                const int page = item.data(int(Role::Page)).toInt();
+                auto title = item.data(int(Role::Title)).toString().left(256).simplified();
+                if (page >= 0 && page < pageCount() && !title.isEmpty())
+                    rows.append(QVariantMap{{"title", title}, {"page", page}, {"depth", depth},
+                        {"point", destination(page, item.data(int(Role::Location)).toPointF())}});
+                if (depth < 32 && model.hasChildren(item)) self(self, item, depth + 1);
+            }
+        };
+        visit(visit, {}, 0);
+        return rows;
+    }
+    Q_INVOKABLE QVariantList links()
+    {
+        QVariantList rows;
+        if (!m_sheet || m_wanted < 0 || m_busy) return rows;
+        if (!m_links.document()) m_links.setDocument(&m_document);
+        m_links.setPage(m_wanted);
+        const QRectF bounds({}, m_document.pagePointSize(m_wanted));
+        const int count = m_links.rowCount({});
+        for (int i = 0; i < count && rows.size() < 512; ++i) {
+            const auto item = m_links.index(i, 0);
+            const auto link = item.data(int(QPdfLinkModel::Role::Link)).value<QPdfLink>();
+            const QUrl url = link.url();
+            const int page = link.page();
+            if (url.isEmpty()) {
+                if (page < 0 || page >= pageCount()) continue;
+            } else if ((url.scheme() != "http" && url.scheme() != "https")
+                       || !FeriaBrowserPolicy::allows(url) || !url.userInfo().isEmpty()
+                       || url.toEncoded().size() > 8192) continue;
+            for (const auto &area : link.rectangles()) {
+                const QRectF rect = bounds.intersected(area);
+                if (!rect.isValid() || rows.size() >= 512) continue;
+                rows.append(QVariantMap{{"box", rect}, {"url", QString::fromLatin1(url.toEncoded())},
+                    {"page", page}, {"point", url.isEmpty() ? destination(page, link.location()) : QPointF{}}});
+            }
+        }
+        return rows;
+    }
+    Q_INVOKABLE QVariantMap selectText(QPointF first, QPointF last, bool wholePage)
+    {
+        m_selection.reset();
+        if (!m_sheet || m_wanted < 0 || m_busy) return {};
+        // Qt 6.11 normalizes character indices, but still uses the second
+        // point to decide whether to include the final glyph. Give the same
+        // two endpoints a consistent order for both drag directions.
+        if (first.y() > last.y() || (first.y() == last.y() && first.x() > last.x()))
+            qSwap(first, last);
+        auto selection = wholePage ? m_document.getAllText(m_wanted)
+                                   : m_document.getSelection(m_wanted, first, last);
+        if (!wholePage && first.x() > last.x() && selection.bounds().size() == 1)
+            selection = m_document.getSelection(m_wanted, last, first);
+        if (!selection.isValid() || selection.text().isEmpty()) return {};
+        QVariantList boxes;
+        const QRectF bounds({}, m_document.pagePointSize(m_wanted));
+        for (const auto &polygon : selection.bounds()) {
+            const auto rect = bounds.intersected(polygon.boundingRect());
+            if (rect.isValid()) boxes.append(rect);
+            if (boxes.size() == 1024) break;
+        }
+        m_selection = selection;
+        return {{"boxes", boxes}, {"text", selection.text()}};
+    }
+    Q_INVOKABLE void clearSelection() { m_selection.reset(); }
+    Q_INVOKABLE void copySelection() const
+    {
+        if (m_sheet && m_selection) m_selection->copyToClipboard();
+    }
+
     int count() const { return m_search.count(); }
     Q_INVOKABLE void search(const QString &text) { m_search.setSearchString(text.left(512)); }
     Q_INVOKABLE QVariantMap result(int index) const
@@ -111,6 +196,13 @@ signals:
     void rendered(int page, bool ok);
 
 private:
+    QPointF destination(int page, const QPointF &point) const
+    {
+        const auto size = m_document.pagePointSize(page);
+        if (!std::isfinite(point.x()) || !std::isfinite(point.y())) return {};
+        return {qBound(0.0, point.x(), qMax(0.0, size.width())),
+                qBound(0.0, point.y(), qMax(0.0, size.height()))};
+    }
     void render()
     {
         const auto size = m_document.pagePointSize(m_wanted).scaled(1920, 2304, Qt::KeepAspectRatio);
@@ -119,6 +211,8 @@ private:
     }
     QFile m_file;
     QPdfDocument m_document;
+    QPdfLinkModel m_links;
+    std::optional<QPdfSelection> m_selection;
     QPdfSearchModel m_search;
     QPdfPageRenderer m_renderer;
     QPointer<FeriaImagePreview> m_sheet;

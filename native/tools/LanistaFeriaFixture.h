@@ -45,7 +45,7 @@ public:
         const QByteArray origin = "http://127.0.0.1:" + QByteArray::number(m_port);
         if (data.contains("{{FERIA_DOCUMENT}}")) {
             QFile file(m_folder.filePath(QStringLiteral("newspaper.pdf")));
-            const auto pdf = FeriaFixtures::dailyDocument();
+            const auto pdf = FeriaFixtures::dailyDocument(m_port);
             if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly) || file.write(pdf) != pdf.size()
                 || !file.flush()) return false;
             data.replace("{{FERIA_DOCUMENT}}", QUrl::fromLocalFile(file.fileName()).toEncoded());

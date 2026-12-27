@@ -5,6 +5,7 @@
 #include "tools/FeriaFixtureVideo.h"
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QClipboard>
 #include <QQmlApplicationEngine>
 #include <QDataStream>
 #include <QBuffer>
@@ -153,6 +154,12 @@ public:
         QFile file(m_editFolder->filePath(QStringLiteral("notes.txt")));
         return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.read(256)) : QString();
     }
+    Q_INVOKABLE bool isolatedClipboard() const {
+        return QGuiApplication::platformName() == "offscreen";
+    }
+    Q_INVOKABLE bool copiedTextIs(const QString &expected) const {
+        return isolatedClipboard() && QGuiApplication::clipboard()->text() == expected;
+    }
     Q_INVOKABLE QUrl offlineExample(const QString &kind) const {
         const auto write = [this](const QString &name, const QByteArray &body) -> QUrl {
             QFile file(downloadRoot() + '/' + name);
@@ -160,6 +167,7 @@ public:
             return QUrl::fromLocalFile(file.fileName());
         };
         if (kind == "pdf") return write("newspaper.pdf", FeriaFixtures::dailyDocument());
+        if (kind == "chapters") return write("chapters.pdf", FeriaFixtures::dailyDocument(m_server.serverPort()));
         if (kind == "unreadable") return write("broken.pdf", "Not a PDF");
         if (kind == "text") return write("notes.txt", "A note in a quiet room.");
         if (kind == "image") {

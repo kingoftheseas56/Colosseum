@@ -98,7 +98,7 @@ Dialog {
     }
     modal: true
     focus: true
-    closePolicy: view?.tools.findOpen ? Popup.NoAutoClose : Popup.CloseOnEscape
+    closePolicy: view?.tools.findOpen || view?.record.pdf ? Popup.NoAutoClose : Popup.CloseOnEscape
     x: parent ? Math.round((parent.width - width) / 2) : 0
     y: parent ? Math.round((parent.height - height) / 2) : 0
     width: Math.max(0, Math.min(view ? 1550 : 620, (parent?.width || 640) - 24))
@@ -137,6 +137,20 @@ Dialog {
         onLoaded: item.open()
     }
     contentItem: Item {
+        // Handle Escape on the focused document before the shell or a popup
+        // can turn the same key into a second Back after clearing a selection.
+        Keys.onShortcutOverride: event => {
+            if (event.key === Qt.Key_Escape && panel.view?.record.pdf) event.accepted = true
+        }
+        Keys.onEscapePressed: event => {
+            const pdf = panel.view
+            if (!pdf?.record.pdf) { event.accepted = false; return }
+            event.accepted = true
+            if (event.isAutoRepeat) return
+            if (pdf.tools.findOpen) pdf.tools.closeFind(true)
+            else if (pdf.hasEscapeAction) pdf.backStep()
+            else panel.close()
+        }
         ColumnLayout {
             id: chooser
             width: parent.width
@@ -261,7 +275,7 @@ Dialog {
             }
         }
     }
-    Component { id: pdfViewer; FeriaLocalPdf { anchors.fill: parent } }
+    Component { id: pdfViewer; FeriaLocalPdf { anchors.fill: parent; viewerPanel: panel } }
     Component {
         id: viewer
         WebEngineView {

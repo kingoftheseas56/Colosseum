@@ -179,7 +179,13 @@ Use **Open offline** in Downloads to read a saved web page, or open the document
 
 Offline view accepts web archives, HTML, plain text, common images and PDFs up to 64 MB. It leaves the active tab in place and keeps local paths out of web history and session restore. Each non-PDF document uses a separate temporary profile. [WebEngine settings](https://doc.qt.io/qt-6/qml-qtwebengine-webenginesettings.html) and a [request interceptor](https://doc.qt.io/qt-6/qwebengineurlrequestinterceptor.html) restrict scripts, links and external resources. Embedded media and scripts may be unavailable. Saving a file can leave a download record or an operating system trace.
 
-Use **Ctrl+F**, **F3**, zoom and **Ctrl+W** in offline view. To read a PDF, use the arrows, Page Up, Page Down, Home, End or enter a page number. Fit the page or its width and rotate it as needed. The viewer uses [Qt PDF](https://doc.qt.io/qt-6/qpdfpagerenderer.html) and its [text search](https://doc.qt.io/qt-6/qpdfsearchmodel.html). Locked documents, form editing and link navigation are unavailable. A scan needs a text layer for search.
+Use **Ctrl+F**, **F3**, zoom and **Ctrl+W** in offline view. To read a PDF, use the arrows, Page Up, Page Down, Home, End or enter a page number. Fit the page or its width and rotate it as needed.
+
+- Click the book or press **Ctrl+Alt+O** to browse the PDF’s [outline](https://doc.qt.io/qt-6/qpdfbookmarkmodel.html). Type a heading, use the arrows and press Enter. **Alt+Left** and **Alt+Right** revisit locations while the file is open.
+- Drag over text or press **Ctrl+A** for the current page, then **Ctrl+C** to copy. Escape clears the selection. Clipboard contents can outlast a private session.
+- [Internal links](https://doc.qt.io/qt-6/qpdflinkmodel.html) jump inside the document. Check a web address before choosing **Open tab** or **Open private tab**. Feria loads that site in a background tab in the same browsing mode and keeps the document offline. Escape cancels.
+
+The local viewer uses [Qt PDF](https://doc.qt.io/qt-6/qpdfpagerenderer.html) for rendering, [selection](https://doc.qt.io/qt-6/qpdfselection.html) and [text search](https://doc.qt.io/qt-6/qpdfsearchmodel.html). It needs a text layer for scans. It handles up to 4,096 outline entries and 512 link areas per page. Locked documents, form editing and annotations from [Chrome's PDF viewer](https://support.google.com/chrome/answer/16215622?hl=en) are unavailable.
 
 - **Ctrl+D** saves the current page. Set a folder, choose **Read later** or select **Add to new tabs** for a shortcut. **Ctrl+Shift+D** saves regular tabs to a folder. **Ctrl+Shift+O** opens bookmarks and **Ctrl+Shift+B** toggles the bookmarks bar.
 - **Manage** in Bookmarks imports or exports a browser bookmarks HTML file. Import only a file you choose. No other browser profile is read.
