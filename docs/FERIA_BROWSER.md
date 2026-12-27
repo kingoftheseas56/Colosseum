@@ -275,6 +275,8 @@ Regular browsing data belongs to the selected Colosseum account. Previous tabs a
 
 If [Qt cannot open the profile](https://doc.qt.io/qt-6/qml-qtwebengine-webengineprofileprototype.html), Feria leaves the tab unloaded. After the profile becomes available, choose **Try again** or press **F5** to open the same address. You can also close the tab with **Ctrl+W**.
 
+If a page [crashes](https://support.google.com/chrome/answer/95669?hl=en), Feria keeps the tab open. Choose **Reload** or press F5 to try again, or **Close** to leave the tab. Unsaved page changes can be lost. If the next request fails, the site or Chromium can display its own error and recovery instructions.
+
 Private tabs use a shared temporary profile until the last private page and its outstanding work retire. They stay out of regular history, session restoration and the closed-tab list. Bookmarks you explicitly save and files you download can remain. Private browsing does not hide network traffic.
 
 Choose **Site information → Sound** to mute or allow sound from an origin across its tabs. You can also right-click a tab and choose **Mute site**. Set the default under **Settings → Mute sites by default**. Private tabs share their own exceptions. [Muting in Qt WebEngine](https://doc.qt.io/qt-6/qml-qtwebengine-webengineview.html#audioMuted-prop) leaves playback running. Ctrl+M mutes one tab as you browse, or lets you hear a muted site in that tab until you switch origins or change the sound rule.

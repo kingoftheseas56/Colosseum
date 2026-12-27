@@ -8949,6 +8949,94 @@ Item {
             verify(FeriaAccount.setBrowserPreference("mouseGestures", false))
             move()
         }
+        function test_pageRecovery_data() {
+            return [{tag:"reload"}, {tag:"private", privateMode:true}, {tag:"close", closeTab:true},
+                    {tag:"window", separate:true}]
+        }
+        function test_pageRecovery(data) {
+            if (data.privateMode) resize(532, 440)
+            // The renderer fixture requires exactly one test view.
+            const separate = data.separate && deck.openDesktopTab(false, FixtureUrl + "/article")
+            const desk = separate ? deck.entries[separate].hostWindow : null
+            if (data.separate) {
+                verify(!!desk)
+                tryVerify(() => Fixture.focusWindowMatches(desk) && desk.page?.documentReady && !desk.page.loading, 15000)
+            }
+            const p = desk ? desk.page : webPage("/article", !!data.privateMode)
+            tryCompare(FeriaBrowserPolicy,"runtimeViewCount",1)
+            const id = p.accountSessionId
+            const current = Sessions.activeId
+            const entry = deck.entries[id]
+            p.forceActiveFocus()
+            tryCompare(p,"activeFocus",true)
+            tryVerify(() => p.renderProcessPid > 0)
+            if (desk) {
+                js(p, "const fill=document.createElement('button'); fill.textContent='Fullscreen';"
+                    + "fill.style='position:fixed;left:0;top:0;z-index:90;width:120px;height:48px';"
+                    + "fill.onclick=()=>document.documentElement.requestFullscreen();document.body.appendChild(fill);true")
+                waitForRendering(p)
+                mouseClick(p,30,20)
+                tryCompare(p,"fullScreenActive",true)
+            }
+            verify(Fixture.terminateOnlyRenderer(p))
+            tryCompare(p,"rendererLost",true,10000)
+            tryVerify(() => !!findChild(entry,"feriaCrashedPage")?.visible)
+            compare(p.fullScreenActive,false)
+            const recover = findChild(entry,"feriaCrashedPage")
+            const reload = findChild(recover, "feriaReloadCrashedPage")
+            const close = findChild(recover, "feriaCloseCrashedPage")
+            waitForRendering(recover)
+            verify(reload.visible && close.visible)
+            verify(!p.loading && !p.documentReady)
+            if (!data.separate) shot(data.privateMode ? "page-recovery-small" : "page-recovery")
+            if (data.closeTab) {
+                mouseClick(close)
+                tryVerify(() => !deck.entries[id], 12000)
+                return
+            }
+            if (data.privateMode || desk) mouseClick(reload)
+            else {
+                tryCompare(reload,"activeFocus",true)
+                keyClick(Qt.Key_Space)
+            }
+            tryVerify(() => p.documentReady && !p.rendererLost && !p.loading, 15000)
+            verify(!findChild(entry,"feriaCrashedPage")?.visible)
+            compare(deck.browserForSession(id), p)
+            compare(!!entry.descriptor.privateBrowsing, !!data.privateMode)
+            compare(Sessions.activeId, current)
+            if (desk) compare(desk.sessionId, id)
+            compare(String(p.url), FixtureUrl + "/article")
+            compare(entry.errorText, "")
+            compare(js(p, "document.title"), "Fixture /article")
+        }
+        function test_replacementError_data() {
+            return [{tag:"site", path:"/service-unavailable"}, {tag:"chromium", path:"/empty-unavailable"}]
+        }
+        function test_replacementError(data) {
+            const p = webPage("/before-crash")
+            const id = p.accountSessionId
+            const entry = deck.entries[id]
+            tryVerify(() => p.renderProcessPid > 0)
+            verify(Fixture.terminateOnlyRenderer(p))
+            tryCompare(p, "rendererLost", true, 10000)
+            tryVerify(() => !!findChild(entry, "feriaCrashedPage")?.visible)
+            const path = FixtureUrl + data.path
+            const count = FeriaAccount.browserHistory.length
+            host().navigate(path)
+            tryVerify(() => !p.loading && !p.replacementLoadPending && String(p.url) === path, 12000)
+            tryCompare(p, "rendererLost", false)
+            verify(!findChild(entry, "feriaCrashedPage")?.visible)
+            compare(entry.mainLoadSucceeded, false)
+            verify(!p.documentReady && !host().loadSucceeded)
+            compare(FeriaAccount.browserHistory.length, count)
+            verify(!FeriaAccount.browserHistory.some(hit => hit.url === path))
+            if (data.tag === "site") {
+                tryCompare(p, "title", "Maintenance")
+                compare(js(p, "document.querySelector('a').textContent"), "Visit the news page")
+            }
+            shot("replacement-" + data.tag)
+            historyHop(p, "/news", () => host().navigate(FixtureUrl + "/news"))
+        }
         function test_mouseHistory_data() {
             return [{tag:"main"}, {tag:"window", separate:true}]
         }

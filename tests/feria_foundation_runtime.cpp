@@ -363,6 +363,15 @@ public slots:
                     const QByteArray path = buffer.split(' ').value(1);
                     QByteArray body;
                     QByteArray mime("text/html");
+                    if (path == "/service-unavailable" || path == "/empty-unavailable") {
+                        if (path == "/service-unavailable")
+                            body = "<title>Maintenance</title><p>We are updating the site.</p><a href='/news'>Visit the news page</a>";
+                        socket->write("HTTP/1.1 503 Service Unavailable\r\nCache-Control: no-store\r\n"
+                            "Content-Type: text/html\r\nContent-Length: " + QByteArray::number(body.size())
+                            + "\r\nConnection: close\r\n\r\n" + body);
+                        socket->disconnectFromHost();
+                        return;
+                    }
                     if (path.startsWith("/plain-counter")) ++m_routeHits[path];
                     if (path.startsWith("/plain-counter-rule-")) {
                         const bool name = buffer.left(headerEnd).toLower().contains("\r\nhost: localhost:");

@@ -923,46 +923,15 @@ Item {
         anchors.topMargin: root.fullScreenActive ? 0 : navigationBar.addressHeight ? strip.height + navigationBar.addressHeight
             : (root.webTab || root.paired || root.serviceSidebarShown) ? strip.height : 0
     }
-    Rectangle {
+    FeriaRecovery {
         anchors.fill: browserSlot
         visible: root.creationFailed
-        color: root.controller.night
-        onVisibleChanged: if (visible) Qt.callLater(function() {
-            if (retry.visible && root.browserShortcuts) retry.forceActiveFocus()
-        })
-        ColumnLayout {
-            anchors.centerIn: parent
-            width: Math.min(420, Math.max(0, parent.width - 40))
-            spacing: 18
-            Text {
-                Layout.fillWidth: true
-                text: root.controller.browserDeck?.activeError || ""
-                textFormat: Text.PlainText
-                color: root.controller.ink
-                font.family: root.controller.uiFont
-                font.pixelSize: 16
-                wrapMode: Text.Wrap
-                horizontalAlignment: Text.AlignHCenter
-                Accessible.role: Accessible.AlertMessage
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignHCenter
-                spacing: 12
-                BrowserAction {
-                    id: retry
-                    objectName: "feriaRetryCreation"
-                    variant: "primary"
-                    text: "Try again"
-                    onClicked: root.retryCreation()
-                }
-                BrowserAction {
-                    objectName: "feriaCloseUnavailable"
-                    text: "Close"
-                    onClicked: if (root.creationFailed && root.browserShortcuts)
-                        root.controller.browserDeck.closePage(root.controller.hostSessionId, root.serviceSidebarShown)
-                }
-            }
-        }
+        renderer: false
+        canFocus: root.browserShortcuts
+        message: root.controller.browserDeck?.activeError || ""
+        onRetryRequested: root.retryCreation()
+        onCloseRequested: if (root.creationFailed && root.browserShortcuts)
+            root.controller.browserDeck.closePage(root.controller.hostSessionId, root.serviceSidebarShown)
     }
     FeriaStartPage {
         id: startPage

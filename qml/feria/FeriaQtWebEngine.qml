@@ -927,6 +927,14 @@ WebEngineView {
             stopped(location)
             completed(location, false)
         } else if (info.status === WebEngineView.LoadFailedStatus) {
+            // A replacement renderer may commit an HTTP error document
+            // or Chromium's own error page. Show it while keeping this
+            // navigation unsuccessful. An abort has no such document.
+            if (rendererLost && !loading && replacementLoadPending && renderProcessPid > 0
+                    && String(info.url) === String(url) && !info.isDownload
+                    && (info.isErrorPage || (info.errorDomain === WebEngineLoadingInfo.HttpStatusCodeDomain
+                        && info.errorCode >= 400 && info.errorCode < 600)))
+                rendererLost = false
             if (!checkHistoryReturn(info)) loadFailed(String(info.url), info.errorCode)
         }
     }
@@ -970,6 +978,7 @@ WebEngineView {
         // Generation changes synchronously request media invalidation scripts.
         // Latch first so none can be admitted to a renderer that has terminated.
         rendererLost = true
+        fullScreenActive = false
         // Qt Quick can retain unanswered native callbacks until adapter disposal.
         // Retire this terminal's tickets, never live-close or new-renderer work.
         invalidateJavaScriptTickets()

@@ -1710,6 +1710,28 @@ Item {
                     deck.replayLoaderNavigation(entry)
                 }
             }
+            Loader {
+                id: recovery
+                objectName: "feriaRendererRecovery"
+                anchors.fill: browserLoader
+                active: deck.ready && entry.visible && !!entry.browser?.rendererLost
+                    && !entry.browser.closingSession && !entry.browser.clearingSession
+                    && !entry.browser.loading && !entry.browser.replacementLoadPending
+                sourceComponent: FeriaRecovery {
+                    objectName: "feriaCrashedPage"
+                    renderer: true
+                    message: "Reload the page. Unsaved changes may be lost."
+                    canFocus: !!entry.browser?.activeFocus && !entry.browser.secondaryPane
+                        && !!entry.Window.window?.active && !entry.closePending
+                    onRetryRequested: {
+                        if (!recovery.active || entry.closePending) return
+                        if (deck.reload(entry.sessionId)) entry.browser?.forceActiveFocus()
+                    }
+                    onCloseRequested: {
+                        if (recovery.active && !entry.closePending) deck.closePage(entry.sessionId, true)
+                    }
+                }
+            }
             Connections {
                 target: entry.browser
                 ignoreUnknownSignals: true

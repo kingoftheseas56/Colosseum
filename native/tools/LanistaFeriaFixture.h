@@ -122,6 +122,11 @@ private:
             else if (edition)
                 body += "<script>localStorage.setItem('savedEdition','evening');"
                         "sessionStorage.setItem('sessionEdition','active')</script>";
+        } else if (line == "GET /maintenance HTTP/1.1") {
+            header = "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/html; charset=utf-8\r\n";
+            body = "<!doctype html><title>Site maintenance</title>"
+                "<a href='/history/first' style='position:fixed;inset:0;display:grid;place-items:center'>"
+                "We are updating this site. Read the first article here.</a>";
         } else if (line == "GET /focus-video HTTP/1.1") {
             header += "Content-Type: text/html; charset=utf-8\r\n";
             body = FeriaFixtures::silentVideo();
