@@ -2,6 +2,7 @@
 #include "feria/FeriaAccountStore.h"
 #include "feria/FeriaBrowserPolicy.h"
 #include "tools/FeriaFixturePdf.h"
+#include "tools/FeriaFixtureVideo.h"
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -492,6 +493,8 @@ if (navigator.mediaSession && window.MediaMetadata) {
 <p id="dailyText" style="position:absolute;left:25px;top:340px;width:450px;height:50px">Selected daily context menu sentence.</p>
 <input id="dailyInput" style="position:absolute;left:25px;top:420px;width:300px;height:40px" value="plain input">
 </body></html>)HTML";
+                    } else if (path == "/focus-video" || path == "/private-clip" || path == "/floating-navigation") {
+                        body = FeriaFixtures::silentVideo();
                     } else if (path == "/browser-icon.png") {
                         mime = "image/png";
                         QBuffer output(&body);

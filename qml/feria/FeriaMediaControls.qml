@@ -76,6 +76,7 @@ Dialog {
                 origin:page.siteOrigin, kind:sample.kind, position:sample.position, duration:sample.duration,
                 playing:sample.playing, muted:sample.muted, speed:sample.speed, volume:sample.volume,
                 repeating:sample.loop, seekable:sample.seekable, denied:sample.denied,
+                canFrame:!!sample.video && page.providerId === "browser",
                 tabMuted:page.audioMuted, detached:!!controls.deck.entries[id].hostWindow}
             const current = controls.indexOfTab(id)
             if (current < 0) players.append(data)
@@ -112,9 +113,16 @@ Dialog {
         if (action === "switch") {
             close()
             deck.presentTab(id)
-        } else if (action === "float") {
-            if (deck.detachTab(id, true)) close()
-            else notice = "This tab could not move to a floating window."
+        } else if (action === "float" || action === "video") {
+            const target = action === "video" ? {key:owner.element, epoch:owner.document,
+                width:page.width, height:page.height, url:String(page.url)} : null
+            if (!deck.detachTab(id, true)) {
+                notice = "This tab could not move to a floating window."
+                return
+            }
+            const window = deck.entries[id]?.hostWindow
+            if (target && window) window.focusVideo(target)
+            close()
         } else if (action === "tabMute") {
             deck.toggleTabMute(id)
             refresh()
@@ -227,6 +235,13 @@ Dialog {
                                 Layout.fillWidth: true
                                 text: row.model.kind + "  ·  " + row.model.origin
                             }
+                        }
+                        Action {
+                            objectName: "feriaMediaPopOut_" + row.index
+                            text: "Float video"
+                            visible: row.model.canFrame && !row.model.detached
+                            Accessible.description: "Focus a visible video in the floating tab"
+                            onClicked: row.send("video")
                         }
                         Action {
                             text: "Open tab"

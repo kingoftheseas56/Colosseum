@@ -28,7 +28,12 @@ Window {
     property bool retiring: false
     property var lease: null
     readonly property var entry: { deck.presentationRevision; return deck.entries[sessionId] || null }
-    readonly property alias viewport: viewport
+    readonly property alias viewport: videoSurface.viewport
+    readonly property alias videoFocused: videoSurface.active
+    readonly property alias videoReady: videoSurface.ready
+    function focusVideo(target) {
+        if (!videoSurface.begin(target)) notice = videoSurface.fallback
+    }
     readonly property alias findPanel: windowFind
     objectName: "feriaDesktopHost"
     title: compactSite ? siteApp.origin + (siteApp.title ? "  ·  " + siteApp.title : "") + "  ·  Feria"
@@ -73,6 +78,7 @@ Window {
     }
     function editAddress(search) {
         if (!live() || fullscreenPage) return
+        videoSurface.stop()
         notice = ""
         page.pageTools.closeFind(false)
         navigation.focusAddress(search)
@@ -150,10 +156,19 @@ Window {
                 onForwardRequested: host.command("forward")
                 onReloadRequested: host.command(loading ? "stop" : "reload")
                 onEditingCancelled: if (host.page) host.page.forceActiveFocus()
+                onAddressEditingStarted: videoSurface.stop()
                 onAddressAccepted: text => host.navigate(text)
                 onNewTabRequested: (text, foreground) => host.newTab(text, foreground)
                 onTabRequested: id => { if (host.live()) host.deck.presentTab(id) }
                 onFindRequested: if (host.live()) host.page.pageTools.openFind()
+            }
+            FeriaPageToolButton {
+                objectName: "feriaFloatingVideoPlay"
+                visible: host.videoFocused
+                enabled: videoSurface.ready && !videoSurface.acting
+                iconSource: videoSurface.playing ? "../../assets/icons/lucide/pause.svg" : "../../assets/icons/lucide/play.svg"
+                helpText: videoSurface.playing ? "Pause (Space)" : "Play (Space)"
+                onClicked: videoSurface.toggle()
             }
             FeriaPageToolButton {
                 objectName: "feriaWindowMute"
@@ -169,7 +184,8 @@ Window {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 implicitHeight: 34
-                text: host.compactSite ? host.siteApp.origin
+                text: host.videoFocused && host.page ? (host.privateMode ? "Private  ·  " : "") + host.page.siteOrigin
+                    : host.compactSite ? host.siteApp.origin
                     : (host.privateMode ? "Private  ·  " : "") + (navigation.currentUrl || "Search or enter address")
                 variant: host.compactSite ? "link" : "secondary"
                 Accessible.description: host.compactSite ? "Show the full site address" : "Edit address"
@@ -190,6 +206,15 @@ Window {
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
                 }
+            }
+            AccountUi.AccountButton {
+                objectName: "feriaFloatingVideoShowPage"
+                text: "Page"
+                Accessible.name: "Show the whole tab (Escape)"
+                implicitWidth: contentItem.implicitWidth + 22
+                implicitHeight: 32
+                visible: host.videoFocused
+                onClicked: videoSurface.stop()
             }
             AccountUi.AccountButton {
                 objectName: "feriaWindowReturn"
@@ -217,6 +242,11 @@ Window {
             id: viewport
             Layout.fillWidth: true
             Layout.fillHeight: true
+            FeriaFloatingVideo {
+                id: videoSurface
+                hostWindow: host
+                anchors.fill: parent
+            }
             Rectangle {
                 anchors.fill: parent
                 z: 10

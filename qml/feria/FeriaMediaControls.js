@@ -35,6 +35,22 @@ var transport = `(function(action, key, value) {
     const record = remember(m)
     const duration = Number.isFinite(m.duration) ? m.duration : 0
     const seekable = duration > 0 && m.seekable.length > 0
+    // Frame the existing page item only. The host gets a rectangle, never
+    // pixels, a media URL or a separate player. Ignore protected media and
+    // honor element and document opt-outs from picture-in-picture.
+    const video = m.tagName === 'VIDEO' && m.videoWidth > 0 && m.videoHeight > 0
+        && !m.mediaKeys && !m.disablePictureInPicture && !m.hasAttribute('disablepictureinpicture')
+        && document.featurePolicy?.allowsFeature('picture-in-picture') !== false
+    if (action === 'frame') {
+        if (!video || document.fullscreenElement || document.visibilityState !== 'visible') return null
+        const b = m.getBoundingClientRect()
+        if (b.width < 96 || b.height < 54 || b.left < -0.5 || b.top < -0.5 ||
+            b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5) return null
+        if (document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) !== m) return null
+        return {key:record.key, x:b.left / innerWidth, y:b.top / innerHeight,
+            width:b.width / innerWidth, height:b.height / innerHeight, playing:!m.paused,
+            denied:record.denied, position:m.currentTime, seekable:seekable}
+    }
     if (action !== 'read') {
         if (record.key !== key) return null
         record.denied = false
@@ -53,7 +69,7 @@ var transport = `(function(action, key, value) {
         } catch (_) {record.denied = true}
     }
     if (!m.paused) record.denied = false
-    return {key:record.key, kind:m.tagName === 'VIDEO' ? 'Video' : 'Audio',
+    return {key:record.key, kind:m.tagName === 'VIDEO' ? 'Video' : 'Audio', video:video,
         playing:!m.paused, muted:m.muted, loop:m.loop, volume:m.volume, speed:m.playbackRate,
         position:Number.isFinite(m.currentTime) ? m.currentTime : 0, duration:duration,
         seekable:seekable, denied:record.denied}

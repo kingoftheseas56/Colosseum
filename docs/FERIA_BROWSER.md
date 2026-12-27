@@ -119,6 +119,10 @@ Media controls show one audio or video player per live tab in your current brows
 
 Floating moves the existing page into a compact window that stays on top. If a player supports fullscreen, use its fullscreen button to fill the window. Press Escape to leave the player's fullscreen view, then choose **Return** or press **Ctrl+Alt+P** to put the tab back in Feria. This keeps the page, its controls and its sign-in together.
 
+For a [pop-out video](https://help.vivaldi.com/desktop/media/pop-out-video/) view, open Media controls with **Ctrl+Alt+M** and choose **Float video**. Feria frames the player in its original tab. Press **Space** or click the video to pause and resume. The arrow keys seek ten seconds back or forward where available. Choose **Page** or press **Escape** to see the whole tab. Choose **Return** to reattach it.
+
+The video must fit in the visible page. If a site changes the player, covers it or scrolls it off screen, the window can return to the whole tab. The feature skips embedded frames, live camera streams, [encrypted media](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/mediaKeys) and players that [disable picture-in-picture](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/disablePictureInPicture).
+
 ## Site windows
 
 Press **Ctrl+D** on a regular browser page, select **Open shortcut in its own window** and save. Open the shortcut from a new tab or choose **Window** in Bookmarks. Launching it again in that workspace brings back the existing window. Middle-click the new-tab shortcut for a regular background tab.

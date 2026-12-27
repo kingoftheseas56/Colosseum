@@ -1972,6 +1972,108 @@ Item {
             tryCompare(page, "lifecycleState", WebEngineView.LifecycleState.Active)
             compare(js(page, "document.title"), "Fixture /metrics")
         }
+        function sampleVideo(page) {
+            tryCompare(page, "title", "Silent video playing", 20000)
+            tryVerify(() => js(page, "document.querySelector('video')?.videoWidth===320 && document.querySelector('video').currentTime > 0.05"), 15000)
+        }
+        function videoWindow(page) {
+            const id = Sessions.activeId
+            const entry = deck.entries[id]
+            keyClick(Qt.Key_M, Qt.ControlModifier | Qt.AltModifier)
+            const panel = findChild(host(), "feriaMediaControls")
+            tryCompare(panel, "opened", true)
+            const list = findChild(panel.contentItem, "feriaMediaList")
+            tryCompare(list, "count", 1, 13000)
+            tryVerify(() => !!findChild(panel.contentItem, "feriaMediaPopOut_0")?.visible)
+            const action = findChild(panel.contentItem, "feriaMediaPopOut_0")
+            verify(action.enabled)
+            waitForRendering(stage)
+            shot("float-video-menu")
+            mouseClick(action)
+            tryVerify(() => entry.hostWindow && entry.hostWindow.visible, 10000)
+            const window = entry.hostWindow
+            tryCompare(window, "videoReady", true, 11000)
+            compare(window.page, page)
+            verify(window.floating && window.videoFocused)
+            return window
+        }
+        function greenPlayer(window) {
+            const image = grabImage(window.contentItem)
+            if (!image || image.width < 120 || image.height < 120) return false
+            for (const x of [0.12, 0.88])
+                for (const y of [0.35, 0.75]) {
+                    const left = Math.round(image.width * x)
+                    const top = Math.round(image.height * y)
+                    if (image.red(left, top) >= 70 || image.green(left, top) < 115) return false
+                }
+            return true
+        }
+        function test_focusVideo() {
+            const page = webPage("/focus-video")
+            const id = Sessions.activeId
+            sampleVideo(page)
+            verify(js(page, "window.marker=42;true"))
+            const win = videoWindow(page)
+            const surface = findChild(win.contentItem, "feriaFloatingVideo")
+            tryCompare(surface, "playing", true)
+            waitForRendering(page)
+            tryVerify(() => greenPlayer(win), 5000)
+            if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(page, "float-video.png"))
+            mouseClick(findChild(win.contentItem, "feriaFloatingVideoPlay"))
+            tryVerify(() => js(page, "document.querySelector('video').paused"))
+            tryCompare(surface, "playing", false)
+            keyClick(Qt.Key_Space)
+            tryVerify(() => js(page, "!document.querySelector('video').paused"))
+            verify(js(page, "document.querySelector('video').style.left = '214px';true"))
+            tryVerify(() => surface.frame && surface.frame.x * page.width > 210)
+            win.width = 580
+            win.height = 410
+            tryVerify(() => win.videoReady && win.width === 580)
+            waitForRendering(page)
+            tryVerify(() => greenPlayer(win), 5000)
+            if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(page, "float-video-moved.png"))
+            keyClick(Qt.Key_Escape)
+            tryCompare(win, "videoFocused", false)
+            tryVerify(() => page.width === win.width)
+            compare(js(page,"window.marker"), 42)
+            mouseClick(findChild(win.contentItem, "feriaWindowReturn"))
+            tryCompare(Sessions, "activeId", id)
+            tryVerify(() => deck.activeBrowser === page)
+            compare(js(page,"window.marker"), 42)
+        }
+        function test_focusVideoNavigation() {
+            const page = webPage("/floating-navigation")
+            sampleVideo(page)
+            const popup = videoWindow(page)
+            const validity = popup.lease
+            verify(popup.command("navigate", FixtureUrl + "/replaced-video"))
+            tryCompare(popup, "videoFocused", false)
+            tryVerify(() => page.documentReady && !page.loading && page.enabled
+                && String(page.url) === FixtureUrl + "/replaced-video", 12000)
+            verify(popup.command("attach"))
+            tryVerify(() => deck.activeBrowser === page && page.enabled)
+            verify(!deck.hostCommand(validity, "reload"))
+        }
+        function test_focusVideoBoundaries() {
+            const page = webPage("/private-clip", true)
+            sampleVideo(page)
+            verify(js(page,"document.querySelector('video').disablePictureInPicture=true"))
+            const panel = findChild(host(), "feriaMediaControls")
+            keyClick(Qt.Key_M, Qt.ControlModifier | Qt.AltModifier)
+            tryCompare(panel, "opened", true)
+            tryCompare(findChild(panel.contentItem,"feriaMediaList"), "count", 1, 12000)
+            tryVerify(() => !!findChild(panel.contentItem, "feriaMediaPopOut_0"))
+            verify(!findChild(panel.contentItem, "feriaMediaPopOut_0").visible)
+            panel.close()
+            tryCompare(panel, "visible", false)
+            js(page,"document.querySelector('video').disablePictureInPicture=false")
+            const win = videoWindow(page)
+            verify(win.privateMode)
+            js(page,"document.querySelector('video').remove();true")
+            tryCompare(win, "videoFocused", false, 6000)
+            tryVerify(() => !!win.notice && page.width === win.width)
+            compare(FeriaAccount.searchBrowserHistory("private-clip").length, 0)
+        }
         function test_mediaControls() {
             const player = webPage("/evening-audio")
             const source = Sessions.activeId
