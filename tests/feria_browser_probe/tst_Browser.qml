@@ -6037,18 +6037,32 @@ Item {
                 + "<p hidden>Hidden text</p><input type='password' value='No passwords'>"
                 + "<p contenteditable>Editable draft</p><p>&lt;em&gt;Plain text&lt;/em&gt;</p>"
                 + "<p>" + "Another paragraph. ".repeat(320) + "</p>"); true`))
-            keyClick(Qt.Key_F9)
-            tryCompare(r, "opened", true)
-            tryCompare(r, "loading", false, 10000)
+            const body = findChild(r.contentItem, "feriaReaderText")
+            const scroll = findChild(r.contentItem, "feriaReaderScroll")
+            // Check the first instant the reader accepts scrolling keys,
+            // before tryCompare has a chance to process another frame.
+            let extentAtFocus
+            function onFocus() {
+                if (body.activeFocus && extentAtFocus === undefined)
+                    extentAtFocus = scroll.contentHeight - scroll.height
+            }
+            body.activeFocusChanged.connect(onFocus)
+            try {
+                keyClick(Qt.Key_F9)
+                tryCompare(r, "opened", true)
+                tryCompare(r, "loading", false, 10000)
+                tryCompare(body, "activeFocus", true)
+            } finally {
+                body.activeFocusChanged.disconnect(onFocus)
+            }
+            verify(extentAtFocus > 0, "Scrollable height at first focus: " + extentAtFocus)
             verify(r.article.includes("Comet in Feria."))
             verify(r.article.includes("<em>Plain text</em>"))
             for (const ignored of ["Open popup tab", "No passwords", "Navigation should be hidden", "Hidden text", "Invisible", "Editable draft"])
                 verify(!r.article.includes(ignored), ignored)
             verify(!r.selectionOnly)
             verify(!page.pageTools.active)
-            const body = findChild(r.contentItem, "feriaReaderText")
             compare(body.textFormat, TextEdit.PlainText)
-            tryCompare(body, "activeFocus", true)
             keyClick(Qt.Key_End)
             tryCompare(r, "progress", 1)
             keyClick(Qt.Key_Home)

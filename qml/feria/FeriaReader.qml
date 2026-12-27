@@ -84,6 +84,9 @@ Dialog {
             pane.selectionOnly = !!result.selected
             pane.truncated = !!result.truncated
             pane.article = String(result.text)
+            // End or Page Down can arrive as soon as the text takes focus.
+            // Measure the article before handing the keyboard to the reader.
+            column.forceLayout()
             scroll.contentY = 0
             prose.forceActiveFocus()
         }, WebEngineScript.ApplicationWorld)
