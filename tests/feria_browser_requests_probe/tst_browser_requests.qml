@@ -22,6 +22,7 @@ Item {
         signal authenticationDialogRequested(var request)
         signal javaScriptDialogRequested(var request)
         signal fileDialogRequested(var request)
+        signal fileSystemAccessRequested(var request)
         signal navigationRequested(var request)
         signal windowCloseRequested()
         signal printRequested()
@@ -256,6 +257,79 @@ Item {
             compare(hidden.accepted, true); compare(hidden.rejected, 1); compare(signIn.rejected, 2)
             compare(requests.current, null)
             browser.visible = true
+        }
+        function fileRequest(flags, directory, path, origin) {
+            return {origin: origin || "https://page.example/",
+                filePath: path || "file:///D:/Studio/Final%20cut",
+                handleType: directory ? WebEngineFileSystemAccessRequest.HandleType.Directory
+                                      : WebEngineFileSystemAccessRequest.HandleType.File,
+                accessFlags: flags, granted: 0, denied: 0,
+                accept: function() { this.granted++ }, reject: function() { this.denied++ }}
+        }
+        function test_directory_permissions_show_scope_and_cancel_when_hidden() {
+            const read = WebEngineFileSystemAccessRequest.AccessFlags.Read
+            const write = WebEngineFileSystemAccessRequest.AccessFlags.Write
+            const listing = fileRequest(read, true)
+            const edits = fileRequest(read | write, true)
+            browser.fileSystemAccessRequested(listing)
+            browser.fileSystemAccessRequested(edits)
+            compare(requests.fileAccess.path, "D:/Studio/Final cut")
+            compare(requests.promptTitle(), "Folder access")
+            compare(requests.acceptLabel(), "Allow reading")
+            verify(requests.promptText().includes("https://page.example"))
+            verify(requests.promptText().includes("subfolders"))
+            verify(!requests.promptText().includes("delete"))
+            verify(requests.answer(requests.current.id, true))
+            compare(listing.granted, 1)
+            compare(edits.granted, 0)
+            tryVerify(() => !!requests.current)
+            verify(requests.promptText().includes("delete"))
+            compare(requests.acceptLabel(), "Allow edits")
+            const stale = requests.current.id
+            browser.visible = false
+            compare(edits.denied, 1)
+            verify(!requests.answer(stale, true))
+            compare(edits.granted, 0)
+            compare(requests.fileAccess, null)
+        }
+        function test_file_permissions_refuse_spoofed_and_unknown_targets() {
+            const read = WebEngineFileSystemAccessRequest.AccessFlags.Read
+            const bad = [fileRequest(0), fileRequest(4),
+                fileRequest(read, true, "file:///C:/"),
+                fileRequest(read, false, "file:///D:/demo%0A.txt"),
+                fileRequest(read, false, "file:///D:/demo%E2%80%AEfdp.exe"),
+                fileRequest(read, false, "https://page.example/notes.txt"),
+                fileRequest(read, false, "file://server/folder/notes.txt"),
+                fileRequest(read, false, "file:///D:/a/../notes.txt"),
+                fileRequest(read, false, "file:///D:/%zz"),
+                fileRequest(read, false, "", "https://other.example/")]
+            for (const request of bad) {
+                browser.fileSystemAccessRequested(request)
+                compare(requests.current, null)
+                compare(request.denied, 1)
+                compare(request.granted, 0)
+            }
+            browser.url = "http://page.example/"
+            const plain = fileRequest(read, false, "", "http://page.example")
+            browser.fileSystemAccessRequested(plain)
+            compare(plain.denied, 1)
+            compare(plain.granted, 0)
+        }
+        function test_file_permissions_recheck_page_and_queue() {
+            const read = WebEngineFileSystemAccessRequest.AccessFlags.Read
+            const one = fileRequest(read)
+            const two = fileRequest(read)
+            browser.fileSystemAccessRequested(one)
+            browser.fileSystemAccessRequested(two)
+            verify(!requests.fileAccess.directory && requests.fileAccess.read)
+            compare(requests.acceptLabel(), "Allow reading")
+            const stale = requests.current.id
+            browser.url = "https://page.example/next"
+            verify(!requests.answer(stale, true))
+            compare(one.denied, 1)
+            compare(two.denied, 1)
+            compare(requests.current, null)
+            compare(requests.pending.length, 0)
         }
         function test_file_chooser_is_owned_and_withdrawn_on_navigation() {
             var chooser = {accepted: false, rejected: 0, files: null, mode: 0, acceptedMimeTypes: [".png", "image/*", ".JPG"],

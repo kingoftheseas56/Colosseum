@@ -167,6 +167,16 @@ Drag a bookmark on the bar or a shortcut on a new tab to change its position. Bo
 
 ## Profiles and site controls
 
+### Working on local files
+
+On compatible sites, an editor can use [File System Access](https://developer.chrome.com/docs/capabilities/web-apis/file-system-access) to open or save a file you choose. Check the site name in the picker. Selecting a file can give the site access to its contents.
+
+When [Qt asks for additional access](https://doc.qt.io/qt-6/qwebenginefilesystemaccessrequest.html), Feria shows the site, the full path and whether it wants to read or edit. Folder access includes subfolders. Choose **Cancel** or press Escape to refuse. Changing pages cancels a pending choice. **Allow edits** can change files on disk even in private browsing.
+
+Chromium manages the lifetime of a file handle. It may block a protected folder or reuse permission for an open editor. Feria does not maintain its own list of approved files.
+
+### Browsing preferences
+
 **Settings** opens with a local search field and a category picker. Search for words like `memory saver`, `third party cookies` or `sound`. Press Enter or Down to focus a matching control. **Show all** restores the complete list. As in [Vivaldi’s settings search](https://help.vivaldi.com/desktop/appearance-customization/settings/), the field helps locate a preference. Feria searches control names and keywords and leaves your saved addresses and file paths out of the search.
 
 Regular browsing data belongs to the selected Colosseum account. Previous tabs are offered for restoration. Restoring a tab loads its address again. A form submission, unsent edit or signed link may be unavailable.

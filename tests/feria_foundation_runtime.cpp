@@ -26,6 +26,7 @@
 #include <QHash>
 #include <QDebug>
 #include <QScopeGuard>
+#include <memory>
 #include <QtWebEngineCore/qtwebenginecoreglobal.h>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -130,6 +131,23 @@ public:
     }
     Q_INVOKABLE int plainRequestsFor(const QString &path) const {
         return m_routeHits.value(path.toUtf8());
+    }
+    // The Windows temp directory can be inside protected AppData.
+    // Give the loopback editor its own disposable working directory.
+    Q_INVOKABLE QUrl siteEditFile() {
+        m_editFolder = std::make_unique<QTemporaryDir>(
+            QDir::current().absoluteFilePath(QStringLiteral("feria-test-edit-XXXXXX")));
+        if (!m_editFolder->isValid()) return {};
+        QFile file(m_editFolder->filePath(QStringLiteral("notes.txt")));
+        const QByteArray text("A note in a quiet room.");
+        if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly) || file.write(text) != text.size())
+            return {};
+        return QUrl::fromLocalFile(file.fileName());
+    }
+    Q_INVOKABLE QString siteEditText() const {
+        if (!m_editFolder || !m_editFolder->isValid()) return {};
+        QFile file(m_editFolder->filePath(QStringLiteral("notes.txt")));
+        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.read(256)) : QString();
     }
     Q_INVOKABLE QUrl offlineExample(const QString &kind) const {
         const auto write = [this](const QString &name, const QByteArray &body) -> QUrl {
@@ -571,6 +589,7 @@ if (navigator.mediaSession && window.MediaMetadata) {
     }
 private:
     QTemporaryDir m_temp;
+    std::unique_ptr<QTemporaryDir> m_editFolder;
     QTcpServer m_server;
     QHash<QByteArray, int> m_routeHits;
     SessionStore *m_sessions = nullptr;

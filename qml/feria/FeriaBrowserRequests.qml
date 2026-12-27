@@ -40,6 +40,7 @@ Item {
     // blocked in alert() must be answerable by closing or leaving the tab, and
     // every prompt follows the same queue, fences and look.
     readonly property bool pageDialog: current !== null && current.kind === "dialog"
+    readonly property var fileAccess: current?.kind === "filesystem" ? current.access : null
     readonly property int pageDialogType: pageDialog ? current.request.type : -1
     readonly property bool signingIn: current !== null && current.kind === "signin"
     property var fileTicket: null
@@ -93,7 +94,8 @@ Item {
         if (!entry.request) return
         if (entry.kind === "permission") {
             if (entry.request.isValid) entry.request.deny()
-        } else if (entry.kind === "certificate") entry.request.selectNone()
+        } else if (entry.kind === "filesystem") entry.request.reject()
+        else if (entry.kind === "certificate") entry.request.selectNone()
         else if (entry.kind === "desktop" || entry.kind === "webauth") entry.request.cancel()
         else if (entry.kind === "dialog" || entry.kind === "signin") entry.request.dialogReject()
     }
@@ -104,6 +106,31 @@ Item {
         const saved = profile.listPermissionsForPermissionType(WebEnginePermission.PermissionType.Notifications)
         for (const permission of saved)
             if (permission.isValid && permission.state === WebEnginePermission.State.Granted) permission.deny()
+    }
+    // A site may ask to edit a handle returned by a previous file picker.
+    // This is distinct from selecting a file for an upload. Chromium owns
+    // the handle and its lifetime. Never store a path or grant in settings.
+    function fileAccessDetails(request) {
+        const directory = request.handleType === WebEngineFileSystemAccessRequest.HandleType.Directory
+        if (!directory && request.handleType !== WebEngineFileSystemAccessRequest.HandleType.File) return null
+        const read = WebEngineFileSystemAccessRequest.AccessFlags.Read
+        const write = WebEngineFileSystemAccessRequest.AccessFlags.Write
+        const flags = Number(request.accessFlags)
+        if (flags !== read && flags !== write && flags !== (read | write)) return null
+        const location = String(request.filePath)
+        if (!/^file:\/\/\/[^/]/i.test(location)) return null
+        let path
+        try { path = localPath(location) } catch (_) { return null }
+        // An ambiguous name must never masquerade as a different target.
+        if (!path || /[\0-\x1f\x7f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/.test(path)
+                || /^(?:[a-z]:)?\/$/i.test(path) || /(?:^|\/)\.\.?(?:\/|$)/.test(path)) return null
+        return {path, directory, read: !!(flags & read), write: !!(flags & write)}
+    }
+    function fileAccessCurrent(entry) {
+        if (!active || !browser.Window.window?.active || browser.rendererLost || browser.clearingSession
+                || entry.location !== String(browser.url) || entry.origin !== originLabel(browser.url)) return false
+        return /^https:\/\/[^@/?#\s]+$/i.test(entry.origin)
+            || /^http:\/\/(?:127\.0\.0\.1|\[::1\]|localhost)(?::\d+)?$/i.test(entry.origin)
     }
     function enqueue(kind, request, origin) {
         if (kind === "permission" && request.permissionType === WebEnginePermission.PermissionType.Notifications) {
@@ -116,6 +143,11 @@ Item {
                         : kind === "proxy" ? String(origin) : originLabel(origin)}
         if (kind === "proxy") { entry.kind = "signin"; entry.proxy = true }
         if (!active) { reject(entry); return }
+        if (kind === "filesystem") {
+            entry.location = String(browser.url)
+            entry.access = fileAccessDetails(request)
+            if (!entry.access || !fileAccessCurrent(entry)) { reject(entry); return }
+        }
         entry.work = admitWork()
         // Not admitted: the page that asked is retiring or no longer current.
         if (entry.work === 0) { reject(entry); return }
@@ -126,6 +158,11 @@ Item {
         if (current || !active || !pending.length) return
         var next = pending[0]
         pending = pending.slice(1)
+        if (next.kind === "filesystem" && (!workLive(next) || !fileAccessCurrent(next))) {
+            reject(next)
+            Qt.callLater(showNext)
+            return
+        }
         if (!next.request || (next.kind === "webauth" && authFinished(next.request.state))) {
             settleWork(next)
             Qt.callLater(showNext)
@@ -144,8 +181,10 @@ Item {
         prompt.close()
         // An answer for a document that has since been replaced is a denial.
         if (allow && !workLive(entry)) allow = false
+        if (allow && entry.kind === "filesystem" && !fileAccessCurrent(entry)) allow = false
         settleWork(entry)
         if (!allow) reject(entry)
+        else if (entry.kind === "filesystem") entry.request.accept()
         else if (entry.kind === "permission") {
             if (entry.request.isValid) entry.request.grant()
         } else if (entry.kind === "certificate") {
@@ -283,6 +322,7 @@ Item {
     function promptTitle() {
         if (!current) return ""
         if (authenticating || signingIn) return qsTr("Sign in to %1").arg(current.origin)
+        if (fileAccess) return fileAccess.directory ? qsTr("Folder access") : qsTr("File access")
         if (pageDialog) return pageDialogType === JavaScriptDialogRequest.DialogTypeBeforeUnload
             ? qsTr("Leave this page?") : qsTr("%1 says").arg(current.origin)
         return current.kind === "certificate" ? qsTr("Choose a certificate")
@@ -297,9 +337,21 @@ Item {
             ? qsTr("Changes you made may not be saved.") : String(current.request.message || "")
         if (current.kind === "certificate") return qsTr("Choose a certificate to identify yourself to %1.").arg(current.origin)
         if (current.kind === "desktop") return qsTr("Choose what to share with the page at %1.").arg(current.origin)
+        if (fileAccess) {
+            if (fileAccess.directory) {
+                if (!fileAccess.write) return qsTr("Allow %1 to read the files in this folder and its subfolders?").arg(current.origin)
+                return fileAccess.read
+                    ? qsTr("Allow %1 to read, change and delete files in this folder and its subfolders?").arg(current.origin)
+                    : qsTr("Allow %1 to change and delete files in this folder and its subfolders?").arg(current.origin)
+            }
+            if (!fileAccess.write) return qsTr("Allow %1 to read this file?").arg(current.origin)
+            return fileAccess.read ? qsTr("Allow %1 to read and edit this file?").arg(current.origin)
+                                   : qsTr("Allow %1 to edit this file?").arg(current.origin)
+        }
         return qsTr("Allow %1 to %2?").arg(current.origin).arg(permissionLabel(current.request.permissionType))
     }
     function acceptLabel() {
+        if (fileAccess) return fileAccess.write ? qsTr("Allow edits") : qsTr("Allow reading")
         if (signingIn) return qsTr("Sign in")
         if (pageDialog) return pageDialogType === JavaScriptDialogRequest.DialogTypeBeforeUnload ? qsTr("Leave") : qsTr("OK")
         return qsTr("Allow")
@@ -523,6 +575,7 @@ Item {
             root.enqueue("dialog", request, request.securityOrigin)
         }
         function onFileDialogRequested(request) { root.chooseFiles(request) }
+        function onFileSystemAccessRequested(request) { root.enqueue("filesystem", request, request.origin) }
         function onNavigationRequested(request) { if (request.isMainFrame) root.cancelPending() }
         function onUrlChanged() { root.cancelPending() }
         function onRendererLostChanged() { if (root.browser?.rendererLost) root.cancelPending() }
@@ -577,12 +630,15 @@ Item {
     }
     FileDialog {
         id: filePicker
-        title: qsTr("Choose a file for %1").arg(root.originLabel(root.browser ? root.browser.url : ""))
+        objectName: "feriaSiteFilePicker"
+        title: (fileMode === FileDialog.SaveFile ? qsTr("Save a file for %1") : qsTr("Choose a file for %1"))
+            .arg(root.originLabel(root.browser ? root.browser.url : ""))
         onAccepted: root.finishFiles(fileMode === FileDialog.OpenFiles ? selectedFiles : [selectedFile])
         onRejected: root.finishFiles([])
     }
     FolderDialog {
         id: folderPicker
+        objectName: "feriaSiteFolderPicker"
         title: qsTr("Choose a folder for %1").arg(root.originLabel(root.browser ? root.browser.url : ""))
         onAccepted: root.finishFiles([selectedFolder])
         onRejected: root.finishFiles([])
@@ -606,6 +662,7 @@ Item {
         onOpened: {
             if (dialogInput.visible) { dialogInput.forceActiveFocus(); dialogInput.selectAll() }
             else if (signInUser.visible) signInUser.forceActiveFocus()
+            else if (root.fileAccess) refuse.forceActiveFocus()
         }
         contentItem: ColumnLayout {
             spacing: 14
@@ -618,6 +675,37 @@ Item {
                 elide: Text.ElideRight
                 color: theme.ink; font.family: theme.ui; font.pixelSize: 14
                 text: root.promptText()
+            }
+            ScrollView {
+                visible: !!root.fileAccess
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(104, fileName.implicitHeight)
+                clip: true
+                contentWidth: availableWidth
+                TextArea {
+                    id: fileName
+                    objectName: "feriaPermissionPath"
+                    readOnly: true
+                    selectByMouse: true
+                    textFormat: TextEdit.PlainText
+                    text: root.fileAccess?.path || ""
+                    color: theme.ink
+                    font.family: theme.ui
+                    font.pixelSize: 14
+                    wrapMode: TextEdit.WrapAnywhere
+                    padding: 9
+                    background: Rectangle { radius: 7; color: "#101116"; border.color: theme.edge }
+                }
+            }
+            Text {
+                visible: !!root.fileAccess?.write
+                Layout.fillWidth: true
+                text: qsTr("Edits change files on this device, even in private browsing.")
+                textFormat: Text.PlainText
+                color: theme.inkDim
+                font.family: theme.ui
+                font.pixelSize: 13
+                wrapMode: Text.Wrap
             }
             PromptField {
                 id: dialogInput
@@ -773,6 +861,7 @@ Item {
                     onClicked: if (root.current) root.submitAuth(root.current.id, "retry")
                 }
                 Account.AccountButton {
+                    id: refuse
                     objectName: "feriaRequestCancel"
                     Layout.fillWidth: true; implicitWidth: 100
                     // An alert has nothing to refuse.
@@ -784,7 +873,7 @@ Item {
                 Account.AccountButton {
                     objectName: "feriaRequestAccept"
                     Layout.fillWidth: true; implicitWidth: 100
-                    visible: root.current && (root.current.kind === "permission" || root.pageDialog || root.signingIn)
+                    visible: root.current && (root.current.kind === "permission" || !!root.fileAccess || root.pageDialog || root.signingIn)
                     variant: "primary"; text: root.acceptLabel()
                     onClicked: if (root.current) root.answer(root.current.id, true)
                 }

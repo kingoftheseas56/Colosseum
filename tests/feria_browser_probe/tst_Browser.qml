@@ -1356,6 +1356,115 @@ Item {
             tryVerify(() => done, 10000)
             return value
         }
+        // Only ever return the fixture's disposable text file from the
+        // system picker. The user gesture, handle and write run in Chromium.
+        function requestEdit(privateMode) {
+            const page = webPage("/editor", privateMode)
+            const requests = page.browserRequests
+            const pick = Fixture.siteEditFile()
+            verify(String(pick).startsWith("file:///") && String(pick).endsWith("/notes.txt"))
+            compare(js(page, "typeof window.showOpenFilePicker"), "function")
+            verify(js(page, "window.progress='idle'; window.onclick=async()=>{ try {"
+                + " window.progress='opening'; const [file]=await window.showOpenFilePicker();"
+                + " window.progress='selected'; const grant=await file.requestPermission({mode:'readwrite'});"
+                + " if (grant==='granted') { const writer=await file.createWritable();"
+                + " await writer.write('Updated in Feria.'); await writer.close() }"
+                + " window.progress=grant } catch(error){ window.progress+=':'+error.name } };true"))
+            waitForRendering(page)
+            mouseClick(page, 30, 20)
+            tryVerify(() => !!requests.fileTicket, 15000)
+            const picker = findChild(requests, "feriaSiteFilePicker")
+            verify(requests.finishFiles([pick]))
+            picker.close()
+            // Closing a fallback picker offscreen has no window manager
+            // to deliver the desktop's normal reactivation.
+            stage.Window.window.requestActivate()
+            tryCompare(stage.Window.window, "active", true)
+            tryVerify(() => !!requests.fileAccess || js(page, "window.progress").includes(":"), 15000)
+            verify(!!requests.fileAccess, js(page, "window.progress"))
+            compare(requests.current.origin, FixtureUrl)
+            compare(requests.fileAccess.path, requests.localPath(pick))
+            verify(requests.fileAccess.write && !requests.fileAccess.directory)
+            const prompt = findChild(requests, "feriaBrowserPermissionDialog")
+            tryCompare(prompt, "opened", true)
+            const path = findChild(prompt.contentItem, "feriaPermissionPath")
+            verify(path.visible)
+            compare(path.text, requests.localPath(pick))
+            const cancel = findChild(prompt.contentItem, "feriaRequestCancel")
+            const allow = findChild(prompt.contentItem, "feriaRequestAccept")
+            tryCompare(cancel, "activeFocus", true)
+            compare(allow.text, "Allow edits")
+            if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(page, "edit-permission.png"))
+            return {page, requests, prompt, allow, cancel, pick}
+        }
+        function test_fileEditAccept() {
+            const test = requestEdit(false)
+            mouseClick(test.allow)
+            tryCompare(test.prompt, "visible", false)
+            tryVerify(() => js(test.page, "window.progress") === "granted", 15000)
+            compare(Fixture.siteEditText(), "Updated in Feria.")
+        }
+        function test_fileEditDecline() {
+            const test = requestEdit(true)
+            keyClick(Qt.Key_Escape)
+            tryCompare(test.prompt, "visible", false)
+            tryVerify(() => js(test.page, "window.progress") === "denied", 15000)
+            compare(Fixture.siteEditText(), "A note in a quiet room.")
+            verify(!FeriaAccount.browserHistory.some(row => row.url.includes("/editor")))
+        }
+        function test_fileEditSwitch() {
+            const test = requestEdit(false)
+            const id = Sessions.activeId
+            const stale = test.requests.current.id
+            const other = webPage("/elsewhere")
+            tryCompare(test.requests, "current", null)
+            verify(!test.requests.answer(stale, true))
+            verify(!other.browserRequests.current)
+            verify(deck.activate(id))
+            tryVerify(() => js(test.page, "window.progress") === "denied", 15000)
+            compare(Fixture.siteEditText(), "A note in a quiet room.")
+        }
+        function test_fileEditLeave() {
+            const test = requestEdit(false)
+            const stale = test.requests.current.id
+            test.page.url = FixtureUrl + "/next"
+            tryCompare(test.requests, "current", null)
+            verify(!test.requests.answer(stale, true))
+            compare(Fixture.siteEditText(), "A note in a quiet room.")
+        }
+        function test_siteDirectory() {
+            resize(620, 500)
+            const page = webPage("/folder", false)
+            const requests = page.browserRequests
+            const pick = String(Fixture.siteEditFile()).replace(/\/notes\.txt$/, "")
+            verify(pick.startsWith("file:///") && pick.includes("feria-test-edit-"))
+            verify(js(page, "window.progress='waiting';window.onclick=async()=>{ try {"
+                + " window.progress='opening'; const dir=await showDirectoryPicker({mode:'readwrite'});"
+                + " window.progress='result:'+dir.name } catch(e){ window.progress+=':'+e.name } };true"))
+            waitForRendering(page)
+            mouseClick(page, 30, 20)
+            tryVerify(() => !!requests.fileTicket, 15000)
+            compare(requests.fileTicket.request.mode, FileDialogRequest.FileModeUploadFolder)
+            verify(requests.finishFiles([pick]))
+            findChild(requests, "feriaSiteFolderPicker").close()
+            stage.Window.window.requestActivate()
+            tryCompare(stage.Window.window, "active", true)
+            tryVerify(() => !!requests.fileAccess, 15000)
+            verify(requests.fileAccess.read && requests.fileAccess.write && requests.fileAccess.directory)
+            compare(requests.fileAccess.path, requests.localPath(pick))
+            verify(requests.promptText().includes("delete"))
+            verify(requests.promptText().includes("subfolders"))
+            const prompt = findChild(requests, "feriaBrowserPermissionDialog")
+            tryCompare(prompt, "opened", true)
+            const refuse = findChild(prompt.contentItem, "feriaRequestCancel")
+            tryCompare(refuse, "activeFocus", true)
+            waitForRendering(page)
+            if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(page, "folder-permission.png"))
+            mouseClick(refuse)
+            tryCompare(prompt, "visible", false)
+            tryVerify(() => js(page, "window.progress") === "opening:AbortError", 15000)
+            compare(Fixture.siteEditText(), "A note in a quiet room.")
+        }
         function test_profileResourceFilter() {
             const regular = open("/filters")
             const page = deck.activeBrowser
