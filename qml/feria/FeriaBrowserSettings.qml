@@ -33,13 +33,20 @@ Flickable {
     ScrollBar.vertical: Colosseum.HouseScrollBar { flick: settings }
     Colosseum.Theme { id: theme }
 
+    // A keyboard jump can arrive while the settings page is still taking
+    // its first layout. Recheck the focused control when the viewport settles.
+    property Item focusControl: null
+    onHeightChanged: if (height > 0 && focusControl) reveal(focusControl)
+    onContentHeightChanged: if (height > 0 && focusControl) Qt.callLater(reveal, focusControl)
     function reveal(item) {
-        if (!visible || !item.activeFocus) return
+        if (!visible || !item?.activeFocus) return
+        focusControl = item
+        if (height <= 0) return
         const y = item.mapToItem(body, 0, 0).y
         const bottom = y + item.height + 4 + (item === startup ? startupDetail.implicitHeight + 10 : 0)
         if (y < contentY) contentY = Math.max(0, y - 4)
         else if (bottom > contentY + height)
-            contentY = Math.min(Math.max(0, contentHeight - height), bottom - height)
+            contentY = Math.min(Math.max(0, contentHeight - height), bottom - height + 10)
     }
     onVisibleChanged: {
         if (visible) {
@@ -51,6 +58,7 @@ Flickable {
             generation = accountStore.browserGeneration
             dictionaries = typeof FeriaBrowserPolicy !== "undefined" ? FeriaBrowserPolicy.spellDictionaries() : []
         } else {
+            focusControl = null
             folderGeneration = -1
             folderDialog.close()
         }
@@ -135,365 +143,491 @@ Flickable {
         onActivated: settings.preferenceRequested(key, values[currentIndex])
         onActiveFocusChanged: settings.reveal(this)
     }
+    property string search: ""
+    property int category: 0
+    readonly property var topics: [enginesTopic, memoryTopic, previousTopic, privacyTopic, addressTopic,
+                                   pageTopic, layoutTopic, startTopic, filesTopic, languagesTopic, spellTopic]
+    readonly property var categories: ["All settings"].concat(topics.map(topic => topic.title))
+    readonly property var words: normalize(search).split(" ").filter(Boolean)
+    readonly property var results: topics.filter((topic, i) => category ? i + 1 === category
+        : words.every(word => topic.indexText.includes(word)))
+    onResultsChanged: { cancelFlick(); contentY = 0 }
+    function normalize(text) {
+        return String(text).toLowerCase().replace(/[\s-]+/g, " ").trim()
+    }
+    function focusResult() {
+        // Prefer a matching control label within the topic. Values entered
+        // by the user (such as a folder or home page) are never indexed.
+        let best = null
+        let score = -1
+        for (const group of results) {
+            for (const item of group.targets) {
+                if (!item.visible || !item.enabled) continue
+                const label = group.caption(item)
+                const weight = words.filter(word => label.includes(word)).length
+                if (weight > score) { best = item; score = weight }
+            }
+        }
+        if (best) {
+            best.forceActiveFocus(Qt.TabFocusReason)
+            Qt.callLater(reveal, best)
+        }
+    }
+    component Topic: ColumnLayout {
+        id: topic
+        required property string title
+        required property string keywords
+        required property list<Item> targets
+        readonly property string indexText: settings.normalize(title + " " + keywords + " "
+            + targets.map(item => caption(item)).join(" "))
+        function caption(item) {
+            if (!item) return ""
+            if (item instanceof TextInput) return settings.normalize(item.Accessible.name || item.placeholderText || "")
+            return settings.normalize(item.label || item.text || "")
+        }
+        visible: settings.results.includes(topic)
+        Layout.fillWidth: true
+        spacing: 8
+        Heading { text: topic.title }
+    }
     ColumnLayout {
         id: body
         width: Math.max(0, settings.width - 16)
         spacing: 8
-        RowLayout {
-            Layout.fillWidth: true
-            LabelText { text: "Search engine"; Layout.preferredWidth: 160 }
-            Picker {
-                objectName: "feriaBrowserSearchEngine"
-                label: "Search engine"
-                key: "searchEngine"
-                model: settings.engines.map(row => row.label)
-                values: settings.engines.map(row => row.key)
+        Topic {
+            id: enginesTopic
+            title: "Search"
+            keywords: "engine default search provider keyword shortcuts site search engines @google @duckduckgo custom"
+            targets: [searchDefault]
+            RowLayout {
+                Layout.fillWidth: true
+                LabelText { text: "Search engine"; Layout.preferredWidth: 160 }
+                Picker {
+                    id: searchDefault
+                    objectName: "feriaBrowserSearchEngine"
+                    label: "Search engine"
+                    key: "searchEngine"
+                    model: settings.engines.map(row => row.label)
+                    values: settings.engines.map(row => row.key)
+                }
+            }
+            FeriaSearchSettings {
+                Layout.fillWidth: true
+                accountStore: settings.accountStore
+                preferences: settings.preferences
+                onRevealRequested: item => settings.reveal(item)
+                onMessage: text => settings.message(text)
             }
         }
-        FeriaSearchSettings {
-            Layout.fillWidth: true
-            accountStore: settings.accountStore
-            preferences: settings.preferences
-            onRevealRequested: item => settings.reveal(item)
-            onMessage: text => settings.message(text)
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Toggle {
-                id: freeze
-                objectName: "feriaBrowserFreezeBackgroundPreference"
-                text: "Freeze eligible inactive tabs after"
-                key: "freezeBackground"
+        Topic {
+            id: memoryTopic
+            title: "Performance"
+            keywords: "memory saver sleeping background tabs frozen inactive suspend unload discard time delay seconds minutes timeout"
+            targets: [freeze, freezeAfter, unloadAfter]
+            RowLayout {
+                Layout.fillWidth: true
+                Toggle {
+                    id: freeze
+                    objectName: "feriaBrowserFreezeBackgroundPreference"
+                    text: "Freeze eligible inactive tabs after"
+                    key: "freezeBackground"
+                }
+                Picker {
+                    id: freezeAfter
+                    objectName: "feriaBrowserFreezeDelay"
+                    key: "freezeDelay"
+                    label: "Inactive tab timeout"
+                    enabled: freeze.checked
+                    opacity: enabled ? 1 : 0.55
+                    Layout.maximumWidth: 210
+                    model: ["30 seconds", "1 minute", "3 minutes", "5 minutes", "15 minutes", "30 minutes"]
+                    values: [30, 60, 180, 300, 900, 1800]
+                }
             }
-            Picker {
-                objectName: "feriaBrowserFreezeDelay"
-                key: "freezeDelay"
-                label: "Inactive tab timeout"
-                enabled: freeze.checked
-                opacity: enabled ? 1 : 0.55
-                Layout.maximumWidth: 210
-                model: ["30 seconds", "1 minute", "3 minutes", "5 minutes", "15 minutes", "30 minutes"]
-                values: [30, 60, 180, 300, 900, 1800]
-            }
-        }
-        LabelText {
-            Layout.fillWidth: true
-            color: theme.inkDim
-            text: "Visible pages, audio and sites marked Keep active stay awake."
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
-        }
-        RowLayout {
-            Layout.fillWidth: true
             LabelText {
                 Layout.fillWidth: true
-                text: "Unload frozen tabs after"
+                color: theme.inkDim
+                text: "Visible pages, audio and sites marked Keep active stay awake."
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
             }
-            Picker {
-                objectName: "feriaBrowserDiscardDelay"
-                key: "discardDelay"
-                label: "Unload frozen tabs"
-                enabled: freeze.checked
-                opacity: enabled ? 1 : 0.55
-                Layout.maximumWidth: 210
-                model: ["Never", "5 minutes", "15 minutes", "30 minutes", "1 hour"]
-                values: [0, 300, 900, 1800, 3600]
-            }
-        }
-        LabelText {
-            Layout.fillWidth: true
-            text: "Unloading saves memory. Pages reload when selected and may lose unsaved work. Pin a tab or mark a site Keep active to protect it."
-            color: theme.inkDim
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            ActionButton {
-                objectName: "feriaBrowserRestorePrevious"
-                text: "Restore previous tabs (" + settings.savedTabCount + ")"
-                enabled: settings.savedTabCount > 0
-                onClicked: settings.restoreRequested()
-            }
-            ActionButton {
-                objectName: "feriaBrowserDismissPrevious"
-                text: "Dismiss previous tabs"
-                enabled: settings.savedTabCount > 0
-                variant: "link"
-                onClicked: settings.dismissRequested()
-            }
-        }
-        Heading { text: "Privacy" }
-        ActionButton {
-            objectName: "feriaManageSites"
-            visible: settings.sitesAvailable
-            text: "Site settings and permissions"
-            onClicked: settings.sitesRequested()
-        }
-        Toggle {
-            id: strictPages
-            objectName: "feriaSecurePages"
-            text: "Require HTTPS for new page visits"
-            key: "securePages"
-        }
-        LabelText {
-            visible: strictPages.checked
-            Layout.fillWidth: true
-            color: theme.inkDim
-            wrapMode: Text.Wrap
-            text: "Feria tries HTTPS for ordinary HTTP pages. Insecure forms and redirects are blocked. Localhost and loopback addresses are exempt. Open tabs keep their current connection until you navigate."
-        }
-        Toggle {
-            id: trackerBlocking
-            objectName: "feriaBlockTrackers"
-            text: "Block selected advertising and analytics hosts on other sites"
-            key: "blockTrackers"
-        }
-        LabelText {
-            visible: trackerBlocking.checked
-            Layout.fillWidth: true
-            color: theme.inkDim
-            wrapMode: Text.Wrap
-            text: "Covers selected Google ads, tag and analytics domains and Microsoft Clarity. Add more hostnames below. Use site information to make an exception."
-        }
-        RowLayout {
-            visible: trackerBlocking.checked
-            Layout.fillWidth: true
-            TextField {
-                id: hostField
-                objectName: "feriaBlockedHosts"
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                implicitHeight: 36
-                maximumLength: 4096
-                leftPadding: 10; rightPadding: 10
-                color: theme.ink
-                font.family: theme.ui; font.pixelSize: 13
-                selectByMouse: true
-                placeholderTextColor: theme.inkDimmer
-                placeholderText: "Extra domains, separated by spaces"
-                Accessible.name: "Additional blocked resource domains"
-                background: Rectangle { radius: 8; color: theme.glassTint; border.color: hostField.activeFocus ? theme.gold : theme.edge }
-                onActiveFocusChanged: settings.reveal(hostField)
-                onAccepted: saveHosts()
-                function saveHosts() {
-                    if (!settings.visible || settings.generation !== settings.accountStore.browserGeneration) return
-                    if (settings.accountStore.setBrowserPreference("blockedHosts", text)) {
-                        text = settings.accountStore.browserPreferences.blockedHosts || ""
-                        settings.message("Resource filter updated. Reload open pages to apply it.")
-                    } else settings.message("Use up to 128 hostnames without paths, wildcards or URL schemes.")
+                LabelText {
+                    Layout.fillWidth: true
+                    text: "Unload frozen tabs after"
+                }
+                Picker {
+                    id: unloadAfter
+                    objectName: "feriaBrowserDiscardDelay"
+                    key: "discardDelay"
+                    label: "Unload frozen tabs"
+                    enabled: freeze.checked
+                    opacity: enabled ? 1 : 0.55
+                    Layout.maximumWidth: 210
+                    model: ["Never", "5 minutes", "15 minutes", "30 minutes", "1 hour"]
+                    values: [0, 300, 900, 1800, 3600]
                 }
             }
-            ActionButton {
-                objectName: "feriaSaveBlockedHosts"
-                text: "Save"
-                onClicked: hostField.saveHosts()
-            }
-        }
-        Toggle {
-            objectName: "feriaThirdPartyCookies"
-            text: "Block third-party cookies and cross-site storage"
-            key: "blockThirdPartyCookies"
-        }
-        LabelText {
-            Layout.fillWidth: true
-            color: theme.inkDim
-            text: "Some embedded content and cross-site sign-ins may stop working."
-        }
-        ActionButton {
-            objectName: "feriaBrowserPrivacySettings"
-            text: "Clear browsing data"
-            onClicked: settings.privacyRequested()
-        }
-        Heading { text: "Address suggestions" }
-        Toggle { objectName: "feriaSuggestTabs"; text: "Open tabs in this browsing mode"; key: "suggestTabs" }
-        Toggle { objectName: "feriaSuggestBookmarks"; text: "Bookmarks and reading list"; key: "suggestBookmarks" }
-        Toggle { objectName: "feriaSuggestHistory"; text: "Browsing history in regular tabs"; key: "suggestHistory" }
-        Toggle { objectName: "feriaCompleteHost"; text: "Suggest a matching site address as I type"; key: "completeHost" }
-        LabelText {
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
-            color: theme.inkDim
-            text: "Suggestions stay on this device. Type @ to choose a list or a search engine. Press Tab to complete a site address."
-        }
-        Heading { text: "Browser and appearance" }
-        RowLayout {
-            Layout.fillWidth: true
-            LabelText { text: "Default zoom"; Layout.preferredWidth: 160 }
-            Picker {
-                objectName: "feriaDefaultZoom"
-                label: "Default zoom"
-                key: "defaultZoom"
-                model: ["50%", "67%", "75%", "80%", "90%", "100%", "110%", "125%", "150%", "175%", "200%", "250%", "300%"]
-                values: [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
-                currentIndex: Math.max(0, values.indexOf(settings.preferences.defaultZoom || 1))
-            }
-        }
-        Toggle { objectName: "feriaMuteSites"; text: "Mute sites by default"; key: "muteSites" }
-        LabelText {
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
-            color: theme.inkDim
-            text: "Change the sound setting for one site in Site information. Muting a site leaves playback running."
-        }
-        Toggle { objectName: "feriaSmoothScroll"; text: "Smooth scrolling"; key: "smoothScroll" }
-        Toggle { objectName: "feriaArrowNavigation"; text: "Use arrow keys to move between page links and controls"; key: "arrowNavigation" }
-        Toggle { objectName: "feriaStillImages"; text: "Stop animated images on all sites"; key: "stillImages" }
-        Toggle { objectName: "feriaAlwaysTabs"; text: "Show the tab strip with a single browser tab"; key: "alwaysShowTabs" }
-        Toggle { objectName: "feriaCompactPins"; text: "Use compact pins for ungrouped tabs along the top"; key: "compactPins" }
-        Toggle { objectName: "feriaVerticalTabs"; text: "Show tabs on the left when space allows (Ctrl+Alt+V)"; key: "verticalTabs" }
-        Toggle { objectName: "feriaTabMemory"; text: "Show renderer memory on tab hover when available"; key: "tabMemory" }
-        Toggle { objectName: "feriaTabImages"; text: "Show page images when hovering over regular tabs"; key: "tabImages" }
-        LabelText {
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
-            color: theme.inkDim
-            text: "Page images can include personal information. Feria keeps up to 12 in memory and clears them when you enter private browsing."
-        }
-        Toggle { objectName: "feriaAlwaysBookmarks"; text: "Show bookmarks bar"; key: "bookmarksBar" }
-        Heading { text: "Home and startup" }
-        LabelText { text: "Browser home page  ·  Alt+Home" }
-        RowLayout {
-            Layout.fillWidth: true
-            Input {
-                id: homeField
-                objectName: "feriaHomePageField"
-                maximumLength: 8192
-                placeholderText: "Leave empty for a new tab"
-                Accessible.name: "Browser home address"
-                inputMethodHints: Qt.ImhUrlCharactersOnly
-                onAccepted: settings.saveHome()
-            }
-            ActionButton {
-                enabled: /^https?:\/\//i.test(settings.currentUrl)
-                text: "Use current"
-                onClicked: homeField.text = settings.currentUrl
-            }
-            ActionButton { objectName: "feriaSaveHomePage"; text: "Save"; onClicked: settings.saveHome() }
-        }
-        RowLayout {
-            visible: settings.webSettings
-            Layout.fillWidth: true
-            LabelText { text: "Open browser"; Layout.preferredWidth: 160 }
-            Picker {
-                id: startup
-                objectName: "feriaBrowserStartup"
-                label: "When I choose Open browser on Feria home"
-                key: "browserStartup"
-                model: ["New tab", "Home page", "Continue where I left off"]
-                    .concat(settings.startupGroups.map(row => "Group · " + row.name))
-                values: ["blank", "home", "continue"].concat(settings.startupGroups.map(row => "group:" + row.id))
-            }
-        }
-        LabelText {
-            id: startupDetail
-            visible: settings.webSettings
-            onImplicitHeightChanged: if (startup && startup.activeFocus) Qt.callLater(settings.reveal, startup)
-            Layout.fillWidth: true
-            color: theme.inkDim
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
-            text: {
-                const selected = settings.preferences.browserStartup || "blank"
-                let detail = ""
-                if (selected === "continue")
-                    detail = "Return to the last regular tab or reopen eligible pages from the previous session. Private tabs, provider apps, sign-ins and submitted forms are excluded."
-                else if (selected === "home")
-                    detail = settings.preferences.homePage ? "Open your saved home page." : "Save an address above to open your home page."
-                else if (selected.startsWith("group:"))
-                    detail = "Open the saved group and load its other pages when selected."
-                else detail = "Open a fresh tab. Save a tab group to add it to this list."
-                return detail + " Ctrl+T always opens a new tab."
-            }
-        }
-        Heading { text: "Downloads" }
-        RowLayout {
-            Layout.fillWidth: true
-            TextField {
-                id: directoryField
-                objectName: "feriaDownloadDirectory"
+            LabelText {
                 Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                implicitHeight: 36
-                maximumLength: 4096
-                leftPadding: 10; rightPadding: 10
-                color: theme.ink
-                font.family: theme.ui; font.pixelSize: 13
-                selectByMouse: true
-                placeholderTextColor: theme.inkDim
-                placeholderText: "System downloads folder"
-                Accessible.name: "Local download folder"
-                background: Rectangle { radius: 8; color: theme.glassTint; border.color: directoryField.activeFocus ? theme.gold : theme.edge }
-                onAccepted: settings.saveTypedDirectory()
-                onActiveFocusChanged: settings.reveal(directoryField)
+                text: "Unloading saves memory. Pages reload when selected and may lose unsaved work. Pin a tab or mark a site Keep active to protect it."
+                color: theme.inkDim
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
             }
-            ActionButton {
-                objectName: "feriaSaveDownloadFolder"
-                text: "Save"
-                enabled: directoryField.text !== (settings.preferences.downloadFolder || "")
-                onClicked: settings.saveTypedDirectory()
-            }
-            ActionButton {
-                text: "Browse"
-                objectName: "feriaChangeDownloadFolder"
-                onClicked: {
-                    settings.folderGeneration = settings.accountStore.browserGeneration
-                    folderDialog.open()
+        }
+        Topic {
+            id: previousTopic
+            title: "Previous session"
+            keywords: "reopen restore all tabs dismiss startup"
+            targets: [restorePages, dismissPages]
+            RowLayout {
+                Layout.fillWidth: true
+                ActionButton {
+                    id: restorePages
+                    objectName: "feriaBrowserRestorePrevious"
+                    text: "Restore previous tabs (" + settings.savedTabCount + ")"
+                    enabled: settings.savedTabCount > 0
+                    onClicked: settings.restoreRequested()
+                }
+                ActionButton {
+                    id: dismissPages
+                    objectName: "feriaBrowserDismissPrevious"
+                    text: "Dismiss previous tabs"
+                    enabled: settings.savedTabCount > 0
+                    variant: "link"
+                    onClicked: settings.dismissRequested()
                 }
             }
+        }
+        Topic {
+            id: privacyTopic
+            title: "Privacy and security"
+            keywords: "block third party cookies cross site delete erase browsing data downloads cache history trackers ads advertising permissions hosts https only private secure connections geolocation location camera microphone javascript popup"
+            targets: [manageSites, strictPages, trackerBlocking, hostField, thirdParty, clearData]
             ActionButton {
-                text: "Reset"
-                enabled: !!settings.preferences.downloadFolder
-                onClicked: settings.saveDirectory(settings.accountStore.browserGeneration, "")
+                id: manageSites
+                objectName: "feriaManageSites"
+                visible: settings.sitesAvailable
+                text: "Site settings and permissions"
+                onClicked: settings.sitesRequested()
+            }
+            Toggle {
+                id: strictPages
+                objectName: "feriaSecurePages"
+                text: "Require HTTPS for new page visits"
+                key: "securePages"
+            }
+            LabelText {
+                visible: strictPages.checked
+                Layout.fillWidth: true
+                color: theme.inkDim
+                wrapMode: Text.Wrap
+                text: "Feria tries HTTPS for ordinary HTTP pages. Insecure forms and redirects are blocked. Localhost and loopback addresses are exempt. Open tabs keep their current connection until you navigate."
+            }
+            Toggle {
+                id: trackerBlocking
+                objectName: "feriaBlockTrackers"
+                text: "Block selected advertising and analytics hosts on other sites"
+                key: "blockTrackers"
+            }
+            LabelText {
+                visible: trackerBlocking.checked
+                Layout.fillWidth: true
+                color: theme.inkDim
+                wrapMode: Text.Wrap
+                text: "Covers selected Google ads, tag and analytics domains and Microsoft Clarity. Add more hostnames below. Use site information to make an exception."
+            }
+            RowLayout {
+                visible: trackerBlocking.checked
+                Layout.fillWidth: true
+                TextField {
+                    id: hostField
+                    objectName: "feriaBlockedHosts"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    implicitHeight: 36
+                    maximumLength: 4096
+                    leftPadding: 10; rightPadding: 10
+                    color: theme.ink
+                    font.family: theme.ui; font.pixelSize: 13
+                    selectByMouse: true
+                    placeholderTextColor: theme.inkDimmer
+                    placeholderText: "Extra domains, separated by spaces"
+                    Accessible.name: "Additional blocked resource domains"
+                    background: Rectangle { radius: 8; color: theme.glassTint; border.color: hostField.activeFocus ? theme.gold : theme.edge }
+                    onActiveFocusChanged: settings.reveal(hostField)
+                    onAccepted: saveHosts()
+                    function saveHosts() {
+                        if (!settings.visible || settings.generation !== settings.accountStore.browserGeneration) return
+                        if (settings.accountStore.setBrowserPreference("blockedHosts", text)) {
+                            text = settings.accountStore.browserPreferences.blockedHosts || ""
+                            settings.message("Resource filter updated. Reload open pages to apply it.")
+                        } else settings.message("Use up to 128 hostnames without paths, wildcards or URL schemes.")
+                    }
+                }
+                ActionButton {
+                    objectName: "feriaSaveBlockedHosts"
+                    text: "Save"
+                    onClicked: hostField.saveHosts()
+                }
+            }
+            Toggle {
+                id: thirdParty
+                objectName: "feriaThirdPartyCookies"
+                text: "Block third-party cookies and cross-site storage"
+                key: "blockThirdPartyCookies"
+            }
+            LabelText {
+                Layout.fillWidth: true
+                color: theme.inkDim
+                text: "Some embedded content and cross-site sign-ins may stop working."
+            }
+            ActionButton {
+                id: clearData
+                objectName: "feriaBrowserPrivacySettings"
+                text: "Clear browsing data"
+                onClicked: settings.privacyRequested()
             }
         }
-        Toggle {
-            objectName: "feriaAskDownloadLocation"
-            visible: Qt.platform.os === "windows"
-            key: "askDownloadLocation"
-            text: "Ask where to save each download"
+        Topic {
+            id: addressTopic
+            title: "Address suggestions"
+            keywords: "omnibox bar search privacy autocomplete choices host completion"
+            targets: [suggestOpen, suggestSaved, suggestVisits, suggestHost]
+            Toggle { id: suggestOpen; objectName: "feriaSuggestTabs"; text: "Open tabs in this browsing mode"; key: "suggestTabs" }
+            Toggle { id: suggestSaved; objectName: "feriaSuggestBookmarks"; text: "Bookmarks and reading list"; key: "suggestBookmarks" }
+            Toggle { id: suggestVisits; objectName: "feriaSuggestHistory"; text: "Browsing history in regular tabs"; key: "suggestHistory" }
+            Toggle { id: suggestHost; objectName: "feriaCompleteHost"; text: "Suggest a matching site address as I type"; key: "completeHost" }
+            LabelText {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+                color: theme.inkDim
+                text: "Suggestions stay on this device. Type @ to choose a list or a search engine. Press Tab to complete a site address."
+            }
         }
-        Heading { text: "Languages" }
+        Topic {
+            id: pageTopic
+            title: "Page and sound"
+            keywords: "default zoom scale audio playback mute scrolling spatial navigation accessibility keyboard animations motion images"
+            targets: [zoom, muteDefault, smooth, arrows, animated]
+            RowLayout {
+                Layout.fillWidth: true
+                LabelText { text: "Default zoom"; Layout.preferredWidth: 160 }
+                Picker {
+                    id: zoom
+                    objectName: "feriaDefaultZoom"
+                    label: "Default zoom"
+                    key: "defaultZoom"
+                    model: ["50%", "67%", "75%", "80%", "90%", "100%", "110%", "125%", "150%", "175%", "200%", "250%", "300%"]
+                    values: [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+                    currentIndex: Math.max(0, values.indexOf(settings.preferences.defaultZoom || 1))
+                }
+            }
+            Toggle { id: muteDefault; objectName: "feriaMuteSites"; text: "Mute sites by default"; key: "muteSites" }
+            LabelText {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+                color: theme.inkDim
+                text: "Change the sound setting for one site in Site information. Muting a site leaves playback running."
+            }
+            Toggle { id: smooth; objectName: "feriaSmoothScroll"; text: "Smooth scrolling"; key: "smoothScroll" }
+            Toggle { id: arrows; objectName: "feriaArrowNavigation"; text: "Use arrow keys to move between page links and controls"; key: "arrowNavigation" }
+            Toggle { id: animated; objectName: "feriaStillImages"; text: "Stop animated images on all sites"; key: "stillImages" }
+        }
+        Topic {
+            id: layoutTopic
+            title: "Tabs and bookmarks"
+            keywords: "appearance vertical tabs top horizontal pin compact toolbar preview cards thumbnails sidebar layout favorites"
+            targets: [always, compact, vertical, memory, images, bar]
+            Toggle { id: always; objectName: "feriaAlwaysTabs"; text: "Show the tab strip with a single browser tab"; key: "alwaysShowTabs" }
+            Toggle { id: compact; objectName: "feriaCompactPins"; text: "Use compact pins for ungrouped tabs along the top"; key: "compactPins" }
+            Toggle { id: vertical; objectName: "feriaVerticalTabs"; text: "Show tabs on the left when space allows (Ctrl+Alt+V)"; key: "verticalTabs" }
+            Toggle { id: memory; objectName: "feriaTabMemory"; text: "Show renderer memory on tab hover when available"; key: "tabMemory" }
+            Toggle { id: images; objectName: "feriaTabImages"; text: "Show page images when hovering over regular tabs"; key: "tabImages" }
+            LabelText {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+                color: theme.inkDim
+                text: "Page images can include personal information. Feria keeps up to 12 in memory and clears them when you enter private browsing."
+            }
+            Toggle { id: bar; objectName: "feriaAlwaysBookmarks"; text: "Show bookmarks bar"; key: "bookmarksBar" }
+        }
+        Topic {
+            id: startTopic
+            title: "Home and startup"
+            keywords: "home page homepage address choose use current save new tab startup continue where i left off saved groups restore launch"
+            targets: [homeField, startup]
+            LabelText { text: "Browser home page  ·  Alt+Home" }
+            RowLayout {
+                Layout.fillWidth: true
+                Input {
+                    id: homeField
+                    objectName: "feriaHomePageField"
+                    maximumLength: 8192
+                    placeholderText: "Leave empty for a new tab"
+                    Accessible.name: "Browser home address"
+                    inputMethodHints: Qt.ImhUrlCharactersOnly
+                    onAccepted: settings.saveHome()
+                }
+                ActionButton {
+                    enabled: /^https?:\/\//i.test(settings.currentUrl)
+                    text: "Use current"
+                    onClicked: homeField.text = settings.currentUrl
+                }
+                ActionButton { objectName: "feriaSaveHomePage"; text: "Save"; onClicked: settings.saveHome() }
+            }
+            RowLayout {
+                visible: settings.webSettings
+                Layout.fillWidth: true
+                LabelText { text: "Open browser"; Layout.preferredWidth: 160 }
+                Picker {
+                    id: startup
+                    objectName: "feriaBrowserStartup"
+                    label: "When I choose Open browser on Feria home"
+                    key: "browserStartup"
+                    model: ["New tab", "Home page", "Continue where I left off"]
+                        .concat(settings.startupGroups.map(row => "Group · " + row.name))
+                    values: ["blank", "home", "continue"].concat(settings.startupGroups.map(row => "group:" + row.id))
+                }
+            }
+            LabelText {
+                id: startupDetail
+                visible: settings.webSettings
+                onImplicitHeightChanged: if (startup && startup.activeFocus) Qt.callLater(settings.reveal, startup)
+                Layout.fillWidth: true
+                color: theme.inkDim
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+                text: {
+                    const selected = settings.preferences.browserStartup || "blank"
+                    let detail = ""
+                    if (selected === "continue")
+                        detail = "Return to the last regular tab or reopen eligible pages from the previous session. Private tabs, provider apps, sign-ins and submitted forms are excluded."
+                    else if (selected === "home")
+                        detail = settings.preferences.homePage ? "Open your saved home page." : "Save an address above to open your home page."
+                    else if (selected.startsWith("group:"))
+                        detail = "Open the saved group and load its other pages when selected."
+                    else detail = "Open a fresh tab. Save a tab group to add it to this list."
+                    return detail + " Ctrl+T always opens a new tab."
+                }
+            }
+        }
+        Topic {
+            id: filesTopic
+            title: "Downloads"
+            keywords: "folder file destination path save location directory where ask each time browse"
+            targets: [directoryField, askLocation]
+            RowLayout {
+                Layout.fillWidth: true
+                TextField {
+                    id: directoryField
+                    objectName: "feriaDownloadDirectory"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    implicitHeight: 36
+                    maximumLength: 4096
+                    leftPadding: 10; rightPadding: 10
+                    color: theme.ink
+                    font.family: theme.ui; font.pixelSize: 13
+                    selectByMouse: true
+                    placeholderTextColor: theme.inkDim
+                    placeholderText: "System downloads folder"
+                    Accessible.name: "Local download folder"
+                    background: Rectangle { radius: 8; color: theme.glassTint; border.color: directoryField.activeFocus ? theme.gold : theme.edge }
+                    onAccepted: settings.saveTypedDirectory()
+                    onActiveFocusChanged: settings.reveal(directoryField)
+                }
+                ActionButton {
+                    objectName: "feriaSaveDownloadFolder"
+                    text: "Save"
+                    enabled: directoryField.text !== (settings.preferences.downloadFolder || "")
+                    onClicked: settings.saveTypedDirectory()
+                }
+                ActionButton {
+                    text: "Browse"
+                    objectName: "feriaChangeDownloadFolder"
+                    onClicked: {
+                        settings.folderGeneration = settings.accountStore.browserGeneration
+                        folderDialog.open()
+                    }
+                }
+                ActionButton {
+                    text: "Reset"
+                    enabled: !!settings.preferences.downloadFolder
+                    onClicked: settings.saveDirectory(settings.accountStore.browserGeneration, "")
+                }
+            }
+            Toggle {
+                id: askLocation
+                objectName: "feriaAskDownloadLocation"
+                visible: Qt.platform.os === "windows"
+                key: "askDownloadLocation"
+                text: "Ask where to save each download"
+            }
+        }
+        Topic {
+            id: languagesTopic
+            title: "Languages"
+            keywords: "website preferences order languages locale accept language header translations tags"
+            targets: [languageField]
+            LabelText {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: "Request languages from websites in order of preference. Sites choose which language to show."
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Input {
+                    id: languageField
+                    objectName: "feriaSiteLanguages"
+                    Accessible.name: "Preferred website languages"
+                    maximumLength: 160
+                    placeholderText: "Browser default, or enter tags like te-IN, hi, en-US"
+                    onAccepted: settings.saveLanguages()
+                }
+                ActionButton { text: "Save"; objectName: "feriaSaveLanguages"; onClicked: settings.saveLanguages() }
+                ActionButton {
+                    text: "Reset"
+                    objectName: "feriaResetLanguages"
+                    onClicked: { languageField.clear(); settings.saveLanguages() }
+                    variant: "link"
+                }
+            }
+        }
+        Topic {
+            id: spellTopic
+            title: "Spell checking"
+            keywords: "spelling spellcheck dictionaries language"
+            targets: [dictionary]
+            Picker {
+                visible: settings.dictionaries.length > 0
+                id: dictionary
+                objectName: "feriaSpellLanguage"
+                label: "Dictionary"
+                key: "spellLanguage"
+                model: ["Off"].concat(settings.dictionaries)
+                values: [""].concat(settings.dictionaries)
+            }
+            LabelText {
+                Layout.fillWidth: true
+                visible: settings.dictionaries.length === 0
+                color: theme.inkDim
+                text: "No Qt WebEngine dictionaries installed."
+            }
+        }
         LabelText {
+            objectName: "feriaNoSettings"
+            visible: settings.results.length === 0
+            text: "No matching settings. Try a different word or show all settings."
+            color: theme.inkDim
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: "Request languages from websites in order of preference. Sites choose which language to show."
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Input {
-                id: languageField
-                objectName: "feriaSiteLanguages"
-                Accessible.name: "Preferred website languages"
-                maximumLength: 160
-                placeholderText: "Browser default, or enter tags like te-IN, hi, en-US"
-                onAccepted: settings.saveLanguages()
-            }
-            ActionButton { text: "Save"; objectName: "feriaSaveLanguages"; onClicked: settings.saveLanguages() }
-            ActionButton {
-                text: "Reset"
-                objectName: "feriaResetLanguages"
-                onClicked: { languageField.clear(); settings.saveLanguages() }
-                variant: "link"
-            }
-        }
-        Heading { text: "Spell checking" }
-        Picker {
-            visible: settings.dictionaries.length > 0
-            objectName: "feriaSpellLanguage"
-            label: "Dictionary"
-            key: "spellLanguage"
-            model: ["Off"].concat(settings.dictionaries)
-            values: [""].concat(settings.dictionaries)
-        }
-        LabelText {
-            Layout.fillWidth: true
-            visible: settings.dictionaries.length === 0
-            color: theme.inkDim
-            text: "No Qt WebEngine dictionaries installed."
+            elide: Text.ElideNone
         }
     }
 }

@@ -23,7 +23,7 @@ QtObject {
         function add(key, title, shortcut, keywords, run, allowed) {
             if (allowed !== false) commands.push({key, title, shortcut, keywords, run})
         }
-        add("settings", "Browser settings", "", "preferences language appearance", () => host.showBrowserTools("settings"))
+        add("settings", "Browser settings", host.webTab ? "Ctrl+," : "", "preferences language appearance", () => host.showBrowserTools("settings"))
         add("tabs", "Search tabs", "Ctrl+Shift+A", "switch open", () => menu.searchTabs())
         add("copies", "Review duplicate tabs", "", "find copies clean up extras", () => menu.searchTabs(true))
         add("bookmarks", "Manage bookmarks", "Ctrl+Shift+O", "favorites folders import export", () => host.showBrowserTools("bookmarks"))

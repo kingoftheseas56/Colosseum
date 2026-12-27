@@ -19,6 +19,7 @@ This follows [Chrome’s startup choices](https://support.google.com/chrome/answ
 | Action | Keys or control |
 | --- | --- |
 | Edit the address | Ctrl+L, Alt+D or F6 |
+| Search settings | Ctrl+comma in a main browser tab. Ctrl+F while Settings is open |
 | Search even when the term looks like a domain | Ctrl+K or Ctrl+E |
 | Open typed input in a fresh tab | Alt+Enter, or Alt+Shift+Enter in the background |
 | Find a browser command | Press F2 or type `>` in the address field. Try `> task memory` or `> share qr` |
@@ -133,6 +134,8 @@ Use **Ctrl+F**, **F3**, zoom and **Ctrl+W** in offline view. To read a PDF, use 
 - In Settings, choose a writable local download folder. On Windows you can ask where to save each download. Open supported media, books, images, text and PDF files explicitly. Use **Open folder** for other file types.
 
 ## Profiles and site controls
+
+**Settings** opens with a local search field and a category picker. Search for words like `memory saver`, `third party cookies` or `sound`. Press Enter or Down to focus a matching control. **Show all** restores the complete list. As in [Vivaldi’s settings search](https://help.vivaldi.com/desktop/appearance-customization/settings/), the field helps locate a preference. Feria searches control names and keywords and leaves your saved addresses and file paths out of the search.
 
 Regular browsing data belongs to the selected Colosseum account. Previous tabs are offered for restoration. Restoring a tab loads its address again. A form submission, unsent edit or signed link may be unavailable.
 

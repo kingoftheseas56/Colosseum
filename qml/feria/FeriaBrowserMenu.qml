@@ -256,6 +256,7 @@ Dialog {
     }
     onOpened: {
         if (section === "history") historyPage.focusSearch()
+        else if (section === "settings") settingSearch.forceActiveFocus()
         else if (editingUrl) editTitle.forceActiveFocus()
         else if (!bookmarkTools.savingTabs) tabsSection.forceActiveFocus()
     }
@@ -275,6 +276,7 @@ Dialog {
         }
     }
     onClosed: {
+        settingSearch.reset()
         tabFilters.reset()
         tabRows = []
         switchTo = ""
@@ -513,6 +515,53 @@ Dialog {
                 Layout.fillWidth: true
                 variant: root.section === "settings" || root.section === "sites" ? "primary" : "link"
                 onClicked: root.section = "settings"
+            }
+        }
+        RowLayout {
+            visible: root.section === "settings"
+            Layout.fillWidth: true
+            spacing: 10
+            HubField {
+                id: settingSearch
+                objectName: "feriaFindSetting"
+                onVisibleChanged: if (visible && root.opened) focusSearch()
+                placeholderText: "Search settings"
+                Layout.fillWidth: true
+                maximumLength: 100
+                function focusSearch() {
+                    if (!visible || !root.visible) return
+                    forceActiveFocus()
+                    selectAll()
+                }
+                function reset() { clear(); settingTopic.currentIndex = 0 }
+                onTextEdited: if (text.length) settingTopic.currentIndex = 0
+                onAccepted: settingsView.focusResult()
+                Keys.onDownPressed: settingsView.focusResult()
+                Keys.onEscapePressed: event => {
+                    if (text.length || settingTopic.currentIndex > 0) reset()
+                    else root.close()
+                }
+                Shortcut {
+                    sequence: "Ctrl+F"
+                    enabled: root.opened && settingSearch.visible
+                    onActivated: settingSearch.focusSearch()
+                }
+            }
+            FeriaBrowserPicker {
+                id: settingTopic
+                objectName: "feriaSettingCategory"
+                label: "Settings category"
+                Layout.fillWidth: false
+                Layout.preferredWidth: Math.min(240, Math.max(150, root.width * 0.28))
+                model: settingsView.categories
+                currentIndex: 0
+                onActivated: settingSearch.clear()
+            }
+            HubButton {
+                objectName: "feriaShowAllSettings"
+                visible: !!settingSearch.text || settingTopic.currentIndex > 0
+                text: "Show all"
+                onClicked: { settingSearch.reset(); settingSearch.focusSearch() }
             }
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: theme.edge }
@@ -908,7 +957,10 @@ Dialog {
                 }
             }
             FeriaBrowserSettings {
+                id: settingsView
                 objectName: "feriaBrowserPreferences"
+                search: settingSearch.text
+                category: Math.max(0, settingTopic.currentIndex)
                 webSettings: root.providerId === "browser" && !root.privateBrowsing
                 onSitesRequested: root.section = "sites"
                 sitesAvailable: !!(root.deck && root.deck.activeBrowser && root.deck.activeBrowser.profile)
