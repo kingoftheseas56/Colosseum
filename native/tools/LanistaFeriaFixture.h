@@ -82,15 +82,20 @@ private:
     static QByteArray response(const QByteArray &request, quint16 port)
     {
         const auto line = request.first(request.indexOf('\n')).trimmed();
-        const bool book = line == "GET /reading HTTP/1.1";
-        const bool edition = line == "GET /edition HTTP/1.1";
+        // Keep the original no-store and cookie fixtures intact. Ordinary
+        // articles are eligible for the engine's in-memory navigation cache.
+        const bool firstArticle = line == "GET /history/first HTTP/1.1";
+        const bool nextArticle = line == "GET /history/next HTTP/1.1";
+        const bool history = firstArticle || nextArticle;
+        const bool book = firstArticle || line == "GET /reading HTTP/1.1";
+        const bool edition = nextArticle || line == "GET /edition HTTP/1.1";
         const bool download = line == "GET /download HTTP/1.1";
         QByteArray body;
         QByteArray header = "HTTP/1.1 200 OK\r\n";
         if (book || edition) {
             const QByteArray title = book ? "A walk by the lake" : "Evening edition";
             header += "Content-Type: text/html; charset=utf-8\r\n";
-            if (edition) header += "Set-Cookie: edition=evening; HttpOnly; Path=/; SameSite=Lax\r\n";
+            if (edition && !history) header += "Set-Cookie: edition=evening; HttpOnly; Path=/; SameSite=Lax\r\n";
             body = "<!doctype html><html lang=en><meta charset=utf-8><title>" + title
                 + "</title><style>@media print{a:first-of-type{display:block;break-before:page}}</style>"
                   "<main><article><h1>" + title + "</h1>"
@@ -104,7 +109,10 @@ private:
                 "of newspapers all the way from the city. We traded our last apples for a copy "
                 "and read it on the slow journey across the water.</p>"
                 "</article></main><a href=/edition>Next</a> <a href=/download>Download</a></html>";
-            if (edition)
+            if (history)
+                body += "<script>addEventListener('pageshow', event => {"
+                        "if (event.persisted) document.title += ' restored';})</script>";
+            else if (edition)
                 body += "<script>localStorage.setItem('savedEdition','evening');"
                         "sessionStorage.setItem('sessionEdition','active')</script>";
         } else if (line == "GET /focus-video HTTP/1.1") {
@@ -162,7 +170,8 @@ private:
         } else {
             header = "HTTP/1.1 404 Not Found\r\n";
         }
-        return header + "Cache-Control: no-store\r\nConnection: close\r\nContent-Length: "
+        header += history ? "Cache-Control: private, max-age=60\r\n" : "Cache-Control: no-store\r\n";
+        return header + "Connection: close\r\nContent-Length: "
             + QByteArray::number(body.size()) + "\r\n\r\n" + body;
     }
 

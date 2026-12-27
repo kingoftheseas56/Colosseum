@@ -222,8 +222,8 @@ Flickable {
         Topic {
             id: memoryTopic
             title: "Performance"
-            keywords: "memory saver sleeping background tabs frozen inactive suspend unload discard time delay seconds minutes timeout"
-            targets: [freeze, freezeAfter, unloadAfter]
+            keywords: "memory saver sleeping background tabs frozen inactive suspend unload discard time delay seconds minutes timeout fast back forward navigation cache bfcache restore"
+            targets: [freeze, freezeAfter, unloadAfter, fastBack]
             RowLayout {
                 Layout.fillWidth: true
                 Toggle {
@@ -272,6 +272,19 @@ Flickable {
             LabelText {
                 Layout.fillWidth: true
                 text: "Unloading saves memory. Pages reload when selected and may lose unsaved work. Pin a tab or mark a site Keep active to protect it."
+                color: theme.inkDim
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+            }
+            Toggle {
+                id: fastBack
+                objectName: "feriaFastHistory"
+                text: "Keep pages in memory for faster Back and Forward"
+                key: "historyCache"
+            }
+            LabelText {
+                Layout.fillWidth: true
+                text: "Regular browser tabs can restore eligible pages where you left them. This uses more memory. Reload for the latest content."
                 color: theme.inkDim
                 wrapMode: Text.Wrap
                 elide: Text.ElideNone

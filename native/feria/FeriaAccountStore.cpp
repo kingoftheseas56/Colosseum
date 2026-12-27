@@ -125,7 +125,7 @@ bool validPreference(const QString &key, const QVariant &value) {
                     "tabImages", "tabMemory", "compactPins",
                     "suggestTabs", "suggestHistory", "suggestBookmarks", "completeHost",
                     "askDownloadLocation", "blockTrackers", "securePages",
-                    "arrowNavigation", "stillImages", "muteSites"}.contains(key))
+                    "arrowNavigation", "stillImages", "muteSites", "historyCache"}.contains(key))
         return type == QMetaType::Bool;
     if (type == QMetaType::QString) {
         const auto text = value.toString();

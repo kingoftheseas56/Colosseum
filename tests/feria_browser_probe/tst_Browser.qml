@@ -2316,6 +2316,93 @@ Item {
                 && !deck.activeBrowser.loading && !deck.activeBrowser.replacementLoadPending, 15000)
             return deck.activeBrowser
         }
+        function historyHop(page, path, action) {
+            const generation = page.navigationGeneration
+            page.forceActiveFocus()
+            action()
+            tryVerify(() => page.navigationGeneration > generation && page.documentReady
+                && !page.loading && !page.replacementLoadPending && String(page.url) === FixtureUrl + path, 15000)
+            tryVerify(() => Object.keys(page.pendingNavOps).length === 0)
+            compare(deck.activeEntry.errorText, "")
+            compare(Sessions.get(Sessions.activeId).target.url, FixtureUrl + path)
+        }
+        function test_fastHistory_data() {
+            return [{tag:"default",cache:false}, {tag:"enabled",cache:true}]
+        }
+        function test_fastHistory(data) {
+            const first = "/plain-counter/history-" + Number(data.cache)
+            const page = webPage(first)
+            verify(!page.settings.backForwardCacheEnabled)
+            if (data.cache) {
+                keyClick(Qt.Key_Comma, Qt.ControlModifier)
+                tryCompare(menu(), "opened", true)
+                tool("feriaFindSetting").text = "back forward"
+                const fast = tool("feriaFastHistory")
+                tryVerify(() => fast.visible && !fast.checked)
+                waitForRendering(stage)
+                shot("fast-history")
+                mouseClick(fast)
+                tryCompare(page.settings, "backForwardCacheEnabled", true)
+                menu().close()
+                tryCompare(menu(), "visible", false)
+            }
+            const one = "window.draft='first';window.addEventListener('pageshow',e=>window.persisted=e.persisted);window.draft"
+            compare(js(page, one), "first")
+            historyHop(page, "/reading", () => host().navigate(FixtureUrl + "/reading"))
+            compare(js(page, one.replace("first","second")), "second")
+            historyHop(page, first, () => keyClick(Qt.Key_Left, Qt.AltModifier))
+            compare(js(page, "window.draft || 'empty'"), data.cache ? "first" : "empty")
+            compare(js(page, "!!window.persisted"), data.cache)
+            compare(page.fromHistoryCache, data.cache)
+            if (data.cache) compare(Fixture.plainRequestsFor(first), 1)
+            compare(page.documentResponse.status, 200)
+            compare(page.documentResponse.type, "text/html")
+            verify(!page.formSubmission)
+            historyHop(page, "/reading", () => keyClick(Qt.Key_Right, Qt.AltModifier))
+            compare(js(page, "window.draft || 'empty'"), data.cache ? "second" : "empty")
+            compare(page.fromHistoryCache, data.cache)
+            historyHop(page, first, () => keyClick(Qt.Key_Left, Qt.AltModifier))
+            compare(page.fromHistoryCache, data.cache)
+            compare(js(page, "window.draft || 'empty'"), data.cache ? "first" : "empty")
+            historyHop(page, first, () => keyClick(Qt.Key_F5))
+            verify(!page.fromHistoryCache)
+            compare(js(page, "window.draft || 'empty'"), "empty")
+            if (data.cache) {
+                verify(FeriaAccount.setBrowserPreference("historyCache", false))
+                tryCompare(page.settings, "backForwardCacheEnabled", false)
+            }
+        }
+        function test_fastHistoryBoundaries() {
+            verify(FeriaAccount.setBrowserPreference("historyCache", true))
+            const privatePage = webPage("/private", true)
+            verify(!privatePage.settings.backForwardCacheEnabled)
+            open("/service")
+            verify(!deck.activeBrowser.settings.backForwardCacheEnabled)
+            const page = webPage("/submit")
+            verify(page.settings.backForwardCacheEnabled)
+            historyHop(page, "/post", () => page.evaluateJavaScript("document.forms[0].target='_self';document.forms[0].submit()"))
+            verify(page.formSubmission)
+            compare(js(page, "window.postBody"), "marker=original-post-body")
+            historyHop(page, "/other", () => host().navigate(FixtureUrl + "/other"))
+            verify(!page.formSubmission)
+            historyHop(page, "/post", () => keyClick(Qt.Key_Left, Qt.AltModifier))
+            verify(page.formSubmission && page.loadedFromForm)
+            deck.persistTabs()
+            verify(FeriaAccount.browserTabs.some(row => row.url.endsWith("/post") && !row.resumeOnOpen))
+            // A page cannot claim a cache hit by setting a same-named function
+            // in its script world or dispatching a synthetic pageshow.
+            verify(js(page, "globalThis.__feriaPageReturn=()=>({url:location.href,form:false});"
+                + "dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})); true"))
+            let value = "waiting"
+            verify(page.evaluateJavaScript("globalThis.__feriaPageReturn()", result => value = result, WebEngineScript.ApplicationWorld))
+            tryVerify(() => value !== "waiting")
+            verify(!value)
+            const generation = page.navigationGeneration
+            host().navigate(FixtureUrl.replace("http://", "https://") + "/no-tls")
+            tryVerify(() => page.navigationGeneration > generation && !page.loading
+                && !page.replacementLoadPending && deck.activeEntry.errorText.length > 0, 15000)
+            verify(!page.documentReady && !page.fromHistoryCache)
+        }
         function test_memorySaver() {
             const page = webPage("/idle")
             const a = Sessions.activeId

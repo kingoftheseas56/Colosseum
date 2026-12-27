@@ -235,6 +235,8 @@ int main(int argc, char **argv) {
               !settings.setBrowserPreference("siteLanguages", "en,fr,te,hi,zh,es,de") &&
               !settings.setBrowserPreference("securePages", "false") &&
               settings.setBrowserPreference("freezeDelay", 300) &&
+              settings.setBrowserPreference("historyCache", true) &&
+              !settings.setBrowserPreference("historyCache", "true") &&
               settings.setBrowserPreference("verticalTabs", true) &&
               !settings.setBrowserPreference("verticalTabs", "false") &&
               settings.setBrowserPreference("tabImages", true) &&
@@ -279,6 +281,7 @@ int main(int argc, char **argv) {
         check(!settings.setBrowserSite(generation, address, {}), "reject write from stale UI");
         check(settings.browserPreferences().value("downloadFolder") == temp.path() &&
               settings.browserPreferences().value("freezeDelay") == 300 &&
+              settings.browserPreferences().value("historyCache") == true &&
               settings.browserPreferences().value("verticalTabs") == true &&
               settings.browserPreferences().value("tabImages") == true &&
               settings.browserPreferences().value("tabMemory") == false &&
@@ -362,7 +365,7 @@ int main(int argc, char **argv) {
         {"browserRestoreOffers", allOffers}, {"browserPreferences", QVariantMap{{"restoreTabs", "true"},
         {"suggestTabs", 0}, {"suggestHistory", false}, {"suggestBookmarks", "false"}, {"completeHost", QVariantList{1}},
         {"tabImages", "false"}, {"tabMemory", QVariantList{1}},
-        {"compactPins", 0},
+        {"compactPins", 0}, {"historyCache", 1},
         {"muteSites", "false"},
         {"freezeBackground", 0}, {"searchEngine", "unapproved"}, {"unknown", "ignored"}}}}).toJson());
     validationFile.close();

@@ -7,6 +7,7 @@ import "FeriaPlayback.js" as Playback
 import "FeriaSession.js" as Session
 import "FeriaAppMode.js" as AppMode
 import "FeriaJavaScript.js" as JavaScript
+import "FeriaHistoryCache.js" as HistoryCache
 
 WebEngineView {
     id: browser
@@ -523,6 +524,7 @@ WebEngineView {
     property bool documentReady: false
     property var documentResponse: ({})
     property var downloadSource: null
+    property bool fromHistoryCache: false
     property bool loadedFromForm: false
     onDocumentReadyChanged: if (!documentReady) documentResponse = ({})
     property int navigationGeneration: 0
@@ -660,6 +662,10 @@ WebEngineView {
     settings.webRTCPublicInterfacesOnly: !!siteOptions.hideLocalIPs
     settings.playbackRequiresUserGesture: !!siteOptions.pauseAutoplay
     settings.fullScreenSupportEnabled: true
+    readonly property bool historyCache: providerId === "browser" && !temporarySettings
+        && !!siteStore?.browserPreferences?.historyCache
+    settings.backForwardCacheEnabled: historyCache
+    onHistoryCacheChanged: if (historyCache && documentReady && !replacementLoadPending && !loading) rememberPage()
     // QtWebEngine's built-in PDF viewer requires plug-ins for inline navigation.
     settings.pdfViewerEnabled: !siteOptions.noPdf
     settings.pluginsEnabled: true
@@ -699,6 +705,105 @@ WebEngineView {
         if ((sharedProfile && sharedProfile.clearingCache) || !FeriaBrowserPolicy.allowsNavigation(request.url))
             request.reject()
     }
+    // A cached document keeps its own isolated script state and form flag.
+    // Register after a real success. Never trust content supplied by a page
+    // or turn a bare error code into a navigation success.
+    // Already cached pages may return even after the preference changes.
+    property bool watchedHistory: false
+    function rememberPage() {
+        if (clearingSession || closingSession || !/^https?:\/\//i.test(String(url))) return
+        if (evaluateJavaScript(HistoryCache.watch(loadedFromForm, documentResponse), null,
+                               WebEngineScript.ApplicationWorld)) watchedHistory = true
+    }
+    Timer {
+        id: historyDeadline
+        property int generation: -1
+        property string location: ""
+        interval: 2000
+        onTriggered: {
+            if (generation === browser.navigationGeneration && browser.replacementLoadPending
+                    && !browser.closingSession) browser.loadFailed(location, 0)
+        }
+    }
+    function checkHistoryReturn(info) {
+        if (!watchedHistory || info.errorCode !== 0 || info.errorDomain !== 0 || info.isErrorPage
+                || info.isDownload || loading || !replacementLoadPending || stopRequested || rendererLost
+                || clearingSession || closingSession || discarded || String(info.url) !== String(url)) return false
+        const target = String(url)
+        const generation = navigationGeneration
+        documentCheck.stop()
+        historyDeadline.generation = generation
+        historyDeadline.location = target
+        historyDeadline.restart()
+        if (evaluateJavaScript(HistoryCache.consume, function(result) {
+            if (generation !== browser.navigationGeneration || !browser.replacementLoadPending
+                    || !historyDeadline.running || browser.closingSession) return
+            historyDeadline.stop()
+            if (!browser.loading && !browser.clearingSession && !browser.stopRequested
+                    && target === String(browser.url) && typeof result?.form === "boolean"
+                    && (result.url === target || String(FeriaBrowserPolicy.navigationUrl(result.url)) === target))
+                browser.loadedDocument(target, null, result)
+            else browser.loadFailed(target, 0)
+        }, WebEngineScript.ApplicationWorld)) return true
+        historyDeadline.stop()
+        return false
+    }
+    function loadedDocument(location, response, restored) {
+        if (!replacementLoadPending || loading || location !== String(url)) return
+        stopRequested = false
+        historyDeadline.stop()
+        documentCheck.stop()
+        rendererLost = false
+        downloadSource = null
+        if (restored) formSubmission = restored.form
+        loadedFromForm = formSubmission
+        documentResponse = restored ? restored.response : response
+        fromHistoryCache = !!restored
+        documentReady = true
+        if (historyCache && !restored) rememberPage()
+        applyAppMode()
+        if (clearingSession) {
+            evaluateJavaScript(Session.clearStorage)
+            cleanupPoll.start()
+        }
+        // Qt's DidStartNavigation excludes same-document navigation. Only
+        // its successful main-document completion releases old barriers.
+        replacementLoadPending = false
+        settleNewestNavigation("succeeded", "native-history", "navigation-completed")
+        documentReplaced(navigationGeneration)
+        mainDocumentLoaded(location)
+        applyPresentationActivity()
+        // A completed listener may begin cleanup synchronously. Inspect the
+        // current load before notifying it, so about:blank is never cleaned.
+        completed(location, true)
+    }
+    function loadFailed(location, code) {
+        historyDeadline.stop()
+        downloadSource = null
+        // An older aborted request can trail a newer main-frame start.
+        // Preserve that newer load's gate, without treating the abort as success.
+        if (!loading || (code !== 3 && code !== -3))
+            replacementLoadPending = false
+        ++navigationGeneration
+        ++javascriptEpoch
+        documentCheck.stop()
+        documentReady = false
+        if (clearingSession) { cleanupPoll.stop(); clearingSession = false; localSessionCleared(false) }
+        documentLoadUnsuccessful(navigationGeneration, location)
+        settleNewestNavigation(code === 3 || code === -3
+            ? "cancelled" : "failed", "load-unsuccessful",
+            code === 3 || code === -3
+                ? "superseded-by-navigation" : "navigation-failed")
+        if (code === 3 || code === -3) {
+            // ERR_ABORTED: a superseded navigation or a deliberate stop.
+            // A superseded load must not overwrite the state of the load
+            // that replaced it, and a stop leaves the previous page usable
+            // — neither is an open failure.
+            if (stopRequested) { stopRequested = false; completed(location, true) }
+            return
+        }
+        completed(location, false)
+    }
     onLoadingChanged: function(info) {
         if (closingSession) return
         if (adoptingWindowRequest) {
@@ -710,6 +815,8 @@ WebEngineView {
             return
         }
         if (info.status === WebEngineView.LoadStartedStatus) {
+            historyDeadline.stop()
+            fromHistoryCache = false
             contextMenuController.cancel()
             fullScreenActive = false
             stopRequested = false
@@ -723,29 +830,7 @@ WebEngineView {
             started(String(info.url))
         }
         else if (info.status === WebEngineView.LoadSucceededStatus) {
-            if (!replacementLoadPending || loading || String(info.url) !== String(url)) return
-            stopRequested = false
-            documentCheck.stop()
-            rendererLost = false
-            downloadSource = null
-            loadedFromForm = formSubmission
-            documentResponse = FeriaBrowserPolicy.documentResponse(info)
-            documentReady = true
-            applyAppMode()
-            if (clearingSession) {
-                evaluateJavaScript(Session.clearStorage)
-                cleanupPoll.start()
-            }
-            // Qt's DidStartNavigation excludes same-document navigation. Only
-            // its successful main-document completion releases old barriers.
-            replacementLoadPending = false
-            settleNewestNavigation("succeeded", "native-history", "navigation-completed")
-            documentReplaced(navigationGeneration)
-            mainDocumentLoaded(String(info.url))
-            applyPresentationActivity()
-            // A completed listener may begin cleanup synchronously. Inspect the
-            // current load before notifying it, so about:blank is never cleaned.
-            completed(String(info.url), true)
+            loadedDocument(String(info.url), FeriaBrowserPolicy.documentResponse(info), null)
         } else if (info.status === WebEngineView.LoadStoppedStatus) {
             // stop() ends the load as "stopped" (errorCode -3 observed), not as
             // a failure: the previous page — or the initial blank document —
@@ -782,30 +867,7 @@ WebEngineView {
             stopped(location)
             completed(location, false)
         } else if (info.status === WebEngineView.LoadFailedStatus) {
-            downloadSource = null
-            // An older aborted request can trail a newer main-frame start.
-            // Preserve that newer load's gate, without treating the abort as success.
-            if (!loading || (info.errorCode !== 3 && info.errorCode !== -3))
-                replacementLoadPending = false
-            ++navigationGeneration
-            ++javascriptEpoch
-            documentCheck.stop()
-            documentReady = false
-            if (clearingSession) { cleanupPoll.stop(); clearingSession = false; localSessionCleared(false) }
-            documentLoadUnsuccessful(navigationGeneration, String(info.url))
-            settleNewestNavigation(info.errorCode === 3 || info.errorCode === -3
-                ? "cancelled" : "failed", "load-unsuccessful",
-                info.errorCode === 3 || info.errorCode === -3
-                    ? "superseded-by-navigation" : "navigation-failed")
-            if (info.errorCode === 3 || info.errorCode === -3) {
-                // ERR_ABORTED: a superseded navigation or a deliberate stop.
-                // A superseded load must not overwrite the state of the load
-                // that replaced it, and a stop leaves the previous page usable
-                // — neither is an open failure.
-                if (stopRequested) { stopRequested = false; completed(String(info.url), true) }
-                return
-            }
-            completed(String(info.url), false)
+            if (!checkHistoryReturn(info)) loadFailed(String(info.url), info.errorCode)
         }
     }
     Timer {
