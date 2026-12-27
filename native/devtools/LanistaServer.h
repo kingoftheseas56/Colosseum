@@ -241,7 +241,7 @@ private:
     // These four are const: the SERVER object is untouched. That is NOT
     // "observational" — the APP is genuinely driven, via synthetic events posted
     // to its window; const only says the mutation lands in the scene, not in us.
-    void cmdUiClick(const QJsonObject& p, Replier reply) const;
+    void cmdUiPointer(const QJsonObject& p, Replier reply, bool hover) const;
     void cmdUiKeypress(const QJsonObject& p, Replier reply) const;
     void cmdUiTextInput(const QJsonObject& p, Replier reply) const;
     void cmdUiScroll(const QJsonObject& p, Replier reply) const;

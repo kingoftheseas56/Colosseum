@@ -758,7 +758,9 @@ LanistaServer::LanistaServer(QQmlApplicationEngine* engine, QObject* parent)
              });
 #endif
     addDrive(QStringLiteral("ui-click"),
-             [this](const QJsonObject& p, Replier reply) { cmdUiClick(p, std::move(reply)); });
+             [this](const QJsonObject& p, Replier reply) { cmdUiPointer(p, std::move(reply), false); });
+    addDrive(QStringLiteral("ui-hover"),
+             [this](const QJsonObject& p, Replier reply) { cmdUiPointer(p, std::move(reply), true); });
     addDrive(QStringLiteral("ui-keypress"),
              [this](const QJsonObject& p, Replier reply) { cmdUiKeypress(p, std::move(reply)); });
     addDrive(QStringLiteral("ui-text-input"),
@@ -1953,8 +1955,14 @@ QJsonObject LanistaServer::cmdUiSnapshot(const QJsonObject&)
 // routes the press to the item under the point and the release to the grabber,
 // so a MouseArea sees a real click (onClicked fires). Drop the release and no
 // click is synthesised — the whole reason both events are sent.
-void LanistaServer::cmdUiClick(const QJsonObject& p, Replier reply) const
+// ui-hover uses the same target and left-button obstruction checks but only
+// sends a move. The caller must observe the resulting hover state separately.
+void LanistaServer::cmdUiPointer(const QJsonObject& p, Replier reply, bool hover) const
 {
+    if (hover && p.contains(QStringLiteral("button"))) {
+        reply.fail("BAD_BUTTON", QStringLiteral("Hover does not take a button."));
+        return;
+    }
     const QString name = p.contains(QStringLiteral("button")) ? p.value(QStringLiteral("button")).toString()
                                                               : QStringLiteral("left");
     Qt::MouseButton button = Qt::LeftButton;
@@ -1986,6 +1994,16 @@ void LanistaServer::cmdUiClick(const QJsonObject& p, Replier reply) const
         return;
     }
     const QPointF globalPos = w->mapToGlobal(scenePos.toPoint());
+    if (hover) {
+        QMouseEvent move(QEvent::MouseMove, scenePos, globalPos,
+                         Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        move.setTimestamp(m_inputClock.elapsed());
+        QCoreApplication::sendEvent(w, &move);
+        reply.reply({{QStringLiteral("movedTo"), clickedName},
+                     {QStringLiteral("atX"), scenePos.x()},
+                     {QStringLiteral("atY"), scenePos.y()}});
+        return;
+    }
     QMouseEvent press(QEvent::MouseButtonPress, scenePos, globalPos,
                       button, button, Qt::NoModifier);
     press.setTimestamp(m_inputClock.elapsed());

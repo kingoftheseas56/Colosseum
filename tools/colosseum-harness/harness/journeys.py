@@ -15,7 +15,7 @@ from typing import Any
 
 from .repo import HarnessError
 
-DRIVE_COMMANDS = {"ui-click", "ui-keypress", "ui-text-input", "ui-scroll", "window-set-state", "reader2-hot-switch"}
+DRIVE_COMMANDS = {"ui-click", "ui-hover", "ui-keypress", "ui-text-input", "ui-scroll", "window-set-state", "reader2-hot-switch"}
 
 def load_scenario(path: Path) -> dict[str, Any]:
     try:

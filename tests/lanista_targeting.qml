@@ -20,6 +20,8 @@ Window {
     Rectangle {
         x: 20; y: 20; width: 100; height: 80
         objectName: "cover"
+        readonly property bool hovered: pointer.hovered
+        HoverHandler { id: pointer }
         TapHandler {
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             onTapped: (point, button) => result.text = button === Qt.RightButton ? "context" : "cover"

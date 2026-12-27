@@ -535,7 +535,10 @@ Item {
             compare(third.profile, first.profile)
             compare(js(third, "opener.sessionMarker"), 202)
             click(third, "#edit"); typeText("nested-input")
-            compare(js(third, "document.querySelector('#edit').value"), "nested-input")
+            // Native key delivery and the script query travel separately.
+            // Wait for the entire string in the leaf window, as for an embedded tab.
+            tryVerify(function() { return js(third, "document.querySelector('#edit').value") === "nested-input" },
+                      5000, "The adopted leaf must receive every typed character")
             compare(deck.entries[a].liveAdoptedChildren, FeriaBrowserPolicy.independentAdoptionAvailable(deck.browserForSession(a)) ? 0 : 1)
             compare(deck.entries[b].liveAdoptedChildren, FeriaBrowserPolicy.independentAdoptionAvailable(deck.browserForSession(b)) ? 0 : 1)
             verify(deck.closeTab(c)); tryVerify(function() { return !deck.entries[c] }, 10000)
