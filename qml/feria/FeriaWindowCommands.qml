@@ -20,14 +20,14 @@ Item {
     readonly property bool inDownloads: downloads.panelOpen && downloads.expanded && downloads.windowHost === host
     readonly property FeriaBrowserMenu library: menuSlot.item as FeriaBrowserMenu
     readonly property bool inLibrary: !!library?.visible
-    readonly property bool blocked: !!(inLibrary || inDownloads || privacy.visible || reader.visible
-        || share.visible || capture.visible || offline.visible || tasks.visible || media.visible
+    readonly property bool blocked: !!(inLibrary || inDownloads || privacy.showing || reader.showing
+        || share.showing || capture.showing || offline.showing || tasks.showing || media.showing
         || requests?.current || requests?.fileTicket || requests?.printTicket || requests?.archiveTicket)
     readonly property bool available: presented && !blocked
     readonly property bool canInspect: !!(presented && page.siteOrigin && !page.rendererLost && !page.suppressed)
-    readonly property bool readerAvailable: reader.available
-    readonly property bool shareAvailable: share.available
-    readonly property bool captureAvailable: capture.available
+    readonly property bool readerAvailable: !!(presented && page?.canReadPage && !deck.quiescing)
+    readonly property bool shareAvailable: !!(presented && page?.canSharePage && !deck.quiescing)
+    readonly property bool captureAvailable: !!(presented && page?.canCapturePage && !deck.quiescing)
     readonly property FeriaQuickCommands commands: FeriaQuickCommands {
         host: tools.host
         desktop: tools
@@ -70,20 +70,20 @@ Item {
         showSection("bookmarks")
         if (inLibrary) library.beginEdit(store.browserBookmark(row.url))
     }
-    function showSite() { if (prepare()) privacy.showSite() }
-    function showData() { if (prepare()) privacy.showData() }
+    function showSite() { if (prepare()) privacy.panel()?.showSite() }
+    function showData() { if (prepare()) privacy.panel()?.showData() }
     function showDownloads() { if (prepare()) deck.showDownloads(host) }
-    function openFile(path) { if (prepare()) offline.begin(path) }
-    function showTasks() { if (prepare()) tasks.open() }
-    function showMedia() { if (prepare()) media.open() }
+    function openFile(path) { if (prepare()) offline.panel()?.begin(path) }
+    function showTasks() { if (prepare()) tasks.panel()?.open() }
+    function showMedia() { if (prepare()) media.panel()?.open() }
     function read() {
-        if (prepare() && !reader.read()) host.alert("Reading mode is unavailable on this page.")
+        if (prepare() && !reader.panel()?.read()) host.alert("Reading mode is unavailable on this page.")
     }
     function sharePage(target, quote) {
-        if (prepare() && !share.begin(target || "", quote || "")) host.alert("Could not share this address.")
+        if (prepare() && !share.panel()?.begin(target || "", quote || "")) host.alert("Could not share this address.")
     }
     function capturePage() {
-        if (prepare() && !capture.begin()) host.alert("This page is unavailable for capture.")
+        if (prepare() && !capture.panel()?.begin()) host.alert("This page is unavailable for capture.")
     }
     function inspect(element, source) {
         if (prepare() && canInspect && !deck.inspectPage(page, !!element, !!source, host))
@@ -105,9 +105,9 @@ Item {
             currentUrl: tools.page && !tools.host.blank ? String(tools.page.url) : ""
             onNavigateRequested: url => tools.host.navigate(url)
             onFocusAddressRequested: tools.host.editAddress(false)
-            readerAvailable: reader.available
-            captureAvailable: capture.available
-            shareAvailable: share.available
+            readerAvailable: tools.readerAvailable
+            captureAvailable: tools.captureAvailable
+            shareAvailable: tools.shareAvailable
             inspectorAvailable: tools.canInspect
             onShareRequested: tools.sharePage()
             onCaptureRequested: tools.capturePage()
@@ -123,70 +123,94 @@ Item {
             onMessage: text => { if (!visible) tools.host.alert(text) }
         }
     }
-    FeriaPrivacyDialog {
+    // Instantiate each dialog on its first use in this window. Keep it until
+    // the window retires so callbacks and in-flight jobs retain their owner.
+    component WindowPanel: Loader {
+        active: false
+        readonly property bool showing: !!item?.visible
+        function panel() {
+            active = true
+            return item
+        }
+    }
+    WindowPanel {
         id: privacy
-        parent: tools.Overlay.overlay
-        deck: tools.deck
-        accountStore: tools.store
-        browser: tools.presented ? tools.page : null
-        sourceId: tools.host.sessionId
-        onReloadRequested: tools.host.command("reload")
+        sourceComponent: FeriaPrivacyDialog {
+            parent: tools.Overlay.overlay
+            deck: tools.deck
+            accountStore: tools.store
+            browser: tools.presented ? tools.page : null
+            sourceId: tools.host.sessionId
+            onReloadRequested: tools.host.command("reload")
+        }
     }
-    FeriaReader {
+    WindowPanel {
         id: reader
-        parent: tools.Overlay.overlay
-        deck: tools.deck
-        accountStore: tools.store
-        page: tools.page
-        presented: tools.presented
+        sourceComponent: FeriaReader {
+            parent: tools.Overlay.overlay
+            deck: tools.deck
+            accountStore: tools.store
+            page: tools.page
+            presented: tools.presented
+        }
     }
-    FeriaSharePage {
+    WindowPanel {
         id: share
-        parent: tools.Overlay.overlay
-        deck: tools.deck
-        page: tools.page
-        presented: tools.presented
-        onMessage: text => tools.host.alert(text)
+        sourceComponent: FeriaSharePage {
+            parent: tools.Overlay.overlay
+            deck: tools.deck
+            page: tools.page
+            presented: tools.presented
+            onMessage: text => tools.host.alert(text)
+        }
     }
-    FeriaPageCapture {
+    WindowPanel {
         id: capture
-        parent: tools.Overlay.overlay
-        deck: tools.deck
-        page: tools.page
-        presented: tools.presented
-        onMessage: text => tools.host.alert(text)
+        sourceComponent: FeriaPageCapture {
+            parent: tools.Overlay.overlay
+            deck: tools.deck
+            page: tools.page
+            presented: tools.presented
+            onMessage: text => tools.host.alert(text)
+        }
     }
-    FeriaLocalDocument {
+    WindowPanel {
         id: offline
-        parent: tools.Overlay.overlay
-        deck: tools.deck
-        pageOwner: tools.page
-        presented: tools.presented
-        backdrop: null
+        sourceComponent: FeriaLocalDocument {
+            parent: tools.Overlay.overlay
+            deck: tools.deck
+            pageOwner: tools.page
+            presented: tools.presented
+            backdrop: null
+        }
     }
-    FeriaTaskManager {
+    WindowPanel {
         id: tasks
-        parent: tools.Overlay.overlay
-        deck: tools.deck
-        sourceEntry: tools.entry
-        presented: tools.presented
+        sourceComponent: FeriaTaskManager {
+            parent: tools.Overlay.overlay
+            deck: tools.deck
+            sourceEntry: tools.entry
+            presented: tools.presented
+        }
     }
-    FeriaMediaControls {
+    WindowPanel {
         id: media
-        parent: tools.Overlay.overlay
-        deck: tools.deck
-        sourceEntry: tools.entry
-        presented: tools.presented
+        sourceComponent: FeriaMediaControls {
+            parent: tools.Overlay.overlay
+            deck: tools.deck
+            sourceEntry: tools.entry
+            presented: tools.presented
+        }
     }
     Binding {
         target: tools.page?.pageTools || null
         property: "suspended"
         value: true
-        when: !!tools.page && (tools.inLibrary || tools.inDownloads || privacy.visible || media.visible || tasks.visible)
+        when: !!tools.page && (tools.inLibrary || tools.inDownloads || privacy.showing || media.showing || tasks.showing)
     }
-    Binding { target: tools.page; property: "readerAvailable"; value: reader.available; when: !!tools.page }
+    Binding { target: tools.page; property: "readerAvailable"; value: tools.readerAvailable; when: !!tools.page }
     Binding { target: tools.page; property: "siteSearchAvailable"; value: tools.available; when: !!tools.page }
-    Binding { target: tools.page; property: "shareAvailable"; value: share.available; when: !!tools.page }
+    Binding { target: tools.page; property: "shareAvailable"; value: tools.shareAvailable; when: !!tools.page }
     Binding { target: tools.page; property: "inspectorAvailable"; value: tools.canInspect; when: !!tools.page }
     Connections {
         target: tools.page
@@ -194,7 +218,7 @@ Item {
         function onReadRequested() { tools.read() }
         function onSiteSearchRequested(proposal) { tools.showSection("site-search", proposal) }
         function onTranslateRequested(quote) {
-            if (tools.prepare() && !share.begin("", quote, true))
+            if (tools.prepare() && !share.panel()?.begin("", quote, true))
                 tools.host.alert("Translation is unavailable for this selection.")
         }
         function onBookmarkNoteRequested(quote) { tools.showSection("note", quote) }

@@ -3774,6 +3774,10 @@ Item {
             const desk = detachedPage("/a", false)
             const page = desk.page, tools = desk.actions
             verify(page.readerAvailable && page.shareAvailable && page.inspectorAvailable)
+            verify(tools.captureAvailable)
+            for (const name of ["feriaReader", "feriaSharePage", "feriaPageCapture", "feriaLocalDocument",
+                                "feriaPrivacyDialog", "feriaMediaControls", "feriaTaskManager"])
+                verify(!findChild(tools, name), name + " should wait until requested")
             keyClick(Qt.Key_F9)
             const article = findChild(tools, "feriaReader")
             tryCompare(article, "opened", true)
@@ -3781,6 +3785,8 @@ Item {
             compare(article.sourcePage, page)
             verify(article.article.includes("Comet in Feria."))
             verify(!reader().visible)
+            verify(!findChild(tools, "feriaLocalDocument"))
+            verify(!findChild(tools, "feriaPageCapture"))
             keyClick(Qt.Key_F9)
             tryCompare(article, "visible", false)
             tryCompare(tools, "available", true)

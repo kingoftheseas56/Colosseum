@@ -103,6 +103,16 @@ WebEngineView {
     signal searchSelectionRequested(string query, string engine, bool beside)
     property bool siteSearchAvailable: false
     signal siteSearchRequested(var proposal)
+    // Menus need the same eligibility as the dialogs, even before a window
+    // has created them. Each host still decides whether it presents this page.
+    readonly property bool liveDocument: visible && documentReady && !!siteOrigin && !rendererLost && !closingSession
+    readonly property bool canReadPage: liveDocument && !fullScreenActive && settings?.javascriptEnabled !== false
+    readonly property bool settledDocument: liveDocument && !secondaryPane && !loading && !replacementLoadPending
+    readonly property bool canSharePage: settledDocument && !browserRequests?.current
+        && !browserRequests?.printPromptPending
+    readonly property bool canCapturePage: settledDocument && !fullScreenActive && !!browserRequests
+        && !browserRequests.current && !browserRequests.fileTicket && !browserRequests.printTicket
+        && !browserRequests.archiveTicket
     property bool readerAvailable: false
     property bool shareAvailable: false
     signal shareRequested(string address, string quote)
