@@ -122,6 +122,22 @@ private:
             else if (edition)
                 body += "<script>localStorage.setItem('savedEdition','evening');"
                         "sessionStorage.setItem('sessionEdition','active')</script>";
+        } else if (line == "GET /permission HTTP/1.1") {
+            header += "Content-Type: text/html; charset=utf-8\r\n";
+            // Exercise Chromium's actual prompt without requesting clipboard
+            // contents, location or devices. Only the permission state leaves JS.
+            body = R"(<!doctype html><title>Check a permission</title>
+                <button style="position:fixed;inset:0">Request one fictitious font</button>
+                <script>
+                let count = 0;
+                document.querySelector('button').onclick = async function () {
+                    try {
+                        await window.queryLocalFonts({postscriptNames:['Feria-Permission-Fixture-Nonexistent']});
+                        const permission = await navigator.permissions.query({name:'local-fonts'});
+                        document.title = 'Request ' + (++count) + ' ' + permission.state;
+                    } catch (error) { document.title = 'Request error ' + error.name; }
+                };
+                </script>)";
         } else if (line == "GET /maintenance HTTP/1.1") {
             header = "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/html; charset=utf-8\r\n";
             body = "<!doctype html><title>Site maintenance</title>"

@@ -1089,6 +1089,7 @@ WebEngineView {
                 }
                 FeriaBrowserRequests {
                     browser: popupView
+                    permissionGroup: requestsController.permissionGroup
                     onMessage: (text) => browser.message(text)
                 }
                 onWindowCloseRequested: popup.close()

@@ -9333,6 +9333,125 @@ Item {
                 tryVerify(() => js(page, "document.activeElement===last"))
             }
         }
+        function test_permissionDecisions_data() {
+            return [{tag:"ordinary", temporary:false}, {tag:"private", temporary:true}]
+        }
+        function test_permissionDecisions(data) {
+            const page = webPage("/a", data.temporary)
+            if (data.temporary) resize(490, 390)
+            const ui = page.browserRequests, profile = page.profile
+            const kind = WebEnginePermission.PermissionType.LocalFontsAccess
+            const panel = findChild(ui, "feriaBrowserPermissionDialog")
+            const remember = findChild(ui, "feriaRememberPermission")
+            const refuse = findChild(ui, "feriaRequestCancel")
+            const allow = findChild(ui, "feriaRequestAccept")
+            function state() { return profile.queryPermission(page.url, kind).state }
+            function records() {
+                return profile.listPermissionsForOrigin(page.url).filter(p => p.permissionType === kind).length
+            }
+            // Request only a nonexistent face. No user fonts, clipboard
+            // contents, location or media device are needed for this test.
+            verify(js(page, `(() => {
+                document.body.innerHTML = '<button id=fonts style="position:absolute;left:10px;top:10px;width:150px;height:50px">Test</button>';
+                fonts.onclick = () => {
+                    window.fontResult = "pending";
+                    window.queryLocalFonts({postscriptNames:["Feria-Permission-Fixture-Nonexistent"]})
+                        .then(() => { window.fontResult = "done" }, e => { window.fontResult = e.name });
+                };
+                return typeof window.queryLocalFonts === "function";
+            })()`))
+            function request() {
+                page.forceActiveFocus()
+                tryCompare(page, "activeFocus", true)
+                js(page, "window.fontResult = 'ready'")
+                page.Window.window.update()
+                verify(waitForRendering(page))
+                mouseClick(page, 75, 32)
+            }
+            function review(choice, save) {
+                request()
+                tryVerify(() => ui.current?.kind === "permission" && panel.opened)
+                compare(ui.current.request.permissionType, kind)
+                compare(ui.current.origin, page.siteOrigin)
+                verify(remember.visible && !remember.checked)
+                compare(remember.text.includes("private"), data.temporary)
+                compare(allow.text, "Allow now")
+                compare(refuse.text, "Not now")
+                tryCompare(refuse, "activeFocus", true)
+                page.Window.window.update()
+                verify(waitForRendering(stage))
+                if (save) {
+                    mouseClick(remember)
+                    tryCompare(remember, "checked", true)
+                    compare(refuse.text, "Block")
+                    compare(allow.text, "Allow")
+                }
+                if (choice === "no")
+                    shot("permission-" + (data.temporary ? "private" : "regular") + (save ? "-saved" : ""))
+                if (choice === "escape") keyClick(Qt.Key_Escape)
+                else mouseClick(choice === "yes" ? allow : refuse)
+                tryVerify(() => !ui.current && !panel.visible)
+                tryVerify(() => js(page, "window.fontResult") === "done")
+            }
+            compare(state(), WebEnginePermission.State.Ask)
+            for (const choice of ["escape", "no", "yes"]) {
+                review(choice, choice === "escape")
+                tryCompare(ui, "current", null)
+                compare(state(), WebEnginePermission.State.Ask)
+                compare(records(), 0)
+            }
+            for (const choice of ["yes", "no"]) {
+                review(choice, true)
+                compare(state(), choice === "yes" ? WebEnginePermission.State.Granted : WebEnginePermission.State.Denied)
+                compare(records(), 1)
+                request()
+                tryVerify(() => js(page, "window.fontResult") === "done")
+                verify(!ui.current)
+                compare(ui.resetSitePermissions(), 1)
+                compare(state(), WebEnginePermission.State.Ask)
+            }
+        }
+        function test_sharedPermissionDecision_data() {
+            return [{tag:"shared", same:true}, {tag:"private", same:false}]
+        }
+        function test_sharedPermissionDecision(data) {
+            const desk = detachedPage("/second", !data.same)
+            const main = deck.activeBrowser
+            const side = desk.page
+            compare(main.profile === side.profile, data.same)
+            const kind = WebEnginePermission.PermissionType.LocalFontsAccess
+            const other = WebEnginePermission.PermissionType.ClipboardReadWrite
+            // Drive the real profile permission handles. No clipboard read.
+            function permission(page, type) { return page.profile.queryPermission(page.url, type) }
+            function issue(page, type) {
+                const request = permission(page, type)
+                verify(request.isValid)
+                page.browserRequests.enqueue("permission", request, request.origin)
+            }
+            const first = main.browserRequests
+            const second = side.browserRequests
+            issue(main, kind)
+            issue(main, kind)
+            issue(main, other)
+            issue(side, kind)
+            compare(first.pending.length, 2)
+            const old = first.current.id
+            verify(second.answer(second.current.id, true, "", -1, true))
+            compare(permission(side, kind).state, WebEnginePermission.State.Granted)
+            if (!data.same) {
+                compare(first.current.id, old)
+                compare(first.pending.length, 2)
+                compare(permission(main, kind).state, WebEnginePermission.State.Ask)
+                verify(first.answer(old, false))
+            }
+            tryVerify(() => first.current?.request.permissionType === other)
+            compare(first.pending.length, 0)
+            verify(!first.answer(old, false, "", -1, true))
+            first.cancelPending()
+            compare(permission(main, other).state, WebEnginePermission.State.Ask)
+            compare(permission(side, kind).state, WebEnginePermission.State.Granted)
+            permission(side, kind).reset()
+        }
         function test_mouseHistory_data() {
             return [{tag:"main"}, {tag:"window", separate:true}]
         }

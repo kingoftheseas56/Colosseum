@@ -55,6 +55,16 @@ Item {
     property int nextId: 0
     property var pending: []
     property var current: null
+    // Standalone pages and their popups share this signal on the opener.
+    // Retained windows share the profile owner, never a different account.
+    signal permissionAnswered(string origin, int type)
+    property var permissionGroup: browser?.profileState || root
+    readonly property bool rememberable: !!current?.rememberable
+    readonly property bool temporaryPermission: !!browser?.profile?.offTheRecord
+    Connections {
+        target: root.permissionGroup
+        function onPermissionAnswered(origin, type) { root.finishMatchingPermissions(origin, type) }
+    }
     property var printTicket: null
     property var archiveTicket: null
     readonly property bool canArchive: !!(active && browser && browser.documentReady
@@ -124,13 +134,43 @@ Item {
         message(qsTr("Cleared %1 site permissions for %2.").arg(count).arg(originLabel(browser.url)))
         return count
     }
-    function reject(entry) {
+    function finishMatchingPermissions(origin, type) {
+        function matches(entry) {
+            return entry?.permissionOrigin === origin && entry.permissionType === type
+        }
+        const others = pending.filter(entry => {
+            if (!matches(entry)) return true
+            settleWork(entry)
+            return false
+        })
+        if (others.length !== pending.length) pending = others
+        if (matches(current)) {
+            const previous = current
+            current = null
+            prompt.close()
+            settleWork(previous)
+            Qt.callLater(showNext)
+        }
+    }
+    function resolvePermission(entry, allow, remember) {
+        const permission = entry.request
+        if (!permission?.isValid) return
+        // reset() alone does not answer a pending Chromium request. Send
+        // its decision first, then restore Ask before processing more input.
+        if (allow) permission.grant()
+        else permission.deny()
+        if (entry.rememberable) {
+            if (!remember && permission.isValid) permission.reset()
+            entry.permissionOwner?.permissionAnswered(entry.permissionOrigin, entry.permissionType)
+        }
+    }
+    function reject(entry, remember) {
         if (!entry) return
         if (entry.capture) screen.withdraw()
         settleWork(entry)
         if (!entry.request) return
         if (entry.kind === "permission") {
-            if (entry.request.isValid) entry.request.deny()
+            resolvePermission(entry, false, remember)
             if (entry.capture && entry.request.isValid) entry.request.reset()
         } else if (entry.kind === "filesystem") entry.request.reject()
         else if (entry.kind === "certificate") entry.request.selectNone()
@@ -180,6 +220,17 @@ Item {
                         : kind === "webauth" ? String(origin || originLabel(browser.url))
                         : kind === "proxy" ? String(origin) : originLabel(origin)}
         if (kind === "proxy") { entry.kind = "signin"; entry.proxy = true }
+        if (kind === "permission" && request.isValid && typeof request.isPersistent === "function"
+                && request.isPersistent(request.permissionType)
+                && browser?.profile?.persistentPermissionsPolicy !== WebEngineProfile.AskEveryTime) {
+            entry.rememberable = true
+            entry.permissionOwner = permissionGroup
+            // Handles obtained by querying the profile can include the path.
+            // Match by the requesting origin, including its non-default port.
+            entry.permissionOrigin = browser?.siteStore?.browserOrigin(String(request.origin))
+                || (/^https?:\/\//.test(entry.origin) ? entry.origin : String(request.origin))
+            entry.permissionType = request.permissionType
+        }
         if (!active) { reject(entry); return }
         if (kind === "desktop" || (kind === "permission" && screen.isDisplay(request.permissionType))) {
             // Qt falls back to the primary screen on destruction of an
@@ -222,7 +273,7 @@ Item {
         current = next
         if (current) prompt.open()
     }
-    function answer(id, allow, sourceKind, sourceRow) {
+    function answer(id, allow, sourceKind, sourceRow, remember) {
         var entry = current
         if (!entry || entry.id !== id || entry.generation !== generation || !active) return false
         if (allow && entry.kind === "webauth") return false
@@ -234,11 +285,13 @@ Item {
         current = null
         prompt.close()
         // An answer for a document that has since been replaced is a denial.
-        if (allow && !workLive(entry)) allow = false
+        const live = workLive(entry)
+        const save = remember === true && entry.rememberable && live
+        if (allow && !live) allow = false
         if (allow && entry.kind === "filesystem" && !fileAccessCurrent(entry)) allow = false
         if (allow && entry.capture && (!screen.current(entry) || (entry.kind === "desktop" && !choice))) allow = false
         settleWork(entry)
-        if (!allow) reject(entry)
+        if (!allow) reject(entry, save)
         else if (entry.kind === "download") {
             downloadPermit = {origin: entry.origin, file: entry.request, expires: Date.now() + permitExpiry.interval}
             permitExpiry.restart()
@@ -248,7 +301,7 @@ Item {
         else if (entry.capture) screen.allow(entry)
         else if (entry.kind === "filesystem") entry.request.accept()
         else if (entry.kind === "permission") {
-            if (entry.request.isValid) entry.request.grant()
+            resolvePermission(entry, true, save)
         } else if (entry.kind === "certificate") {
             if (sourceRow >= 0 && sourceRow < entry.request.certificates.length)
                 entry.request.select(sourceRow)
@@ -375,6 +428,7 @@ Item {
             && entry.request.type === JavaScriptDialogRequest.DialogTypePrompt
             ? String(entry.request.defaultText || "") : ""
         signInUser.clear(); signInPassword.clear()
+        savePermission.checked = false
     }
     function promptTitle() {
         if (!current) return ""
@@ -423,6 +477,7 @@ Item {
     }
     function acceptLabel() {
         if (reviewingDownload) return qsTr("Allow once")
+        if (rememberable && !savePermission.checked) return qsTr("Allow now")
         if (current?.kind === "desktop") return qsTr("Continue")
         if (current?.capture) return current.source.screen ? qsTr("Share screen") : qsTr("Share window")
         if (fileAccess) return fileAccess.write ? qsTr("Allow edits") : qsTr("Allow reading")
@@ -733,7 +788,7 @@ Item {
         parent: root.ownerWindow?.contentItem || root
         anchors.centerIn: parent
         width: Math.min(500, parent ? parent.width - 32 : 500)
-        height: (root.current?.capture || root.reviewingDownload) && parent
+        height: (root.current?.capture || root.reviewingDownload || root.rememberable) && parent
             ? Math.min(implicitHeight, parent.height - 16) : implicitHeight
         modal: true
         closePolicy: Popup.CloseOnEscape
@@ -748,7 +803,8 @@ Item {
         onOpened: {
             if (dialogInput.visible) { dialogInput.forceActiveFocus(); dialogInput.selectAll() }
             else if (signInUser.visible) signInUser.forceActiveFocus()
-            else if (root.fileAccess || root.current?.capture || root.reviewingDownload) refuse.forceActiveFocus()
+            else if (root.fileAccess || root.current?.capture || root.reviewingDownload
+                     || root.current?.kind === "permission") refuse.forceActiveFocus()
         }
         contentItem: ColumnLayout {
             spacing: 14
@@ -762,6 +818,14 @@ Item {
                 elide: Text.ElideRight
                 color: theme.ink; font.family: theme.ui; font.pixelSize: 14
                 text: root.promptText()
+            }
+            FeriaBrowserCheckBox {
+                id: savePermission
+                objectName: "feriaRememberPermission"
+                visible: root.rememberable
+                enabled: !requestMessage.truncated
+                text: root.temporaryPermission ? qsTr("Remember during this private session")
+                                               : qsTr("Remember for this site")
             }
             ScrollView {
                 visible: !!root.fileAccess
@@ -909,20 +973,22 @@ Item {
                     Layout.fillWidth: true; implicitWidth: 100
                     // An alert has nothing to refuse.
                     visible: !(root.pageDialog && root.pageDialogType === JavaScriptDialogRequest.DialogTypeAlert)
-                    text: root.pageDialog && root.pageDialogType === JavaScriptDialogRequest.DialogTypeBeforeUnload
-                        ? qsTr("Stay") : qsTr("Cancel")
-                    onClicked: if (root.current) root.answer(root.current.id, false)
+                    text: root.rememberable ? (savePermission.checked ? qsTr("Block") : qsTr("Not now"))
+                        : root.pageDialog && root.pageDialogType === JavaScriptDialogRequest.DialogTypeBeforeUnload
+                            ? qsTr("Stay") : qsTr("Cancel")
+                    onClicked: if (root.current) root.answer(root.current.id, false, "", -1,
+                        savePermission.enabled && savePermission.checked)
                 }
                 Account.AccountButton {
                     objectName: "feriaRequestAccept"
                     Layout.fillWidth: true; implicitWidth: 100
                     visible: root.current && (root.current.kind === "permission" || root.reviewingDownload || !!picker.entry
                         || !!root.fileAccess || root.pageDialog || root.signingIn)
-                    enabled: !(root.current?.capture || root.reviewingDownload)
+                    enabled: !(root.current?.capture || root.reviewingDownload || root.rememberable)
                         || (!requestMessage.truncated && (!picker.entry || !!picker.choice))
                     variant: root.reviewingDownload ? "secondary" : "primary"
                     text: root.acceptLabel()
-                    onClicked: if (root.current) root.answer(root.current.id, true)
+                    onClicked: if (root.current) root.answer(root.current.id, true, "", -1, savePermission.checked)
                 }
             }
         }

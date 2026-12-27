@@ -15,6 +15,8 @@ WebEngineProfilePrototype {
     persistentCookiesPolicy: privateMode ? WebEngineProfile.NoPersistentCookies : WebEngineProfile.ForcePersistentCookies
 
     property var engine: null
+    // The engine settles pending requests of a given origin and type together.
+    signal permissionAnswered(string origin, int type)
     property var privateSites: ({})
     onPrivateSitesChanged: if (privateMode && engine) configureFilter()
     property bool filterActive: false

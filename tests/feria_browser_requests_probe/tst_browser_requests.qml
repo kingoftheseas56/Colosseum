@@ -154,6 +154,58 @@ Item {
             browser.accountSessionId = "session-a"; browser.accountVisitToken = "visit-a"
         }
         function cleanup() { requests.cancelPending(); downloads.retire() }
+        function permissionWithStorage(origin) {
+            const item = permission(origin)
+            item.resets = 0
+            item.reset = function() { this.resets++ }
+            item.isPersistent = function(type) { return type === WebEnginePermission.PermissionType.Geolocation }
+            return item
+        }
+        function test_remember_only_follows_an_explicit_choice_data() {
+            return ["hidden", "navigation", "closing", "crash"].map(tag => ({ tag: tag }))
+        }
+        function test_remember_only_follows_an_explicit_choice(data) {
+            const first = permissionWithStorage("https://frame.example/")
+            const second = permissionWithStorage("https://frame.example:8443/")
+            browser.permissionRequested(first)
+            browser.permissionRequested(second)
+            const old = requests.current.id
+            const box = findChild(requests, "feriaRememberPermission")
+            tryCompare(box, "visible", true)
+            box.checked = true
+            if (data.tag === "hidden") browser.visible = false
+            else if (data.tag === "navigation") browser.navigationRequested({isMainFrame:true})
+            else if (data.tag === "crash") browser.rendererLost = true
+            else browser.closingSession = true
+            compare(requests.current, null)
+            compare(requests.pending.length, 0)
+            for (const item of [first, second]) {
+                compare(item.granted, 0)
+                compare(item.denied, 1)
+                compare(item.resets, 1)
+            }
+            verify(!requests.answer(old, true, "", -1, true))
+            verify(!box.checked)
+        }
+        function test_permission_key_keeps_different_ports_and_transient_types() {
+            const first = permissionWithStorage("https://frame.example/")
+            const second = permissionWithStorage("https://frame.example:8443/")
+            const media = permissionWithStorage(first.origin)
+            media.permissionType = WebEnginePermission.PermissionType.MediaVideoCapture
+            for (const item of [first, second, media]) browser.permissionRequested(item)
+            verify(requests.answer(requests.current.id, true))
+            compare(first.granted, 1)
+            compare(first.resets, 1)
+            tryVerify(() => requests.current?.request === second)
+            verify(requests.answer(requests.current.id, false, "", -1, true))
+            compare(second.denied, 1)
+            compare(second.resets, 0)
+            tryVerify(() => requests.current?.request === media)
+            verify(!requests.rememberable)
+            verify(requests.answer(requests.current.id, false))
+            compare(media.denied, 1)
+            compare(media.resets, 0)
+        }
         function test_permission_uses_request_origin_and_owner() {
             var first = permission("https://frame.example/"), second = permission("https://other.example/")
             browser.permissionRequested(first); browser.permissionRequested(second)

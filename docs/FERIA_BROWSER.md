@@ -297,6 +297,10 @@ Open **Site information** to see which options apply to this site. Change a chec
 
 The panel also controls site permissions, saved zoom and idle freezing. Website notifications are blocked.
 
+When a site asks for location, clipboard or installed font access, **Allow now** or **Not now** answers the current request. Qt can answer simultaneous requests for the same permission from the same origin across tabs and windows in that profile. Feria [resets the choice to Ask](https://doc.qt.io/qt-6/qwebenginepermission.html#reset) immediately afterward. This does not undo access or recall data already shared.
+
+To save a choice, select **Remember for this site**, then **Allow** or **Block**. Escape dismisses the request without saving a choice. In a private window the option reads **Remember during this private session**. The decision stays in the [private profile](https://doc.qt.io/qt-6/qml-qtwebengine-webengineprofile.html#persistentPermissionsPolicy-prop).
+
 Search Settings for **spelling** and choose **English (US)**. Right-click an underlined word in a web form for local suggestions. The feature starts off. Pages can disable checking for individual fields. Supported desktop builds [convert a dictionary with Qt](https://doc.qt.io/qt-6.5/qt-add-webengine-dictionary.html) using the [English SCOWL data](../native/third_party/scowl-en/README.md). The list of languages depends on the dictionaries available to the engine.
 
 In Settings, **Site settings and permissions** lets you revisit previous choices. You can separately block third-party cookies and selected advertising or analytics hosts. The optional host list starts with a small set of domains, accepts additional hostnames and supports exceptions from the page’s site information. Embedded services and sign-in can break when blocking is on.
