@@ -65,6 +65,9 @@ Item {
             stage.Window.window.requestActivate()
             tryCompare(stage.Window.window, "active", true)
             resize(1280, 720)
+            // Service layout belongs to the device. Switching the test account
+            // alone would keep the previous case's sidebar in place of tabs.
+            deck.serviceOptions.preferences.appsJson = "{}"
             Fixture.switchProfile("browser-" + (++serial))
             tryCompare(deck, "ready", true, 10000)
         }
@@ -1602,6 +1605,7 @@ Item {
             tryCompare(bar, "y", 0)
             tryCompare(bar, "enabled", true)
             const tabs = findChild(host(), "feriaTabStrip")
+            tryCompare(tabs, "visible", true)
             tryCompare(tabs, "count", 3)
             function button(id) { return findChild(host(), "feriaStripTab_" + id) }
             tryVerify(() => !!button(a) && !!button(c))
