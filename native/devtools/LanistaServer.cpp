@@ -15,6 +15,13 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QGuiApplication>
+#if QT_CONFIG(draganddrop) && !defined(Q_OS_ANDROID)
+#include <QDragEnterEvent>
+#include <QDragLeaveEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
+#include <QMimeData>
+#endif
 #include <QImage>
 #include <QJSValue>
 #include <QJsonArray>
@@ -288,6 +295,36 @@ bool unobstructed(QQuickItem* item, const QPointF& point, Qt::MouseButton button
     }
     return true;
 }
+
+#if QT_CONFIG(draganddrop) && !defined(Q_OS_ANDROID)
+// Exercise a Quick DropArea in the same process. No OS input, clipboard,
+// file paths, arbitrary MIME data or source-deletion action are involved.
+bool dropFixtureLink(QQuickItem* item, const QUrl& url)
+{
+    const QPointer<QQuickWindow> window(item->window());
+    const QPoint point = item->mapToScene(item->boundingRect().center()).toPoint();
+    if (!window || window != QGuiApplication::focusWindow()
+        || !unobstructed(item, point, Qt::LeftButton)) return false;
+    QMimeData data;
+    data.setUrls({url});
+    QDragEnterEvent enter(point, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &enter);
+    if (!window) return false;
+    if (enter.isAccepted()) {
+        QDragMoveEvent move(point, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &move);
+        if (!window) return false;
+        if (move.isAccepted()) {
+            QDropEvent drop(point, Qt::CopyAction, &data, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &drop);
+            return drop.isAccepted() && drop.dropAction() == Qt::CopyAction;
+        }
+    }
+    QDragLeaveEvent leave;
+    QCoreApplication::sendEvent(window, &leave);
+    return false;
+}
+#endif
 
 // J1-Tray-Bridge (2026-08-14): the ONE place a window's live QWindow::visibility()
 // is turned into the wire vocabulary — used by BOTH get-state (observed) and
@@ -788,6 +825,35 @@ LanistaServer::LanistaServer(QQmlApplicationEngine* engine, QObject* parent)
              [this](const QJsonObject& p, Replier reply) { cmdUiKeypress(p, std::move(reply)); });
     addDrive(QStringLiteral("ui-text-input"),
              [this](const QJsonObject& p, Replier reply) { cmdUiTextInput(p, std::move(reply)); });
+#if QT_CONFIG(draganddrop) && !defined(Q_OS_ANDROID)
+    addDrive(QStringLiteral("ui-drop-link"), [this](const QJsonObject& p, Replier reply) {
+        const PlaybackAccess access = playbackAccess(m_server->serverName());
+        if (access.error) {
+            reply.fail(access.error, access.message);
+            return;
+        }
+        // dispatch checks the identity supplied by the isolated fixture.
+        if (p.value(QStringLiteral("expectedPid")).toInteger(-1) <= 0
+            || p.value(QStringLiteral("expectedSessionId")).toString().isEmpty()) {
+            reply.fail("IDENTITY_REQUIRED", QStringLiteral("Supply the playback PID and session."));
+            return;
+        }
+        const QString ref = p.value(QStringLiteral("target")).toString();
+        const QUrl url(p.value(QStringLiteral("url")).toString(), QUrl::StrictMode);
+        if ((ref != QStringLiteral("feriaStartAddress") && ref != QStringLiteral("feriaBrowserAddress")
+             && ref != QStringLiteral("feriaTabStrip"))
+            || !url.isValid() || url.scheme() != QStringLiteral("http") || url.port() <= 0
+            || url.host() != QStringLiteral("127.0.0.1") || !url.userInfo().isEmpty()) {
+            reply.fail("BAD_ARGUMENT", QStringLiteral("Use a Feria address or tab strip and one loopback fixture URL."));
+            return;
+        }
+        bool ambiguous = false;
+        QQuickItem* item = resolveTarget(ref, &ambiguous);
+        if (!item) reply.fail(ambiguous ? "AMBIGUOUS_TARGET" : "NO_SUCH_ITEM", ref);
+        else if (!dropFixtureLink(item, url)) reply.fail("DROP_REJECTED", ref);
+        else reply.reply({{QStringLiteral("droppedOn"), ref}});
+    });
+#endif
     addDrive(QStringLiteral("ui-scroll"),
              [this](const QJsonObject& p, Replier reply) { cmdUiScroll(p, std::move(reply)); });
     // J1-Tray-Bridge (2026-08-14): restores a minimized/hidden root window — the
