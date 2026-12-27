@@ -8251,6 +8251,37 @@ Item {
                 compare(Sessions.browsers().length, 0, cancel)
             }
         }
+        function test_mouseHistory_data() {
+            return [{tag:"main"}, {tag:"window", separate:true}]
+        }
+        function test_mouseHistory(data) {
+            const desk = data.separate ? detachedPage("/mouse-first", false) : null
+            const page = desk ? desk.page : webPage("/mouse-first")
+            const id = page.accountSessionId
+            const original = Sessions.activeId
+            const other = desk ? deck.activeBrowser : null
+            function hop(path, action) {
+                const before = page.navigationGeneration
+                waitForRendering(page)
+                action()
+                tryVerify(() => page.navigationGeneration > before && page.documentReady && !page.loading
+                    && !page.replacementLoadPending && String(page.url) === FixtureUrl + path, 15000)
+                tryVerify(() => Object.keys(page.pendingNavOps).length === 0)
+                tryVerify(() => Sessions.get(id).target.url === FixtureUrl + path)
+                compare(Sessions.activeId, original)
+                if (other) compare(String(other.url), FixtureUrl + "/still-in-the-app")
+            }
+            const target = desk || host()
+            hop("/mouse-second", () => target.navigate(FixtureUrl + "/mouse-second"))
+            hop("/mouse-third", () => target.navigate(FixtureUrl + "/mouse-third"))
+            const back = () => mouseClick(page, page.width/2, page.height/2, Qt.BackButton)
+            const forward = () => mouseClick(page, page.width/2, page.height/2, Qt.ForwardButton)
+            hop("/mouse-second", back)
+            hop("/mouse-first", back)
+            hop("/mouse-second", forward)
+            hop("/mouse-third", forward)
+            verify(!page.canGoForward)
+        }
         function test_addressLabel() {
             const prefix = "Private  ·  "
             const domain = "not-example.co.uk:8080"

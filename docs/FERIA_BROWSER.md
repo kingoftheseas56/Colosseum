@@ -47,7 +47,7 @@ The links open the service itself. Examples include [Netflix series](https://www
 | Calculate locally | Type `= (22 + 8) * 4`. Enter selects the answer so you can copy it |
 | Search personal lists | Type `@tabs`, `@bookmarks`, `@reading` or `@history` and a few words in the address field. Shift+Delete removes a selected history suggestion |
 | Keep a list beside the page | Ctrl+Alt+B opens the side panel for tabs, bookmarks, the reading list and visits |
-| Back or forward | Alt+Left or Alt+Right. Right-click a navigation arrow to jump through that page’s history |
+| Back or forward | Alt+Left or Alt+Right. Use the mouse Back and Forward buttons over a web page. Right-click a navigation arrow to jump through that page’s history |
 | Reload, or reload without the cache | Ctrl+R or F5, Ctrl+Shift+R or Ctrl+F5 |
 | [Find](https://help.vivaldi.com/desktop/tools/find-in-page/) | Ctrl+F. F3 or Ctrl+G moves forward, Shift+F3 or Ctrl+Shift+G moves back. Use **Aa** or Alt+C to [match case](https://doc.qt.io/qt-6/qml-qtwebengine-webengineview.html#findText-method) on a web page |
 | Zoom | Ctrl+plus, Ctrl+minus, Ctrl+wheel. Ctrl+0 resets |

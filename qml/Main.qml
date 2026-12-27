@@ -1975,6 +1975,9 @@ Window {
         anchors.fill: parent
         z: 100000
         TapHandler {
+            // Qt WebEngine already handles both mouse history buttons. A
+            // shell Back here parks the page before Chromium can navigate.
+            enabled: !win.feriaBrowserOwnsShortcuts
             // acceptedButtons filters mouse buttons only; touch would otherwise trigger Back.
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             acceptedButtons: Qt.BackButton

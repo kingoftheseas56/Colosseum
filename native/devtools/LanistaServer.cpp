@@ -2057,8 +2057,10 @@ void LanistaServer::cmdUiPointer(const QJsonObject& p, Replier reply, bool hover
     Qt::MouseButton button = Qt::LeftButton;
     if (name == QStringLiteral("right")) button = Qt::RightButton;
     else if (name == QStringLiteral("middle")) button = Qt::MiddleButton;
+    else if (name == QStringLiteral("back")) button = Qt::BackButton;
+    else if (name == QStringLiteral("forward")) button = Qt::ForwardButton;
     else if (name != QStringLiteral("left")) {
-        reply.fail("BAD_BUTTON", QStringLiteral("Use left, middle or right."));
+        reply.fail("BAD_BUTTON", QStringLiteral("Use left, middle, right, back or forward."));
         return;
     }
     const QString ref = p.value(QStringLiteral("target")).toString();
