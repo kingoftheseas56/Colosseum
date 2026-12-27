@@ -147,7 +147,7 @@ WebEngineView {
     function applyPresentationActivity() {
         if (closingSession || rendererLost || replacementLoadPending || !documentReady || discarded) return
         wakePage()
-        evaluateJavaScript(Playback.presentationMedia(activitySuspended, navigationGeneration, presentationSerial))
+        sendPageCommand(Playback.presentationMedia(activitySuspended, navigationGeneration, presentationSerial))
     }
     onActivitySuspendedChanged: {
         var serial = ++presentationSerial
@@ -305,13 +305,31 @@ WebEngineView {
             notifySafeToDestroy()
         }
     }
+    function admitScriptWork() {
+        if (closingSession || adoptingWindowRequest || rendererLost
+                || lifecycleState !== WebEngineView.LifecycleState.Active) return 0
+        return runtime.admitWork(browser, "script")
+    }
+    // A command such as cancelling a previous media seek can target a
+    // renderer that navigation is replacing. Use Qt's no-callback overload:
+    // no result is consumed and no QML callback can outlive that document.
+    function sendPageCommand(script) {
+        const admission = admitScriptWork()
+        if (!admission) return false
+        try {
+            browser.runJavaScript(script)
+            return true
+        } catch (error) {
+            return false
+        } finally {
+            runtime.releaseWork(admission)
+        }
+    }
     // Both runJavaScript and printToPdf deliver a JavaScript value through
     // Qt WebEngine. Destroying the view while Qt still owes either callback
     // can crash in QJSEngine during adapter destruction on Qt 6.11.1.
     function startEngineCallback(callback, start) {
-        if (closingSession || adoptingWindowRequest || rendererLost) return false
-        if (lifecycleState !== WebEngineView.LifecycleState.Active) return false
-        var work = runtime.admitWork(browser, "script")
+        var work = admitScriptWork()
         if (!work) return false
         var ticket = JavaScript.ticket(browser, ++javascriptTicketSerial, work, callback)
         var pending = Object.assign({}, javascriptTickets)
@@ -451,6 +469,7 @@ WebEngineView {
         id: mediaGate
         providerId: browser.providerId; sourceUrl: String(browser.sourceUrl)
         mode: browser.observationMode; initialPosition: browser.resumePosition
+        onCommandRequested: script => browser.sendPageCommand(script)
         onScriptRequested: (label, script) => browser.evaluateJavaScript(script, function(result) {
             browser.receiveMediaResult(label, result)
         })
@@ -904,7 +923,10 @@ WebEngineView {
             // A background renderer may not answer until its navigation
             // commits. Queue at most one poll, even during a long restore.
             // User commands, cancellation and real load signals stay live.
-            if (browser.pendingJavaScript || browser.clearingSession) return
+            if (browser.pendingJavaScript || browser.clearingSession || !browser.settings.javascriptEnabled) return
+            // A provisional address can still have the old main frame. Its
+            // reply is unusable and may be lost when the renderer changes.
+            if (!browser.mainFrame.isValid || String(browser.mainFrame.url) !== String(browser.url)) return
             var generation = browser.navigationGeneration
             browser.evaluateJavaScript("({ready:document.readyState !== 'loading' && !!document.body && document.body.childElementCount > 0,url:location.href})", function(result) {
                 if (browser.rendererLost || browser.closingSession || generation !== browser.navigationGeneration || !result || result.ready !== true

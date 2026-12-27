@@ -25,6 +25,7 @@ QtObject {
     property string connectorSource: Connectors.script(YouTubeMusic.source)
     property string lastConnectorError: ""
     signal connectorFailed(string reason)
+    signal commandRequested(string script)
     signal scriptRequested(string label, string script)
     signal observation(var sample)
     signal protectionChanged(bool blocked)
@@ -68,7 +69,7 @@ QtObject {
         appliedSerial = serial
     }
     function invalidatePageRequest() {
-        scriptRequested("feria-invalidate-" + epoch, Playback.invalidateMediaRequest(epoch))
+        commandRequested(Playback.invalidateMediaRequest(epoch))
     }
     function poll() {
         var now = clock()
@@ -113,8 +114,7 @@ QtObject {
         protectionChanged(state.blocked)
         if (decision.unavailable) unavailable()
         if (decision.seek !== null)
-            scriptRequested("feria-seek-" + epoch + "-" + serial,
-                Playback.seekMedia(decision.seek, sample, mode, providerId, connectorSource, epoch))
+            commandRequested(Playback.seekMedia(decision.seek, sample, mode, providerId, connectorSource, epoch))
         if (decision.allow) {
             sample.captureState = "observation"
             sample.connectorOutcome = "observation"

@@ -2292,6 +2292,21 @@ Item {
             tryCompare(world, "hostSessionId", secret)
             compare(js(temporary, "document.cookie.includes('feriaFixture=temporary')"), true)
         }
+        function test_mediaCommandCallbacks() {
+            const page = webPage("/callback-commands")
+            tryCompare(page, "pendingJavaScript", 0)
+            verify(js(page, "delete window.__feriaRequestToken; true"))
+            const before = page.javascriptTicketSerial
+            page.cancelMediaResume(true)
+            page.applyPresentationActivity()
+            compare(page.javascriptTicketSerial, before, "Media commands need no engine callback")
+            compare(page.pendingJavaScript, 0)
+            verify(page.runtime.drained(page))
+            // A subsequent read travels through the same renderer queue.
+            verify(js(page, "Number.isFinite(window.__feriaRequestToken)"))
+            verify(page.javascriptTicketSerial > before)
+            tryCompare(page, "pendingJavaScript", 0)
+        }
         function test_busyRendererBoundsAutomaticPolling() {
             const id = open("/waiting")
             const page = deck.entries[id].browser
