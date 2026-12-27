@@ -64,6 +64,11 @@ if(WIN32 AND COLOSSEUM_DEVELOPER_EDITION AND TARGET colosseum)
         CONTENT "[Paths]\nPrefix = $<TARGET_FILE_DIR:Qt6::Core>/..\n")
 endif()
 
+if(COLOSSEUM_FERIA_IN_APP AND TARGET colosseum)
+    include(FeriaSpelling.cmake)
+    feria_add_spelling(colosseum)
+endif()
+
 if(WIN32 AND MSVC)
     target_link_libraries(feria_discovery PRIVATE sapi ole32)
 endif()

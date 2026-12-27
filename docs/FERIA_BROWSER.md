@@ -189,7 +189,9 @@ Hover over a link in a browser tab to see the destination in that pane. Feria us
 
 The warning triangle beside an HTTP address indicates an unencrypted connection. For HTTPS, the information icon identifies the site controls. Check the host before entering information. The panel includes the [response type and status](https://doc.qt.io/qt-6/qml-qtwebengine-webengineloadinginfo.html) when the engine supplies them.
 
-Open the site information control to review the origin, manage permissions or adjust site behavior. Site options include JavaScript, images, animation, dark colors, popups, autoplay, WebRTC interfaces, PDF handling, zoom and idle freezing. Reload when prompted. Website notifications are blocked. Spell checking depends on dictionaries installed with the engine.
+Open the site information control to review the origin, manage permissions or adjust site behavior. Site options include JavaScript, images, animation, dark colors, popups, autoplay, WebRTC interfaces, PDF handling, zoom and idle freezing. Reload when prompted. Website notifications are blocked.
+
+Search Settings for **spelling** and choose **English (US)**. Right-click an underlined word in a web form for local suggestions. The feature starts off. Pages can disable checking for individual fields. Supported desktop builds [convert a dictionary with Qt](https://doc.qt.io/qt-6.5/qt-add-webengine-dictionary.html) using the [English SCOWL data](../native/third_party/scowl-en/README.md). The list of languages depends on the dictionaries available to the engine.
 
 In Settings, **Site settings and permissions** lets you revisit previous choices. You can separately block third-party cookies and selected advertising or analytics hosts. The optional host list starts with a small set of domains, accepts additional hostnames and supports exceptions from the page’s site information. Embedded services and sign-in can break when blocking is on.
 

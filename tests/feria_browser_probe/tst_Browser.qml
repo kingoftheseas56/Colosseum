@@ -1848,6 +1848,59 @@ Item {
             tryVerify(() => temporary.documentReady && temporary.title === "Fixture /plain-counter-after", 15000)
             compare(Fixture.plainRequestsFor("/plain-counter-after"), 1)
         }
+        function test_webSpelling() {
+            const language = "en_US"
+            if (!FeriaBrowserPolicy.spellDictionaries().includes(language))
+                skip("An English (US) Qt dictionary is unavailable on this kit.")
+            const page = webPage("/spelling")
+            const profile = page.profile
+            keyClick(Qt.Key_Comma, Qt.ControlModifier)
+            tryCompare(menu(), "opened", true)
+            tool("feriaFindSetting").text = "spelling"
+            const choices = tool("feriaSpellLanguage")
+            compare(choices.currentText, "Off")
+            const target = choices.values.indexOf(language)
+            verify(target > 0)
+            choices.forceActiveFocus()
+            waitForRendering(stage)
+            mouseClick(choices)
+            keyClick(Qt.Key_Home)
+            for (let i = 0; i < target; ++i) keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            tryCompare(choices, "currentText", "English (US)")
+            waitForRendering(stage)
+            shot("spelling-settings")
+            menu().close()
+            tryCompare(menu(), "visible", false)
+            tryCompare(profile, "spellCheckEnabled", true)
+            compare(profile.spellCheckLanguages[0], language)
+            verify(js(page, "document.body.innerHTML='<textarea lang=en-US spellcheck=true id=spell style=\"position:fixed;left:30px;top:32px;width:480px;height:128px;font:28px monospace;\"></textarea>';true"))
+            waitForRendering(page)
+            page.forceActiveFocus()
+            mouseClick(page, 58, 52)
+            tryVerify(() => js(page, "document.activeElement.id") === "spell")
+            for (const letter of "speling ") keyClick(letter)
+            tryVerify(() => js(page, "document.querySelector('#spell').value") === "speling ")
+            for (let cycle = 0; cycle < 12; ++cycle) {
+                wait(550)
+                mouseClick(page, 61, 52, Qt.RightButton)
+                tryCompare(page.pageMenu, "visible", true)
+                if (page.pageMenu.corrections.length) break
+                page.pageMenu.cancel()
+                tryCompare(page.pageMenu, "visible", false)
+            }
+            const idx = page.pageMenu.corrections.indexOf("spelling")
+            verify(idx >= 0)
+            const action = page.pageMenu.entry("feriaSpellSuggestion_" + idx)
+            verify(action && action.visible && action.enabled)
+            waitForRendering(page)
+            if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(page, "spelling.png"))
+            mouseClick(action)
+            tryCompare(page.pageMenu, "visible", false)
+            tryVerify(() => js(page, "document.querySelector('#spell').value.trim()") === "spelling")
+            verify(FeriaAccount.setBrowserPreference("spellLanguage", ""))
+            tryCompare(profile, "spellCheckEnabled", false)
+        }
         function test_languagesAndKeyboard() {
             const page = webPage("/use-arrows")
             const id = Sessions.activeId

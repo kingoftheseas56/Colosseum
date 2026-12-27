@@ -602,7 +602,7 @@ Flickable {
         Topic {
             id: spellTopic
             title: "Spell checking"
-            keywords: "spelling spellcheck dictionaries language"
+            keywords: "spelling spellcheck dictionaries language English correction"
             targets: [dictionary]
             Picker {
                 visible: settings.dictionaries.length > 0
@@ -610,14 +610,22 @@ Flickable {
                 objectName: "feriaSpellLanguage"
                 label: "Dictionary"
                 key: "spellLanguage"
-                model: ["Off"].concat(settings.dictionaries)
-                values: [""].concat(settings.dictionaries)
+                values: [""].concat(Array.from(settings.dictionaries))
+                model: values.map(name => !name ? "Off" : name === "en_US" ? "English (US)" : name)
             }
             LabelText {
                 Layout.fillWidth: true
                 visible: settings.dictionaries.length === 0
                 color: theme.inkDim
                 text: "No Qt WebEngine dictionaries installed."
+            }
+            LabelText {
+                visible: dictionary.visible
+                Layout.fillWidth: true
+                color: theme.inkDim
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+                text: "Right-click an underlined word to choose a suggestion. Spelling is checked on this device."
             }
         }
         LabelText {
