@@ -493,6 +493,9 @@ if (navigator.mediaSession && window.MediaMetadata) {
 <p id="dailyText" style="position:absolute;left:25px;top:340px;width:450px;height:50px">Selected daily context menu sentence.</p>
 <input id="dailyInput" style="position:absolute;left:25px;top:420px;width:300px;height:40px" value="plain input">
 </body></html>)HTML";
+                    } else if (path == "/storage-worker.js") {
+                        mime = "application/javascript";
+                        body = "self.addEventListener('install', e => e.waitUntil(self.skipWaiting()))";
                     } else if (path == "/focus-video" || path == "/private-clip" || path == "/floating-navigation") {
                         body = FeriaFixtures::silentVideo();
                     } else if (path == "/browser-icon.png") {

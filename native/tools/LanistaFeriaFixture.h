@@ -104,6 +104,9 @@ private:
                 "of newspapers all the way from the city. We traded our last apples for a copy "
                 "and read it on the slow journey across the water.</p>"
                 "</article></main><a href=/edition>Next</a> <a href=/download>Download</a></html>";
+            if (edition)
+                body += "<script>localStorage.setItem('savedEdition','evening');"
+                        "sessionStorage.setItem('sessionEdition','active')</script>";
         } else if (line == "GET /focus-video HTTP/1.1") {
             header += "Content-Type: text/html; charset=utf-8\r\n";
             body = FeriaFixtures::silentVideo();

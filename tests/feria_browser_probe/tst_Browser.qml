@@ -1452,6 +1452,144 @@ Item {
             tryCompare(preview, "active", false)
             compare(preview.destination, "")
         }
+        function storagePanel() {
+            const panel = privacy()
+            panel.showSite()
+            tryCompare(panel, "opened", true)
+            const action = findChild(panel.contentItem, "feriaReviewSiteStorage")
+            verify(action.visible && action.enabled)
+            waitForRendering(stage)
+            mouseClick(action)
+            const inspector = findChild(panel.contentItem, "feriaSiteStorage")
+            tryCompare(inspector, "active", true)
+            tryCompare(inspector, "busy", false, 15000)
+            waitForRendering(stage)
+            return inspector
+        }
+        function pressStorage(name) {
+            const action = findChild(privacy().contentItem, "feriaSiteStorage" + name)
+            verify(action && action.visible && action.enabled, name)
+            waitForRendering(stage)
+            action.forceActiveFocus()
+            waitForRendering(stage)
+            mouseClick(action)
+            if (name === "Confirm")
+                tryCompare(findChild(privacy().contentItem, "feriaSiteStorage"), "confirming", false)
+        }
+        function test_siteStorageReview() {
+            const page = webPage("/offline-reader")
+            const id = Sessions.activeId
+            verify(js(page, `(() => {
+                localStorage.fixture = 'local kept'
+                sessionStorage.fixture = 'session kept'
+                document.cookie = 'reader=kept; path=/'
+                window.readyForReview = 'pending'
+                const db = new Promise((ok, fail) => {
+                    const request = indexedDB.open('disposable-example', 1)
+                    request.onsuccess = () => { request.result.close(); ok() }
+                    request.onerror = fail
+                })
+                Promise.all([db, caches.open('offline-shelf'),
+                    navigator.serviceWorker.register('/storage-worker.js', {scope:'/fixture-scope/'})])
+                    .then(() => window.readyForReview = 'ready', e => window.readyForReview = e.name)
+                return true
+            })()`))
+            tryVerify(() => js(page, "window.readyForReview") !== "pending", 10000)
+            compare(js(page, "window.readyForReview"), "ready")
+            const otherId = deck.openWebTab(false, true, FixtureUrl.replace("127.0.0.1", "localhost") + "/neighbor")
+            tryCompare(Sessions, "activeId", otherId)
+            const other = deck.activeBrowser
+            tryVerify(() => other?.documentReady && !other.loading, 15000)
+            verify(js(other, "localStorage.fixture='neighbor';true"))
+            const secret = webPage("/local-private", true)
+            const privateId = Sessions.activeId
+            verify(js(secret, "localStorage.fixture='private';true"))
+            verify(deck.activate(id))
+            tryVerify(() => page.documentReady && page.visible)
+            const inspector = storagePanel()
+            for (const name of ["local", "session", "databases", "caches", "workers"])
+                compare(inspector.counts[name], 1, name)
+            verify(inspector.usage >= 0)
+            compare(inspector.categories, 0)
+            verify(!js(page, "'__feriaSiteStorage' in globalThis"))
+            verify(!JSON.stringify(inspector.counts).includes("disposable-example"))
+            shot("site-storage")
+            pressStorage("_databases")
+            pressStorage("_caches")
+            pressStorage("_workers")
+            compare(inspector.categories, 3)
+            pressStorage("Request")
+            tryCompare(inspector, "confirming", true)
+            shot("site-storage-confirm")
+            pressStorage("Cancel")
+            compare(inspector.counts.databases, 1)
+            compare(inspector.categories, 3)
+            pressStorage("Request")
+            pressStorage("Confirm")
+            tryCompare(inspector, "busy", false, 15000)
+            for (const key of ["databases", "caches", "workers"]) compare(inspector.counts[key], 0, key)
+            verify(inspector.status.includes("removed"))
+            verify(js(page, "localStorage.fixture==='local kept' && sessionStorage.fixture==='session kept'"))
+            pressStorage("_session")
+            pressStorage("Request")
+            pressStorage("Confirm")
+            tryCompare(inspector, "busy", false, 15000)
+            verify(js(page, "localStorage.fixture==='local kept' && !sessionStorage.length"))
+            pressStorage("_local")
+            pressStorage("Request")
+            pressStorage("Confirm")
+            tryCompare(inspector, "busy", false, 15000)
+            verify(js(page, "!localStorage.length && document.cookie.includes('reader=kept')"))
+            mouseClick(findChild(privacy().contentItem, "feriaBackToSite"))
+            tryCompare(inspector, "active", false)
+            compare(inspector.owner, null)
+            verify(deck.activate(otherId))
+            tryCompare(privacy(), "visible", false)
+            compare(js(other, "localStorage.fixture"), "neighbor")
+            verify(deck.activate(privateId))
+            compare(js(secret, "localStorage.fixture"), "private")
+            const privatePanel = storagePanel()
+            compare(privatePanel.counts.local, 1)
+            pressStorage("_local")
+            pressStorage("Request")
+            verify(deck.activate(id))
+            tryCompare(privatePanel, "active", false)
+            privatePanel.clearSelected()
+            verify(deck.activate(privateId))
+            compare(js(secret, "localStorage.fixture"), "private")
+        }
+        function test_siteStorageBusyDatabase() {
+            const page = webPage("/busy-database")
+            verify(js(page, "indexedDB.open('busy', 1).onsuccess = e => window.busyDatabase=e.target.result;true"))
+            tryVerify(() => js(page, "!!window.busyDatabase"))
+            resize(618, 460)
+            const inspector = storagePanel()
+            compare(inspector.counts.databases, 1)
+            pressStorage("_databases")
+            pressStorage("Request")
+            pressStorage("Confirm")
+            tryCompare(inspector, "busy", false, 15000)
+            verify(inspector.status.includes("in use"), inspector.status)
+            shot("site-storage-busy")
+            verify(js(page, "window.busyDatabase.close();true"))
+            pressStorage("Refresh")
+            tryCompare(inspector, "busy", false, 15000)
+            compare(inspector.counts.databases, 0)
+        }
+        function test_siteStorageChangedDocument() {
+            const page = webPage("/change-address")
+            verify(js(page, "localStorage.check='kept';true"))
+            const inspector = storagePanel()
+            pressStorage("_local")
+            pressStorage("Request")
+            tryCompare(inspector, "confirming", true)
+            const document = page.javascriptEpoch
+            verify(deck.navigateSession(Sessions.activeId, FixtureUrl + "/next-address"))
+            tryVerify(() => page.javascriptEpoch !== document && !page.loading && page.documentReady, 12000)
+            tryCompare(inspector, "active", false)
+            inspector.clearSelected()
+            compare(js(page, "localStorage.check"), "kept")
+        }
         function test_cookieReview() {
             const page = webPage("/cookie-source")
             const id = Sessions.activeId
