@@ -13,13 +13,17 @@ GridLayout {
     required property var deck
     property bool vertical: false
     property bool allowHover: true
-    columns: vertical ? 1 : 2
+    columns: vertical ? 1 : (switcher.visible ? 3 : 2)
+    readonly property string workspace: deck?.activeWorkspace || ""
+    readonly property bool workspaceAvailable: !!(deck?.ready && deck.activeEntry
+        && deck.activeEntry.descriptor.providerId === "browser" && !privateMode && !deck.embeddedConsent
+        && !deck.closeQueue?.busy)
     readonly property bool privateMode: !!(deck && deck.activeEntry && deck.activeEntry.descriptor.privateBrowsing)
     readonly property var partition: {
         if (!deck || !deck.sessions) return {tabs:[], switchTo:""}
         deck.sessions.revision
         return TabModel.partition(deck.sessions.browsers().filter(row =>
-            !row.browserIdentity || !String(row.browserIdentity.hostId).startsWith("desktop:")), privateMode)
+            !row.browserIdentity || !String(row.browserIdentity.hostId).startsWith("desktop:")), privateMode, workspace)
     }
     readonly property var records: partition.tabs
     readonly property int windowCount: deck && deck.desktopTabCount ? deck.desktopTabCount : 0
@@ -33,11 +37,22 @@ GridLayout {
         return !group || group.representative === row.id
     })
     onPrivateModeChanged: { folded = []; if (picked) picked.clear() }
+    onWorkspaceChanged: {
+        folded = []
+        if (picked) picked.clear()
+        if (card) card.dismiss()
+    }
     onVisibleChanged: if (!visible && picked) picked.clear()
     readonly property string activeId: deck && deck.sessions ? deck.sessions.activeId : ""
     onActiveIdChanged: if (picked?.ids.length) picked.clear()
     readonly property alias picking: picked.active
-    readonly property alias editing: picked.visible
+    readonly property bool editing: picked.visible || spaces.visible
+    function showWorkspaces(ids) {
+        if (!workspaceAvailable) return
+        const targets = ids || (picked.active ? picked.ids.slice() : [])
+        if (picked.active) picked.clear()
+        spaces.showFor(targets)
+    }
     function closePicked() { picked.closePicked() }
     function clearSelection() { picked.clear() }
     function selectTabs(id) { picked.openFor(id) }
@@ -87,11 +102,46 @@ GridLayout {
         previews: thumbnails
     }
     FeriaTabContextMenu { id: actions; strip: strip }
+    FeriaWorkspaces {
+        id: spaces
+        parent: Overlay.overlay
+        strip: strip
+        onMessage: text => strip.message(text)
+    }
     FeriaTabSelection {
         id: picked
         parent: Overlay.overlay
         strip: strip
         onMessage: text => strip.message(text)
+    }
+    AccountUi.AccountButton {
+        id: switcher
+        objectName: "feriaWorkspaceSwitch"
+        visible: strip.workspaceAvailable && !picked.active
+            && (strip.vertical || strip.width >= 660 || !!strip.workspace)
+        text: strip.workspace || "Workspaces"
+        contentItem: Text {
+            text: switcher.text
+            textFormat: Text.PlainText
+            font.family: switcher.labelFamily
+            font.pixelSize: switcher.labelSize
+            font.weight: Font.DemiBold
+            color: switcher.selected ? theme.gold : theme.ink
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        Accessible.name: "Workspaces, current " + (strip.workspace || "Main") + " (Ctrl+Alt+W)"
+        variant: "tab"
+        selected: !!strip.workspace
+        implicitWidth: Math.min(156, Math.max(80, contentItem.implicitWidth + 24))
+        implicitHeight: 32
+        Layout.fillWidth: strip.vertical
+        Layout.maximumWidth: strip.vertical ? 500 : strip.width < 560 ? 78 : 156
+        ToolTip.visible: hovered
+        ToolTip.delay: 750
+        ToolTip.text: "Switch workspaces or move tabs (Ctrl+Alt+W)"
+        onClicked: strip.showWorkspaces()
     }
     ListView {
         id: tabs

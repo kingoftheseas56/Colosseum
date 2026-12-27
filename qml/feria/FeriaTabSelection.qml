@@ -283,6 +283,13 @@ Dialog {
                 enabled: panel.active && panel.closable > 0
                 onClicked: panel.closePicked()
             }
+            Action {
+                objectName: "feriaWorkspaceSelection"
+                visible: panel.strip.workspaceAvailable && panel.rows.every(row => row.target.providerId === "browser")
+                text: "Move to…"
+                Accessible.name: "Move selection to workspace"
+                onClicked: panel.strip.showWorkspaces(panel.ids.slice())
+            }
             Item { Layout.fillWidth: true }
             Action { objectName: "feriaCancelSelection"; text: "Cancel"; enabled: true; onClicked: panel.close() }
         }

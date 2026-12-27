@@ -22,6 +22,7 @@
 // signals: activeChanged(prevId, nextId)
 
 #include <QDateTime>
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -32,6 +33,7 @@
 #include <QUrl>
 #include <QUuid>
 #include "feria/FeriaBrowserAddress.h"
+#include "feria/FeriaWorkspace.h"
 #if !defined(Q_OS_ANDROID)
 #include "feria/FeriaBrowserOperations.h"
 #endif
@@ -147,6 +149,41 @@ public:
         return organizeTabs(ids, -1, true, group, color, true);
     }
 
+    Q_INVOKABLE QString browserWorkspaceName(const QString &value) const {
+        return FeriaWorkspace::name(value);
+    }
+    Q_INVOKABLE bool moveBrowserTabsToWorkspace(const QStringList &ids, const QString &value) {
+        const auto label = browserWorkspaceName(value);
+        if (label.isEmpty() && !value.isEmpty()) return false;
+        const auto indexes = tabSelection(ids, true, true);
+        if (indexes.isEmpty()) return false;
+        if (m_sessions.at(indexes.first()).toMap().value("target").toMap().value("workspace").toString() == label)
+            return true;
+        // When two groups share a name in the destination, keep its color.
+        QHash<QString, int> colors;
+        for (const auto &record : m_sessions) {
+            const auto row = record.toMap();
+            const auto tab = row.value("target").toMap();
+            const auto group = tab.value("tabGroup").toString();
+            if (!group.isEmpty() && row.value("contentKind") == "browser" && tab.value("providerId") == "browser"
+                    && !tab.value("privateBrowsing").toBool() && tab.value("workspace").toString() == label)
+                colors.insert(group, tab.value("tabGroupColor").toInt());
+        }
+        for (int index : indexes) {
+            auto row = m_sessions.at(index).toMap();
+            auto tab = row.value("target").toMap();
+            FeriaWorkspace::apply(tab, label);
+            const auto shade = colors.constFind(tab.value("tabGroup").toString());
+            if (shade != colors.cend()) {
+                if (*shade) tab.insert("tabGroupColor", *shade);
+                else tab.remove("tabGroupColor");
+            }
+            row.insert("target", tab);
+            m_sessions[index] = row;
+        }
+        bump();
+        return true;
+    }
     Q_INVOKABLE bool moveBrowser(const QString &id, int step) {
         if (step != 1 && step != -1) return false;
         const int index = indexOf(id);
@@ -236,7 +273,10 @@ public:
         for (const QVariant &value : records)
             close(value.toMap().value(QStringLiteral("id")).toString());
     }
-    Q_INVOKABLE QString openBrowser(const QVariantMap &desc, bool fresh = false, bool navigate = false, bool activate = true) {
+    Q_INVOKABLE QString openBrowser(const QVariantMap &input, bool fresh = false, bool navigate = false, bool activate = true) {
+        QVariantMap desc = input;
+        const auto workspace = FeriaWorkspace::fromTab(input);
+        FeriaWorkspace::apply(desc, workspace);
         const QString provider = desc.value(QStringLiteral("providerId")).toString();
         const QUrl url(desc.value(QStringLiteral("url")).toString());
         const bool destinationAllowed = url.toString() == QStringLiteral("about:blank")
@@ -274,6 +314,7 @@ public:
                 const QVariantMap target = rec.value(QStringLiteral("target")).toMap();
                 const quint64 used = rec.value(QStringLiteral("browserUseOrder")).toULongLong();
                 if (target.value(QStringLiteral("providerId")).toString() == provider
+                    && target.value(QStringLiteral("workspace")).toString() == workspace
                     && target.value(QStringLiteral("privateBrowsing")).toBool() == desc.value(QStringLiteral("privateBrowsing")).toBool()
                     && (latest.isEmpty() || used > order)) {
                     latest = rec.value(QStringLiteral("id")).toString();
@@ -706,6 +747,7 @@ private:
             result.insert(QStringLiteral("engineId"), QStringLiteral("qtwebengine"));
         if (target.value(QStringLiteral("pinned")).toBool())
             result.insert(QStringLiteral("pinned"), true);
+        FeriaWorkspace::apply(result, FeriaWorkspace::fromTab(target));
         const QString group = target.value(QStringLiteral("tabGroup")).toString().simplified().left(64);
         if (!group.isEmpty()) {
             result.insert(QStringLiteral("tabGroup"), group);
@@ -861,23 +903,37 @@ private:
     // Validate the entire selection first. An ID lost to close, account
     // switch or window transfer must never turn into a partial group edit.
     // Publish a single revision so no view observes half of a pin or rename.
-    bool organizeTabs(const QStringList &ids, int pin, bool setGroup, const QString &name, int color, bool embeddedOnly) {
-        if (ids.isEmpty() || ids.size() > m_sessions.size() || name.size() > 64 || color < -1 || color > 8) return false;
-        const auto group = name.simplified();
+    QList<int> tabSelection(const QStringList &ids, bool embeddedOnly, bool webOnly = false) const {
+        if (ids.isEmpty() || ids.size() > m_sessions.size()) return {};
         QList<int> indexes;
         bool privacy = false;
+        QString workspace;
         for (const auto &id : ids) {
             const int index = indexOf(id);
-            if (index < 0 || indexes.contains(index)) return false;
+            if (index < 0 || indexes.contains(index)) return {};
             const auto row = m_sessions.at(index).toMap();
-            if (!movableBrowser(row)) return false;
+            if (!movableBrowser(row)) return {};
             const auto identity = row.value(QStringLiteral("browserIdentity")).toMap();
-            if (embeddedOnly && identity.value(QStringLiteral("hostId")) != QStringLiteral("embedded")) return false;
-            const bool temporary = row.value(QStringLiteral("target")).toMap().value(QStringLiteral("privateBrowsing")).toBool();
-            if (!indexes.isEmpty() && temporary != privacy) return false;
+            if (embeddedOnly && identity.value(QStringLiteral("hostId")) != QStringLiteral("embedded")) return {};
+            const auto tab = row.value(QStringLiteral("target")).toMap();
+            const bool temporary = tab.value(QStringLiteral("privateBrowsing")).toBool();
+            const auto label = tab.value(QStringLiteral("workspace")).toString();
+            if (webOnly && (temporary || tab.value(QStringLiteral("providerId")).toString() != QStringLiteral("browser"))) return {};
+            if (!indexes.isEmpty() && (temporary != privacy || label != workspace)) return {};
             privacy = temporary;
+            workspace = label;
             indexes.append(index);
         }
+        return indexes;
+    }
+    bool organizeTabs(const QStringList &ids, int pin, bool setGroup, const QString &name, int color, bool embeddedOnly) {
+        if (name.size() > 64 || color < -1 || color > 8) return false;
+        const auto indexes = tabSelection(ids, embeddedOnly);
+        if (indexes.isEmpty()) return false;
+        const auto first = m_sessions.at(indexes.first()).toMap().value(QStringLiteral("target")).toMap();
+        const bool privacy = first.value(QStringLiteral("privateBrowsing")).toBool();
+        const auto workspace = first.value(QStringLiteral("workspace")).toString();
+        const auto group = name.simplified();
         // Joining part of an existing group inherits its color. Recoloring
         // the whole group is explicit: select all members first.
         if (setGroup && !group.isEmpty()) {
@@ -886,6 +942,7 @@ private:
                 const auto target = row.value(QStringLiteral("target")).toMap();
                 if (row.value(QStringLiteral("contentKind")) != QStringLiteral("browser")
                     || target.value(QStringLiteral("privateBrowsing")).toBool() != privacy
+                    || target.value(QStringLiteral("workspace")).toString() != workspace
                     || target.value(QStringLiteral("tabGroup")).toString() != group
                     || (color >= 0 && indexes.contains(i))) continue;
                 color = target.value(QStringLiteral("tabGroupColor")).toInt();
@@ -919,6 +976,8 @@ private:
         const auto from = record.value(QStringLiteral("target")).toMap();
         const auto to = other.value(QStringLiteral("target")).toMap();
         return from.value(QStringLiteral("pinned")).toBool() == to.value(QStringLiteral("pinned")).toBool()
+            && from.value(QStringLiteral("workspace")).toString() == to.value(QStringLiteral("workspace")).toString()
+            && record.value("browserIdentity").toMap().value("hostId") == other.value("browserIdentity").toMap().value("hostId")
             && from.value(QStringLiteral("privateBrowsing")).toBool() == to.value(QStringLiteral("privateBrowsing")).toBool();
     }
     quint64 m_browserUseOrder = 0;

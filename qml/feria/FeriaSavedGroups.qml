@@ -28,6 +28,7 @@ ColumnLayout {
         if (!active) return []
         deck.sessions.revision
         return deck.tabDescriptors().filter(tab => tab.providerId === "browser" && !tab.privateBrowsing
+            && (tab.workspace || "") === (deck.activeWorkspace || "")
             && /^https?:\/\//i.test(tab.url))
     }
     readonly property var sources: {
@@ -145,7 +146,7 @@ ColumnLayout {
             objectName: "feriaSavedGroupSource"
             Layout.maximumWidth: Math.max(140, pane.width * 0.38)
             label: "Choose the tabs to save"
-            model: pane.sources.map(name => name ? "Group · " + name : "All regular browser tabs")
+            model: pane.sources.map(name => name ? "Group · " + name : "All tabs in this workspace")
             currentIndex: 0
             onActivated: if (!pane.selected && pane.source) nameField.text = pane.source
         }

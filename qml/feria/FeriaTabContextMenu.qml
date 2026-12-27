@@ -86,6 +86,12 @@ Menu {
         onTriggered: menu.strip.editRequested(menu.targetId)
     }
     ActionItem {
+        objectName: "feriaWorkspaceTab"; text: "Move to workspace…"
+        visible: menu.strip.workspaceAvailable && menu.tab.providerId === "browser"
+        enabled: menu.available && visible
+        onTriggered: menu.strip.showWorkspaces([menu.targetId])
+    }
+    ActionItem {
         objectName: "feriaTabDetach"; text: "Move to new window"
         enabled: menu.available && !!menu.page && !menu.deck.entries[menu.targetId]?.hostWindow
         onTriggered: menu.deck.detachTab(menu.targetId)

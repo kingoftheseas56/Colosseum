@@ -3,6 +3,7 @@
 #include "FeriaBookmarkHtml.h"
 #include "FeriaSearchEngines.h"
 #include "FeriaRequestRules.h"
+#include "FeriaWorkspace.h"
 #include "app-state/PorticoAppStateBridge.h"
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -209,6 +210,7 @@ QVariantList validatedBrowserDescriptors(const QVariantList &descriptors) {
         const auto url = browserUrl(inputUrl.toString(), true);
         if (url.isEmpty() || url.size() > 8192) continue;
         QVariantMap row{{"url", url}, {"providerId", provider}};
+        FeriaWorkspace::apply(row, FeriaWorkspace::fromTab(descriptor));
         // Eligibility is opt-in, distinct from a manual restore offer. Older
         // snapshots lack the form and navigation checks, so require a gesture.
         const auto eligible = descriptor.value("resumeOnOpen");

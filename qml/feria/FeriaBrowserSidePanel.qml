@@ -30,7 +30,7 @@ Rectangle {
     readonly property var openTabs: {
         if (!visible || !tabs || !deck) return []
         deck.sessions.revision
-        return TabModel.partition(deck.sessions.browsers(), privateMode).tabs
+        return TabModel.partition(deck.sessions.browsers(), privateMode, deck.activeWorkspace || "").tabs
     }
     readonly property var rows: {
         if (!visible || !accountStore || !deck) return []

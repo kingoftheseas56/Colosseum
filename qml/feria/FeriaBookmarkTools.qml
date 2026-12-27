@@ -55,7 +55,8 @@ RowLayout {
     }
     function saveTabs() {
         if (!savingTabs || !accountStore || !deck || accountStore.browserGeneration !== generation) return
-        const result = accountStore.bookmarkBrowserTabs(generation, deck.tabDescriptors(), batchFolder.text)
+        const tabs = deck.tabDescriptors().filter(tab => (tab.workspace || "") === (deck.activeWorkspace || ""))
+        const result = accountStore.bookmarkBrowserTabs(generation, tabs, batchFolder.text)
         savingTabs = false
         report(result)
     }
@@ -181,7 +182,7 @@ RowLayout {
         visible: !tools.editing
         onClicked: tools.startBatch()
         ToolTip.visible: hovered
-        ToolTip.text: "Save regular tabs to a folder. Private tabs are skipped."
+        ToolTip.text: "Save regular tabs in this workspace to a folder. Private tabs are skipped."
     }
     ActionButton {
         id: manageButton

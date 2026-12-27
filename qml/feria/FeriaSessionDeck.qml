@@ -109,6 +109,7 @@ Item {
     property bool syncing: false
     property bool syncAgain: false
     property var activeEntry: null
+    readonly property string activeWorkspace: activeEntry?.workspace || ""
     readonly property alias splitView: split
     FeriaSplitView {
         id: split
@@ -440,6 +441,7 @@ Item {
                      title: record.title || url, mode: target.mode || "watch", url: url,
                      logo: target.logo || "", privateBrowsing: !!target.privateBrowsing,
                      tabGroup: target.tabGroup || "", tabGroupColor: target.tabGroupColor || 0,
+                     workspace: target.workspace || "",
                      startUrl: target.startUrl || ""},
                     true, false, true)
     }
@@ -449,12 +451,26 @@ Item {
         entry.browser.audioMuted = !entry.browser.audioMuted
         return true
     }
-    function openWebTab(privateBrowsing, activate, initialUrl) {
+    function moveToWorkspace(ids, label, generation) {
+        if (!ready || generation !== accountStore.browserGeneration || !activeEntry
+                || activeEntry.descriptor.privateBrowsing || embeddedConsent || closeQueue.busy
+                || !ids.length || !ids.every(id => {
+                    const entry = entries[id]
+                    return entry && entry.workspace === activeWorkspace && !entry.closePending
+                        && !entry.retiring && !entry.hostWindow && !entry.fullSizeHost
+                        && !entry.browser?.adoptingWindowRequest && !entry.browser?.fullScreenActive
+                })) return false
+        if (!sessions.moveBrowserTabsToWorkspace(ids, label)) return false
+        if (split.pair && split.first.workspace !== split.second.workspace) split.end()
+        return true
+    }
+    function openWebTab(privateBrowsing, activate, initialUrl, workspace) {
         if (!ready) return ""
         const url = initialUrl ? String(policy.navigationUrl(String(initialUrl))) : "about:blank"
         if (!url || (initialUrl && !/^https?:\/\//i.test(url))) return ""
         return open({providerId: "browser", providerName: "Feria Browser", mode: "browser",
                      title: initialUrl ? url : "New tab", url: url, privateBrowsing: !!privateBrowsing,
+                     workspace: privateBrowsing ? "" : (workspace ?? activeWorkspace),
                      logo: String(Qt.resolvedUrl("../../assets/icons/feria.svg"))}, true, false, activate)
     }
     // Loading a large saved group should cost a single renderer until the
@@ -472,7 +488,9 @@ Item {
                 || !pages.length || pages.length > 50) return false
         const group = name.trim().replace(/\s+/g, " ").slice(0, 64)
         if (!group) return false
+        const workspace = fromHome ? "" : activeWorkspace
         const existing = sessions.browsers().filter(row => row.target.providerId === "browser"
+            && (row.target.workspace || "") === workspace
             && !row.target.privateBrowsing && row.target.tabGroup === group
             && entries[row.id] && !entries[row.id].hostWindow && !entries[row.id].closePending)
         // A snapshot may combine tabs from several groups. Only bring
@@ -490,7 +508,7 @@ Item {
             const match = existing.findIndex(row => row.target.url === url)
             const id = match >= 0 ? existing.splice(match, 1)[0].id
                 : open({providerId: "browser", providerName: "Feria Browser", mode: "browser",
-                        url, title: page.title || url, tabGroup: group, tabGroupColor: color, deferUntilSelected: true,
+                        url, title: page.title || url, tabGroup: group, tabGroupColor: color, workspace, deferUntilSelected: true,
                         logo: String(Qt.resolvedUrl("../../assets/icons/feria.svg"))}, true, false, false)
             if (!first) first = id
         }
@@ -500,7 +518,7 @@ Item {
         var source = entries[sourceId]
         if (!source || source.retiring || !ready) return ""
         var descriptor = Object.assign({}, source.descriptor)
-        if (descriptor.providerId === "browser") return openWebTab(privateBrowsing, activate)
+        if (descriptor.providerId === "browser") return openWebTab(privateBrowsing, activate, "", source.workspace)
         var provider = ProviderData.P[descriptor.providerId]
         // Explicit fixture/integration startUrl is validated, never a page URL.
         var start = String(descriptor.startUrl || (provider ? "https://" + provider.d : ""))
@@ -520,6 +538,7 @@ Item {
         if (!url) return newSpace(activeEntry.sessionId, privateBrowsing, activate)
         if (!ready || !policy.allowsNavigation(url)) return ""
         var descriptor = Object.assign({}, activeEntry.descriptor)
+        descriptor.workspace = activeWorkspace
         descriptor.url = url
         delete descriptor.pinned; delete descriptor.tabGroup; delete descriptor.tabGroupColor
         descriptor.privateBrowsing = Boolean(privateBrowsing)
@@ -537,11 +556,15 @@ Item {
     function closePage(id) {
         if (sessions.activeId !== id || !activeEntry) return closeTab(id)
         const privateMode = !!activeEntry.descriptor.privateBrowsing
-        const tabs = sessions.browsers().filter(row => !!row.target.privateBrowsing === privateMode
+        const available = sessions.browsers().filter(row => !!row.target.privateBrowsing === privateMode
             && entries[row.id] && !entries[row.id].hostWindow && !entries[row.id].closePending)
+        const tabs = available.filter(row => (row.target.workspace || "") === activeWorkspace)
         const index = tabs.findIndex(row => row.id === id)
         const peer = split.other(id)
-        const next = tabs.find(row => row.id === peer) || (index >= 0 ? tabs[index + 1] || tabs[index - 1] : null)
+        let next = tabs.find(row => row.id === peer) || (index >= 0 ? tabs[index + 1] || tabs[index - 1] : null)
+        if (!next && activeEntry.descriptor.providerId === "browser" && !privateMode)
+            next = available.filter(row => row.id !== id && row.target.providerId === "browser")
+                .sort((a, b) => (b.browserUseOrder || 0) - (a.browserUseOrder || 0))[0]
         return command(id, "close", {nextTabId: next ? next.id : ""})
     }
     function selectAfterClose(id) {
@@ -587,6 +610,7 @@ Item {
         if (sessions.activeId === id) {
             const mode = !!entry.descriptor.privateBrowsing
             const next = sessions.browsers().find(row => row.id !== id && !!row.target.privateBrowsing === mode
+                && (row.target.workspace || "") === entry.workspace
                 && entries[row.id] && !entries[row.id].hostWindow && !entries[row.id].closePending)
             if (next) activate(next.id)
             else openWebTab(mode, true)
@@ -737,6 +761,7 @@ Item {
         var destination = String(request.requestedUrl || "about:blank")
         if (!policy.allowsNavigation(destination)) return
         var descriptor = Object.assign({}, source.descriptor)
+        descriptor.workspace = source.workspace
         descriptor.url = "about:blank"
         delete descriptor.pinned
         descriptor.title = "New tab"
@@ -800,7 +825,8 @@ Item {
                     && record.target.providerId === descriptor.providerId
             })
             var match = candidates.find(function(record) { return record.target.restoreId === descriptor.restoreId })
-                || candidates.find(function(record) { return !record.target.restoreId && record.target.url === descriptor.url })
+                || candidates.find(record => !record.target.restoreId && record.target.url === descriptor.url
+                                   && (record.target.workspace || "") === (descriptor.workspace || ""))
             const target = Object.assign({}, descriptor)
             delete target.resumeOnOpen
             delete target.selected
@@ -992,7 +1018,12 @@ Item {
                 }
             }
             for (var current of records) {
-                if (entries[current.id]) continue
+                if (entries[current.id]) {
+                    // Keep the engine's creation descriptor stable. Only the
+                    // presentation label follows a move in SessionStore.
+                    entries[current.id].workspace = current.target.workspace || ""
+                    continue
+                }
                 var descriptor = Object.assign({}, current.target)
                 var adopting = descriptor.adoptWindowRequest === true
                 delete descriptor.adoptWindowRequest
@@ -1000,7 +1031,8 @@ Item {
                     && descriptor.deferUntilSelected === true && current.id !== sessions.activeId
                 delete descriptor.deferUntilSelected
                 var entry = sessionFactory.createObject(deck, {
-                    sessionId: current.id, descriptor: descriptor, initialWindowRequest: adopting, deferred: deferred
+                    sessionId: current.id, descriptor: descriptor, workspace: descriptor.workspace || "",
+                    initialWindowRequest: adopting, deferred: deferred
                 })
                 if (entry) entries[current.id] = entry
             }
@@ -1163,6 +1195,7 @@ Item {
             required property string sessionId
             readonly property var ownerDeck: deck
             required property var descriptor
+            property string workspace: ""
             property bool initialWindowRequest: false
             property bool deferred: false
             // Qt WebEngine is Feria's only engine. Spaces saved under the

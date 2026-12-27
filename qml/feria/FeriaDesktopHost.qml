@@ -71,7 +71,7 @@ Window {
         if (!live()) return
         const url = text ? deck.resolveAddress(text) : ""
         if (text && !url) { notice = "Enter a web address or search."; return }
-        if (deck.openWebTab(privateMode, foreground, url)) navigation.hideAddress()
+        if (deck.openWebTab(privateMode, foreground, url, entry.workspace)) navigation.hideAddress()
     }
     onFullscreenPageChanged: {
         // A site's fullscreen control can fill the floating viewport while

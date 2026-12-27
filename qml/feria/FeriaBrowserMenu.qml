@@ -37,7 +37,7 @@ Dialog {
     readonly property var filteredTabs: {
         const words = tabSearch.text.trim().toLowerCase().split(/\s+/)
         return (showingClosed ? closedRows : tabRows).filter(function(row) {
-            const text = [row.title, row.target.url, row.target.providerName, row.target.tabGroup,
+            const text = [row.title, row.target.url, row.target.providerName, row.target.tabGroup, row.target.workspace,
                           row.target.pinned ? "pinned" : "", row.target.privateBrowsing ? "private" : "",
                           root.inWindow(row) ? "window" : ""]
                          .join(" ").toLowerCase()
@@ -636,6 +636,7 @@ Dialog {
                             HubLabel {
                                 Layout.fillWidth: true
                                 text: (modelData.target.privateBrowsing ? "Private · " : "")
+                                    + (modelData.target.workspace ? modelData.target.workspace + " · " : "")
                                     + (root.inWindow(modelData) ? "Window · " : "")
                                     + (modelData.target.pinned ? "Pinned · " : "")
                                     + (modelData.target.tabGroup ? modelData.target.tabGroup + " · " : "")

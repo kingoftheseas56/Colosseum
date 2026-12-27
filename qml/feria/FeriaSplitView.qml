@@ -46,6 +46,7 @@ Item {
     }
     function compatible(a, b) {
         return a !== b && eligible(a) && eligible(b)
+            && a.workspace === b.workspace
             && !!a.descriptor.privateBrowsing === !!b.descriptor.privateBrowsing
             && a.browser.profile === b.browser.profile
     }

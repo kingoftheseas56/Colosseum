@@ -15,6 +15,7 @@ QtObject {
         const target = records[anchor].target
         return records.filter((row, index) => {
             if (row.id === keep || row.target.pinned
+                    || (row.target.workspace || "") !== (target.workspace || "")
                     || !!row.target.privateBrowsing !== !!target.privateBrowsing) return false
             if (kind === "others") return true
             if (kind === "selected") return group.includes(row.id)
@@ -27,13 +28,15 @@ QtObject {
     }
     function available() {
         return deck.sessions.browsers().filter(row => {
+            if ((row.target.workspace || "") !== (deck.activeWorkspace || "")) return false
             const entry = deck.entries[row.id]
             return entry && (entry.browser || entry.deferred) && !entry.hostWindow && !entry.fullSizeHost && !entry.retiring
         })
     }
     function snapshot(row) {
         const entry = deck.entries[row.id]
-        return {id: row.id, url: row.target.url, document: entry.browser?.navigationGeneration ?? -1,
+        return {id: row.id, url: row.target.url, workspace: row.target.workspace || "",
+                document: entry.browser?.navigationGeneration ?? -1,
                 host: row.browserIdentity.hostGeneration}
     }
     function current(item) {
@@ -42,7 +45,8 @@ QtObject {
                 || entry.hostWindow || entry.fullSizeHost
                 || (entry.browser?.navigationGeneration ?? -1) !== item.document) return false
         const row = deck.sessions.get(item.id)
-        return row.target && row.target.url === item.url && row.browserIdentity.hostGeneration === item.host
+        return row.target && row.target.url === item.url && (row.target.workspace || "") === item.workspace
+            && row.browserIdentity.hostGeneration === item.host
     }
     function closeSelected(ids) {
         if (busy || !deck.ready || deck.embeddedConsent || !deck.activeEntry || !ids.length) return false
@@ -89,7 +93,8 @@ QtObject {
             ? !!(anchor && !anchor.retiring && !anchor.closePending && !anchor.hostWindow && !anchor.fullSizeHost
                 && deck.sessions.browserIdentity(job.anchor.id).hostGeneration === job.anchor.host)
             : current(job.anchor)
-        if (!deck.ready || deck.sessions.activeId !== job.activeId || !validKeeper) {
+        if (!deck.ready || deck.sessions.activeId !== job.activeId || !validKeeper
+                || (deck.activeWorkspace || "") !== job.anchor.workspace) {
             batch = null
             return
         }

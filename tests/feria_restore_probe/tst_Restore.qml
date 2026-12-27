@@ -80,6 +80,30 @@ Item {
             verify(scene.deck.restoreSource.some(row => row.url === FixtureUrl + "/old-failed"))
             verify(scene.deck.restoreSource.some(row => row.url === FixtureUrl + "/provider"))
         }
+        function test_workspacesRestoreIndependently() {
+            verify(FeriaAccount.setBrowserPreference("browserStartup", "continue"))
+            create([eligible("/both"), Object.assign(eligible("/both", true), {workspace:"Morning"}),
+                    Object.assign(eligible("/evening"), {workspace:"Evening"})])
+            verify(scene.deck.launchBrowser())
+            tryCompare(scene.deck, "activeWorkspace", "Morning")
+            tryCompare(scene.deck, "unopenedTabCount", 2)
+            tryCompare(scene.deck, "restorableTabCount", 2, 15000)
+            const rows = Sessions.browsers()
+            const main = rows.find(row => !row.target.workspace)
+            verify(main && main.id !== Sessions.activeId)
+            verify(scene.deck.activate(main.id))
+            tryCompare(scene.deck, "activeWorkspace", "")
+            tryCompare(scene.deck, "restorableTabCount", 1, 15000)
+            compare(scene.deck.restoreSource[0].workspace, "Evening")
+            const last = rows.find(row => row.target.workspace === "Evening")
+            verify(scene.deck.activate(last.id))
+            tryCompare(scene.deck, "activeWorkspace", "Evening")
+            tryCompare(scene.deck, "restorableTabCount", 0, 15000)
+            scene.deck.persistTabs()
+            const saved = FeriaAccount.browserTabs
+            compare(saved.length, 3)
+            compare(saved.find(row => row.selected).workspace, "Evening")
+        }
         function test_unchangedPagesCanContinueOnSuccessiveRuns() {
             verify(FeriaAccount.setBrowserPreference("browserStartup", "continue"))
             create([eligible("/same", true)])

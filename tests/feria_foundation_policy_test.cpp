@@ -286,6 +286,67 @@ private slots:
         QVERIFY(store.organizeBrowser(a, false, ""));
         QVERIFY(!target(a).contains("tabGroupColor"));
     }
+    void workspacesKeepTabIdentitiesAndSeparateOrders() {
+        SessionStore store;
+        store.setBrowserProfile("one");
+        QVariantMap tab{{"providerId", "browser"}, {"url", "https://example.org/current"}};
+        const auto a = store.openBrowser(tab, true);
+        const auto b = store.openBrowser(tab, true);
+        const auto c = store.openBrowser(tab, true);
+        const auto d = store.openBrowser(tab, true);
+        auto target = [&](const QString &id) { return store.get(id).value("target").toMap(); };
+        const auto identity = store.browserIdentity(b);
+        QVERIFY(store.groupBrowserTabs({a, b}, "Books", 6));
+        const int revision = store.revision();
+        for (const auto &invalid : QStringList{"   ", "mAin", "Name\nline", "a\u202E", QString(49, 'x')})
+            QVERIFY(!store.moveBrowserTabsToWorkspace({b}, invalid));
+        QVERIFY(!store.moveBrowserTabsToWorkspace({b, "stale"}, "Project"));
+        QVERIFY(!store.moveBrowserTabsToWorkspace({b, b}, "Project"));
+        QCOMPARE(store.revision(), revision);
+        QVERIFY(store.moveBrowserTabsToWorkspace({b, d}, "  Project   A   "));
+        QCOMPARE(store.revision(), revision + 1);
+        QCOMPARE(store.browserIdentity(b), identity);
+        QCOMPARE(store.activeId(), d);
+        QCOMPARE(target(d).value("workspace").toString(), "Project A");
+        QCOMPARE(target(b).value("tabGroupColor").toInt(), 6);
+        QVERIFY(!store.moveBrowserTo(b, a));
+        QVERIFY(!store.groupBrowserTabs({b, a}, "Other", 2));
+        QVERIFY(!store.moveBrowserTabsToWorkspace({d, c}, "Together"));
+        QVERIFY(store.groupBrowserTabs({b}, "Books", 3));
+        QCOMPARE(target(b).value("tabGroupColor").toInt(), 3);
+        QCOMPARE(target(a).value("tabGroupColor").toInt(), 6);
+        QVERIFY(store.moveBrowser(b, 1));
+        QCOMPARE(store.browsers()[1].toMap().value("id").toString(), d);
+        QCOMPARE(store.browsers()[2].toMap().value("id").toString(), c);
+        QVERIFY(store.moveBrowserTabsToWorkspace({a}, "Project A"));
+        QCOMPARE(target(a).value("tabGroupColor").toInt(), 3);
+        QVERIFY(store.moveBrowserTabsToWorkspace({d}, ""));
+        QVERIFY(!target(d).contains("workspace"));
+        tab.insert("workspace", "Project A");
+        QCOMPARE(store.openBrowser(tab), b);
+        tab.insert("privateBrowsing", true);
+        const auto secret = store.openBrowser(tab, true);
+        QVERIFY(!target(secret).contains("workspace"));
+        QVERIFY(!store.moveBrowserTabsToWorkspace({secret}, "Project A"));
+        tab.insert("privateBrowsing", false);
+        tab.insert("providerId", "youtube");
+        const auto provider = store.openBrowser(tab, true);
+        QVERIFY(!target(provider).contains("workspace"));
+        QVERIFY(!store.moveBrowserTabsToWorkspace({c, provider}, "Project A"));
+        QVERIFY(!store.setBrowserHost(store.browserIdentity(a), "desktop:42").isEmpty());
+        QVERIFY(!store.moveBrowserTabsToWorkspace({b, a}, "Hidden"));
+        const auto attempt = store.beginBrowserClose(identity);
+        QVERIFY(!attempt.isEmpty());
+        QVERIFY(!store.moveBrowserTabsToWorkspace({b}, "Hidden"));
+        QVERIFY(store.settleBrowserClose(identity, attempt, true, {}));
+        const auto saved = store.prepareBrowserReopen("browser").value("descriptor").toMap();
+        QCOMPARE(saved.value("workspace").toString(), "Project A");
+        const auto reopened = store.openBrowser(saved, true);
+        QCOMPARE(target(reopened).value("workspace").toString(), "Project A");
+        store.setBrowserProfile("two");
+        QVERIFY(store.browsers().isEmpty());
+        QVERIFY(store.closedBrowserRecords("browser").isEmpty());
+    }
     void tabOrganizationPreservesSessions() {
         SessionStore store;
         store.setBrowserProfile("profile");

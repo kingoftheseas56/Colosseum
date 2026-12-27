@@ -118,9 +118,11 @@ FocusScope {
                 if (row.id === root.sourceId
                         || !!row.target.privateBrowsing !== !!root.sourceEntry.descriptor.privateBrowsing)
                     return false
-                const text = [row.title, row.target.url, row.target.tabGroup].join(" ").toLowerCase()
+                if (!kind && (row.target.workspace || "") !== (root.sourceEntry.workspace || "")) return false
+                const text = [row.title, row.target.url, row.target.tabGroup, row.target.workspace].join(" ").toLowerCase()
                 return query.toLowerCase().split(/\s+/).every(word => text.includes(word))
-            }).map(row => ({url: row.target.url, title: row.title, tabId: row.id})) : []
+            }).map(row => ({url: row.target.url, title: (row.target.workspace ? row.target.workspace + " · " : "")
+                                                 + (row.title || row.target.url), tabId: row.id})) : []
         const groups = [tabs,
             kind === "reading" ? accountStore.searchBrowserBookmarks(query).filter(row => !!row.reading)
                 : ((!kind && settings.suggestBookmarks !== false) || kind === "bookmarks")

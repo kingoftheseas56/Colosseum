@@ -326,6 +326,17 @@ Item {
     }
     Shortcut { sequence: "Ctrl+Shift+PgUp"; enabled: root.browserShortcuts; onActivated: root.controller.browserDeck.sessions.moveBrowser(root.controller.hostSessionId, -1) }
     Shortcut { sequence: "Ctrl+Shift+PgDown"; enabled: root.browserShortcuts; onActivated: root.controller.browserDeck.sessions.moveBrowser(root.controller.hostSessionId, 1) }
+    function showWorkspaces() {
+        if (!tabStrip.workspaceAvailable) return
+        navigationBar.hideAddress()
+        root.optionsOpen = false
+        tabStrip.showWorkspaces()
+    }
+    Shortcut {
+        sequence: "Ctrl+Alt+W"
+        enabled: root.browserShortcuts && tabStrip.workspaceAvailable
+        onActivated: root.showWorkspaces()
+    }
     Shortcut { sequence: "Ctrl+Shift+A"; enabled: root.browserShortcuts; onActivated: browserMenu.searchTabs() }
     Shortcut {
         sequence: "Ctrl+Shift+B"
@@ -947,7 +958,7 @@ Item {
         objectName: "feriaAppBar"
         anchors { left: parent.left; right: parent.right }
         z: 20
-        readonly property bool showTabStrip: tabStrip.records.length > 1 || !!tabStrip.partition.switchTo
+        readonly property bool showTabStrip: tabStrip.records.length > 1 || !!tabStrip.partition.switchTo || !!tabStrip.workspace
             || (root.webTab && !!root.controller.accountStore.browserPreferences.alwaysShowTabs)
         height: (showTabStrip && !root.sideTabs ? 94 : 52) + (bookmarkBar.shown ? 36 : 0)
         y: root.toolbarShown ? 0 : -height

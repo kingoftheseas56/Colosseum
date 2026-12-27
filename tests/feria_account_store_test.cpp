@@ -1060,6 +1060,24 @@ int main(int argc, char **argv) {
               && !manage.removeBrowserBookmark(blocked, a) && manage.browserBookmarks() == beforeBlock,
               "A failed save reports the failure and keeps the bookmarks in memory");
     }
+    {
+        const auto path = temp.filePath("workspaces/account.json");
+        FeriaAccountStore tabs;
+        tabs.setStoragePath(path);
+        QVariantMap page{{"providerId", "browser"}, {"url", "https://example.org/meeting"},
+                         {"workspace", "  Field   notes "}, {"resumeOnOpen", true}};
+        auto bad = page, provider = page, hidden = page;
+        bad.insert("workspace", QVariantList{1});
+        provider.insert("providerId", "youtube");
+        hidden.insert("privateBrowsing", true);
+        check(tabs.saveBrowserTabs({page, bad, provider, hidden}), "Persist regular tabs with optional workspace labels");
+        FeriaAccountStore restart;
+        restart.setStoragePath(path);
+        const auto group = restart.browserTabs();
+        check(group.size() == 3 && group.first().toMap().value("workspace") == "Field notes"
+              && !group[1].toMap().contains("workspace") && !group[2].toMap().contains("workspace"),
+              "Retain normalized workspaces on browser restore only");
+    }
     // The shell's own descriptor: its logo arrives as a url value, not text.
     {
         FeriaAccountStore shellTabs;
