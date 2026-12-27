@@ -1680,6 +1680,7 @@ Item {
                     siteStore: deck.accountStore
                     temporarySettings: !!entry.descriptor.privateBrowsing
                     providerId: entry.descriptor.providerId
+                    requestSlot: providerId === "browser" ? null : servicePrompt
                     readonly property var options: deck.serviceOptions.options(providerId, temporarySettings)
                     appLayout: providerId !== "browser" && options.layout !== false
                     appKeyboard: providerId !== "browser" && options.keyboard !== false
@@ -1713,10 +1714,18 @@ Item {
                         || (entry.hostWindow && entry.hostWindow.visibility === Window.Minimized)
                 }
             }
+            // Keep the actual WebEngine surface below the modal controls.
+            // The slot belongs to this entry so it follows Max and detach.
+            Item {
+                id: servicePrompt
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.top: consentDock.bottom
+                height: Math.max(0, Math.min(parent.height - y, entry.browser?.browserRequests?.serviceHeight || 0))
+            }
             Loader {
                 id: browserLoader
                 anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                anchors.top: consentDock.bottom
+                anchors.top: servicePrompt.bottom
                 active: !entry.creationSuspended && entry.token.length > 0
                     && (entry.descriptor.privateBrowsing
                     ? deck.privateProfile !== null && (!deck.privateProfileRetiring || browserLoader.item !== null)

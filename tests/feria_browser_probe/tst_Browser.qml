@@ -5873,6 +5873,92 @@ Item {
             tryVerify(() => !side.compact)
             return side
         }
+        function test_servicePermissions_data() {
+            return [{tag:"ordinary", temporary:false}, {tag:"private", temporary:true}]
+        }
+        function test_servicePermissions(data) {
+            resize(1160, 640)
+            const id = open("/permissions", data.temporary)
+            const page = deck.activeBrowser, ui = page.browserRequests
+            const generation = page.navigationGeneration
+            const side = enableSidebar()
+            const panel = findChild(ui, "feriaBrowserPermissionDialog")
+            const choice = findChild(ui, "feriaRememberPermission")
+            const cancel = findChild(ui, "feriaRequestCancel")
+            const allow = findChild(ui, "feriaRequestAccept")
+            const label = findChild(ui, "feriaRequestMessage")
+            verify(js(page, `(() => {
+                document.body.innerHTML = '<button style="position:fixed;inset:0;font-size:24px;background:#b2dae9">Check permission</button>';
+                document.querySelector('button').onclick = () => {
+                    window.queryLocalFonts({postscriptNames:["Feria-Permission-Fixture-Nonexistent"]})
+                        .then(() => { window.answered = true });
+                };
+                return window.innerHeight > 0;
+            })()`))
+            function checkBand() {
+                tryVerify(() => ui.serviceHeight > 0 && panel.opened && page.height > 0)
+                tryVerify(() => Math.abs(js(page, "innerHeight") - page.height) < 2)
+                const bottom = cancel.mapToItem(page, 0, cancel.height).y
+                verify(bottom <= 0, "Prompt ends before the website: " + bottom)
+                verify(!label.truncated)
+                compare(page.mapToItem(stage, 0, 0).y, side.y + panel.height)
+                compare(page.width, stage.width - side.width)
+                compare(page.height + panel.height, stage.height - side.y)
+                verify(!choice.checked)
+            }
+            page.Window.window.update()
+            verify(waitForRendering(stage))
+            mouseClick(page)
+            tryCompare(cancel, "activeFocus", true)
+            checkBand()
+            verify(panel.height <= 100)
+            if (!data.temporary) shot("service-permission")
+            resize(600, 460)
+            tryCompare(side, "compact", true)
+            checkBand()
+            if (data.temporary) shot("service-permission-private")
+            mouseClick(data.temporary ? cancel : allow)
+            tryVerify(() => !panel.visible && !ui.current && js(page, "!!window.answered"))
+            compare(ui.serviceHeight, 0)
+            tryCompare(page, "height", stage.height - side.y)
+            tryVerify(() => Math.abs(js(page, "innerHeight") - page.height) < 2)
+            compare(page.navigationGeneration, generation)
+            compare(deck.entries[id].browser, page)
+        }
+        function test_serviceDialogs() {
+            const id = open("/confirm")
+            const page = deck.activeBrowser
+            const ui = page.browserRequests
+            const dialog = findChild(ui, "feriaBrowserPermissionDialog")
+            const accept = findChild(ui, "feriaRequestAccept")
+            const field = findChild(ui, "feriaDialogInput")
+            const initial = page.height
+            let result = null
+            verify(page.evaluateJavaScript("window.prompt('Where to next?', 'Lake')", value => { result = value }))
+            tryCompare(dialog, "opened", true)
+            tryCompare(field, "activeFocus", true)
+            verify(dialog.parent.Window.window === page.Window.window)
+            compare(dialog.height + page.height, initial)
+            verify(accept.mapToItem(page, 0, accept.height).y <= 0)
+            keyClick(Qt.Key_L, Qt.ControlModifier)
+            verify(!findChild(host(), "feriaBrowserAddressPanel").popupOpen)
+            keyClick(Qt.Key_A, Qt.ControlModifier)
+            keyClick("f"); keyClick("o"); keyClick("x")
+            keyClick(Qt.Key_Return)
+            tryCompare(dialog, "visible", false)
+            tryVerify(() => result === "fox")
+            compare(page.height, initial)
+            compare(deck.entries[id].browser, page)
+            enableSidebar()
+            verify(page.evaluateJavaScript("window.confirm('Leave this reading list?')", value => { result = value }))
+            tryCompare(dialog, "opened", true)
+            verify(accept.mapToItem(page, 0, accept.height).y <= 0)
+            keyClick(Qt.Key_Escape)
+            tryCompare(dialog, "visible", false)
+            tryVerify(() => result === false)
+            compare(deck.entries[id].browser, page)
+            compare(ui.serviceHeight, 0)
+        }
         function test_serviceViewport() {
             const id = open("/youtube-example")
             const page = deck.activeBrowser

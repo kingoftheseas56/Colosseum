@@ -93,6 +93,7 @@ WebEngineView {
     readonly property alias pageMenu: contextMenuController
     FeriaContextMenu { id: contextMenuController; browser: browser }
     readonly property alias browserRequests: requestsController
+    property alias requestSlot: requestsController.serviceSlot
     readonly property string screenAccessOrigin: requestsController.screenAccess.allowedOrigin
     readonly property bool screenRequestOpen: requestsController.screenAccess.armed
     signal message(string text)

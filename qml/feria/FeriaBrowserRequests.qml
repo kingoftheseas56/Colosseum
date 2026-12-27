@@ -19,6 +19,8 @@ Item {
     objectName: active ? "feriaActiveBrowserRequests" : ""
     readonly property bool printPromptPending: printTicket !== null
     required property var browser
+    property Item serviceSlot: null
+    readonly property real serviceHeight: serviceSlot && prompt.visible ? Math.ceil(prompt.implicitHeight) : 0
     // A retained view moves between top-level windows. A Popup's own
     // overlay may still belong to the window where the view was created.
     readonly property var ownerWindow: browser ? browser.Window.window : null
@@ -785,16 +787,21 @@ Item {
     Dialog {
         id: prompt
         objectName: "feriaBrowserPermissionDialog"
-        parent: root.ownerWindow?.contentItem || root
+        parent: root.serviceSlot || root.ownerWindow?.contentItem || root
         anchors.centerIn: parent
-        width: Math.min(500, parent ? parent.width - 32 : 500)
-        height: (root.current?.capture || root.reviewingDownload || root.rememberable) && parent
+        readonly property bool compactPermission: !!root.serviceSlot && width >= 840
+            && root.current?.kind === "permission" && !root.current.capture
+        width: root.serviceSlot ? parent.width : Math.min(500, parent ? parent.width - 32 : 500)
+        height: root.serviceSlot ? parent.height
+            : (root.current?.capture || root.reviewingDownload || root.rememberable) && parent
             ? Math.min(implicitHeight, parent.height - 16) : implicitHeight
         modal: true
+        dim: !root.serviceSlot
         closePolicy: Popup.CloseOnEscape
         title: root.promptTitle()
-        background: Rectangle { color: "#202027"; radius: 16; border.color: theme.edge }
+        background: Rectangle { color: "#202027"; radius: root.serviceSlot ? 0 : 16; border.color: theme.edge }
         header: Text {
+            visible: !prompt.compactPermission
             text: prompt.title; textFormat: Text.PlainText
             color: theme.ink; font.family: theme.ui; font.pixelSize: 18
             padding: 18; wrapMode: Text.Wrap
@@ -806,8 +813,10 @@ Item {
             else if (root.fileAccess || root.current?.capture || root.reviewingDownload
                      || root.current?.kind === "permission") refuse.forceActiveFocus()
         }
-        contentItem: ColumnLayout {
-            spacing: 14
+        contentItem: GridLayout {
+            columns: prompt.compactPermission ? 3 : 1
+            rowSpacing: 14
+            columnSpacing: 12
             Text {
                 id: requestMessage
                 objectName: "feriaRequestMessage"
@@ -822,6 +831,7 @@ Item {
             FeriaBrowserCheckBox {
                 id: savePermission
                 objectName: "feriaRememberPermission"
+                Layout.maximumWidth: prompt.compactPermission ? 304 : Number.POSITIVE_INFINITY
                 visible: root.rememberable
                 enabled: !requestMessage.truncated
                 text: root.temporaryPermission ? qsTr("Remember during this private session")
@@ -955,6 +965,7 @@ Item {
             }
             RowLayout {
                 Layout.fillWidth: true
+                Layout.maximumWidth: prompt.compactPermission ? 250 : Number.POSITIVE_INFINITY
                 Account.AccountButton {
                     Layout.fillWidth: true; implicitWidth: 100
                     visible: pinInput.visible
