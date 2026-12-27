@@ -70,6 +70,7 @@ Dialog {
     property var bookmarkRows: []
     property string editReading: ""
     property bool editShortcut: false
+    property bool editSiteWindow: false
     readonly property var shownBookmarks: {
         if (section !== "bookmarks") return []
         const rows = bookmarkRows.filter(row => (!bookmarkTools.folder || row.folder === bookmarkTools.folder)
@@ -217,16 +218,19 @@ Dialog {
         editFolder.text = row.folder || ""
         editReading = row.reading || ""
         editShortcut = row.shortcut === true
+        editSiteWindow = editShortcut && row.siteWindow === true
         editingUrl = String(row.url)
         editTitle.forceActiveFocus()
     }
     function cancelEdit() { editingUrl = ""; editError = "" }
     function saveEdit() {
         var result = accountStore.editBrowserBookmark(rowsGeneration, editingUrl, editAddress.text, editTitle.text,
-                                                      {folder: editFolder.text, reading: editReading, shortcut: editShortcut})
+                                                      {folder: editFolder.text, reading: editReading, shortcut: editShortcut,
+                                                       siteWindow: editShortcut && editSiteWindow})
         if (!result.ok) {
             editError = ({
                 "invalid-url": "Enter a web address, like example.com.",
+                "invalid-window": "Use an HTTPS address outside sign-in pages, or turn off the site window.",
                 "duplicate": "Another bookmark already uses this address.",
                 "not-found": "This bookmark is no longer saved.",
                 "stale-account": "The account changed. Open Bookmarks again."
@@ -852,7 +856,10 @@ Dialog {
                             variant: "tab"
                             selected: root.editShortcut
                             Accessible.name: root.editShortcut ? "Remove new tab shortcut" : "Show shortcut on new tabs"
-                            onClicked: root.editShortcut = !root.editShortcut
+                            onClicked: {
+                                root.editShortcut = !root.editShortcut
+                                if (!root.editShortcut) root.editSiteWindow = false
+                            }
                         }
                     }
                     HubLabel {
@@ -867,6 +874,17 @@ Dialog {
                         spacing: 8
                         HubButton { objectName: "feriaBrowserBookmarkEditSave"; text: "Save"; variant: "primary"; onClicked: root.saveEdit() }
                         HubButton { objectName: "feriaBrowserBookmarkEditCancel"; text: "Cancel"; variant: "link"; onClicked: root.cancelEdit() }
+                        FeriaBrowserCheckBox {
+                            objectName: "feriaBookmarkSiteWindow"
+                            visible: root.providerId === "browser" && !root.privateBrowsing
+                            text: "Open shortcut in its own window"
+                            checked: root.editSiteWindow
+                            Accessible.description: "Adds a regular new tab shortcut for this site in Feria."
+                            onClicked: {
+                                root.editSiteWindow = checked
+                                if (checked) root.editShortcut = true
+                            }
+                        }
                     }
                     Item { Layout.fillHeight: true }
                 }
@@ -898,6 +916,17 @@ Dialog {
                             HubLabel {
                                 Layout.fillWidth: true
                                 text: (modelData.folder ? modelData.folder + "  ·  " : "") + modelData.url
+                            }
+                        }
+                        HubButton {
+                            objectName: "feriaOpenSiteWindow_" + index
+                            visible: modelData.siteWindow === true && !root.privateBrowsing && root.providerId === "browser"
+                            variant: "link"
+                            text: "Window"
+                            Accessible.name: "Open in site window"
+                            onClicked: {
+                                if (root.deck.openSiteWindow(modelData.url, root.rowsGeneration)) root.close()
+                                else root.notify("Couldn't open this site window.")
                             }
                         }
                         HubButton {

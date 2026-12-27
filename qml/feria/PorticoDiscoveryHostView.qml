@@ -907,10 +907,16 @@ Item {
             FeriaBookmarksBar {
                 id: startShortcuts
                 Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: Math.min(Math.max(0, startPage.width - 64), 608, Math.max(1, pinned.length) * 124 - 10)
+                Layout.fillWidth: false
+                Layout.preferredWidth: Math.min(Math.max(0, startPage.width - 64), 608, Math.max(1, pinned.length) * 146 - 10)
                 visible: shown && startPage.height >= 370 && startPage.width >= 530
                 shortcuts: true
                 accountStore: root.newWebTab && !browserMenu.privateBrowsing ? root.controller.accountStore : null
+                onSiteWindowRequested: (url, generation) => {
+                    if (root.newWebTab && !browserMenu.privateBrowsing
+                            && !root.controller.browserDeck.openSiteWindow(url, generation))
+                        root.controller.setToast("Could not open this site window.")
+                }
                 onOpenRequested: (url, newTab) => {
                     if (newTab) root.openAddressInTab(url, false)
                     else root.navigate(url)

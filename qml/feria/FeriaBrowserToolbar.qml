@@ -13,7 +13,8 @@ import ".." as Colosseum
 Item {
     id: root
     property bool compact: false
-    implicitWidth: compact ? 108 : 146
+    property bool siteWindowMode: false
+    implicitWidth: siteWindowMode ? 70 : compact ? 108 : 146
     implicitHeight: 36
     readonly property Item overlay: Overlay.overlay
     property string currentUrl: ""
@@ -77,6 +78,7 @@ Item {
         }
         FeriaPageToolButton {
             objectName: "feriaBrowserForward"
+            visible: !root.siteWindowMode
             iconSource: "../../assets/icons/lucide/arrow-left.svg"; iconRotation: 180
             helpText: "Forward (Alt+Right)"
             enabled: root.canGoForward
@@ -85,6 +87,7 @@ Item {
         }
         FeriaPageToolButton {
             objectName: "feriaBrowserReload"
+            visible: !root.siteWindowMode
             iconSource: root.loading ? "../../assets/icons/reader2/close.svg" : "../../assets/icons/lucide/rotate-cw.svg"
             helpText: root.loading ? "Stop loading" : "Reload (Ctrl+R / F5)"
             enabled: root.browserReady

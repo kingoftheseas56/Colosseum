@@ -144,11 +144,29 @@ int main(int argc, char **argv) {
               {{"shortcut", true}}).value("ok").toBool()
               && library.browserBookmark(second).value("shortcut").toBool()
               && library.browserBookmark(second).value("folder") == "Books/Essays", "Pin a bookmark to new tabs");
+        check(library.browserSiteWindow(generation, second).isEmpty()
+              && !library.editBrowserBookmark(generation, second, second, "A", {{"siteWindow", 1}}).value("ok").toBool(),
+              "Plain shortcuts and non-boolean flags are not site windows");
+        for (const QString &bad : QStringList{"http://insecure.example/", "https://example.com/login",
+                 "https://user@example.com/", "https://example.com/?token=fake"}) {
+            check(library.editBrowserBookmark(generation, second, bad, "A", {{"siteWindow", true}})
+                      .value("reason") == "invalid-window", "Decline insecure and sensitive site windows");
+        }
+        check(library.editBrowserBookmark(generation, second, second, "A <book>", {{"siteWindow", true}})
+                  .value("ok").toBool()
+              && library.browserSiteWindow(generation, second).value("origin") == "https://example.com"
+              && library.browserSiteWindow(generation - 1, second).isEmpty(), "Scope window launches by account");
+        FeriaAccountStore reopened;
+        reopened.setStoragePath(temp.filePath("bookmark-transfer.json"));
+        check(reopened.browserSiteWindow(reopened.browserGeneration(), second).value("url") == second,
+              "Site launch preference survives reload");
         check(!library.editBrowserBookmark(generation, second, second, "A <book>",
               {{"shortcut", "true"}}).value("ok").toBool()
               && library.editBrowserBookmark(generation, second, second, "A <book>",
               {{"shortcut", false}}).value("ok").toBool()
               && !library.browserBookmark(second).contains("shortcut")
+              && library.browserSiteWindow(generation, second).isEmpty()
+              && !library.browserBookmark(second).contains("siteWindow")
               && library.browserBookmark(second).value("reading") == "unread", "Removing a shortcut preserves the bookmark");
         const QVariantList tabs{
             QVariantMap{{"url", saved}}, QVariantMap{{"url", "about:blank"}},

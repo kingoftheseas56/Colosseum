@@ -16,6 +16,7 @@ RowLayout {
     readonly property bool paged: shortcuts && pinned.length > 5
     signal editRequested(var row)
     signal openRequested(string url, bool newTab)
+    signal siteWindowRequested(string url, int generation)
     signal libraryRequested()
     signal readingListRequested()
     spacing: 4
@@ -79,7 +80,15 @@ RowLayout {
             height: bar.shortcuts ? list.height : 30
             text: modelData.title || modelData.url
             topPadding: bar.shortcuts ? 35 : 0
-            Accessible.description: bar.shortcuts ? "Open bookmark. Right-click to edit shortcut." : ""
+            readonly property bool siteWindow: bar.shortcuts && modelData.siteWindow === true
+            Accessible.description: siteWindow ? "Open site window. Middle-click to open a tab. Right-click to edit."
+                : bar.shortcuts ? "Open bookmark. Right-click to edit shortcut." : ""
+            Image {
+                visible: link.siteWindow
+                source: visible ? "../../assets/icons/lucide/picture-in-picture-2.svg" : ""
+                sourceSize.width: 15; sourceSize.height: 15
+                anchors { top: parent.top; right: parent.right; margins: 7 }
+            }
             Text {
                 anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 10 }
                 visible: bar.shortcuts
@@ -88,12 +97,16 @@ RowLayout {
                 font.pixelSize: 22
                 font.weight: Font.DemiBold
                 textFormat: Text.PlainText
-                text: Array.from(String(link.modelData.url || "").replace(/^https?:\/\/(www\.)?/i, ""))[0]?.toUpperCase() || ""
+                text: Array.from(String((link.siteWindow && link.modelData.title) || link.modelData.url || "")
+                    .replace(/^https?:\/\/(www\.)?/i, "").trim())[0]?.toUpperCase() || ""
             }
             ToolTip.visible: hovered
             ToolTip.delay: 500
-            ToolTip.text: String(modelData.url).replace(/&/g, "&amp;").replace(/</g, "&lt;")
-            onClicked: bar.openRequested(modelData.url, false)
+            ToolTip.text: (siteWindow ? "Open in site window · " : "") + String(modelData.url).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+            onClicked: {
+                if (siteWindow) bar.siteWindowRequested(modelData.url, bar.accountStore.browserGeneration)
+                else bar.openRequested(modelData.url, false)
+            }
             onActiveFocusChanged: if (activeFocus) list.positionViewAtIndex(index, ListView.Contain)
             Keys.onMenuPressed: bar.editRequested(modelData)
             TapHandler {

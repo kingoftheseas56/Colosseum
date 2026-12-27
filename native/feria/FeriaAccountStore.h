@@ -70,6 +70,7 @@ public:
     Q_INVOKABLE QVariantList searchBrowserHistory(const QString &query) const;
     Q_INVOKABLE bool isBrowserBookmarked(const QString &url) const;
     Q_INVOKABLE QVariantMap browserBookmark(const QString &url) const;
+    Q_INVOKABLE QVariantMap browserSiteWindow(int generation, const QString &url) const;
     Q_INVOKABLE QVariantMap bookmarkBrowserTabs(int generation, const QVariantList &tabs,
                                                 const QString &folder);
     Q_INVOKABLE QVariantMap importBrowserBookmarks(int generation, const QUrl &file);

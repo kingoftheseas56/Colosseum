@@ -13,13 +13,26 @@ Window {
     required property string sessionId
     property bool dialogWindow: false
     property bool floating: false
+    property var siteApp: ({})
+    readonly property bool siteWindow: !!(siteApp?.url && !floating && !privateMode && !dialogWindow)
+    readonly property bool compactSite: !!(siteWindow && page && page.documentReady && !page.loading
+        && !page.replacementLoadPending && !page.rendererLost && !navigation.addressOpen
+        && page.siteOrigin === siteApp.origin && deck.policy.canReloadAutomatically(page.url))
+    Connections {
+        target: host.siteWindow ? host.deck.accountStore : null
+        function onBrowserBookmarksChanged() {
+            const store = host.deck.accountStore
+            host.siteApp = store.browserSiteWindow(store.browserGeneration, host.siteApp.url)
+        }
+    }
     property bool retiring: false
     property var lease: null
     readonly property var entry: { deck.presentationRevision; return deck.entries[sessionId] || null }
     readonly property alias viewport: viewport
     readonly property alias findPanel: windowFind
     objectName: "feriaDesktopHost"
-    title: (privateMode ? "Private  ·  " : "") + (page && page.title || "Feria")
+    title: compactSite ? siteApp.origin + (siteApp.title ? "  ·  " + siteApp.title : "") + "  ·  Feria"
+        : (privateMode ? "Private  ·  " : "") + (page && page.title || "Feria")
     transientParent: dialogWindow ? deck.Window.window : null
     flags: dialogWindow ? Qt.Dialog : floating ? Qt.Window | Qt.WindowStaysOnTopHint : Qt.Window
     width: 900; height: 700
@@ -51,6 +64,12 @@ Window {
     function command(action, value) {
         if (!live()) return false
         return deck.hostCommand(lease, action, value || "")
+    }
+    function openSiteHome() {
+        if (!siteWindow || !live()) return
+        const store = deck.accountStore
+        const target = store.browserSiteWindow(store.browserGeneration, siteApp.url)
+        if (target.url) navigate(target.url)
     }
     function editAddress(search) {
         if (!live() || fullscreenPage) return
@@ -89,6 +108,8 @@ Window {
         Shortcut { sequences: ["Ctrl+R", "F5"]; onActivated: host.command("reload") }
         Shortcut { sequence: "Alt+Left"; onActivated: host.command("back") }
         Shortcut { sequence: "Alt+Right"; onActivated: host.command("forward") }
+        Shortcut { sequence: "Alt+Home"; enabled: host.siteWindow && !host.fullscreenPage; onActivated: host.openSiteHome() }
+        Shortcut { sequence: "Ctrl+M"; enabled: host.siteWindow; onActivated: if (host.live()) host.deck.toggleTabMute(host.sessionId) }
         Shortcut { sequence: "Ctrl+W"; onActivated: host.command("close") }
         Shortcut { sequence: "Ctrl+Alt+P"; enabled: host.floating && !host.fullscreenPage; onActivated: host.command("attach") }
         Shortcut { sequence: "Ctrl+T"; onActivated: host.newTab("", true) }
@@ -104,13 +125,16 @@ Window {
             Layout.fillWidth: true
             Layout.leftMargin: 8
             Layout.rightMargin: 8
-            Layout.preferredHeight: host.floating ? 42 : 50
+            Layout.preferredHeight: host.floating || host.compactSite ? 42 : 50
             visible: !host.fullscreenPage
             spacing: 8
             FeriaBrowserToolbar {
                 id: navigation
                 visible: !host.floating || addressOpen
                 objectName: "feriaWindowToolbar"
+                siteWindowMode: host.compactSite
+                showHome: host.siteWindow
+                onHomeRequested: host.openSiteHome()
                 deck: host.deck
                 sourceEntry: host.entry
                 sourceBrowser: host.page
@@ -133,7 +157,7 @@ Window {
             }
             FeriaPageToolButton {
                 objectName: "feriaWindowMute"
-                visible: host.floating && !!host.page
+                visible: (host.floating || host.compactSite) && !!host.page
                 iconSource: host.page && host.page.audioMuted
                     ? "../../assets/icons/lucide/volume-x.svg" : "../../assets/icons/lucide/volume-2.svg"
                 helpText: host.page && host.page.audioMuted ? "Unmute tab" : "Mute tab"
@@ -145,7 +169,10 @@ Window {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 implicitHeight: 34
-                text: (host.privateMode ? "Private  ·  " : "") + (navigation.currentUrl || "Search or enter address")
+                text: host.compactSite ? host.siteApp.origin
+                    : (host.privateMode ? "Private  ·  " : "") + (navigation.currentUrl || "Search or enter address")
+                variant: host.compactSite ? "link" : "secondary"
+                Accessible.description: host.compactSite ? "Show the full site address" : "Edit address"
                 Accessible.name: text
                 onClicked: host.editAddress(false)
                 TapHandler {
@@ -166,7 +193,7 @@ Window {
             }
             AccountUi.AccountButton {
                 objectName: "feriaWindowReturn"
-                text: host.floating ? "Return" : "Return to Feria"
+                text: host.floating ? "Return" : host.siteWindow ? "Open in tab" : "Return to Feria"
                 Accessible.name: "Return to Feria"
                 implicitWidth: contentItem.implicitWidth + 24
                 implicitHeight: 34

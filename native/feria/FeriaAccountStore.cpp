@@ -36,6 +36,18 @@ QString typedBrowserUrl(const QString &value) {
     return url.size() > 8192 ? QString() : url;
 }
 
+// A saved site can use a compact origin bar. Keep the regular address bar
+// for insecure pages and sign-in routes. Loopback is useful for local apps.
+bool windowAddress(const QString &address) {
+    const auto text = address.trimmed();
+    const QString full = text.contains("://") ? text : "https://" + text;
+    const QUrl url(full);
+    return !text.isEmpty() && text.size() <= 8192 && !url.authority().contains('@')
+        && !browserUrl(full, true).isEmpty()
+        && (url.scheme() == "https" || url.host() == "localhost"
+            || url.host() == "127.0.0.1" || url.host() == "::1");
+}
+
 QVariantList matchingBrowserRows(const QVariantList &rows, const QString &query, int limit = 0) {
     const auto terms = query.simplified().split(' ', Qt::SkipEmptyParts);
     if (terms.isEmpty()) return limit > 0 ? rows.mid(0, limit) : rows;
@@ -442,6 +454,19 @@ QVariantMap FeriaAccountStore::browserBookmark(const QString &value) const {
     return {};
 }
 
+QVariantMap FeriaAccountStore::browserSiteWindow(int generation, const QString &value) const {
+    if (generation != m_generation || !windowAddress(value)) return {};
+    const auto row = browserBookmark(value);
+    const auto flag = [&row](const char *key) {
+        const auto option = row.value(QLatin1String(key));
+        return option.metaType().id() == QMetaType::Bool && option.toBool();
+    };
+    if (row.value("url").toString() != value || !flag("shortcut") || !flag("siteWindow")) return {};
+    const auto origin = siteOrigin(value);
+    if (origin.isEmpty()) return {};
+    return {{"url", value}, {"origin", origin}, {"title", row.value("title").toString().simplified().left(100)}};
+}
+
 QVariantMap FeriaAccountStore::bookmarkBrowserTabs(int generation, const QVariantList &tabs, const QString &folder) {
     if (generation != m_generation) return {{"ok", false}, {"reason", "stale-account"}};
     return mergeBrowserBookmarks(tabs, true, folder);
@@ -581,8 +606,17 @@ QVariantMap FeriaAccountStore::editBrowserBookmark(int generation, const QString
         const auto shortcut = options.value("shortcut");
         if (shortcut.metaType().id() != QMetaType::Bool) return refused("invalid-shortcut");
         if (shortcut.toBool()) row.insert("shortcut", true);
-        else row.remove("shortcut");
+        else { row.remove("shortcut"); row.remove("siteWindow"); }
     }
+    if (options.contains("siteWindow")) {
+        const auto window = options.value("siteWindow");
+        if (window.metaType().id() != QMetaType::Bool) return refused("invalid-window");
+        if (window.toBool()) row.insert("siteWindow", true);
+        else row.remove("siteWindow");
+    }
+    if (row.value("siteWindow").toBool()
+        && (!row.value("shortcut").toBool() || !windowAddress(newValue) || !windowAddress(url)))
+        return refused("invalid-window");
     row.insert("url", url); row.insert("title", title);
     if (row == rows.at(index).toMap()) return done;
     rows[index] = row;

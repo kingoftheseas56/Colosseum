@@ -598,6 +598,29 @@ Item {
             full.destroy()
         }
     }
+    // A site window is a presentation of a normal regular tab, with a
+    // launch address from a saved bookmark. There is no second cookie jar.
+    function openSiteWindow(url, generation) {
+        if (!ready || generation !== accountStore.browserGeneration || !activeEntry
+                || activeEntry.descriptor.privateBrowsing || activeEntry.descriptor.providerId !== "browser"
+                || activeEntry.closePending || closeQueue.busy || embeddedConsent) return ""
+        const app = accountStore.browserSiteWindow(generation, url)
+        if (!app.url || !app.origin) return ""
+        for (const id of Object.keys(entries)) {
+            const existing = entries[id]
+            if (existing?.hostWindow?.siteApp?.url === app.url && existing.workspace === activeWorkspace
+                    && !existing.closePending && !existing.retiring && existing.hostWindow.live()) {
+                return moveToDesktop(id) ? id : ""
+            }
+        }
+        const id = openWebTab(false, false, app.url)
+        if (!id) return ""
+        if (!moveToDesktop(id, null, false, null, "", false, app)) {
+            activate(id)
+            message(id, "Could not create a site window. Opened a tab instead.")
+        }
+        return id
+    }
     function openDesktopTab(privateMode) {
         const id = openWebTab(!!privateMode, false)
         const entry = id ? entries[id] : null
@@ -637,7 +660,7 @@ Item {
         if (!entry || !entry.hostWindow) return activate(id)
         return moveToDesktop(id)
     }
-    function moveToDesktop(id, geometry, dialogWindow, originatingWindow, originatingScreenName, floating) {
+    function moveToDesktop(id, geometry, dialogWindow, originatingWindow, originatingScreenName, floating, siteApp) {
         var entry = entries[id]
         if (!entry || !entry.browser || entry.retiring || !entry.closeController.canTransfer()) return false
         if (entry.hostWindow) {
@@ -649,6 +672,7 @@ Item {
         }
         if (entry.fullSizeHost && !restoreSession(id)) return false
         var host = desktopHostFactory.createObject(deck, {deck: deck, sessionId: id,
+            siteApp: siteApp || ({}),
             dialogWindow: !!dialogWindow, floating: !!floating && !dialogWindow})
         if (!host) return false
         var origin = originatingWindow || entry.browser.Window.window
