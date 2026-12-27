@@ -398,7 +398,7 @@ Flickable {
             LabelText {
                 Layout.fillWidth: true
                 color: theme.inkDim
-                text: "Some embedded content and cross-site sign-ins may stop working."
+                text: "If embedded content or sign-in stops working, allow third-party cookies for that page in Site information."
             }
             ActionButton {
                 id: clearData

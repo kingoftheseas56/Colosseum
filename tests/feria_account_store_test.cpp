@@ -273,7 +273,9 @@ int main(int argc, char **argv) {
         check(settings.setBrowserPreference("muteSites", true)
               && !settings.setBrowserPreference("muteSites", 1), "Typed sound preference");
         check(settings.setBrowserSite(generation, address, {{"dark", true}, {"zoom", 1.25},
-              {"noImages", false}, {"muteSite", false}}), "set options");
+              {"noImages", false}, {"muteSite", false}, {"blockThirdPartyCookies", false}}), "set options");
+        check(!settings.setBrowserSite(generation, address, {{"blockThirdPartyCookies", "false"}}),
+              "cookie choices are boolean");
         check(!settings.setBrowserSite(generation, address, {{"muteSite", "false"}}), "No text in an audio rule");
         check(!settings.setBrowserSite(generation, address, {{"dark", "true"}}), "typed options only");
         check(!settings.setBrowserSite(generation, address, {{"unknown", true}}), "no arbitrary fields");
@@ -283,6 +285,9 @@ int main(int argc, char **argv) {
         stored.close();
         settings.setStoragePath(path);
         check(settings.browserSites().value(origin).toMap().value("zoom").toDouble() == 1.25, "persist zoom");
+        check(settings.browserSites().value(origin).toMap().value("blockThirdPartyCookies") == false
+              && settings.browserPreferences().value("blockThirdPartyCookies") == true,
+              "cookie allowance overrides the browser default for one site");
         check(settings.browserPreferences().value("noImages") == true
               && settings.browserPreferences().value("noScripts") == true
               && settings.browserSites().value(origin).toMap().contains("noImages")

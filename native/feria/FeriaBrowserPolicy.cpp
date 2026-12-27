@@ -245,20 +245,6 @@ QUrl FeriaBrowserPolicy::omniboxUrl(const QString &text, const QString &searchEn
         ? searchEngine : QStringLiteral("duckduckgo"), term, shortcuts);
 }
 
-bool FeriaBrowserPolicy::setThirdPartyCookieBlocking(QObject *object, bool blocked)
-{
-    auto *profile = qobject_cast<QQuickWebEngineProfile *>(object);
-    if (!profile || !m_runtime->hasProfile(profile)) return false;
-    auto *store = profile->cookieStore();
-    if (!store) return false;
-    // Chromium invokes this on its IO thread. Never touch QML or the account
-    // store here. The engine classifies the request relative to the top site.
-    store->setCookieFilter([blocked](const QWebEngineCookieStore::FilterRequest &request) {
-        return !blocked || !request.thirdParty;
-    });
-    return true;
-}
-
 bool FeriaBrowserPolicy::requestCookieDeletion(QObject *object)
 {
     auto *profile = qobject_cast<QQuickWebEngineProfile *>(object);

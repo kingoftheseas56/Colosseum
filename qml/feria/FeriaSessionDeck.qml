@@ -1181,15 +1181,16 @@ Item {
             profile.filterActive = enabled
             profile.securePages = secure
         } else message("", "Could not apply the network settings for this profile.")
+        const block = prefs.blockThirdPartyCookies === true
+        if (policy.setThirdPartyCookieBlocking(profile, block, sites))
+            profile.cookieFilterActive = block
+        else message("", "Could not apply the cookie settings for this profile.")
     }
     function configureProfile(profile) {
         if (!ready || !profile || !runtime.hasProfile(profile) || profile.accountRoot !== policy.storageRoot)
             return
         configureFilter(profile)
         const prefs = accountStore.browserPreferences || {}
-        const block = !!prefs.blockThirdPartyCookies
-        if (block !== profile.cookieFilterActive && policy.setThirdPartyCookieBlocking(profile, block))
-            profile.cookieFilterActive = block
         const language = prefs.spellLanguage || ""
         if (profile.initialLanguages === null) profile.initialLanguages = profile.httpAcceptLanguage
         const preferred = prefs.siteLanguages || profile.initialLanguages

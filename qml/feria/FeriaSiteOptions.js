@@ -12,11 +12,13 @@ var switches = [
     {key:"hideLocalIPs", label:"Limit WebRTC to public interfaces", on:"Public WebRTC interfaces", off:"Local WebRTC interfaces allowed"},
     {key:"noCanvasRead", label:"Block sites from reading canvas pixels", on:"Canvas reading off", off:"Canvas reading allowed"},
     {key:"noPdf", label:"Download PDFs instead of viewing them", on:"Download PDFs", off:"View PDFs"},
+    {key:"blockThirdPartyCookies", label:"Block third-party cookies and cross-site storage",
+        on:"Third-party cookies blocked", off:"Third-party cookies allowed", privacy:true},
     {key:"allowMultipleDownloads", label:"Allow multiple automatic downloads", on:"Multiple downloads allowed", siteOnly:true},
     {key:"keepAwake", label:"Keep this site active in the background", on:"Always active", siteOnly:true}
 ]
 
-var defaults = switches.filter(rule => !rule.siteOnly && rule.preference !== "stillImages")
+var defaults = switches.filter(rule => !rule.siteOnly && !rule.privacy && rule.preference !== "stillImages")
 var byKey = switches.reduce((table, rule) => { table[rule.key] = rule; return table }, {})
 
 function defaultValue(key, prefs) {

@@ -2,12 +2,14 @@
 #include "FeriaRequestRules.h"
 
 #include <QtWebEngineQuick/QQuickWebEngineProfile>
+#include <QtWebEngineCore/QWebEngineCookieStore>
 #include <QtWebEngineCore/QWebEngineUrlRequestInterceptor>
 #include <QtWebEngineCore/QWebEngineUrlRequestInfo>
 #include <QCache>
 #include <QMap>
 #include <QMutex>
 #include <QReadWriteLock>
+#include <QSharedPointer>
 #include <atomic>
 
 namespace {
@@ -32,6 +34,21 @@ struct ContentRule {
     void add(const QString &origin, const QVariant &value) {
         if (value.metaType().id() == QMetaType::Bool && value.toBool() != blocked)
             exceptions.insert(origin);
+    }
+};
+
+// A single filter callback per profile. Chromium may read it on the IO
+// thread while the UI changes a preference or tears down the last view.
+struct CookieRules {
+    QReadWriteLock lock;
+    ContentRule rule;
+
+    bool allows(const QWebEngineCookieStore::FilterRequest &request) {
+        if (!request.thirdParty) return true;
+        QReadLocker guard(&lock);
+        if (rule.exceptions.isEmpty()) return !rule.blocked;
+        const auto top = FeriaRequestRules::siteOrigin(request.firstPartyUrl);
+        return rule.blocked == rule.exceptions.contains(top);
     }
 };
 
@@ -131,6 +148,7 @@ public:
                 {"refused", m_refused.load(std::memory_order_relaxed)}};
     }
     bool attached = false;
+    QSharedPointer<CookieRules> cookies;
 private:
     bool m_securePages = false;
     ContentRule m_images;
@@ -151,6 +169,35 @@ RequestFilter *profileFilter(QQuickWebEngineProfile *profile)
     return dynamic_cast<RequestFilter *>(profile->findChild<QWebEngineUrlRequestInterceptor *>(
         QStringLiteral("feriaProfileRequestFilter"), Qt::FindDirectChildrenOnly));
 }
+}
+
+bool FeriaBrowserPolicy::setThirdPartyCookieBlocking(QObject *object, bool blocked, const QVariantMap &origins)
+{
+    auto *profile = qobject_cast<QQuickWebEngineProfile *>(object);
+    if (!profile || !m_runtime->hasProfile(profile)) return false;
+    ContentRule next{blocked, {}};
+    for (auto it = origins.cbegin(); it != origins.cend(); ++it) {
+        const auto value = it.value().toMap().value("blockThirdPartyCookies");
+        if (value.isValid() && !it.key().isEmpty() && it.key() == FeriaRequestRules::siteOrigin(QUrl(it.key())))
+            next.add(it.key(), value);
+    }
+    auto *filter = profileFilter(profile);
+    if ((!filter || !filter->cookies) && !next.needed()) return true;
+    if (!filter) filter = new RequestFilter(profile);
+    if (!filter->cookies) {
+        auto *store = profile->cookieStore();
+        if (!store) return false;
+        auto state = QSharedPointer<CookieRules>::create();
+        state->rule = std::move(next);
+        store->setCookieFilter([state](const QWebEngineCookieStore::FilterRequest &request) {
+            return state->allows(request);
+        });
+        filter->cookies = state;
+    } else {
+        QWriteLocker guard(&filter->cookies->lock);
+        filter->cookies->rule = std::move(next);
+    }
+    return true;
 }
 
 bool FeriaBrowserPolicy::configureRequestFilter(QObject *object, bool enabled, const QStringList &extra,

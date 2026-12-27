@@ -2205,6 +2205,71 @@ Item {
             compare(tool("feriaHomePageField").text, site)
             compare(tool("feriaMuteSites").checked, true)
         }
+        function embeddedCookieProbe(page, expected) {
+            const childUrl = FixtureUrl.replace("127.0.0.1", "localhost") + "/cookie-frame"
+            verify(js(page, `(() => {
+                const frame = document.createElement("iframe");
+                window.frameResult = "";
+                window.onmessage = event => {
+                    if (event.source !== frame.contentWindow) return;
+                    window.frameResult = event.data;
+                    frame.remove();
+                };
+                frame.src = "${childUrl}";
+                document.body.appendChild(frame);
+                return true;
+            })()`))
+            let report = ""
+            tryVerify(() => {
+                report = js(page, "window.frameResult")
+                return !!report
+            }, 15000)
+            compare(report, expected ? "true,true" : "false,false")
+            verify(js(page, "document.cookie='top_test=ok; Path=/';document.cookie.includes('top_test=ok')"))
+        }
+        function test_crossSiteCookies() {
+            const page = webPage("/cookie-top")
+            const id = Sessions.activeId
+            const panel = privacy()
+            function change(reset) {
+                panel.showSite()
+                tryCompare(panel, "opened", true)
+                const option = findChild(panel.contentItem, "feriaSite_blockThirdPartyCookies")
+                const inherit = findChild(panel.contentItem, "feriaInherit_blockThirdPartyCookies")
+                const action = reset ? inherit : option
+                verify(action.visible)
+                action.forceActiveFocus()
+                tryCompare(action, "activeFocus", true)
+                keyClick(Qt.Key_Space)
+                tryCompare(inherit, "visible", !reset)
+                panel.close()
+                tryCompare(panel, "visible", false)
+            }
+            embeddedCookieProbe(page, true)
+            verify(FeriaAccount.setBrowserPreference("blockThirdPartyCookies", true))
+            tryCompare(deck.sharedProfile, "cookieFilterActive", true)
+            embeddedCookieProbe(page, false)
+            change(false)
+            compare(FeriaAccount.browserSites[FixtureUrl].blockThirdPartyCookies, false)
+            embeddedCookieProbe(page, true)
+            const temporary = webPage("/private-cookie-top", true)
+            verify(temporary.siteFlag("blockThirdPartyCookies"))
+            embeddedCookieProbe(temporary, false)
+            change(false)
+            embeddedCookieProbe(temporary, true)
+            verify(deck.activate(id))
+            tryCompare(deck, "activeBrowser", page)
+            change(true)
+            embeddedCookieProbe(page, false)
+            verify(!temporary.siteFlag("blockThirdPartyCookies"))
+            verify(FeriaAccount.setBrowserPreference("blockThirdPartyCookies", false))
+            embeddedCookieProbe(page, true)
+            change(false)
+            compare(FeriaAccount.browserSites[FixtureUrl].blockThirdPartyCookies, true)
+            embeddedCookieProbe(page, false)
+            change(true)
+            embeddedCookieProbe(page, true)
+        }
         function test_preferencesAndCookies() {
             const a = open("/prefs")
             const page = deck.activeBrowser

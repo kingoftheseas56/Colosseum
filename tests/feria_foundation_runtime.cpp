@@ -371,6 +371,26 @@ public slots:
                         socket->disconnectFromHost();
                         return;
                     }
+                    if (path == "/cookie-frame") {
+                        // Post only the outcome of this fixture's own writes.
+                        body = R"HTML(<!doctype html><title>Embedded storage</title>
+<script>
+let cookie = false, storage = false;
+try {
+    document.cookie = 'embedded_test=ok; Path=/; Secure; SameSite=None';
+    cookie = document.cookie.includes('embedded_test=ok');
+} catch {}
+try {
+    localStorage.setItem('embedded_test', 'ok');
+    storage = localStorage.getItem('embedded_test') === 'ok';
+} catch {}
+parent.postMessage([cookie, storage].join(','), '*');
+</script>)HTML";
+                        socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\n"
+                            "Connection: close\r\n\r\n" + body);
+                        socket->disconnectFromHost();
+                        return;
+                    }
                     if (path == "/cookie-source") {
                         socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
                                       "Set-Cookie: session_test=on; Path=/; HttpOnly; SameSite=Lax\r\n"
