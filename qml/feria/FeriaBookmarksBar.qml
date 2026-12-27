@@ -20,6 +20,11 @@ RowLayout {
     signal libraryRequested()
     signal readingListRequested()
     signal message(string text)
+    function toggleBar() {
+        if (shortcuts || !accountStore) return
+        if (!accountStore.setBrowserPreference("bookmarksBar", !shown))
+            message("Could not toggle the bookmarks bar.")
+    }
     property var dragFrom: null
     property var dragTo: null
     readonly property int revision: accountStore?.browserBookmarkRevision || 0

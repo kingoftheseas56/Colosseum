@@ -16,6 +16,19 @@ GridLayout {
     readonly property var closeQueue: windowHost ? windowHost.closeQueue : deck?.closeQueue || null
     readonly property string windowId: windowHost?.presentationId || ""
     property bool vertical: false
+    property real frameWidth: 0
+    property real frameHeight: 0
+    property real panelWidth: 0
+    readonly property real sideWidth: Math.max(218, Math.min(306, Math.round(frameWidth * 0.21)))
+    readonly property bool preferSide: frameHeight >= 420 && frameWidth >= 800
+        && frameWidth - panelWidth - sideWidth >= 480 && !!deck?.accountStore?.browserPreferences?.verticalTabs
+    function toggleVertical() {
+        const store = deck?.accountStore
+        if (!store) return
+        const requested = !store.browserPreferences.verticalTabs
+        if (!store.setBrowserPreference("verticalTabs", requested)) message("Could not change the tab layout.")
+        else if (requested && !vertical) message("Tabs move to the left when space allows.")
+    }
     property bool allowHover: true
     columns: vertical ? 1 : (switcher.visible ? 3 : 2)
     readonly property string workspace: windowHost ? ownerEntry?.workspace || "" : deck?.activeWorkspace || ""

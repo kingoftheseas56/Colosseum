@@ -3247,6 +3247,64 @@ Item {
             compare(Sessions.activeId, selected)
             compare(deck.activeBrowser, privatePage)
         }
+        function test_windowLayout() {
+            const desk = detachedPage("/first", false)
+            seedReading()
+            const main = deck.activeEntry
+            const first = desk.entry
+            const second = windowTab(desk, "/reading")
+            const page = second.browser, id = second.sessionId
+            compare(js(page, "window.draft='work';window.draft"), "work")
+            const version = page.navigationGeneration
+            desk.width = 800
+            desk.height = 650
+            const strip = desk.tabStrip
+            const bar = findChild(desk.contentItem, "feriaWindowBookmarks")
+            const list = findChild(bar, "feriaBookmarkBarList")
+            tryVerify(() => !bar.visible && !strip.vertical && page.width === desk.width)
+            page.forceActiveFocus()
+            tryVerify(() => Fixture.focusWindowMatches(desk))
+            keyClick(Qt.Key_V, Qt.ControlModifier | Qt.AltModifier)
+            tryVerify(() => strip.vertical && host().sideTabs && strip.height > 520)
+            tryCompare(page, "width", desk.width - strip.sideWidth)
+            tryVerify(() => Math.abs(js(page, "innerWidth") - page.width) < 2)
+            const before = page.height
+            keyClick(Qt.Key_B, Qt.ControlModifier | Qt.ShiftModifier)
+            tryVerify(() => bar.visible && list.count === 4 && page.height === before - 36)
+            verify(FeriaAccount.browserPreferences.bookmarksBar)
+            tryVerify(() => !!list.itemAtIndex(0) && !!list.itemAtIndex(3))
+            desk.update()
+            verify(waitForRendering(page))
+            if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(page, "window-sidebar.png"))
+            desk.width = 550
+            tryVerify(() => !strip.vertical && strip.height === 36 && page.width === 550)
+            verify(host().sideTabs && bar.visible)
+            desk.width = 800
+            tryVerify(() => strip.vertical && page.width === desk.width - strip.sideWidth)
+            compare(js(page, "window.draft"), "work")
+            compare(page.navigationGeneration, version)
+            waitForRendering(page)
+            mouseClick(list.itemAtIndex(0), 20, 14, Qt.MiddleButton)
+            tryCompare(desk, "tabCount", 3)
+            compare(desk.sessionId, id)
+            const background = strip.records.find(row => row.id !== id && row.id !== first.sessionId)
+            tryVerify(() => String(deck.entries[background.id].browser.url).endsWith("/delta"))
+            mouseClick(findChild(bar, "feriaBookmarkBarReading"))
+            tryVerify(() => desk.actions.library?.opened)
+            compare(desk.actions.library.section, "bookmarks")
+            closeWindowPanel(desk, desk.actions.library)
+            waitForRendering(page)
+            mouseClick(findChild(strip, "feriaStripTab_" + first.sessionId))
+            tryCompare(desk, "sessionId", first.sessionId)
+            mouseClick(list.itemAtIndex(1))
+            tryVerify(() => String(first.browser.url) === FixtureUrl + "/charlie"
+                && first.browser.documentReady && !first.browser.loading, 10000)
+            compare(deck.activeEntry, main)
+            compare(js(page, "window.draft"), "work")
+            keyClick(Qt.Key_B, Qt.ControlModifier | Qt.ShiftModifier)
+            keyClick(Qt.Key_V, Qt.ControlModifier | Qt.AltModifier)
+            tryVerify(() => !bar.visible && !strip.vertical && !host().sideTabs && first.browser.width === desk.width)
+        }
         function test_windowQuickCommands() {
             const desk = detachedPage("/window-commands", false)
             const source = desk.entry, main = deck.activeEntry

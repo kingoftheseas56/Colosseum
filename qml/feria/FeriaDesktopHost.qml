@@ -238,6 +238,8 @@ Window {
         HostKey { sequence: "Ctrl+T"; onActivated: host.newTab("", true) }
         HostKey { sequence: "Ctrl+Shift+W"; onActivated: host.closeWindow() }
         component TabKey: Shortcut { enabled: host.canSwitch; autoRepeat: false }
+        TabKey { sequence: "Ctrl+Shift+B"; onActivated: bookmarks.toggleBar() }
+        TabKey { sequence: "Ctrl+Alt+V"; onActivated: strip.toggleVertical() }
         TabKey { sequences: ["Ctrl+Tab", "Ctrl+PgDown"]; onActivated: host.cycle(1) }
         TabKey { sequences: ["Ctrl+Shift+Tab", "Ctrl+PgUp"]; onActivated: host.cycle(-1) }
         TabKey { sequence: "Ctrl+Shift+PgUp"; onActivated: host.deck.sessions.moveBrowser(host.sessionId, -1) }
@@ -267,32 +269,41 @@ Window {
         HostKey { sequence: "Ctrl+P"; onActivated: if (host.live()) host.page.browserRequests.printPage() }
         HostKey { sequence: "Ctrl+S"; onActivated: if (host.live()) host.page.browserRequests.savePage() }
     }
+    Rectangle {
+        visible: strip.vertical
+        x: strip.sideWidth - 1
+        y: viewport.y
+        height: viewport.height
+        width: 1
+        color: theme.edge
+    }
+    FeriaTabStrip {
+        id: strip
+        objectName: "feriaWindowTabs"
+        readonly property int rowHeight: 36
+        enabled: !host.closingTabs && !host.entry?.closeConsent && !host.entry?.closePending
+        visible: host.tabbed && !host.fullscreenPage && host.width >= 240 && host.height >= 180
+        vertical: visible && preferSide
+        frameWidth: host.width
+        frameHeight: host.height
+        x: 8
+        y: vertical ? viewport.y + 6 : 5
+        width: Math.max(0, (vertical ? sideWidth : host.width) - 16)
+        height: vertical ? Math.max(0, viewport.height - 14) : rowHeight
+        deck: host.deck
+        windowHost: host
+        allowHover: host.canSwitch && !navigation.popupOpen && !host.page?.pageTools?.findOpen
+        onNewRequested: host.newTab("", true)
+        onMessage: text => host.alert(text)
+        onEditRequested: id => {
+            host.actions?.showSection("tabs")
+            host.actions?.library?.showTabActions(id)
+        }
+    }
     ColumnLayout {
         anchors.fill: parent
+        anchors.topMargin: strip.visible && !strip.vertical ? strip.rowHeight + 5 : 0
         spacing: 0
-        FeriaTabStrip {
-            id: strip
-            objectName: "feriaWindowTabs"
-            enabled: !host.closingTabs && !host.entry?.closeConsent && !host.entry?.closePending
-            visible: host.tabbed && !host.fullscreenPage && host.width >= 240 && host.height >= 180
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            Layout.fillHeight: false
-            Layout.preferredHeight: 36
-            Layout.maximumHeight: 36
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            Layout.topMargin: 5
-            deck: host.deck
-            windowHost: host
-            allowHover: host.canSwitch && !navigation.popupOpen && !host.page?.pageTools?.findOpen
-            onNewRequested: host.newTab("", true)
-            onMessage: text => host.alert(text)
-            onEditRequested: id => {
-                host.actions?.showSection("tabs")
-                host.actions?.library?.showTabActions(id)
-            }
-        }
         RowLayout {
             Layout.fillWidth: true
             enabled: !host.closingTabs && !host.entry?.closeConsent && !host.entry?.closePending
@@ -426,6 +437,27 @@ Window {
                 onClicked: host.command("attach")
             }
         }
+        FeriaBookmarksBar {
+            id: bookmarks
+            objectName: "feriaWindowBookmarks"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.preferredHeight: 36
+            Layout.maximumHeight: 36
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            visible: shown && host.tabbed && !host.fullscreenPage && host.width >= 360 && host.height >= 280
+            enabled: host.canSwitch
+            accountStore: host.tabbed ? host.deck.accountStore : null
+            onMessage: text => host.alert(text)
+            onOpenRequested: (url, newTab) => {
+                if (newTab) host.newTab(url, false)
+                else host.navigate(url)
+            }
+            onLibraryRequested: host.actions?.showSection("bookmarks")
+            onReadingListRequested: host.actions?.showSection("reading")
+            onEditRequested: row => host.actions?.editBookmark(row)
+        }
         Text {
             Layout.fillWidth: true
             Layout.leftMargin: 12
@@ -443,6 +475,7 @@ Window {
             id: viewport
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.leftMargin: strip.vertical ? strip.sideWidth : 0
             FeriaFloatingVideo {
                 id: videoSurface
                 hostWindow: host

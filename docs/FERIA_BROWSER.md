@@ -125,7 +125,7 @@ For [multi-tab selection](https://help.vivaldi.com/desktop/tabs/tab-selection/),
 
 Give a group a color when creating it. To recolor it, select the whole group. Ctrl+W closes selected unpinned tabs while the selection is active. If the last page closes, Feria keeps a new tab in the same browsing mode. Choosing to stay on a page with unsaved work stops the remaining closes. Pages already closed stay closed.
 
-To keep tabs on the left, enable **Show tabs on the left** in Settings. The strip moves back to the top automatically in a narrow window or when the library needs the space. Your preference stays saved. Both layouts use the same tabs and support pinning, folding groups and dragging to rearrange them.
+To keep tabs on the left, enable **Show tabs on the left** in Settings or press **Ctrl+Alt+V**. The layout preference and bookmarks bar apply to all tabbed windows. Each window moves its strip back to the top automatically when it is narrow or when the library needs the space. Your preference stays saved. Both layouts support pinning, folding groups and dragging to rearrange tabs.
 
 Ungrouped regular browser tabs pinned across the top use [compact pins like Chrome](https://support.google.com/chrome/answer/2391819?co=GENIE.Platform%3DDesktop&hl=en). You’ll see a site icon or a letter. Hover for the full title. To keep the labels, disable **Use compact pins** in Settings.
 

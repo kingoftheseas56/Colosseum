@@ -349,9 +349,7 @@ Item {
         sequence: "Ctrl+Shift+B"
         enabled: root.browserShortcuts
         onActivated: {
-            const account = root.controller.accountStore
-            if (!account.setBrowserPreference("bookmarksBar", !account.browserPreferences.bookmarksBar))
-                root.controller.setToast("Could not toggle the bookmarks bar.")
+            bookmarkBar.toggleBar()
             root.revealToolbarForAction()
         }
     }
@@ -434,20 +432,12 @@ Item {
     readonly property real chromeHeight: strip.height
     // Use one strip and keep the browser's actual viewport next to it.
     // Prefer the horizontal row when the library needs the available width.
-    readonly property real leftTabWidth: Math.max(218, Math.min(306, Math.round(width * 0.21)))
-    readonly property bool sideTabs: root.webTab && !root.fullScreenActive && strip.showTabStrip
-        && !!root.controller.accountStore.browserPreferences.verticalTabs
-        && root.height >= 420 && root.width >= 800
-        && root.width - siteSidebarSlot.width - root.leftTabWidth >= 480
+    readonly property real leftTabWidth: tabStrip.sideWidth
+    readonly property bool sideTabs: root.webTab && !root.fullScreenActive && strip.showTabStrip && tabStrip.preferSide
     Shortcut {
         sequence: "Ctrl+Alt+V"
         enabled: root.browserShortcuts && root.webTab
-        onActivated: {
-            const store = root.controller.accountStore
-            const requested = !store.browserPreferences.verticalTabs
-            store.setBrowserPreference("verticalTabs", requested)
-            if (requested && !root.sideTabs) root.controller.setToast("Tabs move to the left when space allows.")
-        }
+        onActivated: tabStrip.toggleVertical()
     }
     readonly property real chromeMargin: webTab || width < 800 ? Math.max(10, Math.min(28, Math.round(width / 50)))
         : controller.marginX
@@ -1220,6 +1210,9 @@ Item {
         FeriaTabStrip {
             id: tabStrip
             deck: root.retained ? root.controller.browserDeck : null
+            frameWidth: root.width
+            frameHeight: root.height
+            panelWidth: siteSidebarSlot.width
             visible: strip.showTabStrip
             vertical: root.sideTabs
             allowHover: root.browserShortcuts && !navigationBar.popupOpen && !root.optionsOpen
