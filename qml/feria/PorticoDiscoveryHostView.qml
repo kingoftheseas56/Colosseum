@@ -96,6 +96,12 @@ Item {
         value: readingPane.available
         when: root.embeddedTools
     }
+    Binding {
+        target: root.retained ? root.browserItem : null
+        property: "siteSearchAvailable"
+        value: root.webTab && root.visible && !root.controller.browserSuppressed
+        when: root.embeddedTools
+    }
     function readPage() {
         root.optionsOpen = false
         navigationBar.hideAddress()
@@ -1330,6 +1336,12 @@ Item {
     Connections {
         target: root.browserItem
         function onReadRequested() { if (!root.retained || root.embeddedTools) root.readPage() }
+        function onSiteSearchRequested(proposal) {
+            if (!root.embeddedTools || !root.webTab) return
+            root.optionsOpen = false
+            navigationBar.hideAddress()
+            browserMenu.reviewSiteSearch(proposal)
+        }
         function onShareRequested(address, quote) { if (!root.retained || root.embeddedTools) root.sharePage(address, quote) }
         function onInspectRequested() { if (!root.retained || root.embeddedTools) root.inspect(true) }
         function onViewSourceRequested() { if (!root.retained || root.embeddedTools) root.inspect(false, true) }

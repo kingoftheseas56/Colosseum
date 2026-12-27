@@ -15,6 +15,7 @@ Flickable {
     required property int savedTabCount
     required property string currentUrl
     property bool webSettings: false
+    function reviewSearch(proposal) { if (visible && webSettings) shortcuts.review(proposal) }
     readonly property var startupGroups: webSettings && accountStore ? accountStore.savedBrowserGroups || [] : []
     property int folderGeneration: -1
     property int generation: -1
@@ -213,6 +214,7 @@ Flickable {
                 }
             }
             FeriaSearchSettings {
+                id: shortcuts
                 Layout.fillWidth: true
                 accountStore: settings.accountStore
                 preferences: settings.preferences

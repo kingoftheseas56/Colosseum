@@ -148,6 +148,18 @@ private:
                 "onplaying=\"document.title='Playing'\" onpause=\"document.title='Paused'\" "
                 "onratechange=\"document.title='Speed '+this.playbackRate\" "
                 "src=\"data:audio/wav;base64," + wav.toBase64() + "\"></audio>";
+        } else if (line == "GET /lookup HTTP/1.1") {
+            header += "Content-Type: text/html; charset=utf-8\r\n";
+            body = "<!doctype html><title>Selected passage</title>"
+                "<body style=\"display:grid;place-items:center;margin:0;min-height:100vh;font-size:24px\">"
+                "<p>Lake and shore</p></body>";
+        } else if (line == "GET /find-form HTTP/1.1") {
+            header += "Content-Type: text/html; charset=utf-8\r\n";
+            body = "<!doctype html><title>Book catalogue</title>"
+                "<form action=\"https://127.0.0.1/catalogue?old=data#detail\" method=get>"
+                "<input type=hidden name=token value=other>"
+                "<input style=\"position:fixed;inset:40% 20%;width:60%;height:20%\" "
+                "type=search name=topic value=\"draft words\" aria-label=\"Find a book\"></form>";
         } else if (line == "GET /preferences HTTP/1.1") {
             header += "Content-Type: text/html; charset=utf-8\r\n";
             const bool language = request.toLower().contains("\r\naccept-language: te-in");

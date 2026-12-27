@@ -547,8 +547,8 @@ Item {
                 + " request=" + JSON.stringify(requested))
             compare(requested, rect.selected,
                 "Qt's actual right-click request must retain the selection at its computed rectangle")
-            menuRows(menu, ["feriaPageMenuCopy","feriaPageMenuSearch","feriaPageMenuBack",
-                "feriaPageMenuForward","feriaPageMenuReload"])
+            menuRows(menu, ["feriaPageMenuCopy","feriaPageMenuSearch","feriaPageMenuSearchWith",
+                "feriaPageMenuSearchBeside","feriaPageMenuBack","feriaPageMenuForward","feriaPageMenuReload"])
             verify(menu.entry("feriaPageMenuCopy").enabled)
             menu.cancel()
             menu = menuFor(page, 430, 45)

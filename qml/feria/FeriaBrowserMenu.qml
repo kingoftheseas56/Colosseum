@@ -187,6 +187,14 @@ Dialog {
         savedTabCount = deck ? (typeof deck.restorableCountForProvider === "function"
             ? deck.restorableCountForProvider(providerId) : deck.restorableTabCount) : 0
     }
+    property var pendingSearch: null
+    function reviewSiteSearch(proposal) {
+        if (visible || providerId !== "browser" || privateBrowsing || !proposal
+                || !sourceBrowser?.siteSearchAvailable || proposal.source !== sourceBrowser.siteOrigin) return
+        settingSearch.reset()
+        pendingSearch = proposal
+        openSection("settings")
+    }
     function openSection(nextSection) {
         searchingTabs = false
         tabFilters.reset()
@@ -292,9 +300,12 @@ Dialog {
     }
     onOpened: {
         if (section === "history") historyPage.focusSearch()
+        else if (section === "settings" && pendingSearch && !privateBrowsing
+                && sourceBrowser?.siteOrigin === pendingSearch.source) settingsView.reviewSearch(pendingSearch)
         else if (section === "settings") settingSearch.forceActiveFocus()
         else if (editingUrl) editTitle.forceActiveFocus()
         else if (!bookmarkTools.savingTabs) tabsSection.forceActiveFocus()
+        pendingSearch = null
     }
     onCurrentUrlChanged: {
         if (visible) close()
@@ -313,6 +324,7 @@ Dialog {
         }
     }
     onClosed: {
+        pendingSearch = null
         settingSearch.reset()
         tabFilters.reset()
         tabRows = []

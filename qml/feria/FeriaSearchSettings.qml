@@ -13,6 +13,7 @@ ColumnLayout {
     readonly property var keys: Object.keys(shortcuts).sort()
     property bool expanded: false
     property bool editing: false
+    property bool fromPage: false
     property string original: ""
     property int generation: -1
     property string problem: ""
@@ -22,6 +23,7 @@ ColumnLayout {
     Colosseum.Theme { id: theme }
 
     function edit(key) {
+        fromPage = false
         const row = shortcuts[key]
         original = key
         generation = accountStore.browserGeneration
@@ -33,7 +35,20 @@ ColumnLayout {
         if (key) templateField.forceActiveFocus()
         else keyword.forceActiveFocus()
     }
+    function review(proposal) {
+        expanded = true
+        if (keys.length >= 24) {
+            message("Remove a shortcut to make room for another.")
+            return
+        }
+        edit("")
+        fromPage = true
+        label.text = proposal.host
+        templateField.text = proposal.pattern
+        templateField.cursorPosition = 0
+    }
     function reset() {
+        fromPage = false
         editing = false
         generation = -1
         original = ""
@@ -161,13 +176,15 @@ ColumnLayout {
             onAccepted: pane.save()
         }
         Caption {
-            text: pane.problem || "Replace the search terms with %s. When you press Enter, the address receives your search."
+            text: pane.problem || (pane.fromPage
+                ? "Check the address and choose a keyword. Only the search field is included. %s becomes your search."
+                : "Replace the search terms with %s. When you press Enter, the address receives your search.")
             color: pane.problem ? theme.gold : theme.inkDim
         }
         RowLayout {
             Layout.fillWidth: true
             Item { Layout.fillWidth: true }
-            Action { text: "Cancel"; variant: "link"; onClicked: pane.reset() }
+            Action { objectName: "feriaCancelSiteSearch"; text: "Cancel"; variant: "link"; onClicked: pane.reset() }
             Action { objectName: "feriaSaveSiteSearch"; text: "Save shortcut"; variant: "primary"; onClicked: pane.save() }
         }
     }

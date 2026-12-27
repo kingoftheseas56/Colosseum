@@ -7117,6 +7117,147 @@ Item {
             compare(Sessions.activeId, a)
             dialog.close()
         }
+        function searchForm(page, form, field, extra) {
+            const markup = '<form ' + form + '><input id="box" style="position:fixed;top:60px;left:40px;'
+                + 'width:200px;height:38px" ' + field + ' value="draft words">'
+                + '<input type="hidden" name="getAttribute" value="other"><input type="hidden" name="token" value="private">'
+                + (extra || "") + '</form>'
+            verify(js(page, "document.body.innerHTML=" + JSON.stringify(markup) + ";"
+                + "document.getElementById('box').focus();true"))
+            page.forceActiveFocus()
+            waitForRendering(page)
+            mouseClick(page, Math.round(154 * page.zoomFactor), Math.round(78 * page.zoomFactor), Qt.RightButton)
+            tryCompare(page.pageMenu, "opened", true)
+            verify(page.pageMenu.isEditable)
+            return page.pageMenu.entry("feriaPageMenuAddSearch")
+        }
+        function test_offerSearchFromField_data() {
+            return [{tag:"regular",window:false}, {tag:"window",window:true}]
+        }
+        function test_offerSearchFromField(data) {
+            const desk = data.window ? detachedPage("/books", false) : null
+            const page = desk ? desk.page : webPage("/books")
+            tryCompare(page, "siteSearchAvailable", true)
+            if (!desk) { page.zoomFactor = 1.5; tryCompare(page, "zoomFactor", 1.5) }
+            const item = searchForm(page, 'method="GET" action="https://127.0.0.1/catalogue?old=data#detail"',
+                'type="search" name="topic"')
+            tryVerify(() => item.visible && item.enabled)
+            const candidate = page.pageMenu.searchProposal
+            compare(candidate.pattern, "https://127.0.0.1/catalogue?topic=%s")
+            compare(candidate.host, "127.0.0.1")
+            if (desk) desk.update()
+            waitForRendering(page)
+            mouseClick(item)
+            tryVerify(() => desk ? !!desk.actions?.library?.opened : menu().opened)
+            const library = desk ? desk.actions.library : menu()
+            compare(library.section, "settings")
+            verify(desk ? !menu().visible : true)
+            function field(name) { return findChild(library.contentItem, "feriaSearch" + name) }
+            tryVerify(() => field("Keyword").activeFocus)
+            compare(field("Name").text, candidate.host)
+            compare(field("Url").text, candidate.pattern)
+            compare(field("Keyword").text, "")
+            for (const letter of "books") keyClick(letter)
+            waitForRendering(page)
+            verify(!FeriaAccount.browserPreferences.siteSearches?.books)
+            if (desk) {
+                mouseClick(findChild(library.contentItem, "feriaCancelSiteSearch"))
+                tryVerify(() => !field("Keyword").visible)
+                verify(!FeriaAccount.browserPreferences.siteSearches?.books)
+            } else {
+                shot("site-search-review")
+                mouseClick(findChild(library.contentItem, "feriaSaveSiteSearch"))
+                tryVerify(() => !!FeriaAccount.browserPreferences.siteSearches?.books)
+                compare(deck.resolveAddress("@books apples + pears").replace(/ /g, "%20"),
+                        "https://127.0.0.1/catalogue?topic=apples%20%2B%20pears")
+            }
+            library.close()
+            tryCompare(library, "visible", false)
+            compare(String(page.url), FixtureUrl + "/books")
+            compare(js(page, "document.getElementById('box').value"), "draft words")
+        }
+        function test_skipUnsafeSearchFields() {
+            const page = webPage("/forms")
+            const get = 'action="https://127.0.0.1/search"'
+            const text = 'name="q"'
+            const box = 'type="search" name="q"'
+            for (const row of [[get + ' method="post"',box], [get, text,'<input type=password>'],
+                    ['action="/find"', box], ['action="https://example.org/find"',box],
+                    [get,'type="password" name="q"'],[get,'name="name"'],[get,box+' autocomplete="username"'],
+                    [get,'type="search" name="token"']]) {
+                const item = searchForm(page, row[0], row[1], row[2])
+                tryCompare(page, "pendingJavaScript", 0)
+                verify(!item.visible && !item.enabled, String(row))
+                page.pageMenu.cancel()
+                tryCompare(page.pageMenu, "visible", false)
+            }
+            const action = searchForm(page, get, text)
+            tryVerify(() => action.enabled)
+            page.pageMenu.cancel()
+            action.triggered()
+            verify(!menu().visible)
+            const temporary = webPage("/forms", true)
+            const privateAction = searchForm(temporary, get, box)
+            tryCompare(temporary, "pendingJavaScript", 0)
+            verify(!privateAction.visible && !privateAction.enabled)
+            temporary.pageMenu.cancel()
+        }
+        function test_lookupSelection_data() {
+            return [{tag:"choose",beside:false},{tag:"split-private",beside:true}]
+        }
+        function test_lookupSelection(data) {
+            // Both destinations are loopback placeholders on a browser-blocked
+            // port. Verify the request and its target, never submit to a service.
+            const endpoint = "https://127.0.0.1:1/"
+            for (const key of ["localbook", "localmap"])
+                verify(FeriaAccount.setBrowserShortcut(FeriaAccount.browserGeneration, key, key, endpoint + key + "?q=%s"))
+            verify(FeriaAccount.setBrowserPreference("searchEngine", "localbook"))
+            const page = webPage("/lookup", data.beside)
+            const original = Sessions.activeId
+            const point = js(page, "(function() { document.body.innerHTML = '<p>Lake + shore</p>';"
+                + "const r=document.createRange(); r.selectNodeContents(document.querySelector('p'));"
+                + "const s=getSelection(); s.removeAllRanges(); s.addRange(r);"
+                + "const box=r.getBoundingClientRect(); return {x:box.x+10,y:box.y+box.height/2} })()")
+            waitForRendering(page)
+            mouseClick(page, Math.round(point.x), Math.round(point.y), Qt.RightButton)
+            const popup = page.pageMenu
+            tryCompare(popup, "opened", true)
+            compare(popup.selectedText, "Lake + shore")
+            verify(popup.entry("feriaPageMenuSearch").text.includes("localbook"))
+            verify(popup.entry("feriaPageMenuSearchBeside").visible)
+            const providers = popup.entry("feriaPageMenuSearchWith")
+            verify(providers && providers.visible && providers.enabled)
+            waitForRendering(page)
+            if (data.beside) {
+                mouseClick(popup.entry("feriaPageMenuSearchBeside"))
+                tryCompare(deck.splitView, "showing", true)
+                compare(Sessions.activeId, original)
+                compare(deck.splitView.second.browser.profile, page.profile)
+                verify(page.profile.offTheRecord)
+            } else {
+                mouseClick(providers)
+                tryCompare(providers.subMenu, "opened", true)
+                const choice = findChild(providers.subMenu.contentItem, "feriaSearchWith_localmap")
+                tryVerify(() => choice?.visible && choice.enabled)
+                compare(Sessions.browsers().length, 1)
+                waitForRendering(page)
+                shot("search-selected-engine")
+                mouseClick(choice)
+                tryVerify(() => Sessions.activeId !== original)
+                verify(!page.profile.offTheRecord)
+            }
+            tryCompare(popup, "visible", false)
+            compare(Sessions.browsers().length, 2)
+            const target = Sessions.browsers().find(row => row.id !== original)
+            compare(String(target.target.url).replace(/ /g, "%20"), endpoint + (data.beside ? "localbook" : "localmap") + "?q=Lake%20%2B%20shore")
+            compare(FeriaAccount.browserPreferences.searchEngine, "localbook")
+            // A shortcut removed in another window cannot fall back to sending
+            // selected text to the default engine.
+            const count = Sessions.browsers().length
+            verify(FeriaAccount.setBrowserShortcut(FeriaAccount.browserGeneration, "localmap", "", ""))
+            deck.activeBrowser.searchSelectionRequested("another lookup", "localmap", false)
+            compare(Sessions.browsers().length, count)
+        }
         function test_siteSearchAndForgetSuggestion() {
             const first = open("/forget-this")
             const second = open("/selected")

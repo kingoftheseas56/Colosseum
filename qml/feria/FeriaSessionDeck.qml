@@ -445,8 +445,8 @@ Item {
         return {text: String(text || ""), searchEngine: searchEngine || prefs.searchEngine || "duckduckgo",
                 siteSearches: prefs.siteSearches || {}}
     }
-    function resolveAddress(text) {
-        const args = addressArguments(text)
+    function resolveAddress(text, searchEngine) {
+        const args = addressArguments(text, searchEngine)
         return String(policy.omniboxUrl(args.text, args.searchEngine, args.siteSearches))
     }
     function navigateInput(id, text, searchEngine) {
@@ -1732,10 +1732,16 @@ Item {
                     if (entry.reopenRecordId) entry.rollbackReopen(entry.reopenRecordId)
                 }
                 function onTabRequested(request) { deck.openWindow(entry.sessionId, request) }
-                function onSearchSelectionRequested(query) {
-                    if (!deck.currentCommandSource(entry) || !query.trim()) return
-                    const url = deck.resolveAddress("? " + query)
-                    if (url) deck.openWebTab(!!entry.descriptor.privateBrowsing, true, url, entry.workspace, entry.hostWindow)
+                function onSearchSelectionRequested(query, engine, beside) {
+                    if (!deck.currentCommandSource(entry) || !query.trim() || query.length > 1500) return
+                    // Recheck the chosen provider. If another window removed
+                    // it, never silently send the selection to the default.
+                    if (engine && !Array.from(deck.accountStore.browserSearchEngines || [])
+                            .some(item => item.key === engine)) return
+                    const url = deck.resolveAddress("? " + query.replace(/\s+/g, " "), engine)
+                    if (!url) return
+                    if (beside) split.openLink(entry, url)
+                    else deck.openWebTab(!!entry.descriptor.privateBrowsing, true, url, entry.workspace, entry.hostWindow)
                 }
                 function onSplitLinkRequested(linkUrl) { split.openLink(entry, linkUrl) }
                 function onLinkTabRequested(linkUrl, makePrivate) {

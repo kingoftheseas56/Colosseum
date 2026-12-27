@@ -39,7 +39,7 @@ Item {
         page.pageTools.closeFind(false)
         return true
     }
-    function showSection(section) {
+    function showSection(section, proposal) {
         if (!prepare()) return
         // A site can request a very small initial window. Keep the shared
         // dialogs usable when the user asks for a full library in it.
@@ -49,6 +49,7 @@ Item {
         const menu = library
         if (!menu) return
         if (section === "search") menu.searchTabs()
+        else if (section === "site-search") menu.reviewSiteSearch(proposal)
         else if (section === "reading") menu.openReadingList()
         else if (section === "all") menu.bookmarkTabs()
         else if (section === "bookmark") {
@@ -183,12 +184,14 @@ Item {
         when: !!tools.page && (tools.inLibrary || tools.inDownloads || privacy.visible || media.visible || tasks.visible)
     }
     Binding { target: tools.page; property: "readerAvailable"; value: reader.available; when: !!tools.page }
+    Binding { target: tools.page; property: "siteSearchAvailable"; value: tools.available; when: !!tools.page }
     Binding { target: tools.page; property: "shareAvailable"; value: share.available; when: !!tools.page }
     Binding { target: tools.page; property: "inspectorAvailable"; value: tools.canInspect; when: !!tools.page }
     Connections {
         target: tools.page
         function onOptionsRequested() { tools.showSection("tabs") }
         function onReadRequested() { tools.read() }
+        function onSiteSearchRequested(proposal) { tools.showSection("site-search", proposal) }
         function onShareRequested(address, quote) { tools.sharePage(address, quote) }
         function onInspectRequested() { tools.inspect(true) }
         function onViewSourceRequested() { tools.inspect(false, true) }

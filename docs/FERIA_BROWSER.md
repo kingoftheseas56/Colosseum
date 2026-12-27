@@ -74,6 +74,12 @@ Drag to crop. Use the arrow keys to move a selection, Shift with arrows to resiz
 
 Choose a default search engine in Settings. Under site search, give a site a keyword and an HTTPS address such as `https://example.org/search?q=%s`. Type `@example moon rocks` with a keyword of `example` and press Enter to send those words to the site. Suggestions come from local data.
 
+You can also [start with a search box](https://help.vivaldi.com/desktop/tools/search/) in a regular tab. Right-click the field, choose **Add site search…**, check the address, give it a keyword and choose **Save shortcut**. The suggestion uses only the search field name and an HTTPS destination on the same host. The search terms, other form fields, old query and fragment stay out. For forms that need extra fields, edit the suggested address before saving.
+
+Feria checks a field only when you open its menu. It supports [GET forms](https://www.chromium.org/tab-to-search/) in the main page when JavaScript is enabled. Private tabs, frames, password forms and POST forms are excluded. A page using HTTP must explicitly offer an HTTPS action on its own host. You can still add a shortcut manually in Settings.
+
+Highlight a passage and right-click it to search with your default engine. **Search with** lets you [choose a different provider](https://help.vivaldi.com/desktop/tools/search/) for a single search, including a saved shortcut. **Search in split view** opens the default search next to the original tab in the main browser. Your selection goes to the chosen site, including in private browsing.
+
 Click the address or press **Ctrl+L** to edit it in place. When a matching hostname appears in lighter text, press Tab or Right to complete it. This fills only the host, leaving out paths and queries. Type `@` for a list of local searches and site shortcuts. Use the arrows and Enter to choose one, or type a few letters and press Tab. A site search only leaves the device when you submit your terms.
 
 Under **Settings → Address suggestions**, choose whether open tabs, bookmarks and history appear while typing. You can always request a list explicitly with its `@` keyword. Private browsing never suggests regular history. These choices follow [Vivaldi’s address field options](https://help.vivaldi.com/desktop/navigation/address-field/).

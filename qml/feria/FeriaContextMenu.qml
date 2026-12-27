@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtWebEngine
+import "FeriaSiteSearch.js" as SiteSearch
 
 // Browser-owned menu. A context snapshot never stores Qt's ephemeral request
 // object; all contextual actions go back through the originating WebEngineView.
@@ -41,6 +42,12 @@ FeriaMenu {
     property string imageAddress: ""
     property real hitX: 0
     property real hitY: 0
+    property var searchProposal: null
+    readonly property bool canSearch: hasSelection && selectedText.length > 0 && selectedText.length <= 1500
+    readonly property var engines: canSearch ? Array.from(browser?.siteStore?.browserSearchEngines || []) : []
+    readonly property var primaryEngine: engines.find(row => row.key === browser?.siteStore?.browserPreferences?.searchEngine)
+        || engines[0] || null
+    property Item engineItem: null
 
     onClosed: {
         // MenuItem.onTriggered runs during close; invalidate afterwards, not
@@ -51,6 +58,7 @@ FeriaMenu {
                 pageMenu.contextActive = false
                 pageMenu.corrections = []
                 pageMenu.selectedText = ""
+                pageMenu.searchProposal = null
                 pageMenu.linkAddress = ""
                 pageMenu.imageAddress = ""
             }
@@ -64,7 +72,25 @@ FeriaMenu {
     }
     function cancel() {
         contextActive = false
+        searchProposal = null
         if (visible) close()
+    }
+    function canAddSearch() {
+        return live() && isEditable && browser.siteSearchAvailable && browser.providerId === "browser"
+            && !browser.temporarySettings && !browser.fullScreenActive && !browser.secondaryPane
+            && !!browser.siteOrigin && browser.documentReady && !browser.loading
+            && browser.settings.javascriptEnabled && !browser.replacementLoadPending
+    }
+    function offerSiteSearch() {
+        if (!canAddSearch()) return
+        const serial = contextSerial
+        const zoom = browser.zoomFactor
+        const script = SiteSearch.probe(hitX / zoom, hitY / zoom)
+        browser.evaluateJavaScript(script, function(result) {
+            if (!result || serial !== pageMenu.contextSerial || !pageMenu.visible
+                    || !pageMenu.canAddSearch() || pageMenu.browser.siteOrigin !== result.source) return
+            pageMenu.searchProposal = result
+        }, WebEngineScript.ApplicationWorld)
     }
     function openForRequest(request) {
         cancel()
@@ -96,6 +122,7 @@ FeriaMenu {
         // popup() without coordinates uses the mouse cursor, which is wrong
         // for keyboard and programmatically requested context positions.
         popup(hitX, hitY)
+        offerSiteSearch()
     }
     // Page-dependent actions may take a layout pass to become visible. Qt
     // clamps to the window by default, which could cover an adjacent pane.
@@ -120,6 +147,12 @@ FeriaMenu {
         browser.triggerWebAction(action)
         close()
     }
+    function searchSelection(engine, beside) {
+        if (!live() || !canSearch || (beside && !browser.canSplitLink)) return
+        const query = selectedText
+        cancel()
+        browser.searchSelectionRequested(query, engine, beside)
+    }
     function navigate(direction) {
         if (!live()) return
         contextActive = false
@@ -142,7 +175,8 @@ FeriaMenu {
             openImage, saveImage, imagePixels, copyImage, playMedia, muteMedia, loopMedia,
             controlsMedia, saveMedia, copyMedia, spelling0, spelling1, spelling2,
             undoEdit, redoEdit, cutText, copyText,
-            readText, searchText, share, pasteText, plainPaste, selectAll, back, forward, reload, viewSource, inspect]
+            readText, searchText, engineItem, searchBeside, share, pasteText, plainPaste, selectAll,
+            back, forward, reload, viewSource, inspect, addSearch].filter(item => !!item)
     }
     function visibleEntries() {
         return entries().filter(function(item) { return item.visible })
@@ -366,14 +400,41 @@ FeriaMenu {
     PageAction {
         id: searchText
         objectName: "feriaPageMenuSearch"
-        text: "Search the web for selection"
-        visible: pageMenu.hasSelection && pageMenu.selectedText.length <= 1500
-        onTriggered: {
-            if (!pageMenu.live()) return
-            const query = pageMenu.selectedText
-            pageMenu.cancel()
-            pageMenu.browser.searchSelectionRequested(query)
+        text: pageMenu.primaryEngine ? "Search " + pageMenu.primaryEngine.label : "Search the web for selection"
+        visible: pageMenu.canSearch
+        onTriggered: pageMenu.searchSelection(pageMenu.primaryEngine?.key || "", false)
+    }
+    // Qt owns opening, cascading and keyboard traversal of this submenu.
+    delegate: FeriaMenuAction {
+        objectName: "feriaPageMenuSearchWith"
+        colors: pageMenu.menuColors
+        visible: pageMenu.canSearch && pageMenu.engines.length > 1
+        enabled: visible
+        Component.onCompleted: pageMenu.engineItem = this
+    }
+    FeriaMenu {
+        id: engineMenu
+        title: "Search with"
+        height: Math.min(implicitHeight, Math.max(80, (pageMenu.browser?.height || 0) - 2 * margins), 430)
+        Instantiator {
+            model: pageMenu.engines
+            delegate: FeriaMenuAction {
+                required property var modelData
+                objectName: "feriaSearchWith_" + modelData.key
+                colors: engineMenu.menuColors
+                text: modelData.label
+                onTriggered: pageMenu.searchSelection(modelData.key, false)
+            }
+            onObjectAdded: (index, item) => engineMenu.insertItem(index, item)
+            onObjectRemoved: (index, item) => engineMenu.removeItem(item)
         }
+    }
+    PageAction {
+        id: searchBeside
+        objectName: "feriaPageMenuSearchBeside"
+        text: "Search in split view"
+        visible: pageMenu.canSearch && !!pageMenu.browser?.canSplitLink
+        onTriggered: pageMenu.searchSelection(pageMenu.primaryEngine?.key || "", true)
     }
     PageAction {
         id: share
@@ -463,6 +524,18 @@ FeriaMenu {
             if (!pageMenu.live() || !visible) return
             pageMenu.cancel()
             pageMenu.browser.inspectRequested()
+        }
+    }
+    PageAction {
+        id: addSearch
+        objectName: "feriaPageMenuAddSearch"
+        text: "Add site search…"
+        visible: !!pageMenu.searchProposal && pageMenu.canAddSearch()
+        onTriggered: {
+            const proposal = pageMenu.searchProposal
+            if (!proposal || !pageMenu.canAddSearch() || proposal.source !== pageMenu.browser.siteOrigin) return
+            pageMenu.cancel()
+            pageMenu.browser.siteSearchRequested(proposal)
         }
     }
 }

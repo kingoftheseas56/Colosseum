@@ -97,7 +97,9 @@ WebEngineView {
     signal message(string text)
     signal tabRequested(var request)
     signal imageTabRequested(string imageUrl)
-    signal searchSelectionRequested(string query)
+    signal searchSelectionRequested(string query, string engine, bool beside)
+    property bool siteSearchAvailable: false
+    signal siteSearchRequested(var proposal)
     property bool readerAvailable: false
     property bool shareAvailable: false
     signal shareRequested(string address, string quote)
