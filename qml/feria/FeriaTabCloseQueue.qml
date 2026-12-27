@@ -63,6 +63,8 @@ QtObject {
                     || !!row.target.privateBrowsing !== !!target.privateBrowsing) return false
             if (kind === "others") return true
             if (kind === "selected") return group.includes(row.id)
+            if (kind === "serviceGroup") return group.ids.includes(row.id)
+                && row.target.providerId === group.provider && row.target.tabGroup === group.name
             if (kind === "group") return !!group && row.target.tabGroup === group
                 && row.target.providerId === "browser"
             if (kind === "right") return index > anchor
@@ -92,16 +94,22 @@ QtObject {
         return row.target && row.target.url === item.url && (row.target.workspace || "") === item.workspace
             && row.browserIdentity.hostGeneration === item.host
     }
-    function closeSelected(ids) {
+    function closeSelected(ids, service) {
         if (busy || !deck.ready || deck.embeddedConsent || !deck.activeEntry || !ids.length) return false
         const privateMode = !!deck.activeEntry.descriptor.privateBrowsing
         const rows = available().filter(row => !!row.target.privateBrowsing === privateMode)
         const selected = rows.filter(row => ids.includes(row.id) && !row.target.pinned)
         if (!selected.length || rows.filter(row => ids.includes(row.id)).length !== ids.length) return false
+        if (service && (!service.name || !service.provider || service.provider === "browser"
+                || selected.some(row => row.target.providerId !== service.provider
+                    || row.target.tabGroup !== service.name))) return false
         const remaining = rows.filter(row => !ids.includes(row.id) || row.target.pinned)
         const keep = remaining.find(row => row.id === deck.sessions.activeId) || remaining[0]
         const id = keep ? keep.id : deck.openWebTab(privateMode, true)
-        return !!id && start(id, "selected", ids.slice())
+        if (!id) return false
+        if (service) return start(id, "serviceGroup",
+            {ids: ids.slice(), provider: service.provider, name: service.name})
+        return start(id, "selected", ids.slice())
     }
     function closeGroup(name) {
         if (!name || busy || !deck.ready || deck.embeddedConsent || !deck.activeEntry
@@ -132,8 +140,9 @@ QtObject {
         // An explicitly selected set does not depend on the *document* in
         // the surviving tab. A new blank or deferred keeper can start loading
         // while we wait for the first close. Every target still must match.
-        const anchor = job.kind === "selected" ? deck.entries[job.anchor.id] : null
-        const validKeeper = job.kind === "selected"
+        const explicit = job.kind === "selected" || job.kind === "serviceGroup"
+        const anchor = explicit ? deck.entries[job.anchor.id] : null
+        const validKeeper = explicit
             ? !!(anchor && !anchor.retiring && !anchor.closePending && !anchor.hostWindow && !anchor.fullSizeHost
                 && deck.sessions.browserIdentity(job.anchor.id).hostGeneration === job.anchor.host)
             : current(job.anchor)

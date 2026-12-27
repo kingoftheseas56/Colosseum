@@ -41,6 +41,43 @@ function workspaces(rows) {
     return Array.from(byName.values()).sort((a, b) => a.label.localeCompare(b.label))
 }
 
+// The caller has already partitioned embedded spaces by service, workspace
+// and privacy. A saved address represents at most one live space. Opening
+// two copies must leave both individually selectable and closeable.
+function serviceRows(spaces, pins, active, folded) {
+    const matching = new Map()
+    for (const space of spaces) {
+        const url = space.target.url
+        if (!matching.has(url) || space.id === active) matching.set(url, space)
+    }
+    const rows = [], represented = new Set()
+    for (const pin of pins) {
+        const live = matching.get(pin.url)
+        if (live) represented.add(live.id)
+        rows.push({kind: "pin", id: live ? live.id : "", url: pin.url,
+                   title: pin.title || pin.url, group: live?.target.tabGroup || ""})
+    }
+    const folders = new Map(), loose = []
+    for (const space of spaces) {
+        if (represented.has(space.id)) continue
+        const group = space.target.tabGroup || ""
+        const row = {kind: "space", id: space.id, title: space.title || space.target.url,
+                     url: space.target.url, pinned: !!space.target.pinned, group}
+        if (!group) loose.push(row)
+        else {
+            if (!folders.has(group)) folders.set(group, [])
+            folders.get(group).push(row)
+        }
+    }
+    for (const [group, children] of folders) {
+        const ids = children.map(row => row.id)
+        const collapsed = folded.includes(group)
+        rows.push({kind: "group", id: "", title: group, url: "", group, ids, collapsed})
+        if (!collapsed) rows.push(...children)
+    }
+    return rows.concat(loose)
+}
+
 function groups(rows, active) {
     const result = {}
     for (const row of rows) {

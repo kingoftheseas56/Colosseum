@@ -4091,6 +4091,366 @@ Item {
             verify(!r.read())
             compare(r.article, "")
         }
+        function serviceSidebar() { return findChild(host(), "feriaServiceSidebar") }
+        function serviceControl(name) {
+            const item = findChild(serviceSidebar(), "feria" + name)
+            verify(!!item, "Missing service control " + name)
+            return item
+        }
+        function serviceClick(name, button) {
+            tryVerify(() => {
+                const item = findChild(serviceSidebar(), "feria" + name)
+                return !!item && item.visible && item.enabled && item.width > 0 && item.height > 0
+            },
+                      5000, "Service action unavailable " + name)
+            // Static controls do not necessarily schedule another frame.
+            stage.Window.window.update()
+            verify(waitForRendering(stage), "Render service action " + name)
+            const item = serviceControl(name)
+            mouseClick(item, item.width / 2, item.height / 2, button || Qt.LeftButton)
+        }
+        function enableSidebar() {
+            const side = serviceSidebar()
+            verify(side.available)
+            if (!side.visible) keyClick(Qt.Key_B, Qt.ControlModifier | Qt.AltModifier)
+            tryVerify(() => side.visible && side.working && host().toolbarShown)
+            tryCompare(findChild(host(), "feriaAppBar"), "y", 0)
+            if (side.compact && host().width >= 660) serviceClick("ServiceCollapse")
+            tryVerify(() => !side.compact)
+            return side
+        }
+        function test_serviceViewport() {
+            const id = open("/youtube-example")
+            const page = deck.activeBrowser
+            const initial = page.navigationGeneration
+            compare(js(page, "window.testPosition = 456"), 456)
+            const side = enableSidebar()
+            const slot = findChild(host(), "feriaBrowserSlot")
+            function checkWidth(width) {
+                tryCompare(side, "width", width)
+                tryCompare(slot, "x", width)
+                tryCompare(page, "width", stage.width - width)
+                tryCompare(slot, "y", side.y)
+                tryVerify(() => Math.abs(js(page, "innerWidth") - page.width) < 2)
+                compare(page.navigationGeneration, initial)
+                compare(js(page, "window.testPosition"), 456)
+            }
+            compare(side.provider, "youtube")
+            compare(side.singular, "Watchspace")
+            compare(side.home, FixtureUrl + "/a")
+            checkWidth(232)
+            shot("service-watch")
+            // Use a stationary coordinate system. The grip itself moves
+            // during the individual test drag events.
+            mouseDrag(side, side.width - 3, 120, 90, 0, Qt.LeftButton)
+            checkWidth(280)
+            serviceClick("ServiceCollapse")
+            checkWidth(48)
+            shot("service-rail")
+            serviceClick("ServiceCollapse")
+            checkWidth(280)
+            resize(820, 520)
+            checkWidth(184)
+            shot("service-narrow")
+            resize(610, 440)
+            checkWidth(48)
+            resize(510, 410)
+            tryCompare(side, "visible", false)
+            tryCompare(page, "width", stage.width)
+            resize(1280, 720)
+            checkWidth(280)
+            mouseDrag(side, side.width - 3, 120, -48, 0, Qt.LeftButton)
+            checkWidth(232)
+            serviceClick("SpaceSearchToggle")
+            const field = serviceControl("ServiceSearch")
+            tryCompare(field, "activeFocus", true)
+            field.text = "review locally"
+            compare(page.navigationGeneration, initial)
+            compare(side.home, FixtureUrl + "/a")
+            keyClick(Qt.Key_Escape)
+            tryCompare(page, "activeFocus", true)
+            compare(field.text, "")
+            serviceClick("ServiceDestination_0")
+            tryVerify(() => page.documentReady && !page.loading && String(page.url) === FixtureUrl + "/a", 15000)
+            compare(Sessions.activeId, id)
+            compare(side.spaces.length, 1)
+            keyClick(Qt.Key_B, Qt.ControlModifier | Qt.AltModifier)
+            tryCompare(side, "visible", false)
+            tryCompare(page, "width", stage.width)
+            tryCompare(page, "activeFocus", true)
+        }
+        function test_serviceActions() {
+            const first = open("/service-first")
+            const page = deck.activeBrowser
+            const side = enableSidebar()
+            function row(id) { return side.rows.findIndex(item => item.id === id) }
+            tryVerify(() => row(first) >= 0)
+            serviceClick("SpaceRow_" + row(first), Qt.RightButton)
+            tryCompare(side, "editing", true)
+            shot("service-editor")
+            serviceClick("SpacePin")
+            tryVerify(() => side.pins.length === 1 && side.rows[0].kind === "pin")
+            compare(side.pins[0].url, FixtureUrl + "/service-first")
+            compare(side.rows[0].id, first)
+            serviceClick("ServiceNew")
+            tryVerify(() => side.spaces.length === 2 && Sessions.activeId !== first && deck.activeBrowser?.documentReady, 15000)
+            const second = Sessions.activeId
+            compare(String(deck.activeBrowser.url), FixtureUrl + "/a")
+            serviceClick("SpaceGroup")
+            const group = serviceControl("SpaceGroupName")
+            tryCompare(group, "activeFocus", true)
+            group.text = "Weekend"
+            keyClick(Qt.Key_Return)
+            tryVerify(() => side.rows.some(item => item.kind === "group" && item.title === "Weekend"))
+            compare(Sessions.get(second).target.tabGroup, "Weekend")
+            serviceClick("SpaceRow_" + row(second), Qt.RightButton)
+            serviceClick("SpaceDuplicate")
+            tryVerify(() => side.spaces.length === 3 && side.rows.length === 4 && deck.activeBrowser?.documentReady, 15000)
+            const third = Sessions.activeId
+            compare(Sessions.get(third).target.tabGroup, "Weekend")
+            shot("service-groups")
+            serviceClick("SpaceRow_1")
+            tryVerify(() => side.rows[1].collapsed && side.rows.length === 2)
+            serviceClick("SpaceRow_1")
+            tryVerify(() => side.rows.length === 4)
+            serviceClick("SpaceClose_0")
+            tryVerify(() => !deck.entries[first] && side.rows[0]?.kind === "pin" && !side.rows[0].id)
+            compare(Sessions.activeId, third)
+            serviceClick("SpaceRow_0")
+            tryVerify(() => side.rows[0]?.id && side.rows[0].id === Sessions.activeId
+                && String(deck.activeBrowser?.url) === FixtureUrl + "/service-first" && deck.activeBrowser.documentReady, 15000)
+            const reopened = Sessions.activeId
+            verify(reopened !== first && deck.activeBrowser !== page)
+            serviceClick("SpaceRow_0", Qt.RightButton)
+            serviceClick("SpacePin")
+            tryVerify(() => !side.pins.length && row(reopened) >= 0)
+            verify(FeriaAccount.isBrowserBookmarked(FixtureUrl + "/service-first"))
+            const header = side.rows.findIndex(item => item.kind === "group")
+            serviceClick("SpaceRow_" + header, Qt.RightButton)
+            serviceControl("SpaceGroupName").text = "Films"
+            serviceClick("SpaceApplyGroup")
+            tryVerify(() => [second, third].every(id => Sessions.get(id).target.tabGroup === "Films"))
+            serviceClick("SpaceRow_" + side.rows.findIndex(item => item.kind === "group"), Qt.RightButton)
+            serviceClick("SpaceCloseGroup")
+            tryVerify(() => side.spaces.length === 1 && !deck.entries[second] && !deck.entries[third], 20000)
+            compare(Sessions.activeId, reopened)
+            for (const keys of [[Qt.Key_Menu, Qt.NoModifier], [Qt.Key_F10, Qt.ShiftModifier]]) {
+                const button = serviceControl("SpaceRow_0")
+                button.forceActiveFocus()
+                tryCompare(button, "activeFocus", true)
+                keyClick(keys[0], keys[1])
+                tryCompare(side, "editing", true)
+                tryCompare(group, "activeFocus", true)
+                keyClick(Qt.Key_Escape)
+                tryCompare(side, "editing", false)
+            }
+            // A stale text menu from an earlier right-click must not
+            // intercept subsequent shortcuts in the browser.
+            keyClick(Qt.Key_B, Qt.ControlModifier | Qt.AltModifier)
+            tryCompare(side, "visible", false)
+        }
+
+        function test_servicePrivacy() {
+            const id = open("/ordinary-service")
+            const side = enableSidebar()
+            serviceClick("SpaceRow_0", Qt.RightButton)
+            serviceClick("SpacePin")
+            tryVerify(() => side.pins.length === 1 && side.rows[0].kind === "pin")
+            const snapshot = JSON.stringify(host().appPreferences)
+            const total = FeriaAccount.browserBookmarks.length
+            serviceClick("SpacePrivate")
+            tryVerify(() => side.privateMode && side.visible && side.spaces.length === 1
+                && deck.activeBrowser?.documentReady && !deck.activeBrowser.loading, 15000)
+            const secret = Sessions.activeId
+            verify(secret !== id)
+            verify(deck.activeBrowser.profile.offTheRecord)
+            compare(side.provider, "youtube")
+            compare(side.pins.length, 0)
+            verify(!JSON.stringify(side.rows).includes("ordinary-service"))
+            verify(!serviceControl("ServiceHistory").visible)
+            verify(!serviceControl("SpacePrivate").visible)
+            serviceClick("SpaceRow_0", Qt.RightButton)
+            verify(!serviceControl("SpacePin").visible)
+            serviceClick("SpaceCancel")
+            serviceClick("ServiceCollapse")
+            tryVerify(() => side.compact)
+            compare(JSON.stringify(host().appPreferences), snapshot)
+            verify(deck.activate(id))
+            tryVerify(() => !side.privateMode && !side.compact && side.visible)
+            compare(side.rows.length, 1)
+            compare(side.rows[0].id, id)
+            compare(FeriaAccount.browserBookmarks.length, total)
+            verify(deck.closePage(secret))
+            tryVerify(() => !deck.privateProfile && !deck.privateProfileRetiring, 15000)
+            compare(Object.keys(side.privateOptions).length, 0)
+            keyClick(Qt.Key_B, Qt.ControlModifier | Qt.AltModifier)
+            tryCompare(side, "visible", false)
+        }
+        function test_serviceProviders() {
+            const a = open("/regular-watch")
+            const side = enableSidebar()
+            serviceClick("ServiceCollapse")
+            compare(side.width, 48)
+            function openService(provider, label, mode, space) {
+                const id = deck.open({url: FixtureUrl + "/" + mode, startUrl: FixtureUrl + "/" + mode + "-home",
+                    providerId: provider, providerName: label, mode, title: label}, true, false, true)
+                verify(!!id)
+                tryVerify(() => side.provider === provider && Sessions.activeId === id
+                    && deck.activeBrowser?.documentReady && !deck.activeBrowser.loading, 15000)
+                enableSidebar()
+                compare(side.spaces.length, 1)
+                compare(side.singular, space)
+                compare(side.width, 232)
+                compare(side.home, FixtureUrl + "/" + mode + "-home")
+                compare(side.rows[0].id, id)
+                shot("service-" + mode)
+                return id
+            }
+            const b = openService("spotify", "Spotify", "listen", "Soundspace")
+            const c = openService("mangaplus", "MANGA Plus", "read", "Readspace")
+            verify(deck.activate(a))
+            tryCompare(side, "width", 48)
+            serviceClick("ServiceCollapse")
+            tryCompare(side, "width", 232)
+            keyClick(Qt.Key_T, Qt.ControlModifier | Qt.AltModifier)
+            tryVerify(() => side.spaces.length === 2 && side.activeId !== a
+                && deck.activeBrowser?.documentReady, 15000)
+            const other = side.activeId
+            compare(String(deck.activeBrowser.url), FixtureUrl + "/a")
+            serviceClick("SpaceClose_" + side.rows.findIndex(item => item.id === other))
+            tryCompare(Sessions, "activeId", a)
+            verify(deck.entries[b] && deck.entries[c])
+            for (const id of [b, c, a]) {
+                verify(deck.activate(id))
+                tryCompare(side, "visible", true)
+                keyClick(Qt.Key_B, Qt.ControlModifier | Qt.AltModifier)
+                tryCompare(side, "visible", false)
+            }
+        }
+        function test_serviceTools() {
+            const id = open("/service-tools")
+            const side = enableSidebar()
+            const page = deck.activeBrowser
+            for (const action of [["ServiceHistory", "history"], ["ServiceSettings", "settings"], ["ServiceSaved", "bookmarks"]]) {
+                serviceClick(action[0])
+                tryCompare(menu(), "opened", true)
+                compare(menu().section, action[1])
+                menu().close()
+                tryCompare(menu(), "visible", false)
+            }
+            serviceClick("ServiceDownloads")
+            const downloads = deck.downloadsFor(null)
+            tryCompare(downloads, "panelOpen", true)
+            downloads.panelOpen = false
+            tryCompare(host(), "browserShortcuts", true)
+            const surface = Qt.createQmlObject('import QtQuick; Item { anchors.fill: parent }', stage)
+            try {
+                compare(js(page, "window.beforeMax=717"), 717)
+                verify(deck.maximizeSession(id, surface))
+                tryCompare(host(), "fullScreenActive", true)
+                tryCompare(side, "visible", false)
+                tryCompare(side, "width", 0)
+                verify(deck.restoreSession(id))
+                tryCompare(side, "visible", true)
+                tryCompare(page, "width", stage.width - side.width)
+                compare(js(page, "window.beforeMax"), 717)
+            } finally {
+                if (deck.entries[id]?.fullSizeHost) deck.restoreSession(id)
+                surface.destroy()
+            }
+            keyClick(Qt.Key_B, Qt.ControlModifier | Qt.AltModifier)
+            tryCompare(side, "visible", false)
+        }
+        function test_serviceSearch() {
+            // Observe explicit submissions without requesting a live account or site.
+            const component = Qt.createComponent(Qt.resolvedUrl("../../qml/feria/FeriaServiceNavigation.qml"))
+            compare(component.status, Component.Ready, component.errorString())
+            const nav = createTemporaryObject(component, stage,
+                {x:8, y:8, width:232, provider:"youtube", home:"https://youtube.com/", current:""})
+            verify(!!nav)
+            let destinations = []
+            nav.requested.connect(url => destinations.push(url))
+            const field = findChild(nav, "feriaServiceSearch")
+            for (const route of [
+                    ["youtube","https://youtube.com/results?search_query="],
+                    ["spotify","https://open.spotify.com/search/"],
+                    ["mangaplus","https://mangaplus.shueisha.co.jp/search_result?keyword="],
+                    ["netflix","https://www.netflix.com/search?q="]]) {
+                nav.provider = route[0]
+                nav.beginSearch()
+                tryCompare(field, "activeFocus", true)
+                field.text = "  City & sea? #3  "
+                compare(destinations.length, 0)
+                keyClick(Qt.Key_Return)
+                tryVerify(() => destinations.length === 1)
+                compare(destinations.pop(), route[1] + "City%20%26%20sea%3F%20%233")
+                compare(field.text, "")
+                verify(!nav.searching)
+            }
+            nav.beginSearch()
+            field.text = "do not send"
+            nav.provider = "applebooks"
+            compare(field.text, "")
+            nav.beginSearch()
+            verify(!nav.searching)
+            compare(destinations.length, 0)
+        }
+
+        function test_serviceCloseGroup_data() {
+            return [{tag:"stay", leave:false}, {tag:"move-out", leave:true}]
+        }
+        function test_serviceCloseGroup(data) {
+            const keep = open("/keep")
+            const other = open("/other")
+            const id = open("/hosting")
+            const page = deck.activeBrowser
+            const pos = js(page, "(()=>{const r=document.querySelector('#guard').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()")
+            waitForRendering(page)
+            mouseClick(page, pos[0], pos[1])
+            tryVerify(() => js(page, "typeof window.onbeforeunload === 'function' && navigator.userActivation.hasBeenActive"))
+            verify(Sessions.groupBrowserTabs([other, id], "Unfinished", -1))
+            verify(deck.activate(keep))
+            const side = enableSidebar()
+            tryVerify(() => side.rows[0]?.kind === "group" && side.rows[0].ids.length === 2)
+            serviceClick("SpaceRow_0", Qt.RightButton)
+            serviceClick("SpaceCloseGroup")
+            tryVerify(() => !!deck.entries[id]?.closeConsent, 15000)
+            const consent = deck.entries[id].closeConsent
+            verify(!deck.entries[other].closePending)
+            if (data.leave) verify(Sessions.organizeBrowser(other, false, "Different"))
+            verify(deck.answerClose(id, consent.attempt, data.leave))
+            tryCompare(deck.closeQueue, "busy", false, 15000)
+            if (data.leave) tryVerify(() => !deck.entries[id])
+            else tryVerify(() => deck.entries[id] && !deck.entries[id].closePending)
+            verify(!!deck.entries[other] && !deck.entries[other].closePending)
+            verify(!deck.answerClose(id, consent.attempt, true))
+            compare(Sessions.activeId, keep)
+            keyClick(Qt.Key_B, Qt.ControlModifier | Qt.AltModifier)
+            tryCompare(side, "visible", false)
+        }
+        function test_serviceStaleEditor() {
+            const first = open("/service-one")
+            const second = open("/service-two")
+            const side = enableSidebar()
+            serviceClick("SpaceRow_" + side.rows.findIndex(row => row.id === second), Qt.RightButton)
+            const page = deck.activeBrowser
+            const oldGeneration = page.navigationGeneration
+            verify(deck.reload(second))
+            tryVerify(() => page.navigationGeneration !== oldGeneration && page.documentReady && !page.loading, 15000)
+            serviceClick("SpacePin")
+            compare(side.pins.length, 0)
+            verify(!FeriaAccount.isBrowserBookmarked(FixtureUrl + "/service-two"))
+            verify(Sessions.organizeBrowser(first, false, "Before"))
+            serviceClick("SpaceRow_0", Qt.RightButton)
+            const name = serviceControl("SpaceGroupName")
+            name.text = "After"
+            verify(Sessions.organizeBrowser(second, false, "Before"))
+            serviceClick("SpaceApplyGroup")
+            for (const id of [first, second]) compare(Sessions.get(id).target.tabGroup, "Before")
+            keyClick(Qt.Key_B, Qt.ControlModifier | Qt.AltModifier)
+            tryCompare(side, "visible", false)
+        }
+
         function test_browserLibraryResizesLiveViewport() {
             const id = deck.openWebTab(false, true, FixtureUrl + "/library")
             tryVerify(() => deck.activeBrowser && deck.activeBrowser.documentReady && !deck.activeBrowser.loading, 20000)

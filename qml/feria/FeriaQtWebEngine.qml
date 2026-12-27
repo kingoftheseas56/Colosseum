@@ -555,7 +555,9 @@ WebEngineView {
     signal exitRequested()
     signal optionsRequested()
     Shortcut {
-        sequences:["F10","Menu"]
+        // The Menu key belongs to the focused control. Tabs, bookmarks,
+        // the address field and service spaces all have their own actions.
+        sequences: browser.activeFocus ? ["F10", "Menu"] : ["F10"]
         context:Qt.WindowShortcut
         enabled:browser.visible && !browser.secondaryPane && !browser.fullScreenActive
         onActivated:browser.optionsRequested()

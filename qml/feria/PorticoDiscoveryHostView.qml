@@ -374,7 +374,7 @@ Item {
         enabled: root.visible && root.retained && !tabStrip.editing
         onActivated: {
             if (tabStrip.picking) tabStrip.closePicked()
-            else root.controller.browserDeck.closePage(root.controller.hostSessionId)
+            else root.controller.browserDeck.closePage(root.controller.hostSessionId, root.serviceSidebarShown)
         }
     }
     Shortcut {
@@ -416,7 +416,8 @@ Item {
         }
         return false
     }
-    readonly property bool toolbarPinned: root.webTab || root.paired || root.optionsOpen || navigationBar.popupOpen
+    readonly property bool serviceSidebarShown: serviceSide.visible
+    readonly property bool toolbarPinned: root.webTab || root.paired || root.serviceSidebarShown || root.optionsOpen || navigationBar.popupOpen
         || browserMenu.opened || privacyDialog.opened || root.stripHasFocus
     readonly property bool toolbarShown: !root.fullScreenActive
         && (root.topEdgeRevealed || root.toolbarPinned)
@@ -448,7 +449,7 @@ Item {
             if (requested && !root.sideTabs) root.controller.setToast("Tabs move to the left when space allows.")
         }
     }
-    readonly property real chromeMargin: webTab ? Math.max(10, Math.min(28, Math.round(width / 50)))
+    readonly property real chromeMargin: webTab || width < 800 ? Math.max(10, Math.min(28, Math.round(width / 50)))
         : controller.marginX
     readonly property rect viewportRect: {
         root.width; root.height; root.x; root.y
@@ -490,7 +491,7 @@ Item {
     readonly property var appOptions: appPreferences[controller.hostApp] || ({layout:true,keyboard:true})
     function setAppOption(name,value) {
         var all = JSON.parse(JSON.stringify(appPreferences))
-        var option = {layout:appOptions.layout !== false,keyboard:appOptions.keyboard !== false}
+        var option = Object.assign({layout:true, keyboard:true}, appOptions)
         option[name] = value
         all[controller.hostApp] = option
         appPreferences = all
@@ -541,6 +542,7 @@ Item {
         focusApp()
     }
     function cancelAddressEditing() { return navigationBar.cancelAddressEditing() }
+    function cancelServiceEditing() { return serviceSide.cancelEditing() }
     function pageBack() {
         if (retained) controller.browserDeck.back(controller.hostSessionId)
         else if (root.browserItem && engineCanGoBack) root.browserItem.pageBack()
@@ -568,11 +570,28 @@ Item {
         var script = "if(document.fullscreenElement) document.exitFullscreen()"
         root.browserItem.runJavaScript(script)
     }
+    function visitService(url) {
+        if (!retained || webTab || !url || !root.browserItem) return
+        const deck = controller.browserDeck
+        if (!deck.currentCommandSource(deck.activeEntry) || deck.activeEntry.sessionId !== controller.hostSessionId
+                || deck.activeEntry.descriptor.providerId !== controller.hostApp) return
+        if (!deck.navigateSession(controller.hostSessionId, url, 0, null, {title:"", cover:""})) {
+            controller.setToast("Could not open this page.")
+            return
+        }
+        controller.hostResumePosition = 0
+        controller.hostResumeLocator = null
+        focusApp()
+    }
     function appHome() {
         if (webTab) {
             const destination = controller.accountStore.browserPreferences.homePage
             if (destination) navigate(destination)
             else controller.browserDeck.navigateSession(controller.hostSessionId, "about:blank")
+            return
+        }
+        if (retained) {
+            visitService(controller.browserDeck.spaceHome(controller.hostSessionId))
             return
         }
         var provider = Data.P[controller.hostApp]
@@ -631,6 +650,7 @@ Item {
         topEdgeRevealed = false
         syncRetainedState()
     } else {
+        optionsOpen = false
         topEdgeRevealed = false
     }
     component BrowserAction: AccountUi.AccountButton {
@@ -688,7 +708,7 @@ Item {
         modal: false
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-        onClosed: root.optionsOpen = false
+        onClosed: if (root.visible && !root.fullScreenActive && root.optionsOpen) root.optionsOpen = false
         property bool siteControlsView: false
         onOpened: { siteControlsView = false; appHomeButton.forceActiveFocus() }
         background: Colosseum.Glass {
@@ -827,13 +847,31 @@ Item {
     function togglePanel() {
         optionsOpen = false
         navigationBar.hideAddress()
-        if (siteSidebarSlot.visible) siteSidebarSlot.close()
+        if (!webTab) serviceSide.toggle()
+        else if (siteSidebarSlot.visible) siteSidebarSlot.close()
         else siteSidebarSlot.showSection(siteSidebarSlot.section)
     }
     Shortcut {
         sequence: "Ctrl+Alt+B"
-        enabled: root.browserShortcuts && root.webTab && siteSidebarSlot.roomy
+        enabled: root.browserShortcuts && (root.webTab ? siteSidebarSlot.roomy : serviceSide.available)
         onActivated: root.togglePanel()
+    }
+    Shortcut {
+        sequence: "Ctrl+Alt+T"
+        enabled: root.browserShortcuts && serviceSide.visible
+        onActivated: serviceSide.addSpace(browserMenu.privateBrowsing)
+    }
+    FeriaServiceSidebar {
+        id: serviceSide
+        objectName: "feriaServiceSidebar"
+        host: root
+        strip: tabStrip
+        anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+        anchors.topMargin: browserSlot.y
+        onVisitRequested: url => root.visitService(url)
+        onToolsRequested: section => root.showBrowserTools(section)
+        onFocusPage: root.focusApp()
+        onMessage: text => root.controller.setToast(text)
     }
     // Reserve space in the existing viewport. Only standalone browser pages
     // use this library. Provider apps keep their own presentation and slot.
@@ -866,9 +904,9 @@ Item {
         id: browserSlot
         objectName: "feriaBrowserSlot"
         anchors { left: parent.left; right: siteSidebarSlot.left; top: parent.top; bottom: parent.bottom }
-        anchors.leftMargin: root.sideTabs ? root.leftTabWidth : 0
+        anchors.leftMargin: root.sideTabs ? root.leftTabWidth : serviceSide.width
         anchors.topMargin: root.fullScreenActive ? 0 : navigationBar.addressHeight ? strip.height + navigationBar.addressHeight
-            : (root.webTab || root.paired) ? strip.height : 0
+            : (root.webTab || root.paired || root.serviceSidebarShown) ? strip.height : 0
     }
     Rectangle {
         id: startPage
@@ -973,8 +1011,9 @@ Item {
         objectName: "feriaAppBar"
         anchors { left: parent.left; right: parent.right }
         z: 20
-        readonly property bool showTabStrip: tabStrip.records.length > 1 || !!tabStrip.partition.switchTo || !!tabStrip.workspace
-            || (root.webTab && !!root.controller.accountStore.browserPreferences.alwaysShowTabs)
+        readonly property bool showTabStrip: !root.serviceSidebarShown && (tabStrip.records.length > 1
+            || !!tabStrip.partition.switchTo || !!tabStrip.workspace
+            || (root.webTab && !!root.controller.accountStore.browserPreferences.alwaysShowTabs))
         height: (showTabStrip && !root.sideTabs ? 94 : 52) + (bookmarkBar.shown ? 36 : 0)
         y: root.toolbarShown ? 0 : -height
         visible: !root.fullScreenActive && (root.toolbarShown || y > -height)
@@ -1014,7 +1053,7 @@ Item {
                 onTriggered: controller.back()
             }
             PorticoCombinedGlyph {
-                visible: !root.webTab || strip.width >= 720
+                visible: strip.width >= 720
                 Layout.preferredWidth: 1.3 * root.u
                 Layout.preferredHeight: 1.3 * root.u
                 glyphKey: Data.P[controller.hostApp] ? controller.hostApp : "portico"
@@ -1022,7 +1061,7 @@ Item {
             }
             Text {
                 text: controller.providerName(controller.hostApp)
-                visible: !root.webTab || strip.width >= 1040
+                visible: strip.width >= (root.webTab ? 1040 : 720)
                 Layout.maximumWidth: strip.width < 900 ? 120 : 240
                 Layout.minimumWidth: 0
                 elide: Text.ElideRight
@@ -1033,7 +1072,7 @@ Item {
             FeriaBrowserToolbar {
                 id: navigationBar
                 commands: root.webTab ? quickCommands : null
-                compact: root.webTab && strip.width < 720
+                compact: strip.width < 720
                 Layout.preferredWidth: implicitWidth
                 Layout.minimumWidth: implicitWidth
                 Layout.preferredHeight: implicitHeight
@@ -1062,9 +1101,11 @@ Item {
                 objectName: "feriaSiteInformation"
                 readonly property bool unencrypted: !!root.browserItem && String(root.browserItem.siteOrigin).startsWith("http://")
                 iconSource: unencrypted ? "../../assets/icons/lucide/triangle-alert.svg" : "../../assets/icons/lucide/info.svg"
-                visible: root.webTab && !root.newWebTab
+                visible: (root.webTab && !root.newWebTab) || (root.serviceSidebarShown && strip.width >= 660)
                 enabled: !!root.browserItem && !!root.browserItem.siteOrigin
-                helpText: (unencrypted ? "Unencrypted HTTP · " : "") + "Site information and permissions"
+                helpText: (unencrypted ? "Unencrypted HTTP · " : "")
+                    + (root.serviceSidebarShown && root.browserItem?.siteOrigin ? root.browserItem.siteOrigin + " · " : "")
+                    + "Site information and permissions"
                 onClicked: privacyDialog.showSite()
             }
             AccountUi.AccountButton {
@@ -1101,7 +1142,10 @@ Item {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 visible: !root.webTab || root.newWebTab
-                text: root.errorText || (root.pageLoading ? "Opening " + controller.providerName(controller.hostApp) + "…" : controller.toast || "")
+                text: root.errorText || (root.pageLoading ? "Opening " + controller.providerName(controller.hostApp) + "…"
+                    : root.serviceSidebarShown && (!serviceSide.compact || !controller.toast)
+                      ? (strip.width >= 900 ? root.browserItem?.siteOrigin || "" : "") : controller.toast || "")
+                textFormat: Text.PlainText
                 color: controller.slate
                 font.family: controller.uiFont
                 font.pixelSize: 13
@@ -1110,7 +1154,7 @@ Item {
             }
             FeriaPageToolButton {
                 objectName: "feriaBookmarkPage"
-                visible: root.webTab && !root.newWebTab && root.width >= 780
+                visible: (root.webTab || root.serviceSidebarShown) && !root.newWebTab && root.width >= 780
                 enabled: /^https?:\/\//i.test(root.currentUrl)
                 readonly property bool saved: {
                     if (!visible || !root.controller.accountStore) return false
@@ -1144,7 +1188,7 @@ Item {
             AccountUi.AccountButton {
                 objectName: "feriaTabOverview"
                 visible: root.retained && (!root.webTab || strip.width >= 540)
-                readonly property bool tiny: root.webTab && strip.width < 720
+                readonly property bool tiny: strip.width < 720
                 implicitWidth: tiny ? 42 : 78
                 implicitHeight: 32
                 text: tiny ? String(tabStrip.records.length)
@@ -1161,8 +1205,12 @@ Item {
             FeriaPageToolButton {
                 objectName: "feriaPanelToggle"
                 iconSource: "../../assets/icons/tabs/library.svg"
-                visible: root.webTab && siteSidebarSlot.roomy
-                helpText: "Tabs, bookmarks, reading list and history (Ctrl+Alt+B)"
+                visible: root.webTab ? siteSidebarSlot.roomy : serviceSide.available
+                selected: root.webTab ? siteSidebarSlot.visible : root.serviceSidebarShown
+                variant: "tab"
+                helpText: root.webTab ? "Tabs, bookmarks, reading list and history (Ctrl+Alt+B)"
+                    : (root.serviceSidebarShown ? "Hide " : "Show ") + controller.providerName(controller.hostApp)
+                      + " sidebar (Ctrl+Alt+B)"
                 onClicked: root.togglePanel()
             }
             FeriaPageToolButton {

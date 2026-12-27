@@ -7,6 +7,13 @@ var BRAND_FORMAT = {
   kindle:"png", playbooks:"svg", mangaplus:"png", viz:"png",
   webtoon:"svg", dcui:"png", marvel:"png", kobo:"svg", applebooks:"png"
 }
+function searchUrl(key, query) {
+  var provider = P[key], term = String(query || "").trim()
+  if (!provider || !provider.sp || !term) return ""
+  try { return "https://" + provider.sp + encodeURIComponent(term) }
+  catch (_) { return "" }
+}
+
 function glyphSource(key) {
   return BRAND_FORMAT[key] ? "brand-logos/" + key + "." + BRAND_FORMAT[key]
                           : "portico-glyphs/" + key + ".svg"

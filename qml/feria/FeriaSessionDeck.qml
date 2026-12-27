@@ -537,16 +537,23 @@ Item {
         }
         return !!first && activate(first)
     }
+    function spaceHome(sourceId) {
+        const source = entries[sourceId]
+        if (!source || source.retiring || !ready) return ""
+        const descriptor = source.descriptor
+        const provider = ProviderData.P[descriptor.providerId]
+        // The integration can supply a validated startUrl. Never turn a page
+        // we happened to visit into the service's home address.
+        const start = String(descriptor.startUrl || (provider?.d ? "https://" + provider.d : ""))
+        return start ? String(policy.navigationUrl(start)) : ""
+    }
     function newSpace(sourceId, privateBrowsing, activate) {
         var source = entries[sourceId]
         if (!source || source.retiring || !ready) return ""
         var descriptor = Object.assign({}, source.descriptor)
         if (descriptor.providerId === "browser") return openWebTab(privateBrowsing, activate, "", source.workspace)
-        var provider = ProviderData.P[descriptor.providerId]
-        // Explicit fixture/integration startUrl is validated, never a page URL.
-        var start = String(descriptor.startUrl || (provider ? "https://" + provider.d : ""))
-        var normalizedStart = String(policy.navigationUrl(start))
-        if (!start || !normalizedStart.length) return ""
+        var normalizedStart = spaceHome(sourceId)
+        if (!normalizedStart.length) return ""
         descriptor.url = normalizedStart
         descriptor.title = descriptor.providerName || descriptor.providerId
         delete descriptor.pinned; delete descriptor.tabGroup; delete descriptor.tabGroupColor
@@ -585,7 +592,7 @@ Item {
     FeriaTabCloseQueue { id: closeQueue; deck: deck }
     // Only an explicit tab close advances. The shell Close button and
     // shutdown still reveal the world behind, never a parked activity.
-    function closePage(id) {
+    function closePage(id, preferService) {
         if (sessions.activeId !== id || !activeEntry) return closeTab(id)
         const privateMode = !!activeEntry.descriptor.privateBrowsing
         const available = sessions.browsers().filter(row => !!row.target.privateBrowsing === privateMode
@@ -593,7 +600,13 @@ Item {
         const tabs = available.filter(row => (row.target.workspace || "") === activeWorkspace)
         const index = tabs.findIndex(row => row.id === id)
         const peer = split.other(id)
-        let next = tabs.find(row => row.id === peer) || (index >= 0 ? tabs[index + 1] || tabs[index - 1] : null)
+        let next = tabs.find(row => row.id === peer)
+        if (!next && preferService && activeEntry.descriptor.providerId !== "browser") {
+            const spaces = tabs.filter(row => row.target.providerId === activeEntry.descriptor.providerId)
+            const position = spaces.findIndex(row => row.id === id)
+            if (position >= 0) next = spaces[position + 1] || spaces[position - 1]
+        }
+        if (!next && index >= 0) next = tabs[index + 1] || tabs[index - 1]
         if (!next && activeEntry.descriptor.providerId === "browser" && !privateMode)
             next = available.filter(row => row.id !== id && row.target.providerId === "browser")
                 .sort((a, b) => (b.browserUseOrder || 0) - (a.browserUseOrder || 0))[0]

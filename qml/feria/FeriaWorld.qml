@@ -673,8 +673,8 @@ Item {
         hostResumePosition = position || 0
         var provider = Data.P[pk]
         var destination = url || (provider && provider.d ? "https://" + provider.d : "")
-        if (!url && mode === "search" && provider && provider.sp && query.trim().length)
-            destination = "https://" + provider.sp + encodeURIComponent(query.trim())
+        if (!url && mode === "search")
+            destination = Data.searchUrl(pk, query) || destination
         if (!destination.length || !FeriaBrowserPolicy.allowsNavigation(destination)) {
             setToast("This service has no web destination.")
             return
@@ -715,6 +715,7 @@ Item {
         if (viewState === "host") {
             if (hostView.fullScreenActive) { hostView.exitFullScreen(); return }
             if (hostView.cancelAddressEditing()) return
+            if (hostView.cancelServiceEditing()) return
             if (hostView.optionsOpen) { hostView.focusApp(); return }
             if (hostSessionId.length > 0) {
                 browserParkRequested(true)
@@ -1170,7 +1171,7 @@ Item {
                 color: Qt.rgba(8/255,10/255,16/255,0.94)
                 border.width: 1
                 border.color: Qt.rgba(1,1,1,0.14)
-                visible: shell.toast.length > 0
+                visible: shell.toast.length > 0 && !(shell.viewState === "host" && hostView.serviceSidebarShown)
                 z: 90
                 Row {
                     anchors.centerIn: parent

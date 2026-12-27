@@ -14,6 +14,19 @@ From a regular web tab, go to **Settings → Home and startup**. Choose what **O
 
 This follows [Chrome’s startup choices](https://support.google.com/chrome/answer/95314?hl=en&co=GENIE.Platform%3DDesktop). Feria saves addresses, names, tab groups and pins. Private tabs, provider spaces, detected sign-in links, submitted forms and pop-ups are excluded from automatic startup. An older session or failed page can still appear under **Restore previous tabs**. Reopening loads an address from scratch. It cannot recover unsaved work or a form body.
 
+## Service sidebars
+
+Open a service on Feria home, reveal the toolbar at the top and choose its library icon, or press **Ctrl+Alt+B**. A Watchspace, Soundspace or Readspace is a live page for that service. The left sidebar lists the current service’s pages in the active browsing mode. **Ctrl+Shift+A** still finds pages across services. Standalone browser tabs keep their own right-hand library.
+
+The page starts at full width. Once opened, the sidebar uses 232 pixels by default. Drag its right edge to resize it on a wide window, or use the chevron to retract it to a 48-pixel strip. On narrow windows it shrinks or hides automatically. Full-size viewing gives the page all the space. Returning restores the sidebar without reloading the page. Regular layout choices are remembered per service on this device. Private changes expire when the last private page closes.
+
+- **Ctrl+Alt+T** or the plus creates a space at the service’s home. The crossed eye opens a private space. **Alt+Home** returns to the service home in the current space.
+- Choose the magnifying glass to search on a service that has a search route. Only Enter or the arrow sends the query to that service. Escape clears the draft.
+- Right-click a space or use the keyboard Menu key to pin, group, duplicate, mute or move it to a window. A sidebar pin saves the current address as an account bookmark. Closing the page leaves the pin. Unpinning keeps the bookmark. Replacing the saved address removes the old pin. Private spaces have no sidebar pins.
+- The folder button assigns the current page to a group. Reuse a name to join the group. Click the folder row to fold it. Right-click it to rename, ungroup or close its unpinned pages. Choosing **Stay** at a page’s leave prompt stops the remaining closes.
+
+The links open the service itself. Examples include [Netflix series](https://www.netflix.com/browse/genre/83), [films](https://www.netflix.com/browse/genre/34399) and [My List](https://help.netflix.com/en/node/10523), [YouTube subscriptions](https://www.youtube.com/feed/subscriptions) and [Watch later](https://www.youtube.com/playlist?list=WL), [Spotify Liked Songs](https://open.spotify.com/collection/tracks), and [MANGA Plus titles](https://mangaplus.shueisha.co.jp/manga_list) and [rankings](https://mangaplus.shueisha.co.jp/ranking). The site still handles account access, redirects and regional availability.
+
 ## Working with pages
 
 | Action | Keys or control |

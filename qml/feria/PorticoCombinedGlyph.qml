@@ -8,7 +8,7 @@ Item {
     Image {
         id: glyphImage
         anchors.fill: parent
-        source: Qt.resolvedUrl(Data.glyphSource(root.glyphKey))
+        source: root.glyphKey ? Qt.resolvedUrl(Data.glyphSource(root.glyphKey)) : ""
         fillMode: Image.PreserveAspectFit
         sourceSize.width: Math.max(1, width * 2)
         sourceSize.height: Math.max(1, height * 2)
