@@ -572,6 +572,37 @@ bool FeriaAccountStore::setBrowserBookmark(const QString &value, const QString &
     auto state = m_state; state.insert("browserBookmarks", rows); return commit(state);
 }
 
+// Service pins are explicit saved addresses, independent of the lifetime,
+// pin state or navigation of an open tab. One bookmark can serve several apps.
+bool FeriaAccountStore::setBrowserSpacePin(int generation, int revision, const QString &provider,
+                                           const QString &value, const QString &title, bool pinned) {
+    if (generation != m_generation || revision != m_bookmarkRevision
+        || provider == "browser" || !knownBrowserProvider(provider)) return false;
+    const QString url = browserUrl(value, true);
+    if (url.isEmpty() || url.size() > 8192 || QUrl(value).authority().contains('@')) return false;
+    auto rows = browserBookmarks();
+    qsizetype index = 0;
+    while (index < rows.size() && rows.at(index).toMap().value("url").toString() != url) ++index;
+    QVariantMap row;
+    if (index == rows.size()) {
+        if (!pinned || rows.size() >= FeriaBookmarkHtml::maxBookmarks) return false;
+        row = {{"url", url}, {"title", title.trimmed().left(300)}, {"at", QDateTime::currentMSecsSinceEpoch()}};
+    } else {
+        row = rows.at(index).toMap();
+    }
+    auto pins = row.value("spacePins").toList();
+    if (pins.contains(provider) == pinned) return true;
+    if (pinned) pins.append(provider);
+    else pins.removeAll(provider);
+    if (pins.isEmpty()) row.remove("spacePins");
+    else row.insert("spacePins", pins);
+    if (index == rows.size()) rows.prepend(row);
+    else rows[index] = row;
+    auto state = m_state;
+    state.insert("browserBookmarks", rows);
+    return commit(state);
+}
+
 QVariantMap FeriaAccountStore::editBrowserBookmark(int generation, const QString &value,
                                                   const QString &newValue, const QString &newTitle,
                                                   const QVariantMap &options) {
@@ -619,6 +650,9 @@ QVariantMap FeriaAccountStore::editBrowserBookmark(int generation, const QString
     if (row.value("siteWindow").toBool()
         && (!row.value("shortcut").toBool() || !windowAddress(newValue) || !windowAddress(url)))
         return refused("invalid-window");
+    // A pin represents the address the user chose. Editing the title or
+    // folder keeps it. Replacing the address requires a new explicit pin.
+    if (url != value) row.remove("spacePins");
     row.insert("url", url); row.insert("title", title);
     if (row == rows.at(index).toMap()) return done;
     rows[index] = row;

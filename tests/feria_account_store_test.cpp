@@ -1093,6 +1093,46 @@ int main(int argc, char **argv) {
               "A failed save reports the failure and keeps the bookmarks in memory");
     }
     {
+        const auto path = temp.filePath("spaces/account.json");
+        const QString a = "https://example.com/list", b = "https://example.com/movie";
+        FeriaAccountStore saved;
+        saved.setStoragePath(path);
+        const int profile = saved.browserGeneration();
+        const auto pin = [&](const QString &service, const QString &url, bool keep = true) {
+            return saved.setBrowserSpacePin(profile, saved.browserBookmarkRevision(), service, url, "Imported", keep);
+        };
+        check(!pin("browser", a) && !pin("unknown", a) && !pin("youtube", "file:///home")
+              && !pin("youtube", "https://user@example.com/movie")
+              && !pin("youtube", a + "?token=private") && !pin("youtube", "https://example.com/login")
+              && !pin("youtube", a, false) && saved.browserBookmarks().isEmpty(),
+              "Sidebar pins reject unknown providers, secrets, missing records and non-web addresses");
+        check(saved.setBrowserBookmark(a, "My shelf", true)
+              && saved.editBrowserBookmark(profile, a, a, "My shelf",
+                     {{"folder", "Films"}, {"reading", "unread"}}).value("ok").toBool(),
+              "Prepare a bookmark with independent library metadata");
+        const auto before = saved.browserBookmark(a);
+        const int revision = saved.browserBookmarkRevision();
+        check(pin("youtube", a) && !saved.setBrowserSpacePin(profile, revision, "youtube", a, "", false)
+              && pin("netflix", a) && pin("youtube", a) && pin("netflix", b)
+              && saved.browserBookmarks().size() == 2, "Pin an address once per service under the current revision");
+        FeriaAccountStore fresh;
+        fresh.setStoragePath(path);
+        const QVariantList both{QStringLiteral("youtube"), QStringLiteral("netflix")};
+        check(fresh.browserBookmark(a).value("spacePins").toList() == both
+              && fresh.browserBookmark(b).value("title") == "Imported",
+              "Fresh store recovers pins on existing and newly saved addresses");
+        check(pin("netflix", a, false) && saved.browserBookmark(a).value("spacePins").toList().size() == 1
+              && pin("youtube", a, false) && saved.browserBookmark(a) == before,
+              "Unpinning keeps other services and all original bookmark metadata");
+        check(saved.editBrowserBookmark(profile, b, b, "New title").value("ok").toBool()
+              && saved.browserBookmark(b).contains("spacePins")
+              && saved.editBrowserBookmark(profile, b, b + "/changed", "New page").value("ok").toBool()
+              && !saved.browserBookmark(b + "/changed").contains("spacePins"),
+              "Only the explicitly pinned address keeps the shortcut");
+        saved.setStoragePath(temp.filePath("spaces/other.json"));
+        check(!pin("youtube", a) && saved.browserBookmarks().isEmpty(), "No pin writes across accounts");
+    }
+    {
         const auto path = temp.filePath("organize/account.json");
         const QString a = "https://example.com/a", b = "https://example.com/b", c = "https://example.com/c";
         FeriaAccountStore store;

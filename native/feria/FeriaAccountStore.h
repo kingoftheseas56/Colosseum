@@ -80,6 +80,8 @@ public:
     Q_INVOKABLE bool exportBrowserBookmarks(int generation, const QUrl &file) const;
     Q_INVOKABLE bool setBrowserBookmark(const QString &url, const QString &title, bool saved,
                                        int generation = 0);
+    Q_INVOKABLE bool setBrowserSpacePin(int generation, int revision, const QString &provider,
+                                        const QString &url, const QString &title, bool pinned);
     // {ok, reason, url, title}; reasons: stale-account, not-found, invalid-url,
     // duplicate, save-failed. The bookmark keeps its place and saved time.
     Q_INVOKABLE QVariantMap editBrowserBookmark(int generation, const QString &url,
