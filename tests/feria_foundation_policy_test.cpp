@@ -51,6 +51,20 @@ private slots:
         QVERIFY(!result.value("error").toString().isEmpty());
         QVERIFY(!result.contains("name"));
     }
+    void linkDestinations() {
+        FeriaBrowserPolicy policy;
+        QCOMPARE(policy.linkPreview(QUrl("https://example.org:444/doc?a=1#section")), "https://example.org:444/doc?a=1#section");
+        QCOMPARE(policy.linkPreview(QUrl(QString::fromUtf8("https://bücher.de/hallo"))), "https://xn--bcher-kva.de/hallo");
+        QCOMPARE(policy.linkPreview(QUrl("https://example.org/%E2%80%AEcontents")), "https://example.org/%E2%80%AEcontents");
+        QCOMPARE(policy.linkPreview(QUrl("https://other.example@destination.test/path")), QStringLiteral("https://destination.test/…"));
+        QCOMPARE(policy.linkPreview(QUrl("https://example.org/redirect?access_token=secret")), QStringLiteral("https://example.org/…"));
+        QCOMPARE(policy.linkPreview(QUrl("https://example.org/sign-in/secret")), QStringLiteral("https://example.org/…"));
+        QCOMPARE(policy.linkPreview(QUrl("data:text/plain,private")), "Embedded data");
+        QCOMPARE(policy.linkPreview(QUrl("javascript:void(0)")), "Page script");
+        QVERIFY(policy.linkPreview(QUrl("file:///sample.html")).isEmpty());
+        QVERIFY(policy.linkPreview(QUrl()).isEmpty());
+        QVERIFY(policy.documentResponse(QStringLiteral("text/html")).isEmpty());
+    }
     void addresses_data() {
         QTest::addColumn<QString>("input");
         QTest::addColumn<QString>("host");

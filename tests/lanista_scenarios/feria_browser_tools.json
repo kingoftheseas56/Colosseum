@@ -33,7 +33,8 @@
     "qml/feria/FeriaSharePage.qml",
     "qml/feria/FeriaSiteSettings.qml",
     "qml/feria/FeriaTabCloseQueue.qml",
-    "qml/feria/FeriaTabContextMenu.qml"
+    "qml/feria/FeriaTabContextMenu.qml",
+    "qml/feria/FeriaLinkStatus.qml"
   ],
   "steps":[
     {"cmd":"ping","label":"isolated app answers","expect":[{"path":"gates.drive","op":"==","value":"true"}]},
@@ -156,8 +157,11 @@
     {"cmd":"ui-wait-for","label":"TabStrip count is 1","payload":{"object":"feriaTabStrip","prop":"count","value":1,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-wait-for","label":"The document supplies its own title","payload":{"object":"feriaBrowserHost","prop":"pageTitle","value":"Evening edition","timeout_ms":30000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-wait-for","label":"Loading completes","payload":{"object":"feriaBrowserHost","prop":"pageLoading","value":false,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"Show an unencrypted indicator on the HTTP fixture","payload":{"object":"feriaSiteInformation","prop":"unencrypted","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"qml-get","label":"Keep link previews in the active browser and dismiss them away from links","payload":{"object":"feriaLinkStatus","props":["visible","active","destination"]},"expect":[{"path":"props.active","op":"==","value":"true"},{"path":"props.visible","op":"==","value":"false"}]},
     {"cmd":"ui-click","label":"Review permissions for the active origin","payload":{"target":"feriaSiteInformation"},"expect":[{"path":"clicked","op":"==","value":"feriaSiteInformation"}]},
     {"cmd":"ui-wait-for","label":"PrivacyOrigin text is {{FERIA_ORIGIN}}","payload":{"object":"feriaPrivacyOrigin","prop":"text","value":"{{FERIA_ORIGIN}}","timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"Use the response from the open document","payload":{"object":"feriaDocumentResponse","prop":"visible","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-click","label":"Review this host in the active profile","payload":{"target":"feriaReviewSiteCookies"},"expect":[{"path":"clicked","op":"==","value":"feriaReviewSiteCookies"}]},
     {"cmd":"ui-wait-for","label":"DeleteSiteCookies enabled is true","payload":{"object":"feriaDeleteSiteCookies","prop":"enabled","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-wait-for","label":"The test page provided one host-only cookie","payload":{"object":"feriaSiteCookies","prop":"hostCount","value":1,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},

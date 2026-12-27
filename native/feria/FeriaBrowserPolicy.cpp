@@ -5,6 +5,7 @@
 #include <QLibraryInfo>
 #include <QtWebEngineQuick/QQuickWebEngineProfile>
 #include <QtWebEngineCore/QWebEngineCookieStore>
+#include <QtWebEngineCore/QWebEngineLoadingInfo>
 #include <QtWebEngineCore/qtwebenginecoreglobal.h>
 #include <QThread>
 #include <QFileInfo>
@@ -124,6 +125,48 @@ QRect FeriaBrowserPolicy::clampWindowGeometry(const QRect &requested, const QRec
     const qint64 y = std::clamp<qint64>(requested.y(), qint64(area.y()) + top,
                                        qint64(area.y()) + area.height() - bottom - height);
     return QRect(int(x), int(y), int(width), int(height));
+}
+
+QString FeriaBrowserPolicy::linkPreview(const QUrl &url) const
+{
+    if (url.isEmpty() || !url.isValid()) return {};
+    const auto scheme = url.scheme();
+    if (scheme == "javascript") return QStringLiteral("Page script");
+    if (scheme == "mailto") return QStringLiteral("Email link");
+    if (scheme == "tel") return QStringLiteral("Phone link");
+    if (scheme == "blob") return QStringLiteral("Page attachment");
+    if (scheme == "data") return QStringLiteral("Embedded data");
+    if ((scheme != "http" && scheme != "https") || url.host().isEmpty()) return {};
+    // Keep the real destination at the beginning. Never show a username as
+    // a host, decode direction controls, or reveal a recognized sign-in link.
+    const auto encoded = url.toEncoded(QUrl::RemoveUserInfo | QUrl::FullyEncoded);
+    if (encoded.size() > 8192 || !canReloadAutomatically(url)) {
+        const auto origin = url.adjusted(QUrl::RemoveUserInfo | QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment);
+        return QString::fromLatin1(origin.toEncoded()) + QStringLiteral("/…");
+    }
+    return QString::fromLatin1(encoded);
+}
+
+QVariantMap FeriaBrowserPolicy::documentResponse(const QVariant &loadingInfo) const
+{
+    // Site information belongs to the document that actually loaded.
+    // Do not probe the server again or pass response headers to browser UI.
+    if (!loadingInfo.canConvert<QWebEngineLoadingInfo>()) return {};
+    const auto info = loadingInfo.value<QWebEngineLoadingInfo>();
+    if (info.status() != QWebEngineLoadingInfo::LoadSucceededStatus || info.isErrorPage()
+        || (info.url().scheme() != "http" && info.url().scheme() != "https")) return {};
+    QVariantMap result;
+    if (info.errorDomain() == QWebEngineLoadingInfo::HttpStatusCodeDomain
+        && info.errorCode() >= 100 && info.errorCode() < 600) result.insert("status", info.errorCode());
+    const auto headers = info.responseHeaders();
+    for (auto it = headers.cbegin(); it != headers.cend(); ++it) {
+        if (it.key().compare("content-type", Qt::CaseInsensitive)) continue;
+        const auto type = QString::fromLatin1(it.value().left(128)).section(';', 0, 0).trimmed().toLower();
+        static const QRegularExpression mediaType(QStringLiteral("^[a-z0-9.+_-]{1,30}/[a-z0-9.+_-]{1,64}$"));
+        if (mediaType.match(type).hasMatch()) result.insert("type", type);
+        break;
+    }
+    return result;
 }
 
 bool FeriaBrowserPolicy::canReloadAutomatically(const QUrl &url) const

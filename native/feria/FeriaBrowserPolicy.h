@@ -89,6 +89,8 @@ public:
                                           const QMargins &frameMargins) const;
     Q_INVOKABLE bool allowsNavigation(const QUrl &url) const { return allows(url); }
     Q_INVOKABLE bool canReloadAutomatically(const QUrl &url) const;
+    Q_INVOKABLE QString linkPreview(const QUrl &url) const;
+    Q_INVOKABLE QVariantMap documentResponse(const QVariant &loadingInfo) const;
     Q_INVOKABLE QUrl navigationUrl(const QString &text) const;
     Q_INVOKABLE QUrl omniboxUrl(const QString &text, const QString &searchEngine = QStringLiteral("duckduckgo"),
                                  const QVariantMap &shortcuts = {}) const;

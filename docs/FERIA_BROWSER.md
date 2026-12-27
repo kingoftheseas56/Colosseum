@@ -112,6 +112,10 @@ Regular browsing data belongs to the selected Colosseum account. Previous tabs a
 
 Private tabs use a shared temporary profile until the last private page and its outstanding work retire. They stay out of regular history, session restoration and the closed-tab list. Bookmarks you explicitly save and files you download can remain. Private browsing does not hide network traffic.
 
+Hover over a link in a browser tab to see the destination in that pane. Feria uses [the link supplied by Qt](https://doc.qt.io/qt-6/qml-qtwebengine-webengineview.html#linkHovered-signal) without fetching the page. The preview shows the encoded address. It leaves out credentials and shortens recognized sign-in links to the origin. A website can still send you elsewhere when you click.
+
+The warning triangle beside an HTTP address indicates an unencrypted connection. For HTTPS, the information icon identifies the site controls. Check the host before entering information. The panel includes the [response type and status](https://doc.qt.io/qt-6/qml-qtwebengine-webengineloadinginfo.html) when the engine supplies them.
+
 Open the site information control to review the origin, manage permissions or adjust site behavior. Site options include JavaScript, images, animation, dark colors, popups, autoplay, WebRTC interfaces, PDF handling, zoom and idle freezing. Reload when prompted. Website notifications are blocked. Spell checking depends on dictionaries installed with the engine.
 
 In Settings, **Site settings and permissions** lets you revisit previous choices. You can separately block third-party cookies and selected advertising or analytics hosts. The optional host list starts with a small set of domains, accepts additional hostnames and supports exceptions from the page’s site information. Embedded services and sign-in can break when blocking is on.

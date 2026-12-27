@@ -225,6 +225,15 @@ Dialog {
                                 ? " · Changes last until all private tabs close." : " · Saved for this site only.")
                         color: theme.inkDim
                     }
+                    LabelText {
+                        objectName: "feriaDocumentResponse"
+                        readonly property var response: panel.valid && panel.browser.documentReady
+                            ? panel.browser.documentResponse : null
+                        text: response ? [response.status ? "HTTP " + response.status : "", response.type]
+                            .filter(value => !!value).join(" · ") : ""
+                        visible: !!text
+                        color: theme.inkDim
+                    }
                     ActionButton {
                         objectName: "feriaReviewSiteCookies"
                         text: "Review site cookies"

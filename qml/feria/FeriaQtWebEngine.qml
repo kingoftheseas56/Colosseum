@@ -86,6 +86,7 @@ WebEngineView {
     }
     readonly property alias pageTools: pageToolsController
     FeriaPageTools { id: pageToolsController; browser: browser }
+    FeriaLinkStatus { page: browser }
     readonly property alias pageMenu: contextMenuController
     FeriaContextMenu { id: contextMenuController; browser: browser }
     readonly property alias browserRequests: requestsController
@@ -513,6 +514,8 @@ WebEngineView {
     onRendererLostChanged: if (rendererLost) contextMenuController.cancel()
     property var popups: []
     property bool documentReady: false
+    property var documentResponse: ({})
+    onDocumentReadyChanged: if (!documentReady) documentResponse = ({})
     property int navigationGeneration: 0
     property bool replacementLoadPending: false
     property bool rendererLost: false
@@ -660,6 +663,7 @@ WebEngineView {
             stopRequested = false
             documentCheck.stop()
             rendererLost = false
+            documentResponse = FeriaBrowserPolicy.documentResponse(info)
             documentReady = true
             applyAppMode()
             if (clearingSession) {

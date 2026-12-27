@@ -1015,10 +1015,11 @@ Item {
             }
             FeriaPageToolButton {
                 objectName: "feriaSiteInformation"
-                iconSource: "../../assets/icons/lucide/info.svg"
+                readonly property bool unencrypted: !!root.browserItem && String(root.browserItem.siteOrigin).startsWith("http://")
+                iconSource: unencrypted ? "../../assets/icons/lucide/triangle-alert.svg" : "../../assets/icons/lucide/info.svg"
                 visible: root.webTab && !root.newWebTab
                 enabled: !!root.browserItem && !!root.browserItem.siteOrigin
-                helpText: "Site information and permissions"
+                helpText: (unencrypted ? "Unencrypted HTTP · " : "") + "Site information and permissions"
                 onClicked: privacyDialog.showSite()
             }
             AccountUi.AccountButton {
