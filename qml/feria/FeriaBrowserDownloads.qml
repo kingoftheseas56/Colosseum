@@ -28,6 +28,13 @@ Item {
     property bool active: profile !== null
     property bool foreground: true
     property bool panelOpen: false
+    // Only the panel moves. Requests, work tickets and receipts keep their
+    // profile owner when the window changes or the source tab closes.
+    property var windowHost: null
+    readonly property bool presentable: windowHost
+        ? windowHost.visible && windowHost.privateMode === privateBrowsing && windowHost.live()
+        : foreground
+    onPresentableChanged: if (!presentable) panelOpen = false
     property bool offlineAvailable: false
     signal offlineRequested(url file)
     property bool expanded: false
@@ -41,7 +48,6 @@ Item {
     signal message(string text)
     Theme { id: theme }
 
-    onForegroundChanged: if (!foreground) panelOpen = false
     readonly property var matchingRows: {
         if (!panelOpen) return []
         const words = query.trim().toLowerCase().split(/\s+/)
@@ -91,11 +97,13 @@ Item {
         while (amount >= 1000 && unit < units.length - 1) { amount /= 1000; ++unit }
         return amount.toFixed(unit ? 1 : 0) + " " + units[unit]
     }
-    function openPanel() {
-        if (!foreground) return
+    function openPanel(host) {
+        if (host ? (!host.live() || host.privateMode !== privateBrowsing || host.dialogWindow) : !foreground) return
+        if (panelOpen && windowHost !== (host || null)) panelOpen = false
+        windowHost = host || null
         expanded = true
         panelOpen = true
-        Qt.callLater(function() { if (root.panelOpen) search.forceActiveFocus() })
+        Qt.callLater(function() { if (root && root.panelOpen && root.presentable) search.forceActiveFocus() })
     }
     function forgetFinished(entry) {
         if (!entry || !entry.finished || entry.metadataPending || !items.includes(entry)) return
@@ -142,7 +150,7 @@ Item {
              : normalized[0] === "/" ? "file://" + encoded : "file:///" + encoded
     }
     function reveal(path, folder) {
-        if (!panelOpen || !active || !foreground || !policy) return
+        if (!panelOpen || !active || !presentable || !policy) return
         if (!policy.openDownload(path, folder))
             panelStatus = folder ? qsTr("The folder is unavailable.") : qsTr("Couldn’t open this file. Check its folder.")
     }
@@ -336,11 +344,11 @@ Item {
     Dialog {
         id: panel
         objectName: "feriaBrowserDownloadsPanel"
-        parent: Overlay.overlay
+        parent: root.windowHost ? root.windowHost.contentItem : root.Overlay.overlay
         anchors.centerIn: parent
         width: root.expanded && parent ? parent.width : Math.min(680, Math.max(0, parent ? parent.width - 32 : 680))
         height: root.expanded && parent ? parent.height : Math.min(560, Math.max(0, parent ? parent.height - 32 : 560))
-        visible: root.panelOpen && root.foreground
+        visible: root.panelOpen && root.presentable
         modal: root.expanded
         padding: root.expanded ? Math.max(14, Math.min(34, Math.floor(height / 28))) : 20
         leftPadding: root.expanded ? Math.max(padding, Math.floor((width - 1050) / 2)) : padding
@@ -349,6 +357,7 @@ Item {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         onClosed: {
             root.panelOpen = false
+            root.windowHost = null
             root.query = ""
             root.panelStatus = ""
             root.unfinishedOnly = false
@@ -563,11 +572,14 @@ Item {
                             ActionButton {
                                 objectName: "feriaOpenArchive_" + cell.index
                                 text: qsTr("Open offline")
-                                visible: root.offlineAvailable && cell.done && /\.(mht(ml)?|html?)$/i.test(cell.modelData.path || "")
+                                visible: (root.windowHost ? root.presentable : root.offlineAvailable)
+                                    && cell.done && /\.(mht(ml)?|html?)$/i.test(cell.modelData.path || "")
                                 onClicked: {
                                     const file = root.fileUrl(cell.modelData.path)
+                                    const destination = root.windowHost
                                     root.panelOpen = false
-                                    root.offlineRequested(file)
+                                    if (!destination) root.offlineRequested(file)
+                                    else if (destination.live()) destination.openOffline(file)
                                 }
                             }
                             ActionButton {

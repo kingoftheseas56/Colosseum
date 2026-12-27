@@ -21,16 +21,17 @@ Dialog {
     property var holder: null
     property var view: null
     property string notice: ""
-    readonly property bool available: !!(deck && deck.ready && presented && deck.activeBrowser
-        && deck.activeBrowser.visible && !deck.activeBrowser.closingSession
-        && !deck.activeBrowser.browserRequests?.current && !deck.activeBrowser.browserRequests?.printPromptPending)
-    readonly property bool current: available && deck.activeBrowser === owner
+    property var pageOwner: deck ? deck.activeBrowser : null
+    readonly property bool available: !!(deck && deck.ready && presented && pageOwner
+        && pageOwner.visible && !pageOwner.closingSession
+        && !pageOwner.browserRequests?.current && !pageOwner.browserRequests?.printPromptPending)
+    readonly property bool current: available && pageOwner === owner
         && generation === deck.accountStore.browserGeneration
     property string pending: ""
     function begin(file) {
         if (visible || !available) return
         generation = deck.accountStore.browserGeneration
-        owner = deck.activeBrowser
+        owner = pageOwner
         notice = ""
         pending = file ? String(file) : ""
         open()
@@ -87,7 +88,7 @@ Dialog {
         path.clear()
         owner = null
         generation = -1
-        if (restore && available) deck.activeBrowser.forceActiveFocus()
+        if (restore && available) pageOwner.forceActiveFocus()
     }
     Binding {
         target: panel.owner ? panel.owner.pageTools : null

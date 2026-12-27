@@ -47,9 +47,10 @@ Dialog {
         }
     }
     readonly property bool site: !!origin
-    readonly property var browser: deck ? deck.activeBrowser : null
+    property var browser: deck ? deck.activeBrowser : null
+    property string sourceId: deck?.sessions?.activeId || ""
     readonly property bool valid: !!(deck && deck.ready && accountStore
-        && accountStore.browserGeneration === generation && sessionId === deck.sessions.activeId
+        && accountStore.browserGeneration === generation && sessionId === sourceId
         && browser && (!site || browser.siteOrigin === origin))
     readonly property bool allTime: period.currentIndex === 4
     onValidChanged: if (visible && !valid) close()
@@ -77,7 +78,7 @@ Dialog {
         storage.stop()
         finishCookieReview()
         origin = address
-        sessionId = deck.sessions.activeId
+        sessionId = sourceId
         generation = accountStore.browserGeneration
         notice = ""
         modified = false

@@ -16,7 +16,8 @@ Dialog {
     objectName: "feriaMediaControls"
     required property var deck
     required property bool presented
-    readonly property bool privateMode: !!(deck && deck.activeEntry && deck.activeEntry.descriptor.privateBrowsing)
+    property var sourceEntry: deck ? deck.activeEntry : null
+    readonly property bool privateMode: !!sourceEntry?.descriptor.privateBrowsing
     property int epoch: 0
     property int cursor: 0
     property int serial: 0
@@ -37,7 +38,7 @@ Dialog {
     ListModel { id: players }
 
     function pageFor(id) {
-        if (!visible || !presented || !deck || !deck.ready || !deck.activeEntry) return null
+        if (!visible || !presented || !deck || !deck.ready || !sourceEntry) return null
         const page = deck.browserForSession(id)
         if (!page || !!page.temporarySettings !== privateMode || page.activitySuspended
                 || !page.documentReady || page.replacementLoadPending || page.loading

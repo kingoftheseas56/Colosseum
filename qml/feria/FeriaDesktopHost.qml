@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
@@ -61,6 +62,21 @@ Window {
     readonly property bool fullscreenPage: !!page && page.fullScreenActive
     property bool previouslyMaximized: false
     property string notice: ""
+    property string temporaryNotice: ""
+    readonly property var actions: commandSlot.item
+    readonly property bool keysEnabled: !retiring && !actions?.blocked
+    function alert(text) { temporaryNotice = text; alertTimer.restart() }
+    function finishEditing() { navigation.hideAddress(); notice = ""; alertTimer.stop() }
+    function openOffline(file) { if (actions && live()) actions.openFile(file) }
+    function appHome() {
+        if (!live() || fullscreenPage) return
+        finishEditing()
+        if (siteWindow) { openSiteHome(); return }
+        if (!actions) return
+        const address = deck.accountStore.browserPreferences.homePage
+        if (address) navigate(address)
+        else deck.navigateSession(sessionId, "about:blank")
+    }
     color: theme.biblioWashTop
     Colosseum.Theme { id: theme }
     function live() {
@@ -108,28 +124,36 @@ Window {
         } else if (previouslyMaximized) showMaximized()
         else showNormal()
     }
+    Loader {
+        id: commandSlot
+        active: host.visible && !host.dialogWindow && !host.floating && !host.retiring
+            && host.entry?.descriptor.providerId === "browser" && host.entry.hostWindow === host
+        sourceComponent: FeriaWindowCommands { host: commandSlot.hostWindow }
+        readonly property var hostWindow: host
+    }
     FeriaMediaKeys {
         page: host.page
         floatingPlayer: videoSurface
-        enabled: host.visible && !host.dialogWindow && host.live() && !host.entry.closeConsent
-        onUnavailable: mediaNotice.restart()
+        enabled: host.visible && host.keysEnabled && !host.dialogWindow && host.live() && !host.entry.closeConsent
+        onUnavailable: host.alert("Use the player on this page.")
     }
-    Timer { id: mediaNotice; interval: 2400 }
+    Timer { id: alertTimer; interval: 2600 }
     Item {
-        Shortcut { sequences: ["Ctrl+L", "Alt+D", "F6"]; onActivated: host.editAddress(false) }
-        Shortcut { sequences: ["Ctrl+K", "Ctrl+E"]; onActivated: host.editAddress(true) }
-        Shortcut { sequences: ["Ctrl+R", "F5"]; onActivated: host.command("reload") }
-        Shortcut { sequence: "Alt+Left"; onActivated: host.command("back") }
-        Shortcut { sequence: "Alt+Right"; onActivated: host.command("forward") }
-        Shortcut { sequence: "Alt+Home"; enabled: host.siteWindow && !host.fullscreenPage; onActivated: host.openSiteHome() }
-        Shortcut { sequence: "Ctrl+M"; enabled: host.siteWindow; onActivated: if (host.live()) host.deck.toggleTabMute(host.sessionId) }
-        Shortcut { sequence: "Ctrl+W"; onActivated: host.command("close") }
+        component HostKey: Shortcut { enabled: host.keysEnabled }
+        HostKey { sequences: ["Ctrl+L", "Alt+D", "F6"]; onActivated: host.editAddress(false) }
+        HostKey { sequences: ["Ctrl+K", "Ctrl+E"]; onActivated: host.editAddress(true) }
+        HostKey { sequences: ["Ctrl+R", "F5"]; onActivated: host.command("reload") }
+        HostKey { sequence: "Alt+Left"; onActivated: host.command("back") }
+        HostKey { sequence: "Alt+Right"; onActivated: host.command("forward") }
+        HostKey { sequence: "Alt+Home"; onActivated: host.appHome() }
+        HostKey { sequence: "Ctrl+M"; onActivated: if (host.live()) host.deck.toggleTabMute(host.sessionId) }
+        HostKey { sequences: ["Ctrl+W", "Ctrl+F4"]; onActivated: host.command("close") }
         Shortcut { sequence: "Ctrl+Alt+P"; enabled: host.floating && !host.fullscreenPage; onActivated: host.command("attach") }
-        Shortcut { sequence: "Ctrl+T"; onActivated: host.newTab("", true) }
-        Shortcut { sequence: "Ctrl+N"; onActivated: if (host.live()) host.deck.openDesktopTab(host.privateMode) }
-        Shortcut { sequence: "Ctrl+Shift+N"; onActivated: if (host.live()) host.deck.openDesktopTab(true) }
-        Shortcut { sequence: "Ctrl+P"; onActivated: if (host.live()) host.page.browserRequests.printPage() }
-        Shortcut { sequence: "Ctrl+S"; onActivated: if (host.live()) host.page.browserRequests.savePage() }
+        HostKey { sequence: "Ctrl+T"; onActivated: host.newTab("", true) }
+        HostKey { sequence: "Ctrl+N"; onActivated: if (host.live()) host.deck.openDesktopTab(host.privateMode) }
+        HostKey { sequence: "Ctrl+Shift+N"; onActivated: if (host.live()) host.deck.openDesktopTab(true) }
+        HostKey { sequence: "Ctrl+P"; onActivated: if (host.live()) host.page.browserRequests.printPage() }
+        HostKey { sequence: "Ctrl+S"; onActivated: if (host.live()) host.page.browserRequests.savePage() }
     }
     ColumnLayout {
         anchors.fill: parent
@@ -146,8 +170,8 @@ Window {
                 visible: !host.floating || addressOpen
                 objectName: "feriaWindowToolbar"
                 siteWindowMode: host.compactSite
-                showHome: host.siteWindow
-                onHomeRequested: host.openSiteHome()
+                showHome: host.siteWindow || !!host.actions
+                onHomeRequested: host.appHome()
                 deck: host.deck
                 sourceEntry: host.entry
                 sourceBrowser: host.page
@@ -185,6 +209,15 @@ Window {
                 helpText: host.page && host.page.audioMuted ? "Unmute tab" : "Mute tab"
                 onClicked: if (host.live()) host.deck.toggleTabMute(host.sessionId)
             }
+            FeriaPageToolButton {
+                objectName: "feriaWindowSite"
+                readonly property bool unencrypted: String(host.page?.siteOrigin || "").startsWith("http://")
+                visible: !!host.actions && !host.blank
+                enabled: !!host.actions?.available && !!host.page?.siteOrigin
+                iconSource: unencrypted ? "../../assets/icons/lucide/triangle-alert.svg" : "../../assets/icons/lucide/info.svg"
+                helpText: (unencrypted ? "Unencrypted HTTP · " : "") + "Site information and permissions"
+                onClicked: host.actions.showSite()
+            }
             AccountUi.AccountButton {
                 id: addressDisplay
                 objectName: "feriaWindowAddress"
@@ -214,6 +247,27 @@ Window {
                     elide: Text.ElideRight
                 }
             }
+            FeriaPageToolButton {
+                objectName: "feriaWindowBookmark"
+                visible: !!host.actions && !host.compactSite && !host.blank && host.width >= 720
+                enabled: !!host.actions?.available && !!host.page?.siteOrigin
+                readonly property bool saved: {
+                    if (!visible || !host.deck?.accountStore) return false
+                    host.deck.accountStore.browserBookmarks
+                    return host.deck.accountStore.isBrowserBookmarked(navigation.currentUrl)
+                }
+                iconSource: saved ? "../../assets/icons/lucide/bookmark-check.svg" : "../../assets/icons/lucide/bookmark-plus.svg"
+                helpText: saved ? "Edit bookmark (Ctrl+D)" : "Bookmark this page (Ctrl+D)"
+                onClicked: host.actions.showSection("bookmark")
+            }
+            FeriaPageToolButton {
+                objectName: "feriaWindowMenu"
+                visible: !!host.actions
+                enabled: !!host.actions?.available
+                iconSource: "../../assets/icons/lucide/sliders-horizontal.svg"
+                helpText: "Browser menu (Alt+F)"
+                onClicked: host.actions.showSection("tabs")
+            }
             AccountUi.AccountButton {
                 objectName: "feriaFloatingVideoShowPage"
                 text: "Page"
@@ -238,7 +292,7 @@ Window {
             Layout.leftMargin: 12
             Layout.rightMargin: 12
             visible: !!text && !host.fullscreenPage
-            text: mediaNotice.running ? "Use the player on this page."
+            text: alertTimer.running ? host.temporaryNotice
                 : host.notice || (host.entry ? host.entry.errorText : "")
             textFormat: Text.PlainText
             font.family: theme.ui

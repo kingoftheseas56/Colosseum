@@ -13,9 +13,10 @@ Dialog {
     objectName: "feriaTaskManager"
     required property var deck
     required property bool presented
-    readonly property bool privateMode: !!(deck && deck.activeEntry && deck.activeEntry.descriptor.privateBrowsing)
+    property var sourceEntry: deck ? deck.activeEntry : null
+    readonly property bool privateMode: !!sourceEntry?.descriptor.privateBrowsing
     readonly property var rows: {
-        if (!visible || !deck || !presented || !deck.ready || !deck.activeEntry) return []
+        if (!visible || !deck || !presented || !deck.ready || !sourceEntry) return []
         deck.sessions.revision
         deck.presentationRevision
         return TabModel.partition(deck.sessions.browsers(), privateMode).tabs

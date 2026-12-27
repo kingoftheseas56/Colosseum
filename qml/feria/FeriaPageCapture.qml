@@ -12,7 +12,7 @@ Dialog {
     objectName: "feriaPageCapture"
     required property var deck
     required property bool presented
-    readonly property var page: deck ? deck.activeBrowser : null
+    property var page: deck ? deck.activeBrowser : null
     readonly property var requests: page ? page.browserRequests : null
     readonly property bool available: !!(presented && page && page.visible && !page.secondaryPane
         && page.documentReady && page.siteOrigin && !page.rendererLost && !page.fullScreenActive

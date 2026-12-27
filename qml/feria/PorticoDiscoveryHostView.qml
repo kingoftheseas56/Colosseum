@@ -12,6 +12,7 @@ Item {
     required property var controller
     readonly property bool retained: controller.browserDeck && controller.managedBrowserRoute
     readonly property var browserItem: retained ? controller.browserDeck.activeBrowser : browserLoader.item
+    readonly property bool embeddedTools: !!(retained && browserItem && !controller.browserDeck.activeEntry?.hostWindow)
     readonly property var pageTools: engine === "qtwebengine" && browserItem
         && browserItem.Window.window === root.Window.window ? browserItem.pageTools || null : null
     FeriaBrowserMenu {
@@ -93,7 +94,7 @@ Item {
         target: root.retained ? root.browserItem : null
         property: "readerAvailable"
         value: readingPane.available
-        when: root.retained && !!root.browserItem
+        when: root.embeddedTools
     }
     function readPage() {
         root.optionsOpen = false
@@ -127,7 +128,7 @@ Item {
         target: root.retained ? root.browserItem : null
         property: "shareAvailable"
         value: sharePane.available
-        when: root.retained && !!root.browserItem
+        when: root.embeddedTools
     }
     function sharePage(target, quote) {
         optionsOpen = false
@@ -167,7 +168,7 @@ Item {
         target: root.retained ? root.browserItem : null
         property: "inspectorAvailable"
         value: root.canInspect
-        when: root.retained && !!root.browserItem
+        when: root.embeddedTools
     }
     function inspect(element, source) {
         root.optionsOpen = false
@@ -1336,10 +1337,10 @@ Item {
     }
     Connections {
         target: root.browserItem
-        function onReadRequested() { root.readPage() }
-        function onShareRequested(address, quote) { root.sharePage(address, quote) }
-        function onInspectRequested() { root.inspect(true) }
-        function onViewSourceRequested() { root.inspect(false, true) }
+        function onReadRequested() { if (!root.retained || root.embeddedTools) root.readPage() }
+        function onShareRequested(address, quote) { if (!root.retained || root.embeddedTools) root.sharePage(address, quote) }
+        function onInspectRequested() { if (!root.retained || root.embeddedTools) root.inspect(true) }
+        function onViewSourceRequested() { if (!root.retained || root.embeddedTools) root.inspect(false, true) }
         function onCaptureProtectionChanged(blocked, visitToken) {
             if (!root.retained && controller.accountStore) controller.accountStore.setMediaCaptureBlocked(blocked, visitToken)
         }
@@ -1378,6 +1379,6 @@ Item {
             root.errorText = "The browser could not start."
         }
         function onExitRequested() { Qt.callLater(function() { controller.back() }) }
-        function onOptionsRequested() { Qt.callLater(function() { root.showOptions() }) }
+        function onOptionsRequested() { if (!root.retained || root.embeddedTools) Qt.callLater(function() { root.showOptions() }) }
     }
 }

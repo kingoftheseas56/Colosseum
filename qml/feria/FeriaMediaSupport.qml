@@ -42,7 +42,7 @@ ColumnLayout {
     function measure() {
         const token = ++ticket
         const deck = host.deck
-        const id = deck?.activeEntry?.sessionId
+        const id = host.sourceEntry?.sessionId
         const page = id ? host.pageFor(id) : null
         versions = deck?.policy?.engineVersions() || ({})
         if (!page) { unavailable(); return }

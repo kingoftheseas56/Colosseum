@@ -14,6 +14,8 @@ RowLayout {
     required property int generation
     required property int total
     property bool readingOnly: false
+    property string workspace: deck?.activeWorkspace || ""
+    property bool allowOpenGroup: true
     property string folder: ""
     property bool savingTabs: false
     property bool importing: false
@@ -55,7 +57,7 @@ RowLayout {
     }
     function saveTabs() {
         if (!savingTabs || !accountStore || !deck || accountStore.browserGeneration !== generation) return
-        const tabs = deck.tabDescriptors().filter(tab => (tab.workspace || "") === (deck.activeWorkspace || ""))
+        const tabs = deck.tabDescriptors().filter(tab => (tab.workspace || "") === workspace)
         const result = accountStore.bookmarkBrowserTabs(generation, tabs, batchFolder.text)
         savingTabs = false
         report(result)
@@ -229,7 +231,7 @@ RowLayout {
                 ActionButton {
                     objectName: "feriaBookmarkOpenGroup"
                     Layout.fillWidth: true
-                    visible: !!tools.folder && !!tools.deck && !!tools.deck.openPageGroup
+                    visible: tools.allowOpenGroup && !!tools.folder && !!tools.deck && !!tools.deck.openPageGroup
                         && !!tools.deck.activeEntry && !tools.deck.activeEntry.descriptor.privateBrowsing
                     enabled: tools.folderPages.length > 0 && tools.folderPages.length <= 50
                     text: tools.folderPages.length > 50 ? "Group limit is 50 tabs"

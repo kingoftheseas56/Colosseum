@@ -140,8 +140,14 @@ Item {
         window.detach()
         window.destroy()
     }
-    function inspectPage(page, element, source) {
-        if (!page || page !== activeBrowser || !ready || !page.visible || page.suppressed
+    function inspectPage(page, element, source, window) {
+        // Native windows have a separate keyboard scope. Require their
+        // current host lease and view, even when the app selected another tab.
+        if (window) {
+            if (!window.live() || window.page !== page || window.entry?.hostWindow !== window
+                    || window.dialogWindow || window.floating || !window.visible) return false
+        } else if (page !== activeBrowser || activeEntry?.hostWindow) return false
+        if (!page || !ready || !page.visible || page.suppressed
                 || page.fullScreenActive || page.closingSession || page.rendererLost
                 || !page.siteOrigin || !runtime.hasView(page)) return false
         const address = source ? String(page.url) : ""
@@ -194,9 +200,13 @@ Item {
         privateBrowsing: true
         onMessage: (text) => { if (foreground) deck.message(deck.sessions.activeId, text) }
     }
-    function showDownloads() {
-        if (activeEntry && activeEntry.descriptor.privateBrowsing) privateDownloads.openPanel()
-        else regularDownloads.openPanel()
+    function downloadsFor(window) {
+        return (window ? window.privateMode : activeEntry?.descriptor.privateBrowsing)
+            ? privateDownloads : regularDownloads
+    }
+    function showDownloads(window) {
+        if (window && (!window.live() || window.entry?.hostWindow !== window || window.deck !== deck)) return
+        downloadsFor(window).openPanel(window)
     }
     function tabDescriptors() {
         let recent = null, order = -1
@@ -409,7 +419,9 @@ Item {
             if (!returnToEmbedded(id)) return false
             return activate(id)
         }
-        return runtime.execute(lease, action, action === "navigate" ? addressArguments(value) : {}).accepted === true
+        const args = action === "navigate" ? addressArguments(value)
+            : action === "reload" && value === true ? {bypassCache: true} : {}
+        return runtime.execute(lease, action, args).accepted === true
     }
     function stop(id) { return command(id, "stop") }
     function historyOffset(id, offset, revision) {
@@ -592,6 +604,7 @@ Item {
     }
     function disposeHost(entry) {
         var host = entry.hostWindow, full = entry.fullSizeHost
+        if (host && inspector && inspector.sourcePage === entry.browser) closeInspector()
         entry.hostWindow = null; entry.fullSizeHost = null
         if (host) { host.retiring = true; host.hide(); host.destroy() }
         if (full) {
@@ -993,7 +1006,8 @@ Item {
     function selectActive(activate) {
         var next = entries[sessions.activeId] || null
         if (next && next.deferred && ready) next.createInitialView()
-        if (inspector && (!next || inspector.sourcePage !== next.browser)) closeInspector()
+        if (inspector && (!next || inspector.sourcePage !== next.browser)
+                && !entries[inspector.sourcePage?.accountSessionId]?.hostWindow) closeInspector()
         var selectionChanged = activeEntry !== next
         if (activeEntry && activeEntry !== next && activeEntry.fullSizeHost
             && activeEntry.closeController.canTransfer() && !activeEntry.restoring)

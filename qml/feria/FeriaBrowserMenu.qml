@@ -19,7 +19,7 @@ Dialog {
     property bool searchingTabs: false
     readonly property bool compactList: section === "tabs" && height < 540
         && (searchingTabs || tabFilters.copies || showingClosed || !!selectedTab)
-    readonly property var closedRows: visible && section === "tabs" && deck && !privateBrowsing
+    readonly property var closedRows: visible && section === "tabs" && deck && !privateBrowsing && workspaceActions
         ? (deck.recentlyClosed || []).map(row => ({id: row.recordId, title: row.descriptor.title,
                                                  target: row.descriptor, closed: true})) : []
     onClosedRowsChanged: if (!closedRows.length) showingClosed = false
@@ -122,8 +122,15 @@ Dialog {
     property var preferences: ({})
     property int savedTabCount: 0
     property string statusText: ""
-    readonly property bool privateBrowsing: !!(deck && deck.activeEntry
-        && deck.activeEntry.descriptor && deck.activeEntry.descriptor.privateBrowsing)
+    // A desktop host keeps a live entry independently of the main selection.
+    property var windowEntry: null
+    readonly property var sourceEntry: windowEntry || deck?.activeEntry || null
+    readonly property var sourceBrowser: windowEntry ? windowEntry.browser : deck?.activeBrowser
+    readonly property bool privateBrowsing: !!sourceEntry?.descriptor?.privateBrowsing
+    readonly property string workspace: windowEntry ? windowEntry.workspace : (deck?.activeWorkspace || "")
+    readonly property bool workspaceActions: !windowEntry || !!(deck?.activeEntry
+        && !!deck.activeEntry.descriptor.privateBrowsing === privateBrowsing
+        && workspace === (deck.activeWorkspace || ""))
     signal navigateRequested(string url)
     signal focusAddressRequested()
     property bool readerAvailable: false
@@ -145,7 +152,7 @@ Dialog {
 
     readonly property bool libraryPage: section === "history" || section === "bookmarks" || section === "groups"
         || section === "settings" || section === "sites"
-    readonly property bool groupsAvailable: providerId === "browser" && !privateBrowsing && !!deck && !!deck.openPageGroup
+    readonly property bool groupsAvailable: providerId === "browser" && !privateBrowsing && workspaceActions && !!deck && !!deck.openPageGroup
     onGroupsAvailableChanged: if (!groupsAvailable && section === "groups") section = "tabs"
     width: libraryPage && parent ? parent.width : Math.min(680, Math.max(0, parent ? parent.width - 32 : 680))
     height: libraryPage && parent ? parent.height : Math.min(600, Math.max(0, parent ? parent.height - 32 : 600))
@@ -195,7 +202,8 @@ Dialog {
     function notify(text) { statusText = text; message(text) }
     function newTab(isPrivate) {
         close()
-        deck.openWebTab(isPrivate, true)
+        if (windowEntry) deck.openWebTab(isPrivate, true, "", workspace)
+        else deck.openWebTab(isPrivate, true)
     }
     function switchTab(id) {
         if (showingClosed) {
@@ -317,7 +325,7 @@ Dialog {
     Connections {
         target: root.deck ? root.deck.sessions : null
         function onChanged() { if (root.visible) root.refreshRows() }
-        function onActiveChangedProp() { root.close() }
+        function onActiveChangedProp() { if (!root.windowEntry) root.close() }
     }
     Connections {
         target: root.accountStore
@@ -461,8 +469,7 @@ Dialog {
             HubButton {
                 objectName: "feriaBrowserSavePage"
                 text: "Save page"
-                enabled: !!(root.deck && root.deck.activeBrowser && root.deck.activeBrowser.browserRequests
-                           && root.deck.activeBrowser.browserRequests.canArchive)
+                enabled: !!root.sourceBrowser?.browserRequests?.canArchive
                 Layout.fillWidth: true
                 onClicked: { root.close(); root.savePageRequested() }
             }
@@ -623,6 +630,8 @@ Dialog {
                 }
                 FeriaTabFilters {
                     id: tabFilters
+                    workspace: root.workspace
+                    allowDuplicates: !root.windowEntry
                     Layout.fillWidth: true
                     visible: !root.showingClosed && !root.selectedTab
                     deck: root.deck
@@ -652,7 +661,7 @@ Dialog {
                             readonly property bool paired: !!(split && split.selected && split.containsId(root.editingTab))
                             text: paired ? "Unsplit" : "Split"
                             Accessible.name: paired ? "Leave split view" : "Open side by side"
-                            enabled: !!split && (paired || !!split.partner(root.editingTab))
+                            enabled: !root.windowEntry && !!split && (paired || !!split.partner(root.editingTab))
                             onClicked: {
                                 if (paired) split.end()
                                 else if (!split.start(root.editingTab)) {
@@ -771,8 +780,9 @@ Dialog {
                         }
                         HubButton {
                             objectName: "feriaBrowserSwitch_" + modelData.id
-                            text: modelData.closed ? "Reopen" : modelData.browserIdentity && String(modelData.browserIdentity.hostId).startsWith("desktop:")
-                                ? "Window" : root.deck.sessions.activeId === modelData.id ? "Current" : "Switch"
+                            text: modelData.closed ? "Reopen" : root.windowEntry?.sessionId === modelData.id ? "Current"
+                                : root.inWindow(modelData) ? "Window"
+                                : !root.windowEntry && root.deck.sessions.activeId === modelData.id ? "Current" : "Switch"
                             variant: "link"
                             onClicked: root.switchTab(modelData.id)
                             Accessible.name: (modelData.closed ? "Reopen " : "Switch to ") + (modelData.title || "tab")
@@ -856,6 +866,8 @@ Dialog {
                 }
                 FeriaBookmarkTools {
                     id: bookmarkTools
+                    workspace: root.workspace
+                    allowOpenGroup: root.workspaceActions
                     objectName: "feriaBookmarkTools"
                     Layout.fillWidth: true
                     visible: !root.editingUrl.length && !bulk.active
@@ -1011,7 +1023,8 @@ Dialog {
                         }
                         HubButton {
                             objectName: "feriaOpenSiteWindow_" + index
-                            visible: !bulk.active && modelData.siteWindow === true && !root.privateBrowsing && root.providerId === "browser"
+                            visible: !bulk.active && modelData.siteWindow === true && !root.privateBrowsing
+                                && root.providerId === "browser" && root.workspaceActions
                             variant: "link"
                             text: "Window"
                             Accessible.name: "Open in site window"
@@ -1075,7 +1088,8 @@ Dialog {
                 onOpenInTab: url => {
                     const privateTab = root.privateBrowsing
                     root.close()
-                    root.deck.openWebTab(privateTab, true, url)
+                    if (root.windowEntry) root.deck.openWebTab(privateTab, true, url, root.workspace)
+                    else root.deck.openWebTab(privateTab, true, url)
                 }
             }
             FeriaBrowserSettings {
@@ -1085,11 +1099,11 @@ Dialog {
                 category: Math.max(0, settingTopic.currentIndex)
                 webSettings: root.providerId === "browser" && !root.privateBrowsing
                 onSitesRequested: root.section = "sites"
-                sitesAvailable: !!(root.deck && root.deck.activeBrowser && root.deck.activeBrowser.profile)
+                sitesAvailable: !!root.sourceBrowser?.profile
                 accountStore: root.accountStore
                 preferences: root.preferences
                 currentUrl: root.currentUrl
-                savedTabCount: root.savedTabCount
+                savedTabCount: root.workspaceActions ? root.savedTabCount : 0
                 onPreferenceRequested: (key, value) => root.setPreference(key, value)
                 onPrivacyRequested: { root.close(); root.privacyRequested() }
                 onRestoreRequested: { root.close(); root.deck.restoreTabs(root.providerId) }
@@ -1099,6 +1113,7 @@ Dialog {
             FeriaSiteSettings {
                 accountStore: root.accountStore
                 deck: root.deck
+                sourceBrowser: root.sourceBrowser
                 onBackRequested: root.section = "settings"
                 onMessage: text => root.notify(text)
             }

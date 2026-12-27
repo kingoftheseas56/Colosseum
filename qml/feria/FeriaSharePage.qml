@@ -12,7 +12,7 @@ Dialog {
     required property var deck
     required property bool presented
     signal message(string text)
-    readonly property var page: deck ? deck.activeBrowser : null
+    property var page: deck ? deck.activeBrowser : null
     readonly property bool available: !!(presented && page && page.visible && page.documentReady
         && page.siteOrigin && !page.secondaryPane && !page.loading && !page.closingSession
         && !page.rendererLost && !page.replacementLoadPending && !deck.quiescing && !page.browserRequests?.current

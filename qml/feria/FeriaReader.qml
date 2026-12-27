@@ -14,7 +14,7 @@ Dialog {
     required property var deck
     required property var accountStore
     required property bool presented
-    readonly property var page: deck ? deck.activeBrowser : null
+    property var page: deck ? deck.activeBrowser : null
     readonly property bool available: !!(presented && page && page.visible && page.documentReady
         && page.siteOrigin && !page.siteOptions.noScripts && !page.rendererLost
         && !page.closingSession && !page.fullScreenActive && !deck.quiescing)

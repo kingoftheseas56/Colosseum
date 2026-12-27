@@ -10,7 +10,8 @@ ColumnLayout {
     id: panel
     required property var deck
     required property var accountStore
-    readonly property var browser: visible && deck && deck.ready ? deck.activeBrowser : null
+    property var sourceBrowser: deck?.activeBrowser || null
+    readonly property var browser: visible && deck && deck.ready ? sourceBrowser : null
     readonly property var profile: browser ? browser.profile : null
     readonly property bool temporary: !!(profile && profile.offTheRecord)
     property var items: []
@@ -30,7 +31,7 @@ ColumnLayout {
     function refresh() {
         ++revision
         if (!profile || !accountStore || !browser || !browser.browserRequests
-                || !deck.ready || profile !== deck.activeBrowser.profile) {
+                || !deck.ready || browser !== sourceBrowser || profile !== sourceBrowser?.profile) {
             items = []
             return
         }
@@ -82,7 +83,7 @@ ColumnLayout {
     }
     function reset(row) {
         if (!profile || !browser || !accountStore || !deck.ready || !row || row.revision !== revision
-                || generation !== accountStore.browserGeneration || profile !== deck.activeBrowser.profile) return
+                || generation !== accountStore.browserGeneration || browser !== sourceBrowser || profile !== sourceBrowser?.profile) return
         if (row.permission) {
             const live = profile.queryPermission(row.origin, row.kind)
             if (!live.isValid || live.state !== row.state) { refresh(); return }

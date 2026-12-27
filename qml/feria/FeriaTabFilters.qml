@@ -13,12 +13,14 @@ RowLayout {
     required property var matches
     signal closeCopies(var picks)
     property bool recentFirst: false
+    property string workspace: deck?.activeWorkspace || ""
+    property bool allowDuplicates: true
     property var picks: []
     readonly property bool copies: mode.currentIndex === 7
     readonly property var filtered: {
         if (!deck || !rows.length) return []
         if (copies) {
-            if (!deck.closeQueue?.reviewCopies) return []
+            if (!allowDuplicates || !deck.closeQueue?.reviewCopies) return []
             // Keep the protected copy with its extra tabs when sorting.
             deck.sessions.revision
             return deck.closeQueue.reviewCopies(deck.closeQueue.available())
@@ -26,7 +28,7 @@ RowLayout {
         const choice = mode.currentIndex
         const list = rows.filter(row => {
             if (choice <= 0) return true
-            if (choice === 1) return (row.target.workspace || "") === (deck.activeWorkspace || "")
+            if (choice === 1) return (row.target.workspace || "") === workspace
             if (choice === 2) return !!row.target.pinned
             const item = deck.entries?.[row.id]
             const view = item?.browser
@@ -54,7 +56,7 @@ RowLayout {
         picks = []
         recentFirst = false
     }
-    function findCopies() { mode.currentIndex = 7 }
+    function findCopies() { if (allowDuplicates) mode.currentIndex = 7 }
     Colosseum.Theme { id: theme }
     component Action: AccountUi.AccountButton {
         implicitHeight: 34
@@ -66,7 +68,8 @@ RowLayout {
         objectName: "feriaTabFilter"
         label: "Filter open tabs"
         Layout.maximumWidth: bar.copies && bar.width < 510 ? 132 : 182
-        model: ["All tabs", "This workspace", "Pinned", "Playing audio", "Muted", "Frozen", "Unloaded", "Duplicates"]
+        model: ["All tabs", "This workspace", "Pinned", "Playing audio", "Muted", "Frozen", "Unloaded"]
+            .concat(bar.allowDuplicates ? ["Duplicates"] : [])
         onCurrentIndexChanged: bar.picks = []
     }
     Text {
@@ -93,7 +96,7 @@ RowLayout {
     }
     Action {
         objectName: "feriaReviewCopies"
-        visible: !bar.copies && bar.width >= 470 && !!bar.deck?.closeQueue
+        visible: bar.allowDuplicates && !bar.copies && bar.width >= 470 && !!bar.deck?.closeQueue
         text: "Find duplicates"
         onClicked: bar.findCopies()
     }

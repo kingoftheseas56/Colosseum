@@ -135,6 +135,10 @@ Press **Ctrl+D** on a regular browser page, select **Open shortcut in its own wi
 
 The compact bar shows the origin. Click it or use Ctrl+L for the full address. Navigating to another origin or a detected sign-in page restores the regular toolbar. Alt+Home returns to the shortcut. Choose **Open in tab** to bring that same live page back into Feria.
 
+In a site window or a detached browser tab, use **Menu** or Alt+F to open the library. Ctrl+D bookmarks the page in that window. F9 opens its reader, Ctrl+Alt+S shares its address and Ctrl+Shift+S captures it. Ctrl+U and F12 target that page even when a different tab is selected in the app. Ctrl+J opens the downloads for that profile. Shift+Esc and Ctrl+Alt+M list tasks and media in the same browsing mode.
+
+Bookmarks and settings belong to the account. A bookmark saved by hand in a private window stays after you close the window. The compact floating player and site dialogs have fewer controls. Return to a regular tab for split view or duplicate review.
+
 Right-click the shortcut to edit it. Clearing the window option leaves the bookmark and shortcut. Removing the shortcut also turns off the window option. Like [Edge’s website windows](https://support.microsoft.com/en-us/edge/apps-and-widgets-that-depend-on-microsoft-edge), this gives a site its own window. Feria keeps the shortcut inside Colosseum and uses the regular profile. It does not register an app with the operating system, grant extra permissions or guarantee offline use. Use HTTPS or a loopback address.
 
 ## Saved pages and downloads
