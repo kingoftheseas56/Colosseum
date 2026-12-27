@@ -1404,6 +1404,12 @@ Item {
             navigationBar.hideAddress()
             browserMenu.reviewSiteSearch(proposal)
         }
+        function onTranslateRequested(quote) {
+            if (!root.embeddedTools || !root.webTab) return
+            root.optionsOpen = false
+            navigationBar.hideAddress()
+            if (!sharePane.begin("", quote, true)) root.controller.setToast("Translation is unavailable for this selection.")
+        }
         function onBookmarkNoteRequested(quote) {
             if (!root.embeddedTools || !root.webTab) return
             root.optionsOpen = false

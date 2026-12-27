@@ -193,6 +193,10 @@ Item {
         function onOptionsRequested() { tools.showSection("tabs") }
         function onReadRequested() { tools.read() }
         function onSiteSearchRequested(proposal) { tools.showSection("site-search", proposal) }
+        function onTranslateRequested(quote) {
+            if (tools.prepare() && !share.begin("", quote, true))
+                tools.host.alert("Translation is unavailable for this selection.")
+        }
         function onBookmarkNoteRequested(quote) { tools.showSection("note", quote) }
         function onShareRequested(address, quote) { tools.sharePage(address, quote) }
         function onInspectRequested() { tools.inspect(true) }

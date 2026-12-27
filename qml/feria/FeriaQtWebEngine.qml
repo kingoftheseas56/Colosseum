@@ -104,6 +104,7 @@ WebEngineView {
     property bool readerAvailable: false
     property bool shareAvailable: false
     signal shareRequested(string address, string quote)
+    signal translateRequested(string quote)
     signal bookmarkNoteRequested(string quote)
     signal readRequested()
     property bool inspectorAvailable: false

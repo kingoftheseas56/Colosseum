@@ -5050,6 +5050,111 @@ Item {
             tryVerify(() => menu().bookmarkRows.length === 0)
             menu().close()
         }
+        function test_translateSelection_data() {
+            return [{tag:"regular"}, {tag:"private", privateMode:true}, {tag:"window", separate:true}]
+        }
+        function test_translateSelection(data) {
+            const desk = data.separate ? detachedPage("/translation?source=window", false) : null
+            const page = desk ? desk.page : webPage("/translation?source=main", data.privateMode)
+            const original = String(page.url)
+            const total = Sessions.browsers().length
+            noteMenu(page)
+            const command = page.pageMenu.entry("feriaPageMenuTranslate")
+            verify(command.visible && command.enabled)
+            waitForRendering(page)
+            mouseClick(command)
+            const panel = desk ? findChild(desk.actions, "feriaSharePage") : sharePanel()
+            tryCompare(panel, "opened", true)
+            compare(panel.owner, page)
+            verify(panel.translating && !panel.job && !panel.quote)
+            verify(!findChild(panel.contentItem, "feriaShareUrl").visible)
+            verify(!findChild(panel.contentItem, "feriaShowShareCode").visible)
+            const field = findChild(panel.contentItem, "feriaTranslateText")
+            const send = findChild(panel.contentItem, "feriaTranslateSend")
+            const languages = findChild(panel.contentItem, "feriaTranslateLanguage")
+            tryCompare(languages, "activeFocus", true)
+            compare(field.text, "Late sunlight")
+            compare(languages.currentText, "English")
+            compare(panel.translationAddress, "https://translate.google.com/?sl=auto&tl=en&text=Late%20sunlight&op=translate")
+            keyClick(Qt.Key_Down)
+            tryCompare(languages, "currentText", "Hindi")
+            field.text = "a".repeat(801)
+            verify(!send.enabled)
+            field.text = " "
+            verify(!send.enabled)
+            field.text = "Sun & sky + आँचल?"
+            verify(send.enabled)
+            compare(panel.translationAddress, "https://translate.google.com/?sl=auto&tl=hi&text="
+                    + encodeURIComponent(field.text) + "&op=translate")
+            if (!desk && !data.privateMode) shot("translate-review")
+            compare(Sessions.browsers().length, total)
+            keyClick(Qt.Key_Escape)
+            tryCompare(panel, "visible", false)
+            tryCompare(field, "text", "")
+            compare(panel.translationAddress, "")
+            compare(String(page.url), original)
+            compare(Sessions.browsers().length, total)
+        }
+        function test_translateStale() {
+            const page = webPage("/translation-first")
+            const panel = sharePanel()
+            verify(!panel.begin("", "a".repeat(801), true))
+            verify(panel.begin("", "First page", true))
+            tryCompare(panel, "opened", true)
+            verify(deck.navigateSession(Sessions.activeId, FixtureUrl + "/translation-next"))
+            tryCompare(panel, "visible", false)
+            tryVerify(() => page.documentReady && String(page.url) === FixtureUrl + "/translation-next", 15000)
+            panel.translatePassage()
+            compare(Sessions.browsers().length, 1)
+            verify(!deck.privateProfile)
+            compare(panel.translationAddress, "")
+            tryVerify(() => panel.available && !page.loading && !page.replacementLoadPending, 15000)
+            verify(panel.begin("", "Second page"))
+            tryCompare(panel, "opened", true)
+            verify(panel.quote && !panel.translating)
+            compare(panel.destination, FixtureUrl + "/translation-next#:~:text=Second%20page")
+            panel.close()
+        }
+        // Capture the outbound request without sending test data to a service.
+        Component {
+            id: translationAdapter
+            QtObject {
+                readonly property var accountStore: FeriaAccount
+                readonly property var entries: deck.entries
+                readonly property bool quiescing: deck.quiescing
+                property var sent: []
+                function currentCommandSource(source) { return deck.currentCommandSource(source) }
+                function openWebTab(temporary, foreground, url, workspace, window) {
+                    sent.push({temporary, foreground, url, workspace, window})
+                    return "captured"
+                }
+            }
+        }
+        Component {
+            id: translationPanel
+            Feria.FeriaSharePage { presented: true }
+        }
+        function test_translateConsent() {
+            const desk = detachedPage("/do-not-send?source=cabin", false)
+            const adapter = createTemporaryObject(translationAdapter, stage)
+            const panel = createTemporaryObject(translationPanel, desk.contentItem, {deck:adapter, page:desk.page})
+            verify(!!panel)
+            verify(panel.begin("", "Original selection", true))
+            tryCompare(panel, "opened", true)
+            const field = findChild(panel.contentItem, "feriaTranslateText")
+            field.text = "Edited #1 & 2"
+            compare(adapter.sent.length, 0)
+            waitForRendering(desk.page)
+            mouseClick(findChild(panel.contentItem, "feriaTranslateSend"))
+            tryCompare(panel, "visible", false)
+            compare(adapter.sent.length, 1)
+            const request = adapter.sent[0]
+            verify(request.temporary && request.foreground)
+            compare(request.window, desk)
+            compare(request.workspace, "")
+            compare(request.url, "https://translate.google.com/?sl=auto&tl=en&text=Edited%20%231%20%26%202&op=translate")
+            compare(field.text, "")
+        }
         function test_shareSelection() {
             const page = webPage("/passage#earlier")
             const panel = sharePanel()

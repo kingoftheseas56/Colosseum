@@ -86,6 +86,8 @@ Feria checks a field only when you open its menu. It supports [GET forms](https:
 
 Highlight a passage and right-click it to search with your default engine. **Search with** lets you [choose a different provider](https://help.vivaldi.com/desktop/tools/search/) for a single search, including a saved shortcut. **Search in split view** opens the default search next to the original tab in the main browser. Your selection goes to the chosen site, including in private browsing.
 
+For [translation](https://support.google.com/chrome/answer/173424?hl=en), select up to 800 characters outside an editable field in a browser tab and choose **Translate selection…**. Choose a language, then review or edit the text. **Send to Google** opens [Google Translate](https://support.google.com/translate/answer/6142478?hl=en) in a private tab. That website receives the text in the address, without the source page’s URL. Cancel keeps the text on your device. This requires a connection and leaves the original page in its language.
+
 Click the address or press **Ctrl+L** to edit it in place. When a matching hostname appears in lighter text, press Tab or Right to complete it. This fills only the host, leaving out paths and queries. Type `@` for a list of local searches and site shortcuts. Use the arrows and Enter to choose one, or type a few letters and press Tab. A site search only leaves the device when you submit your terms.
 
 Under **Settings → Address suggestions**, choose whether open tabs, bookmarks and history appear while typing. You can always request a list explicitly with its `@` keyword. Private browsing never suggests regular history. These choices follow [Vivaldi’s address field options](https://help.vivaldi.com/desktop/navigation/address-field/).

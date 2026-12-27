@@ -23,6 +23,14 @@ Dialog {
     property int documentId: -1
     property string sourceUrl: ""
     property bool quote: false
+    property bool translating: false
+    readonly property var languages: ({
+        "English":"en", "Hindi":"hi", "Kannada":"kn", "Malayalam":"ml", "Tamil":"ta", "Telugu":"te",
+        "Bengali":"bn", "Gujarati":"gu", "Marathi":"mr", "Punjabi":"pa", "Urdu":"ur", "Arabic":"ar",
+        "Chinese (Simplified)":"zh-CN", "Chinese (Traditional)":"zh-TW", "Dutch":"nl", "French":"fr",
+        "German":"de", "Indonesian":"id", "Italian":"it", "Japanese":"ja", "Korean":"ko", "Polish":"pl",
+        "Portuguese":"pt", "Russian":"ru", "Spanish":"es", "Thai":"th", "Turkish":"tr", "Vietnamese":"vi"
+    })
     property bool showCode: false
     property var code: ({})
     property string problem: ""
@@ -32,21 +40,52 @@ Dialog {
     readonly property bool strip: !!(job && job.removed && clean.checked)
     readonly property string destination: current && job ? (strip ? job.clean : job.original) : ""
     readonly property bool hasCode: !!(current && job && showCode && code.cells)
-    function begin(target, selection) {
-        if (!available || visible || job) return false
+    function begin(target, selection, translate) {
+        if (!available || visible || job || translating) return false
+        if (translate && (page.providerId !== "browser" || !selection || selection.length > 800)) return false
         owner = page
         generation = deck.accountStore.browserGeneration
         documentId = page.navigationGeneration
         sourceUrl = String(page.url)
-        quote = !!selection
-        job = current ? deck.policy.sharePage(page, target || "", selection || "") : null
-        if (!job) { release(); return false }
+        quote = !!selection && !translate
+        if (!current) { release(); return false }
+        if (translate) {
+            translating = true
+            language.currentIndex = 0
+            passage.text = selection
+        } else {
+            job = deck.policy.sharePage(page, target || "", selection || "")
+            if (!job) { release(); return false }
+        }
         clean.checked = false
         open()
         return true
     }
+    // This is an ordinary website navigation after confirmation. Do not
+    // include the source address or contact a provider for previews.
+    readonly property string translationAddress: {
+        if (!current || !translating) return ""
+        const code = languages[language.currentText]
+        const text = passage.text
+        if (!code || !text.trim() || text.length > 800 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(text)) return ""
+        try {
+            return "https://translate.google.com/?sl=auto&tl=" + code
+                + "&text=" + encodeURIComponent(text) + "&op=translate"
+        } catch (error) { return "" }
+    }
+    function translatePassage() {
+        if (!opened || !current || !translationAddress) return
+        const source = deck.entries[owner.accountSessionId]
+        if (!source || source.browser !== owner || !deck.currentCommandSource(source)) { close(); return }
+        const id = deck.openWebTab(true, true, translationAddress, "", source.hostWindow)
+        if (id) close()
+        else problem = "Could not open a private tab."
+    }
     function discardLink() {
         if (picker.visible) picker.close()
+        if (language.popup.visible) language.popup.close()
+        translating = false
+        passage.text = ""
         const previous = job
         job = null
         if (previous) previous.discard()
@@ -90,7 +129,10 @@ Dialog {
         discardLink()
         Qt.callLater(function() { if (panel.visible && !panel.job) panel.close() })
     }
-    onOpened: copyButton.forceActiveFocus()
+    onOpened: {
+        if (translating) language.forceActiveFocus()
+        else copyButton.forceActiveFocus()
+    }
     onClosed: {
         const restore = current
         release()
@@ -138,7 +180,7 @@ Dialog {
         id: body
         spacing: 12
         Label {
-            text: panel.quote ? "Link to highlighted text" : "Share link"
+            text: panel.translating ? "Translate selection" : panel.quote ? "Link to highlighted text" : "Share link"
             font.family: theme.display
             font.pixelSize: 26
             color: theme.ink
@@ -146,6 +188,7 @@ Dialog {
         TextField {
             id: linkField
             objectName: "feriaShareUrl"
+            visible: !panel.translating
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             implicitHeight: 38
@@ -159,6 +202,29 @@ Dialog {
             font.family: theme.ui
             font.pixelSize: 13
             background: Rectangle { radius: 8; color: theme.glassTint; border.color: linkField.activeFocus ? theme.gold : theme.edge }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: panel.translating
+            Label { text: "Translate into"; Layout.fillWidth: false }
+            FeriaBrowserPicker {
+                id: language
+                objectName: "feriaTranslateLanguage"
+                label: "Translate into"
+                model: Object.keys(panel.languages)
+            }
+            Label {
+                Layout.fillWidth: false
+                text: passage.text.length + " / 800"
+                color: passage.text.length > 800 ? theme.gold : theme.inkDim
+            }
+        }
+        FeriaPassageEdit {
+            id: passage
+            visible: panel.translating
+            fieldName: "feriaTranslateText"
+            label: "Text to send to Google Translate"
+            placeholderText: "Enter up to 800 characters"
         }
         FeriaBrowserCheckBox {
             id: clean
@@ -229,7 +295,9 @@ Dialog {
         }
         Label {
             color: panel.problem ? theme.gold : theme.inkDim
-            text: panel.problem || (panel.page && panel.page.temporarySettings
+            text: panel.problem || (panel.translating
+                ? "Google Translate will receive the text above. It will appear in the address of a new private tab."
+                : panel.page && panel.page.temporarySettings
                 ? "Private tab. Saved images and clipboard copies can outlast this session."
                 : "Check the address before sharing. QR codes are generated on this device.")
         }
@@ -238,13 +306,23 @@ Dialog {
             spacing: 8
             Action {
                 objectName: "feriaShowShareCode"
+                visible: !panel.translating
                 text: panel.showCode ? "Hide QR code" : "Show QR code"
                 onClicked: panel.showCode = !panel.showCode
             }
             Item { Layout.fillWidth: true }
-            Action { objectName: "feriaShareClose"; text: "Close"; variant: "link"; onClicked: panel.close() }
+            Action { objectName: "feriaShareClose"; text: panel.translating ? "Cancel" : "Close"; variant: "link"; onClicked: panel.close() }
+            Action {
+                objectName: "feriaTranslateSend"
+                visible: panel.translating
+                text: "Send to Google"
+                variant: "primary"
+                enabled: !!panel.translationAddress
+                onClicked: panel.translatePassage()
+            }
             Action {
                 id: copyButton
+                visible: !panel.translating
                 objectName: "feriaCopyShareLink"
                 text: "Copy link"
                 variant: "primary"

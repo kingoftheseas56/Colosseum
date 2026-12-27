@@ -175,7 +175,7 @@ FeriaMenu {
             openImage, saveImage, imagePixels, copyImage, playMedia, muteMedia, loopMedia,
             controlsMedia, saveMedia, copyMedia, spelling0, spelling1, spelling2,
             undoEdit, redoEdit, cutText, copyText,
-            readText, searchText, engineItem, searchBeside, share, note, pasteText, plainPaste, selectAll,
+            readText, searchText, engineItem, searchBeside, share, translate, note, pasteText, plainPaste, selectAll,
             back, forward, reload, viewSource, inspect, addSearch].filter(item => !!item)
     }
     function visibleEntries() {
@@ -462,6 +462,19 @@ FeriaMenu {
             const url = !quote && pageMenu.downloadableLink ? pageMenu.linkAddress : ""
             pageMenu.cancel()
             pageMenu.browser.shareRequested(url, quote)
+        }
+    }
+    PageAction {
+        id: translate
+        objectName: "feriaPageMenuTranslate"
+        visible: pageMenu.hasSelection && !pageMenu.isEditable && pageMenu.selectedText.length <= 800
+            && !!pageMenu.browser?.shareAvailable && pageMenu.browser.providerId === "browser"
+        text: "Translate selection…"
+        onTriggered: {
+            if (!pageMenu.live() || !visible || !pageMenu.selectedText.length) return
+            const quote = pageMenu.selectedText
+            pageMenu.cancel()
+            pageMenu.browser.translateRequested(quote)
         }
     }
     PageAction {

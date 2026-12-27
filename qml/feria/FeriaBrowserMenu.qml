@@ -285,10 +285,8 @@ Dialog {
     function showNote(enabled) {
         editingNote = enabled && allowNotes
         editError = ""
-        if (editingNote) {
-            editNote.forceActiveFocus()
-            editNote.cursorPosition = editNote.length
-        } else editTitle.forceActiveFocus()
+        if (editingNote) editNote.edit(true)
+        else editTitle.forceActiveFocus()
     }
     function beginEdit(row) {
         creatingBookmark = editingNote = false
@@ -364,7 +362,7 @@ Dialog {
         else if (section === "settings" && pendingSearch && !privateBrowsing
                 && sourceBrowser?.siteOrigin === pendingSearch.source) settingsView.reviewSearch(pendingSearch)
         else if (section === "settings") settingSearch.forceActiveFocus()
-        else if (editingNote) editNote.forceActiveFocus()
+        else if (editingNote) editNote.edit(true)
         else if (editingUrl) editTitle.forceActiveFocus()
         else if (!bookmarkTools.savingTabs) tabsSection.forceActiveFocus()
         pendingSearch = null
@@ -988,7 +986,7 @@ Dialog {
                         HubButton {
                             objectName: "feriaBookmarkNoteToggle"
                             visible: root.allowNotes
-                            text: root.editingNote ? "Bookmark details" : editNote.length ? "Edit note" : "Add note"
+                            text: root.editingNote ? "Bookmark details" : editNote.text.length ? "Edit note" : "Add note"
                             variant: "tab"
                             onClicked: root.showNote(!root.editingNote)
                         }
@@ -1047,45 +1045,15 @@ Dialog {
                         visible: root.editingNote
                         text: editAddress.text
                     }
-                    ScrollView {
-                        id: noteScroll
-                        Layout.fillWidth: true
+                    FeriaPassageEdit {
+                        id: editNote
+                        fieldName: "feriaBookmarkNote"
+                        label: "Bookmark note"
+                        placeholderText: "Write a note for this page"
                         Layout.fillHeight: true
-                        Layout.minimumHeight: 42
-                        Layout.preferredHeight: 120
                         visible: root.editingNote
-                        contentWidth: availableWidth
-                        clip: true
-                        ScrollBar.vertical: Colosseum.HouseScrollBar { flick: noteScroll.contentItem }
-                        TextArea {
-                            id: editNote
-                            objectName: "feriaBookmarkNote"
-                            Accessible.name: "Bookmark note"
-                            placeholderText: "Write a note for this page"
-                            textFormat: TextEdit.PlainText
-                            selectByMouse: true
-                            wrapMode: TextEdit.Wrap
-                            font.family: theme.ui
-                            font.pixelSize: 15
-                            padding: 14
-                            rightPadding: 23
-                            color: theme.ink
-                            placeholderTextColor: theme.inkDimmer
-                            selectionColor: theme.gold
-                            selectedTextColor: "#141207"
-                            background: Rectangle {
-                                radius: 8
-                                color: "#101116"
-                                border.color: editNote.activeFocus ? theme.gold : theme.edge
-                            }
-                            Keys.onPressed: event => {
-                                if (event.modifiers === Qt.ControlModifier
-                                        && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
-                                    event.accepted = true
-                                    if (!event.isAutoRepeat) root.saveEdit()
-                                }
-                            }
-                        }
+                        acceptControlEnter: true
+                        onAccepted: root.saveEdit()
                     }
                     RowLayout {
                         Layout.fillWidth: true
