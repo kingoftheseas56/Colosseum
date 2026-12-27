@@ -1,6 +1,6 @@
 {"name":"feria-browser-video",
   "fixture":"feria-browser",
-  "comment":"Generate a silent VP8 sample in the local browser fixture, control its playback and move the same player into a floating window.",
+  "comment":"Play a synthetic silent VP8 clip from a local page, choose captions and move the same player into a floating window.",
   "covers":[
     "native/tools/FeriaFixtureVideo.h",
     "native/tools/LanistaFeriaFixture.h",
