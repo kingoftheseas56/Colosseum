@@ -9,6 +9,11 @@ import "../CatalogueVisualMetrics.js" as Metrics
 Item {
     id: shell
     objectName: "feriaAppPage"
+    // Qt Quick flattens layout items without an accessibility interface.
+    // Give the catalogue and browser controls their own branches so looking
+    // up a window child needn't walk the whole retained Feria scene.
+    Accessible.role: Accessible.Pane
+    Accessible.name: "Feria"
     property bool lifecycleActive: false
     property var browserDeck: null
     property string hostSessionId: ""
@@ -1125,30 +1130,40 @@ Item {
             }
             PorticoDiscoveryTitleView {
                 id: titleView
+                Accessible.role: Accessible.Pane
+                Accessible.name: "Title details"
                 anchors.fill: parent
                 controller: shell
                 visible: shell.viewState === "title"
             }
             FeriaSeeAllView {
                 id: seeAllView
+                Accessible.role: Accessible.Pane
+                Accessible.name: "All titles"
                 anchors.fill: parent
                 controller: shell
                 visible: shell.viewState === "seeAll"
             }
             PorticoDiscoverySearchRedesign {
                 id: searchView
+                Accessible.role: Accessible.Pane
+                Accessible.name: "Search Feria"
                 anchors.fill: parent
                 controller: shell
                 visible: shell.viewState === "search"
             }
             PorticoCombinedParityAppsView {
                 id: appsView
+                Accessible.role: Accessible.Pane
+                Accessible.name: "Feria apps"
                 anchors.fill: parent
                 controller: shell
                 visible: shell.viewState === "apps"
             }
             PorticoCombinedParityAccountView {
                 id: accountView
+                Accessible.role: Accessible.Pane
+                Accessible.name: "Feria account"
                 anchors.fill: parent
                 controller: shell
                 visible: shell.viewState === "account"
@@ -1162,6 +1177,8 @@ Item {
             }
             PorticoCombinedMast {
                 id: topbar
+                Accessible.role: Accessible.ToolBar
+                Accessible.name: "Feria navigation"
                 objectName: "feriaMast"
                 controller: shell
                 backdrop: shell.backdrop
@@ -1172,6 +1189,8 @@ Item {
             }
             Colosseum.TopBar {
                 id: sharedTopbar
+                Accessible.role: Accessible.ToolBar
+                Accessible.name: "Feria navigation"
                 objectName: "feriaWorldTopBar"
                 backdrop: shell.backdrop
                 activeMedium: "Feria"

@@ -8,6 +8,8 @@ import "PorticoData.js" as ProviderData
 Item {
     id: deck
     objectName: "feriaSessionDeck"
+    Accessible.role: Accessible.Pane
+    Accessible.name: "Web content"
     required property var sessions
     required property var accountStore
     required property var policy

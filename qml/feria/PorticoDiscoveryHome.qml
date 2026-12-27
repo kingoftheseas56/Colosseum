@@ -8,6 +8,8 @@ import "../account" as AccountUi
 Item {
     id: home
     objectName: "home-focus-variant"
+    Accessible.role: Accessible.Pane
+    Accessible.name: "Feria home"
     required property var controller
     readonly property real u: controller.unit
     readonly property real m: controller.marginX
@@ -628,6 +630,8 @@ Item {
                     }
                     GridLayout {
                         id: appsGrid
+                        Accessible.role: Accessible.Grouping
+                        Accessible.name: appsHeader.title
                         width: Math.min(parent.width, columns * 180 + (columns - 1) * columnSpacing)
                         columns: Math.max(1, Math.floor((parent.width + columnSpacing) / (180 + columnSpacing)))
                         columnSpacing: controller.galleryMetrics.cardGap
@@ -720,6 +724,8 @@ Item {
                     id: shelf
                     required property var modelData
                     required property int index
+                    Accessible.role: Accessible.Grouping
+                    Accessible.name: shelf.modelData.title
                     readonly property real railContentX: rail.contentX
                     function boundedRailX(value) {
                         return Math.max(rail.originX, Math.min(rail.originX + Math.max(0, rail.contentWidth - rail.width), value))

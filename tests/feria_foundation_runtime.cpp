@@ -4,6 +4,7 @@
 #include "tools/FeriaFixturePdf.h"
 #include "tools/FeriaFixtureVideo.h"
 #include <QCoreApplication>
+#include <QAccessible>
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QQmlApplicationEngine>
@@ -115,6 +116,14 @@ public:
     Q_PROPERTY(QString journey READ journey CONSTANT)
     QString evidenceRoot() const { return qEnvironmentVariable("FERIA_SESSION_EVIDENCE_DIR"); }
     QString downloadRoot() const { return m_temp.filePath("downloads"); }
+    Q_INVOKABLE bool accessibleChild(QQuickItem *parent, QQuickItem *child) const {
+        if (!parent || !child) return false;
+        auto *container = QAccessible::queryAccessibleInterface(parent);
+        auto *node = QAccessible::queryAccessibleInterface(child);
+        if (!container || !node || !container->isValid() || !node->isValid()) return false;
+        const int index = container->indexOfChild(node);
+        return index >= 0 && container->child(index) == node && node->parent() == container;
+    }
     Q_INVOKABLE QUrl hostListFile() const {
         QFile file(m_temp.filePath("domains.txt"));
         if (!file.open(QIODevice::WriteOnly)) return {};

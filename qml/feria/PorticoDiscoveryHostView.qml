@@ -8,6 +8,8 @@ import ".." as Colosseum
 Item {
     id: root
     objectName: "feriaBrowserHost"
+    Accessible.role: Accessible.Pane
+    Accessible.name: "Browser controls"
     required property var controller
     readonly property bool retained: controller.browserDeck && controller.managedBrowserRoute
     readonly property var browserItem: retained ? controller.browserDeck.activeBrowser : browserLoader.item
@@ -863,6 +865,8 @@ Item {
     }
     FeriaServiceSidebar {
         id: serviceSide
+        Accessible.role: Accessible.Pane
+        Accessible.name: "Service sidebar"
         objectName: "feriaServiceSidebar"
         host: root
         strip: tabStrip
@@ -877,6 +881,8 @@ Item {
     // use this library. Provider apps keep their own presentation and slot.
     FeriaBrowserSidePanel {
         id: siteSidebarSlot
+        Accessible.role: Accessible.Pane
+        Accessible.name: "Browser library"
         objectName: "feriaSiteSidebarSlot"
         anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
         anchors.topMargin: browserSlot.y
@@ -920,6 +926,8 @@ Item {
     }
     FeriaStartPage {
         id: startPage
+        Accessible.role: Accessible.Pane
+        Accessible.name: "New tab"
         objectName: "feriaStartPage"
         anchors.fill: browserSlot
         visible: root.newWebTab
@@ -992,6 +1000,8 @@ Item {
         Colosseum.KeyboardSpatialNavigator { id: appNav; root:strip }
         Keys.onPressed: function(event) { appNav.handle(event) }
         RowLayout {
+            Accessible.role: Accessible.ToolBar
+            Accessible.name: "Page actions"
             anchors { left:parent.left; right:parent.right; top:parent.top }
             height:52
             anchors.leftMargin: root.chromeMargin
@@ -1024,6 +1034,8 @@ Item {
             }
             FeriaBrowserToolbar {
                 id: navigationBar
+                Accessible.role: Accessible.Grouping
+                Accessible.name: "Navigation"
                 commands: root.webTab ? quickCommands : null
                 compact: strip.width < 720
                 Layout.preferredWidth: implicitWidth
@@ -1226,6 +1238,8 @@ Item {
         }
         FeriaTabStrip {
             id: tabStrip
+            Accessible.role: Accessible.PageTabList
+            Accessible.name: "Tabs"
             deck: root.retained ? root.controller.browserDeck : null
             frameWidth: root.width
             frameHeight: root.height
@@ -1254,6 +1268,8 @@ Item {
         }
         FeriaBookmarksBar {
             id: bookmarkBar
+            Accessible.role: Accessible.ToolBar
+            Accessible.name: "Bookmarks"
             onMessage: text => root.controller.setToast(text)
             objectName: "feriaBookmarksBar"
             sourceEntry: browserMenu.sourceEntry

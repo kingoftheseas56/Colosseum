@@ -8597,6 +8597,38 @@ Item {
             waitForRendering(panel.view)
             return panel.view
         }
+        function test_browserAccessibilityPanes() {
+            // Keep the catalogue and the live browser in distinct panes.
+            // None of the pane labels should take keyboard focus.
+            function pane(item, label) {
+                verify(!!item)
+                compare(item.Accessible.role, Accessible.Pane)
+                compare(item.Accessible.name, label)
+                verify(!item.Accessible.ignored)
+                verify(!item.activeFocusOnTab)
+            }
+            const home = findChild(world, "home-focus-variant")
+            pane(world, "Feria")
+            pane(home, "Feria home")
+            pane(host(), "Browser controls")
+            pane(deck, "Web content")
+            const page = webPage("/open-file")
+            verify(!home.visible && host().visible && page.visible)
+            verify(Fixture.accessibleChild(world, home))
+            verify(Fixture.accessibleChild(world, host()))
+            for (const name of ["feriaStartPage", "feriaServiceSidebar",
+                                "feriaSiteSidebarSlot", "feriaBookmarksBar"]) {
+                const region = findChild(host(), name)
+                verify(!!region, name)
+                verify(Fixture.accessibleChild(host(), region), name)
+                verify(region.Accessible.name.length > 0, name)
+            }
+            const panel = offlinePanel()
+            const entry = findChild(panel.contentItem, "feriaLocalPath")
+            verify(entry.activeFocus && entry.Accessible.name.length > 0)
+            panel.close()
+            tryCompare(page, "activeFocus", true)
+        }
         function test_openFileOffline() {
             const original = webPage("/open-file")
             const id = Sessions.activeId
