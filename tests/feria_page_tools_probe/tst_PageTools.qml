@@ -28,6 +28,8 @@ Item {
     Item { id: fullSize; anchors.fill: parent; visible: false; z: 1 }
     Feria.FeriaWorld {
         id: world
+        // Keep catalogue artwork off the network while testing local pages.
+        function artUrl(item, wide) { return "" }
         z: 2
         anchors.fill: parent
         backdrop: wallpaper

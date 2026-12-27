@@ -7,7 +7,13 @@ Item {
     id: scene
     width: 1280
     height: 800
-    FeriaWorld { id: feria; anchors.fill: parent; lifecycleActive: true }
+    FeriaWorld {
+        id: feria
+        anchors.fill: parent
+        lifecycleActive: true
+        // Browser fixtures do not need network artwork for sample titles.
+        function artUrl(item, wide) { return "" }
+    }
     TestCase {
         id: test
         name: "FeriaBrowserToolbar"

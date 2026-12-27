@@ -30,6 +30,9 @@ Item {
     }
     Feria.FeriaWorld {
         id: world
+        // Keep the discovery catalogue behind the browser from loading
+        // dozens of remote images. WebEngine still uses real test pages.
+        function artUrl(item, wide) { return "" }
         anchors.fill: parent
         lifecycleActive: true
         sharedAccount: true
