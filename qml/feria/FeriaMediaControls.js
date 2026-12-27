@@ -10,7 +10,8 @@ var transport = `(function(action, key, value) {
     function remember(m) {
         let record = ledger.items.get(m)
         if (!record || record.source !== m.currentSrc || record.stream !== m.srcObject) {
-            record = {key: ++ledger.serial, source: m.currentSrc, stream: m.srcObject, denied: false}
+            record = {key: ++ledger.serial, source: m.currentSrc, stream: m.srcObject, denied: false,
+                trackKeys: new WeakMap()}
             ledger.items.set(m, record)
             m.addEventListener('emptied', function() { ledger.items.delete(m) }, {once:true})
         }
@@ -19,7 +20,7 @@ var transport = `(function(action, key, value) {
     let selected = null
     let highest = -1
     // Address the main document only. Never cross frames or expose a URL,
-    // track metadata, a media stream or the contents of a player to the host.
+    // a media stream, cue text or the contents of a player to the host.
     for (const media of document.querySelectorAll('video, audio')) {
         if (!media.isConnected || media.error || !media.readyState || !media.currentSrc || media.srcObject) continue
         if (action !== 'read') {
@@ -51,6 +52,26 @@ var transport = `(function(action, key, value) {
             width:b.width / innerWidth, height:b.height / innerHeight, playing:!m.paused,
             denied:record.denied, position:m.currentTime, seekable:seekable}
     }
+    // Only expose labels and short-lived IDs. A playlist can replace or
+    // reorder tracks at the same address while a menu is open.
+    const options = []
+    const tracks = []
+    const clean = (s, n) => String(s || '').slice(0, n)
+        .replace(/[\\x00-\\x1f\\x7f\\u202a-\\u202e\\u2066-\\u2069]/g, ' ').trim()
+    for (let i = 0; i < Math.min(m.textTracks.length, 128) && tracks.length < 64; ++i) {
+        const track = m.textTracks[i]
+        if (track.kind !== 'captions' && track.kind !== 'subtitles') continue
+        let id = record.trackKeys.get(track)
+        if (!id) {
+            id = ++ledger.serial
+            record.trackKeys.set(track, id)
+        }
+        const language = clean(track.language, 22)
+        const label = clean(track.label, 80)
+        tracks.push(track)
+        options.push({id: id, label: label && language && label !== language ? label + ' · ' + language
+            : label || language || ('Track ' + tracks.length)})
+    }
     if (action !== 'read') {
         if (record.key !== key) return null
         record.denied = false
@@ -63,13 +84,33 @@ var transport = `(function(action, key, value) {
             else if (action === 'loop') m.loop = !!value
             else if (action === 'speed' && [0.5,0.75,1,1.25,1.5,1.75,2].includes(value)) m.playbackRate = value
             else if (action === 'volume' && value >= 0 && value <= 1) m.volume = value
+            else if (action === 'caption') {
+                const choice = options.findIndex(item => item.id === value)
+                if (value !== 0 && choice < 0) return null
+                for (let i = 0; i < tracks.length; ++i) {
+                    if (i === choice) tracks[i].mode = 'showing'
+                    else if (tracks[i].mode === 'showing') tracks[i].mode = 'disabled'
+                }
+            }
             else if (action === 'seek' && seekable && Number.isFinite(value)) {
                 m.currentTime = Math.max(0, Math.min(duration, value))
             } else return null
         } catch (_) {record.denied = true}
     }
     if (!m.paused) record.denied = false
+    const quality = m.getVideoPlaybackQuality?.()
+    let buffered = -1
+    const ranges = m.buffered
+    for (let i = 0; i < Math.min(128, ranges.length); ++i) {
+        if (ranges.start(i) <= m.currentTime && m.currentTime <= ranges.end(i)) {
+            buffered = ranges.end(i)
+            break
+        }
+    }
     return {key:record.key, kind:m.tagName === 'VIDEO' ? 'Video' : 'Audio', video:video,
+        captions:JSON.stringify(options), activeTrack:1 + tracks.findIndex(t => t.mode === 'showing'),
+        buffered:buffered, width:m.videoWidth || 0, height:m.videoHeight || 0,
+        frames:quality?.totalVideoFrames || 0, dropped:quality?.droppedVideoFrames || 0,
         playing:!m.paused, muted:m.muted, loop:m.loop, volume:m.volume, speed:m.playbackRate,
         position:Number.isFinite(m.currentTime) ? m.currentTime : 0, duration:duration,
         seekable:seekable, denied:record.denied}

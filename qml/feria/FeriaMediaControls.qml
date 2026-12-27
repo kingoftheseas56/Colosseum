@@ -22,11 +22,12 @@ Dialog {
     property int serial: 0
     property var owners: ({})
     property string notice: ""
+    property bool showFormats: false
     modal: true
     focus: true
     width: parent ? Math.max(0, Math.min(710, parent.width - 32)) : 0
     height: parent ? Math.max(0, Math.min(660, parent.height - 32,
-        136 + Math.max(1, players.count) * 166)) : 0
+        showFormats ? 560 : 135 + Math.max(1, players.count) * 210)) : 0
     x: parent ? Math.round((parent.width - width) / 2) : 0
     y: parent ? Math.round((parent.height - height) / 2) : 0
     padding: 20
@@ -77,6 +78,9 @@ Dialog {
                 playing:sample.playing, muted:sample.muted, speed:sample.speed, volume:sample.volume,
                 repeating:sample.loop, seekable:sample.seekable, denied:sample.denied,
                 canFrame:!!sample.video && page.providerId === "browser",
+                captionChoices:sample.captions, captionIndex:sample.activeTrack, bufferEnd:sample.buffered,
+                resolution:sample.width ? sample.width + " × " + sample.height : "",
+                frameCount:sample.frames, dropped:sample.dropped,
                 tabMuted:page.audioMuted, detached:!!controls.deck.entries[id].hostWindow}
             const current = controls.indexOfTab(id)
             if (current < 0) players.append(data)
@@ -84,7 +88,7 @@ Dialog {
         }, WebEngineScript.ApplicationWorld)
     }
     function refresh() {
-        if (!visible || !deck || !deck.ready || !presented) return
+        if (!visible || !deck || !deck.ready || !presented || showFormats) return
         for (let i = players.count - 1; i >= 0; --i) {
             const id = players.get(i).space
             const page = pageFor(id)
@@ -138,14 +142,14 @@ Dialog {
         refresh()
         done.forceActiveFocus()
     }
-    onClosed: { ++epoch; players.clear(); owners = ({}); notice = "" }
+    onClosed: { ++epoch; players.clear(); owners = ({}); notice = ""; showFormats = false }
     onPrivateModeChanged: if (visible) close()
     onPresentedChanged: if (!presented && visible) close()
     Connections {
         target: controls.deck
         function onQuiescingChanged() { if (!controls.deck.ready) controls.close() }
     }
-    Timer { interval: 900; running: controls.opened; repeat: true; onTriggered: controls.refresh() }
+    Timer { interval: 900; running: controls.opened && !controls.showFormats; repeat: true; onTriggered: controls.refresh() }
     Shortcut { sequence: "Ctrl+Alt+M"; enabled: controls.visible; onActivated: controls.close() }
     component LabelText: Text {
         font.family: theme.ui
@@ -167,10 +171,20 @@ Dialog {
             Layout.fillWidth: true
             LabelText {
                 Layout.fillWidth: true
-                text: controls.privateMode ? "Media in private tabs" : "Media controls"
+                text: controls.showFormats ? "Playback support"
+                    : controls.privateMode ? "Media in private tabs" : "Media controls"
                 font.family: theme.display
                 font.pixelSize: 26
                 color: theme.ink
+            }
+            Action {
+                objectName: "feriaMediaSupportToggle"
+                text: controls.showFormats ? "Players" : "Formats"
+                Accessible.name: controls.showFormats ? "Show media controls" : "Check playback format support"
+                onClicked: {
+                    controls.showFormats = !controls.showFormats
+                    if (!controls.showFormats) controls.refresh()
+                }
             }
             Action {
                 id: done
@@ -180,8 +194,15 @@ Dialog {
             }
         }
         Rectangle { Layout.fillWidth: true; height: 1; color: theme.edge }
+        FeriaMediaSupport {
+            host: controls
+            visible: controls.showFormats
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+        }
         ListView {
             id: list
+            visible: !controls.showFormats
             objectName: "feriaMediaList"
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -271,7 +292,7 @@ Dialog {
                             session: QtObject {
                                 readonly property real duration: row.model.duration
                                 readonly property real position: row.model.position
-                                readonly property real bufferedSeconds: -1
+                                readonly property real bufferedSeconds: row.model.bufferEnd
                                 readonly property var chapters: []
                                 function seekExact(seconds) { row.send("seek", seconds) }
                                 function seekRelative(delta) { seekExact(position + delta) }
@@ -356,6 +377,39 @@ Dialog {
                             }
                         }
                     }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: !!row.model.resolution || captions.tracks.length > 0
+                        spacing: 8
+                        LabelText {
+                            objectName: "feriaMediaQuality_" + row.index
+                            Layout.fillWidth: true
+                            text: row.model.resolution + (row.model.frameCount
+                                ? "   ·   " + row.model.dropped + " dropped of " + row.model.frameCount + " frames" : "")
+                        }
+                        FeriaBrowserPicker {
+                            id: captions
+                            objectName: "feriaMediaCaptions_" + row.index
+                            readonly property var tracks: JSON.parse(row.model.captionChoices || "[]")
+                            property var choices: []
+                            label: "Captions and subtitles"
+                            Layout.fillWidth: false
+                            Layout.preferredWidth: Math.min(210, Math.max(128, row.width * 0.38))
+                            visible: tracks.length > 0
+                            model: ["Captions off"].concat(tracks.map(track => track.label))
+                            currentIndex: row.model.captionIndex
+                            // A playlist may reorder its tracks with the picker open.
+                            popup.onAboutToShow: choices = tracks
+                            onActivated: index => {
+                                const active = popup.visible || choices.length ? choices : tracks
+                                choices = []
+                                if (index === 0) row.send("caption", 0)
+                                else if (active[index - 1]?.id && active[index - 1]?.id === tracks[index - 1]?.id)
+                                    row.send("caption", active[index - 1].id)
+                                else controls.notice = "The captions changed. Choose a track again."
+                            }
+                        }
+                    }
                     LabelText {
                         Layout.fillWidth: true
                         visible: row.model.denied
@@ -368,6 +422,7 @@ Dialog {
         LabelText {
             Layout.fillWidth: true
             text: controls.notice || "One player per live tab. Some embedded players only respond on their own page."
+            visible: !controls.showFormats
             wrapMode: Text.Wrap
             elide: Text.ElideNone
             Accessible.role: Accessible.StatusBar

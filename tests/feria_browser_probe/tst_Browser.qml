@@ -2074,6 +2074,110 @@ Item {
             tryVerify(() => !!win.notice && page.width === win.width)
             compare(FeriaAccount.searchBrowserHistory("private-clip").length, 0)
         }
+        function test_mediaCaptionsAndQuality() {
+            const page = webPage("/focus-video")
+            const id = Sessions.activeId
+            sampleVideo(page)
+            verify(js(page, `(() => {
+                const video = document.querySelector('video')
+                const chapter = video.addTextTrack('chapters','Player timeline','en')
+                chapter.mode = 'hidden'
+                video.addTextTrack('subtitles','Español','es').mode = 'disabled'
+                const transient = document.createElement('track')
+                transient.kind = 'subtitles'
+                transient.label = 'Temporary'
+                video.appendChild(transient)
+                return true
+            })()`))
+            keyClick(Qt.Key_M, Qt.ControlModifier | Qt.AltModifier)
+            const panel = findChild(host(), "feriaMediaControls")
+            tryCompare(panel, "opened", true)
+            function control(name) { return findChild(panel.contentItem, "feriaMedia" + name + "_0") }
+            tryVerify(() => !!control("Captions") && control("Captions").visible)
+            const picker = control("Captions")
+            tryCompare(picker, "count", 4)
+            const first = picker.find("English · en")
+            const second = picker.find("Español · es")
+            verify(first > 0 && second > 0)
+            compare(picker.currentIndex, 0)
+            const privateText = JSON.stringify(picker.tracks)
+            verify(!privateText.includes("white square") && !privateText.includes("Player timeline"))
+            tryVerify(() => control("Quality").text.includes("320 × 180")
+                && control("Quality").text.includes("frames"), 8000)
+            tryVerify(() => control("Seek").session.bufferedSeconds > 0)
+            const modes = "Array.from(document.querySelector('video').textTracks).map(t => t.label + '=' + t.mode).join(' ')"
+            function choose(index) {
+                mouseClick(picker)
+                tryCompare(picker.popup, "opened", true)
+                keyClick(Qt.Key_Home)
+                for (let n = 0; n < index; ++n) keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Return)
+                tryCompare(picker.popup, "visible", false)
+                tryCompare(picker, "currentIndex", index)
+            }
+            choose(first)
+            tryVerify(() => js(page, modes).includes("English=showing"))
+            tryCompare(page, "title", "Captions visible")
+            choose(second)
+            tryVerify(() => js(page, modes).includes("Español=showing"))
+            verify(js(page, modes).includes("English=disabled"))
+            verify(js(page, modes).includes("Player timeline=hidden"))
+            shot("media-captions")
+            resize(580, 485)
+            waitForRendering(stage)
+            verify(picker.mapToItem(stage, picker.width, picker.height).x < stage.width)
+            shot("media-captions-small")
+            choose(0)
+            tryVerify(() => !js(page, modes).includes("showing"))
+            const removed = picker.tracks.find(track => track.label === "Temporary").id
+            const owner = panel.owners[id].key
+            verify(js(page, "document.querySelector('track').remove();true"))
+            panel.change(id, owner, "caption", removed)
+            tryVerify(() => panel.notice.includes("changed"))
+            verify(!js(page, modes).includes("showing"))
+            verify(js(page, modes).includes("Player timeline=hidden"))
+            panel.close()
+        }
+        function test_mediaSupport() {
+            const page = webPage("/simple-media-check", true)
+            const address = String(page.url)
+            keyClick(Qt.Key_M, Qt.ControlModifier | Qt.AltModifier)
+            const panel = findChild(host(), "feriaMediaControls")
+            tryCompare(panel, "opened", true)
+            const button = findChild(panel.contentItem, "feriaMediaSupportToggle")
+            const formats = findChild(panel.contentItem, "feriaMediaSupport")
+            const list = findChild(panel.contentItem, "feriaMediaFormats")
+            compare(list.count, 0)
+            mouseClick(button)
+            tryCompare(formats, "visible", true)
+            tryCompare(list, "count", 10, 10000)
+            verify(!!formats.versions.chromium)
+            for (let i = 0; i < formats.formats.length; ++i) {
+                const type = JSON.stringify(formats.formats[i][1])
+                const expected = js(page, "document.createElement('video').canPlayType(" + type + ")")
+                compare(formats.results[i][0], expected)
+                compare(formats.results[i][1], js(page, "MediaSource.isTypeSupported(" + type + ")"))
+            }
+            verify(formats.results[0][0] !== "")
+            tryVerify(() => findChild(list, "feriaMediaPlayback_0")?.text === "Likely")
+            waitForRendering(stage)
+            shot("media-formats")
+            resize(560, 420)
+            waitForRendering(stage)
+            verify(list.contentHeight > list.height)
+            list.positionViewAtEnd()
+            tryVerify(() => findChild(list, "feriaMediaPlayback_9")?.visible)
+            shot("media-formats-small")
+            mouseClick(button)
+            tryCompare(formats, "visible", false)
+            compare(list.count, 0)
+            compare(String(page.url), address)
+            compare(FeriaAccount.searchBrowserHistory("simple-media-check").length, 0)
+            mouseClick(button)
+            panel.close()
+            tryCompare(panel, "visible", false)
+            compare(formats.results.length, 0)
+        }
         function test_mediaControls() {
             const player = webPage("/evening-audio")
             const source = Sessions.activeId

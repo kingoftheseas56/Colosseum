@@ -12,8 +12,18 @@ inline QByteArray silentVideo()
 <video width="416" height="234" id="movie" muted loop
  style="display:block;position:absolute;left:98px;top:88px"></video>
 <script>
-document.querySelector("video").onplaying = () => {document.title = "Silent video playing"}
-document.querySelector("video").onpause = () => {document.title = "Silent video paused"}
+const movie = document.querySelector("video")
+const caption = movie.addTextTrack("captions","English","en")
+caption.addCue(new VTTCue(0, 18, "A white square on green"))
+caption.mode = "disabled"
+const namePlayer = () => {
+    const title = caption.mode === "showing" ? "Captions visible" :
+        movie.paused ? "Silent video paused" : "Silent video playing"
+    if (movie.readyState && document.title !== title) document.title = title
+}
+movie.onplaying = namePlayer
+movie.onpause = namePlayer
+movie.textTracks.onchange = namePlayer
 const canvas = document.createElement("canvas")
 canvas.width = 320; canvas.height = 180
 const ctx = canvas.getContext("2d")
