@@ -8150,6 +8150,52 @@ Item {
             keyClick(Qt.Key_Escape)
         }
         Component { id: addressSample; Feria.FeriaAddressLabel { height: 34 } }
+        function test_earlyShortcut_data() {
+            return [{tag: "regular"}, {tag: "private", privateMode: true}]
+        }
+        function test_earlyShortcut(data) {
+            world.viewState = "home"
+            world.browserDeck = null
+            try {
+                verify(world.visible && world.lifecycleActive && !world.browserSuppressed)
+                keyClick(Qt.Key_T, Qt.ControlModifier)
+                // A second request supersedes a pending one. A private
+                // request must never create an extra regular tab.
+                if (data.privateMode) keyClick(Qt.Key_N, Qt.ControlModifier | Qt.ShiftModifier)
+                compare(Sessions.browsers().length, 0)
+            } finally { world.browserDeck = deck }
+            tryCompare(world, "viewState", "host")
+            tryCompare(host(), "newWebTab", true)
+            tryCompare(findChild(host(), "feriaStartAddress"), "activeFocus", true)
+            compare(!!deck.activeEntry.descriptor.privateBrowsing, !!data.privateMode)
+            compare(Sessions.browsers().length, 1)
+        }
+        function test_cancelEarlyShortcut() {
+            world.viewState = "home"
+            for (const cancel of ["route", "overlay", "profile", "timeout"]) {
+                world.browserDeck = null
+                try {
+                    keyClick(Qt.Key_T, Qt.ControlModifier)
+                    if (cancel === "route") {
+                        world.viewState = "apps"
+                        world.viewState = "home"
+                    } else if (cancel === "overlay") {
+                        world.browserSuppressed = true
+                        world.browserSuppressed = false
+                    } else if (cancel === "profile") {
+                        const generation = FeriaAccount.browserGeneration
+                        Fixture.switchProfile("browser-" + (++serial))
+                        tryVerify(() => generation !== FeriaAccount.browserGeneration)
+                        tryCompare(deck, "ready", true, 10000)
+                    } else {
+                        tryVerify(() => world.toast.includes("still starting"))
+                    }
+                } finally { world.browserDeck = deck }
+                wait(100)
+                compare(world.viewState, "home", cancel)
+                compare(Sessions.browsers().length, 0, cancel)
+            }
+        }
         function test_addressLabel() {
             const prefix = "Private  ·  "
             const domain = "not-example.co.uk:8080"

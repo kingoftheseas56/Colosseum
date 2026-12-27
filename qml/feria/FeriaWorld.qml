@@ -17,39 +17,70 @@ Item {
     signal browserOpenRequested(var descriptor, bool fresh, bool navigate, real siteClickMs)
     signal browserParkRequested(bool returnToFeria)
     signal browserCloseRequested(string sessionId)
-    function openBrowser(privateMode) {
-        if (!browserDeck || !browserDeck.ready || !browserDeck.openWebTab(privateMode, true))
+    readonly property bool launchShortcuts: visible && lifecycleActive && !browserSuppressed
+        && (viewState === "home" || viewState === "apps") && (!!browserDeck || sharedAccount)
+    // Main installs the deck one event turn after its native services. Keep
+    // only the latest explicit intent while the home screen is already live.
+    Timer {
+        id: pendingLaunch
+        interval: 1500
+        property string action: ""
+        property int epoch: -1
+        property int generation: -1
+        function current() {
+            return shell.launchShortcuts && epoch === shell.navigationEpoch
+                && generation === shell.accountStore?.browserGeneration
+        }
+        function dispatch() {
+            if (!running || !shell.browserDeck) return
+            stop()
+            if (current()) shell.requestBrowser(action)
+        }
+        onTriggered: if (current()) shell.setToast("The browser is still starting. Try again.")
+    }
+    onLaunchShortcutsChanged: if (!launchShortcuts) pendingLaunch.stop()
+    onBrowserDeckChanged: if (browserDeck && pendingLaunch.running) Qt.callLater(pendingLaunch.dispatch)
+    function requestBrowser(action) {
+        pendingLaunch.stop()
+        if (!browserDeck && launchShortcuts && accountStore) {
+            pendingLaunch.action = action
+            pendingLaunch.epoch = navigationEpoch
+            pendingLaunch.generation = accountStore.browserGeneration
+            pendingLaunch.start()
+            return
+        }
+        if (!browserDeck || !browserDeck.ready) {
             setToast("Wait for the browser to finish closing.")
+        } else if (action === "restore") {
+            if (!browserDeck.reopenClosedSpace("browser")) setToast("No recently closed browser tabs.")
+        } else {
+            const opened = action === "startup" ? browserDeck.launchBrowser()
+                : action === "window" ? browserDeck.openDesktopTab(false)
+                : browserDeck.openWebTab(action === "private", true)
+            if (!opened) setToast("The browser couldn’t open. Try again after pending tabs have closed.")
+        }
     }
-    function launchBrowser() {
-        if (!browserDeck || !browserDeck.launchBrowser())
-            setToast("The browser couldn’t open. Try again after pending tabs have closed.")
-    }
+    function openBrowser(privateMode) { requestBrowser(privateMode ? "private" : "tab") }
+    function launchBrowser() { requestBrowser("startup") }
     Shortcut {
         sequences: ["Ctrl+T", "Ctrl+L"]
-        enabled: shell.visible && shell.lifecycleActive && !!shell.browserDeck && !shell.browserSuppressed
-            && (shell.viewState === "home" || shell.viewState === "apps")
+        enabled: shell.launchShortcuts
         onActivated: shell.openBrowser(false)
     }
     Shortcut {
         sequence: "Ctrl+N"
-        enabled: shell.visible && shell.lifecycleActive && !!shell.browserDeck && !shell.browserSuppressed
-            && (shell.viewState === "home" || shell.viewState === "apps")
-        onActivated: shell.browserDeck.openDesktopTab(false)
+        enabled: shell.launchShortcuts
+        onActivated: shell.requestBrowser("window")
     }
     Shortcut {
         sequence: "Ctrl+Shift+N"
-        enabled: shell.visible && shell.lifecycleActive && !!shell.browserDeck && !shell.browserSuppressed
-            && (shell.viewState === "home" || shell.viewState === "apps")
+        enabled: shell.launchShortcuts
         onActivated: shell.openBrowser(true)
     }
     Shortcut {
         sequence: "Ctrl+Shift+T"
-        enabled: shell.visible && shell.lifecycleActive && !!shell.browserDeck && !shell.browserSuppressed
-            && (shell.viewState === "home" || shell.viewState === "apps")
-        onActivated: {
-            if (!shell.browserDeck.reopenClosedSpace("browser")) shell.setToast("No recently closed browser tabs.")
-        }
+        enabled: shell.launchShortcuts
+        onActivated: shell.requestBrowser("restore")
     }
     function activateBrowserRecord(record) {
         if (!record || record.contentKind !== "browser") return
