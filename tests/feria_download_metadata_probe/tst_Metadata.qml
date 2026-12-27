@@ -14,8 +14,7 @@ Item {
     }
     // Boundary double: Qt owns native download objects. Mirror every consumed
     // property and accept/cancel side effect; exercise the actual QML owner.
-    QtObject {
-        id: request
+    component Request: QtObject {
         property var view: ({accountSessionId: "space-a", accountVisitToken: "visit-a"})
         property string downloadFileName: "fixture.txt"
         property string downloadDirectory: "/fixture"
@@ -34,6 +33,8 @@ Item {
         function pause() { isPaused = true }
         function resume() { ++resumes; isPaused = false }
     }
+    Request { id: request }
+    Component { id: anotherTransfer; Request {} }
     QtObject {
         id: metadata
         property var browserDownloadHistory: [{fileName: "ordinary.txt", path: "/fixture/ordinary.txt"}]
@@ -89,6 +90,8 @@ Item {
             downloads.retire(); privateDownloads.retire()
             downloads.runtime = null
             request.resumes = 0
+            request.isPaused = false
+            request.totalBytes = request.receivedBytes = 10
             work.returned = 0
             request.state = WebEngineDownloadRequest.DownloadRequested
             request.isFinished = false
@@ -149,6 +152,83 @@ Item {
             var count = metadata.attempts
             entry.update()
             compare(metadata.attempts, count, "A completed commit must not replay")
+        }
+        function test_rateEstimates() {
+            request.receivedBytes = 0
+            request.totalBytes = 105000
+            downloads.receive(request)
+            const item = downloads.items[0]
+            verify(item.sampling)
+            item.resetSamples(100000)
+            request.receivedBytes = 5000
+            item.sample(101000)
+            compare(item.speed, 5000)
+            compare(item.estimate, "5.0 KB/s  ·  ~20 s left")
+            request.totalBytes = -1
+            compare(item.estimate, "5.0 KB/s")
+            item.sample(102000)
+            verify(item.speed > 0 && item.speed < 5000)
+            item.sample(105000)
+            compare(item.estimate, "Waiting for data")
+            request.receivedBytes = 14000
+            item.sample(106000)
+            compare(item.estimate, "9.0 KB/s")
+            item.sample(1000)
+            compare(item.estimate, "")
+            request.receivedBytes = 4000
+            item.sample(2000)
+            compare(item.speed, 0)
+            request.receivedBytes = 83000
+            item.sample(11000)
+            compare(item.speed, 0)
+            item.togglePause()
+            verify(!item.sampling)
+            item.togglePause()
+            verify(item.sampling)
+            compare(item.estimate, "")
+            downloads.panelOpen = false
+            verify(!item.sampling)
+            compare(downloads.timeLeft(61), "~1 min left")
+            compare(downloads.timeLeft(5400), "~1.5 h left")
+            compare(downloads.timeLeft(345600), "~4 d left")
+        }
+        function test_matchingTransfers() {
+            downloads.receive(request)
+            function add(name) {
+                const file = createTemporaryObject(anotherTransfer, scene, {downloadFileName:name})
+                downloads.receive(file)
+                return file
+            }
+            const second = add("fixture 2.txt")
+            const other = add("library.zip")
+            const interrupted = add("fixture 3.txt")
+            interrupted.state = WebEngineDownloadRequest.DownloadInterrupted
+            interrupted.isPaused = true
+            const panel = findChild(downloads, "feriaBrowserDownloadsPanel")
+            tryCompare(panel, "opened", true)
+            downloads.query = "fixture"
+            compare(downloads.transfers.length, 2)
+            const pause = findChild(panel.contentItem, "feriaPauseDownloads")
+            const resume = findChild(panel.contentItem, "feriaResumeDownloads")
+            verify(pause.visible && pause.enabled && !resume.enabled)
+            tryVerify(() => pause.width > 0)
+            mouseClick(pause)
+            tryCompare(downloads, "pausedCount", 2)
+            verify(request.isPaused && second.isPaused && !other.isPaused)
+            verify(!pause.enabled && resume.enabled)
+            mouseClick(resume)
+            tryCompare(downloads, "pausedCount", 0)
+            compare(request.resumes, 1)
+            compare(second.resumes, 1)
+            compare(other.resumes, 0)
+            compare(interrupted.resumes, 0)
+            second.cancel()
+            tryCompare(pause, "visible", false)
+            downloads.query = ""
+            tryCompare(pause, "visible", true)
+            ++metadata.browserGeneration
+            downloads.pauseMatching(true)
+            verify(!request.isPaused && !other.isPaused)
         }
         function test_interruptedDownload_data() {
             return [{tag:"state first", finalFirst:false}, {tag:"finished first", finalFirst:true}]

@@ -171,7 +171,7 @@ Use **Ctrl+F**, **F3**, zoom and **Ctrl+W** in offline view. To read a PDF, use 
 - **Ctrl+D** saves the current page. Set a folder, choose **Read later** or select **Add to new tabs** for a shortcut. **Ctrl+Shift+D** saves regular tabs to a folder. **Ctrl+Shift+O** opens bookmarks and **Ctrl+Shift+B** toggles the bookmarks bar.
 - **Manage** in Bookmarks imports or exports a browser bookmarks HTML file. Import only a file you choose. No other browser profile is read.
 - **Ctrl+H** searches local visits. Use the date filters or a site name to narrow the list, then remove individual visits or a selection.
-- **Ctrl+J** opens downloads. Filter by file kind or search a filename or host. Pause, resume or cancel when the engine permits it. Removing an entry leaves the file on disk.
+- **Ctrl+J** opens downloads. Filter by file kind or search a filename or host. [Pause, resume or cancel](https://support.google.com/chrome/answer/95759?hl=en&co=GENIE.Platform%3DDesktop) when the engine permits it. Removing an entry leaves the file on disk.
 - In Settings, choose a writable local download folder. On Windows you can ask where to save each download. Open supported media, books, images, text and PDF files explicitly. Use **Open folder** for other file types.
 
 For [automatic downloads](https://support.google.com/chrome/answer/95759?hl=en&co=GENIE.Platform%3DDesktop), Feria allows one file in a new tab. Opening an address, clicking, tapping or pressing Enter or Space on the page allows one more. Download commands in the page menu also work. A website cannot grant itself another download by simulating a click.
@@ -179,6 +179,8 @@ For [automatic downloads](https://support.google.com/chrome/answer/95759?hl=en&c
 If a site needs to send several files together, open **Site information → Allow multiple automatic downloads** and ask the site to start again. Only grant this to a site you trust. Private choices end with that private session. [Qt needs a decision when the request arrives](https://doc.qt.io/qt-6/qml-qtwebengine-webenginedownloadrequest.html), so Feria declines extra files immediately and never replays the request for you.
 
 Downloads from a separate window appear in that window. You can close a regular tab during a transfer and follow its progress in **Downloads**. Closing the last private tab ends pending private transfers. An interrupted download offers **Resume** only while the engine [still considers it resumable](https://doc.qt.io/qt-6/qml-qtwebengine-webenginedownloadrequest.html#isFinished-prop).
+
+Feria estimates transfer speed while the list is open. The remaining time is approximate and requires a known file size. When several transfers match your filters, **Pause all** and **Resume all** affect just those matches in this profile. Review interruptions individually.
 
 ### Organizing bookmarks
 

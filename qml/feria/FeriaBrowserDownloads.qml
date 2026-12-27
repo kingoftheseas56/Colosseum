@@ -81,6 +81,30 @@ Item {
     }
     readonly property var visibleRows: category === "All" ? matchingRows
         : matchingRows.filter(row => row.category === category)
+    readonly property var transfers: visibleRows.filter(row => row.live?.inProgress).map(row => row.live)
+    readonly property int pausedCount: transfers.filter(entry => entry.paused).length
+    function pauseMatching(pause) {
+        if (!panelOpen || !presentable || !active) return
+        // Only act on the results of this search. A resumable interruption
+        // needs an individual decision after the user reads its reason.
+        for (const entry of transfers.slice()) {
+            if (entry.inProgress && entry.paused !== pause && items.includes(entry)
+                    && entry.workLive() && entry.owningProfile === profile
+                    && entry.metadataStore === accountStore
+                    && (!accountStore || entry.generation === accountStore.browserGeneration))
+                entry.togglePause()
+        }
+    }
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.panelOpen && root.presentable && root.transfers.length > root.pausedCount
+        onTriggered: {
+            const now = Date.now()
+            for (const entry of root.transfers)
+                if (!entry.paused) entry.sample(now)
+        }
+    }
     readonly property var counts: {
         const totals = { All: matchingRows.length }
         for (const row of matchingRows) totals[row.category] = (totals[row.category] || 0) + 1
@@ -96,6 +120,14 @@ Item {
         let amount = Number(value || 0), unit = 0
         while (amount >= 1000 && unit < units.length - 1) { amount /= 1000; ++unit }
         return amount.toFixed(unit ? 1 : 0) + " " + units[unit]
+    }
+    function timeLeft(seconds) {
+        if (!isFinite(seconds) || seconds <= 0) return ""
+        const s = Math.ceil(seconds)
+        if (s < 60) return qsTr("~%1 s left").arg(s)
+        if (s < 3600) return qsTr("~%1 min left").arg(Math.round(s / 60))
+        if (s < 86400) return qsTr("~%1 h left").arg((s / 3600).toFixed(1))
+        return qsTr("~%1 d left").arg(Math.round(s / 86400))
     }
     function openPanel(host) {
         if (host ? (!host.live() || host.privateMode !== privateBrowsing || host.dialogWindow) : !foreground) return
@@ -293,6 +325,45 @@ Item {
             property bool paused: request ? request.isPaused : false
             property bool finished: request ? request.isFinished : true
             readonly property bool completed: state === WebEngineDownloadRequest.DownloadCompleted
+            readonly property bool inProgress: !finished && state === WebEngineDownloadRequest.DownloadInProgress
+            readonly property bool sampling: inProgress && !paused && root.panelOpen
+                && root.presentable && root.transfers.includes(entry)
+            property real sampleAt: 0
+            property real previousBytes: 0
+            property real lastProgress: 0
+            property real speed: 0
+            property bool waiting: false
+            readonly property string estimate: {
+                if (!sampling) return ""
+                if (waiting) return qsTr("Waiting for data")
+                if (!speed) return ""
+                const left = total > received ? root.timeLeft((total - received) / speed) : ""
+                return [root.sizeText(speed) + qsTr("/s"), left].filter(Boolean).join("  ·  ")
+            }
+            onSamplingChanged: resetSamples(Date.now())
+            function resetSamples(now) {
+                speed = 0
+                waiting = false
+                previousBytes = received
+                sampleAt = lastProgress = now
+            }
+            function sample(now) {
+                // Chromium batches byte updates. Smooth brief gaps, and drop
+                // old estimates after sleep, counter resets or clock changes.
+                const delta = received - previousBytes
+                const elapsed = now - sampleAt
+                if (!sampling || elapsed <= 0 || elapsed > 5000 || delta < 0) {
+                    resetSamples(now)
+                    return
+                }
+                if (elapsed < 500) return
+                if (delta > 0) lastProgress = now
+                waiting = now - lastProgress >= 4000
+                const rate = delta * 1000 / elapsed
+                speed = waiting ? 0 : speed ? speed * 0.65 + rate * 0.35 : rate
+                sampleAt = now
+                previousBytes = received
+            }
             readonly property string status: completed ? qsTr("Completed")
                 : state === WebEngineDownloadRequest.DownloadCancelled ? qsTr("Canceled")
                 : state === WebEngineDownloadRequest.DownloadInterrupted ? qsTr("Interrupted")
@@ -468,6 +539,32 @@ Item {
                     }
                 }
             }
+            RowLayout {
+                visible: root.transfers.length > 1
+                Layout.fillWidth: true
+                LabelText {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: qsTr("%1 downloading  ·  %2 paused").arg(root.transfers.length - root.pausedCount)
+                        .arg(root.pausedCount)
+                }
+                ActionButton {
+                    objectName: "feriaPauseDownloads"
+                    text: qsTr("Pause all")
+                    variant: "link"
+                    enabled: root.transfers.length > root.pausedCount
+                    Accessible.name: qsTr("Pause all matching downloads")
+                    onClicked: root.pauseMatching(true)
+                }
+                ActionButton {
+                    objectName: "feriaResumeDownloads"
+                    text: qsTr("Resume all")
+                    variant: "link"
+                    enabled: root.pausedCount > 0
+                    Accessible.name: qsTr("Resume all matching paused downloads")
+                    onClicked: root.pauseMatching(false)
+                }
+            }
             ListView {
                 id: list
                 objectName: "feriaDownloadList"
@@ -544,8 +641,12 @@ Item {
                         }
                         LabelText {
                             Layout.fillWidth: true
-                            text: [cell.statusText, root.hostName(cell.modelData.source)].filter(Boolean).join("  ·  ")
+                            objectName: "feriaDownloadStatus_" + cell.index
+                            text: [cell.statusText, cell.live?.estimate, root.hostName(cell.modelData.source)]
+                                .filter(Boolean).join("  ·  ")
                             color: cell.needsRetry || cell.interrupted ? theme.gold : theme.inkDim
+                            maximumLineCount: 2
+                            wrapMode: Text.WordWrap
                         }
                         LabelText {
                             Layout.fillWidth: true

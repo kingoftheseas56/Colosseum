@@ -5292,6 +5292,40 @@ Item {
             compare(host().currentUrl, FixtureUrl + "/first")
             compare(Sessions.get(Sessions.activeId).target.url, FixtureUrl + "/first")
         }
+        function test_downloadRates() {
+            const first = webPage("/transfer-1")
+            const owner = deck.downloads
+            const panel = findChild(owner, "feriaBrowserDownloadsPanel")
+            for (let i = 1; i <= 2; ++i) {
+                const page = i === 1 ? first : webPage("/transfer-2")
+                page.profile.downloadPath = Fixture.downloadRoot
+                verify(page.evaluateJavaScript("const file=document.createElement('a'); file.href='/stream-download'; file.click()"))
+                tryVerify(() => owner.items.length === i && owner.items[i - 1].received > 0, 15000)
+                tryCompare(panel, "opened", true)
+                if (i === 1) {
+                    panel.close()
+                    tryCompare(panel, "visible", false)
+                    verify(!owner.items[0].sampling)
+                }
+            }
+            tryCompare(owner, "pausedCount", 0)
+            compare(owner.transfers.length, 2)
+            tryVerify(() => owner.items.every(item => item.speed > 0 && item.estimate.includes("left")), 10000)
+            const status = findChild(panel.contentItem, "feriaDownloadStatus_0")
+            tryVerify(() => status.text.includes("/s") && status.text.includes("left"))
+            shot("download-rates")
+            mouseClick(findChild(panel.contentItem, "feriaPauseDownloads"))
+            tryCompare(owner, "pausedCount", 2)
+            verify(owner.items.every(item => item.paused && !item.sampling && !item.estimate))
+            tryVerify(() => status.text.startsWith("Paused") && !status.text.includes("/s"))
+            mouseClick(findChild(panel.contentItem, "feriaResumeDownloads"))
+            tryCompare(owner, "pausedCount", 0)
+            tryVerify(() => owner.items.every(item => item.sampling && item.speed > 0), 10000)
+            for (const item of owner.items) item.cancel()
+            tryVerify(() => owner.items.every(item => item.finished && !item.estimate))
+            tryVerify(() => !Fixture.streamingDownloads(), 10000)
+            compare(FeriaAccount.browserDownloadHistory.length, 0)
+        }
         function test_privateTransferStopsWithProfile() {
             webPage("/regular")
             const page = webPage("/private-transfer", true)
