@@ -25,6 +25,7 @@ QtObject {
         }
         add("settings", "Browser settings", "", "preferences language appearance", () => host.showBrowserTools("settings"))
         add("tabs", "Search tabs", "Ctrl+Shift+A", "switch open", () => menu.searchTabs())
+        add("copies", "Review duplicate tabs", "", "find copies clean up extras", () => menu.searchTabs(true))
         add("bookmarks", "Manage bookmarks", "Ctrl+Shift+O", "favorites folders import export", () => host.showBrowserTools("bookmarks"))
         add("history", "Browsing history", "Ctrl+H", "visits", () => host.showBrowserTools("history"), regular)
         add("downloads", "Downloads", "Ctrl+J", "files", () => deck.showDownloads())

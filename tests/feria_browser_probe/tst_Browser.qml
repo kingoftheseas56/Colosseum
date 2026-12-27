@@ -456,9 +456,9 @@ Item {
         function stripList() { return findChild(host(), "feriaTabStrip") }
         function pickTab(id, modifiers) {
             const tab = findChild(host(), "feriaStripTab_" + id)
-            tryVerify(() => tab && tab.visible && tab.width > 110)
+            tryVerify(() => tab && tab.visible && tab.width >= 48)
             waitForRendering(stage)
-            mouseClick(tab, 82, tab.height / 2, Qt.LeftButton, modifiers)
+            mouseClick(tab, Math.min(82, tab.width / 2), tab.height / 2, Qt.LeftButton, modifiers)
         }
         function actionPanel() { return findChild(host(), "feriaTabSelection") }
         function showSelection() {
@@ -873,10 +873,10 @@ Item {
         }
         function hoverTab(id) {
             const target = findChild(host(), "feriaStripTab_" + id)
-            tryVerify(() => target && target.visible && target.width > 100)
+            tryVerify(() => target && target.visible && target.width >= 48)
             waitForRendering(stage)
             mouseMove(stage, stage.width - 100, stage.height - 150)
-            mouseMove(target, 72, 16, 60)
+            mouseMove(target, Math.min(72, target.width / 2), 16, 60)
             tryCompare(target, "hovered", true)
             const card = findChild(host(), "feriaTabCard")
             verify(!!card)
@@ -1039,6 +1039,191 @@ Item {
             verify(deck.activate(c))
             compare(js(page, "window.sessionMarker"), 72)
             verify(deck.browserForSession(b) === second)
+        }
+        function test_compactPins() {
+            const page = webPage("/icon-doc")
+            const a = Sessions.activeId
+            tryVerify(() => String(page.icon).startsWith("image://favicon/"), 10000)
+            const other = webPage("/no-logo")
+            const b = Sessions.activeId
+            verify(Sessions.pinBrowserTabs([a, b], true))
+            webPage("/wide")
+            const c = Sessions.activeId
+            function tab(id) { return findChild(host(), "feriaStripTab_" + id) }
+            tryVerify(() => !!tab(a) && tab(a).width === 48 && tab(b).width === 48)
+            verify(findChild(host(), "feriaTabIcon_" + a).visible)
+            verify(tab(c).width > 140)
+            verify(!findChild(host(), "feriaStripClose_" + a).visible)
+            const fallback = findChild(host(), "feriaStripCaption_" + b)
+            tryVerify(() => fallback.text.length === 1 || findChild(host(), "feriaTabIcon_" + b).visible)
+            waitForRendering(stage)
+            shot("compact-pins")
+            const card = hoverTab(a)
+            verify(card.activity.includes("Pinned"))
+            mouseClick(tab(a))
+            tryCompare(Sessions, "activeId", a)
+            keyClick(Qt.Key_M, Qt.ControlModifier)
+            tryCompare(page, "audioMuted", true)
+            tryCompare(tab(a), "width", 80)
+            pickTab(b, Qt.ControlModifier)
+            tryCompare(stripList(), "selectionCount", 2)
+            keyClick(Qt.Key_Escape)
+            tryCompare(stripList(), "selectionCount", 0)
+            verify(FeriaAccount.setBrowserPreference("compactPins", false))
+            tryVerify(() => tab(a).width > 140 && tab(b).width > 140)
+            verify(FeriaAccount.setBrowserPreference("compactPins", true))
+            tryCompare(tab(a), "width", 80)
+            verify(Sessions.organizeBrowser(b, true, "Notes"))
+            tryVerify(() => tab(b).width > 140 && tab(a).width === 80)
+            keyClick(Qt.Key_V, Qt.ControlModifier | Qt.AltModifier)
+            tryCompare(stripList(), "orientation", ListView.Vertical)
+            tryVerify(() => tab(a).width > 140)
+            verify(deck.entries[b].browser === other)
+        }
+        function test_tabActivityFilters() {
+            const one = webPage("/one")
+            const a = Sessions.activeId
+            const two = webPage("/two")
+            const b = Sessions.activeId
+            verify(Sessions.organizeBrowser(a, true, ""))
+            verify(deck.toggleTabMute(b))
+            const c = deck.openWebTab(false, true, FixtureUrl + "/project", "Research")
+            tryVerify(() => deck.activeBrowser?.documentReady && !deck.activeBrowser.loading, 15000)
+            keyClick(Qt.Key_A, Qt.ControlModifier | Qt.ShiftModifier)
+            tryCompare(menu(), "opened", true)
+            const picker = tool("feriaTabFilter")
+            const list = tool("feriaBrowserTabsList")
+            tryCompare(list, "count", 3)
+            mouseClick(tool("feriaRecentTabsFirst"))
+            tryVerify(() => menu().filteredTabs[0].id === c)
+            waitForRendering(stage)
+            shot("tab-search-filters")
+            resize(600, 480)
+            shot("tab-search-small")
+            picker.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            tryCompare(picker, "currentIndex", 1)
+            tryCompare(list, "count", 1)
+            compare(menu().filteredTabs[0].id, c)
+            keyClick(Qt.Key_Down)
+            tryCompare(picker, "currentIndex", 2)
+            compare(menu().filteredTabs[0].id, a)
+            picker.currentIndex = 4
+            tryCompare(list, "count", 1)
+            compare(menu().filteredTabs[0].id, b)
+            verify(deck.toggleTabMute(b))
+            tryCompare(list, "count", 0)
+            verify(!two.audioMuted)
+            picker.currentIndex = 2
+            tryCompare(list, "count", 1)
+            mouseClick(tool("feriaBrowserSwitch_" + a))
+            tryVerify(() => deck.activeBrowser === one)
+            tryCompare(deck, "activeWorkspace", "")
+            keyClick(Qt.Key_A, Qt.ControlModifier | Qt.ShiftModifier)
+            tryCompare(menu(), "opened", true)
+            compare(picker.currentIndex, 0)
+            verify(!tool("feriaRecentTabsFirst").selected)
+        }
+        function test_duplicateReview() {
+            const waiting = deck.openWebTab(false, false, FixtureUrl + "/copy", "Other")
+            const secret = webPage("/copy", true)
+            const p = Sessions.activeId
+            const first = webPage("/copy")
+            const a = Sessions.activeId
+            const second = webPage("/copy")
+            const b = Sessions.activeId
+            verify(Sessions.pinBrowserTabs([b], true))
+            const third = webPage("/copy")
+            const c = Sessions.activeId
+            const last = webPage("/copy")
+            const d = Sessions.activeId
+            compare(js(first, "window.retained = 84"), 84)
+            keyClick(Qt.Key_A, Qt.ControlModifier | Qt.ShiftModifier)
+            tryCompare(menu(), "opened", true)
+            mouseClick(tool("feriaReviewCopies"))
+            const list = tool("feriaBrowserTabsList")
+            tryCompare(list, "count", 4)
+            const review = () => menu().filteredTabs.filter(row => row.review).map(row => row.id)
+            compare(review().length, 2)
+            verify(review().includes(a) && review().includes(c))
+            const close = findChild(menu().contentItem, "feriaCloseCopies")
+            verify(!close.enabled)
+            mouseClick(tool("feriaSelectCopies"))
+            tryCompare(close, "text", "Close (2)")
+            shot("duplicate-tabs")
+            resize(660, 480)
+            shot("duplicate-small")
+            resize(1280, 720)
+            mouseClick(tool("feriaExtra_" + a))
+            tryCompare(close, "text", "Close (1)")
+            tool("feriaTabSearch").text = "unrelated"
+            tryCompare(close, "enabled", false)
+            tool("feriaTabSearch").clear()
+            tryCompare(close, "enabled", true)
+            waitForRendering(stage)
+            mouseClick(close)
+            tryVerify(() => !deck.entries[c] && !deck.closeQueue.busy, 15000)
+            compare(Sessions.activeId, d)
+            verify(deck.entries[b].browser === second && deck.entries[a].browser === first)
+            verify(deck.entries[p].browser === secret && !!deck.entries[waiting])
+            verify(deck.activeBrowser === last)
+            compare(js(first, "window.retained"), 84)
+            verify(deck.activate(p))
+            menu().searchTabs(true)
+            tryCompare(menu(), "opened", true)
+            tryCompare(list, "count", 0)
+            verify(!close.enabled)
+        }
+        function test_duplicatePromptsRecheckEverySet() {
+            const first = webPage("/set-one")
+            const a = Sessions.activeId
+            const survivor = webPage("/set-one")
+            const b = Sessions.activeId
+            const guarded = webPage("/hosting")
+            const c = Sessions.activeId
+            const pos = js(guarded, "(() => {const r=document.querySelector('#guard').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()")
+            waitForRendering(guarded)
+            mouseClick(guarded, pos[0], pos[1])
+            tryVerify(() => js(guarded, "typeof window.onbeforeunload === 'function' && navigator.userActivation.hasBeenActive"))
+            const last = webPage("/hosting")
+            const d = Sessions.activeId
+            const q = deck.closeQueue
+            const picks = q.reviewCopies(q.available()).filter(row => row.review).map(row => row.review)
+            compare(picks.map(pick => pick.id), [a, c])
+            verify(q.closeCopies(picks))
+            tryVerify(() => !!deck.entries[c].closeConsent, 15000)
+            verify(!deck.entries[a].closePending)
+            js(survivor, "history.pushState({}, '', '/different')")
+            tryVerify(() => String(survivor.url) === FixtureUrl + "/different" && Sessions.get(b).target.url === FixtureUrl + "/different")
+            const consent = deck.entries[c].closeConsent
+            verify(deck.answerClose(c, consent.attempt, true))
+            tryVerify(() => !deck.entries[c] && !q.busy, 15000)
+            compare(Sessions.activeId, d)
+            verify(deck.entries[a].browser === first && deck.entries[b].browser === survivor)
+            verify(!deck.entries[a].closePending && !deck.entries[b].closePending)
+            verify(deck.activeBrowser === last)
+        }
+        function test_staleCopyReview() {
+            const left = webPage("/matching")
+            const a = Sessions.activeId
+            const right = webPage("/matching")
+            const b = Sessions.activeId
+            const q = deck.closeQueue
+            const review = () => q.reviewCopies(q.available()).filter(row => row.review).map(row => row.review)
+            tryVerify(() => review().length === 1)
+            const original = review()
+            compare(original[0].id, a)
+            compare(original[0].keeper, b)
+            js(right, "history.pushState({}, '', '/elsewhere')")
+            tryVerify(() => review().length === 0)
+            verify(!q.closeCopies(original))
+            verify(!deck.entries[a].closePending)
+            js(right, "history.pushState({}, '', '/matching')")
+            tryVerify(() => review().length === 1)
+            left.formSubmission = true
+            tryVerify(() => review().length === 0)
+            verify(!q.closeCopies(original))
+            verify(deck.entries[b] && deck.entries[a])
         }
         function test_liveFavicon() {
             const page = webPage("/icon-doc")

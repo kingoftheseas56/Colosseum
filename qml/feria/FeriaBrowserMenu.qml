@@ -16,11 +16,15 @@ Dialog {
     property string section: "tabs"
     property var tabRows: []
     property bool showingClosed: false
+    property bool searchingTabs: false
+    readonly property bool compactList: section === "tabs" && height < 540
+        && (searchingTabs || tabFilters.copies || showingClosed || !!selectedTab)
     readonly property var closedRows: visible && section === "tabs" && deck && !privateBrowsing
         ? (deck.recentlyClosed || []).map(row => ({id: row.recordId, title: row.descriptor.title,
                                                  target: row.descriptor, closed: true})) : []
     onClosedRowsChanged: if (!closedRows.length) showingClosed = false
     function switchList() {
+        tabFilters.reset()
         showingClosed = !showingClosed
         editingTab = ""
         tabSearch.clear()
@@ -36,7 +40,7 @@ Dialog {
     }
     readonly property var filteredTabs: {
         const words = tabSearch.text.trim().toLowerCase().split(/\s+/)
-        return (showingClosed ? closedRows : tabRows).filter(function(row) {
+        return (showingClosed ? closedRows : tabFilters.filtered).filter(function(row) {
             const text = [row.title, row.target.url, row.target.providerName, row.target.tabGroup, row.target.workspace,
                           row.target.pinned ? "pinned" : "", row.target.privateBrowsing ? "private" : "",
                           root.inWindow(row) ? "window" : ""]
@@ -57,8 +61,10 @@ Dialog {
             tabSearch.forceActiveFocus()
         }
     }
-    function searchTabs() {
+    function searchTabs(duplicates) {
         openSection("tabs")
+        searchingTabs = true
+        if (duplicates && deck?.closeQueue) tabFilters.findCopies()
         Qt.callLater(function() { if (root.visible) tabSearch.forceActiveFocus() })
     }
     property var bookmarkRows: []
@@ -153,6 +159,8 @@ Dialog {
             ? deck.restorableCountForProvider(providerId) : deck.restorableTabCount) : 0
     }
     function openSection(nextSection) {
+        searchingTabs = false
+        tabFilters.reset()
         showingClosed = false
         section = nextSection === "groups" && groupsAvailable ? "groups"
             : ["tabs", "bookmarks", "history", "settings"].indexOf(nextSection) >= 0 ? nextSection : "tabs"
@@ -256,6 +264,8 @@ Dialog {
         currentBookmarked = !!accountStore && accountStore.isBrowserBookmarked(currentUrl)
     }
     onSectionChanged: {
+        searchingTabs = false
+        if (tabFilters) tabFilters.reset()
         showingClosed = false
         cancelEdit()
         editingTab = ""
@@ -265,6 +275,7 @@ Dialog {
         }
     }
     onClosed: {
+        tabFilters.reset()
         tabRows = []
         switchTo = ""
         cancelEdit()
@@ -351,7 +362,7 @@ Dialog {
     }
     contentItem: ColumnLayout {
         Accessible.name: "Browser tools"
-        spacing: 12
+        spacing: root.height < 540 ? 8 : 12
         RowLayout {
             Layout.fillWidth: true
             ColumnLayout {
@@ -362,7 +373,8 @@ Dialog {
                     text: root.section === "sites" ? "Site settings and permissions"
                         : root.section === "groups" ? "Saved groups"
                         : root.section === "history" ? "History" : root.section === "settings" ? "Browser settings"
-                        : root.section === "bookmarks" ? (bookmarkTools.readingOnly ? "Reading list" : "Bookmarks") : "Browser"
+                        : root.section === "bookmarks" ? (bookmarkTools.readingOnly ? "Reading list" : "Bookmarks")
+                        : root.compactList ? "Tabs" : "Browser"
                     color: theme.ink
                     font.family: theme.display
                     font.pixelSize: root.libraryPage ? 32 : 26
@@ -370,11 +382,12 @@ Dialog {
                 }
                 HubLabel {
                     Layout.fillWidth: true
+                    visible: !root.compactList
                     text: root.currentTitle || root.providerId || "New tab"
                     color: theme.ink
                     font.pixelSize: 13
                 }
-                HubLabel { visible: !root.libraryPage; Layout.fillWidth: true; text: root.currentUrl || "about:blank" }
+                HubLabel { visible: !root.libraryPage && !root.compactList; Layout.fillWidth: true; text: root.currentUrl || "about:blank" }
             }
             ColumnLayout {
                 spacing: 2
@@ -396,11 +409,11 @@ Dialog {
         }
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
-            visible: !root.libraryPage
+            spacing: root.width < 635 ? 4 : 8
+            visible: !root.libraryPage && !root.compactList
             HubButton {
                 objectName: "feriaBrowserOpenAddress"
-                text: "Go to address"
+                text: root.width < 635 ? "Address" : "Go to address"
                 Layout.fillWidth: true
                 onClicked: { root.close(); root.focusAddressRequested() }
             }
@@ -466,7 +479,10 @@ Dialog {
                 text: "Tabs"
                 Layout.fillWidth: true
                 variant: root.section === "tabs" ? "primary" : "link"
-                onClicked: root.section = "tabs"
+                onClicked: {
+                    if (root.compactList) root.openSection("tabs")
+                    else root.section = "tabs"
+                }
             }
             HubButton {
                 objectName: "feriaBrowserGroupsSection"
@@ -499,7 +515,7 @@ Dialog {
                 onClicked: root.section = "settings"
             }
         }
-        Rectangle { Layout.fillWidth: true; height: 1; color: theme.edge }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: theme.edge }
         StackLayout {
             Layout.minimumWidth: 0
             Layout.minimumHeight: 0
@@ -515,6 +531,7 @@ Dialog {
                         objectName: "feriaTabSearch"
                         Layout.fillWidth: true
                         placeholderText: root.showingClosed ? "Search recently closed tabs"
+                            : tabFilters.copies ? "Search duplicate tabs"
                             : "Search " + root.tabRows.length + " tabs or groups"
                                 + (root.deck?.unopenedTabCount ? " · " + root.deck.unopenedTabCount + " unloaded" : "")
                         onAccepted: if (tabsList.currentItem) root.switchTab(tabsList.currentItem.modelData.id)
@@ -530,6 +547,20 @@ Dialog {
                     }
                     HubButton { visible: !root.showingClosed; objectName: "feriaBrowserNewTab"; text: "New tab"; onClicked: root.newTab(false) }
                     HubButton { visible: !root.showingClosed; objectName: "feriaBrowserNewPrivate"; text: "New private tab"; onClicked: root.newTab(true) }
+                }
+                FeriaTabFilters {
+                    id: tabFilters
+                    Layout.fillWidth: true
+                    visible: !root.showingClosed && !root.selectedTab
+                    deck: root.deck
+                    rows: root.tabRows
+                    matches: root.filteredTabs
+                    onCloseCopies: picks => {
+                        if (root.rowsGeneration !== root.accountStore.browserGeneration || !picks.length) return
+                        const queue = root.deck.closeQueue
+                        root.close()
+                        if (!queue.closeCopies(picks)) root.message("The tabs changed. Review the duplicates again.")
+                    }
                 }
                 ColumnLayout {
                     visible: root.selectedTab !== null
@@ -627,7 +658,22 @@ Dialog {
                     delegate: RowLayout {
                         required property var modelData
                         width: ListView.view.width - 14
-                        height: 58
+                        height: tabFilters.copies ? 52 : 58
+                        FeriaBrowserCheckBox {
+                            objectName: "feriaExtra_" + modelData.id
+                            visible: tabFilters.copies && !!modelData.review
+                            Layout.fillWidth: false
+                            Layout.preferredWidth: 31
+                            text: ""
+                            Accessible.name: "Close extra tab " + (modelData.title || modelData.target.url)
+                            checked: tabFilters.isPicked(modelData.review)
+                            onToggled: tabFilters.toggle(modelData.review)
+                        }
+                        HubLabel {
+                            visible: tabFilters.copies && !modelData.review
+                            color: theme.gold
+                            text: "Keep"
+                        }
                         ColumnLayout {
                             Layout.fillWidth: true
                             Layout.leftMargin: 10
@@ -645,7 +691,7 @@ Dialog {
                         }
                         FeriaPageToolButton {
                             objectName: "feriaTabActions_" + modelData.id
-                            visible: !modelData.closed
+                            visible: !modelData.closed && !tabFilters.copies
                             iconSource: "../../assets/icons/lucide/sliders-horizontal.svg"
                             helpText: "Tab options for " + (modelData.title || "tab")
                             onClicked: root.showTabActions(modelData.id)
@@ -660,6 +706,7 @@ Dialog {
                         }
                         HubButton {
                             objectName: "feriaBrowserClose_" + modelData.id
+                            visible: !tabFilters.copies
                             text: modelData.closed ? "Forget" : "Close"
                             variant: "link"
                             onClicked: {
@@ -669,7 +716,12 @@ Dialog {
                             Accessible.name: (modelData.closed ? "Forget " : "Close ") + (modelData.title || "tab")
                         }
                     }
-                    HubLabel { anchors.centerIn: parent; visible: !root.filteredTabs.length; text: root.tabRows.length ? "No matching tabs" : "Open a new tab to start browsing." }
+                    HubLabel {
+                        anchors.centerIn: parent
+                        visible: !root.filteredTabs.length
+                        text: tabFilters.copies ? "No matching duplicates in this workspace."
+                            : root.tabRows.length ? "No matching tabs" : "Open a new tab to start browsing."
+                    }
                 }
             }
             ColumnLayout {

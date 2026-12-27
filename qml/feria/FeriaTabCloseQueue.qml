@@ -9,10 +9,54 @@ QtObject {
     property var batch: null
     readonly property bool busy: batch !== null
 
+    // Recompute at every release of the close queue. If the other copy
+    // disappeared, moved or navigated while a prompt was up, stop.
+    function reviewCopies(records) {
+        if (!deck.ready || !deck.activeEntry || !deck.policy) return []
+        const groups = new Map()
+        const temporary = !!deck.activeEntry.descriptor.privateBrowsing
+        for (const row of records) {
+            const tab = row.target
+            const entry = deck.entries[row.id]
+            const page = entry?.browser
+            if (!entry || entry.closePending || tab.providerId !== "browser"
+                    || temporary !== !!tab.privateBrowsing
+                    || !/^https?:\/\//i.test(tab.url) || !deck.policy.canReloadAutomatically(tab.url)
+                    || (!entry.deferred && (!page || page.formSubmission || page.adoptingWindowRequest
+                        || page.rendererLost || page.loading || page.replacementLoadPending
+                        || String(page.url) !== String(tab.url)))) continue
+            if (!groups.has(tab.url)) groups.set(tab.url, [])
+            const active = row.id === deck.sessions.activeId
+            const protectedPage = active || tab.pinned || (page && (page.visible || page.recentlyAudible
+                || page.protectContents || page.siteOptions.keepAwake || page.lifecycleBlocked
+                || page.fullScreenActive || page.closingSession || page.clearingSession))
+            groups.get(tab.url).push({row, protectedPage, rank: active ? 3 : tab.pinned ? 2 : protectedPage ? 1 : 0})
+        }
+        const result = []
+        for (const group of groups.values()) {
+            if (group.length < 2) continue
+            group.sort((a,b) => b.rank - a.rank || (b.row.browserUseOrder || 0) - (a.row.browserUseOrder || 0))
+            const keeper = group[0].row.id
+            for (const item of group) {
+                const extra = item.row.id !== keeper && !item.protectedPage
+                const review = extra ? Object.assign(snapshot(item.row), {keeper}) : null
+                result.push(Object.assign({}, item.row, {review}))
+            }
+        }
+        return result
+    }
+    function closeCopies(picks) {
+        if (!picks.length || !deck.ready || !deck.activeEntry || busy) return false
+        return start(deck.sessions.activeId, "copies", picks.slice())
+    }
     function choices(records, keep, kind, group) {
         const anchor = records.findIndex(row => row.id === keep)
         if (anchor < 0) return []
         const target = records[anchor].target
+        if (kind === "copies") {
+            return reviewCopies(records).filter(row => row.review && group.some(pick =>
+                pick.id === row.id && row.review.keeper === pick.keeper && current(pick)))
+        }
         return records.filter((row, index) => {
             if (row.id === keep || row.target.pinned
                     || (row.target.workspace || "") !== (target.workspace || "")
@@ -74,7 +118,7 @@ QtObject {
         if (busy || !deck.ready || deck.embeddedConsent) return false
         const rows = available()
         const selected = choices(rows, keep, kind, group)
-        if (!selected.length) return false
+        if (!selected.length || (kind === "copies" && selected.length !== group.length)) return false
         const pending = selected.map(snapshot).reverse()
         if (selected.some(row => row.id === deck.sessions.activeId) && !deck.activate(keep)) return false
         const anchor = snapshot(rows.find(row => row.id === keep))

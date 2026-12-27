@@ -221,6 +221,8 @@ int main(int argc, char **argv) {
               !settings.setBrowserPreference("verticalTabs", "false") &&
               settings.setBrowserPreference("tabImages", true) &&
               settings.setBrowserPreference("tabMemory", false) &&
+              settings.setBrowserPreference("compactPins", false) &&
+              !settings.setBrowserPreference("compactPins", "true") &&
               !settings.setBrowserPreference("tabImages", "true") &&
               !settings.setBrowserPreference("freezeDelay", "30") &&
               settings.setBrowserPreference("defaultZoom", 1.25) &&
@@ -255,6 +257,7 @@ int main(int argc, char **argv) {
               settings.browserPreferences().value("verticalTabs") == true &&
               settings.browserPreferences().value("tabImages") == true &&
               settings.browserPreferences().value("tabMemory") == false &&
+              settings.browserPreferences().value("compactPins") == false &&
               settings.browserPreferences().value("homePage") == "https://example.org/home" &&
               settings.browserPreferences().value("blockThirdPartyCookies") == true &&
               settings.browserPreferences().value("securePages") == true &&
@@ -330,6 +333,7 @@ int main(int argc, char **argv) {
         {"browserRestoreOffers", allOffers}, {"browserPreferences", QVariantMap{{"restoreTabs", "true"},
         {"suggestTabs", 0}, {"suggestHistory", false}, {"suggestBookmarks", "false"}, {"completeHost", QVariantList{1}},
         {"tabImages", "false"}, {"tabMemory", QVariantList{1}},
+        {"compactPins", 0},
         {"freezeBackground", 0}, {"searchEngine", "unapproved"}, {"unknown", "ignored"}}}}).toJson());
     validationFile.close();
     FeriaAccountStore validated; validated.setStoragePath(validationPath);
@@ -339,7 +343,7 @@ int main(int argc, char **argv) {
         "Persisted tabs reject private/auth/unknown/oversized/malformed records and strip live state");
     regression(validated.browserPreferences() == QVariantMap{{"restoreTabs", false}, {"freezeBackground", true},
         {"suggestTabs", true}, {"suggestHistory", false}, {"suggestBookmarks", true}, {"completeHost", true},
-        {"alwaysShowTabs", true}, {"tabMemory", true}, {"searchEngine", "duckduckgo"}},
+        {"alwaysShowTabs", true}, {"tabMemory", true}, {"compactPins", true}, {"searchEngine", "duckduckgo"}},
         "Loaded preferences must enforce the same typed allowlist as writes");
     regression(validated.property("browserRestoreOffers").toList().size() == 1, "Loaded offers use the same descriptor validation");
     regression(validated.saveBrowserTabs(allOffers) && validated.browserTabs().size() == 1,

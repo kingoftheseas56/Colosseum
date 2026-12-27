@@ -334,6 +334,7 @@ Flickable {
         Toggle { objectName: "feriaArrowNavigation"; text: "Use arrow keys to move between page links and controls"; key: "arrowNavigation" }
         Toggle { objectName: "feriaStillImages"; text: "Stop animated images on all sites"; key: "stillImages" }
         Toggle { objectName: "feriaAlwaysTabs"; text: "Show the tab strip with a single browser tab"; key: "alwaysShowTabs" }
+        Toggle { objectName: "feriaCompactPins"; text: "Use compact pins for ungrouped tabs along the top"; key: "compactPins" }
         Toggle { objectName: "feriaVerticalTabs"; text: "Show tabs on the left when space allows (Ctrl+Alt+V)"; key: "verticalTabs" }
         Toggle { objectName: "feriaTabMemory"; text: "Show renderer memory on tab hover when available"; key: "tabMemory" }
         Toggle { objectName: "feriaTabImages"; text: "Show page images when hovering over regular tabs"; key: "tabImages" }

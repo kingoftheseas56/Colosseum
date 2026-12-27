@@ -94,6 +94,12 @@ Give a group a color when creating it. To recolor it, select the whole group. Ct
 
 To keep tabs on the left, enable **Show tabs on the left** in Settings. The strip moves back to the top automatically in a narrow window or when the library needs the space. Your preference stays saved. Both layouts use the same tabs and support pinning, folding groups and dragging to rearrange them.
 
+Ungrouped regular browser tabs pinned across the top use [compact pins like Chrome](https://support.google.com/chrome/answer/2391819?co=GENIE.Platform%3DDesktop&hl=en). You’ll see a site icon or a letter. Hover for the full title. To keep the labels, disable **Use compact pins** in Settings.
+
+Open **Ctrl+Shift+A** to filter by workspace, pins, audio or memory state. Choose **Recent first** to order results by last use. On a short screen, click **Tabs** to return to the full browser menu.
+
+**Find duplicates** groups exact address matches in this workspace, inspired by [Vivaldi’s Windows Panel](https://help.vivaldi.com/desktop/tabs/window-panel/). Review the extra copies, check the ones to close or choose **Select extras**, then confirm with **Close**. Pages can share an address and have different edits. The current tab, pinned pages and a representative of each set are protected. If a surviving copy navigates away while another page asks about unsaved work, Feria rechecks the matches before going on.
+
 Hover over a tab to see the title, site, activity and, on Windows, the renderer’s working memory. This number can include other pages in the same process. Like [Chrome’s tab hover cards](https://support.google.com/chrome/answer/12929150?hl=en), **Settings** lets you hide the memory figure.
 
 **Show page images** is off by default. Enable it to keep up to 12 small previews in memory from regular tabs you’ve viewed. The images can contain personal information. Feria skips private pages, recognized sign-in links and pages where it detects password fields or embedded frames. It drops previews when you disable the feature or enter private browsing. Hovering never wakes an unloaded page.

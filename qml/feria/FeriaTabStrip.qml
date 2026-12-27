@@ -83,6 +83,13 @@ GridLayout {
         destination = ""
         if (id && target && id !== target && deck) deck.sessions.moveBrowserTo(id, target)
     }
+    function compact(tab) {
+        return !!(tab?.pinned && tab.providerId === "browser" && !tab.tabGroup && !vertical
+            && !privateMode && deck?.accountStore?.browserPreferences?.compactPins !== false)
+    }
+    readonly property int pinCount: displayed.filter(row => compact(row.target)).length
+    readonly property real ordinaryWidth: Math.min(252,
+        Math.max(172, (tabs.width + 4 - pinCount * 52) / Math.max(1, displayed.length - pinCount) - 4))
     readonly property int selectedIndex: displayed.findIndex(row => row.id === deck.sessions.activeId)
     signal editRequested(string sessionId)
     signal message(string text)
@@ -193,8 +200,9 @@ GridLayout {
             readonly property var group: tab.tabGroup ? strip.groups["$" + tab.tabGroup] : null
             readonly property bool collapsed: !!group && strip.folded.includes(tab.tabGroup)
             readonly property bool sound: view && (view.recentlyAudible || view.audioMuted)
+            readonly property bool compactPin: strip.compact(tab)
             width: strip.vertical ? Math.max(0, tabs.width - (scrolling.policy === ScrollBar.AlwaysOn ? 16 : 0))
-                    : Math.min(252, Math.max(172, (tabs.width + 4) / Math.max(1, tabs.count) - 4))
+                    : compactPin ? (sound ? 80 : 48) : strip.ordinaryWidth
             height: strip.vertical ? 42 : tabs.height
             opacity: strip.dragging && strip.dragging === sessionId ? 0.55 : 1
             AccountUi.AccountButton {
@@ -223,13 +231,21 @@ GridLayout {
                     }
                 }
                 contentItem: Text {
-                    text: (cell.view && cell.view.discarded ? "↻  " : "") + select.text
+                    objectName: "feriaStripCaption_" + cell.sessionId
+                    text: {
+                        if (!cell.compactPin) return (cell.view?.discarded ? "↻  " : "") + select.text
+                        if (favicon.visible) return ""
+                        const title = String(cell.row?.title || cell.tab.url || "")
+                            .replace(/^https?:\/\/(www\.)?/i, "").trim()
+                        return Array.from(title)[0]?.toUpperCase() || "·"
+                    }
                     textFormat: Text.PlainText
-                    leftPadding: favicon.x + (favicon.visible ? 22 : 0)
-                    rightPadding: (cell.sound ? 32 : 0) + (closeButton.visible ? 34 : 8)
+                    horizontalAlignment: cell.compactPin ? Text.AlignHCenter : Text.AlignLeft
+                    leftPadding: cell.compactPin ? 0 : favicon.x + (favicon.visible ? 22 : 0)
+                    rightPadding: (cell.sound ? 32 : 0) + (cell.compactPin ? 0 : closeButton.visible ? 34 : 8)
                     verticalAlignment: Text.AlignVCenter
                     font.family: theme.ui
-                    font.pixelSize: strip.vertical ? 13 : 12
+                    font.pixelSize: cell.compactPin ? 15 : strip.vertical ? 13 : 12
                     font.weight: cell.current ? Font.DemiBold : Font.Medium
                     color: cell.current || cell.marked ? theme.gold
                         : (!cell.view || cell.view.discarded) ? theme.inkDim : theme.ink
@@ -238,7 +254,7 @@ GridLayout {
                 Image {
                     id: favicon
                     objectName: "feriaTabIcon_" + cell.sessionId
-                    x: groupButton.visible ? groupButton.width + 4 : 10
+                    x: cell.compactPin ? 16 : groupButton.visible ? groupButton.width + 4 : 10
                     anchors.verticalCenter: parent.verticalCenter
                     width: 16; height: 16
                     sourceSize: Qt.size(16, 16)
@@ -249,6 +265,16 @@ GridLayout {
                     source: cell.view && !cell.view.discarded && !strip.privateMode
                             && String(cell.view.icon).startsWith("image://favicon/")
                         ? cell.view.icon : ""
+                }
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 3
+                    x: 18
+                    width: 12
+                    height: 2
+                    radius: 1
+                    visible: cell.compactPin
+                    color: theme.gold
                 }
                 Rectangle {
                     objectName: "feriaTabColor_" + cell.sessionId
