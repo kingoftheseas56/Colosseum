@@ -31,7 +31,7 @@ Dialog {
         && documentId === page.navigationGeneration && sourceUrl === String(page.url))
     readonly property bool strip: !!(job && job.removed && clean.checked)
     readonly property string destination: current && job ? (strip ? job.clean : job.original) : ""
-    readonly property bool hasCode: !!(current && job && showCode && code.uri)
+    readonly property bool hasCode: !!(current && job && showCode && code.cells)
     function begin(target, selection) {
         if (!available || visible || job) return false
         owner = page
@@ -173,20 +173,48 @@ Dialog {
         Item {
             Layout.fillWidth: true
             Layout.preferredHeight: 238
-            Layout.minimumHeight: 112
+            Layout.minimumHeight: Math.max(112, panel.code.modules || 0)
             visible: panel.hasCode
-            Image {
+            Canvas {
+                id: qr
                 objectName: "feriaShareCodeImage"
                 anchors.centerIn: parent
                 readonly property int modules: panel.code.modules || 1
+                readonly property string cells: panel.hasCode ? panel.code.cells : ""
                 width: Math.floor(Math.min(parent.width, parent.height) / modules) * modules
                 height: width
                 smooth: false
-                cache: false
-                source: panel.hasCode ? panel.code.uri : ""
+                antialiasing: false
                 Accessible.role: Accessible.Graphic
                 Accessible.name: "QR code for the displayed address"
+
+                property bool prepared: false
+                property bool rendered: false
+                function refreshGrid() {
+                    prepared = rendered = false
+                    if (visible && available && width > 0) requestPaint()
+                }
+                onVisibleChanged: refreshGrid()
+                onAvailableChanged: refreshGrid()
+                onCellsChanged: refreshGrid()
+                onWidthChanged: refreshGrid()
+                onPaint: {
+                    if (!visible || width < modules || cells.length !== modules * modules) return
+                    const ctx = getContext("2d")
+                    const unit = width / modules
+                    ctx.fillStyle = "white"
+                    ctx.fillRect(0, 0, width, height)
+                    ctx.fillStyle = "black"
+                    for (let i = 0; i < cells.length; ++i) {
+                        if (cells.charCodeAt(i) === 49)
+                            ctx.fillRect((i % modules) * unit, Math.floor(i / modules) * unit, unit, unit)
+                    }
+                    prepared = true
+                }
+                onPainted: rendered = prepared
             }
+            // Keep the previous address hidden while a new grid is painted.
+            Rectangle { anchors.fill: qr; visible: !qr.rendered; color: "white" }
         }
         RowLayout {
             visible: panel.hasCode

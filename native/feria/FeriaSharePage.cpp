@@ -4,7 +4,6 @@
 #include "../third_party/qrcodegen/qrcodegen.hpp"
 
 #include <algorithm>
-#include <QBuffer>
 #include <QPointer>
 #include <QQuickItem>
 
@@ -57,20 +56,22 @@ public:
             QImage image(side, side, QImage::Format_Grayscale8);
             if (image.isNull()) return {};
             image.fill(Qt::white);
+            // The prompt paints the same module grid directly. A data URL
+            // would send this local preview through the QML image loader.
+            QString cells(modules * modules, QLatin1Char('0'));
             for (int y = 0; y < qr.getSize(); ++y) {
                 auto *row = image.scanLine((y + quiet) * scale);
-                for (int x = 0; x < qr.getSize(); ++x)
-                    if (qr.getModule(x, y)) std::fill_n(row + (x + quiet) * scale, scale, 0);
+                for (int x = 0; x < qr.getSize(); ++x) {
+                    if (!qr.getModule(x, y)) continue;
+                    cells[(y + quiet) * modules + x + quiet] = QLatin1Char('1');
+                    std::fill_n(row + (x + quiet) * scale, scale, 0);
+                }
                 for (int n = 1; n < scale; ++n)
                     std::copy_n(row, side, image.scanLine((y + quiet) * scale + n));
             }
-            QByteArray png;
-            QBuffer buffer(&png);
-            if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "PNG")) return {};
             m_code = image;
             m_stripped = strip;
-            return {{"modules", modules}, {"uri", QStringLiteral("data:image/png;base64,")
-                                                  + QString::fromLatin1(png.toBase64())}};
+            return {{"modules", modules}, {"cells", cells}};
         } catch (const std::exception &) {
             return {};
         }
