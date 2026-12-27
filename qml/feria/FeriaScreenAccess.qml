@@ -16,7 +16,7 @@ Item {
     readonly property bool available: !!(secure && foreground && browser.Window.window?.active
         && !browser.temporarySettings && !browser.clearingSession && !browser.rendererLost
         && !browser.fullScreenActive && !browser.loading && browser.documentReady
-        && !browser.replacementLoadPending && !browser.siteOptions?.noScripts)
+        && !browser.replacementLoadPending && browser.settings?.javascriptEnabled !== false)
     property string allowedOrigin: ""
     property string armedLocation: ""
     property var selection: null

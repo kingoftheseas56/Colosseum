@@ -347,6 +347,10 @@ public slots:
                     QByteArray body;
                     QByteArray mime("text/html");
                     if (path.startsWith("/plain-counter")) ++m_routeHits[path];
+                    if (path.startsWith("/plain-counter-rule-")) {
+                        const bool name = buffer.left(headerEnd).toLower().contains("\r\nhost: localhost:");
+                        ++m_routeHits[path + (name ? "/name" : "/ip")];
+                    }
                     if (path == "/site-languages") {
                         QByteArray accepted;
                         for (const auto &line : buffer.left(headerEnd).split('\n'))
@@ -376,6 +380,14 @@ public slots:
                     }
                     if (path.startsWith("/reopen-redirect") && ++m_routeHits[path] > 1) {
                         socket->write("HTTP/1.1 302 Found\r\nLocation: /hosting\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        socket->disconnectFromHost();
+                        return;
+                    }
+                    if (path == "/rules-to-localhost" || path == "/rules-to-ip") {
+                        const QByteArray host = path.endsWith("-ip") ? "127.0.0.1" : "localhost";
+                        socket->write("HTTP/1.1 302 Found\r\nLocation: http://" + host + ":"
+                            + QByteArray::number(m_server.serverPort())
+                            + "/site-rules\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                         socket->disconnectFromHost();
                         return;
                     }
@@ -411,14 +423,29 @@ public slots:
                             "<form method='get' action='/services-autofill' autocomplete='on'>"
                             "<input id='topic' name='topic' type='text' autocomplete='on'>"
                             "<button type='submit'>Submit</button></form>";
+                    } else if (path == "/site-rules") {
+                        const QByteArray other = buffer.left(headerEnd).toLower().contains("\r\nhost: localhost:")
+                            ? "127.0.0.1" : "localhost";
+                        const auto remote = "http://" + other + ":" + QByteArray::number(m_server.serverPort());
+                        body = "<!doctype html><title>No script</title><script>document.title='Script ran'</script>"
+                            "<script src='/plain-counter-rule-script'></script>"
+                            "<body>Origin settings<img src='/plain-counter-rule-image'>"
+                            "<img src='" + remote + "/plain-counter-rule-remote'>"
+                            "<a style='position:fixed;left:60px;top:60px;width:140px;height:68px' "
+                            "href='" + remote + "/site-rules'>Other site</a></body>";
+                    } else if (path == "/plain-counter-rule-script") {
+                        mime = "application/javascript";
+                        body = "document.title+=' external'";
                     } else if (path == "/services-resource-page") {
                         body = "<!doctype html><title>services:pending</title>"
                             "<img id='resource' src='http://localhost:"
                             + QByteArray::number(m_server.serverPort())
                             + "/services-tracker-pixel' onload=\"document.title='services:loaded'\" "
                             "onerror=\"document.title='services:failed'\">";
-                    } else if (path == "/services-tracker-pixel") {
-                        qInfo().noquote() << "SERVICES_RESOURCE_HIT host=localhost";
+                    } else if (path == "/services-tracker-pixel" || path == "/plain-counter-rule-image"
+                               || path == "/plain-counter-rule-remote") {
+                        if (path == "/services-tracker-pixel")
+                            qInfo().noquote() << "SERVICES_RESOURCE_HIT host=localhost";
                         body = QByteArray::fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==");
                         mime = "image/png";
                     } else if (path == "/services-media") {
@@ -440,10 +467,12 @@ if (navigator.mediaSession && window.MediaMetadata) {
 }
 </script>)HTML";
                     }
-                    // Service fixture branches are terminal. Never let the
+                    // Service and site rule fixtures are terminal. Never let the
                     // later generic /a fallback replace their HTML or PNG.
-                    if (path.startsWith("/services-")) {
+                    if (path.startsWith("/services-") || path == "/site-rules"
+                        || path.startsWith("/plain-counter-rule-")) {
                         socket->write("HTTP/1.1 200 OK\r\nContent-Type: " + mime
+                            + (path.startsWith("/services-") ? "" : "\r\nCache-Control: no-store")
                             + "\r\nContent-Length: " + QByteArray::number(body.size())
                             + "\r\nConnection: close\r\n\r\n" + body);
                         socket->disconnectFromHost();

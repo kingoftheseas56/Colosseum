@@ -262,9 +262,18 @@ int main(int argc, char **argv) {
         check(settings.browserOrigin(address) == origin, "normalizes site origin");
         check(settings.browserOrigin("file:///x").isEmpty(), "no local settings origin");
         check(settings.browserOrigin("http://localhost:3030/a") == "http://localhost:3030", "retains ports");
+        for (const QString &key : QStringList{"dark", "noScripts", "noImages", "blockPopups",
+                                             "pauseAutoplay", "noPdf", "hideLocalIPs", "noCanvasRead"}) {
+            check(settings.setBrowserPreference(key, true) && !settings.setBrowserPreference(key, 1),
+                  "Website defaults require booleans");
+        }
+        check(!settings.setBrowserPreference("allowMultipleDownloads", true)
+              && !settings.setBrowserPreference("allowTrackers", true),
+              "Origin-only opt-ins cannot be made global");
         check(settings.setBrowserPreference("muteSites", true)
               && !settings.setBrowserPreference("muteSites", 1), "Typed sound preference");
-        check(settings.setBrowserSite(generation, address, {{"dark", true}, {"zoom", 1.25}, {"muteSite", false}}), "set options");
+        check(settings.setBrowserSite(generation, address, {{"dark", true}, {"zoom", 1.25},
+              {"noImages", false}, {"muteSite", false}}), "set options");
         check(!settings.setBrowserSite(generation, address, {{"muteSite", "false"}}), "No text in an audio rule");
         check(!settings.setBrowserSite(generation, address, {{"dark", "true"}}), "typed options only");
         check(!settings.setBrowserSite(generation, address, {{"unknown", true}}), "no arbitrary fields");
@@ -274,6 +283,11 @@ int main(int argc, char **argv) {
         stored.close();
         settings.setStoragePath(path);
         check(settings.browserSites().value(origin).toMap().value("zoom").toDouble() == 1.25, "persist zoom");
+        check(settings.browserPreferences().value("noImages") == true
+              && settings.browserPreferences().value("noScripts") == true
+              && settings.browserSites().value(origin).toMap().contains("noImages")
+              && settings.browserSites().value(origin).toMap().value("noImages") == false,
+              "Website defaults and an explicit exception survive restart");
         check(settings.browserPreferences().value("muteSites") == true
               && settings.browserSites().value(origin).toMap().contains("muteSite")
               && settings.browserSites().value(origin).toMap().value("muteSite") == false,

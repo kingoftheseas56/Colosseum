@@ -11,6 +11,30 @@
 #include <atomic>
 
 namespace {
+// WebEngine settings belong to a view, which can already be preparing
+// another document while the old one is still able to request resources.
+// Key network decisions to the document that initiated the request.
+struct ContentRule {
+    bool blocked = false;
+    QSet<QString> exceptions;
+
+    bool needed() const { return blocked || !exceptions.isEmpty(); }
+    bool excludes(const QWebEngineUrlRequestInfo &info) const {
+        if (exceptions.isEmpty()) return blocked;
+        const auto top = FeriaRequestRules::siteOrigin(info.firstPartyUrl());
+        if (blocked != exceptions.contains(top)) return true;
+        // A typed URL can become firstPartyUrl while Chromium still sends
+        // requests for the previous document. Honor the initiating frame
+        // as well. The asset host itself is not a page preference.
+        const auto frame = FeriaRequestRules::siteOrigin(info.initiator());
+        return !frame.isEmpty() && frame != top && blocked != exceptions.contains(frame);
+    }
+    void add(const QString &origin, const QVariant &value) {
+        if (value.metaType().id() == QMetaType::Bool && value.toBool() != blocked)
+            exceptions.insert(origin);
+    }
+};
+
 class RequestFilter final : public QWebEngineUrlRequestInterceptor {
 public:
     explicit RequestFilter(QQuickWebEngineProfile *owner)
@@ -18,18 +42,27 @@ public:
         setObjectName(QStringLiteral("feriaProfileRequestFilter"));
     }
 
-    void configure(bool blockTrackers, const QStringList &extra, const QVariantMap &options, bool securePages) {
+    bool configure(bool blockTrackers, const QStringList &extra, const QVariantMap &options,
+                   bool securePages, bool noImages, bool noScripts) {
         QSet<QString> exceptions;
-        for (auto it = options.cbegin(); it != options.cend(); ++it)
-            if (it.value().toMap().value("allowTrackers").toBool()) exceptions.insert(it.key());
+        ContentRule images{noImages, {}}, scripts{noScripts, {}};
+        for (auto it = options.cbegin(); it != options.cend(); ++it) {
+            const auto site = it.value().toMap();
+            if (site.value("allowTrackers").toBool()) exceptions.insert(it.key());
+            images.add(it.key(), site.value("noImages"));
+            scripts.add(it.key(), site.value("noScripts"));
+        }
         auto rules = blockTrackers ? FeriaRequestRules::rules(extra) : QSet<QString>{};
         QWriteLocker lock(&m_lock);
         m_securePages = securePages;
+        m_images = std::move(images);
+        m_scripts = std::move(scripts);
         if (rules != m_blocked) {
             m_blocked = std::move(rules);
             clearSites();
         }
         m_exceptions = std::move(exceptions);
+        return blockTrackers || securePages || m_images.needed() || m_scripts.needed();
     }
     void interceptRequest(QWebEngineUrlRequestInfo &info) override {
         // Qt calls on the network path. No I/O, stored requests, request
@@ -53,7 +86,14 @@ public:
             }
             return;
         }
-        if (m_blocked.isEmpty() || info.isDownload()) return;
+        if (info.isDownload()) return;
+        const auto type = info.resourceType();
+        if ((type == Request::ResourceTypeImage && m_images.excludes(info))
+            || (type == Request::ResourceTypeScript && m_scripts.excludes(info))) {
+            info.block(true);
+            return;
+        }
+        if (m_blocked.isEmpty()) return;
         FeriaRequestRules::Match hit;
         if (!FeriaRequestRules::matches(m_blocked, m_exceptions, info.firstPartyUrl(), info.requestUrl(), &hit)) return;
         info.block(true);
@@ -93,6 +133,8 @@ public:
     bool attached = false;
 private:
     bool m_securePages = false;
+    ContentRule m_images;
+    ContentRule m_scripts;
     QReadWriteLock m_lock;
     QSet<QString> m_blocked;
     QSet<QString> m_exceptions;
@@ -112,15 +154,15 @@ RequestFilter *profileFilter(QQuickWebEngineProfile *profile)
 }
 
 bool FeriaBrowserPolicy::configureRequestFilter(QObject *object, bool enabled, const QStringList &extra,
-                                                 const QVariantMap &origins, bool securePages)
+                                                 const QVariantMap &origins, bool securePages,
+                                                 bool noImages, bool noScripts)
 {
     auto *profile = qobject_cast<QQuickWebEngineProfile *>(object);
     if (!profile || !m_runtime->hasProfile(profile) || !FeriaRequestRules::valid(extra)) return false;
     auto *filter = profileFilter(profile);
-    const bool attach = enabled || securePages;
-    if (!filter && !attach) return true;
+    if (!filter && !enabled && !securePages && !noImages && !noScripts && origins.isEmpty()) return true;
     if (!filter) filter = new RequestFilter(profile);
-    filter->configure(enabled, extra, enabled ? origins : QVariantMap{}, securePages);
+    const bool attach = filter->configure(enabled, extra, origins, securePages, noImages, noScripts);
     if (filter->attached != attach) {
         profile->setUrlRequestInterceptor(attach ? filter : nullptr);
         filter->attached = attach;

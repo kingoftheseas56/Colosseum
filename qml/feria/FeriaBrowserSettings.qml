@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs as Dialogs
 import "FeriaLocalFile.js" as LocalFile
+import "FeriaSiteOptions.js" as SiteOptions
 import ".." as Colosseum
 import "../account" as AccountUi
 
@@ -145,7 +146,7 @@ Flickable {
     }
     property string search: ""
     property int category: 0
-    readonly property var topics: [enginesTopic, memoryTopic, previousTopic, privacyTopic, addressTopic,
+    readonly property var topics: [enginesTopic, memoryTopic, previousTopic, privacyTopic, defaultsTopic, addressTopic,
                                    pageTopic, layoutTopic, startTopic, filesTopic, languagesTopic, spellTopic]
     readonly property var categories: ["All settings"].concat(topics.map(topic => topic.title))
     readonly property var words: normalize(search).split(" ").filter(Boolean)
@@ -405,6 +406,41 @@ Flickable {
             }
         }
         Topic {
+            id: defaultsTopic
+            title: "Website defaults"
+            keywords: "content site permissions exceptions javascript images pdf autoplay popups webrtc privacy canvas dark appearance"
+            targets: {
+                const controls = []
+                for (let i = 0; i < defaultChoices.count; ++i) {
+                    const control = defaultChoices.itemAt(i)
+                    if (control) controls.push(control)
+                }
+                return controls
+            }
+            LabelText {
+                text: "Applies across sites. Use Site information for exceptions. Reload open pages after changing a default."
+                color: theme.inkDim
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+            }
+            Repeater {
+                id: defaultChoices
+                model: SiteOptions.defaults
+                delegate: Toggle {
+                    required property var modelData
+                    objectName: "feriaDefault_" + key
+                    key: modelData.key
+                    text: modelData.label
+                }
+            }
+            LabelText {
+                text: "Some pages, including sign-in and streaming services, need scripts and popups."
+                color: theme.inkDim
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+            }
+        }
+        Topic {
             id: addressTopic
             title: "Address suggestions"
             keywords: "omnibox bar search privacy autocomplete choices host completion"
@@ -449,7 +485,7 @@ Flickable {
             }
             Toggle { id: smooth; objectName: "feriaSmoothScroll"; text: "Smooth scrolling"; key: "smoothScroll" }
             Toggle { id: arrows; objectName: "feriaArrowNavigation"; text: "Use arrow keys to move between page links and controls"; key: "arrowNavigation" }
-            Toggle { id: animated; objectName: "feriaStillImages"; text: "Stop animated images on all sites"; key: "stillImages" }
+            Toggle { id: animated; objectName: "feriaStillImages"; text: "Stop animated images by default"; key: "stillImages" }
         }
         Topic {
             id: layoutTopic

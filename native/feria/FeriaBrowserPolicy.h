@@ -67,7 +67,8 @@ public:
     Q_INVOKABLE QVariantMap sessionScope(const QString &provider) const;
     Q_INVOKABLE bool setThirdPartyCookieBlocking(QObject *profile, bool blocked);
     Q_INVOKABLE bool configureRequestFilter(QObject *profile, bool enabled, const QStringList &extra,
-                                             const QVariantMap &origins, bool securePages = false);
+                                             const QVariantMap &origins, bool securePages = false,
+                                             bool noImages = false, bool noScripts = false);
     Q_INVOKABLE QVariantMap pageTransportCounts(QObject *profile) const;
     Q_INVOKABLE qulonglong blockedRequestCount(QObject *profile) const;
     Q_INVOKABLE QVariantMap blockedSiteRequests(QObject *view) const;

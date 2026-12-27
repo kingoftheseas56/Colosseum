@@ -8,6 +8,7 @@ import "FeriaSession.js" as Session
 import "FeriaAppMode.js" as AppMode
 import "FeriaJavaScript.js" as JavaScript
 import "FeriaHistoryCache.js" as HistoryCache
+import "FeriaSiteOptions.js" as SiteOptions
 
 WebEngineView {
     id: browser
@@ -579,10 +580,24 @@ WebEngineView {
     property bool temporarySettings: false
     readonly property string siteOrigin: siteStore && !closingSession && !clearingSession
         ? siteStore.browserOrigin(String(url)) : ""
-    readonly property var siteOptions: {
-        if (!siteOrigin || !siteStore || !sharedProfile) return ({})
+    function optionsFor(origin) {
+        if (!origin || !siteStore || !sharedProfile) return ({})
         const sites = temporarySettings ? sharedProfile.privateSites : siteStore.browserSites
-        return sites && sites[siteOrigin] ? sites[siteOrigin] : ({})
+        return sites && sites[origin] ? sites[origin] : ({})
+    }
+    readonly property var siteOptions: optionsFor(siteOrigin)
+    // A server redirect or a link can reach the renderer before urlChanged.
+    // Apply the target's view preferences at navigationRequested, while the
+    // site panel, download decisions and origin grants follow the real URL.
+    property string requestedOrigin: ""
+    readonly property var loadingOptions: requestedOrigin && requestedOrigin !== siteOrigin
+        ? optionsFor(requestedOrigin) : siteOptions
+    function siteDefault(key) {
+        return SiteOptions.defaultValue(key, siteStore?.browserPreferences)
+    }
+    function siteFlag(key, options) {
+        const value = (options || siteOptions)[key]
+        return typeof value === "boolean" ? value : siteDefault(key)
     }
     function changeSite(origin, generation, options) {
         if (!siteStore || !sharedProfile || !origin || origin !== siteOrigin || closingSession
@@ -657,15 +672,15 @@ WebEngineView {
     }
     settings.scrollAnimatorEnabled: !!(siteStore && siteStore.browserPreferences && siteStore.browserPreferences.smoothScroll)
     settings.spatialNavigationEnabled: !!(siteStore?.browserPreferences?.arrowNavigation)
-    settings.readingFromCanvasEnabled: !siteOptions.noCanvasRead
-    settings.javascriptCanOpenWindows: !siteOptions.blockPopups
-    settings.javascriptEnabled: !siteOptions.noScripts
-    settings.autoLoadImages: !siteOptions.noImages
-    settings.forceDarkMode: !!siteOptions.dark
-    settings.imageAnimationPolicy: siteOptions.noAnimation || siteStore?.browserPreferences?.stillImages
+    settings.readingFromCanvasEnabled: !siteFlag("noCanvasRead", loadingOptions)
+    settings.javascriptCanOpenWindows: !siteFlag("blockPopups", loadingOptions)
+    settings.javascriptEnabled: !siteFlag("noScripts", loadingOptions)
+    settings.autoLoadImages: !siteFlag("noImages", loadingOptions)
+    settings.forceDarkMode: siteFlag("dark", loadingOptions)
+    settings.imageAnimationPolicy: siteFlag("noAnimation", loadingOptions)
         ? WebEngineSettings.ImageAnimationPolicy.Disallow : WebEngineSettings.ImageAnimationPolicy.Allow
-    settings.webRTCPublicInterfacesOnly: !!siteOptions.hideLocalIPs
-    settings.playbackRequiresUserGesture: !!siteOptions.pauseAutoplay
+    settings.webRTCPublicInterfacesOnly: siteFlag("hideLocalIPs", loadingOptions)
+    settings.playbackRequiresUserGesture: siteFlag("pauseAutoplay", loadingOptions)
     settings.fullScreenSupportEnabled: true
     settings.screenCaptureEnabled: screenRequestOpen
     readonly property bool historyCache: providerId === "browser" && !temporarySettings
@@ -674,7 +689,7 @@ WebEngineView {
     settings.backForwardCacheEnabled: historyCache
     onHistoryCacheChanged: if (historyCache && documentReady && !replacementLoadPending && !loading) rememberPage()
     // QtWebEngine's built-in PDF viewer requires plug-ins for inline navigation.
-    settings.pdfViewerEnabled: !siteOptions.noPdf
+    settings.pdfViewerEnabled: !siteFlag("noPdf", loadingOptions)
     settings.pluginsEnabled: true
     // A prototype reserves its directory at component completion, even if
     // instance() is never called. Only construct one for standalone views.
@@ -711,6 +726,8 @@ WebEngineView {
         }
         if ((sharedProfile && sharedProfile.clearingCache) || !FeriaBrowserPolicy.allowsNavigation(request.url))
             request.reject()
+        else if (request.isMainFrame && siteStore && !clearingSession && !closingSession)
+            requestedOrigin = siteStore.browserOrigin(String(request.url))
     }
     // A cached document keeps its own isolated script state and form flag.
     // Register after a real success. Never trust content supplied by a page
@@ -814,6 +831,7 @@ WebEngineView {
     }
     onLoadingChanged: function(info) {
         if (closingSession) return
+        if (!loading && info.status !== WebEngineView.LoadStartedStatus) requestedOrigin = ""
         if (adoptingWindowRequest) {
             // Qt initialization reports the original adopted content, including
             // a silent about:blank popup. Preserve its adoption observation;
@@ -898,6 +916,7 @@ WebEngineView {
         }
     }
     onRenderProcessTerminated: function(status, exitCode) {
+        requestedOrigin = ""
         requestsController.screenAccess.replaced()
         // A terminal can arrive while live-close callbacks are still draining.
         // Those requests can no longer answer; retire them and release once.

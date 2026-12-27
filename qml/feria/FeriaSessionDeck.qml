@@ -1133,10 +1133,10 @@ Item {
         const prefs = accountStore.browserPreferences || {}
         const enabled = prefs.blockTrackers === true
         const secure = prefs.securePages === true
-        if (!enabled && !profile.filterActive && !secure && !profile.securePages) return
         const extra = (prefs.blockedHosts || "").split(" ").filter(host => host.length)
         const sites = profile.privateMode ? profile.privateSites : accountStore.browserSites || {}
-        if (policy.configureRequestFilter(profile, enabled, extra, sites, secure)) {
+        if (policy.configureRequestFilter(profile, enabled, extra, sites, secure,
+                                          prefs.noImages === true, prefs.noScripts === true)) {
             profile.filterActive = enabled
             profile.securePages = secure
         } else message("", "Could not apply the network settings for this profile.")

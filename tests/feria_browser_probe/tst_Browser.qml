@@ -1648,6 +1648,8 @@ Item {
             const show = findChild(dialog.contentItem, "feriaShowBlockedHosts")
             tryVerify(() => count.visible && show.visible && !!dialog.resourceCounts.count)
             verify(!dialog.showingRules)
+            // Counts can arrive before the site panel's first layout pass.
+            verify(waitForRendering(stage))
             mouseClick(show)
             tryCompare(dialog, "showingRules", true)
             const details = findChild(dialog.contentItem, "feriaBlockedRule_0")
@@ -6090,6 +6092,151 @@ Item {
             const service = open("/other")
             verify(!deck.activeBrowser.browserRequests.screenAccess.enableOnce())
             verify(!deck.activeBrowser.settings.screenCaptureEnabled)
+        }
+        function test_websiteDefaults() {
+            const page = webPage("/defaults")
+            keyClick(Qt.Key_Comma, Qt.ControlModifier)
+            tryCompare(menu(), "opened", true)
+            const input = tool("feriaFindSetting")
+            const list = tool("feriaBrowserPreferences")
+            input.text = "website defaults"
+            tryVerify(() => list.results.length === 1 && list.results[0].title === "Website defaults")
+            waitForRendering(stage)
+            verify(!findChild(menu().contentItem, "feriaDefault_allowMultipleDownloads"))
+            for (const key of ["dark", "pauseAutoplay", "blockPopups", "noImages",
+                               "noScripts", "hideLocalIPs", "noCanvasRead", "noPdf"]) {
+                const button = tool("feriaDefault_" + key)
+                verify(!button.checked, key)
+                button.forceActiveFocus()
+                waitForRendering(stage)
+                keyClick(Qt.Key_Space)
+                tryVerify(() => FeriaAccount.browserPreferences[key] === true)
+            }
+            shot("website-defaults")
+            keyClick(Qt.Key_F, Qt.ControlModifier)
+            tryCompare(input, "activeFocus", true)
+            input.text = "disable javascript"
+            keyClick(Qt.Key_Return)
+            tryCompare(tool("feriaDefault_noScripts"), "activeFocus", true)
+            menu().close()
+            verify(FeriaAccount.setBrowserPreference("stillImages", true))
+            verify(page.settings.forceDarkMode && !page.settings.autoLoadImages
+                   && page.settings.playbackRequiresUserGesture && !page.settings.pdfViewerEnabled
+                   && !page.settings.javascriptEnabled && !page.settings.javascriptCanOpenWindows
+                   && page.settings.webRTCPublicInterfacesOnly && !page.settings.readingFromCanvasEnabled)
+            verify(!page.browserRequests.screenAccess.available)
+            const panel = privacy()
+            panel.showSite()
+            tryCompare(panel, "opened", true)
+            function flip(key) {
+                const button = findChild(panel.contentItem, "feriaSite_" + key)
+                verify(button.checked)
+                button.forceActiveFocus()
+                waitForRendering(stage)
+                keyClick(Qt.Key_Space)
+                tryCompare(button, "checked", false)
+                verify(page.siteOptions[key] === false)
+            }
+            flip("noImages")
+            flip("noAnimation")
+            flip("noScripts")
+            shot("website-exceptions")
+            verify(page.settings.autoLoadImages && page.settings.javascriptEnabled)
+            compare(page.settings.imageAnimationPolicy, WebEngineSettings.ImageAnimationPolicy.Allow)
+            const inherit = findChild(panel.contentItem, "feriaInherit_noAnimation")
+            verify(inherit.visible)
+            mouseClick(inherit)
+            tryCompare(page.settings, "imageAnimationPolicy", WebEngineSettings.ImageAnimationPolicy.Disallow)
+            verify(!("noAnimation" in page.siteOptions))
+            verify(page.settings.autoLoadImages && page.settings.javascriptEnabled)
+            tryCompare(findChild(panel.contentItem, "feriaSite_noAnimation"), "activeFocus", true)
+            keyClick(Qt.Key_Escape)
+            tryCompare(panel, "visible", false)
+            menu().openSection("settings")
+            tryCompare(menu(), "opened", true)
+            const manage = tool("feriaManageSites")
+            manage.forceActiveFocus()
+            tryCompare(manage, "activeFocus", true)
+            waitForRendering(stage)
+            keyClick(Qt.Key_Space)
+            tryCompare(menu(), "section", "sites")
+            const search = tool("feriaSiteSettingsSearch")
+            const sites = tool("feriaSiteSettingsList")
+            search.text = "javascript allowed"
+            tryCompare(sites, "count", 1)
+            search.text = "images allowed"
+            tryCompare(sites, "count", 1)
+            menu().close()
+            const temporary = webPage("/site-rules", true)
+            tryCompare(temporary, "title", "No script")
+            verify(!temporary.settings.autoLoadImages && !temporary.settings.javascriptEnabled)
+            verify(temporary.changeSite(FixtureUrl, FeriaAccount.browserGeneration, {noImages:false}))
+            verify(temporary.settings.autoLoadImages)
+            compare(FeriaAccount.browserSites[FixtureUrl].noScripts, false)
+            verify(deck.closePage(Sessions.activeId))
+            tryVerify(() => !deck.privateProfile, 15000)
+            verify(!webPage("/site-rules", true).settings.autoLoadImages)
+        }
+        function test_websiteRulesOnLoad_data() {
+            return [{tag:"block by default", block:true}, {tag:"allow by default", block:false}]
+        }
+        function test_websiteRulesOnLoad(data) {
+            const other = FixtureUrl.replace("127.0.0.1", "localhost")
+            const requests = ["/plain-counter-rule-image", "/plain-counter-rule-script"]
+            const crossSite = "/plain-counter-rule-remote"
+            const expected = {}
+            for (const request of requests.concat(crossSite))
+                for (const host of ["/ip", "/name"])
+                    expected[request + host] = Fixture.plainRequestsFor(request + host)
+            verify(FeriaAccount.setBrowserPreference("noScripts", data.block))
+            verify(FeriaAccount.setBrowserPreference("noImages", data.block))
+            verify(FeriaAccount.setBrowserSite(FeriaAccount.browserGeneration, FixtureUrl,
+                                                {noScripts:!data.block, noImages:!data.block}))
+            const page = webPage("/site-rules")
+            let generation = -1
+            function check(origin, allow) {
+                tryVerify(() => page.navigationGeneration > generation && !page.loading && !page.replacementLoadPending
+                    && page.documentReady && String(page.url) === origin + "/site-rules", 15000)
+                generation = page.navigationGeneration
+                compare(page.requestedOrigin, "")
+                compare(page.settings.javascriptEnabled, allow)
+                compare(page.settings.autoLoadImages, allow)
+                // Observe what Chromium actually ran and requested during
+                // parsing, independent of the settings after load.
+                tryCompare(page, "title", allow ? "Script ran external" : "No script", 5000, origin)
+                if (allow) {
+                    ++expected[crossSite + (origin === FixtureUrl ? "/name" : "/ip")]
+                    for (const request of requests)
+                        ++expected[request + (origin === FixtureUrl ? "/ip" : "/name")]
+                }
+                for (const key in expected)
+                    compare(Fixture.plainRequestsFor(key), expected[key], key + " loading " + origin)
+            }
+            check(FixtureUrl, data.block)
+            page.url = other + "/site-rules"
+            check(other, !data.block)
+            page.url = other + "/rules-to-ip"
+            check(FixtureUrl, data.block)
+            page.url = FixtureUrl + "/rules-to-localhost"
+            check(other, !data.block)
+            // A terminal load event can precede the new renderer's first
+            // compositor frame. Prove which page will receive the click.
+            const preview = findChild(page, "feriaLinkStatus")
+            function clickLinkTo(target) {
+                waitForRendering(page)
+                const destination = target + "/site-rules"
+                tryVerify(() => {
+                    if (preview.destination === destination) return true
+                    mouseMove(page, 320, 95)
+                    mouseMove(page, 135, 95, 70)
+                    return preview.destination === destination
+                }, 8000, destination)
+                mouseClick(page, 135, 95)
+            }
+            clickLinkTo(FixtureUrl)
+            check(FixtureUrl, data.block)
+            clickLinkTo(other)
+            check(other, !data.block)
         }
         function test_siteSettingsAndPrivateBoundary() {
             const a = open("/site-a")

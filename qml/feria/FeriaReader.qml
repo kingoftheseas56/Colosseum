@@ -16,7 +16,7 @@ Dialog {
     required property bool presented
     property var page: deck ? deck.activeBrowser : null
     readonly property bool available: !!(presented && page && page.visible && page.documentReady
-        && page.siteOrigin && !page.siteOptions.noScripts && !page.rendererLost
+        && page.siteOrigin && page.settings?.javascriptEnabled !== false && !page.rendererLost
         && !page.closingSession && !page.fullScreenActive && !deck.quiescing)
     property var sourcePage: null
     property int generation: -1

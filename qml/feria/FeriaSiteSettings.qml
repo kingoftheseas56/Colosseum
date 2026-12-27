@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import QtWebEngine
 import ".." as Colosseum
 import "../account" as AccountUi
+import "FeriaSiteOptions.js" as SiteOptions
 
 ColumnLayout {
     id: panel
@@ -44,19 +45,9 @@ ColumnLayout {
             return
         }
         const sites = (profile.offTheRecord ? profile.privateSites : accountStore.browserSites) || {}
-        const labels = {
-            dark: "Dark colors", keepAwake: "Always active", noAnimation: "Still images",
-            noScripts: "JavaScript off", noPdf: "Download PDFs", noImages: "Images off",
-            hideLocalIPs: "Public WebRTC interfaces", blockPopups: "Popups blocked",
-            noCanvasRead: "Canvas reading off",
-            pauseAutoplay: "Autoplay off", allowTrackers: "Resource blocking off",
-            allowMultipleDownloads: "Multiple downloads allowed"
-        }
         for (const origin of Object.keys(sites)) {
             const prefs = sites[origin]
-            const details = Object.keys(prefs).filter(key => key === "muteSite" || prefs[key])
-                .map(key => key === "muteSite" ? (prefs[key] ? "Sound muted" : "Sound allowed")
-                    : key === "zoom" ? "Zoom " + Math.round(prefs.zoom * 100) + "%" : labels[key] || key)
+            const details = Object.keys(prefs).map(key => SiteOptions.describe(key, prefs[key])).filter(Boolean)
             if (!details.length) continue
             rows.push({origin, text:details.join(" · "), permission:false})
         }

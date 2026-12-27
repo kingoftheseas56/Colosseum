@@ -240,7 +240,11 @@ Hover over a link in a browser tab to see the destination in that pane. Feria us
 
 The warning triangle beside an HTTP address indicates an unencrypted connection. For HTTPS, the information icon identifies the site controls. Check the host before entering information. The panel includes the [response type and status](https://doc.qt.io/qt-6/qml-qtwebengine-webengineloadinginfo.html) when the engine supplies them.
 
-Open the site information control to review the origin, manage permissions or adjust site behavior. Site options include JavaScript, images, animation, dark colors, popups, autoplay, WebRTC interfaces, PDF handling, zoom and idle freezing. Reload when prompted. Website notifications are blocked.
+Use **Settings → Website defaults** to control JavaScript, images, autoplay, popups, dark colors, WebRTC interfaces, canvas access and PDF handling. Find **Stop animated images** separately in Settings. These [browser defaults and site exceptions](https://support.google.com/chrome/answer/114662?hl=en&co=GENIE.Platform%3DDesktop) apply to regular and private browsing. Reload open pages after a change. Blocking scripts or popups can prevent sign-in or playback.
+
+Open **Site information** to see which options apply to this site. Change a checkbox to make an exception. The reset arrow beside it restores the default for that one option. Regular and private tabs keep separate exceptions. **Site settings and permissions** lists saved choices and supports searches such as `images allowed`.
+
+The panel also controls site permissions, saved zoom and idle freezing. Website notifications are blocked.
 
 Search Settings for **spelling** and choose **English (US)**. Right-click an underlined word in a web form for local suggestions. The feature starts off. Pages can disable checking for individual fields. Supported desktop builds [convert a dictionary with Qt](https://doc.qt.io/qt-6.5/qt-add-webengine-dictionary.html) using the [English SCOWL data](../native/third_party/scowl-en/README.md). The list of languages depends on the dictionaries available to the engine.
 

@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import QtWebEngine
 import ".." as Colosseum
 import "../account" as AccountUi
+import "FeriaSiteOptions.js" as SiteOptions
 
 Dialog {
     id: panel
@@ -126,11 +127,12 @@ Dialog {
         modified = true
         notice = "Reload to apply all changes."
     }
-    function toggle(key) {
+    function toggle(key, reset) {
         if (!valid) return
         const next = Object.assign({}, browser.siteOptions)
-        if (next[key]) delete next[key]
-        else next[key] = true
+        const value = !browser.siteFlag(key)
+        if (reset || value === browser.siteDefault(key)) delete next[key]
+        else next[key] = value
         save(next)
     }
     function clearSelected() {
@@ -379,25 +381,35 @@ Dialog {
                         }
                     }
                     Repeater {
-                        model: [
-                            {key:"dark", label:"Use dark colors"},
-                            {key:"pauseAutoplay", label:"Require a gesture for media playback"},
-                            {key:"blockPopups", label:"Block windows opened by scripts"},
-                            {key:"noImages", label:"Stop loading images"},
-                            {key:"noAnimation", label:"Stop animated images"},
-                            {key:"noScripts", label:"Disable JavaScript"},
-                            {key:"hideLocalIPs", label:"Limit WebRTC to public interfaces"},
-                            {key:"noCanvasRead", label:"Block sites from reading canvas pixels"},
-                            {key:"noPdf", label:"Download PDFs instead of viewing them"},
-                            {key:"allowMultipleDownloads", label:"Allow multiple automatic downloads"},
-                            {key:"keepAwake", label:"Keep this site active in the background"}
-                        ]
-                        delegate: FeriaBrowserCheckBox {
+                        model: SiteOptions.switches
+                        delegate: RowLayout {
+                            id: exception
                             required property var modelData
-                            objectName: "feriaSite_" + modelData.key
-                            text: modelData.label
-                            checked: !!(panel.browser && panel.browser.siteOptions && panel.browser.siteOptions[modelData.key])
-                            onClicked: panel.toggle(modelData.key)
+                            Layout.fillWidth: true
+                            readonly property string key: modelData.key
+                            readonly property bool custom: !!(panel.valid && !modelData.siteOnly
+                                && typeof panel.browser.siteOptions[key] === "boolean")
+                            FeriaBrowserCheckBox {
+                                id: option
+                                objectName: "feriaSite_" + exception.key
+                                Layout.minimumWidth: 0
+                                text: exception.modelData.label
+                                checked: panel.valid && panel.browser.siteFlag(exception.key)
+                                Accessible.description: exception.custom ? "Site exception" : "Default"
+                                onClicked: panel.toggle(exception.key)
+                            }
+                            FeriaPageToolButton {
+                                objectName: "feriaInherit_" + exception.key
+                                visible: exception.custom
+                                iconSource: "../../assets/icons/lucide/rotate-ccw.svg"
+                                helpText: "Use the browser default for " + exception.modelData.label
+                                onClicked: {
+                                    // Reset hides this button. Keep keyboard
+                                    // input and Escape in the site dialog.
+                                    option.forceActiveFocus()
+                                    panel.toggle(exception.key, true)
+                                }
+                            }
                         }
                     }
                     RowLayout {
