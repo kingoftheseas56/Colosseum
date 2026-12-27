@@ -14,7 +14,11 @@ function page(host = 'www.youtube.com', path = '/') {
         head: {appendChild:node => elements.set(node.id,node)},
         createElement:() => ({remove() { elements.delete(this.id); }}),
         getElementById:id => elements.get(id),
-        querySelector:() => dom.password ? {} : null,
+        elementFromPoint:(x,y) => nodes.find(node => {
+            const rect=node.getBoundingClientRect();
+            return x>=rect.left && x<rect.right && y>=rect.top && y<rect.bottom;
+        }),
+        querySelector:selector => (selector === 'video,audio' ? dom.playing || dom.paused : dom.password) ? {} : null,
         querySelectorAll:selector => selector === 'video,audio' ? (dom.playing ? [{paused:false,ended:false}] : [])
             : selector.startsWith('input[type="password"]') ? (dom.password ? [{getBoundingClientRect:() => ({width:dom.hiddenPassword ? 0 : 100,height:50}),closest:() => null}] : []) : nodes,
         addEventListener:(name,handler) => listeners.set(name,handler),
@@ -22,11 +26,13 @@ function page(host = 'www.youtube.com', path = '/') {
         activeElement:null,
         password:false, playing:false
     };
-    const context = vm.createContext({document:dom, location:{hostname:host,pathname:path}, window:{},
+    const context = vm.createContext({document:dom, location:{hostname:host,pathname:path},
+        window:{addEventListener:dom.addEventListener,removeEventListener:dom.removeEventListener},
         innerWidth:1280, innerHeight:720, getComputedStyle:() => ({visibility:'visible',display:'block'}),
         Math, JSON});
     function button(x,y,kind = '') {
-        const node = {tagName:kind || 'BUTTON',disabled:false,isContentEditable:false,
+        const node = {tagName:kind || 'BUTTON',disabled:false,isContentEditable:false,tabIndex:0,
+            checkVisibility:() => true, contains(other) { return this===other; },
             closest:() => kind ? {} : null, getAttribute:() => null,
             getBoundingClientRect:() => ({x,y,left:x,top:y,right:x+100,bottom:y+60,width:100,height:60}),
             focus() { dom.activeElement = this; }, scrollIntoView() { this.revealed = true; }};
@@ -37,6 +43,7 @@ function page(host = 'www.youtube.com', path = '/') {
     }
     function key(value) {
         const event = {key:value,target:dom.activeElement,defaultPrevented:false,altKey:false,ctrlKey:false,metaKey:false,shiftKey:false,
+            composedPath() { return [this.target]; },
             preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}};
         listeners.get('keydown')?.(event); return event;
     }
@@ -66,8 +73,17 @@ const input=p.button(20,240,'INPUT'); input.focus();
 assert.equal(p.key('ArrowLeft').defaultPrevented,false,'Typing and input caret remain native');
 first.focus(); p.dom.playing=true; p.context.location.pathname='/watch';
 assert.equal(p.key('ArrowRight').defaultPrevented,false,'Media seek/volume keys remain native');
+p.dom.playing=false; p.dom.paused=true;
+assert.equal(p.key('ArrowRight').defaultPrevented,false,'A paused player still owns its arrows');
+p.dom.paused=false; p.dom.playing=true;
 p.context.location.pathname='/';
 assert.equal(p.key('ArrowRight').defaultPrevented,true,'Autoplay previews do not disable catalogue navigation');
+p.dom.fullscreenElement=first;
+assert.equal(p.key('ArrowLeft').defaultPrevented,false,'A fullscreen element keeps arrows even on the home page');
+p.dom.fullscreenElement=null;
+first.focus(); p.dom.password=true;
+assert.equal(p.key('ArrowRight').defaultPrevented,false,'Protect new login forms immediately');
+p.dom.password=false;
 p.dom.playing=false; p.run(true,false);
 assert.equal(p.key('ArrowRight').defaultPrevented,false,'Keyboard adaptation can be disabled');
 assert.ok(p.elements.size > 0,'App layout survives keyboard opt-out');

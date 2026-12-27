@@ -3,6 +3,7 @@ import QtQuick.Window
 import QtTest
 import QtWebEngine
 import "../../qml/feria" as Feria
+import "../../qml/feria/FeriaAppMode.js" as AppMode
 
 // Exercise the actual host with the native runtime, session registry, account
 // and loopback WebEngine pages. Like Main, place web content below the host.
@@ -9036,6 +9037,79 @@ Item {
             }
             shot("replacement-" + data.tag)
             historyHop(p, "/news", () => host().navigate(FixtureUrl + "/news"))
+        }
+        function test_serviceDirections_data() {
+            return [
+                { tag:"default", focus:"second", handled:true },
+                { tag:"covered", setup:"cover.hidden=false", focus:"last", handled:true },
+                { tag:"transparent", setup:"wrapper.style.opacity=0", focus:"last", handled:true },
+                { tag:"unfocusable", setup:"second.outerHTML='<span role=button id=second>label</span>'", focus:"last", handled:true },
+                { tag:"modal", setup:"promptBox.hidden=false" },
+                { tag:"dialog", setup:"popup.show()", focus:"popup" },
+                { tag:"password", setup:"login.hidden=false" },
+                { tag:"route", setup:"history.pushState({}, '', '/checkout/billing')" },
+                { tag:"editor", setup:"first.contentEditable='plaintext-only'" },
+                { tag:"grid", setup:"first.parentNode.setAttribute('role','grid')" },
+                { tag:"carousel", setup:"first.parentNode.setAttribute('aria-roledescription','carousel')" },
+                { tag:"player", setup:"history.pushState({}, '', '/watch'); document.body.appendChild(document.createElement('video'))" },
+                { tag:"popover", setup:"promptBox.hidden=false;promptBox.removeAttribute('role');promptBox.removeAttribute('aria-modal');promptBox.popover='auto';promptBox.showPopover()" },
+                { tag:"site", setup:"first.onkeydown=e=>e.preventDefault()", handled:true },
+                { tag:"menu", setup:"first.onkeydown=e=>e.stopPropagation()" },
+                { tag:"edge", setup:"last.disabled=second.disabled=true" },
+                { tag:"footer", footer:true }
+            ]
+        }
+        function test_serviceDirections(data) {
+            // The same installer as provider tabs, with the test origin scoped
+            // to this fixture. The page can still manage its own keyboard events.
+            const page = webPage("/a")
+            function isolated(script) {
+                let answer, ready = false
+                verify(page.evaluateJavaScript(script, result => { answer = result; ready = true },
+                    WebEngineScript.ApplicationWorld))
+                tryVerify(() => ready)
+                return answer
+            }
+            page.forceActiveFocus()
+            verify(js(page, `(() => {
+                document.body.innerHTML = '<style>body{margin:0} main{display:flex} main button,#second{width:100px;height:50px;box-sizing:border-box} #cover{position:fixed;left:100px;top:0;width:100px;height:50px;background:black}</style>'
+                    + '<main><button id=first>First</button><div id=wrapper><button id=second>Next</button></div><button id=last>Last</button></main>'
+                    + '<div hidden id=cover></div><div hidden id=promptBox aria-modal=true role=dialog>Cookies</div>'
+                    + '<input hidden id=login type=password><dialog id=popup>Dialog</dialog>'
+                    + '<footer id=help><a href="/privacy" tabindex="-1">Privacy policy</a></footer>';
+                first.focus();
+                return document.activeElement === first;
+            })()`))
+            const profile = { id:"test", domains:["127.0.0.1"], kind:"watch" }
+            verify(isolated(AppMode.scriptForProfile(profile,true,true,"#ffaa00")).adapted)
+            verify(js(page, "!window.__feriaAppMode && !window.__feriaUpdateLayout"))
+            if (data.footer) {
+                verify(js(page, "help.offsetHeight>0"))
+                return
+            }
+            // Run after install to include dynamic dialogs and in-page routes.
+            if (data.setup) js(page, data.setup)
+            const state = js(page, `(() => {
+                const e = new KeyboardEvent('keydown', {key:'ArrowRight',bubbles:true,composed:true,cancelable:true});
+                document.activeElement.dispatchEvent(e);
+                return {focus:document.activeElement.id, handled:e.defaultPrevented};
+            })()`)
+            compare(state.focus, data.focus || "first")
+            compare(state.handled, !!data.handled)
+            if (data.tag === "password") {
+                compare(isolated(AppMode.refreshSource).adapted, false)
+                verify(js(page, "!document.getElementById('feria-app-layout')"))
+                js(page, "login.hidden = true")
+                compare(isolated(AppMode.refreshSource).adapted, true)
+                verify(js(page, "!!document.getElementById('feria-app-layout')"))
+                verify(!isolated(AppMode.scriptForProfile(profile,false,false,"#ffaa00")).adapted)
+                verify(!isolated(AppMode.refreshSource).adapted)
+                verify(js(page, "!document.getElementById('feria-app-layout')"))
+            }
+            if (data.tag === "default") {
+                keyClick(Qt.Key_Right)
+                tryVerify(() => js(page, "document.activeElement===last"))
+            }
         }
         function test_mouseHistory_data() {
             return [{tag:"main"}, {tag:"window", separate:true}]

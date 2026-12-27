@@ -172,7 +172,11 @@ WebEngineView {
             lifecycleState = WebEngineView.LifecycleState.Active
     }
     onVisibleChanged: {
-        if (visible) wakePage()
+        if (visible) {
+            wakePage()
+            // A suspended service can inherit changed options from another window.
+            applyAppMode()
+        }
         else contextMenuController.cancel()
     }
     onFreezeBackgroundChanged: if (!freezeBackground && !discarded) wakePage()
@@ -452,15 +456,18 @@ WebEngineView {
             // Navigation can replace the document after this IPC is queued.
             // Guard DOM availability at execution, not only at QML dispatch.
             evaluateJavaScript("(()=>{if(!document.documentElement||!document.head)return;"
-                + AppMode.script(providerId,appLayout,appKeyboard,appAccent) + "})()")
+                + AppMode.script(providerId,appLayout,appKeyboard,appAccent) + "})()", null,
+                WebEngineScript.ApplicationWorld)
     }
     onAppLayoutChanged: applyAppMode()
     onAppKeyboardChanged: applyAppMode()
+    onAppAccentChanged: applyAppMode()
     onProviderIdChanged: applyAppMode()
     Timer {
-        interval:1500; repeat:true; running:!browser.closingSession && browser.documentReady && !browser.clearingSession
+        interval:1500; repeat:true; running:browser.visible && !browser.closingSession && browser.documentReady && !browser.clearingSession
             && browser.providerId.length > 0 && browser.providerId !== "browser" && browser.lifecycleState === WebEngineView.LifecycleState.Active
-        onTriggered: if (!browser.pendingJavaScript) browser.applyAppMode()
+        onTriggered: if (!browser.pendingJavaScript && (browser.appLayout || browser.appKeyboard))
+            browser.evaluateJavaScript(AppMode.refreshSource, null, WebEngineScript.ApplicationWorld)
     }
     signal playbackObserved(var observation)
     signal resumeUnavailable()
