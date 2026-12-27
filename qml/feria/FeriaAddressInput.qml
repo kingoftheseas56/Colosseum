@@ -112,7 +112,7 @@ FocusScope {
         const scope = /^@(tabs|history|bookmarks|reading)(?:\s+|$)/i.exec(query)
         if (!scope && /^@[a-z0-9_-]*$/i.test(address.text)) {
             const options = LocalTools.shortcuts(query, privateTab, accountStore.browserSearchEngines || [],
-                                                 accountStore.browserGeneration)
+                                                 accountStore.browserGeneration, settings.siteSearches)
             if (options.length) {
                 suggestionRows = options
                 suggestions.currentIndex = -1

@@ -17,7 +17,7 @@ function hostCompletion(text, rows) {
     return ""
 }
 
-function shortcuts(text, privateMode, engines, generation) {
+function shortcuts(text, privateMode, engines, generation, custom) {
     const query = text.slice(1).toLowerCase()
     const sources = [{key:"tabs", label:"Search open tabs"}, {key:"bookmarks", label:"Search bookmarks"},
         {key:"reading", label:"Search the reading list"}]
@@ -26,7 +26,10 @@ function shortcuts(text, privateMode, engines, generation) {
     for (const item of sources.concat(Array.from(engines))) {
         if (!item.key.startsWith(query)) continue
         const prefix = "@" + item.key + " "
-        results.push({prefix, generation, title:item.label, source:prefix.trim(),
+        // The engine picker appends the keyword. Here the prefix already
+        // displays it, so use just the name from the saved shortcut.
+        const title = item.custom && custom?.[item.key]?.label || item.label
+        results.push({prefix, generation, title, source:prefix.trim(),
                       url:sources.includes(item) ? "Search on this device" : "Search the web after pressing Enter"})
     }
     return results
