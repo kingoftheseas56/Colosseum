@@ -328,9 +328,22 @@ Item {
             start(page, ask)
             var requests = asked(page, "permission")
             compare(part(page, "feriaRequestMessage").text, "Allow " + FixtureUrl + " to use your location?")
+            compare(part(page, "feriaRememberPermission").checked, false)
+            compare(part(page, "feriaRequestCancel").text, "Not now")
             press(page, "feriaRequestCancel")
             titled(page, "asked:1")
+            compare(requests.currentSitePermissions().length, 0)
             var generation = page.navigationGeneration
+            verify(deck.reload(id))
+            tryVerify(function() { return page.navigationGeneration > generation && page.documentReady && !page.loading
+                && !page.replacementLoadPending }, 15000)
+            start(page, ask)
+            asked(page, "permission")
+            press(page, "feriaRememberPermission")
+            tryCompare(part(page, "feriaRequestCancel"), "text", "Block")
+            press(page, "feriaRequestCancel")
+            titled(page, "asked:1")
+            generation = page.navigationGeneration
             verify(deck.reload(id))
             tryVerify(function() { return page.navigationGeneration > generation && page.documentReady && !page.loading
                 && !page.replacementLoadPending }, 15000)
@@ -339,9 +352,12 @@ Item {
             titled(page, "asked:1")
             compare(requests.current, null)
             compare(requests.resetSitePermissions(), 1)
-            start(page, ask)
+            start(page, "document.title='check-again';" + ask)
             asked(page, "permission")
+            compare(part(page, "feriaRememberPermission").checked, false)
             press(page, "feriaRequestCancel")
+            titled(page, "asked:1")
+            compare(requests.currentSitePermissions().length, 0)
         }
 
         function test_notificationsNeverPromptOrReuseAGrant() {

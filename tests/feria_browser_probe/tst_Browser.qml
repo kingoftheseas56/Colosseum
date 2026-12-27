@@ -1594,7 +1594,10 @@ Item {
             const secret = open("/sensitive-title", true)
             const b = open("/second")
             const c = open("/third")
-            mouseMove(host(), 120, 2)
+            // Enter the reveal zone from the page, even after a previous
+            // window left the synthetic pointer at the top of the screen.
+            mouseMove(stage, stage.width - 100, stage.height - 150)
+            mouseMove(host(), 120, 2, 60)
             const bar = findChild(host(), "feriaAppBar")
             tryCompare(bar, "y", 0)
             tryCompare(bar, "enabled", true)
@@ -1606,10 +1609,12 @@ Item {
             verify(!button(secret))
             const initial = deck.browserForSession(a)
             const from = button(a)
-            const end = button(c).mapToItem(from, 48, 18)
             const strip = tabs.parent
-            mouseMove(from, 48, 18)
+            tryCompare(tabs, "moving", false)
+            mouseMove(from, 48, 8, 30)
+            mouseMove(from, 48, 18, 30)
             tryCompare(from, "hovered", true)
+            const end = button(c).mapToItem(from, 48, 18)
             mousePress(from, 48, 18, Qt.LeftButton)
             try {
                 verify(from.down)
