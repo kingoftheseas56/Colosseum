@@ -92,6 +92,17 @@ QVariantMap FeriaBrowserPolicy::rendererSample(QObject *view) const
     return sample;
 }
 
+bool FeriaBrowserPolicy::windowAtPoint(QObject *object, const QPointF &global) const
+{
+    const auto *window = qobject_cast<QWindow *>(object);
+    if (!window || !window->isVisible() || window->visibility() == QWindow::Minimized
+        || !qIsFinite(global.x()) || !qIsFinite(global.y())
+        || !QRectF(window->geometry()).contains(global)) return false;
+    // A covered strip can have the right screen coordinates. Only accept
+    // the Qt window actually under the pointer, in logical screen pixels.
+    return QGuiApplication::topLevelAt(global.toPoint()) == window;
+}
+
 QRect FeriaBrowserPolicy::windowWorkArea(QObject *object) const
 {
     const auto *window = qobject_cast<QWindow *>(object);

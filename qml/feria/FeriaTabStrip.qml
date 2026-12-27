@@ -39,6 +39,21 @@ GridLayout {
     property string destination: ""
     property bool pullingOut: false
     property point windowPoint: Qt.point(0, 0)
+    property var dragSource: null
+    property var landing: null
+    property bool receiving: false
+    Binding {
+        target: strip.deck
+        property: "embeddedTabStrip"
+        value: strip
+        when: !!strip.deck?.tabLanding && !strip.windowHost && strip.visible
+    }
+    Binding {
+        target: strip.landing?.strip || null
+        property: "receiving"
+        value: true
+        when: !!strip.landing?.strip
+    }
     readonly property var displayed: records.filter(row => {
         if (!row.target.tabGroup || !folded.includes(row.target.tabGroup)) return true
         const group = groups["$" + row.target.tabGroup]
@@ -95,6 +110,7 @@ GridLayout {
         if (!source || editing) return
         picked.clear()
         dragging = source.id
+        dragSource = deck.sessions.browserIdentity(dragging)
     }
     function targetAt(point) {
         if (!dragging) return
@@ -110,12 +126,13 @@ GridLayout {
         const frame = strip.Window.window?.contentItem
         const local = frame ? tabs.mapToItem(frame, cursor.x, cursor.y) : null
         const outside = local && (local.x < 0 || local.x >= frame.width || local.y < 0 || local.y >= frame.height)
-        pullingOut = !!(deck.entries[dragging]?.browser && source.target.providerId === "browser" && deck.ready
+        if (outside || distance > 38) windowPoint = tabs.mapToGlobal(cursor.x, cursor.y)
+        landing = outside && deck.tabLanding ? deck.tabLanding(dragging, windowPoint) : null
+        pullingOut = !!landing || !!(deck.entries[dragging]?.browser && source.target.providerId === "browser" && deck.ready
             && (windowHost ? windowHost.canSwitch && records.length > 1 : !closeQueue.busy && !deck.embeddedConsent)
             && (distance > 38 || outside))
         edgeScroll.direction = 0
         if (pullingOut) {
-            windowPoint = tabs.mapToGlobal(cursor.x, cursor.y)
             destination = ""
             return
         }
@@ -129,14 +146,25 @@ GridLayout {
     function cancelDrag() {
         dragging = ""
         destination = ""
+        dragSource = null
+        landing = null
         pullingOut = false
         if (edgeScroll) edgeScroll.direction = 0
     }
-    function finishDrag() {
+    function finishDrag(releasePosition) {
         const id = dragging, target = destination, detach = pullingOut
+        const source = dragSource, drop = landing
         cancelDrag()
         if (!id || !deck || !visible) return
-        if (detach) {
+        if (detach && !deck.hostLeaseCurrent(source)) return
+        if (detach && releasePosition) {
+            const released = tabs.mapFromItem(null, releasePosition.x, releasePosition.y)
+            windowPoint = tabs.mapToGlobal(released.x, released.y)
+        }
+        if (drop) {
+            if (!deck.finishTabDrop(source, drop, windowPoint))
+                message("That window changed. Drag the tab again.")
+        } else if (detach) {
             const bounds = Qt.rect(Math.round(windowPoint.x - 140), Math.round(windowPoint.y - 22), 900, 700)
             if (!deck.detachTab(id, false, bounds)) message("This tab can't move to a window right now.")
         } else if (target && id !== target) deck.sessions.moveBrowserTo(id, target)
@@ -237,7 +265,8 @@ GridLayout {
             parent: tabs
             z: 2
             anchors.centerIn: parent
-            visible: strip.pullingOut
+            objectName: "feriaTabDropHint"
+            visible: strip.pullingOut || strip.receiving
             width: Math.min(tabs.width, hint.implicitWidth + 24)
             height: 32
             color: theme.biblioWashTop
@@ -252,7 +281,9 @@ GridLayout {
                 color: theme.gold
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
-                text: strip.vertical ? "Release for a window" : "Release to open in a new window  ·  Esc to cancel"
+                text: strip.receiving ? "Release to move here"
+                    : strip.landing ? "Move to this window  ·  Esc to cancel"
+                    : strip.vertical ? "Release for a window" : "Release to open in a new window  ·  Esc to cancel"
             }
         }
         function bringIntoView() {
@@ -279,7 +310,7 @@ GridLayout {
                 strip.targetAt(centroid.scenePosition)
             }
             onGrabChanged: function(transition, point) {
-                if (transition === PointerDevice.UngrabExclusive) strip.finishDrag()
+                if (transition === PointerDevice.UngrabExclusive) strip.finishDrag(point.scenePosition)
                 else if (transition === PointerDevice.CancelGrabExclusive) strip.cancelDrag()
             }
             onCentroidChanged: if (active) strip.targetAt(centroid.scenePosition)

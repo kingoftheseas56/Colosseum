@@ -35,6 +35,7 @@ Window {
     readonly property int tabCount: tabbed ? strip.records.length : 1
     readonly property bool closingTabs: windowQueue.busy
     readonly property alias closeQueue: windowQueue
+    readonly property alias tabStrip: strip
     readonly property bool canSwitch: !!(tabbed && live() && !closingTabs && !fullscreenPage
         && !entry.closePending && !entry.closeConsent && !actions?.blocked && !strip.editing)
     FeriaTabCloseQueue { id: windowQueue; deck: host.deck; windowHost: host }

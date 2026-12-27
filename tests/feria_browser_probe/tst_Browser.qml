@@ -3309,6 +3309,114 @@ Item {
             tryCompare(menu, "opened", true)
             return menu
         }
+        function test_dragBackToFeria() {
+            const desk = detachedPage("/bring-back", false)
+            const id = desk.sessionId, page = desk.page, lease = desk.lease
+            const version = page.navigationGeneration
+            const strip = desk.tabStrip
+            desk.width = 360
+            desk.height = 340
+            desk.x = 310
+            desk.y = 250
+            tryVerify(() => deck.embeddedTabStrip?.visible && strip.width === 344)
+            const destination = deck.embeddedTabStrip
+            const point = destination.mapToGlobal(145, 18)
+            const from = findChild(strip, "feriaStripTab_" + id)
+            const local = from.mapFromGlobal(point.x, point.y)
+            const target = deck.tabLanding(id, point)
+            verify(!!target && target.hostId === "embedded")
+            // The location is still over the target strip but a different
+            // native window now covers it. A delayed release must do nothing.
+            desk.x = Math.max(0, Math.floor(point.x) - 40)
+            desk.y = Math.max(0, Math.floor(point.y) - 40)
+            tryVerify(() => FeriaBrowserPolicy.windowAtPoint(desk, point))
+            verify(!deck.tabLanding(id, point))
+            verify(!deck.finishTabDrop(lease, target, point))
+            compare(desk.page, page)
+            desk.x = 310
+            desk.y = 250
+            tryVerify(() => FeriaBrowserPolicy.windowAtPoint(stage.Window.window, point))
+            verify(waitForRendering(page))
+            mouseMove(from, 42, 18)
+            tryCompare(from, "hovered", true)
+            mousePress(from, 42, 18, Qt.LeftButton)
+            try {
+                mouseMove(from, 42, 48, 30, Qt.LeftButton)
+                mouseMove(from, local.x, local.y, 50, Qt.LeftButton)
+                tryCompare(destination, "receiving", true)
+                compare(strip.landing.hostId, "embedded")
+            } finally {
+                mouseRelease(from, local.x, local.y, Qt.LeftButton)
+            }
+            tryVerify(() => deck.activeBrowser === page && page.Window.window === stage.Window.window)
+            compare(page.navigationGeneration, version)
+            tryCompare(destination, "receiving", false)
+            verify(!deck.hostLeaseCurrent(lease))
+            compare(deck.desktopTabCount, 0)
+            tryCompare(stage.Window.window, "active", true)
+        }
+        function test_dragToWindow() {
+            const desk = detachedPage("/drag-me", false)
+            const main = Sessions.activeId
+            const entry = desk.entry, id = entry.sessionId, page = entry.browser
+            compare(js(page, "window.draft='dragged';window.draft"), "dragged")
+            const peer = deck.openDesktopTab(false, FixtureUrl + "/receiver")
+            const receiving = deck.entries[peer].hostWindow
+            tryVerify(() => receiving?.live() && receiving.page.documentReady && !receiving.page.loading, 15000)
+            desk.width = 350
+            desk.height = 380
+            desk.x = 18
+            desk.y = 140
+            receiving.width = 350
+            receiving.height = 380
+            receiving.x = 416
+            receiving.y = 140
+            desk.requestActivate()
+            page.forceActiveFocus()
+            tryVerify(() => Fixture.focusWindowMatches(desk))
+            const source = desk.tabStrip, destination = receiving.tabStrip
+            tryVerify(() => source.width === 334 && destination.width === 334)
+            const from = findChild(source, "feriaStripTab_" + id)
+            const point = destination.mapToGlobal(65, 18)
+            const local = from.mapFromGlobal(point.x, point.y)
+            verify(local.x > desk.width)
+            verify(FeriaBrowserPolicy.windowAtPoint(receiving, point))
+            verify(!FeriaBrowserPolicy.windowAtPoint(desk, point))
+            const landing = deck.tabLanding(id, point)
+            verify(landing && landing.id === peer)
+            verify(!deck.tabLanding(id, Qt.point(point.x, point.y + 90)))
+            const release = cancel => {
+                mouseMove(from, 42, 18)
+                tryCompare(from, "hovered", true)
+                mousePress(from, 42, 18, Qt.LeftButton)
+                try {
+                    mouseMove(from, 79, 18, 30, Qt.LeftButton)
+                    mouseMove(from, local.x, local.y, 70, Qt.LeftButton)
+                    tryCompare(source, "dragging", id)
+                    tryCompare(destination, "receiving", true)
+                    compare(source.landing.id, peer)
+                    if (cancel) {
+                        receiving.update()
+                        verify(waitForRendering(receiving.page))
+                        if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(receiving.page, "window-drop.png"))
+                        keyClick(Qt.Key_Escape)
+                        tryCompare(source, "dragging", "")
+                        tryCompare(destination, "receiving", false)
+                    }
+                } finally {
+                    mouseRelease(from, local.x, local.y, Qt.LeftButton)
+                }
+            }
+            release(true)
+            compare(desk.entry, entry)
+            compare(receiving.tabCount, 1)
+            release(false)
+            tryVerify(() => receiving.entry === entry && page.Window.window === receiving)
+            tryCompare(destination, "receiving", false)
+            compare(receiving.tabCount, 2)
+            compare(Sessions.activeId, main)
+            compare(js(page, "window.draft"), "dragged")
+        }
         function test_moveBetweenWindows() {
             const desk = detachedPage("/a", false)
             const main = Sessions.activeId

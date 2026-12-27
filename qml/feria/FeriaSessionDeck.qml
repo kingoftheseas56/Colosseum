@@ -39,6 +39,7 @@ Item {
     property string snapshotRoot: ""
     property int presentationRevision: 0
     property int hostSerial: 0
+    property var embeddedTabStrip: null
     property Item fullSizeSurface: null
     property var pendingRetirements: []
     readonly property var recentlyClosed: {
@@ -723,6 +724,34 @@ Item {
             result.push({hostId: window.presentationId, id: row.id, title: row.title || row.target.url || "New tab"})
         }
         return result
+    }
+    function tabLanding(id, position) {
+        const source = entries[id]
+        if (!canMoveTab(source) || source.descriptor.providerId !== "browser" || source.fullSizeHost) return null
+        function hit(strip) {
+            if (!strip || !strip.visible || !strip.enabled || strip.editing
+                    || !policy.windowAtPoint(strip.Window.window, position)) return false
+            const local = strip.mapFromGlobal(position.x, position.y)
+            return local.x >= 0 && local.y >= 0 && local.x < strip.width && local.y < strip.height
+        }
+        if (source.hostWindow && activeEntry && !activeEntry.hostWindow && !activeEntry.fullSizeHost
+                && !embeddedConsent && !closeQueue.busy && displayed && !suppressed
+                && activeBrowser?.visible && activeBrowser.profile === source.browser.profile
+                && activeEntry.workspace === source.workspace && hit(embeddedTabStrip))
+            return {hostId: "embedded", id: activeEntry.sessionId, strip: embeddedTabStrip}
+        for (const candidate of otherWindows(id)) {
+            const strip = entries[candidate.id].hostWindow.tabStrip
+            if (hit(strip)) return Object.assign(candidate, {strip})
+        }
+        return null
+    }
+    function finishTabDrop(lease, destination, position) {
+        if (!hostLeaseCurrent(lease) || !destination) return false
+        // Re-hit-test after the gesture. Never redirect a drop if a window
+        // moved, was covered or selected another tab before the release.
+        const now = tabLanding(lease.spaceId, position)
+        if (!now || now.hostId !== destination.hostId || now.id !== destination.id) return false
+        return now.hostId === "embedded" ? returnTab(lease) : moveToWindow(lease, now)
     }
     function moveToWindow(lease, destination) {
         // Re-evaluate the destination when the action is triggered. A window

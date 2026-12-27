@@ -89,6 +89,7 @@ public:
 
     // All geometry is in Qt logical pixels, matching QScreen/QWindow APIs.
     Q_INVOKABLE QRect windowWorkArea(QObject *window = nullptr) const;
+    Q_INVOKABLE bool windowAtPoint(QObject *window, const QPointF &global) const;
     Q_INVOKABLE QRect boundedWindowGeometry(const QRect &requested, QObject *window = nullptr) const;
     Q_INVOKABLE QRect clampWindowGeometry(const QRect &requested, const QRect &workArea,
                                           const QMargins &frameMargins) const;
