@@ -160,6 +160,11 @@ Window {
         const target = store.browserSiteWindow(store.browserGeneration, siteApp.url)
         if (target.url) navigate(target.url)
     }
+    function focusContent() {
+        if (!live() || actions?.blocked) return
+        if (windowStart.active && windowStart.item) windowStart.item.focusAddress()
+        else page.forceActiveFocus()
+    }
     function editAddress(search) {
         if (!live() || fullscreenPage) return
         videoSurface.stop()
@@ -257,7 +262,7 @@ Window {
                 }
             }
         }
-        HostKey { sequence: "Ctrl+N"; onActivated: if (host.live()) host.deck.openDesktopTab(host.privateMode) }
+        HostKey { sequence: "Ctrl+N"; onActivated: if (host.live()) host.deck.openDesktopTab(host.privateMode, "", host.entry.workspace) }
         HostKey { sequence: "Ctrl+Shift+N"; onActivated: if (host.live()) host.deck.openDesktopTab(true) }
         HostKey { sequence: "Ctrl+P"; onActivated: if (host.live()) host.page.browserRequests.printPage() }
         HostKey { sequence: "Ctrl+S"; onActivated: if (host.live()) host.page.browserRequests.savePage() }
@@ -299,6 +304,7 @@ Window {
             FeriaBrowserToolbar {
                 id: navigation
                 visible: !host.floating || addressOpen
+                commands: host.tabbed ? host.actions?.commands || null : null
                 objectName: "feriaWindowToolbar"
                 siteWindowMode: host.compactSite
                 showHome: host.siteWindow || !!host.actions
@@ -317,10 +323,7 @@ Window {
                 onBackRequested: host.command("back")
                 onForwardRequested: host.command("forward")
                 onReloadRequested: host.command(loading ? "stop" : "reload")
-                onEditingCancelled: {
-                    if (windowStart.active && windowStart.item) windowStart.item.focusAddress()
-                    else if (host.page) host.page.forceActiveFocus()
-                }
+                onEditingCancelled: host.focusContent()
                 onAddressEditingStarted: videoSurface.stop()
                 onAddressAccepted: text => host.navigate(text)
                 onNewTabRequested: (text, foreground) => host.newTab(text, foreground)

@@ -3247,6 +3247,59 @@ Item {
             compare(Sessions.activeId, selected)
             compare(deck.activeBrowser, privatePage)
         }
+        function test_windowQuickCommands() {
+            const desk = detachedPage("/window-commands", false)
+            const source = desk.entry, main = deck.activeEntry
+            const navigation = findChild(desk.contentItem, "feriaWindowToolbar")
+            const field = findChild(findChild(navigation, "feriaBrowserAddressPanel").contentItem, "feriaBrowserAddress")
+            const rows = findChild(findChild(navigation, "feriaBrowserAddressPanel").contentItem, "feriaAddressSuggestions")
+            function pick(search, action) {
+                keyClick(Qt.Key_F2)
+                tryCompare(field, "activeFocus", true)
+                compare(field.text, "> ")
+                tryVerify(() => rows.visible && rows.count > 10)
+                field.text += search
+                tryCompare(rows, "count", 1)
+                compare(rows.model[0].command, action)
+                keyClick(Qt.Key_Return)
+                if (action !== "new") tryCompare(navigation, "addressOpen", false)
+            }
+            pick("mute tab", "mute")
+            tryCompare(source.browser, "audioMuted", true)
+            verify(!main.browser.audioMuted)
+            pick("reading list", "list")
+            tryVerify(() => desk.actions.library?.opened)
+            compare(desk.actions.library.section, "bookmarks")
+            verify(!menu().visible)
+            closeWindowPanel(desk, desk.actions.library)
+            pick("duplicate tab", "duplicate")
+            tryCompare(desk, "tabCount", 2)
+            const page = desk.page
+            verify(source.browser !== page)
+            tryVerify(() => page.documentReady && String(page.url) === FixtureUrl + "/window-commands", 10000)
+            const original = page.audioMuted
+            // A command highlighted for a previous tab cannot affect either.
+            navigation.commands.execute("mute", source.sessionId)
+            compare(page.audioMuted, original)
+            verify(source.browser.audioMuted)
+            pick("site settings", "site")
+            const info = findChild(desk.actions, "feriaPrivacyDialog")
+            tryCompare(info, "opened", true)
+            compare(info.browser, page)
+            closeWindowPanel(desk, info)
+            pick("new tab", "new")
+            tryCompare(desk, "tabCount", 3)
+            tryCompare(navigation, "addressOpen", true)
+            keyClick(Qt.Key_Escape)
+            const start = findChild(desk.contentItem, "feriaStartAddress")
+            tryCompare(start, "activeFocus", true)
+            start.text = "> browser settings"
+            keyClick(Qt.Key_Return)
+            tryVerify(() => desk.actions.library.opened)
+            compare(desk.actions.library.section, "settings")
+            compare(start.text, "")
+            compare(deck.activeEntry, main)
+        }
         function test_windowStart_data() {
             return [{tag:"regular", privateMode:false}, {tag:"private", privateMode:true}]
         }

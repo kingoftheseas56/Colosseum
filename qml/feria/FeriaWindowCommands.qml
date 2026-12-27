@@ -25,6 +25,13 @@ Item {
         || requests?.current || requests?.fileTicket || requests?.printTicket || requests?.archiveTicket)
     readonly property bool available: presented && !blocked
     readonly property bool canInspect: !!(presented && page.siteOrigin && !page.rendererLost && !page.suppressed)
+    readonly property bool readerAvailable: reader.available
+    readonly property bool shareAvailable: share.available
+    readonly property bool captureAvailable: capture.available
+    readonly property FeriaQuickCommands commands: FeriaQuickCommands {
+        host: tools.host
+        desktop: tools
+    }
 
     function prepare() {
         if (!available) return false
@@ -42,6 +49,7 @@ Item {
         const menu = library
         if (!menu) return
         if (section === "search") menu.searchTabs()
+        else if (section === "reading") menu.openReadingList()
         else if (section === "all") menu.bookmarkTabs()
         else if (section === "bookmark") {
             const url = menu.currentUrl
@@ -187,6 +195,7 @@ Item {
     }
 
     component WindowKey: Shortcut { enabled: tools.available; autoRepeat: false }
+    WindowKey { sequence: "F2"; enabled: tools.available && tools.host.canSwitch; onActivated: tools.host.editAddress("commands") }
     WindowKey { sequences: ["Alt+F", "Alt+E"]; onActivated: tools.showSection("tabs") }
     WindowKey { sequence: "Ctrl+Shift+A"; onActivated: tools.showSection("search") }
     WindowKey { sequence: "Ctrl+Shift+O"; onActivated: tools.showSection("bookmarks") }

@@ -6,7 +6,7 @@ This guide covers a development build with Feria enabled. The release switch sta
 
 ## Opening the browser
 
-**Ctrl+T** opens the same new-tab page in Feria and in separate browser windows. Type in the address bar straight away, or press **Esc** in a new window tab to use the search field on the page. Shortcuts and history suggestions are hidden in private browsing. A saved site shortcut opens in the workspace of the window where you clicked it.
+**Ctrl+T** opens the same new-tab page in Feria and in separate browser windows. You can type immediately. In a separate window press **Esc** to leave the address bar and use the search field on the page. Shortcuts and history suggestions are hidden in private browsing. A saved site shortcut opens in the workspace of the window where you clicked it.
 
 From a regular web tab, go to **Settings → Home and startup**. Choose what **Open browser** on Feria home does. **Ctrl+T** still opens a fresh tab. Starting Colosseum leaves the pages parked.
 
@@ -39,7 +39,7 @@ The links open the service itself. Examples include [Netflix series](https://www
 | Search even when the term looks like a domain | Ctrl+K or Ctrl+E |
 | Open typed input in a fresh tab | Alt+Enter, or Alt+Shift+Enter in the background |
 | Complete a site name | Type a single name and press Ctrl+Enter for `www.name.com`, or Ctrl+Shift+Enter to open it in a new window |
-| Find a browser command | Press F2 or type `>` in the address field. Try `> task memory` or `> share qr` |
+| Find a browser command | In a tabbed window press F2 or type `>` in either address field. Try `> task memory` or `> share qr`. Commands follow the focused window |
 | Calculate locally | Type `= (22 + 8) * 4`. Enter selects the answer so you can copy it |
 | Search personal lists | Type `@tabs`, `@bookmarks`, `@reading` or `@history` and a few words in the address field. Shift+Delete removes a selected history suggestion |
 | Keep a list beside the page | Ctrl+Alt+B opens the side panel for tabs, bookmarks, the reading list and visits |
