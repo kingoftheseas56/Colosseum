@@ -55,6 +55,12 @@ Item {
         deck: root.retained ? root.controller.browserDeck : null
         presented: root.visible && root.retained && !root.fullScreenActive && !root.controller.browserSuppressed
     }
+    FeriaMediaKeys {
+        page: root.retained ? root.browserItem : null
+        enabled: root.visible && root.retained && !root.controller.browserSuppressed
+            && !root.controller.browserDeck.embeddedConsent && (root.browserShortcuts || root.fullScreenActive)
+        onUnavailable: root.controller.setToast("Use the player on this page.")
+    }
     Shortcut {
         sequence: "Ctrl+Alt+M"
         enabled: root.browserShortcuts

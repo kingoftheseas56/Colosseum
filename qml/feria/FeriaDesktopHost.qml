@@ -108,6 +108,13 @@ Window {
         } else if (previouslyMaximized) showMaximized()
         else showNormal()
     }
+    FeriaMediaKeys {
+        page: host.page
+        floatingPlayer: videoSurface
+        enabled: host.visible && !host.dialogWindow && host.live() && !host.entry.closeConsent
+        onUnavailable: mediaNotice.restart()
+    }
+    Timer { id: mediaNotice; interval: 2400 }
     Item {
         Shortcut { sequences: ["Ctrl+L", "Alt+D", "F6"]; onActivated: host.editAddress(false) }
         Shortcut { sequences: ["Ctrl+K", "Ctrl+E"]; onActivated: host.editAddress(true) }
@@ -231,7 +238,8 @@ Window {
             Layout.leftMargin: 12
             Layout.rightMargin: 12
             visible: !!text && !host.fullscreenPage
-            text: host.notice || (host.entry ? host.entry.errorText : "")
+            text: mediaNotice.running ? "Use the player on this page."
+                : host.notice || (host.entry ? host.entry.errorText : "")
             textFormat: Text.PlainText
             font.family: theme.ui
             font.pixelSize: 12

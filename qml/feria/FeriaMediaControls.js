@@ -4,6 +4,10 @@
 // document. Return only a ticket and playback properties. A recycled element
 // with new media needs a fresh ticket, even on a single-page site.
 var transport = `(function(action, key, value) {
+    // A window media key chooses and controls a player in one operation.
+    // No scan of other tabs and no native round trip to a changed element.
+    const keyboard = action.startsWith("key-")
+    if (keyboard && (self !== top || document.visibilityState !== 'visible')) return null
     const ledger = globalThis.__feriaControls || (globalThis.__feriaControls = {
         serial: 0, items: new WeakMap()
     })
@@ -23,12 +27,17 @@ var transport = `(function(action, key, value) {
     // a media stream, cue text or the contents of a player to the host.
     for (const media of document.querySelectorAll('video, audio')) {
         if (!media.isConnected || media.error || !media.readyState || !media.currentSrc || media.srcObject) continue
-        if (action !== 'read') {
+        if (action !== 'read' && (!keyboard || key)) {
             if (remember(media).key === key) { selected = media; break }
             continue
         }
-        const score = (media.paused ? 0 : 8) + (media.currentTime > 0 && !media.ended ? 4 : 0)
+        let score = (media.paused ? 0 : 8) + (media.currentTime > 0 && !media.ended ? 4 : 0)
             + (media.controls ? 2 : 0) + (media.clientWidth && media.clientHeight ? 1 : 0)
+        if (keyboard) {
+            if (media.paused && !media.controls && !media.played.length) continue
+            if (!media.paused) score += media.muted || !media.volume ? 16 : 32
+            if (ledger.lastKey && ledger.items.get(media)?.key === ledger.lastKey) score += 8
+        }
         if (score > 0 && score > highest) { selected = media; highest = score }
     }
     if (!selected) return null
@@ -36,6 +45,17 @@ var transport = `(function(action, key, value) {
     const record = remember(m)
     const duration = Number.isFinite(m.duration) ? m.duration : 0
     const seekable = duration > 0 && m.seekable.length > 0
+    if (keyboard) {
+        action = action.substring(4)
+        if (!key) key = record.key
+        ledger.lastKey = record.key
+        if (action === 'toggle') action = m.paused ? 'play' : 'pause'
+        if (action === 'skip') {
+            if (!seekable) return null
+            value = m.currentTime + value
+            action = 'seek'
+        }
+    }
     // Frame the existing page item only. The host gets a rectangle, never
     // pixels, a media URL or a separate player. Ignore protected media and
     // honor element and document opt-outs from picture-in-picture.
@@ -77,6 +97,10 @@ var transport = `(function(action, key, value) {
         record.denied = false
         try {
             if (action === 'pause') m.pause()
+            else if (action === 'stop') {
+                m.pause()
+                if (seekable) m.currentTime = m.seekable.start(0)
+            }
             else if (action === 'play') {
                 const promise = m.play()
                 if (promise) promise.catch(() => {record.denied = true})
