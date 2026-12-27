@@ -52,6 +52,8 @@ QtObject {
         add("duplicate", "Duplicate tab", "", "clone copy page", () => deck.duplicateTab(id))
         add("split", host.paired ? "Leave split view" : "Open split view", "Alt+Shift+N", "compare panes", () => host.toggleSplit())
         add("mute", page.audioMuted ? "Unmute tab" : "Mute tab", "Ctrl+M", "sound", () => deck.toggleTabMute(id))
+        add("site-mute", page.siteSilent ? "Unmute site" : "Mute site", "", "sound at this site",
+            () => deck.toggleSiteMute(id, page.siteOrigin, deck.accountStore.browserGeneration), !!page.siteOrigin)
         add("float", "Float tab above windows", "Ctrl+Alt+P", "picture in picture", () => deck.detachTab(id, true))
         add("detach", "Move tab to a window", "", "detach desktop", () => deck.detachTab(id))
         add("reload", "Reload without cache", "Ctrl+Shift+R", "refresh hard", () => deck.reload(id, true))

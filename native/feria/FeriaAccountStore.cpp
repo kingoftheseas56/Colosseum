@@ -97,7 +97,7 @@ bool validSiteOptions(const QVariantMap &options) {
                 || !(zoom >= 0.25 && zoom <= 5.0)) return false;
         } else if (!QStringList{"dark", "noImages", "noScripts", "pauseAutoplay", "blockPopups",
                                "hideLocalIPs", "noAnimation", "noPdf", "keepAwake", "allowTrackers",
-                               "noCanvasRead"}.contains(it.key())
+                               "noCanvasRead", "muteSite"}.contains(it.key())
                    || it->metaType().id() != QMetaType::Bool) {
             return false;
         }
@@ -122,7 +122,7 @@ bool validPreference(const QString &key, const QVariant &value) {
                     "tabImages", "tabMemory", "compactPins",
                     "suggestTabs", "suggestHistory", "suggestBookmarks", "completeHost",
                     "askDownloadLocation", "blockTrackers", "securePages",
-                    "arrowNavigation", "stillImages"}.contains(key))
+                    "arrowNavigation", "stillImages", "muteSites"}.contains(key))
         return type == QMetaType::Bool;
     if (type == QMetaType::QString) {
         const auto text = value.toString();

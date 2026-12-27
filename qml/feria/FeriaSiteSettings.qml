@@ -52,8 +52,9 @@ ColumnLayout {
         }
         for (const origin of Object.keys(sites)) {
             const prefs = sites[origin]
-            const details = Object.keys(prefs).filter(key => prefs[key])
-                .map(key => key === "zoom" ? "Zoom " + Math.round(prefs.zoom * 100) + "%" : labels[key] || key)
+            const details = Object.keys(prefs).filter(key => key === "muteSite" || prefs[key])
+                .map(key => key === "muteSite" ? (prefs[key] ? "Sound muted" : "Sound allowed")
+                    : key === "zoom" ? "Zoom " + Math.round(prefs.zoom * 100) + "%" : labels[key] || key)
             if (!details.length) continue
             rows.push({origin, text:details.join(" · "), permission:false})
         }

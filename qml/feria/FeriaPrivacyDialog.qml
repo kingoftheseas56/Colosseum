@@ -187,7 +187,7 @@ Dialog {
             maximumLineCount: 2
             elide: Text.ElideMiddle
         }
-        Rectangle { Layout.fillWidth: true; height: 1; color: theme.edge }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: theme.edge }
         Flickable {
             id: scroll
             Layout.fillWidth: true
@@ -240,6 +240,27 @@ Dialog {
                         visible: !!panel.deck && !!panel.deck.policy && !!panel.deck.policy.reviewSiteCookies
                         enabled: panel.valid && !!panel.browser && panel.browser.documentReady
                         onClicked: panel.showCookies()
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        LabelText { text: "Sound"; Layout.preferredWidth: 96 }
+                        FeriaBrowserPicker {
+                            id: sound
+                            objectName: "feriaSiteSound"
+                            label: "Sound for this site"
+                            model: [(panel.browser?.muteByDefault ? "Default (mute)" : "Default (allow)"), "Allow", "Mute"]
+                            currentIndex: panel.browser?.siteSound || 0
+                            enabled: panel.valid && panel.site
+                            onActivated: index => {
+                                if (!panel.valid || !panel.browser.changeSiteSound(panel.origin, panel.generation, index)) {
+                                    panel.notice = "Could not change site sound."
+                                    sound.currentIndex = Qt.binding(() => panel.browser?.siteSound || 0)
+                                    return
+                                }
+                                panel.notice = panel.browser.tabSilent && !panel.browser.siteSilent
+                                    ? "Sound allowed here. This tab is still muted." : "Site sound updated."
+                            }
+                        }
                     }
                     Repeater {
                         model: [

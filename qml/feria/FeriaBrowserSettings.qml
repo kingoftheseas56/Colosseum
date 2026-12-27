@@ -330,6 +330,14 @@ Flickable {
                 currentIndex: Math.max(0, values.indexOf(settings.preferences.defaultZoom || 1))
             }
         }
+        Toggle { objectName: "feriaMuteSites"; text: "Mute sites by default"; key: "muteSites" }
+        LabelText {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            elide: Text.ElideNone
+            color: theme.inkDim
+            text: "Change the sound setting for one site in Site information. Muting a site leaves playback running."
+        }
         Toggle { objectName: "feriaSmoothScroll"; text: "Smooth scrolling"; key: "smoothScroll" }
         Toggle { objectName: "feriaArrowNavigation"; text: "Use arrow keys to move between page links and controls"; key: "arrowNavigation" }
         Toggle { objectName: "feriaStillImages"; text: "Stop animated images on all sites"; key: "stillImages" }

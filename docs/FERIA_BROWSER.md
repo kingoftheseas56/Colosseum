@@ -136,6 +136,8 @@ Regular browsing data belongs to the selected Colosseum account. Previous tabs a
 
 Private tabs use a shared temporary profile until the last private page and its outstanding work retire. They stay out of regular history, session restoration and the closed-tab list. Bookmarks you explicitly save and files you download can remain. Private browsing does not hide network traffic.
 
+Choose **Site information → Sound** to mute or allow sound from an origin across its tabs. You can also right-click a tab and choose **Mute site**. Set the default under **Settings → Mute sites by default**. Private tabs share their own exceptions. [Muting in Qt WebEngine](https://doc.qt.io/qt-6/qml-qtwebengine-webengineview.html#audioMuted-prop) leaves playback running. Ctrl+M mutes one tab as you browse, or lets you hear a muted site in that tab until you switch origins or change the sound rule.
+
 Hover over a link in a browser tab to see the destination in that pane. Feria uses [the link supplied by Qt](https://doc.qt.io/qt-6/qml-qtwebengine-webengineview.html#linkHovered-signal) without fetching the page. The preview shows the encoded address. It leaves out credentials and shortens recognized sign-in links to the origin. A website can still send you elsewhere when you click.
 
 The warning triangle beside an HTTP address indicates an unencrypted connection. For HTTPS, the information icon identifies the site controls. Check the host before entering information. The panel includes the [response type and status](https://doc.qt.io/qt-6/qml-qtwebengine-webengineloadinginfo.html) when the engine supplies them.

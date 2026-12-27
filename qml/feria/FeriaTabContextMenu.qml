@@ -9,6 +9,8 @@ Menu {
     required property var strip
     readonly property var deck: strip.deck
     property string targetId: ""
+    property string origin: ""
+    property int generation: -1
     readonly property var row: strip.records.find(item => item.id === targetId) || null
     readonly property var tab: row ? row.target : ({})
     readonly property var page: row && deck.entries[targetId] ? deck.entries[targetId].browser : null
@@ -22,6 +24,8 @@ Menu {
     function showAt(id, button, x, y) {
         targetId = id
         if (!available) return
+        origin = String(page?.siteOrigin || "")
+        generation = deck.accountStore.browserGeneration
         const point = button.mapToItem(strip, x, y)
         popup(strip, point.x, point.y)
     }
@@ -119,6 +123,13 @@ Menu {
         text: menu.page && menu.page.audioMuted ? "Unmute tab" : "Mute tab"
         enabled: menu.available && !!menu.page
         onTriggered: menu.deck.toggleTabMute(menu.targetId)
+    }
+    ActionItem {
+        objectName: "feriaTabSiteMute"
+        text: menu.page?.siteSilent ? "Unmute site" : "Mute site"
+        enabled: menu.available && !!menu.origin && menu.page?.siteOrigin === menu.origin
+            && menu.page.documentReady && !menu.page.loading
+        onTriggered: menu.deck.toggleSiteMute(menu.targetId, menu.origin, menu.generation)
     }
     ActionItem {
         objectName: "feriaTabSplitMenu"; text: "Split with current tab"

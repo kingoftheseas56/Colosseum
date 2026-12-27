@@ -242,7 +242,10 @@ int main(int argc, char **argv) {
         check(settings.browserOrigin(address) == origin, "normalizes site origin");
         check(settings.browserOrigin("file:///x").isEmpty(), "no local settings origin");
         check(settings.browserOrigin("http://localhost:3030/a") == "http://localhost:3030", "retains ports");
-        check(settings.setBrowserSite(generation, address, {{"dark", true}, {"zoom", 1.25}}), "set options");
+        check(settings.setBrowserPreference("muteSites", true)
+              && !settings.setBrowserPreference("muteSites", 1), "Typed sound preference");
+        check(settings.setBrowserSite(generation, address, {{"dark", true}, {"zoom", 1.25}, {"muteSite", false}}), "set options");
+        check(!settings.setBrowserSite(generation, address, {{"muteSite", "false"}}), "No text in an audio rule");
         check(!settings.setBrowserSite(generation, address, {{"dark", "true"}}), "typed options only");
         check(!settings.setBrowserSite(generation, address, {{"unknown", true}}), "no arbitrary fields");
         check(!settings.setBrowserSite(generation, address, {{"zoom", 11.0}}), "rejects invalid zoom");
@@ -251,6 +254,10 @@ int main(int argc, char **argv) {
         stored.close();
         settings.setStoragePath(path);
         check(settings.browserSites().value(origin).toMap().value("zoom").toDouble() == 1.25, "persist zoom");
+        check(settings.browserPreferences().value("muteSites") == true
+              && settings.browserSites().value(origin).toMap().contains("muteSite")
+              && settings.browserSites().value(origin).toMap().value("muteSite") == false,
+              "Persist explicit sound permission even when the default is muted");
         check(!settings.setBrowserSite(generation, address, {}), "reject write from stale UI");
         check(settings.browserPreferences().value("downloadFolder") == temp.path() &&
               settings.browserPreferences().value("freezeDelay") == 300 &&
@@ -334,6 +341,7 @@ int main(int argc, char **argv) {
         {"suggestTabs", 0}, {"suggestHistory", false}, {"suggestBookmarks", "false"}, {"completeHost", QVariantList{1}},
         {"tabImages", "false"}, {"tabMemory", QVariantList{1}},
         {"compactPins", 0},
+        {"muteSites", "false"},
         {"freezeBackground", 0}, {"searchEngine", "unapproved"}, {"unknown", "ignored"}}}}).toJson());
     validationFile.close();
     FeriaAccountStore validated; validated.setStoragePath(validationPath);

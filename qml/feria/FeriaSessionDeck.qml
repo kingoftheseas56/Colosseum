@@ -448,8 +448,19 @@ Item {
     function toggleTabMute(id) {
         const entry = entries[id]
         if (!ready || !entry || !entry.browser || entry.retiring || entry.closePending) return false
-        entry.browser.audioMuted = !entry.browser.audioMuted
+        entry.browser.setTabMuted(!entry.browser.audioMuted)
         return true
+    }
+    function toggleSiteMute(id, origin, generation) {
+        const entry = entries[id]
+        const page = entry?.browser
+        if (!ready || !origin || !page || entry.retiring || entry.closePending || page.loading
+                || page.replacementLoadPending || !page.documentReady || page.siteOrigin !== origin) return false
+        const ok = page.changeSiteSound(origin, generation, page.siteSilent ? 1 : 2)
+        if (ok) message(id, page.siteSilent ? "Muted this site" : page.tabSilent
+            ? "Sound allowed on this site. This tab is still muted." : "Sound allowed on this site")
+        else message(id, "Could not change site sound.")
+        return ok
     }
     function moveToWorkspace(ids, label, generation) {
         if (!ready || generation !== accountStore.browserGeneration || !activeEntry

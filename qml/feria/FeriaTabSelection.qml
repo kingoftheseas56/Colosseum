@@ -107,7 +107,7 @@ Dialog {
     function mute() {
         if (!active || !audibleViews.length) return
         const value = !allMuted
-        for (const view of audibleViews) view.audioMuted = value
+        for (const view of audibleViews) view.setTabMuted(value)
         clear()
     }
     function bookmark() {

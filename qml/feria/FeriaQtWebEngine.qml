@@ -583,10 +583,35 @@ WebEngineView {
         sharedProfile.privateSites = sites
         return true
     }
+    // An explicit tab mute follows the tab. An exception to a muted site
+    // lasts only at this origin, until the user changes the applicable rule.
+    property bool tabSilent: false
+    property bool tabAllowed: false
+    readonly property bool muteByDefault: siteStore?.browserPreferences?.muteSites === true
+    readonly property int siteSound: siteOptions.muteSite === true ? 2 : siteOptions.muteSite === false ? 1 : 0
+    readonly property bool siteSilent: siteSound === 2 || (siteSound === 0 && muteByDefault)
+    audioMuted: tabSilent || (siteSilent && !tabAllowed)
+    onSiteSoundChanged: tabAllowed = false
+    onMuteByDefaultChanged: if (siteSound === 0) tabAllowed = false
+    function setTabMuted(value) {
+        if (closingSession || clearingSession) return
+        tabAllowed = !value && siteSilent && !!siteOrigin
+        tabSilent = !!value
+    }
+    function changeSiteSound(origin, generation, setting) {
+        if (![0, 1, 2].includes(setting)) return false
+        const options = Object.assign({}, siteOptions)
+        if (setting === 0) delete options.muteSite
+        else options.muteSite = setting === 2
+        if (!changeSite(origin, generation, options)) return false
+        tabAllowed = false
+        return true
+    }
     readonly property real savedZoom: siteOptions.zoom || (siteStore && siteStore.browserPreferences
         ? siteStore.browserPreferences.defaultZoom || 1 : 1)
     onSavedZoomChanged: if (!closingSession && siteOrigin) zoomFactor = savedZoom
     onSiteOriginChanged: {
+        tabAllowed = false
         const origin = siteOrigin
         if (!origin) return
         Qt.callLater(function() {
