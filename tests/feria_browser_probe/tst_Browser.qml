@@ -6602,6 +6602,13 @@ Item {
             compare(added.descriptor.providerId, "youtube")
             compare(Sessions.activeId, other)
             compare(side.pins.length, 1)
+            const savedId = side.rows[0].id
+            serviceClick("SpaceRow_0")
+            tryCompare(Sessions, "activeId", savedId)
+            serviceClick("SpaceRow_1", Qt.MiddleButton)
+            tryVerify(() => !deck.entries[other] && side.spaces.length === 1)
+            compare(Sessions.activeId, savedId)
+            compare(side.pins.length, 1)
         }
         function test_newTabShortcuts() {
             const id = deck.openWebTab(false, true, FixtureUrl + "/garden")
