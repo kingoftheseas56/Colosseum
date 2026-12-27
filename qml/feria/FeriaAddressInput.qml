@@ -386,6 +386,9 @@ FocusScope {
         height: visible ? Math.min(count * 46, Math.max(46, root.availableHeight)) : 0
         visible: root.addressEdited && count > 0 && (!root.start || root.activeFocus)
         model: root.suggestionRows
+        // The next keystroke replaces the entire model. Incubating offscreen
+        // suggestions for an obsolete query can leave work pending in Qt.
+        cacheBuffer: 0
         currentIndex: -1
         ScrollBar.vertical: Colosseum.HouseScrollBar { flick: suggestions }
         interactive: contentHeight > height
