@@ -23,12 +23,34 @@ Item {
     // overlay may still belong to the window where the view was created.
     readonly property var ownerWindow: browser ? browser.Window.window : null
     onOwnerWindowChanged: {
+        downloadPermit = null
         if (current || pending.length || fileTicket || archiveTicket || printTicket) cancelPending()
         else if (screen?.armed) screen.withdraw()
     }
     property bool closingSession: browser ? !!browser.closingSession : false
     property bool active: browser && browser.visible && !browser.secondaryPane && !closingSession
     signal message(string text)
+    // Qt drops unaccepted downloads as soon as its signal returns. On a
+    // platform without the synchronous Windows picker, authorize one fresh
+    // attempt instead. Keep display metadata and a URL digest, never the request.
+    property var downloadPermit: null
+    readonly property bool reviewingDownload: current?.kind === "download"
+    Timer {
+        id: permitExpiry
+        interval: 60000
+        onTriggered: root.downloadPermit = null
+    }
+    function reviewDownload(info) {
+        const grant = downloadPermit
+        downloadPermit = null
+        if (!active || !info?.review || !browser.siteOrigin || browser.fullScreenActive || !ownerWindow?.active
+                || current || pending.length || fileTicket || printTicket || archiveTicket) return false
+        if (grant && permitExpiry.running && Date.now() < grant.expires && grant.origin === browser.siteOrigin
+                && grant.file.source === info.source && grant.file.name === info.name
+                && grant.file.type === info.type && grant.file.resource === info.resource) return true
+        enqueue("download", info, browser.siteOrigin)
+        return false
+    }
     property int generation: 0
     property int nextId: 0
     property var pending: []
@@ -206,6 +228,8 @@ Item {
         if (allow && entry.kind === "webauth") return false
         // What was typed is read before the prompt is cleared with its request.
         var typed = dialogInput.text, user = signInUser.text, secret = signInPassword.text
+        if (allow && entry.kind === "download" && (entry.origin !== browser.siteOrigin
+                || !ownerWindow?.active || browser.fullScreenActive || requestMessage.truncated)) allow = false
         const choice = allow && entry.kind === "desktop" ? picker.resolve(id) : null
         current = null
         prompt.close()
@@ -215,6 +239,11 @@ Item {
         if (allow && entry.capture && (!screen.current(entry) || (entry.kind === "desktop" && !choice))) allow = false
         settleWork(entry)
         if (!allow) reject(entry)
+        else if (entry.kind === "download") {
+            downloadPermit = {origin: entry.origin, file: entry.request, expires: Date.now() + permitExpiry.interval}
+            permitExpiry.restart()
+            message(qsTr("Choose the same file again in this tab within one minute."))
+        }
         else if (entry.kind === "desktop") screen.select(entry, choice)
         else if (entry.capture) screen.allow(entry)
         else if (entry.kind === "filesystem") entry.request.accept()
@@ -349,6 +378,7 @@ Item {
     }
     function promptTitle() {
         if (!current) return ""
+        if (reviewingDownload) return qsTr("Review this download")
         if (authenticating || signingIn) return qsTr("Sign in to %1").arg(current.origin)
         if (fileAccess) return fileAccess.directory ? qsTr("Folder access") : qsTr("File access")
         if (pageDialog) return pageDialogType === JavaScriptDialogRequest.DialogTypeBeforeUnload
@@ -358,6 +388,12 @@ Item {
     }
     function promptText() {
         if (!current) return ""
+        if (reviewingDownload) {
+            const origin = current.request.source || current.origin
+            return qsTr("This file type can run software or change your device. Feria has not scanned the file.")
+                + "\n\n" + origin + "\n" + current.request.name + "\n\n"
+                + qsTr("If you trust the source, allow one attempt and choose the file again within a minute.")
+        }
         if (authenticating) return authDescription()
         if (signingIn) return current.proxy ? qsTr("The proxy %1 needs a user name and password.").arg(current.origin)
                                             : qsTr("%1 needs a user name and password.").arg(current.origin)
@@ -386,6 +422,7 @@ Item {
         return qsTr("Allow %1 to %2?").arg(current.origin).arg(permissionLabel(current.request.permissionType))
     }
     function acceptLabel() {
+        if (reviewingDownload) return qsTr("Allow once")
         if (current?.kind === "desktop") return qsTr("Continue")
         if (current?.capture) return current.source.screen ? qsTr("Share screen") : qsTr("Share window")
         if (fileAccess) return fileAccess.write ? qsTr("Allow edits") : qsTr("Allow reading")
@@ -581,8 +618,8 @@ Item {
         message(qsTr("PDF saved."))
         return true
     }
-    onActiveChanged: if (!active) cancelPending()
-    onBrowserChanged: cancelPending()
+    onActiveChanged: if (!active) { downloadPermit = null; cancelPending() }
+    onBrowserChanged: { downloadPermit = null; cancelPending() }
     onCurrentChanged: { refreshAuthState(); refreshFields() }
     Component.onDestruction: cancelPending()
     Connections {
@@ -614,8 +651,14 @@ Item {
         function onFileDialogRequested(request) { root.chooseFiles(request) }
         function onFileSystemAccessRequested(request) { root.enqueue("filesystem", request, request.origin) }
         function onNavigationRequested(request) { if (request.isMainFrame) root.cancelPending() }
-        function onUrlChanged() { root.cancelPending() }
-        function onRendererLostChanged() { if (root.browser?.rendererLost) root.cancelPending() }
+        function onUrlChanged() { root.downloadPermit = null; root.cancelPending() }
+        function onMainDocumentLoaded() {
+            root.downloadPermit = null
+            if (root.reviewingDownload) root.cancelPending()
+        }
+        function onRendererLostChanged() {
+            if (root.browser?.rendererLost) { root.downloadPermit = null; root.cancelPending() }
+        }
         function onWindowCloseRequested() { root.cancelPending() }
         function onPrintRequested() { root.requestPrint() }
         function onPdfPrintingFinished(path, success) {
@@ -690,7 +733,8 @@ Item {
         parent: root.ownerWindow?.contentItem || root
         anchors.centerIn: parent
         width: Math.min(500, parent ? parent.width - 32 : 500)
-        height: root.current?.capture && parent ? Math.min(implicitHeight, parent.height - 16) : implicitHeight
+        height: (root.current?.capture || root.reviewingDownload) && parent
+            ? Math.min(implicitHeight, parent.height - 16) : implicitHeight
         modal: true
         closePolicy: Popup.CloseOnEscape
         title: root.promptTitle()
@@ -704,7 +748,7 @@ Item {
         onOpened: {
             if (dialogInput.visible) { dialogInput.forceActiveFocus(); dialogInput.selectAll() }
             else if (signInUser.visible) signInUser.forceActiveFocus()
-            else if (root.fileAccess || root.current?.capture) refuse.forceActiveFocus()
+            else if (root.fileAccess || root.current?.capture || root.reviewingDownload) refuse.forceActiveFocus()
         }
         contentItem: ColumnLayout {
             spacing: 14
@@ -872,10 +916,12 @@ Item {
                 Account.AccountButton {
                     objectName: "feriaRequestAccept"
                     Layout.fillWidth: true; implicitWidth: 100
-                    visible: root.current && (root.current.kind === "permission" || !!picker.entry
+                    visible: root.current && (root.current.kind === "permission" || root.reviewingDownload || !!picker.entry
                         || !!root.fileAccess || root.pageDialog || root.signingIn)
-                    enabled: !root.current?.capture || (!requestMessage.truncated && (!picker.entry || !!picker.choice))
-                    variant: "primary"; text: root.acceptLabel()
+                    enabled: !(root.current?.capture || root.reviewingDownload)
+                        || (!requestMessage.truncated && (!picker.entry || !!picker.choice))
+                    variant: root.reviewingDownload ? "secondary" : "primary"
+                    text: root.acceptLabel()
                     onClicked: if (root.current) root.answer(root.current.id, true)
                 }
             }

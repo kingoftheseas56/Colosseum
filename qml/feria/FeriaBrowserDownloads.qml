@@ -213,6 +213,7 @@ Item {
         // An optional Windows picker returns
         // synchronously while a work ticket keeps the original profile alive.
         var view = request.view
+        const direct = !!view?.downloadAvailable
         if (!request.isSavePageDownload && view && typeof view.allowNextDownload === "function"
                 && !view.allowNextDownload()) {
             request.cancel()
@@ -222,6 +223,28 @@ Item {
             }
             return
         }
+        const type = String(request.mimeType || "")
+        const review = !request.isSavePageDownload && policy?.downloadReview
+            ? policy.downloadReview(request.downloadFileName, type, request.url) : {}
+        if (review.blocked) {
+            request.cancel()
+            showReceipt(view, qsTr("Download blocked. The filename is invalid or could disguise the file type."))
+            return
+        }
+        if (review.review) {
+            // A site-wide exception for automatic downloads does not authorize
+            // programs, nor can a hidden page open a native Save As dialog.
+            if (!direct || !accountStore || !view?.visible || view.suppressed || view.fullScreenActive || !view.browserRequests?.active
+                    || !view.Window.window?.active || !view.siteOrigin) {
+                request.cancel()
+                showReceipt(view, qsTr("Download blocked. Choose this file in a visible tab to review it."))
+                return
+            }
+            if (!review.nativePicker && !view.browserRequests.reviewDownload(review)) {
+                request.cancel()
+                return
+            }
+        }
         var privateDownload = privateBrowsing || !!profile.offTheRecord
         var sessionId = view ? String(view.accountSessionId || "") : ""
         var visitToken = view ? String(view.accountVisitToken || "") : ""
@@ -229,7 +252,7 @@ Item {
         if (work === 0) { request.cancel(); return } // the profile is leaving
         const options = accountStore && accountStore.browserPreferences
         let chosen = !!request.isSavePageDownload
-        if (Qt.platform.os === "windows" && options && options.askDownloadLocation === true
+        if (Qt.platform.os === "windows" && (review.nativePicker || options?.askDownloadLocation === true)
                 && !request.isSavePageDownload) {
             const owner = profile, account = accountStore, generation = account.browserGeneration
             choosingDestination = true
@@ -237,7 +260,7 @@ Item {
             try {
                 if (policy && view)
                     result = policy.chooseDownloadTarget(view, request.downloadDirectory,
-                                                        request.downloadFileName, request.url)
+                                                        request.downloadFileName, request.url, type)
             } catch (error) {
                 result = { error: qsTr("Couldn’t choose a download location.") }
             } finally {

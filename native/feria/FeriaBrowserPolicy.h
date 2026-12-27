@@ -39,8 +39,10 @@ public:
     int runtimeViewCount() const { return m_runtime->viewCount(); }
     Q_INVOKABLE QVariantMap engineVersions() const;
     Q_INVOKABLE QVariantMap rendererSample(QObject *view) const;
+    Q_INVOKABLE QVariantMap downloadReview(const QString &name, const QString &mediaType, const QUrl &source) const;
     Q_INVOKABLE QVariantMap chooseDownloadTarget(QObject *view, const QString &directory,
-                                                const QString &name, const QUrl &source);
+                                                const QString &name, const QUrl &source,
+                                                const QString &mediaType = {});
     Q_INVOKABLE QString availableDownloadName(const QString &directory, const QString &name,
                                               const QStringList &activePaths, bool explicitPath) const;
     Q_INVOKABLE bool canOpenDownload(const QString &path) const;

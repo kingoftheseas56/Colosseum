@@ -210,6 +210,10 @@ For [automatic downloads](https://support.google.com/chrome/answer/95759?hl=en&c
 
 If a site needs to send several files together, open **Site information → Allow multiple automatic downloads** and ask the site to start again. Only grant this to a site you trust. Private choices end with that private session. [Qt needs a decision when the request arrives](https://doc.qt.io/qt-6/qml-qtwebengine-webenginedownloadrequest.html), so Feria declines extra files immediately and never replays the request for you.
 
+Feria [warns about file types](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-security-downloads-interruptions) that can run software or change the device. This includes many installers, scripts, shortcuts, disk images and macro documents. It checks the suggested name and reported file type. It does not scan the contents or check the site's reputation. A misleading or invalid filename can block a download entirely.
+
+On Windows, read the warning in **Review download** before choosing **Save anyway**, even if you have a default folder. On other desktops, **Allow once** gives you one minute to click the same download again in the same tab. Leaving the tab cancels that approval. Links that change with every click may need another review. A site’s multiple-download permission cannot approve these files.
+
 Downloads from a separate window appear in that window. You can close a regular tab during a transfer and follow its progress in **Downloads**. Closing the last private tab ends pending private transfers. An interrupted download offers **Resume** only while the engine [still considers it resumable](https://doc.qt.io/qt-6/qml-qtwebengine-webenginedownloadrequest.html#isFinished-prop).
 
 Feria estimates transfer speed while the list is open. The remaining time is approximate and requires a known file size. When several transfers match your filters, **Pause all** and **Resume all** affect just those matches in this profile. Review interruptions individually.

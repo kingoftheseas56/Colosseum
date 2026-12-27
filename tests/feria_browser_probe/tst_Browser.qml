@@ -6434,6 +6434,108 @@ Item {
             // engine request and its result in Downloads instead.
             verify(page.evaluateJavaScript("document.querySelector('a[href=\"/download\"]').click()"))
         }
+        function test_downloadReview_data() {
+            const rows = [{tag: "retry", native: false}]
+            if (Qt.platform.os === "windows") rows.push({tag: "picker", native: true})
+            return rows
+        }
+        function test_downloadReview(data) {
+            const page = webPage("/review-page")
+            const source = Sessions.activeId
+            const owner = deck.downloads
+            const policy = owner.policy
+            const requests = page.browserRequests
+            const prompt = findChild(requests, "feriaBrowserPermissionDialog")
+            const panel = findChild(owner, "feriaBrowserDownloadsPanel")
+            const file = Fixture.downloadRoot + "/review-notice.docm"
+            let choices = 0
+            page.profile.downloadPath = Fixture.downloadRoot
+            verify(page.changeSite(FixtureUrl, FeriaAccount.browserGeneration, {allowMultipleDownloads:true}))
+            verify(!FeriaAccount.browserPreferences.askDownloadLocation)
+            // The server sends plain text with a macro document extension.
+            // Never open an OS dialog or a downloaded file in this test.
+            owner.policy = {
+                downloadReview: function(name, type, url) {
+                    const info = policy.downloadReview(name, type, url)
+                    return Object.assign({}, info, {nativePicker: data.native})
+                },
+                chooseDownloadTarget: function(view, directory, name, url, type) {
+                    if (data.native && view === page && name.startsWith("review-notice")
+                            && policy.downloadReview(name, type, url).review) ++choices
+                    if (choices === 2) return {directory:Fixture.downloadRoot, name:"review-copy.docm"}
+                    return {}
+                },
+                availableDownloadName: function(directory, name, active, explicit) {
+                    return policy.availableDownloadName(directory, name, active, explicit)
+                },
+                canOpenDownload: function(path) { return policy.canOpenDownload(path) }
+            }
+            function choose(other) {
+                const path = other ? "/review-file?other" : "/review-file"
+                verify(js(page, "document.body.innerHTML='<a download href=\"" + path
+                    + "\" style=\"display:block;position:fixed;inset:0\">Review</a>'; true"))
+                waitForRendering(page)
+                mouseClick(page, 155, 110)
+            }
+            function respond(accept) {
+                tryCompare(prompt, "opened", true, 10000)
+                const allow = findChild(prompt.contentItem, "feriaRequestAccept")
+                const cancel = findChild(prompt.contentItem, "feriaRequestCancel")
+                tryCompare(cancel, "activeFocus", true)
+                const warning = findChild(prompt.contentItem, "feriaRequestMessage")
+                verify(!warning.truncated && warning.text.includes("review-notice.docm")
+                       && warning.text.includes(FixtureUrl) && !warning.text.includes("?other"))
+                verify(allow.enabled && allow.text === "Allow once")
+                compare(owner.items.length, 0)
+                compare(FeriaAccount.browserDownloadHistory.length, 0)
+                verify(!Fixture.downloadedContent(file)?.byteLength)
+                compare(policy.availableDownloadName(Fixture.downloadRoot, "review-notice.docm", [], false),
+                        "review-notice.docm")
+                if (!accept) shot("review-download")
+                mouseClick(accept ? allow : cancel)
+                tryCompare(prompt, "visible", false)
+                compare(!!requests.downloadPermit, accept)
+            }
+            try {
+                choose(false)
+                if (data.native) {
+                    tryVerify(() => choices === 1, 10000)
+                    verify(!prompt.opened && !owner.items.length)
+                    compare(FeriaAccount.browserDownloadHistory.length, 0)
+                } else {
+                    respond(false)
+                    choose(false)
+                    respond(true)
+                    webPage("/different-tab")
+                    tryCompare(requests, "downloadPermit", null)
+                    verify(deck.activate(source))
+                    tryCompare(deck, "activeBrowser", page)
+                    choose(true)
+                    respond(true)
+                    // The same name and origin with a different URL still needs approval.
+                    choose(false)
+                    respond(true)
+                    verify(!page.downloadAvailable)
+                    verify(page.evaluateJavaScript("document.querySelector('a').click()"))
+                    tryVerify(() => owner.panelStatus.includes("visible tab"), 10000)
+                    verify(!owner.items.length)
+                    panel.close()
+                    tryCompare(panel, "visible", false)
+                }
+                choose(false)
+                tryVerify(() => owner.items.length === 1 && owner.items[0].persisted, 15000)
+                const path = owner.items[0].path
+                verify(path.endsWith(data.native ? "review-copy.docm" : "review-notice.docm"))
+                verify(!policy.canOpenDownload(path))
+                compare(new Uint8Array(Fixture.downloadedContent(path)).length, 35)
+                compare(FeriaAccount.browserDownloadHistory.length, 1)
+                compare(requests.downloadPermit, null)
+                compare(choices, data.native ? 2 : 0)
+            } finally {
+                owner.policy = Qt.binding(() => deck.policy)
+                page.changeSite(FixtureUrl, FeriaAccount.browserGeneration, {})
+            }
+        }
         function test_downloadBatch() {
             const page = webPage("/batch")
             const owner = deck.downloads

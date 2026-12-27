@@ -28,6 +28,48 @@ private slots:
             Q_RETURN_ARG(bool, repaired), Q_ARG(QObject *, &view));
         QVERIFY(repaired);
     }
+    void reviewDownloadsBeforeWriting() {
+        FeriaBrowserPolicy policy;
+        const QUrl url("https://user@files.example:8443/hidden/name?token=private#id");
+        const auto origin = QStringLiteral("https://files.example:8443");
+        auto review = [&](const QString &name, const QString &type = {}) {
+            return policy.downloadReview(name, type, url);
+        };
+        QVERIFY(review(QString::fromUtf8("봄 阅读 📕.pdf"), "application/octet-stream").isEmpty());
+        QVERIFY(review("summer.guide (1).mp4").isEmpty());
+        for (const auto &name : QStringList{"album.pdf.EXE", "mail.lnk", "game.Jar", "work.docm",
+                                           "music.url", "file.iso", "book.ps1", "book.appimage"}) {
+            const auto item = review(name);
+            QVERIFY2(item.value("review").toBool(), qPrintable(name));
+            QCOMPARE(item.value("name").toString(), name);
+            QCOMPARE(item.value("source").toString(), origin);
+        }
+        const auto disguised = review("note.txt", "application/X-MSDOWNLOAD; charset=utf-8");
+        QVERIFY(disguised.value("review").toBool());
+        QCOMPARE(disguised.value("type").toString(), QStringLiteral("application/x-msdownload"));
+        QCOMPARE(disguised.value("source").toString(), origin);
+        QVERIFY(!disguised.value("nativePicker").toBool()); // no GUI
+        const auto key = disguised.value("resource").toString();
+        QCOMPARE(key.size(), 64);
+        QVERIFY(!key.contains("private"));
+        QUrl other = url;
+        other.setQuery("token=changed");
+        QVERIFY(policy.downloadReview("note.txt", "application/x-msdownload", other)
+                    .value("resource").toString() != key);
+        QCOMPARE(policy.downloadReview("work.msi", {}, QUrl("blob:https://files.example:8443/opaque"))
+                     .value("source").toString(), origin);
+        QVERIFY(policy.downloadReview("work.msi", {}, QUrl("data:,untrusted"))
+                    .value("source").toString().isEmpty());
+        QStringList invalid{"", "..", "name.", "book.pdf ", "book.pdf:backup", "a\\file", "a/file",
+                            "test\n.txt", "report\u202efdp.txt", "\u2066report\u2069.pdf"};
+#ifdef Q_OS_WIN
+        invalid << "LPT1.doc" << "NuL" << "COM\u00b2.mp4" << "Aux .png" << "name?.txt";
+#endif
+        for (const auto &name : invalid) {
+            QVERIFY2(review(name).value("blocked").toBool(), qPrintable(name));
+            QVERIFY(!policy.canOpenDownload(QDir::temp().filePath(name)));
+        }
+    }
     void concurrentDownloadTargets() {
         FeriaBrowserPolicy policy;
         QTemporaryDir dir;

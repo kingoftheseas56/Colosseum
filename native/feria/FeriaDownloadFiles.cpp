@@ -1,5 +1,6 @@
 #include "FeriaBrowserPolicy.h"
 
+#include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -10,12 +11,75 @@
 #include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QScopeGuard>
+#include <QSet>
 
 #ifdef Q_OS_WIN
 #include <QtCore/qt_windows.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #endif
+
+namespace {
+bool validDownloadLeaf(const QString &name)
+{
+    if (name.isEmpty() || name.size() > 255 || name.endsWith('.') || name.back().isSpace()
+        || name.contains('/') || name.contains('\\') || name.contains(':')) return false;
+    for (const QChar c : name) {
+        const auto u = c.unicode();
+        // Reject direction overrides and isolates, not non-Latin titles.
+        if (c.category() == QChar::Other_Control || u == 0x061c || u == 0x200e || u == 0x200f
+            || (u >= 0x2028 && u <= 0x202e) || (u >= 0x2066 && u <= 0x2069)) return false;
+    }
+#ifdef Q_OS_WIN
+    static const QRegularExpression device(QStringLiteral(
+        "^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9\u00b9\u00b2\u00b3])$"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression forbidden(QStringLiteral(R"([<>"|?*])"));
+    if (name.contains(forbidden)) return false;
+    if (device.match(name.section('.', 0, 0).trimmed()).hasMatch()) return false;
+#endif
+    return true;
+}
+
+bool needsDownloadReview(const QString &name, const QString &type)
+{
+    // Local file-type warnings. Neither a scan nor a reputation verdict.
+    static const QSet<QString> extensions{
+        "exe", "com", "scr", "pif", "cpl", "dll", "sys", "msi", "msp", "mst", "msix", "appx",
+        "appinstaller", "msixbundle", "appxbundle", "gadget", "jar", "jnlp", "apk", "aab",
+        "dmg", "pkg", "mpkg", "app", "deb", "rpm", "appimage", "run", "desktop", "flatpak",
+        "iso", "img", "vhd", "vhdx", "bat", "cmd", "ps1", "psm1", "psd1", "sh", "bash", "zsh",
+        "py", "pyw", "pl", "rb", "shb", "sct", "website", "library-ms", "search-ms",
+        "command", "workflow", "scpt", "vbs", "vbe", "js", "mjs", "jse", "wsf", "wsh", "hta",
+        "lnk", "url", "scf", "reg", "inf", "msc", "chm", "crx", "xpi", "docm", "xlsm", "pptm"
+    };
+    static const QSet<QString> mediaTypes{
+        "application/x-msdownload", "application/x-msdos-program", "application/x-msi",
+        "application/vnd.microsoft.portable-executable", "application/x-executable",
+        "application/x-sh", "application/x-shellscript", "application/x-desktop",
+        "application/java-archive", "application/vnd.android.package-archive",
+        "application/x-apple-diskimage", "application/javascript", "text/javascript"
+    };
+    return extensions.contains(QFileInfo(name).suffix().toLower()) || mediaTypes.contains(type);
+}
+} // namespace
+
+QVariantMap FeriaBrowserPolicy::downloadReview(const QString &name, const QString &mediaType, const QUrl &source) const
+{
+    if (!validDownloadLeaf(name)) return {{"blocked", true}};
+    const auto type = mediaType.section(';', 0, 0).trimmed().toLower();
+    if (!needsDownloadReview(name, type)) return {};
+    QUrl origin = source.scheme() == QStringLiteral("blob") ? QUrl(source.path()) : source;
+    if (origin.scheme() != QStringLiteral("http") && origin.scheme() != QStringLiteral("https")) origin.clear();
+    origin = origin.adjusted(QUrl::RemoveUserInfo | QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment);
+    return {{"review", true}, {"name", name}, {"type", type.left(128)},
+            // Bind retries to this resource, including any query, without
+            // keeping a possibly signed URL in the consent prompt.
+            {"resource", QString::fromLatin1(QCryptographicHash::hash(source.toEncoded(), QCryptographicHash::Sha256).toHex())},
+            {"source", origin.toString(QUrl::FullyEncoded)},
+            {"nativePicker", qobject_cast<QGuiApplication *>(QCoreApplication::instance())
+                             && QGuiApplication::platformName() == QStringLiteral("windows")}};
+}
 
 bool FeriaBrowserPolicy::localFileName(const QString &path)
 {
@@ -34,8 +98,7 @@ bool FeriaBrowserPolicy::localFileName(const QString &path)
             || c.direction() == QChar::DirLRO)
             return false;
     }
-    const QString base = QFileInfo(path).fileName();
-    return !base.isEmpty() && !base.endsWith('.') && !base.endsWith(' ');
+    return validDownloadLeaf(QFileInfo(path).fileName());
 }
 
 QString FeriaBrowserPolicy::availableDownloadName(const QString &directory, const QString &name,
@@ -120,7 +183,8 @@ bool FeriaBrowserPolicy::openDownload(const QString &file, bool folder) const
 }
 
 QVariantMap FeriaBrowserPolicy::chooseDownloadTarget(QObject *view, const QString &directory,
-                                                    const QString &name, const QUrl &source)
+                                                    const QString &name, const QUrl &source,
+                                                    const QString &mediaType)
 {
     // WebEngine deletes an unaccepted request when downloadRequested returns.
     // No saved QObject, nested Qt event loop or staging file is needed.
@@ -144,9 +208,24 @@ QVariantMap FeriaBrowserPolicy::chooseDownloadTarget(QObject *view, const QStrin
         FAILED(dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_DONTADDTORECENT
             | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR | FOS_OVERWRITEPROMPT | FOS_NODEREFERENCELINKS)))
         return unavailable;
-    const QString host = QString::fromLatin1(QUrl::toAce(source.host())).left(160);
-    const auto title = (host.isEmpty() ? tr("Save download") : tr("Save download from %1").arg(host)).toStdWString();
-    dialog->SetTitle(title.c_str());
+    const auto safety = downloadReview(name, mediaType, source);
+    if (safety.value("blocked").toBool()) return unavailable;
+    const bool review = safety.value("review").toBool();
+    const QString host = QString::fromLatin1(QUrl::toAce(source.host())).left(256);
+    const auto title = (review ? tr("Review download")
+        : host.isEmpty() ? tr("Save download") : tr("Save download from %1").arg(host)).toStdWString();
+    if (FAILED(dialog->SetTitle(title.c_str()))) return unavailable;
+    if (review) {
+        IFileDialogCustomize *controls = nullptr;
+        if (FAILED(dialog->QueryInterface(IID_PPV_ARGS(&controls)))) return unavailable;
+        const auto releaseControls = qScopeGuard([controls] { controls->Release(); });
+        const auto origin = safety.value("source").toString();
+        const auto note = tr("This file type can run software or change your device. Save only if you trust the source. "
+                             "Feria has not scanned this file.\n%1\n%2")
+                              .arg(origin.isEmpty() ? tr("Page-generated file") : origin, name).toStdWString();
+        if (FAILED(controls->AddText(1, note.c_str()))
+            || FAILED(dialog->SetOkButtonLabel(tr("Save anyway").toStdWString().c_str()))) return unavailable;
+    }
     // Suggest Qt's name. Check for live transfers after the dialog returns.
     const QString leaf = QFileInfo(QDir::fromNativeSeparators(name)).fileName();
     if (!leaf.isEmpty() && !leaf.contains(':') && !leaf.contains(QChar::Null))
@@ -171,6 +250,8 @@ QVariantMap FeriaBrowserPolicy::chooseDownloadTarget(QObject *view, const QStrin
     CoTaskMemFree(raw);
     if (!localFileName(path)) return unavailable;
     const QFileInfo chosen(path);
+    if (!review && needsDownloadReview(chosen.fileName(), {}))
+        return {{"error", tr("Use a filename that does not turn this download into a program.")}};
     if (chosen.isDir() || chosen.isSymLink() || !chosen.absoluteDir().exists()) return unavailable;
     return {{"directory", chosen.absolutePath()}, {"name", chosen.fileName()}};
 #else
@@ -178,6 +259,7 @@ QVariantMap FeriaBrowserPolicy::chooseDownloadTarget(QObject *view, const QStrin
     Q_UNUSED(directory)
     Q_UNUSED(name)
     Q_UNUSED(source)
+    Q_UNUSED(mediaType)
     return unavailable;
 #endif
 }

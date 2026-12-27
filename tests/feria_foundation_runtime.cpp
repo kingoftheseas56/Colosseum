@@ -582,6 +582,14 @@ if (navigator.mediaSession && window.MediaMetadata) {
                         timer->start(125);
                         return;
                     }
+                    if (path == "/review-file" || path == "/review-file?other") {
+                        body = "Plain text download review fixture\n";
+                        socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+                            "Content-Disposition: attachment; filename=review-notice.docm\r\nContent-Length: "
+                            + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+                        socket->disconnectFromHost();
+                        return;
+                    }
                     if (path == "/download") {
                         body = "Colosseum browser download fixture\n";
                         socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
