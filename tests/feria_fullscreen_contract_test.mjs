@@ -153,10 +153,33 @@ test('layer z-order, topbar hiding, full viewport, and sidebar slot contracts ho
     assert.match(feriaWorldSource, /objectName:\s*"feriaWorldTopBar"[\s\S]*?visible:\s*shell\.sharedAccount && shell\.viewState !== "account" && shell\.viewState !== "host"/);
     assert.doesNotMatch(feriaWorldSource, /id:\s*hostView[\s\S]*?anchors\.topMargin:/);
 
-    assert.match(hostSource, /objectName:\s*"feriaSiteSidebarSlot"[\s\S]*?width:\s*0/);
+    const sidebar = hostSource.split('objectName: "feriaSiteSidebarSlot"')[1];
+    const panelWidth = sidebar.match(/\n        width:\s*([^\r\n]+)/)[1];
+    const panelVisible = sidebar.match(/\n        visible:\s*([^\r\n]+)/)[1];
+    function width(webTab, fullScreenActive, showing, maximumWidth = 400) {
+        const ctx = { root: { webTab, fullScreenActive }, showing, preferredWidth: 360, maximumWidth };
+        ctx.visible = runInNewContext(panelVisible, ctx);
+        return runInNewContext(panelWidth, ctx);
+    }
+    assert.equal(width(false, false, true), 0, 'A provider app keeps the full viewport');
+    assert.equal(width(true, true, true), 0, 'Fullscreen playback hides even an open library');
+    assert.equal(width(true, false, false), 0, 'A closed library takes no space');
+    assert.equal(width(true, false, true), 360);
+    assert.equal(width(true, false, true, 260), 260);
     assert.match(hostSource, /objectName:\s*"feriaTopEdgeReveal"[\s\S]*?blocking:\s*false/);
     assert.match(hostSource, /id:\s*browserLoader[\s\S]*?anchors\.fill:\s*browserSlot/);
-    assert.match(hostSource, /readonly property bool toolbarPinned:\s*root\.optionsOpen \|\| navigationBar\.addressOpen/);
+    const pinned = hostSource.match(/readonly property bool toolbarPinned:\s*([\s\S]*?)\s+readonly property bool toolbarShown/)[1];
+    function pins(flags = {}, popupOpen = false) {
+        return runInNewContext('Boolean(' + pinned + ')', {
+            root: flags, navigationBar: { popupOpen }, browserMenu: {}, privacyDialog: {}
+        });
+    }
+    assert.equal(pins(), false, 'Provider toolbar may hide');
+    assert.equal(pins({ webTab: true }), true);
+    assert.equal(pins({ optionsOpen: true }), true);
+    assert.equal(pins({}, true), true, 'The address or history popup keeps the toolbar open');
+    const toolbarSource = readFileSync(new URL('../qml/feria/FeriaBrowserToolbar.qml', import.meta.url), 'utf8');
+    assert.match(toolbarSource, /readonly property bool popupOpen:\s*addressOpen \|\| historyPopup\.visible/);
 });
 test('Feria hides the entire dock in browser fullscreen and restores it on Home', () => {
     const taskbar = mainSource.split(/    Taskbar \{\r?\n        id: taskbar/)[1];

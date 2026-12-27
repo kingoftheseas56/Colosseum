@@ -83,6 +83,31 @@ Item {
             waitForRendering(stage)
             verify(Fixture.captureWindow(stage, name + ".png"))
         }
+        function test_servicesOpensWithFeriaController() {
+            const hostComponent = Qt.createComponent(Qt.resolvedUrl("../../qml/account/AccountCenter.qml"))
+            compare(hostComponent.status, Component.Ready, hostComponent.errorString())
+            const center = createTemporaryObject(hostComponent, stage,
+                {width:stage.width, height:stage.height, feriaEnabled:true, feriaController:world})
+            verify(!!center)
+            const loader = findChild(center, "accountFeriaContent")
+            verify(!!loader && !loader.active)
+            for (let pass = 0; pass < 2; ++pass) {
+                center.open("feria", null, "feria")
+                tryCompare(loader, "status", Loader.Ready)
+                compare(center.activeSection, "feria")
+                compare(loader.item.controller, world)
+                verify(loader.item.embedded && loader.item.servicesOnly)
+                tryCompare(findChild(loader.item, "account-apps-content"), "visible", true)
+                tryCompare(findChild(loader.item, "account-apps-service-region"), "visible", true)
+                verify(world.sharedAccountActive && world.sharedAccountView === loader.item)
+                tryCompare(center, "opacity", 1)
+                if (!pass) shot("feria-services")
+                center.close(false)
+                tryCompare(loader, "active", false)
+                tryCompare(world, "sharedAccountActive", false)
+                tryVerify(() => !world.sharedAccountView)
+            }
+        }
         function test_addressSuggestionsFromStartPage() {
             const first = open("/only-regular")
             tryVerify(() => FeriaAccount.browserHistory.some(row => row.url === FixtureUrl + "/only-regular"))

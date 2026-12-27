@@ -27,10 +27,10 @@ const initialTabs = [
 function fixture(saved = initialTabs, automatic = false) {
     const accountStore = {
         browserTabs: clone(saved), browserPreferences: { restoreTabs: automatic },
-        browserRestoreOffers: [], captured: false,
+        browserRestoreOffers: [], browserGeneration: 1, captured: false,
         captureBrowserRestoreOffers() {
             if (this.captured) return true;
-            this.browserRestoreOffers = clone(this.browserTabs).map((row, i) => ({ ...row, restoreId: 'offer-' + i }));
+            this.browserRestoreOffers = clone(this.browserTabs).map((row, i) => ({ ...row, restoreId: row.restoreId || 'offer-' + i }));
             this.captured = true;
             return true;
         },
@@ -52,8 +52,11 @@ function fixture(saved = initialTabs, automatic = false) {
     const queued = [];
     const context = {
         accountStore, sessions, ready: true, quiescing: false, restoredProfile: false,
+        startupGeneration: -1, startupIds: [], closeQueue: {busy: false}, embeddedConsent: null,
         consentSurface: null, consentPresentation: null,
-        entries: {}, activeEntry: null, closedTabs: [], policy: { storageRoot: "profile-a" },
+        entries: {}, activeEntry: null, closedTabs: [], policy: {
+            storageRoot: "profile-a", canReloadAutomatically(url) { return url.startsWith('https://example.org/'); }
+        },
         message() {},
         // The deck is the native runtime's engine adapter; restore logic only
         // needs it to attach and to refuse commands for these engine-less rows.
@@ -93,12 +96,31 @@ assert.equal(automatic.context.restoreSource.length, 2);
 const profile = fixture();
 profile.accountStore.browserTabs = [{ providerId: "ytmusic", url: "https://example.com/profile-b", title: "Other profile" }];
 profile.accountStore.captured = false;
+profile.accountStore.browserGeneration++;
 const accountConnection = source.indexOf("        target: deck.accountStore");
 runInNewContext(bodyAt(source.indexOf("        function onProfileChanged()", accountConnection)).body, profile.context);
 profile.flush();
 profile.context.restoreTabs();
 assert.deepEqual(profile.sessions.rows.map(row => row.target.url), ["https://example.com/profile-b"],
     "a profile switch replaces the restore source instead of restoring another profile's tabs");
+
+const browser = fixture([
+    { providerId: "browser", restoreId: "a", url: "https://example.org/first", resumeOnOpen: true, selected: true },
+    { providerId: "browser", restoreId: "b", url: "https://example.org/second", resumeOnOpen: true },
+    { providerId: "browser", restoreId: "c", url: "https://example.org/explicit" },
+    { providerId: "browser", restoreId: "d", url: "https://other.invalid/", resumeOnOpen: true },
+    initialTabs[0]
+]);
+browser.accountStore.browserPreferences.browserStartup = 'continue';
+assert.equal(browser.sessions.rows.length, 0, 'Starting Colosseum does not launch browser pages');
+browser.context.closeQueue.busy = true;
+assert.equal(browser.context.launchBrowser(), false, 'Do not replace a close in progress');
+browser.context.closeQueue.busy = false;
+assert.equal(browser.context.launchBrowser(), true);
+assert.deepEqual(browser.sessions.rows.map(row => row.target.restoreId), ['a', 'b']);
+assert.equal(browser.sessions.activeId, browser.sessions.rows[0].id);
+assert.equal(browser.context.startupIds.length, 0, 'A startup consumes the one attempt');
+assert.equal(browser.context.restoreSource.length, 5, 'All offers remain until real navigation succeeds');
 
 const partial = fixture();
 partial.sessions.failedUrl = initialTabs[1].url;

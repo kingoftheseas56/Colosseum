@@ -28,13 +28,13 @@ Rectangle {
         feriaController.accountTab = "apps"
     }
     function releaseFeriaContent() {
-        if (feriaController && ownedFeriaView && feriaController.sharedAccountView === ownedFeriaView) {
-            feriaController.sharedAccountActive = false
-            feriaController.sharedAccountView = null
+        const owner = ownedFeriaView ? ownedFeriaView.controller : null
+        if (owner && owner.sharedAccountView === ownedFeriaView) {
+            owner.sharedAccountActive = false
+            owner.sharedAccountView = null
         }
         ownedFeriaView = null
     }
-    onFeriaControllerChanged: configureFeriaContent()
     Connections {
         target: root.feriaController
         function onAccountTabChanged() {
@@ -559,22 +559,22 @@ Rectangle {
                 objectName: "accountFeriaContent"
                 x: 20; y: 64
                 width: parent.width - 40; height: parent.height - y - 24
-                active: root.visible && root.feriaOnly && root.feriaController !== null
+                readonly property var owner: root.visible && root.feriaOnly ? root.feriaController : null
+                active: false
                 visible: active
-                // String source (desktop-only path) so the Android bundle, which ships no
-                // qml/feria/, never parses PorticoCombinedParityAccountView.qml.
-                source: "../feria/PorticoCombinedParityAccountView.qml"
-                onLoaded: {
-                    item.embedded = true
-                    item.servicesOnly = true
-                    root.configureFeriaContent()
+                // The page requires its controller at construction. A Binding
+                // on the loaded item is too late. Keep the desktop-only URL
+                // lazy so Android never instantiates the omitted Feria tree.
+                onOwnerChanged: {
+                    root.releaseFeriaContent()
+                    active = false
+                    source = ""
+                    if (!owner) return
+                    setSource(Qt.resolvedUrl("../feria/PorticoCombinedParityAccountView.qml"),
+                              { controller: owner, embedded: true, servicesOnly: true })
+                    active = true
                 }
-                onActiveChanged: if (!active) root.releaseFeriaContent()
-                Binding {
-                    target: feriaContent.item
-                    property: "controller"
-                    value: root.feriaController
-                }
+                onLoaded: root.configureFeriaContent()
             }
 
             Text {
