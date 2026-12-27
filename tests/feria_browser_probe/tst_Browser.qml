@@ -4237,6 +4237,13 @@ Item {
             tryVerify(() => page.navigationGeneration > generation && page.documentReady && !page.loading
                 && String(page.url) === FixtureUrl + "/post", 15000)
             verify(page.formSubmission)
+            page.profile.downloadPath = Fixture.downloadRoot
+            verify(page.evaluateJavaScript("const file = document.createElement('a'); file.href='/download'; file.click()"))
+            tryVerify(() => deck.downloads.items.length && deck.downloads.items[0].completed, 15000)
+            deck.downloads.panelOpen = false
+            tryCompare(page, "documentReady", true)
+            verify(page.formSubmission)
+            compare(String(page.url), FixtureUrl + "/post")
             const secret = webPage("/secret", true)
             verify(secret.profile.offTheRecord)
             open("/provider")
@@ -4719,6 +4726,141 @@ Item {
             tryCompare(second, "zoomFactor", 1)
             compare(FeriaAccount.browserSites[FixtureUrl], undefined)
             dialog.close()
+        }
+        function askForDownload(page) {
+            // Following a link can retire the page callback. Observe the
+            // engine request and its result in Downloads instead.
+            verify(page.evaluateJavaScript("document.querySelector('a[href=\"/download\"]').click()"))
+        }
+        function test_downloadBatch() {
+            const page = webPage("/batch")
+            const owner = deck.downloads
+            page.profile.downloadPath = Fixture.downloadRoot
+            const source = Sessions.activeId
+            const copy = JSON.stringify(page.documentResponse)
+            verify(page.documentResponse.type)
+            compare(js(page, "window.sessionMarker=31"), 31)
+            function checkRetainedPage() {
+                compare(Sessions.activeId, source)
+                compare(Sessions.get(source).target.url, FixtureUrl + "/batch")
+                compare(host().currentUrl, FixtureUrl + "/batch")
+                verify(host().loadSucceeded && !host().errorText)
+                verify(deck.entries[source].mainLoadSucceeded)
+                verify(page.documentReady && !page.replacementLoadPending)
+                compare(JSON.stringify(page.documentResponse), copy)
+                compare(js(page, "window.sessionMarker"), 31)
+                verify(!FeriaAccount.browserHistory.some(row => row.url.endsWith("/download")))
+            }
+            // A DOM click does not grant a fresh download.
+            askForDownload(page)
+            tryVerify(() => owner.items.length === 1 && owner.items[0].persisted, 20000)
+            checkRetainedPage()
+            const panel = findChild(owner, "feriaBrowserDownloadsPanel")
+            tryCompare(panel, "opened", true)
+            askForDownload(page)
+            tryVerify(() => owner.panelStatus.includes("Extra download blocked"), 10000)
+            checkRetainedPage()
+            compare(owner.items.length, 1)
+            compare(FeriaAccount.browserDownloadHistory.length, 1)
+            panel.close()
+            tryCompare(panel, "visible", false)
+            waitForRendering(page)
+            mouseClick(page, 290, 220)
+            tryVerify(() => owner.items.length === 2 && owner.items[1].persisted, 20000)
+            tryCompare(panel, "opened", true)
+            panel.close()
+            tryCompare(panel, "visible", false)
+            page.forceActiveFocus()
+            compare(js(page, "document.querySelector('a[href=\"/download\"]').focus();true"), true)
+            keyClick(Qt.Key_Return)
+            tryVerify(() => owner.items.length === 3 && owner.items[2].persisted, 20000)
+            tryCompare(panel, "opened", true)
+            panel.close()
+            tryCompare(panel, "visible", false)
+            verify(!page.downloadAvailable)
+            const dialog = privacy()
+            dialog.showSite()
+            tryCompare(dialog, "opened", true)
+            const allow = findChild(dialog.contentItem, "feriaSite_allowMultipleDownloads")
+            verify(allow && !allow.checked)
+            allow.forceActiveFocus()
+            keyClick(Qt.Key_Space)
+            tryVerify(() => !!FeriaAccount.browserSites[FixtureUrl]?.allowMultipleDownloads)
+            dialog.close()
+            tryCompare(dialog, "visible", false)
+            askForDownload(page)
+            tryVerify(() => owner.items.length === 4 && owner.items[3].persisted, 20000)
+            tryCompare(panel, "opened", true)
+            panel.close()
+            tryCompare(panel, "visible", false)
+            const other = webPage("/another-document")
+            verify(other.siteOptions.allowMultipleDownloads)
+            const secret = webPage("/private", true)
+            verify(!secret.siteOptions.allowMultipleDownloads)
+            verify(page.changeSite(FixtureUrl, FeriaAccount.browserGeneration, {}))
+            verify(!other.siteOptions.allowMultipleDownloads)
+        }
+        function test_downloadFromAddress() {
+            const page = webPage("/first")
+            const owner = deck.downloads
+            page.profile.downloadPath = Fixture.downloadRoot
+            askForDownload(page)
+            tryVerify(() => owner.items.length === 1 && owner.items[0].completed, 15000)
+            const panel = findChild(owner, "feriaBrowserDownloadsPanel")
+            panel.close()
+            tryCompare(panel, "visible", false)
+            verify(!page.downloadAvailable)
+            keyClick(Qt.Key_L, Qt.ControlModifier)
+            tryCompare(address(), "activeFocus", true)
+            address().text = FixtureUrl + "/download"
+            keyClick(Qt.Key_Return)
+            tryVerify(() => owner.items.length === 2 && owner.items[1].completed, 15000)
+            verify(page.documentReady && !page.loading)
+            compare(String(page.url), FixtureUrl + "/first")
+            compare(host().currentUrl, FixtureUrl + "/first")
+            compare(Sessions.get(Sessions.activeId).target.url, FixtureUrl + "/first")
+        }
+        function test_privateTransferStopsWithProfile() {
+            webPage("/regular")
+            const page = webPage("/private-transfer", true)
+            const owner = deck.downloadsFor(null)
+            const id = Sessions.activeId
+            page.profile.downloadPath = Fixture.downloadRoot
+            verify(page.evaluateJavaScript("const file = document.createElement('a'); file.href='/stream-download'; file.click()"))
+            tryVerify(() => owner.items.length && owner.items[0].received > 0, 15000)
+            compare(Fixture.streamingDownloads(), 1)
+            verify(!owner.items[0].finished)
+            owner.panelOpen = false
+            verify(deck.closePage(id))
+            tryVerify(() => !deck.privateProfile, 15000)
+            tryVerify(() => Fixture.streamingDownloads() === 0, 10000)
+            compare(owner.items.length, 0)
+            compare(FeriaAccount.browserDownloadHistory.length, 0)
+        }
+        function test_privateWindowDownload() {
+            const desk = detachedPage("/window-download", true)
+            const page = desk.page
+            const owner = deck.downloadsFor(desk)
+            page.profile.downloadPath = Fixture.downloadRoot
+            waitForRendering(page)
+            mouseClick(page, 290, 220)
+            tryVerify(() => owner.items.length === 1 && owner.items[0].completed, 20000)
+            const panel = findChild(owner, "feriaBrowserDownloadsPanel")
+            tryCompare(panel, "opened", true)
+            compare(owner.windowHost, desk)
+            compare(panel.contentItem.Window.window, desk)
+            verify(owner.items[0].privateDownload)
+            verify(!deck.downloads.items.length)
+            verify(!FeriaAccount.browserDownloadHistory.length)
+            askForDownload(page)
+            tryVerify(() => owner.panelStatus.includes("Extra download blocked"), 10000)
+            compare(owner.items.length, 1)
+            closeWindowPanel(desk, panel)
+            verify(page.changeSite(FixtureUrl, FeriaAccount.browserGeneration, {allowMultipleDownloads:true}))
+            askForDownload(page)
+            tryVerify(() => owner.items.length === 2 && owner.items[1].completed, 20000)
+            compare(FeriaAccount.browserSites[FixtureUrl], undefined)
+            verify(!FeriaAccount.browserDownloadHistory.length)
         }
         function test_downloadToChosenDestination() {
             if (Qt.platform.os !== "windows") skip("Windows destination picker")

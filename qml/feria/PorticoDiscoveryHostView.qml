@@ -1364,15 +1364,18 @@ Item {
         }
         function onCompleted(location, success) {
             root.currentUrl = location
+            const available = success || (!!root.browserItem?.documentReady
+                && !root.browserItem.replacementLoadPending && !root.browserItem.loading
+                && String(root.browserItem.url) === location)
             // Reload and reactivation can restore the same title. In that
             // case the view has no titleChanged signal after onStarted.
-            if (success && root.browserItem) root.pageTitle = root.browserItem.title
+            if (available && root.browserItem) root.pageTitle = root.browserItem.title
             if (root.newWebTab) Qt.callLater(root.focusStart)
             root.loading = false
-            root.loadSucceeded = success
-            root.errorText = success ? "" : (root.retained && root.browserItem?.profile?.securePages
+            root.loadSucceeded = available
+            root.errorText = available ? "" : (root.retained && root.browserItem?.profile?.securePages
                 ? "Could not open the page. HTTPS-only browsing is on." : "Could not open the app. Try Reload.")
-            controller.providerWebViewReady = success
+            controller.providerWebViewReady = available
         }
         function onFailed(reason) {
             root.loading = false

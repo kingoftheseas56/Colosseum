@@ -27,10 +27,12 @@ Item {
         property bool isSavePageDownload: false
         property bool isPaused: false
         property bool isFinished: false
+        property int resumes: 0
+        property string interruptReasonString: "Interrupted by the test"
         function accept() { state = WebEngineDownloadRequest.DownloadInProgress }
         function cancel() { state = WebEngineDownloadRequest.DownloadCancelled; isFinished = true }
         function pause() { isPaused = true }
-        function resume() { isPaused = false }
+        function resume() { ++resumes; isPaused = false }
     }
     QtObject {
         id: metadata
@@ -61,6 +63,14 @@ Item {
         }
         function canOpenDownload(path) { return false }
     }
+    QtObject {
+        id: work
+        property int returned: 0
+        function hasProfile(candidate) { return candidate === profile }
+        function admitProfileWork(candidate, kind) { return candidate === profile && kind === "download" ? 73 : 0 }
+        function workValid(ticket) { return ticket === 73 && returned === 0 }
+        function releaseWork(ticket) { if (ticket === 73) ++returned }
+    }
     Feria.FeriaBrowserDownloads { id: downloads; profile: profile; accountStore: metadata; policy: decisions }
     Feria.FeriaBrowserDownloads { id: privateDownloads; profile: profile; accountStore: metadata; privateBrowsing: true }
     TestCase {
@@ -77,6 +87,9 @@ Item {
         }
         function init() {
             downloads.retire(); privateDownloads.retire()
+            downloads.runtime = null
+            request.resumes = 0
+            work.returned = 0
             request.state = WebEngineDownloadRequest.DownloadRequested
             request.isFinished = false
             request.downloadDirectory = "/fixture"
@@ -136,6 +149,40 @@ Item {
             var count = metadata.attempts
             entry.update()
             compare(metadata.attempts, count, "A completed commit must not replay")
+        }
+        function test_interruptedDownload_data() {
+            return [{tag:"state first", finalFirst:false}, {tag:"finished first", finalFirst:true}]
+        }
+        function test_interruptedDownload(data) {
+            downloads.runtime = work
+            downloads.receive(request)
+            const item = downloads.items[0]
+            compare(item.work, 73)
+            const panel = findChild(downloads, "feriaBrowserDownloadsPanel")
+            tryCompare(panel, "opened", true)
+            tryVerify(() => !!findChild(panel.contentItem, "feriaToggleDownload_0"))
+            const pause = findChild(panel.contentItem, "feriaToggleDownload_0")
+            if (data.finalFirst) request.isFinished = true
+            request.state = WebEngineDownloadRequest.DownloadInterrupted
+            if (!data.finalFirst) {
+                compare(work.returned, 0)
+                compare(metadata.releases, 0)
+                tryCompare(pause, "text", "Resume")
+                verify(pause.visible)
+                mouseClick(pause)
+                compare(request.resumes, 1)
+                request.isFinished = true
+            }
+            tryCompare(pause, "visible", false)
+            compare(work.returned, 1)
+            compare(metadata.releases, 1)
+            compare(metadata.attempts, 0)
+            item.togglePause()
+            item.update()
+            compare(request.resumes, data.finalFirst ? 0 : 1)
+            downloads.retire()
+            compare(work.returned, 1)
+            compare(metadata.releases, 1)
         }
         function test_retirementReleasesFailedCommitGrant() {
             downloads.receive(request)

@@ -289,6 +289,7 @@ Dialog {
                             {key:"hideLocalIPs", label:"Limit WebRTC to public interfaces"},
                             {key:"noCanvasRead", label:"Block sites from reading canvas pixels"},
                             {key:"noPdf", label:"Download PDFs instead of viewing them"},
+                            {key:"allowMultipleDownloads", label:"Allow multiple automatic downloads"},
                             {key:"keepAwake", label:"Keep this site active in the background"},
                             {key:"allowTrackers", label:"Allow blocked resources on this site"}
                         ]

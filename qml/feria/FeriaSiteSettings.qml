@@ -49,7 +49,8 @@ ColumnLayout {
             noScripts: "JavaScript off", noPdf: "Download PDFs", noImages: "Images off",
             hideLocalIPs: "Public WebRTC interfaces", blockPopups: "Popups blocked",
             noCanvasRead: "Canvas reading off",
-            pauseAutoplay: "Autoplay off", allowTrackers: "Resource blocking off"
+            pauseAutoplay: "Autoplay off", allowTrackers: "Resource blocking off",
+            allowMultipleDownloads: "Multiple downloads allowed"
         }
         for (const origin of Object.keys(sites)) {
             const prefs = sites[origin]

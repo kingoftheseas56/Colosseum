@@ -118,6 +118,8 @@ Menu {
         // Dispatch while QtWebEngine's native hit-test context remains current.
         // Edit commands do not run page scripts or guess an editable DOM target.
         contextActive = false
+        if (action === WebEngineView.DownloadLinkToDisk || action === WebEngineView.DownloadImageToDisk
+                || action === WebEngineView.DownloadMediaToDisk) browser.downloadAvailable = true
         browser.triggerWebAction(action)
         close()
     }

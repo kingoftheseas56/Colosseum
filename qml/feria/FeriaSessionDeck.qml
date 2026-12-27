@@ -1188,6 +1188,9 @@ Item {
         entry.browser.cancelMediaResume(true)
         entry.browser.resumePosition = position || 0
         entry.browser.resumeLocator = locator || null
+        // This path accepts a native navigation command. Page scripts and
+        // redirects stay inside WebEngine and cannot use it to rearm.
+        entry.browser.downloadAvailable = true
         entry.browser.sourceUrl = url
         entry.browser.url = url
         return true
@@ -1527,6 +1530,7 @@ Item {
                     // A cancelled/stopped load leaves the previous page
                     // usable: no failure error for its terminal.
                     entry.loadWasStopped = true
+                    entry.mainLoadSucceeded = !!entry.browser?.documentReady
                 }
                 function onCompleted(location, success) {
                     if (entry.retiring) return

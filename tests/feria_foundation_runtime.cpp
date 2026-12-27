@@ -113,6 +113,7 @@ public:
     Q_PROPERTY(QString journey READ journey CONSTANT)
     QString evidenceRoot() const { return qEnvironmentVariable("FERIA_SESSION_EVIDENCE_DIR"); }
     QString downloadRoot() const { return m_temp.filePath("downloads"); }
+    Q_INVOKABLE int streamingDownloads() const { return m_streamingDownloads; }
     // Journey runs (--journey) are whole-process scenarios that end through
     // the application's own exit path instead of the QuickTest teardown.
     QString journey() const { return qEnvironmentVariable("FERIA_JOURNEY"); }
@@ -511,6 +512,25 @@ if (navigator.mediaSession && window.MediaMetadata) {
                         socket->disconnectFromHost();
                         return;
                     }
+                    if (path == "/stream-download") {
+                        // A measured, finite transfer. Stopping a private
+                        // profile must disconnect long before all bytes arrive.
+                        ++m_streamingDownloads;
+                        connect(socket, &QTcpSocket::disconnected, this, [this] { --m_streamingDownloads; });
+                        socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+                            "Content-Disposition: attachment; filename=stream.txt\r\n"
+                            "Content-Length: 2097152\r\nConnection: close\r\n\r\n");
+                        auto *timer = new QTimer(socket);
+                        connect(timer, &QTimer::timeout, socket, [socket, timer, sent = 0]() mutable {
+                            socket->write(QByteArray(8192, 's'));
+                            if (++sent == 256) {
+                                timer->stop();
+                                socket->disconnectFromHost();
+                            }
+                        });
+                        timer->start(125);
+                        return;
+                    }
                     if (path == "/download") {
                         body = "Colosseum browser download fixture\n";
                         socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
@@ -623,6 +643,7 @@ private:
     QTemporaryDir m_temp;
     std::unique_ptr<QTemporaryDir> m_editFolder;
     QTcpServer m_server;
+    int m_streamingDownloads = 0;
     QHash<QByteArray, int> m_routeHits;
     SessionStore *m_sessions = nullptr;
     FeriaAccountStore *m_account = nullptr;

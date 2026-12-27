@@ -109,7 +109,7 @@ bool validSiteOptions(const QVariantMap &options) {
                 || !(zoom >= 0.25 && zoom <= 5.0)) return false;
         } else if (!QStringList{"dark", "noImages", "noScripts", "pauseAutoplay", "blockPopups",
                                "hideLocalIPs", "noAnimation", "noPdf", "keepAwake", "allowTrackers",
-                               "noCanvasRead", "muteSite"}.contains(it.key())
+                               "noCanvasRead", "muteSite", "allowMultipleDownloads"}.contains(it.key())
                    || it->metaType().id() != QMetaType::Bool) {
             return false;
         }

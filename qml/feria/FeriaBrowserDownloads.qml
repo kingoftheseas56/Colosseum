@@ -154,12 +154,38 @@ Item {
         if (!policy.openDownload(path, folder))
             panelStatus = folder ? qsTr("The folder is unavailable.") : qsTr("Couldn’t open this file. Check its folder.")
     }
+    function showReceipt(view, notice) {
+        const fromPage = view && typeof view.allowNextDownload === "function"
+        if (fromPage && (!view.visible || view.suppressed)) return
+        const host = fromPage ? view.Window.window : null
+        const source = host && host.page === view && typeof host.live === "function" ? host : null
+        if (source ? (source.dialogWindow || !source.live() || source.privateMode !== privateBrowsing) : !foreground)
+            return
+        if (panelOpen) {
+            if (notice && source === windowHost) panelStatus = notice
+            return
+        }
+        windowHost = source
+        query = ""
+        unfinishedOnly = false
+        panelStatus = notice
+        panelOpen = true
+    }
     function receive(request) {
         if (!active || choosingDestination) { request.cancel(); return }
         // Unaccepted requests disappear at the end of this signal. Qt resolves
         // collisions in the default folder. An optional Windows picker returns
         // synchronously while a work ticket keeps the original profile alive.
         var view = request.view
+        if (!request.isSavePageDownload && view && typeof view.allowNextDownload === "function"
+                && !view.allowNextDownload()) {
+            request.cancel()
+            if (!view.downloadNoticeSent) {
+                view.downloadNoticeSent = true
+                showReceipt(view, qsTr("Extra download blocked. Allow multiple files in Site information, then try again."))
+            }
+            return
+        }
         var privateDownload = privateBrowsing || !!profile.offTheRecord
         var sessionId = view ? String(view.accountSessionId || "") : ""
         var visitToken = view ? String(view.accountVisitToken || "") : ""
@@ -209,12 +235,7 @@ Item {
         }
         items = items.concat([entry])
         request.accept()
-        if (foreground && !panelOpen) {
-            query = ""
-            unfinishedOnly = false
-            panelStatus = ""
-            panelOpen = true
-        }
+        showReceipt(view, "")
     }
     function retire() {
         var previous = items
@@ -278,7 +299,14 @@ Item {
                 : paused ? qsTr("Paused") : qsTr("Downloading")
             function update() {
                 if (!request) return
-                if (request.state === WebEngineDownloadRequest.DownloadCancelled) { releaseAuthorization(); releaseWork() }
+                // Interrupted requests are resumable only while Qt keeps
+                // isFinished false. Either signal can arrive first.
+                if (request.state === WebEngineDownloadRequest.DownloadCancelled
+                        || (request.state === WebEngineDownloadRequest.DownloadInterrupted && request.isFinished)) {
+                    releaseAuthorization()
+                    releaseWork()
+                    return
+                }
                 if (request.state === WebEngineDownloadRequest.DownloadCompleted && !recorded) {
                     // A profile switch invalidates every grant. Only an ordinary
                     // write failure for the same account can be retried.
@@ -316,7 +344,7 @@ Item {
                 downloadToken = ""
             }
             function togglePause() {
-                if (!request || completed || state === WebEngineDownloadRequest.DownloadCancelled) return
+                if (!request || request.isFinished || completed || state === WebEngineDownloadRequest.DownloadCancelled) return
                 if (paused || state === WebEngineDownloadRequest.DownloadInterrupted) request.resume()
                 else request.pause()
             }
@@ -357,7 +385,9 @@ Item {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         onClosed: {
             root.panelOpen = false
-            root.windowHost = null
+            // A closing host can invalidate presentable. Reparenting here
+            // would change that same binding while it is being evaluated.
+            Qt.callLater(function() { if (root && !root.panelOpen) root.windowHost = null })
             root.query = ""
             root.panelStatus = ""
             root.unfinishedOnly = false
@@ -560,7 +590,8 @@ Item {
                                 onClicked: cell.live.update()
                             }
                             ActionButton {
-                                visible: !!cell.live && !cell.done && cell.live.state !== WebEngineDownloadRequest.DownloadCancelled
+                                objectName: "feriaToggleDownload_" + cell.index
+                                visible: !cell.finished && !cell.done && cell.live.state !== WebEngineDownloadRequest.DownloadCancelled
                                 text: cell.live && (cell.live.paused || cell.interrupted) ? qsTr("Resume") : qsTr("Pause")
                                 onClicked: cell.live.togglePause()
                             }

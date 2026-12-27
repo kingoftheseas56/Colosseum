@@ -522,6 +522,8 @@ WebEngineView {
     property var popups: []
     property bool documentReady: false
     property var documentResponse: ({})
+    property var downloadSource: null
+    property bool loadedFromForm: false
     onDocumentReadyChanged: if (!documentReady) documentResponse = ({})
     property int navigationGeneration: 0
     property bool replacementLoadPending: false
@@ -582,6 +584,32 @@ WebEngineView {
         else delete sites[origin]
         sharedProfile.privateSites = sites
         return true
+    }
+    // Qt must accept or decline a download before downloadRequested returns.
+    // Allow one per tab, then rearm on native page input. A DOM click, a
+    // script-driven navigation or an automatic reload cannot grant another.
+    property bool downloadAvailable: true
+    property bool downloadNoticeSent: false
+    function allowNextDownload() {
+        if (closingSession || clearingSession || rendererLost) return false
+        if (!downloadAvailable && !siteOptions.allowMultipleDownloads) return false
+        downloadAvailable = false
+        downloadNoticeSent = false
+        return true
+    }
+    Item {
+        // Observe the native press without competing with the web view's
+        // own renderer child for a click, drag, selection or touch gesture.
+        anchors.fill: parent
+        z: 2
+        PointHandler {
+            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+            onActiveChanged: if (active && !browser.suppressed) browser.downloadAvailable = true
+        }
+    }
+    Keys.onShortcutOverride: event => {
+        if (!event.isAutoRepeat && !browser.suppressed && (event.key === Qt.Key_Return
+                || event.key === Qt.Key_Enter || event.key === Qt.Key_Space)) downloadAvailable = true
     }
     // An explicit tab mute follows the tab. An exception to a muted site
     // lasts only at this origin, until the user changes the applicable rule.
@@ -685,6 +713,8 @@ WebEngineView {
             stopRequested = false
             ++navigationGeneration
             ++javascriptEpoch
+            downloadSource = documentReady && !replacementLoadPending && !clearingSession && !rendererLost
+                ? documentResponse : null
             replacementLoadPending = true
             documentReady = false
             if (!rendererLost) documentCheck.restart()
@@ -695,6 +725,8 @@ WebEngineView {
             stopRequested = false
             documentCheck.stop()
             rendererLost = false
+            downloadSource = null
+            loadedFromForm = formSubmission
             documentResponse = FeriaBrowserPolicy.documentResponse(info)
             documentReady = true
             applyAppMode()
@@ -719,21 +751,36 @@ WebEngineView {
             // that trails a newer load is superseded and must not overwrite the
             // replacing load's state.
             if (!stopRequested && loading) return
+            // A Content-Disposition response stops the requested navigation,
+            // leaving the original document in place. Keep the generation
+            // barrier for callbacks and don't record a visit to the file.
+            const retained = info.isDownload === true && !stopRequested && !loading && !rendererLost
+                && !discarded && !clearingSession && !!downloadSource
+            // A typed URL may already be visible at LoadStarted. After
+            // conversion to a download the view reports the live URL again.
+            const location = info.isDownload ? String(url) : String(info.url)
             replacementLoadPending = false
-            settleNewestNavigation("cancelled", "load-stopped", "user-stop-requested")
+            settleNewestNavigation("cancelled", "load-stopped",
+                info.isDownload ? "download-requested" : "user-stop-requested")
             stopRequested = false
             ++navigationGeneration
             ++javascriptEpoch
             documentCheck.stop()
-            documentReady = false
+            if (retained) {
+                documentResponse = downloadSource
+                formSubmission = loadedFromForm
+            }
+            downloadSource = null
+            documentReady = retained
             if (clearingSession) { cleanupPoll.stop(); clearingSession = false; localSessionCleared(false) }
             documentLoadUnsuccessful(navigationGeneration, String(info.url))
             // A stopped load is a cancellation, never a successful
             // intended-document load: report false with a distinct stopped
             // signal so the shell keeps the usable-page UX.
-            stopped(String(info.url))
-            completed(String(info.url), false)
+            stopped(location)
+            completed(location, false)
         } else if (info.status === WebEngineView.LoadFailedStatus) {
+            downloadSource = null
             // An older aborted request can trail a newer main-frame start.
             // Preserve that newer load's gate, without treating the abort as success.
             if (!loading || (info.errorCode !== 3 && info.errorCode !== -3))
