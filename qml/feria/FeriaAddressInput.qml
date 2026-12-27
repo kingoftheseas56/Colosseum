@@ -238,6 +238,11 @@ FocusScope {
             }
         }
         Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
+                event.accepted = true
+                root.showMenu(address.cursorRectangle.x, address.height)
+                return
+            }
             if ((event.key === Qt.Key_Right || event.key === Qt.Key_Tab)
                     && event.modifiers === Qt.NoModifier && !address.inputMethodComposing) {
                 if (completionText.visible) {
@@ -325,12 +330,7 @@ FocusScope {
             verticalAlignment: Text.AlignVCenter
             visible: !!text && x + implicitWidth <= address.width - address.rightPadding
         }
-        MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.RightButton
-            onClicked: function(mouse) { addressMenu.popup(mouse.x, mouse.y) }
-        }
-        FeriaMenu {
+        ContextMenu.menu: FeriaMenu {
             id: addressMenu
             objectName: root.prefix + "Menu"
             width: 200

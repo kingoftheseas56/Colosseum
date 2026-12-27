@@ -1121,11 +1121,13 @@ Item {
                 ToolTip.delay: 550
                 ToolTip.text: String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;")
                 onClicked: root.showAddress(false)
-                TapHandler {
-                    acceptedButtons: Qt.RightButton
-                    onTapped: point => navigationBar.addressContext(point.position.x, point.position.y)
+                ContextMenu.onRequested: point => navigationBar.addressContext(point.x, point.y)
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
+                        event.accepted = true
+                        navigationBar.addressContext(12, height)
+                    }
                 }
-                Keys.onMenuPressed: navigationBar.addressContext(12, height)
                 contentItem: Text {
                     text: root.currentUrl
                     textFormat: Text.PlainText

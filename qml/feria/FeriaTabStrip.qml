@@ -333,9 +333,12 @@ GridLayout {
                     && !strip.dragging && !tabs.moving && !picked.visible && !actions.visible && strip.allowHover
                 onHintChanged: if (hint) card.enter(cell); else card.dismiss(cell)
                 onClicked: { picked.clear(); strip.deck.activate(cell.sessionId) }
-                Keys.onMenuPressed: strip.showContext(cell.sessionId, select, 0, select.height)
+                ContextMenu.onRequested: point => strip.showContext(cell.sessionId, select, point.x, point.y)
                 Keys.onPressed: function(event) {
-                    if ((event.key === Qt.Key_Space || event.key === Qt.Key_Return)
+                    if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
+                        event.accepted = true
+                        strip.showContext(cell.sessionId, select, 0, select.height)
+                    } else if ((event.key === Qt.Key_Space || event.key === Qt.Key_Return)
                             && (event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) {
                         picked.pick(cell.sessionId, event.modifiers)
                         event.accepted = true
@@ -411,11 +414,8 @@ GridLayout {
                     onClicked: mouse => picked.pick(cell.sessionId, mouse.modifiers)
                 }
                 TapHandler {
-                    acceptedButtons: Qt.MiddleButton | Qt.RightButton
-                    onTapped: (point, button) => {
-                        if (button === Qt.MiddleButton) strip.deck.closePage(cell.sessionId)
-                        else strip.showContext(cell.sessionId, select, point.position.x, point.position.y)
-                    }
+                    acceptedButtons: Qt.MiddleButton
+                    onTapped: strip.deck.closePage(cell.sessionId)
                 }
             }
             AccountUi.AccountButton {

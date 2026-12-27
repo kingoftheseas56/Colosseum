@@ -231,11 +231,13 @@ Window {
                 Accessible.description: host.compactSite ? "Show the full site address" : "Edit address"
                 Accessible.name: text
                 onClicked: host.editAddress(false)
-                TapHandler {
-                    acceptedButtons: Qt.RightButton
-                    onTapped: point => navigation.addressContext(point.position.x, point.position.y)
+                ContextMenu.onRequested: point => navigation.addressContext(point.x, point.y)
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
+                        event.accepted = true
+                        navigation.addressContext(12, height)
+                    }
                 }
-                Keys.onMenuPressed: navigation.addressContext(12, height)
                 contentItem: Text {
                     text: addressDisplay.text
                     textFormat: Text.PlainText

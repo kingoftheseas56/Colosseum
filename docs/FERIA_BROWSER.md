@@ -32,6 +32,7 @@ The links open the service itself. Examples include [Netflix series](https://www
 | Action | Keys or control |
 | --- | --- |
 | Edit the address | Ctrl+L, Alt+D or F6 |
+| Use the focused control’s menu | Menu or Shift+F10 on a tab, service space, bookmark or address. F10 opens browser options |
 | Search settings | Ctrl+comma in a main browser tab. Ctrl+F while Settings is open |
 | Search even when the term looks like a domain | Ctrl+K or Ctrl+E |
 | Open typed input in a fresh tab | Alt+Enter, or Alt+Shift+Enter in the background |

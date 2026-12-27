@@ -141,7 +141,13 @@ RowLayout {
                 else bar.openRequested(modelData.url, false)
             }
             onActiveFocusChanged: if (activeFocus) list.positionViewAtIndex(index, ListView.Contain)
-            Keys.onMenuPressed: bar.editRequested(modelData)
+            ContextMenu.onRequested: bar.editRequested(modelData)
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
+                    event.accepted = true
+                    bar.editRequested(modelData)
+                }
+            }
             DragHandler {
                 id: drag
                 target: null
@@ -168,11 +174,8 @@ RowLayout {
                 color: theme.gold
             }
             TapHandler {
-                acceptedButtons: Qt.MiddleButton | Qt.RightButton
-                onTapped: (point, button) => {
-                    if (button === Qt.RightButton) bar.editRequested(link.modelData)
-                    else bar.openRequested(link.modelData.url, true)
-                }
+                acceptedButtons: Qt.MiddleButton
+                onTapped: bar.openRequested(link.modelData.url, true)
             }
         }
         Text {
