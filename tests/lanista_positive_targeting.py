@@ -25,7 +25,7 @@ def run():
         refused("under", "TARGET_OBSTRUCTED", "ui-hover")
         refused("cover", "BAD_BUTTON", "ui-hover", button="left")
         assert app._call("ui-hover", target="cover")["movedTo"] == "cover"
-        assert app._call("ui-wait-for", object="cover", prop="hovered", value=True, timeout_ms=2000)["matched"]
+        assert app._call("ui-wait-for", object="hoverState", prop="text", value="inside", timeout_ms=2000)["matched"]
         observe("idle")
         app._call("ui-click", target="cover", button="right")
         observe("context")
@@ -36,6 +36,9 @@ def run():
         choices = [item["handle"] for item in app._call("ui-snapshot")["elements"]
                    if item["objectName"] == "duplicate"]
         assert len(choices) == 2
+        app._call("ui-hover", target=choices[1])
+        assert app._call("ui-wait-for", object="hoverState", prop="text", value="outside", timeout_ms=2000)["matched"]
+        observe("cover")
         app._call("ui-click", target=choices[1])
         observe("picked")
         app._call("ui-snapshot")
