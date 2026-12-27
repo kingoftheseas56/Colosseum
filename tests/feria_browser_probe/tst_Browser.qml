@@ -1624,6 +1624,84 @@ Item {
             tryVerify(() => js(page, "window.progress") === "opening:AbortError", 15000)
             compare(Fixture.siteEditText(), "A note in a quiet room.")
         }
+        function test_domainList() {
+            const page = webPage("/domain-settings")
+            const regular = Sessions.activeId
+            const destination = FixtureUrl.replace("127.0.0.1", "stats.localhost")
+            function resource(view, state) {
+                const path = "/plain-counter-host-list-" + Date.now()
+                js(view, "window.listProbe='loading';fetch(" + JSON.stringify(destination + path)
+                    + ",{mode:'no-cors',cache:'no-store'}).then(()=>window.listProbe='ok',()=>window.listProbe='blocked');true")
+                tryVerify(() => js(view, "window.listProbe") === state, 12000)
+                compare(Fixture.plainRequestsFor(path), state === "ok" ? 1 : 0)
+            }
+            function openPrivacy() {
+                keyClick(Qt.Key_Comma, Qt.ControlModifier)
+                tryCompare(menu(), "opened", true)
+                tool("feriaFindSetting").text = "filter list"
+                tryCompare(tool("feriaBlockTrackers"), "visible", true)
+                waitForRendering(stage)
+            }
+            function press(name) {
+                const control = tool("feria" + name)
+                control.forceActiveFocus()
+                tryCompare(control, "activeFocus", true)
+                keyClick(Qt.Key_Space)
+            }
+            resource(page, "ok")
+            openPrivacy()
+            press("BlockTrackers")
+            const lists = tool("feriaHostList")
+            tryCompare(lists, "visible", true)
+            compare(lists.info.count, 0)
+            const source = Fixture.hostListFile()
+            lists.review(FeriaAccount.browserGeneration - 1, source)
+            verify(!lists.preview)
+            lists.review(FeriaAccount.browserGeneration, source)
+            compare(lists.preview.count, 2)
+            compare(lists.preview.skipped, 1)
+            compare(lists.preview.duplicates, 1)
+            tryCompare(tool("feriaCancelHosts"), "activeFocus", true)
+            waitForRendering(stage)
+            shot("review-host-list")
+            keyClick(Qt.Key_Space)
+            tryCompare(lists, "confirming", false)
+            compare(lists.info.count, 0)
+            lists.review(FeriaAccount.browserGeneration, source)
+            press("ApplyHosts")
+            tryVerify(() => lists.info.count === 2)
+            menu().close()
+            tryCompare(menu(), "visible", false)
+            resource(page, "blocked")
+            compare(FeriaBrowserPolicy.blockedSiteRequests(page).rules[0].rule, "stats.localhost")
+            verify(page.changeSite(FixtureUrl, FeriaAccount.browserGeneration, {allowTrackers:true}))
+            resource(page, "ok")
+            const other = webPage("/domain-private", true)
+            const privateId = Sessions.activeId
+            resource(other, "blocked")
+            compare(FeriaBrowserPolicy.blockedSiteRequests(other).count, 1)
+            verify(deck.activate(regular))
+            tryCompare(deck, "activeBrowser", page)
+            verify(page.changeSite(FixtureUrl, FeriaAccount.browserGeneration, {}))
+            resource(page, "blocked")
+            openPrivacy()
+            press("RemoveHosts")
+            press("CancelHosts")
+            compare(lists.info.count, 2)
+            press("RemoveHosts")
+            press("ApplyHosts")
+            tryVerify(() => lists.info.count === 0)
+            menu().close()
+            tryCompare(menu(), "visible", false)
+            resource(page, "ok")
+            compare(FeriaBrowserPolicy.blockedSiteRequests(page).count, 0)
+            // A hidden page cannot disclose its private profile counters.
+            verify(FeriaBrowserPolicy.blockedSiteRequests(other).count === undefined)
+            verify(deck.activate(privateId))
+            tryCompare(deck, "activeBrowser", other)
+            resource(other, "ok")
+            compare(FeriaBrowserPolicy.blockedSiteRequests(other).count, 0)
+        }
         function test_profileResourceFilter() {
             const regular = open("/filters")
             const page = deck.activeBrowser
@@ -6031,7 +6109,14 @@ Item {
                 tryCompare(menu(), "opened", true)
                 const button = tool("feriaManageSites")
                 button.forceActiveFocus()
+                const prefs = tool("feriaBrowserPreferences")
+                // The first rendered layout can shrink the viewport.
+                // Its focused item is then revealed on the next turn.
                 waitForRendering(stage)
+                tryVerify(() => {
+                    const y = button.mapToItem(prefs, 0, 0).y
+                    return button.activeFocus && button.height > 0 && y >= 0 && y + button.height <= prefs.height
+                })
                 mouseClick(button)
                 tryCompare(menu(), "section", "sites")
                 tryCompare(menu(), "width", stage.width)

@@ -1421,6 +1421,13 @@ Item {
         }
     }
     Connections {
+        target: deck.policy?.reviewHostList ? deck.policy : null
+        function onHostListChanged() {
+            deck.configureFilter(deck.sharedProfile)
+            deck.configureFilter(deck.privateProfile)
+        }
+    }
+    Connections {
         target: deck.policy
         function onStorageRootChanged() { deck.startQuiescence(false) }
         function onRuntimeViewCountChanged() {

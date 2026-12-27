@@ -115,6 +115,14 @@ public:
     Q_PROPERTY(QString journey READ journey CONSTANT)
     QString evidenceRoot() const { return qEnvironmentVariable("FERIA_SESSION_EVIDENCE_DIR"); }
     QString downloadRoot() const { return m_temp.filePath("downloads"); }
+    Q_INVOKABLE QUrl hostListFile() const {
+        QFile file(m_temp.filePath("domains.txt"));
+        if (!file.open(QIODevice::WriteOnly)) return {};
+        file.write("# Local test list\n0.0.0.0 stats.localhost\nstats.localhost\n"
+                   "||ignore.example^\ntelemetry.example\n");
+        file.close();
+        return QUrl::fromLocalFile(file.fileName());
+    }
     Q_INVOKABLE int streamingDownloads() const { return m_streamingDownloads; }
     // Journey runs (--journey) are whole-process scenarios that end through
     // the application's own exit path instead of the QuickTest teardown.

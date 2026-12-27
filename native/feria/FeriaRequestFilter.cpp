@@ -1,11 +1,18 @@
 #include "FeriaBrowserPolicy.h"
 #include "FeriaRequestRules.h"
+#include "FeriaHostList.h"
 
 #include <QtWebEngineQuick/QQuickWebEngineProfile>
 #include <QtWebEngineCore/QWebEngineCookieStore>
 #include <QtWebEngineCore/QWebEngineUrlRequestInterceptor>
 #include <QtWebEngineCore/QWebEngineUrlRequestInfo>
 #include <QCache>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSaveFile>
+#include <QUuid>
+#include <utility>
 #include <QMap>
 #include <QMutex>
 #include <QReadWriteLock>
@@ -60,7 +67,7 @@ public:
     }
 
     bool configure(bool blockTrackers, const QStringList &extra, const QVariantMap &options,
-                   bool securePages, bool noImages, bool noScripts) {
+                   bool securePages, bool noImages, bool noScripts, const QSet<QString> &imported) {
         QSet<QString> exceptions;
         ContentRule images{noImages, {}}, scripts{noScripts, {}};
         for (auto it = options.cbegin(); it != options.cend(); ++it) {
@@ -74,8 +81,9 @@ public:
         m_securePages = securePages;
         m_images = std::move(images);
         m_scripts = std::move(scripts);
-        if (rules != m_blocked) {
+        if (rules != m_blocked || m_imported != imported) {
             m_blocked = std::move(rules);
+            m_imported = imported;
             clearSites();
         }
         m_exceptions = std::move(exceptions);
@@ -112,7 +120,7 @@ public:
         }
         if (m_blocked.isEmpty()) return;
         FeriaRequestRules::Match hit;
-        if (!FeriaRequestRules::matches(m_blocked, m_exceptions, info.firstPartyUrl(), info.requestUrl(), &hit)) return;
+        if (!FeriaRequestRules::matches(m_blocked, m_exceptions, info.firstPartyUrl(), info.requestUrl(), &hit, m_imported)) return;
         info.block(true);
         m_total.fetch_add(1, std::memory_order_relaxed);
         // Count the configured rule, never the requested URL or subdomain.
@@ -122,7 +130,12 @@ public:
             counts = new RuleCounts;
             m_sites.insert(hit.origin, counts);
         }
-        ++(*counts)[hit.rule];
+        // A large imported list must not turn the per-site details into a
+        // second copy of the list. Merge the tail and keep the total exact.
+        if (counts->size() >= 128 && !counts->contains(hit.rule))
+            ++(*counts)[QString()];
+        else
+            ++(*counts)[hit.rule];
     }
     QVariantMap forSite(const QString &origin) {
         RuleCounts copy;
@@ -155,6 +168,7 @@ private:
     ContentRule m_scripts;
     QReadWriteLock m_lock;
     QSet<QString> m_blocked;
+    QSet<QString> m_imported;
     QSet<QString> m_exceptions;
     using RuleCounts = QMap<QString, qulonglong>;
     QMutex m_stats;
@@ -169,6 +183,102 @@ RequestFilter *profileFilter(QQuickWebEngineProfile *profile)
     return dynamic_cast<RequestFilter *>(profile->findChild<QWebEngineUrlRequestInterceptor *>(
         QStringLiteral("feriaProfileRequestFilter"), Qt::FindDirectChildrenOnly));
 }
+}
+
+// Keep large lists out of the frequently rewritten account JSON and out
+// of QML. An installation stores only validated hostnames under this
+// account's browser root. It never reads the original file again.
+void FeriaBrowserPolicy::loadHostList()
+{
+    if (m_hostListLoaded) return;
+    m_hostListLoaded = true;
+    if (m_storageRoot.isEmpty()) return;
+    const auto path = QDir(m_storageRoot).filePath("blocked-hosts.txt");
+    const QFileInfo info(path);
+    if (!info.exists() && !info.isSymLink()) return;
+    QFile file(path);
+    m_hostListInvalid = true;
+    if (!localFileName(path) || info.isSymLink() || !info.isFile()
+        || info.size() > FeriaHostList::maxBytes || !file.open(QIODevice::ReadOnly)) return;
+    auto parsed = FeriaHostList::parse(file.read(FeriaHostList::maxBytes + 1));
+    if (file.error() != QFileDevice::NoError || parsed.hosts.isEmpty() || parsed.skipped) return;
+    m_hostList = std::move(parsed.hosts);
+    m_hostListInvalid = false;
+}
+
+QVariantMap FeriaBrowserPolicy::hostListInfo()
+{
+    loadHostList();
+    return {{"count", int(m_hostList.size())}, {"invalid", m_hostListInvalid},
+            {"revision", QString::number(m_hostRevision)}};
+}
+
+QVariantMap FeriaBrowserPolicy::reviewHostList(const QUrl &url)
+{
+    const QVariantMap unavailable{{"error", tr("Choose a readable, local text file.")}};
+    const QVariantMap tooLarge{{"error", tr("Use a list up to 4 MB with at most 100,000 unique domains.")}};
+    if (m_storageRoot.isEmpty() || !url.isLocalFile() || !url.authority().isEmpty()
+        || url.hasQuery() || url.hasFragment()) return unavailable;
+    const auto path = url.toLocalFile();
+    if (!localFileName(path)) return unavailable;
+    const QFileInfo input(path);
+    QFile file(path);
+    if (!input.isFile() || input.isSymLink() || !file.open(QIODevice::ReadOnly)) return unavailable;
+    if (file.size() > FeriaHostList::maxBytes) return tooLarge;
+    auto parsed = FeriaHostList::parse(file.read(FeriaHostList::maxBytes + 1));
+    if (file.error() != QFileDevice::NoError) return unavailable;
+    if (parsed.tooLarge) return tooLarge;
+    if (parsed.hosts.isEmpty())
+        return {{"error", tr("No domains found. Choose a UTF-8 domain list or HOSTS file.")}};
+    m_pendingHosts = std::move(parsed.hosts);
+    m_pendingReview = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    return {{"token", m_pendingReview}, {"count", int(m_pendingHosts.size())}, {"skipped", parsed.skipped},
+            {"duplicates", parsed.duplicates}, {"examples", parsed.examples.join(", ")}};
+}
+
+void FeriaBrowserPolicy::discardHostListReview(const QString &token)
+{
+    if (token != m_pendingReview) return;
+    m_pendingReview.clear();
+    m_pendingHosts = {};
+}
+
+bool FeriaBrowserPolicy::applyHostList(const QString &token)
+{
+    if (m_storageRoot.isEmpty() || token.isEmpty() || token != m_pendingReview || m_pendingHosts.isEmpty())
+        return false;
+    const auto path = QDir(m_storageRoot).filePath("blocked-hosts.txt");
+    if (!localFileName(path) || QFileInfo(path).isSymLink() || !QDir().mkpath(m_storageRoot)) return false;
+    QByteArray bytes;
+    for (const auto &host : std::as_const(m_pendingHosts)) {
+        if (!bytes.isEmpty()) bytes.append('\n');
+        bytes.append(host.toLatin1());
+    }
+    QSaveFile file(path);
+    if (bytes.size() > FeriaHostList::maxBytes || !file.open(QIODevice::WriteOnly)
+        || file.write(bytes) != bytes.size() || !file.commit()) return false;
+    m_hostList = std::move(m_pendingHosts);
+    m_hostListLoaded = true;
+    m_hostListInvalid = false;
+    m_pendingReview.clear();
+    ++m_hostRevision;
+    emit hostListChanged();
+    return true;
+}
+
+bool FeriaBrowserPolicy::removeHostList(const QString &revision)
+{
+    if (m_storageRoot.isEmpty() || revision != QString::number(m_hostRevision)
+        || (m_hostList.isEmpty() && !m_hostListInvalid)) return false;
+    const auto path = QDir(m_storageRoot).filePath("blocked-hosts.txt");
+    const QFileInfo info(path);
+    if (!localFileName(path) || info.isSymLink() || (info.exists() && !QFile::remove(path))) return false;
+    m_hostList = {};
+    m_hostListInvalid = false;
+    discardHostListReview(m_pendingReview);
+    ++m_hostRevision;
+    emit hostListChanged();
+    return true;
 }
 
 bool FeriaBrowserPolicy::setThirdPartyCookieBlocking(QObject *object, bool blocked, const QVariantMap &origins)
@@ -209,7 +319,9 @@ bool FeriaBrowserPolicy::configureRequestFilter(QObject *object, bool enabled, c
     auto *filter = profileFilter(profile);
     if (!filter && !enabled && !securePages && !noImages && !noScripts && origins.isEmpty()) return true;
     if (!filter) filter = new RequestFilter(profile);
-    const bool attach = filter->configure(enabled, extra, origins, securePages, noImages, noScripts);
+    if (enabled) loadHostList();
+    const bool attach = filter->configure(enabled, extra, origins, securePages, noImages, noScripts,
+                                          enabled ? m_hostList : QSet<QString>{});
     if (filter->attached != attach) {
         profile->setUrlRequestInterceptor(attach ? filter : nullptr);
         filter->attached = attach;

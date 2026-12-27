@@ -15,6 +15,7 @@ class FeriaBrowserPolicy final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QString storageRoot READ storageRoot NOTIFY storageRootChanged)
+    Q_PROPERTY(QVariantMap hostListInfo READ hostListInfo NOTIFY hostListChanged)
     Q_PROPERTY(int runtimeProfileCount READ runtimeProfileCount NOTIFY runtimeProfileCountChanged)
     Q_PROPERTY(int runtimeViewCount READ runtimeViewCount NOTIFY runtimeViewCountChanged)
     // Engine instance lifecycle, outstanding work and the trusted command door.
@@ -31,7 +32,13 @@ public:
         if (path == m_storageRoot) return;
         ++m_storageGeneration;
         m_storageRoot = path;
+        m_hostList = {};
+        m_pendingHosts = {};
+        m_hostListLoaded = m_hostListInvalid = false;
+        m_pendingReview.clear();
+        ++m_hostRevision;
         emit storageRootChanged();
+        emit hostListChanged();
     }
 
     // The runtime is the one tracker of live engine views and profiles; these
@@ -71,6 +78,11 @@ public:
     Q_INVOKABLE bool configureRequestFilter(QObject *profile, bool enabled, const QStringList &extra,
                                              const QVariantMap &origins, bool securePages = false,
                                              bool noImages = false, bool noScripts = false);
+    QVariantMap hostListInfo();
+    Q_INVOKABLE QVariantMap reviewHostList(const QUrl &file);
+    Q_INVOKABLE void discardHostListReview(const QString &token);
+    Q_INVOKABLE bool applyHostList(const QString &token);
+    Q_INVOKABLE bool removeHostList(const QString &revision);
     Q_INVOKABLE QVariantMap pageTransportCounts(QObject *profile) const;
     Q_INVOKABLE qulonglong blockedRequestCount(QObject *profile) const;
     Q_INVOKABLE QVariantMap blockedSiteRequests(QObject *view) const;
@@ -122,11 +134,19 @@ public:
     }
 signals:
     void storageRootChanged();
+    void hostListChanged();
     void runtimeProfileCountChanged();
     void runtimeViewCountChanged();
     void cookiesCleared(int request, bool success);
 private:
     static bool localFileName(const QString &path);
+    void loadHostList();
+    QSet<QString> m_hostList;
+    QSet<QString> m_pendingHosts;
+    QString m_pendingReview;
+    quint64 m_hostRevision = 1;
+    bool m_hostListLoaded = false;
+    bool m_hostListInvalid = false;
     bool m_choosingDownload = false;
     int m_cookieRequest = 0;
     quint64 m_storageGeneration = 0;

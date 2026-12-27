@@ -27,14 +27,31 @@ inline QUrl securePage(const QUrl &page, const QByteArray &method, bool mayRedir
 }
 
 // Plain hostnames only. No arbitrary matcher, script injection or subscription URL.
+inline bool validHost(const QString &host)
+{
+    if (host == u"localhost") return true;
+    if (host.isEmpty() || host.size() > 253) return false;
+    int label = 0;
+    bool dot = false, hyphen = false;
+    for (const auto c : host) {
+        if (c == u'.') {
+            if (!label || hyphen) return false;
+            label = 0;
+            dot = true;
+            continue;
+        }
+        hyphen = c == u'-';
+        if (hyphen ? !label : !((c >= u'a' && c <= u'z') || (c >= u'0' && c <= u'9'))) return false;
+        if (++label > 63) return false;
+    }
+    return dot && label && !hyphen;
+}
+
 inline bool valid(const QStringList &hosts)
 {
     if (hosts.size() > 128) return false;
-    static const QRegularExpression syntax(QStringLiteral(
-        R"(^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$)"));
-    for (const auto &host : hosts) {
-        if (host != "localhost" && (host.size() > 253 || !syntax.match(host).hasMatch())) return false;
-    }
+    for (const auto &host : hosts)
+        if (!validHost(host)) return false;
     return true;
 }
 
@@ -64,14 +81,15 @@ inline QString siteOrigin(const QUrl &top)
 }
 
 inline bool matches(const QSet<QString> &blocked, const QSet<QString> &exceptions,
-                    const QUrl &top, const QUrl &request, Match *hit = nullptr)
+                    const QUrl &top, const QUrl &request, Match *hit = nullptr,
+                    const QSet<QString> &imported = {})
 {
     if ((top.scheme() != "https" && top.scheme() != "http") || top.host().isEmpty()
         || !QStringList{"https", "http", "wss", "ws"}.contains(request.scheme())) return false;
     auto domain = QString::fromLatin1(QUrl::toAce(request.host()));
     if (domain.endsWith('.')) domain.chop(1);
     // Match a whole domain label, never a substring of a longer hostname.
-    while (!domain.isEmpty() && !blocked.contains(domain)) {
+    while (!domain.isEmpty() && !blocked.contains(domain) && !imported.contains(domain)) {
         const auto separator = domain.indexOf('.');
         if (separator < 0) return false;
         domain.remove(0, separator + 1);

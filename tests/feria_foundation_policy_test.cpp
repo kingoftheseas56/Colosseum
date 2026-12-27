@@ -1,6 +1,7 @@
 #include "SessionStore.h"
 #include "feria/FeriaBrowserPolicy.h"
 #include "feria/FeriaRequestRules.h"
+#include "feria/FeriaHostList.h"
 #include "feria/FeriaShareLink.h"
 #include <QtTest>
 #include <QUrlQuery>
@@ -27,6 +28,78 @@ private slots:
         QMetaObject::invokeMethod(&policy, "independentAdoptionAvailable",
             Q_RETURN_ARG(bool, repaired), Q_ARG(QObject *, &view));
         QVERIFY(repaired);
+    }
+    void hostListFormat() {
+        const auto rules = FeriaHostList::parse(
+            "\xef\xbb\xbf# local file\r\n\n"
+            "0.0.0.0 ADS.example ads2.example  # note\r\n"
+            "127.0.0.1 ads.example\n"
+            "::1 second.example\n"
+            "first.example\n"
+            "localhost\n127.0.0.1\n8.8.8.8 invalid.example\n"
+            "bad.example##.element\n||rule.example^\n@@||allow.example^\n"
+            "bad-.example\n*.example.com\nhttps://url.example/path\n");
+        QCOMPARE(rules.hosts, QSet<QString>({"ads.example", "ads2.example", "second.example", "first.example"}));
+        QCOMPARE(rules.duplicates, 1);
+        QCOMPARE(rules.skipped, 9);
+        QCOMPARE(rules.examples.size(), 3);
+        QVERIFY(FeriaHostList::parse(QByteArray(FeriaHostList::maxBytes + 1, 'a')).tooLarge);
+        QVERIFY(FeriaHostList::parse(QByteArray("a.example\n") + char(0xff)).hosts.isEmpty());
+        const QUrl app("https://reading.example:8080");
+        const QUrl tracker("https://log.ads.example/t");
+        FeriaRequestRules::Match hit;
+        QVERIFY(FeriaRequestRules::matches({}, {}, app, tracker, &hit, rules.hosts));
+        QCOMPARE(hit.rule, QStringLiteral("ads.example"));
+        QVERIFY(!FeriaRequestRules::matches({}, {"https://reading.example:8080"}, app, tracker, nullptr, rules.hosts));
+        QVERIFY(!FeriaRequestRules::matches({}, {}, tracker, tracker, nullptr, rules.hosts));
+        QVERIFY(!FeriaRequestRules::matches({}, {}, app, QUrl("https://notads.example"), nullptr, rules.hosts));
+    }
+    void hostListOwnership() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto root = dir.filePath("account");
+        const auto source = dir.filePath("source.txt");
+        const auto list = QUrl::fromLocalFile(source);
+        QFile input(source);
+        QVERIFY(input.open(QIODevice::WriteOnly));
+        input.write("one.example\ntwo.example\n");
+        input.close();
+        FeriaBrowserPolicy policy;
+        policy.setStorageRoot(root);
+        QVERIFY(!policy.reviewHostList(QUrl("https://example.org/list.txt")).contains("token"));
+        QVERIFY(!policy.reviewHostList(QUrl("file://server/share/list.txt")).contains("token"));
+        const auto stale = policy.reviewHostList(list).value("token").toString();
+        QVERIFY(!stale.isEmpty());
+        QCOMPARE(policy.hostListInfo().value("count").toInt(), 0);
+        policy.setStorageRoot(dir.filePath("different"));
+        QVERIFY(!policy.applyHostList(stale));
+        policy.setStorageRoot(root);
+        const auto cancelled = policy.reviewHostList(list).value("token").toString();
+        policy.discardHostListReview(cancelled);
+        QVERIFY(!policy.applyHostList(cancelled));
+        const auto old = policy.reviewHostList(list).value("token").toString();
+        const auto accepted = policy.reviewHostList(list).value("token").toString();
+        QVERIFY(!policy.applyHostList(old));
+        // Only apply the domains actually reviewed, even if the input changes.
+        QVERIFY(input.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        input.write("three.example\n");
+        input.close();
+        QVERIFY(policy.applyHostList(accepted));
+        QVERIFY(!policy.applyHostList(accepted));
+        QCOMPARE(policy.hostListInfo().value("count").toInt(), 2);
+        const auto version = policy.hostListInfo().value("revision").toString();
+        const auto next = policy.reviewHostList(list).value("token").toString();
+        QVERIFY(policy.applyHostList(next));
+        QVERIFY(!policy.removeHostList(version));
+        FeriaBrowserPolicy restart;
+        restart.setStorageRoot(root);
+        const auto stored = restart.hostListInfo();
+        QCOMPARE(stored.value("count").toInt(), 1);
+        QVERIFY(!stored.value("invalid").toBool());
+        QVERIFY(restart.removeHostList(stored.value("revision").toString()));
+        QCOMPARE(restart.hostListInfo().value("count").toInt(), 0);
+        QVERIFY(input.open(QIODevice::ReadOnly));
+        QCOMPARE(input.readAll(), QByteArray("three.example\n"));
     }
     void reviewDownloadsBeforeWriting() {
         FeriaBrowserPolicy policy;

@@ -310,7 +310,7 @@ Dialog {
                                 Layout.fillWidth: true
                                 LabelText {
                                     objectName: "feriaBlockedRule_" + hit.index
-                                    text: hit.modelData.rule
+                                    text: hit.modelData.rule || qsTr("Other matching rules")
                                     wrapMode: Text.WrapAnywhere
                                 }
                                 LabelText {

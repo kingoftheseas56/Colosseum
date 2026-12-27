@@ -320,7 +320,7 @@ Flickable {
         Topic {
             id: privacyTopic
             title: "Privacy and security"
-            keywords: "block third party cookies cross site delete erase browsing data downloads cache history trackers ads advertising permissions hosts https only private secure connections geolocation location camera microphone javascript popup"
+            keywords: "block third party cookies cross site delete erase browsing data downloads cache history trackers ads advertising permissions hosts import filter list https only private secure connections geolocation location camera microphone javascript popup"
             targets: [manageSites, strictPages, trackerBlocking, hostField, thirdParty, clearData]
             ActionButton {
                 id: manageSites
@@ -387,6 +387,97 @@ Flickable {
                     objectName: "feriaSaveBlockedHosts"
                     text: "Save"
                     onClicked: hostField.saveHosts()
+                }
+            }
+            ColumnLayout {
+                id: lists
+                objectName: "feriaHostList"
+                readonly property var policy: typeof FeriaBrowserPolicy !== "undefined" ? FeriaBrowserPolicy : null
+                visible: settings.webSettings && trackerBlocking.checked && !!policy?.reviewHostList
+                Layout.fillWidth: true
+                readonly property var info: visible ? policy.hostListInfo : ({count:0})
+                property var preview: null
+                property string removing: ""
+                property int fileGeneration: -1
+                readonly property bool confirming: !!preview || !!removing
+                readonly property bool current: visible && settings.visible && !!settings.accountStore
+                    && settings.generation === settings.accountStore.browserGeneration
+                function cancel() {
+                    if (preview?.token && policy) policy.discardHostListReview(preview.token)
+                    preview = null
+                    removing = ""
+                    fileGeneration = -1
+                    if (current) chooseList.forceActiveFocus()
+                }
+                function review(stamp, url) {
+                    if (!current || stamp !== settings.generation) return
+                    cancel()
+                    const result = policy.reviewHostList(url)
+                    if (!result.token) { settings.message(result.error); return }
+                    preview = result
+                    cancelList.forceActiveFocus()
+                }
+                function save() {
+                    if (!current || !confirming) return
+                    const deleting = !!removing
+                    const ok = deleting ? policy.removeHostList(removing) : policy.applyHostList(preview.token)
+                    cancel()
+                    settings.message(ok ? (deleting ? "List removed. Reload open pages." : "List applied. Reload open pages.")
+                        : "Could not update this list. Check the current settings and try again.")
+                }
+                onCurrentChanged: if (!current) { cancel(); listPicker?.close() }
+                Dialogs.FileDialog {
+                    id: listPicker
+                    title: "Choose a local domain list or HOSTS file"
+                    nameFilters: ["Domain lists (*.txt *.hosts hosts)", "All files (*)"]
+                    onAccepted: lists.review(lists.fileGeneration, selectedFile)
+                    onRejected: lists.fileGeneration = -1
+                }
+                LabelText {
+                    objectName: "feriaHostListStatus"
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: lists.preview
+                        ? (lists.info.count ? "Replace your list with " : "Use ") + lists.preview.count
+                            + (lists.preview.count === 1 ? " domain?" : " domains?")
+                            + "   ·   " + lists.preview.skipped + " skipped   ·   "
+                            + lists.preview.duplicates + " repeated\n" + lists.preview.examples
+                        : lists.removing ? "Remove this account’s imported domains? The original file stays on disk."
+                        : lists.info.invalid ? "Could not read the saved list. Replace or remove it."
+                        : lists.info.count ? "Imported domains  ·  " + lists.info.count
+                        : "Import one domain per line or a local HOSTS file."
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    ActionButton {
+                        id: chooseList
+                        objectName: "feriaImportHosts"
+                        visible: !lists.confirming
+                        text: lists.info.count ? "Replace list…" : "Import list…"
+                        onClicked: {
+                            lists.fileGeneration = settings.generation
+                            listPicker.open()
+                        }
+                    }
+                    ActionButton {
+                        objectName: "feriaRemoveHosts"
+                        visible: !lists.confirming && (lists.info.count > 0 || !!lists.info.invalid)
+                        text: "Remove list"
+                        onClicked: { lists.removing = lists.info.revision; cancelList.forceActiveFocus() }
+                    }
+                    ActionButton {
+                        id: cancelList
+                        objectName: "feriaCancelHosts"
+                        visible: lists.confirming
+                        text: "Cancel"
+                        onClicked: lists.cancel()
+                    }
+                    ActionButton {
+                        objectName: "feriaApplyHosts"
+                        visible: lists.confirming
+                        text: lists.removing ? "Remove" : "Use list"
+                        onClicked: lists.save()
+                    }
                 }
             }
             Toggle {
