@@ -123,6 +123,7 @@ signals:
     void changed();
     void profileChanged();
     void browserSitesChanged();
+    void browserDataRemoved();
     void browserBookmarksChanged();
     void savedBrowserGroupsChanged();
     void browserPreferencesChanged();

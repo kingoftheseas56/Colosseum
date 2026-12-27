@@ -20,6 +20,17 @@ Dialog {
     property bool modified: false
     property bool pendingCache: false
     property bool cookieRequested: false
+    property var resourceCounts: ({})
+    property bool showingRules: false
+    readonly property bool filtering: !!(valid && site && browser.profile?.filterActive
+        && deck.policy?.blockedSiteRequests)
+    function refreshRules() {
+        resourceCounts = filtering ? deck.policy.blockedSiteRequests(browser) : ({})
+    }
+    onFilteringChanged: {
+        showingRules = false
+        if (visible) refreshRules()
+    }
     property var cookieList: null
     readonly property bool reviewing: !!cookieList || storage.active
     property int cookieGeneration: -1
@@ -58,6 +69,8 @@ Dialog {
         storage.stop()
         finishCookieReview()
         permissions = []
+        resourceCounts = ({})
+        showingRules = false
         pendingCache = false
         notice = ""
     }
@@ -85,6 +98,8 @@ Dialog {
         cookieRequested = false
         if (!valid) return
         refreshPermissions()
+        showingRules = false
+        refreshRules()
         open()
         scroll.contentY = 0
     }
@@ -257,6 +272,68 @@ Dialog {
                             onClicked: storage.review()
                         }
                     }
+                    ColumnLayout {
+                        visible: panel.filtering
+                        Layout.fillWidth: true
+                        spacing: 3
+                        RowLayout {
+                            Layout.fillWidth: true
+                            LabelText {
+                                objectName: "feriaBlockedCount"
+                                text: panel.resourceCounts.count === undefined ? "No blocking details available"
+                                    : "Blocked requests here  ·  " + panel.resourceCounts.count
+                                color: panel.resourceCounts.count ? theme.gold : theme.inkDim
+                            }
+                            ActionButton {
+                                objectName: "feriaShowBlockedHosts"
+                                variant: "link"
+                                text: panel.showingRules ? "Hide details" : "Details"
+                                onClicked: {
+                                    panel.showingRules = !panel.showingRules
+                                    if (panel.showingRules) panel.refreshRules()
+                                }
+                            }
+                        }
+                        LabelText {
+                            visible: panel.showingRules
+                            color: theme.inkDim
+                            text: "Recent matches across tabs at this address in the current profile. Each entry names the blocking rule."
+                        }
+                        Repeater {
+                            model: panel.showingRules ? panel.resourceCounts.rules || [] : []
+                            delegate: RowLayout {
+                                id: hit
+                                required property var modelData
+                                required property int index
+                                Layout.fillWidth: true
+                                LabelText {
+                                    objectName: "feriaBlockedRule_" + hit.index
+                                    text: hit.modelData.rule
+                                    wrapMode: Text.WrapAnywhere
+                                }
+                                LabelText {
+                                    Layout.fillWidth: false
+                                    text: String(hit.modelData.blocked)
+                                    color: theme.inkDim
+                                }
+                            }
+                        }
+                        ActionButton {
+                            objectName: "feriaRefreshBlockedHosts"
+                            visible: panel.showingRules
+                            Layout.leftMargin: 4
+                            Layout.topMargin: 3
+                            variant: "link"
+                            text: "Check again"
+                            onClicked: panel.refreshRules()
+                        }
+                        FeriaBrowserCheckBox {
+                            objectName: "feriaSite_allowTrackers"
+                            text: "Allow blocked resources on this site"
+                            checked: !!panel.browser?.siteOptions?.allowTrackers
+                            onClicked: panel.toggle("allowTrackers")
+                        }
+                    }
                     RowLayout {
                         Layout.fillWidth: true
                         LabelText { text: "Sound"; Layout.preferredWidth: 96 }
@@ -290,13 +367,11 @@ Dialog {
                             {key:"noCanvasRead", label:"Block sites from reading canvas pixels"},
                             {key:"noPdf", label:"Download PDFs instead of viewing them"},
                             {key:"allowMultipleDownloads", label:"Allow multiple automatic downloads"},
-                            {key:"keepAwake", label:"Keep this site active in the background"},
-                            {key:"allowTrackers", label:"Allow blocked resources on this site"}
+                            {key:"keepAwake", label:"Keep this site active in the background"}
                         ]
                         delegate: FeriaBrowserCheckBox {
                             required property var modelData
                             objectName: "feriaSite_" + modelData.key
-                            visible: modelData.key !== "allowTrackers" || !!(panel.browser && panel.browser.profile.filterActive)
                             text: modelData.label
                             checked: !!(panel.browser && panel.browser.siteOptions && panel.browser.siteOptions[modelData.key])
                             onClicked: panel.toggle(modelData.key)

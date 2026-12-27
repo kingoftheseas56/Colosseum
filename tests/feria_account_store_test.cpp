@@ -291,15 +291,19 @@ int main(int argc, char **argv) {
               settings.browserPreferences().value("siteLanguages") == "te-IN,hi,en-US" &&
               !settings.setBrowserDownloadFolder(generation, QUrl()) &&
               settings.setBrowserDownloadFolder(settings.browserGeneration(), QUrl()), "Preferences survive reload with generation guard");
+        int pruned = 0;
+        QObject::connect(&settings, &FeriaAccountStore::browserDataRemoved, &settings, [&pruned] { ++pruned; });
         check(!settings.clearBrowsingData(generation, 0, true, true, true), "reject stale clear");
         const auto current = settings.browserGeneration();
         const auto token = settings.beginSessionVisit("tab", {{"pk", "browser"}});
         check(settings.recordBrowserVisit("tab", token, origin, "Browser", 1), "record regular web visit");
         check(settings.setBrowserBookmark(origin, "Saved", true), "add bookmark");
         check(!settings.clearBrowsingData(current, 1, false, false, true), "no untimed data on timed clear");
-        check(settings.clearBrowsingData(current, 1, true, false, false), "clear last hour");
+        check(settings.clearBrowsingData(current, 0, false, true, false) && !pruned,
+              "No reset of resource counts on a failed clear or a download list change");
+        check(settings.clearBrowsingData(current, 1, true, false, false) && pruned == 1, "clear last hour");
         check(settings.browserHistory().isEmpty() && settings.browserSites().size() == 1, "only history cleared");
-        check(settings.clearBrowsingData(current, 0, false, false, true), "reset sites");
+        check(settings.clearBrowsingData(current, 0, false, false, true) && pruned == 2, "reset sites");
         check(settings.browserSites().isEmpty() && settings.isBrowserBookmarked(origin), "preserve bookmarks");
     }
     FeriaAccountStore recovery;

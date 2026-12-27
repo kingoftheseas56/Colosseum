@@ -48,8 +48,23 @@ inline QSet<QString> rules(const QStringList &extra)
     return result;
 }
 
+struct Match {
+    QString origin;
+    QString rule;
+};
+
+inline QString siteOrigin(const QUrl &top)
+{
+    if (!top.isValid() || (top.scheme() != "https" && top.scheme() != "http") || top.host().isEmpty()) return {};
+    QUrl origin;
+    origin.setScheme(top.scheme());
+    origin.setHost(top.host());
+    if (top.port() != (top.scheme() == "https" ? 443 : 80)) origin.setPort(top.port());
+    return origin.toString(QUrl::FullyEncoded);
+}
+
 inline bool matches(const QSet<QString> &blocked, const QSet<QString> &exceptions,
-                    const QUrl &top, const QUrl &request)
+                    const QUrl &top, const QUrl &request, Match *hit = nullptr)
 {
     if ((top.scheme() != "https" && top.scheme() != "http") || top.host().isEmpty()
         || !QStringList{"https", "http", "wss", "ws"}.contains(request.scheme())) return false;
@@ -65,11 +80,9 @@ inline bool matches(const QSet<QString> &blocked, const QSet<QString> &exception
     auto first = QString::fromLatin1(QUrl::toAce(top.host()));
     if (first.endsWith('.')) first.chop(1);
     if (first == domain || first.endsWith('.' + domain)) return false;
-    if (exceptions.isEmpty()) return true;
-    QUrl origin;
-    origin.setScheme(top.scheme());
-    origin.setHost(top.host());
-    if (top.port() != (top.scheme() == "https" ? 443 : 80)) origin.setPort(top.port());
-    return !exceptions.contains(origin.toString(QUrl::FullyEncoded));
+    const auto origin = siteOrigin(top);
+    if (origin.isEmpty() || exceptions.contains(origin)) return false;
+    if (hit) *hit = {origin, domain};
+    return true;
 }
 } // namespace FeriaRequestRules

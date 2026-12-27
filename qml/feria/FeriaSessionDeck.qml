@@ -1226,6 +1226,10 @@ Item {
             deck.configureProfile(deck.privateProfile)
         }
         function onBrowserSitesChanged() { deck.configureFilter(deck.sharedProfile) }
+        function onBrowserDataRemoved() {
+            if (deck.sharedProfile && deck.policy?.clearBlockedSites)
+                deck.policy.clearBlockedSites(deck.sharedProfile)
+        }
         function onProfileChanged() {
             snapshotTimer.stop()
             deck.startupIds = []

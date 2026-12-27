@@ -68,6 +68,8 @@ public:
                                              const QVariantMap &origins, bool securePages = false);
     Q_INVOKABLE QVariantMap pageTransportCounts(QObject *profile) const;
     Q_INVOKABLE qulonglong blockedRequestCount(QObject *profile) const;
+    Q_INVOKABLE QVariantMap blockedSiteRequests(QObject *view) const;
+    Q_INVOKABLE void clearBlockedSites(QObject *profile) const;
     Q_INVOKABLE bool requestCookieDeletion(QObject *profile);
     Q_INVOKABLE QObject *reviewSiteCookies(QObject *view) const;
     Q_INVOKABLE QStringList spellDictionaries() const;

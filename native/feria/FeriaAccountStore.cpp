@@ -88,16 +88,7 @@ bool knownBrowserProvider(const QString &provider) {
 }
 
 QString siteOrigin(const QString &address) {
-    const QUrl url(address, QUrl::StrictMode);
-    const bool tls = url.scheme() == "https";
-    if (!url.isValid() || (!tls && url.scheme() != "http") || url.host().isEmpty()) return {};
-    QUrl origin;
-    origin.setScheme(url.scheme());
-    origin.setHost(url.host());
-    if (url.port() != (tls ? 443 : 80)) origin.setPort(url.port());
-    // Use the ASCII hostname for the key and permission display. Never store
-    // paths, embedded credentials, query strings or fragments as settings.
-    return origin.toString(QUrl::FullyEncoded);
+    return FeriaRequestRules::siteOrigin(QUrl(address, QUrl::StrictMode));
 }
 
 bool validSiteOptions(const QVariantMap &options) {
@@ -794,7 +785,11 @@ bool FeriaAccountStore::removeBrowserHistoryEntry(int generation, const QString 
     for (qsizetype i = rows.size(); i-- > 0;)
         if (rows.at(i).toMap().value("url").toString() == url) rows.removeAt(i);
     if (rows.size() == before) return false;
-    auto state = m_state; state.insert("browserHistory", rows); return commit(state);
+    auto state = m_state;
+    state.insert("browserHistory", rows);
+    if (!commit(state)) return false;
+    emit browserDataRemoved();
+    return true;
 }
 
 bool FeriaAccountStore::removeBrowserHistoryEntries(int generation, const QVariantList &selection) {
@@ -823,12 +818,14 @@ bool FeriaAccountStore::removeBrowserHistoryEntries(int generation, const QVaria
     if (!pending.isEmpty()) return false;
     auto state = m_state;
     state.insert("browserHistory", kept);
-    return commit(state);
+    if (!commit(state)) return false;
+    emit browserDataRemoved();
+    return true;
 }
 
 bool FeriaAccountStore::clearBrowserHistory(int generation) {
     if (generation && generation != m_generation) return false;
-    auto state = m_state; state.insert("browserHistory", QVariantList{}); return commit(state);
+    return clearBrowsingData(m_generation, 0, true, false, false);
 }
 
 QVariantList FeriaAccountStore::browserSearchEngines() const {
@@ -951,6 +948,7 @@ bool FeriaAccountStore::clearBrowsingData(int generation, int hours, bool histor
     if (sites) state.remove("browserSites");
     if (!commit(state)) return false;
     if (sites) emit browserSitesChanged();
+    if (history || sites) emit browserDataRemoved();
     return true;
 }
 

@@ -120,6 +120,15 @@ private slots:
         const QUrl page("https://book.example.org/read");
         const QUrl beacon("https://img.metrics.example/collect");
         const auto rules = FeriaRequestRules::rules({"metrics.example"});
+        FeriaRequestRules::Match hit;
+        QVERIFY(FeriaRequestRules::matches(rules, {},
+            QUrl("https://id@book.example.org:443/read?page=12#local"),
+            QUrl("https://account.img.metrics.example/collect?visitor=secret"), &hit));
+        QCOMPARE(hit.origin, QString("https://book.example.org"));
+        QCOMPARE(hit.rule, QString("metrics.example"));
+        QCOMPARE(FeriaRequestRules::siteOrigin(QUrl("http://[::1]:8231/main")), QString("http://[::1]:8231"));
+        QVERIFY(FeriaRequestRules::siteOrigin(QUrl("file:///Users/Reader")).isEmpty());
+        QVERIFY(FeriaRequestRules::siteOrigin(QUrl("data:text/plain,hello")).isEmpty());
         QVERIFY(FeriaRequestRules::matches(rules, {}, page, beacon));
         QVERIFY(FeriaRequestRules::matches(rules, {}, page, QUrl("https://analytics.google-analytics.com/g")));
         QVERIFY(!FeriaRequestRules::matches(rules, {}, page, QUrl("https://notmetrics.example/g")));
@@ -133,6 +142,8 @@ private slots:
         FeriaBrowserPolicy policy;
         QObject other;
         QVERIFY(!policy.configureRequestFilter(&other, true, {}, {}));
+        QVERIFY(policy.blockedSiteRequests(&other).isEmpty());
+        policy.clearBlockedSites(nullptr);
         QCOMPARE(policy.blockedRequestCount(&other), 0ULL);
     }
     void searchEscaping() {
