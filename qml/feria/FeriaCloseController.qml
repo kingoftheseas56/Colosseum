@@ -9,6 +9,7 @@ Item {
     required property var sessions
     required property string sessionId
     property bool retirementAllowed: true
+    property var windowQueue: null
     property var identity: null
     property string attempt: ""
     property var consent: null
@@ -255,6 +256,7 @@ Item {
         }
         var key = identity, token = attempt
         var descriptor = {url: String(browser.url), title: browser.title}
+        if (windowQueue && !browser.formSubmission) Object.assign(descriptor, windowQueue.windowPosition(sessionId))
         const advance = nextTabId && sessions.activeId === sessionId
         engineClosed = true
         clearLocal()

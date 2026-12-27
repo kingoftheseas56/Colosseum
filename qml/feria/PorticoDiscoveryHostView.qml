@@ -295,13 +295,23 @@ Item {
         }
         focusApp()
     }
+    function selectTabByKey(id) {
+        const deck = root.controller.browserDeck
+        if (!root.browserShortcuts || !deck || !deck.presentTab(id)) return
+        Qt.callLater(function() {
+            if (root.controller.hostSessionId !== id || !root.embeddedTools || !root.browserShortcuts
+                    || root.optionsOpen || navigationBar.popupOpen || root.pageTools?.findOpen) return
+            if (root.newWebTab) root.focusStart()
+            else root.focusApp()
+        })
+    }
     function cycleBrowserTab(step) {
         var deck = root.controller.browserDeck
         if (!deck) return
         var records = tabStrip.records
         if (!records.length) return
         var current = records.findIndex(function(record) { return record.id === deck.sessions.activeId })
-        deck.activate(records[(current + step + records.length) % records.length].id)
+        selectTabByKey(records[(current + step + records.length) % records.length].id)
     }
     Shortcut {
         sequence: "Ctrl+T"
@@ -332,7 +342,7 @@ Item {
                 onActivated: {
                     const records = tabStrip.records
                     const target = records[index === 8 ? records.length - 1 : index]
-                    if (target) root.controller.browserDeck.activate(target.id)
+                    if (target) root.selectTabByKey(target.id)
                 }
             }
         }
@@ -1010,6 +1020,7 @@ Item {
             }
             FeriaBrowserToolbar {
                 id: navigationBar
+                addressTabs: addressOpen && root.browserShortcuts ? tabStrip.records : null
                 commands: root.webTab ? quickCommands : null
                 compact: strip.width < 720
                 Layout.preferredWidth: implicitWidth
@@ -1031,7 +1042,7 @@ Item {
                 deck: root.retained ? root.controller.browserDeck : null
                 onAddressAccepted: function(address) { root.navigate(address) }
                 onNewTabRequested: (address, foreground) => root.openAddressInTab(address, foreground)
-                onTabRequested: function(id) { if (deck) deck.presentTab(id) }
+                onTabRequested: id => root.selectTabByKey(id)
                 onEditingCancelled: root.focusApp()
                 onAddressEditingStarted: if (root.pageTools) root.pageTools.closeFind(false)
                 onFindRequested: if (root.pageTools) root.pageTools.openFind()

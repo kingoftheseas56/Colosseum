@@ -12,6 +12,7 @@
     "qml/feria/FeriaBrowserDownloads.qml",
     "qml/feria/FeriaBrowserMenu.qml",
     "qml/feria/FeriaBrowserToolbar.qml",
+    "qml/feria/FeriaCloseController.qml",
     "qml/feria/FeriaDesktopHost.qml",
     "qml/feria/FeriaHistoryPage.qml",
     "qml/feria/FeriaQuickCommands.qml",
@@ -131,6 +132,22 @@
     {"cmd":"ui-wait-for","label":"The new tab in the main app stayed put","payload":{"object":"feriaStartPage","prop":"visible","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-keypress","label":"Close only the focused browser window","payload":{"key":"Ctrl+Shift+W","focusWindow":"feriaDesktopHost"},"expect":[{"path":"pressed","op":"==","value":"Ctrl+Shift+W"}]},
     {"cmd":"ui-wait-for","label":"All three pages leave the separate window","payload":{"object":"feriaSessionDeck","prop":"desktopTabCount","value":0,"timeout_ms":30000},"expect":[{"path":"matched","op":"==","value":"true"}]},
-    {"cmd":"ui-wait-for","label":"The main app remains on its original new tab","payload":{"object":"feriaStartPage","prop":"visible","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]}
+    {"cmd":"ui-wait-for","label":"The main app remains on its original new tab","payload":{"object":"feriaStartPage","prop":"visible","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"Return control to the browser","payload":{"object":"feriaBrowserHost","prop":"browserShortcuts","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-keypress","label":"Reopen the window from the last regular browser close","payload":{"key":"Ctrl+Shift+T"},"expect":[{"path":"pressed","op":"==","value":"Ctrl+Shift+T"}]},
+    {"cmd":"ui-wait-for","label":"Restore the separate window with all three tabs","payload":{"object":"feriaSessionDeck","prop":"desktopTabCount","value":3,"timeout_ms":30000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"Remember the selected tab in the window","payload":{"object":"feriaWindowTabs","prop":"selectedIndex","value":0,"timeout_ms":12000,"focusWindow":"feriaDesktopHost"},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"WindowToolbar currentUrl is {{FERIA_ORIGIN}}/reading","payload":{"object":"feriaWindowToolbar","prop":"currentUrl","value":"{{FERIA_ORIGIN}}/reading","timeout_ms":12000,"focusWindow":"feriaDesktopHost"},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"WindowToolbar loading is false","payload":{"object":"feriaWindowToolbar","prop":"loading","value":false,"timeout_ms":12000,"focusWindow":"feriaDesktopHost"},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-keypress","label":"Select the restored blank tab","payload":{"key":"Ctrl+2","focusWindow":"feriaDesktopHost"},"expect":[{"path":"pressed","op":"==","value":"Ctrl+2"}]},
+    {"cmd":"ui-wait-for","label":"WindowStartPage visible is true","payload":{"object":"feriaWindowStartPage","prop":"visible","value":true,"timeout_ms":12000,"focusWindow":"feriaDesktopHost"},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"The restored blank tab focuses its address editor","payload":{"object":"feriaWindowToolbar","prop":"addressOpen","value":true,"timeout_ms":12000,"focusWindow":"feriaDesktopHost"},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-keypress","label":"Return to the original article","payload":{"key":"Ctrl+1","focusWindow":"feriaDesktopHost"},"expect":[{"path":"pressed","op":"==","value":"Ctrl+1"}]},
+    {"cmd":"ui-wait-for","label":"Ctrl+1 selects the first tab while editing","payload":{"object":"feriaWindowTabs","prop":"selectedIndex","value":0,"timeout_ms":12000,"focusWindow":"feriaDesktopHost"},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"Switching tabs closes the old address draft","payload":{"object":"feriaWindowToolbar","prop":"addressOpen","value":false,"timeout_ms":12000,"focusWindow":"feriaDesktopHost"},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"WindowToolbar currentUrl is {{FERIA_ORIGIN}}/reading","payload":{"object":"feriaWindowToolbar","prop":"currentUrl","value":"{{FERIA_ORIGIN}}/reading","timeout_ms":12000,"focusWindow":"feriaDesktopHost"},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-keypress","label":"Close the restored window","payload":{"key":"Ctrl+Shift+W","focusWindow":"feriaDesktopHost"},"expect":[{"path":"pressed","op":"==","value":"Ctrl+Shift+W"}]},
+    {"cmd":"ui-wait-for","label":"All tabs in the restored window close together","payload":{"object":"feriaSessionDeck","prop":"desktopTabCount","value":0,"timeout_ms":30000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"The main app retains its original tab","payload":{"object":"feriaStartPage","prop":"visible","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]}
   ]
 }

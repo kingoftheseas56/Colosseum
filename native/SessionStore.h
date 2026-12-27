@@ -405,14 +405,28 @@ public:
         const QVariantMap snapshot = sanitizedBrowserDescriptor(rec, descriptor);
         if (!snapshot.isEmpty() && (rec.value(QStringLiteral("browserReopenRecordId")).toString().isEmpty()
                                     || rec.value(QStringLiteral("browserReopenCommitted")).toBool())) {
-            m_closedBrowsers.prepend(QVariantMap{
+            QVariantMap closed{
                 {QStringLiteral("recordId"), QUuid::createUuid().toString(QUuid::WithoutBraces)},
                 {QStringLiteral("closedAt"), QDateTime::currentMSecsSinceEpoch()},
                 {QStringLiteral("accountEpoch"), m_browserEpoch},
                 {QStringLiteral("profileId"), identity.value(QStringLiteral("profileId"))},
                 {QStringLiteral("descriptor"), snapshot},
                 // Fresh reopen must have been allocated after this close, not an existing tab.
-                {QStringLiteral("closedPageSequence"), m_browserPageSeq}});
+                {QStringLiteral("closedPageSequence"), m_browserPageSeq}};
+            // Group only records accepted by the normal per-page close path.
+            // The window link never becomes part of a transferable descriptor.
+            const QString host = identity.value(QStringLiteral("hostId")).toString();
+            const auto anchor = descriptor.value(QStringLiteral("windowAnchor")).toULongLong();
+            const int sequence = descriptor.value(QStringLiteral("windowSequence")).toInt();
+            const int position = descriptor.value(QStringLiteral("windowIndex"), -1).toInt();
+            if (anchor && sequence > 0 && position >= 0 && host.startsWith(QStringLiteral("desktop:"))
+                && snapshot.value(QStringLiteral("providerId")) == QStringLiteral("browser")) {
+                closed.insert(QStringLiteral("windowGroup"), host + QLatin1Char('/') + QString::number(anchor)
+                                  + QLatin1Char('/') + QString::number(sequence));
+                closed.insert(QStringLiteral("windowIndex"), position);
+                closed.insert(QStringLiteral("windowSelected"), descriptor.value(QStringLiteral("windowSelected")).toBool());
+            }
+            m_closedBrowsers.prepend(closed);
             while (m_closedBrowsers.size() > 10) forgetBrowserAt(m_closedBrowsers.size() - 1);
         }
         close(identity.value(QStringLiteral("spaceId")).toString());

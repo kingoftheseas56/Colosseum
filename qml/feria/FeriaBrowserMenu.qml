@@ -25,7 +25,16 @@ Dialog {
         if (!inWindow && !workspaceActions) return []
         deck.sessions?.revision
         const records = inWindow ? deck.sessions.closedBrowserRecords("browser") : deck.recentlyClosed || []
-        return records.map(row => ({id: row.recordId, title: row.descriptor.title, target: row.descriptor, closed: true}))
+        const offered = new Set()
+        return records.map(function(row) {
+            let count = 0
+            if (row.windowGroup && !offered.has(row.windowGroup) && (!root.windowEntry || inWindow)) {
+                offered.add(row.windowGroup)
+                count = root.deck.closedWindowPages(row.windowGroup).length
+            }
+            return {id: row.recordId, title: row.descriptor.title, target: row.descriptor, closed: true,
+                    windowGroup: row.windowGroup || "", windowCount: count}
+        })
     }
     onClosedRowsChanged: if (!closedRows.length) showingClosed = false
     function switchList() {
@@ -218,6 +227,13 @@ Dialog {
         close()
         if (windowEntry) deck.openWebTab(isPrivate, true, "", workspace, windowEntry.hostWindow)
         else deck.openWebTab(isPrivate, true)
+    }
+    // Recreating a tab updates the session list and can synchronously remove
+    // the clicked delegate. Finish the action on its persistent menu.
+    function reopenWindow(group) {
+        if (!showingClosed || privateBrowsing || rowsGeneration !== accountStore.browserGeneration) return
+        if (deck.restoreClosedWindow(group, windowEntry?.hostWindow)) close()
+        else notify("That window is no longer available.")
     }
     function switchTab(id) {
         if (showingClosed) {
@@ -788,7 +804,7 @@ Dialog {
                                 Layout.fillWidth: true
                                 text: (modelData.target.privateBrowsing ? "Private · " : "")
                                     + (modelData.target.workspace ? modelData.target.workspace + " · " : "")
-                                    + (root.inWindow(modelData) ? "Window · " : "")
+                                    + (modelData.windowGroup || root.inWindow(modelData) ? "Window · " : "")
                                     + (modelData.target.pinned ? "Pinned · " : "")
                                     + (modelData.target.tabGroup ? modelData.target.tabGroup + " · " : "")
                                     + (modelData.target.url || "about:blank")
@@ -800,6 +816,13 @@ Dialog {
                             iconSource: "../../assets/icons/lucide/sliders-horizontal.svg"
                             helpText: "Tab options for " + (modelData.title || "tab")
                             onClicked: root.showTabActions(modelData.id)
+                        }
+                        HubButton {
+                            objectName: "feriaReopenWindow_" + modelData.id
+                            visible: modelData.closed === true && modelData.windowCount > 1
+                            text: "Window (" + (modelData.windowCount || 0) + ")"
+                            Accessible.name: "Reopen window with " + (modelData.windowCount || 0) + " tabs"
+                            onClicked: root.reopenWindow(modelData.windowGroup)
                         }
                         HubButton {
                             objectName: "feriaBrowserSwitch_" + modelData.id

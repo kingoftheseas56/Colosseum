@@ -3950,6 +3950,126 @@ Item {
             compare(desk.tabCount, 2)
             compare(Sessions.activeId, main)
         }
+        function test_reopenWindow_data() {
+            return [{tag:"keyboard",forget:false}, {tag:"from-list",forget:true}]
+        }
+        function test_reopenWindow(data) {
+            const desk = detachedPage("/chapter-one", false)
+            const main = Sessions.activeId
+            const first = desk.sessionId
+            const second = windowTab(desk, "/chapter-two").sessionId
+            const third = windowTab(desk, "/chapter-three", false).sessionId
+            const previous = [first, second, third]
+            verify(Sessions.organizeBrowser(first, true, ""))
+            verify(Sessions.groupBrowserTabs([second, third], "Chapters", 4, desk.presentationId))
+            compare(desk.sessionId, second)
+            desk.close()
+            tryVerify(() => previous.every(id => !deck.entries[id]), 15000)
+            compare(Sessions.activeId, main)
+            const original = Sessions.closedBrowserRecords("browser")
+            compare(original.length, 3)
+            const group = original[0].windowGroup
+            verify(!!group && original.every(row => row.windowGroup === group))
+            const rows = deck.closedWindowPages(group)
+            compare(rows.map(row => row.windowIndex), [0,1,2])
+            compare(rows.map(row => row.windowSelected), [false,true,false])
+            verify(!rows[0].descriptor.windowGroup && !rows[1].descriptor.windowSelected)
+            if (data.forget) verify(Sessions.forgetBrowserClose(rows[2].recordId))
+            const expectedCount = data.forget ? 2 : 3
+            stage.Window.window.requestActivate()
+            tryCompare(stage.Window.window, "active", true)
+            deck.activeBrowser.forceActiveFocus()
+            if (data.forget) {
+                resize(640, 500)
+                keyClick(Qt.Key_A, Qt.ControlModifier | Qt.ShiftModifier)
+                tryCompare(menu(), "opened", true)
+                waitForRendering(stage)
+                mouseClick(tool("feriaShowClosedTabs"))
+                tryCompare(menu(), "showingClosed", true)
+                const row = menu().closedRows.find(item => item.windowCount === 2)
+                verify(!!row)
+                const recover = tool("feriaReopenWindow_" + row.id)
+                waitForRendering(stage)
+                shot("reopen-window-list")
+                mouseClick(recover)
+                tryCompare(menu(), "visible", false)
+            } else keyClick(Qt.Key_T, Qt.ControlModifier | Qt.ShiftModifier)
+            tryVerify(() => Sessions.browsers().length === expectedCount + 1)
+            const pages = Sessions.browsers().filter(row => row.id !== main).map(row => deck.entries[row.id])
+            const host = pages[0].hostWindow
+            verify(host && host.visible && host.tabbed && !host.privateMode)
+            tryCompare(host, "tabCount", expectedCount)
+            compare(host.sessionId, pages[1].sessionId)
+            compare(Sessions.activeId, main)
+            compare(deck.restoreClosedWindow(group), "")
+            for (let i = 0; i < expectedCount; ++i) {
+                const entry = pages[i]
+                compare(entry.hostWindow, host)
+                verify(!previous.includes(entry.sessionId))
+                tryVerify(() => entry.browser.documentReady && !entry.browser.loading, 15000)
+                compare(String(entry.browser.url), rows[i].descriptor.url)
+                compare(!!entry.descriptor.pinned, !i)
+                if (i) compare(entry.descriptor.tabGroup, "Chapters")
+            }
+            tryVerify(() => Sessions.closedBrowserRecords("browser").length === 0)
+            compare(deck.restoreClosedTab(), "")
+        }
+        function test_reopenWindowWithNewTab() {
+            const desk = detachedPage("/first", false)
+            const original = Sessions.activeId
+            const blank = desk.newTab("", true)
+            verify(!!blank)
+            tryCompare(desk, "blank", true)
+            tryVerify(() => desk.page && desk.page.documentReady && !desk.page.loading)
+            desk.close()
+            tryVerify(() => Sessions.closedBrowserRecords("browser").length === 2, 15000)
+            const selected = deck.restoreClosedTab()
+            verify(!!selected)
+            const second = deck.entries[selected].hostWindow
+            verify(!!second && second.visible)
+            tryCompare(second, "tabCount", 2)
+            tryCompare(second, "blank", true)
+            tryVerify(() => Sessions.closedBrowserRecords("browser").length === 0, 15000)
+            second.requestActivate()
+            tryCompare(second, "active", true)
+            second.editAddress(false)
+            const toolbar = findChild(second.contentItem, "feriaWindowToolbar")
+            const bar = findChild(findChild(toolbar, "feriaBrowserAddressPanel").contentItem, "feriaBrowserAddress")
+            tryCompare(bar, "activeFocus", true)
+            keyClick(Qt.Key_1, Qt.ControlModifier)
+            tryCompare(second.tabStrip, "selectedIndex", 0)
+            tryCompare(toolbar, "addressOpen", false)
+            tryCompare(toolbar, "currentUrl", FixtureUrl + "/first")
+            compare(Sessions.activeId, original)
+        }
+        function test_retryCloseKeepsWindowSetsSeparate() {
+            const desk = detachedPage("/first-page", false)
+            const guarded = windowTab(desk, "/hosting")
+            const page = guarded.browser
+            const point = js(page, "(()=>{const r=document.querySelector('#guard').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()")
+            waitForRendering(page)
+            mouseClick(page, point[0], point[1])
+            tryVerify(() => js(page, "typeof window.onbeforeunload === 'function' && navigator.userActivation.hasBeenActive"))
+            const last = windowTab(desk, "/already-closed", false).sessionId
+            desk.close()
+            tryVerify(() => !!guarded.closeConsent, 15000)
+            verify(!deck.entries[last])
+            verify(deck.answerClose(guarded.sessionId, guarded.closeConsent.attempt, false))
+            tryCompare(desk, "closingTabs", false)
+            tryVerify(() => guarded.closeController.canTransfer(), 10000)
+            const prior = Sessions.closedBrowserRecords("browser")
+            compare(prior.length, 1)
+            compare(deck.restoreClosedWindow(prior[0].windowGroup), "")
+            desk.close()
+            tryVerify(() => !!guarded.closeConsent, 10000)
+            verify(deck.answerClose(guarded.sessionId, guarded.closeConsent.attempt, true))
+            tryVerify(() => Sessions.closedBrowserRecords("browser").length === 3)
+            const current = Sessions.closedBrowserRecords("browser")[0]
+            verify(current.windowGroup && current.windowGroup !== prior[0].windowGroup)
+            compare(deck.closedWindowPages(current.windowGroup).length, 2)
+            verify(Sessions.clearBrowserCloses(0))
+            compare(deck.restoreClosedWindow(current.windowGroup), "")
+        }
         function test_windowCloseConsent() {
             const desk = detachedPage("/one", true)
             const main = Sessions.activeId
@@ -7524,6 +7644,31 @@ Item {
             tryCompare(list, "count", 1)
             verify(!findChild(host(), "feriaAddressCompletion").visible)
             keyClick(Qt.Key_Escape)
+        }
+        function test_switchFromAddress_data() { return [{tag:"web", web:true}, {tag:"service", web:false}] }
+        function test_switchFromAddress(data) {
+            if (data.web) webPage("/first")
+            else open("/first")
+            const first = Sessions.activeId
+            if (data.web) webPage("/last")
+            else open("/last")
+            const last = Sessions.activeId
+            function switchFromField(key, target, backwards) {
+                keyClick(Qt.Key_L, Qt.ControlModifier)
+                tryCompare(address(), "activeFocus", true)
+                address().text = "not submitted"
+                keyClick(key, backwards ? Qt.ControlModifier | Qt.ShiftModifier : Qt.ControlModifier)
+                tryCompare(world, "hostSessionId", target)
+                tryCompare(address(), "visible", false)
+                tryCompare(deck.activeBrowser, "activeFocus", true)
+            }
+            switchFromField(Qt.Key_1, first)
+            switchFromField(Qt.Key_9, last)
+            switchFromField(Qt.Key_Tab, first)
+            switchFromField(Qt.Key_Tab, last, true)
+            switchFromField(Qt.Key_PageUp, first)
+            switchFromField(Qt.Key_PageDown, last)
+            compare(String(deck.activeBrowser.url), FixtureUrl + "/last")
         }
         function test_addressAndNavigation() {
             const a = open("/a")

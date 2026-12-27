@@ -238,6 +238,11 @@ FocusScope {
             }
         }
         Keys.onPressed: function(event) {
+            if (!root.start && !address.inputMethodComposing && (event.modifiers & Qt.ControlModifier)
+                    && root.toolbar.switchFromAddress(event.key, event.modifiers)) {
+                event.accepted = true
+                return
+            }
             if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
                 event.accepted = true
                 root.showMenu(address.cursorRectangle.x, address.height)

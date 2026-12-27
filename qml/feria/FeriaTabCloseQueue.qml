@@ -11,6 +11,7 @@ QtObject {
     readonly property string selectedId: (windowHost ? windowHost.sessionId : deck?.sessions?.activeId) || ""
     readonly property string workspace: (windowHost ? owner?.workspace : deck?.activeWorkspace) || ""
     property var batch: null
+    property int windowSequence: 0
     readonly property bool busy: batch !== null
 
     // Recompute at every release of the close queue. If the other copy
@@ -99,6 +100,14 @@ QtObject {
         return row.target && row.target.url === item.url && (row.target.workspace || "") === item.workspace
             && row.browserIdentity.hostGeneration === item.host
     }
+    // A cancelled attempt leaves only its already closed tabs in the list.
+    // Retrying starts a new set, even if this is still the same window.
+    function windowPosition(id) {
+        const job = batch
+        if (job?.kind !== "window" || !job.order || job.waiting !== id) return {}
+        return {windowSequence: job.sequence, windowAnchor: job.anchorPage,
+                windowIndex: job.order.indexOf(id), windowSelected: job.selected === id}
+    }
     function closeWindow() {
         if (!windowHost?.live() || busy || !deck.ready) return false
         const rows = available()
@@ -117,8 +126,10 @@ QtObject {
                 return false
             }
         }
-        const ordered = rows.reverse().sort((a, b) => depth(b) - depth(a))
-        batch = {pending: ordered.map(snapshot), kind:"window", waiting:""}
+        const order = windowHost.privateMode ? null : rows.map(row => row.id)
+        const ordered = rows.slice().reverse().sort((a, b) => depth(b) - depth(a))
+        batch = {pending: ordered.map(snapshot), kind:"window", waiting:"",
+                 order, selected: selectedId, sequence: ++windowSequence, anchorPage: rows[0].browserIdentity.pageGeneration}
         advance()
         return true
     }

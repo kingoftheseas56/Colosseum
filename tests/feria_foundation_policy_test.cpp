@@ -358,6 +358,40 @@ private slots:
         QVERIFY(!store.pinBrowserTabs({a, b}, false, "desktop:7"));
         QVERIFY(store.get(a).value("target").toMap().value("pinned").toBool());
     }
+    void closedWindowLinksStayWithTheAcceptedRecords() {
+        SessionStore store;
+        store.setBrowserProfile("one");
+        const QVariantMap tab{{"providerId", "browser"}, {"url", "https://example.org/read"}};
+        const QVariantMap position{{"windowSequence", 1}, {"windowAnchor", 8},
+                                   {"windowIndex", 2}, {"windowSelected", true}};
+        const auto first = store.openBrowser(tab, true);
+        const auto key = store.setBrowserHost(store.browserIdentity(first), "desktop:5");
+        const auto rejected = store.beginBrowserClose(key);
+        QVERIFY(store.settleBrowserClose(key, rejected, false, position));
+        QVERIFY(store.closedBrowserRecords("browser").isEmpty());
+        const auto confirmed = store.beginBrowserClose(key);
+        QVERIFY(store.settleBrowserClose(key, confirmed, true, position));
+        const auto record = store.prepareBrowserReopen("browser");
+        QCOMPARE(record.value("windowGroup").toString(), "desktop:5/8/1");
+        QCOMPARE(record.value("windowIndex").toInt(), 2);
+        QVERIFY(record.value("windowSelected").toBool());
+        const auto descriptor = record.value("descriptor").toMap();
+        for (const auto &name : {"windowSequence", "windowAnchor", "windowIndex", "windowSelected", "windowGroup"})
+            QVERIFY(!descriptor.contains(QString::fromLatin1(name)));
+
+        auto temporary = tab;
+        temporary.insert("privateBrowsing", true);
+        const auto secret = store.openBrowser(temporary, true);
+        const auto hidden = store.setBrowserHost(store.browserIdentity(secret), "desktop:6");
+        QVERIFY(store.settleBrowserClose(hidden, store.beginBrowserClose(hidden), true, position));
+        QCOMPARE(store.closedBrowserRecords("browser").size(), 1);
+        const auto embedded = store.openBrowser(tab, true);
+        const auto main = store.browserIdentity(embedded);
+        QVERIFY(store.settleBrowserClose(main, store.beginBrowserClose(main), true, position));
+        QVERIFY(!store.prepareBrowserReopen("browser").contains("windowGroup"));
+        QVERIFY(store.forgetBrowserClose(record.value("recordId").toString()));
+        QVERIFY(store.prepareBrowserReopen("browser", record.value("recordId").toString()).isEmpty());
+    }
     void workspacesKeepTabIdentitiesAndSeparateOrders() {
         SessionStore store;
         store.setBrowserProfile("one");

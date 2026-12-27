@@ -1058,10 +1058,14 @@ Item {
         const host = window?.tabbed && provider === "browser" ? window : null
         if (!ready || !provider || (host ? !host.live() || host.privateMode || host.closingTabs
                 : !!activeEntry?.descriptor.privateBrowsing)) return ""
+        const id = recreateClosedPage(provider, recordId, host, !host)
+        return presentNewTab(id, host, true)
+    }
+    function recreateClosedPage(provider, recordId, host, activatePage) {
         const record = sessions.prepareBrowserReopen(provider, recordId || "")
         if (!record.recordId || !record.descriptor || !policy.allowsNavigation(record.descriptor.url)) return ""
         const descriptor = host ? Object.assign({}, record.descriptor, {workspace:host.entry.workspace}) : record.descriptor
-        var id = sessions.openBrowser(descriptor, true, false, !host)
+        var id = sessions.openBrowser(descriptor, true, false, activatePage)
         var entry = entries[id]
         if (!entry || !entry.browser) {
             if (id) sessions.close(id)
@@ -1071,10 +1075,47 @@ Item {
         entry.reopenRecordId = record.recordId
         // Loader/DOM readiness is not a successful reconstruction. Only the
         // wrapper's actual main-document success event commits this record.
-        return presentNewTab(id, host, true)
+        return id
     }
-    function restoreClosedTab() {
-        return activeEntry ? reopenClosedSpace(activeEntry.descriptor.providerId) : ""
+    function closedWindowPages(group) {
+        if (!ready || !group) return []
+        return sessions.closedBrowserRecords("browser").filter(row =>
+            row.windowGroup === group && (row.descriptor.url === "about:blank" || policy.canReloadAutomatically(row.descriptor.url))
+            && !!sessions.prepareBrowserReopen("browser", row.recordId).recordId)
+            .sort((a, b) => a.windowIndex - b.windowIndex)
+    }
+    function restoreClosedWindow(group, sourceWindow) {
+        if (!ready || (sourceWindow ? !sourceWindow.tabbed || sourceWindow.privateMode
+                || !sourceWindow.live() || sourceWindow.closingTabs : !activeEntry
+                || activeEntry.descriptor.privateBrowsing || activeEntry.descriptor.providerId !== "browser")) return ""
+        const rows = closedWindowPages(group)
+        if (rows.length < 2) return ""
+        let host = null
+        let selected = ""
+        for (const row of rows) {
+            const id = recreateClosedPage("browser", row.recordId, null, false)
+            if (!id) continue
+            if (host ? !joinDesktop(id, host, false) : !moveToDesktop(id)) {
+                // Only the new, uncommitted placeholder can be removed here.
+                // A host failure must leave its original closed record intact.
+                sessions.close(id)
+                if (!host) break
+                continue
+            }
+            host = entries[id].hostWindow
+            if (row.windowSelected) selected = id
+        }
+        if (!host) return ""
+        if (selected) host.selectTab(selected)
+        return host.sessionId
+    }
+    function restoreClosedTab(window) {
+        const provider = window ? "browser" : activeEntry?.descriptor.providerId
+        if (!ready || !provider || (window ? window.privateMode : activeEntry.descriptor.privateBrowsing)) return ""
+        const latest = sessions.prepareBrowserReopen(provider, "")
+        if (latest.windowGroup && closedWindowPages(latest.windowGroup).length > 1)
+            return restoreClosedWindow(latest.windowGroup, window)
+        return latest.recordId ? reopenClosedSpace(provider, latest.recordId, window) : ""
     }
     function launchBrowser() {
         if (!ready || closeQueue.busy || embeddedConsent) return false
@@ -1494,6 +1535,7 @@ Item {
                 FeriaCloseController {
                     browser: entry.browser; sessions: deck.sessions; sessionId: entry.sessionId
                     retirementAllowed: entry.liveAdoptedChildren === 0
+                    windowQueue: entry.hostWindow?.closeQueue || null
                     onBlocked: (reason) => { entry.errorText = reason; deck.message(entry.sessionId, reason) }
                     onCancellationSettled: Qt.callLater(deck.resumePendingNavigation, entry.sessionId)
                     onNextTabRequested: id => Qt.callLater(deck.selectAfterClose, id)
