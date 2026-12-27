@@ -73,7 +73,8 @@ public:
     // 0 is the unguarded form for callers that hold no rows.
     int browserGeneration() const { return m_generation; }
     // Every word of the query must appear in the title or the address.
-    Q_INVOKABLE QVariantList searchBrowserBookmarks(const QString &query, int limit = 0) const;
+    Q_INVOKABLE QVariantList searchBrowserBookmarks(const QString &query, int limit = 0,
+                                                    bool includeNotes = false) const;
     Q_INVOKABLE QVariantList searchBrowserHistory(const QString &query) const;
     Q_INVOKABLE bool isBrowserBookmarked(const QString &url) const;
     Q_INVOKABLE QVariantMap browserBookmark(const QString &url) const;
@@ -86,8 +87,8 @@ public:
                                        int generation = 0);
     Q_INVOKABLE bool setBrowserSpacePin(int generation, int revision, const QString &provider,
                                         const QString &url, const QString &title, bool pinned);
-    // {ok, reason, url, title}; reasons: stale-account, not-found, invalid-url,
-    // duplicate, save-failed. The bookmark keeps its place and saved time.
+    // Existing bookmarks keep their position and time. A note draft can
+    // create a bookmark on explicit save. Check previousNote on edits.
     Q_INVOKABLE QVariantMap editBrowserBookmark(int generation, const QString &url,
                                                const QString &newUrl, const QString &newTitle,
                                                const QVariantMap &options = QVariantMap());

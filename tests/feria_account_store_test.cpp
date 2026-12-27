@@ -23,6 +23,52 @@ int main(int argc, char **argv) {
         if (!ok) { regressionsPass = false; qCritical() << "REGRESSION:" << message; }
     };
     {
+        FeriaAccountStore notes;
+        const auto source = temp.filePath("notes.json");
+        notes.setStoragePath(source);
+        const int owner = notes.browserGeneration();
+        const QString url = "https://example.org/walk";
+        const QString excerpt = "<b>Sunset</b>\nEast shore";
+        const auto revision = notes.browserBookmarkRevision();
+        auto draft = [&](const QVariant &text) {
+            return notes.editBrowserBookmark(owner, {}, url, "A walk",
+                {{"note", text}, {"create", true}, {"folder", "Travel"}, {"shortcut", true}});
+        };
+        check(draft(123).value("reason") == "invalid-note"
+              && draft("   ").value("reason") == "invalid-note"
+              && draft(QString(4001, 'w')).value("reason") == "invalid-note"
+              && notes.browserBookmarks().isEmpty() && notes.browserBookmarkRevision() == revision,
+              "Invalid notes leave no draft bookmark or revision");
+        check(draft(excerpt).value("ok").toBool() && notes.browserBookmarkRevision() == revision + 1
+              && draft("collision").value("reason") == "duplicate"
+              && notes.browserBookmark(url).value("note") == excerpt,
+              "Save a note and bookmark once without overwriting another tab");
+        check(notes.searchBrowserBookmarks("travel SUNSET walk", 0, true).size() == 1
+              && notes.searchBrowserBookmarks("shore").isEmpty()
+              && !notes.searchBrowserBookmarks("walk").first().toMap().contains("note"),
+              "A bookmark note can be found from the manager without exposing it to suggestions");
+        const auto exportUrl = QUrl::fromLocalFile(temp.filePath("notes.html"));
+        QFile html(exportUrl.toLocalFile());
+        check(notes.exportBrowserBookmarks(owner, exportUrl) && html.open(QIODevice::ReadOnly)
+              && !html.readAll().contains("Sunset"), "Bookmark HTML never includes notes");
+        notes.setStoragePath(temp.filePath("other-owner.json"));
+        check(notes.browserBookmarks().isEmpty() && draft("wrong profile").value("reason") == "stale-account",
+              "Notes follow the original account");
+        notes.setStoragePath(source);
+        const int current = notes.browserGeneration();
+        check(notes.editBrowserBookmark(current, url, url, "On foot", {{"reading","read"}}).value("ok").toBool()
+              && notes.browserBookmark(url).value("note") == excerpt && notes.browserBookmark(url).value("shortcut").toBool(),
+              "Reload and unrelated bookmark edits keep the original plain text");
+        check(notes.editBrowserBookmark(current, url, url, "On foot",
+                 {{"note", "Elsewhere"}, {"previousNote", "older"}}).value("reason") == "note-changed"
+              && notes.browserBookmark(url).value("note") == excerpt,
+              "A stale editor cannot overwrite another window's note");
+        check(notes.editBrowserBookmark(current, url, url, "On foot",
+                {{"note", ""}, {"previousNote", excerpt}}).value("ok").toBool()
+              && !notes.browserBookmark(url).contains("note") && notes.browserBookmark(url).value("folder") == "Travel",
+              "Clearing a note keeps the bookmark and folder");
+    }
+    {
         FeriaAccountStore library;
         const QString path = temp.filePath("groups.json");
         library.setStoragePath(path);

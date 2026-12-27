@@ -48,7 +48,8 @@ bool windowAddress(const QString &address) {
             || url.host() == "127.0.0.1" || url.host() == "::1");
 }
 
-QVariantList matchingBrowserRows(const QVariantList &rows, const QString &query, int limit = 0) {
+QVariantList matchingBrowserRows(const QVariantList &rows, const QString &query, int limit = 0,
+                                 bool includeNotes = false) {
     const auto terms = query.simplified().split(' ', Qt::SkipEmptyParts);
     if (terms.isEmpty()) return limit > 0 ? rows.mid(0, limit) : rows;
     QVariantList result;
@@ -56,8 +57,9 @@ QVariantList matchingBrowserRows(const QVariantList &rows, const QString &query,
         const auto row = value.toMap();
         const QString url = row.value("url").toString();
         // The address is searched as stored and as a person reads it.
-        const QString text = row.value("title").toString() + '\n' + row.value("folder").toString() + '\n' + url + '\n'
+        QString text = row.value("title").toString() + '\n' + row.value("folder").toString() + '\n' + url + '\n'
             + QUrl::fromPercentEncoding(url.toUtf8());
+        if (includeNotes) text += '\n' + row.value("note").toString();
         if (std::all_of(terms.cbegin(), terms.cend(), [&text](const QString &term) {
                 return text.contains(term, Qt::CaseInsensitive); })) {
             result.append(value);
@@ -432,8 +434,19 @@ QVariantMap FeriaAccountStore::browserPreferences() const {
     return validatedBrowserPreferences(m_state.value("browserPreferences").toMap(), savedBrowserGroups());
 }
 
-QVariantList FeriaAccountStore::searchBrowserBookmarks(const QString &query, int limit) const {
-    return matchingBrowserRows(browserBookmarks(), query, limit);
+QVariantList FeriaAccountStore::searchBrowserBookmarks(const QString &query, int limit, bool includeNotes) const {
+    auto rows = matchingBrowserRows(browserBookmarks(), query, limit, includeNotes);
+    // Notes participate only in an explicit regular Bookmarks search.
+    // The address bar and side panel receive no note text.
+    if (!includeNotes) {
+        for (auto &value : rows) {
+            auto row = value.toMap();
+            if (!row.contains("note")) continue;
+            row.remove("note");
+            value = row;
+        }
+    }
+    return rows;
 }
 QVariantList FeriaAccountStore::searchBrowserHistory(const QString &query) const {
     return matchingBrowserRows(browserHistory(), query);
@@ -608,14 +621,30 @@ QVariantMap FeriaAccountStore::editBrowserBookmark(int generation, const QString
     auto rows = browserBookmarks();
     qsizetype index = 0;
     while (index < rows.size() && rows.at(index).toMap().value("url").toString() != value) ++index;
-    if (index == rows.size()) return refused("not-found");
+    // A selected passage starts as a draft. Save both fields in a single
+    // commit so cancelling or rejecting a note never leaves a bookmark.
+    const auto create = options.value("create");
+    const bool creating = value.isEmpty() && create.metaType().id() == QMetaType::Bool
+        && create.toBool() && options.contains("note");
+    if (!creating && index == rows.size()) return refused("not-found");
+    if (creating && rows.size() >= FeriaBookmarkHtml::maxBookmarks) return refused("full");
     const QString url = typedBrowserUrl(newValue);
     if (url.isEmpty()) return refused("invalid-url");
     // Addresses are unique. An edit never replaces or merges another bookmark.
     for (qsizetype i = 0; i < rows.size(); ++i)
         if (i != index && rows.at(i).toMap().value("url").toString() == url) return refused("duplicate");
-    auto row = rows.at(index).toMap();
-    const QString title = newTitle.trimmed().left(300);
+    auto row = creating ? QVariantMap{{"at", QDateTime::currentMSecsSinceEpoch()}} : rows.at(index).toMap();
+    if (options.contains("note")) {
+        const auto note = options.value("note");
+        if (note.metaType().id() != QMetaType::QString || note.toString().size() > 4000
+            || note.toString().contains(QChar::Null)) return refused("invalid-note");
+        if (row.value("note").toString() != options.value("previousNote").toString())
+            return refused("note-changed");
+        if (creating && note.toString().trimmed().isEmpty()) return refused("invalid-note");
+        if (note.toString().trimmed().isEmpty()) row.remove("note");
+        else row.insert("note", note.toString());
+    }
+    const QString title = newTitle.trimmed() == newValue.trimmed() ? url.left(300) : newTitle.trimmed().left(300);
     const QVariantMap done{{"ok", true}, {"reason", QString()}, {"url", url}, {"title", title}};
     if (options.contains("folder")) {
         const auto folder = FeriaBookmarkHtml::folderPath(options.value("folder").toString());
@@ -649,8 +678,11 @@ QVariantMap FeriaAccountStore::editBrowserBookmark(int generation, const QString
     // folder keeps it. Replacing the address requires a new explicit pin.
     if (url != value) row.remove("spacePins");
     row.insert("url", url); row.insert("title", title);
-    if (row == rows.at(index).toMap()) return done;
-    rows[index] = row;
+    if (creating) rows.prepend(row);
+    else {
+        if (row == rows.at(index).toMap()) return done;
+        rows[index] = row;
+    }
     auto state = m_state; state.insert("browserBookmarks", rows);
     return commit(state) ? done : refused("save-failed");
 }

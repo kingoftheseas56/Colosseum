@@ -4920,6 +4920,125 @@ Item {
             verify(findChild(panel.contentItem, "feriaCopyShareLink").enabled)
             panel.close()
         }
+        function noteMenu(page) {
+            const point = js(page, "(function(){document.body.innerHTML='<p>Late sunlight</p>';"
+                + "const r=document.createRange(); r.selectNodeContents(document.querySelector('p'));"
+                + "const s=getSelection(); s.removeAllRanges(); s.addRange(r);"
+                + "const b=r.getBoundingClientRect(); return {x:b.x+10,y:b.y+b.height/2} })()")
+            waitForRendering(page)
+            mouseClick(page, Math.round(point.x), Math.round(point.y), Qt.RightButton)
+            tryCompare(page.pageMenu, "opened", true)
+            compare(page.pageMenu.selectedText, "Late sunlight")
+            const save = page.pageMenu.entry("feriaPageMenuNote")
+            verify(!!save)
+            return save
+        }
+        function test_noteSelection() {
+            const page = webPage("/sunrise")
+            const url = String(page.url)
+            const save = noteMenu(page)
+            verify(save.visible && save.enabled)
+            waitForRendering(page)
+            mouseClick(save)
+            tryCompare(menu(), "opened", true)
+            const note = tool("feriaBookmarkNote")
+            tryCompare(note, "activeFocus", true)
+            compare(note.text, "Late sunlight")
+            compare(FeriaAccount.browserBookmarks.length, 0)
+            mouseClick(tool("feriaBrowserBookmarkEditCancel"))
+            tryCompare(note, "visible", false)
+            compare(FeriaAccount.browserBookmarks.length, 0)
+            menu().close()
+            tryCompare(menu(), "visible", false)
+            noteMenu(page).triggered()
+            tryCompare(menu(), "opened", true)
+            tryCompare(note, "activeFocus", true)
+            note.text = "<b>Low light</b>\nLate sunlight"
+            waitForRendering(stage)
+            shot("bookmark-note")
+            compare(note.textFormat, TextEdit.PlainText)
+            keyClick(Qt.Key_Return, Qt.ControlModifier)
+            tryCompare(note, "visible", false)
+            tryVerify(() => FeriaAccount.browserBookmark(url).note === "<b>Low light</b>\nLate sunlight")
+            compare(FeriaAccount.browserBookmarks.length, 1)
+            const query = tool("feriaBrowserBookmarkSearch")
+            query.text = "sunrise late"
+            tryVerify(() => menu().bookmarkRows.length === 1)
+            query.text = "missing word"
+            tryVerify(() => menu().bookmarkRows.length === 0)
+            query.text = "low"
+            tryVerify(() => menu().bookmarkRows.length === 1)
+            compare(FeriaAccount.searchBrowserBookmarks("low").length, 0)
+            tryVerify(() => !!findChild(menu().contentItem, "feriaBrowserBookmarkEdit_0"))
+            waitForRendering(stage)
+            mouseClick(tool("feriaBrowserBookmarkEdit_0"))
+            tryCompare(tool("feriaBookmarkNoteToggle"), "text", "Edit note")
+            mouseClick(tool("feriaBookmarkNoteToggle"))
+            tryCompare(note, "activeFocus", true)
+            compare(note.text, "<b>Low light</b>\nLate sunlight")
+            note.text = "a".repeat(4001)
+            mouseClick(tool("feriaBrowserBookmarkEditSave"))
+            tryVerify(() => menu().editError.includes("4,000"))
+            compare(FeriaAccount.browserBookmark(url).note, "<b>Low light</b>\nLate sunlight")
+            note.text = ""
+            mouseClick(tool("feriaBrowserBookmarkEditSave"))
+            tryVerify(() => !FeriaAccount.browserBookmark(url).note)
+            compare(FeriaAccount.browserBookmarks.length, 1)
+            menu().close()
+        }
+        function test_noteWindow() {
+            const desk = detachedPage("/sunset", false)
+            const original = Sessions.activeId
+            const url = String(desk.page.url)
+            verify(FeriaAccount.setBrowserBookmark(url, "Evening", true))
+            const generation = FeriaAccount.browserGeneration
+            verify(FeriaAccount.editBrowserBookmark(generation, url, url, "Evening",
+                {note:"Clouds", reading:"unread", folder:"Lakes"}).ok)
+            noteMenu(desk.page).triggered()
+            tryVerify(() => desk.actions.library?.opened)
+            const note = findChild(desk.actions.library.contentItem, "feriaBookmarkNote")
+            tryCompare(note, "activeFocus", true)
+            compare(note.text, "Clouds\n\nLate sunlight")
+            verify(!menu().visible)
+            keyClick(Qt.Key_Return, Qt.ControlModifier)
+            tryVerify(() => FeriaAccount.browserBookmark(url).note === "Clouds\n\nLate sunlight")
+            const row = FeriaAccount.browserBookmark(url)
+            compare(row.reading, "unread")
+            compare(row.folder, "Lakes")
+            compare(row.title, "Evening")
+            compare(Sessions.activeId, original)
+            desk.actions.library.close()
+        }
+        function test_notePrivacy() {
+            const page = webPage("/same-address")
+            const url = String(page.url)
+            keyClick(Qt.Key_D, Qt.ControlModifier)
+            tryCompare(menu(), "opened", true)
+            const add = tool("feriaBookmarkNoteToggle")
+            compare(add.text, "Add note")
+            waitForRendering(stage)
+            mouseClick(add)
+            const field = tool("feriaBookmarkNote")
+            field.text = "Eucalyptus"
+            keyClick(Qt.Key_Return, Qt.ControlModifier)
+            tryVerify(() => FeriaAccount.browserBookmark(url).note === "Eucalyptus")
+            menu().close()
+            tryCompare(menu(), "visible", false)
+            const privatePage = webPage("/same-address", true)
+            const context = noteMenu(privatePage)
+            verify(!context.visible && !context.enabled)
+            privatePage.pageMenu.close()
+            tryCompare(privatePage.pageMenu, "visible", false)
+            keyClick(Qt.Key_D, Qt.ControlModifier)
+            tryCompare(menu(), "opened", true)
+            verify(!add.visible && !field.visible)
+            compare(field.text, "")
+            mouseClick(tool("feriaBrowserBookmarkEditSave"))
+            compare(FeriaAccount.browserBookmark(url).note, "Eucalyptus")
+            tool("feriaBrowserBookmarkSearch").text = "eucalyptus"
+            tryVerify(() => menu().bookmarkRows.length === 0)
+            menu().close()
+        }
         function test_shareSelection() {
             const page = webPage("/passage#earlier")
             const panel = sharePanel()

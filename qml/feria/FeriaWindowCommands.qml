@@ -50,6 +50,7 @@ Item {
         if (!menu) return
         if (section === "search") menu.searchTabs()
         else if (section === "site-search") menu.reviewSiteSearch(proposal)
+        else if (section === "note") menu.reviewNote(proposal)
         else if (section === "reading") menu.openReadingList()
         else if (section === "all") menu.bookmarkTabs()
         else if (section === "bookmark") {
@@ -192,6 +193,7 @@ Item {
         function onOptionsRequested() { tools.showSection("tabs") }
         function onReadRequested() { tools.read() }
         function onSiteSearchRequested(proposal) { tools.showSection("site-search", proposal) }
+        function onBookmarkNoteRequested(quote) { tools.showSection("note", quote) }
         function onShareRequested(address, quote) { tools.sharePage(address, quote) }
         function onInspectRequested() { tools.inspect(true) }
         function onViewSourceRequested() { tools.inspect(false, true) }

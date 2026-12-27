@@ -132,6 +132,10 @@ Dialog {
     property int rowsGeneration: 0
     property bool currentBookmarked: false
     property string editingUrl: ""
+    readonly property bool allowNotes: providerId === "browser" && !privateBrowsing
+    property bool creatingBookmark: false
+    property bool editingNote: false
+    property string previousNote: ""
     property string editError: ""
     property var preferences: ({})
     property int savedTabCount: 0
@@ -189,7 +193,8 @@ Dialog {
         rowsGeneration = accountStore ? accountStore.browserGeneration : 0
         bookmarkTotal = accountStore ? (accountStore.browserBookmarks || []).length : 0
         historyTotal = accountStore ? (accountStore.browserHistory || []).length : 0
-        bookmarkRows = accountStore && section === "bookmarks" ? accountStore.searchBrowserBookmarks(bookmarkQuery) : []
+        bookmarkRows = accountStore && section === "bookmarks"
+            ? accountStore.searchBrowserBookmarks(bookmarkQuery, 0, allowNotes) : []
         historyRows = accountStore && section === "history" ? accountStore.searchBrowserHistory(historyQuery) : []
         currentBookmarked = !!accountStore && accountStore.isBrowserBookmarked(currentUrl)
         preferences = accountStore ? accountStore.browserPreferences || ({}) : ({})
@@ -267,7 +272,28 @@ Dialog {
         refreshRows()
         notify(removed ? "Bookmark removed" : "Couldn't remove this bookmark.")
     }
+    function reviewNote(quote) {
+        if (visible || !allowNotes || !sourceBrowser?.siteOrigin || !quote || !accountStore
+                || sourceBrowser.temporarySettings || String(sourceBrowser.url) !== currentUrl) return
+        const row = accountStore.browserBookmark(currentUrl)
+        openSection("bookmarks")
+        beginEdit(row.url ? row : {url:currentUrl, title:currentTitle || currentUrl})
+        creatingBookmark = !row.url
+        editNote.text = (previousNote ? previousNote + "\n\n" : "") + quote
+        showNote(true)
+    }
+    function showNote(enabled) {
+        editingNote = enabled && allowNotes
+        editError = ""
+        if (editingNote) {
+            editNote.forceActiveFocus()
+            editNote.cursorPosition = editNote.length
+        } else editTitle.forceActiveFocus()
+    }
     function beginEdit(row) {
+        creatingBookmark = editingNote = false
+        previousNote = allowNotes ? row.note || "" : ""
+        editNote.text = previousNote
         editError = ""
         editTitle.text = String(row.title || "")
         editAddress.text = String(row.url)
@@ -278,13 +304,32 @@ Dialog {
         editingUrl = String(row.url)
         editTitle.forceActiveFocus()
     }
-    function cancelEdit() { editingUrl = ""; editError = "" }
+    function cancelEdit() {
+        editingUrl = editError = previousNote = ""
+        creatingBookmark = editingNote = false
+        if (editNote) editNote.text = ""
+    }
     function saveEdit() {
-        var result = accountStore.editBrowserBookmark(rowsGeneration, editingUrl, editAddress.text, editTitle.text,
-                                                      {folder: editFolder.text, reading: editReading, shortcut: editShortcut,
-                                                       siteWindow: editShortcut && editSiteWindow})
+        const options = {folder:editFolder.text, reading:editReading, shortcut:editShortcut,
+                         siteWindow:editShortcut && editSiteWindow}
+        if (creatingBookmark && !allowNotes) return
+        if (allowNotes && (creatingBookmark || previousNote !== editNote.text)) {
+            if (editNote.text.length > 4000 || (creatingBookmark && !editNote.text.trim())) {
+                showNote(true)
+                editError = "Enter a note of up to 4,000 characters."
+                return
+            }
+            options.note = editNote.text
+            options.previousNote = previousNote
+            options.create = creatingBookmark
+        }
+        const result = accountStore.editBrowserBookmark(rowsGeneration, creatingBookmark ? "" : editingUrl,
+                                                         editAddress.text, editTitle.text, options)
         if (!result.ok) {
             editError = ({
+                "note-changed": "This note changed in another window. Copy your edits and reopen it.",
+                "invalid-note": "Enter plain text up to 4,000 characters.",
+                "full": "Bookmarks are full. Remove a page before saving another.",
                 "invalid-url": "Enter a web address, like example.com.",
                 "invalid-window": "Use an HTTPS address outside sign-in pages, or turn off the site window.",
                 "duplicate": "Another bookmark already uses this address.",
@@ -319,6 +364,7 @@ Dialog {
         else if (section === "settings" && pendingSearch && !privateBrowsing
                 && sourceBrowser?.siteOrigin === pendingSearch.source) settingsView.reviewSearch(pendingSearch)
         else if (section === "settings") settingSearch.forceActiveFocus()
+        else if (editingNote) editNote.forceActiveFocus()
         else if (editingUrl) editTitle.forceActiveFocus()
         else if (!bookmarkTools.savingTabs) tabsSection.forceActiveFocus()
         pendingSearch = null
@@ -864,7 +910,7 @@ Dialog {
                         objectName: "feriaBrowserBookmarkSearch"
                         enabled: !bulk.active
                         Layout.fillWidth: true
-                        placeholderText: "Search bookmarks"
+                        placeholderText: root.allowNotes ? "Search bookmarks and notes" : "Search bookmarks"
                         onTextChanged: { root.bookmarkQuery = text; root.refreshRows() }
                     }
                     FeriaBrowserPicker {
@@ -930,9 +976,26 @@ Dialog {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     visible: root.editingUrl.length > 0
                     spacing: 10
-                    HubLabel { text: "Edit bookmark"; color: theme.ink; font.pixelSize: 13 }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        HubLabel {
+                            Layout.fillWidth: true
+                            text: root.editingNote ? (editTitle.text || editAddress.text)
+                                : root.creatingBookmark ? "New bookmark" : "Edit bookmark"
+                            color: theme.ink
+                            font.pixelSize: 13
+                        }
+                        HubButton {
+                            objectName: "feriaBookmarkNoteToggle"
+                            visible: root.allowNotes
+                            text: root.editingNote ? "Bookmark details" : editNote.length ? "Edit note" : "Add note"
+                            variant: "tab"
+                            onClicked: root.showNote(!root.editingNote)
+                        }
+                    }
                     HubField {
                         id: editTitle
+                        visible: !root.editingNote
                         objectName: "feriaBrowserBookmarkEditTitle"
                         Layout.fillWidth: true
                         placeholderText: "Name"
@@ -941,6 +1004,7 @@ Dialog {
                     }
                     HubField {
                         id: editAddress
+                        visible: !root.editingNote
                         objectName: "feriaBrowserBookmarkEditAddress"
                         Layout.fillWidth: true
                         placeholderText: "Web address"
@@ -949,6 +1013,7 @@ Dialog {
                     }
                     RowLayout {
                         Layout.fillWidth: true
+                        visible: !root.editingNote
                         HubField {
                             id: editFolder
                             objectName: "feriaBookmarkEditFolder"
@@ -978,6 +1043,63 @@ Dialog {
                         }
                     }
                     HubLabel {
+                        Layout.fillWidth: true
+                        visible: root.editingNote
+                        text: editAddress.text
+                    }
+                    ScrollView {
+                        id: noteScroll
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.minimumHeight: 42
+                        Layout.preferredHeight: 120
+                        visible: root.editingNote
+                        contentWidth: availableWidth
+                        clip: true
+                        ScrollBar.vertical: Colosseum.HouseScrollBar { flick: noteScroll.contentItem }
+                        TextArea {
+                            id: editNote
+                            objectName: "feriaBookmarkNote"
+                            Accessible.name: "Bookmark note"
+                            placeholderText: "Write a note for this page"
+                            textFormat: TextEdit.PlainText
+                            selectByMouse: true
+                            wrapMode: TextEdit.Wrap
+                            font.family: theme.ui
+                            font.pixelSize: 15
+                            padding: 14
+                            rightPadding: 23
+                            color: theme.ink
+                            placeholderTextColor: theme.inkDimmer
+                            selectionColor: theme.gold
+                            selectedTextColor: "#141207"
+                            background: Rectangle {
+                                radius: 8
+                                color: "#101116"
+                                border.color: editNote.activeFocus ? theme.gold : theme.edge
+                            }
+                            Keys.onPressed: event => {
+                                if (event.modifiers === Qt.ControlModifier
+                                        && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                                    event.accepted = true
+                                    if (!event.isAutoRepeat) root.saveEdit()
+                                }
+                            }
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: root.editingNote
+                        HubLabel {
+                            Layout.fillWidth: true
+                            text: "Saved on this device. Notes stay out of HTML exports."
+                        }
+                        HubLabel {
+                            text: editNote.text.length + " / 4000"
+                            color: editNote.text.length > 4000 ? theme.gold : theme.inkDim
+                        }
+                    }
+                    HubLabel {
                         objectName: "feriaBrowserBookmarkEditError"
                         Layout.fillWidth: true
                         visible: root.editError.length > 0
@@ -991,7 +1113,7 @@ Dialog {
                         HubButton { objectName: "feriaBrowserBookmarkEditCancel"; text: "Cancel"; variant: "link"; onClicked: root.cancelEdit() }
                         FeriaBrowserCheckBox {
                             objectName: "feriaBookmarkSiteWindow"
-                            visible: root.providerId === "browser" && !root.privateBrowsing
+                            visible: root.providerId === "browser" && !root.privateBrowsing && !root.editingNote
                             text: "Open shortcut in its own window"
                             checked: root.editSiteWindow
                             Accessible.description: "Adds a regular new tab shortcut for this site in Feria."
@@ -1001,7 +1123,7 @@ Dialog {
                             }
                         }
                     }
-                    Item { Layout.fillHeight: true }
+                    Item { Layout.fillHeight: true; visible: !root.editingNote }
                 }
                 ListView {
                     id: bookmarksList
@@ -1064,7 +1186,8 @@ Dialog {
                             }
                             HubLabel {
                                 Layout.fillWidth: true
-                                text: (modelData.folder ? modelData.folder + "  ·  " : "") + modelData.url
+                                text: (root.allowNotes && modelData.note ? "Note  ·  " : "")
+                                    + (modelData.folder ? modelData.folder + "  ·  " : "") + modelData.url
                             }
                         }
                         HubButton {

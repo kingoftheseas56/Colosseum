@@ -228,6 +228,10 @@ Feria estimates transfer speed while the list is open. The remaining time is app
 
 ### Organizing bookmarks
 
+To keep a passage with its source, select up to 4,000 characters on a regular web page and right-click **Save to bookmark note**. Review the text and choose **Save** or press **Ctrl+Enter**. If that page already has a note, the selection goes at the end. **Cancel** discards the draft. This follows [Vivaldi’s selection and append actions](https://help.vivaldi.com/desktop/tools/notes-manager/) with one plain-text note per bookmark.
+
+Use **Ctrl+D → Add note** for your own words. Choose **Edit note** to change or clear it. **Ctrl+Shift+O** searches notes alongside bookmark titles, addresses and folders. Notes stay in this account’s bookmarks on this device. They do not appear in the address suggestions, private browser or exported bookmark HTML.
+
 Use **Ctrl+Shift+O** and the sort menu to browse in bar order, by date saved, alphabetically or by last visit. Sort and search only affect this view. Last visited uses the regular visits still in your history. In the reading list, the default order puts unread pages first.
 
 1. Search or open a folder, then choose **Select**. Click individual pages, Shift-click a range or press **Ctrl+A** to select the visible results.

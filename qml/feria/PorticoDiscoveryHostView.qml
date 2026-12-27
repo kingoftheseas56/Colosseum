@@ -284,7 +284,7 @@ Item {
     function editBookmark(row) {
         if (!row || !controller.accountStore || !controller.accountStore.isBrowserBookmarked(row.url)) return
         showBrowserTools("bookmarks")
-        browserMenu.beginEdit(row)
+        browserMenu.beginEdit(controller.accountStore.browserBookmark(row.url))
     }
     function openAddressInTab(address, foreground) {
         if (!retained) return
@@ -1403,6 +1403,12 @@ Item {
             root.optionsOpen = false
             navigationBar.hideAddress()
             browserMenu.reviewSiteSearch(proposal)
+        }
+        function onBookmarkNoteRequested(quote) {
+            if (!root.embeddedTools || !root.webTab) return
+            root.optionsOpen = false
+            navigationBar.hideAddress()
+            browserMenu.reviewNote(quote)
         }
         function onShareRequested(address, quote) { if (!root.retained || root.embeddedTools) root.sharePage(address, quote) }
         function onInspectRequested() { if (!root.retained || root.embeddedTools) root.inspect(true) }

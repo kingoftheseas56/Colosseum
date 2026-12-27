@@ -175,7 +175,7 @@ FeriaMenu {
             openImage, saveImage, imagePixels, copyImage, playMedia, muteMedia, loopMedia,
             controlsMedia, saveMedia, copyMedia, spelling0, spelling1, spelling2,
             undoEdit, redoEdit, cutText, copyText,
-            readText, searchText, engineItem, searchBeside, share, pasteText, plainPaste, selectAll,
+            readText, searchText, engineItem, searchBeside, share, note, pasteText, plainPaste, selectAll,
             back, forward, reload, viewSource, inspect, addSearch].filter(item => !!item)
     }
     function visibleEntries() {
@@ -462,6 +462,20 @@ FeriaMenu {
             const url = !quote && pageMenu.downloadableLink ? pageMenu.linkAddress : ""
             pageMenu.cancel()
             pageMenu.browser.shareRequested(url, quote)
+        }
+    }
+    PageAction {
+        id: note
+        objectName: "feriaPageMenuNote"
+        visible: pageMenu.hasSelection && !pageMenu.isEditable && pageMenu.selectedText.length <= 4000
+            && pageMenu.browser?.providerId === "browser" && !pageMenu.browser.temporarySettings
+            && !!pageMenu.browser.siteOrigin && !pageMenu.browser.fullScreenActive && !pageMenu.browser.secondaryPane
+        text: "Save to bookmark note…"
+        onTriggered: {
+            if (!pageMenu.live() || !visible || !pageMenu.selectedText.length) return
+            const quote = pageMenu.selectedText
+            pageMenu.cancel()
+            pageMenu.browser.bookmarkNoteRequested(quote)
         }
     }
     PageAction {
