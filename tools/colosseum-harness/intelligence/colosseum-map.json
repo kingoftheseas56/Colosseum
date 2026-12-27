@@ -18056,9 +18056,9 @@
       ],
       "host": {
         "path": "qml/Main.qml",
-        "anchor": "source: \"feria/FeriaWorld.qml\"",
+        "anchor": "Qt.createComponent(\"feria/FeriaWorld.qml\", Component.Asynchronous, feriaLayer)",
         "route": "direct",
-        "note": "feriaLayer Loader; openFeriaPage()/ensureFeriaRuntime(); retains navigation snapshot when parked. FeriaWorld instantiates the Discovery and CombinedParity views."
+        "note": "The shell prepares FeriaWorld on first use and loads it into feriaLayer. Returning from another world can restore a navigation snapshot."
       },
       "feature_status": "Integrated in master; desktop development/qualification route, release-gated Coming Soon.",
       "related_files": [
@@ -18525,9 +18525,9 @@
       ],
       "host": {
         "path": "qml/Main.qml",
-        "anchor": "source: \"feria/FeriaWorld.qml\"",
+        "anchor": "Qt.createComponent(\"feria/FeriaWorld.qml\", Component.Asynchronous, feriaLayer)",
         "route": "nested",
-        "note": "FeriaWorld instantiates PorticoDiscoveryHostView when viewState is host; retained engine viewport is supplied by the separate deck."
+        "note": "FeriaWorld shows PorticoDiscoveryHostView on the host route. The separate session deck owns the retained browser views."
       },
       "feature_status": "Desktop development builds with Feria enabled. Release builds can show Coming Soon.",
       "related_files": [
@@ -19239,7 +19239,21 @@
         "native/feria/FeriaBrowserOperations.cpp",
         "native/feria/FeriaBrowserRuntime.h",
         "native/feria/FeriaBrowserRuntime.cpp",
-        "native/feria/CMakeLists.txt"
+        "native/feria/CMakeLists.txt",
+        "native/feria/FeriaDownloadFiles.cpp",
+        "native/feria/FeriaHostList.h",
+        "native/feria/FeriaImagePreview.h",
+        "native/feria/FeriaLocalDocument.cpp",
+        "native/feria/FeriaPageCapture.cpp",
+        "native/feria/FeriaPageImage.h",
+        "native/feria/FeriaPrintDocument.cpp",
+        "native/feria/FeriaReaderVoice.cpp",
+        "native/feria/FeriaRequestFilter.cpp",
+        "native/feria/FeriaRequestRules.h",
+        "native/feria/FeriaShareLink.h",
+        "native/feria/FeriaSharePage.cpp",
+        "native/feria/FeriaSiteCookies.cpp",
+        "native/feria/FeriaSpelling.cmake"
       ],
       "entry_points": [
         "native/main.cpp",
@@ -19345,6 +19359,102 @@
               "contains": "inline bool feriaLiveEnabled()"
             }
           ]
+        },
+        {
+          "name": "FeriaDownloadFiles",
+          "path": "native/feria/FeriaDownloadFiles.cpp",
+          "confidence": "observed",
+          "responsibility": "Validates local download destinations, file names and requests to open completed files.",
+          "provenance": [
+            {
+              "path": "native/feria/FeriaDownloadFiles.cpp",
+              "contains": "FeriaBrowserPolicy::chooseDownloadTarget("
+            }
+          ]
+        },
+        {
+          "name": "FeriaLocalDocument",
+          "path": "native/feria/FeriaLocalDocument.cpp",
+          "confidence": "observed",
+          "responsibility": "Opens local files in the offline document viewer and prepares protected PDFs.",
+          "provenance": [
+            {
+              "path": "native/feria/FeriaLocalDocument.cpp",
+              "contains": "FeriaBrowserPolicy::openLocalDocument("
+            }
+          ]
+        },
+        {
+          "name": "FeriaPageCapture",
+          "path": "native/feria/FeriaPageCapture.cpp",
+          "confidence": "observed",
+          "responsibility": "Captures the current view for a screenshot or tab thumbnail.",
+          "provenance": [
+            {
+              "path": "native/feria/FeriaPageCapture.cpp",
+              "contains": "FeriaBrowserPolicy::capturePage("
+            }
+          ]
+        },
+        {
+          "name": "FeriaPrintDocument",
+          "path": "native/feria/FeriaPrintDocument.cpp",
+          "confidence": "observed",
+          "responsibility": "Creates print previews and prepares selected page ranges for printing.",
+          "provenance": [
+            {
+              "path": "native/feria/FeriaPrintDocument.cpp",
+              "contains": "FeriaBrowserPolicy::createPrintDocument("
+            }
+          ]
+        },
+        {
+          "name": "FeriaReaderVoice",
+          "path": "native/feria/FeriaReaderVoice.cpp",
+          "confidence": "observed",
+          "responsibility": "Binds text to speech to its reading view.",
+          "provenance": [
+            {
+              "path": "native/feria/FeriaReaderVoice.cpp",
+              "contains": "FeriaBrowserPolicy::createReaderVoice("
+            }
+          ]
+        },
+        {
+          "name": "FeriaSharePage",
+          "path": "native/feria/FeriaSharePage.cpp",
+          "confidence": "observed",
+          "responsibility": "Builds page sharing options, including local QR codes.",
+          "provenance": [
+            {
+              "path": "native/feria/FeriaSharePage.cpp",
+              "contains": "FeriaBrowserPolicy::sharePage("
+            }
+          ]
+        },
+        {
+          "name": "FeriaRequestFilter",
+          "path": "native/feria/FeriaRequestFilter.cpp",
+          "confidence": "observed",
+          "responsibility": "Applies the profile request rules and reports blocked network requests.",
+          "provenance": [
+            {
+              "path": "native/feria/FeriaRequestFilter.cpp",
+              "contains": "FeriaBrowserPolicy::configureRequestFilter("
+            }
+          ]
+        },
+        {
+          "name": "FeriaSiteCookies",
+          "path": "native/feria/FeriaSiteCookies.cpp",
+          "confidence": "observed",
+          "responsibility": "Scopes cookie inspection and deletion to the current site and browser profile.",
+          "provenance": [
+            {
+              "path": "native/feria/FeriaSiteCookies.cpp",
+              "contains": "FeriaBrowserPolicy::reviewSiteCookies("
+            }
+          ]
         }
       ],
       "ctests": [
@@ -19404,10 +19514,15 @@
         "tests/feria_session_cleanup_test.mjs",
         "tests/feria_shell_quit_test.mjs",
         "tests/feria_runtime_journey/run_journeys.py",
-        "tests/test_android_feria_contract.py"
+        "tests/test_android_feria_contract.py",
+        "tests/feria_browser_probe/tst_Browser.qml",
+        "tests/feria_foundation_policy_test.cpp",
+        "tests/feria_page_tools_probe/tst_PageTools.qml"
       ],
       "lanista_scenarios": [
-        "tests/lanista_scenarios/feria_taskbar_native.json"
+        "tests/lanista_scenarios/feria_taskbar_native.json",
+        "tests/lanista_scenarios/feria_browser_native.json",
+        "tests/lanista_scenarios/feria_browser_tools.json"
       ],
       "context": [
         {
@@ -19470,7 +19585,12 @@
       ],
       "source_roots": [
         "native/feria/FeriaAccountStore.cpp",
-        "native/feria/FeriaAccountStore.h"
+        "native/feria/FeriaAccountStore.h",
+        "native/feria/FeriaBookmarkHtml.cpp",
+        "native/feria/FeriaBookmarkHtml.h",
+        "native/feria/FeriaBrowserAddress.h",
+        "native/feria/FeriaSearchEngines.h",
+        "native/feria/FeriaWorkspace.h"
       ],
       "entry_points": [
         "native/feria/FeriaAccountStore.h",
@@ -19542,6 +19662,54 @@
               "contains": "bool FeriaAccountStore::captureBrowserRestoreOffers()"
             }
           ]
+        },
+        {
+          "name": "FeriaBookmarkHtml",
+          "path": "native/feria/FeriaBookmarkHtml.cpp",
+          "confidence": "observed",
+          "responsibility": "Reads and writes Netscape bookmark HTML for account import and export.",
+          "provenance": [
+            {
+              "path": "native/feria/FeriaBookmarkHtml.cpp",
+              "contains": "QVariantList decode("
+            }
+          ]
+        },
+        {
+          "name": "FeriaBrowserAddress",
+          "path": "native/feria/FeriaBrowserAddress.h",
+          "confidence": "observed",
+          "responsibility": "Normalizes web addresses and identifies sensitive query keys.",
+          "provenance": [
+            {
+              "path": "native/feria/FeriaBrowserAddress.h",
+              "contains": "inline QString browserUrl("
+            }
+          ]
+        },
+        {
+          "name": "FeriaSearchEngines",
+          "path": "native/feria/FeriaSearchEngines.h",
+          "confidence": "observed",
+          "responsibility": "Validates site search shortcuts and builds the destination URL.",
+          "provenance": [
+            {
+              "path": "native/feria/FeriaSearchEngines.h",
+              "contains": "inline QUrl search("
+            }
+          ]
+        },
+        {
+          "name": "FeriaWorkspace",
+          "path": "native/feria/FeriaWorkspace.h",
+          "confidence": "observed",
+          "responsibility": "Normalizes workspace names on tab records.",
+          "provenance": [
+            {
+              "path": "native/feria/FeriaWorkspace.h",
+              "contains": "namespace FeriaWorkspace"
+            }
+          ]
         }
       ],
       "ctests": [
@@ -19570,10 +19738,16 @@
         "tests/feria_resume_test.mjs",
         "tests/feria_resume_repairs_test.mjs",
         "tests/feria_playback_test.mjs",
-        "tests/feria_youtube_music_test.mjs"
+        "tests/feria_youtube_music_test.mjs",
+        "tests/feria_browser_probe/tst_Browser.qml",
+        "tests/feria_account_store_test.cpp"
       ],
       "lanista_scenarios": [
-        "tests/lanista_scenarios/feria_account_native.json"
+        "tests/lanista_scenarios/feria_account_native.json",
+        "tests/lanista_scenarios/feria_browser_groups.json",
+        "tests/lanista_scenarios/feria_browser_native.json",
+        "tests/lanista_scenarios/feria_browser_navigation.json",
+        "tests/lanista_scenarios/feria_browser_tools.json"
       ],
       "context": [
         {
