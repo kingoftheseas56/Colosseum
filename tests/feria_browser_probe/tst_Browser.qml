@@ -6483,7 +6483,10 @@ Item {
                 const cancel = findChild(prompt.contentItem, "feriaRequestCancel")
                 tryCompare(cancel, "activeFocus", true)
                 const warning = findChild(prompt.contentItem, "feriaRequestMessage")
-                verify(!warning.truncated && warning.text.includes("review-notice.docm")
+                // On the first layout the text can still be one line high.
+                // The affirmative action stays disabled until it all fits.
+                tryCompare(warning, "truncated", false)
+                verify(warning.text.includes("review-notice.docm")
                        && warning.text.includes(FixtureUrl) && !warning.text.includes("?other"))
                 verify(allow.enabled && allow.text === "Allow once")
                 compare(owner.items.length, 0)
