@@ -567,9 +567,7 @@ Item {
     function exitFullScreen() {
         if (retained && root.browserItem && !root.browserItem.fullScreenActive
             && controller.browserDeck.restoreSession(controller.hostSessionId)) return
-        if (!root.browserItem) return
-        var script = "if(document.fullscreenElement) document.exitFullscreen()"
-        root.browserItem.runJavaScript(script)
+        if (root.browserItem?.fullScreenActive) root.browserItem.exitPageFullscreen()
     }
     function visitService(url) {
         if (!retained || webTab || !url || !root.browserItem) return

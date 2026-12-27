@@ -959,6 +959,13 @@ Dialog {
                     workspace: root.workspace
                     allowOpenGroup: root.workspaceActions
                     objectName: "feriaBookmarkTools"
+                    // A hidden TextField can still receive Escape. Return
+                    // keyboard focus to the library when editing ends.
+                    onEditingChanged: {
+                        if (!editing && root.opened && root.section === "bookmarks"
+                                && bookmarkSearch.visible && bookmarkSearch.enabled)
+                            bookmarkSearch.forceActiveFocus()
+                    }
                     Layout.fillWidth: true
                     visible: !root.editingUrl.length && !bulk.active
                     accountStore: root.accountStore

@@ -230,6 +230,9 @@ Window {
     // Ctrl+Shift+V (paste without formatting) while it is in the foreground.
     readonly property bool feriaBrowserOwnsShortcuts: win.active && win.feriaBrowserFullscreen
         && feriaLayer.item.managedBrowserRoute && !feriaLayer.item.browserSuppressed
+    // Application shortcuts remain registered even when another native
+    // window has focus. Leave the keys below to that browser or its page.
+    readonly property bool feriaDesktopOwnsShortcuts: !!feriaSessionDeck.item?.desktopBrowserActive
     property var feriaBrowserReturnWindowed: null
     property var feriaBrowserTargetWindowed: null
     onFeriaBrowserFullscreenChanged: {
@@ -2112,6 +2115,7 @@ Window {
     // single authority — it exits PiP first if needed, then toggles the base mode.
     Shortcut {
         sequences: fullscreenCommand.sequences
+        enabled: !win.feriaDesktopOwnsShortcuts
         context: Qt.ApplicationShortcut
         onActivated: fullscreenCommand.invoke("shortcut")
     }
@@ -9330,7 +9334,7 @@ Window {
 
     Shortcut {
         sequences: openMediaCommand.sequences
-        enabled: win.localMediaAvailable && !(win.feriaBrowserOwnsShortcuts && feriaLayer.item.hostApp === "browser")
+        enabled: win.localMediaAvailable && !win.feriaDesktopOwnsShortcuts && !(win.feriaBrowserOwnsShortcuts && feriaLayer.item.hostApp === "browser")
         context: Qt.ApplicationShortcut
         onActivated: openMediaCommand.invoke("shortcut")
     }
@@ -9340,7 +9344,7 @@ Window {
     // openVaultPage already deactivates the other taskbar layers; Escape's law closes it).
     Shortcut {
         sequences: openVaultCommand.sequences
-        enabled: !win.feriaBrowserOwnsShortcuts
+        enabled: !win.feriaBrowserOwnsShortcuts && !win.feriaDesktopOwnsShortcuts
         context: Qt.ApplicationShortcut
         onActivated: openVaultCommand.invoke("shortcut")
     }
@@ -9348,7 +9352,7 @@ Window {
     // Arc 41 essentials: direct doors for utility pages.
     Shortcut {
         sequences: openDownloadsCommand.sequences
-        enabled: !win.feriaBrowserOwnsShortcuts
+        enabled: !win.feriaBrowserOwnsShortcuts && !win.feriaDesktopOwnsShortcuts
         context: Qt.ApplicationShortcut
         onActivated: openDownloadsCommand.invoke("shortcut")
     }

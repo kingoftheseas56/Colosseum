@@ -145,8 +145,8 @@ test('tab switch between two browser sessions keeps feriaLayer open', () => {
 
 test('Ctrl+O remains Open Media outside the focused general browser', () => {
     const enabled = mainSource.match(/sequences: openMediaCommand\.sequences\s+enabled: ([^\n]+)/)[1];
-    const run = (owns, page, local = true) => runInNewContext(enabled, {
-        win: {localMediaAvailable: local, feriaBrowserOwnsShortcuts: owns},
+    const run = (owns, page, local = true, desktop = false) => runInNewContext(enabled, {
+        win: {localMediaAvailable: local, feriaBrowserOwnsShortcuts: owns, feriaDesktopOwnsShortcuts: desktop},
         feriaLayer: {item: page ? {hostApp: page} : null}
     });
     assert.equal(run(false, null), true);
@@ -154,6 +154,16 @@ test('Ctrl+O remains Open Media outside the focused general browser', () => {
     assert.equal(run(true, 'youtube'), true);
     assert.equal(run(true, 'browser'), false);
     assert.equal(run(false, null, false), false);
+    assert.equal(run(false, null, true, true), false);
+    assert.equal(run(false, 'youtube', true, true), false);
+    for (const command of ['openVaultCommand', 'openDownloadsCommand', 'fullscreenCommand']) {
+        const gate = mainSource.split('sequences: ' + command + '.sequences')[1].match(/^\s+enabled: ([^\n]+)/)[1];
+        const active = desktop => runInNewContext(gate, {
+            win: {feriaDesktopOwnsShortcuts: desktop, feriaBrowserOwnsShortcuts: false}
+        });
+        assert.equal(active(true), false, command);
+        assert.equal(active(false), true, command);
+    }
     assert.match(hostSource, /sequence: "Ctrl\+O"; enabled: root\.webTab && root\.browserShortcuts; onActivated: root\.openLocalFile\(\)/);
 });
 

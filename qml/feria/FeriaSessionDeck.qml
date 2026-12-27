@@ -42,6 +42,15 @@ Item {
     readonly property int restorableTabCount: restoreSource.length
     property string snapshotRoot: ""
     property int presentationRevision: 0
+    readonly property bool desktopBrowserActive: {
+        presentationRevision
+        for (const id of Object.keys(entries)) {
+            const host = entries[id].hostWindow
+            if (host && host.sessionId === id && host.visible && host.active && !host.retiring
+                    && entries[id].descriptor.providerId === "browser") return true
+        }
+        return false
+    }
     property int hostSerial: 0
     property var embeddedTabStrip: null
     property Item fullSizeSurface: null

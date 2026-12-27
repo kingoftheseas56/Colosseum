@@ -443,11 +443,15 @@ WebEngineView {
             && browser.lifecycleState === WebEngineView.LifecycleState.Active
         sourceComponent: FeriaVideoStats { view: browser }
     }
+    function exitPageFullscreen() {
+        if (fullScreenActive && !closingSession && !clearingSession)
+            triggerWebAction(WebEngineView.ExitFullScreen)
+    }
     Shortcut {
         sequence:"Escape"
         context:Qt.WindowShortcut
         enabled:browser.visible && browser.fullScreenActive && !pageToolsController.findOpen
-        onActivated:browser.evaluateJavaScript("if(document.fullscreenElement) document.exitFullscreen()")
+        onActivated:browser.exitPageFullscreen()
     }
     property bool appLayout: true
     property bool appKeyboard: true

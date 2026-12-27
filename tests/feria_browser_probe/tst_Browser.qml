@@ -3800,6 +3800,56 @@ Item {
             keyClick(Qt.Key_F9)
             tryCompare(reader(), "visible", false)
         }
+        function test_windowFullscreen() {
+            const desk = detachedPage("/window-size", false)
+            const page = desk.page
+            const main = deck.Window.window
+            const original = main.visibility
+            const source = Sessions.activeId
+            const leave = findChild(desk.contentItem, "feriaWindowExitFullscreen")
+            verify(!!leave && !leave.visible)
+            tryCompare(deck, "desktopBrowserActive", true)
+            tryCompare(desk, "visibility", Window.Windowed)
+            keyClick(Qt.Key_F11)
+            tryCompare(desk, "visibility", Window.FullScreen)
+            tryCompare(leave, "visible", true)
+            verify(desk.tabStrip.visible && !page.fullScreenActive)
+            compare(main.visibility, original)
+            // This document shadows its own exit function. Browser controls
+            // must be able to exit through the engine independently.
+            verify(js(page, "const fill=document.createElement('button'); fill.textContent='Fullscreen';"
+                + "fill.style='position:fixed;left:0;top:0;z-index:90;width:120px;height:48px';"
+                + "document.exitFullscreen=()=>{};"
+                + "fill.onclick=()=>document.documentElement.requestFullscreen();document.body.appendChild(fill);true"))
+            waitForRendering(page)
+            mouseClick(page, 30, 20)
+            tryCompare(page, "fullScreenActive", true)
+            tryCompare(desk.tabStrip, "visible", false)
+            compare(desk.visibility, Window.FullScreen)
+            keyClick(Qt.Key_Escape)
+            tryCompare(page, "fullScreenActive", false)
+            tryCompare(leave, "visible", true)
+            compare(desk.visibility, Window.FullScreen)
+            waitForRendering(page)
+            mouseClick(leave)
+            tryCompare(desk, "visibility", Window.Windowed)
+            tryCompare(leave, "visible", false)
+            desk.showMaximized()
+            tryCompare(desk, "visibility", Window.Maximized)
+            keyClick(Qt.Key_F11)
+            tryCompare(desk, "visibility", Window.FullScreen)
+            keyClick(Qt.Key_F11)
+            tryCompare(desk, "visibility", Window.Maximized)
+            waitForRendering(page)
+            mouseClick(page, 30, 20)
+            tryCompare(page, "fullScreenActive", true)
+            keyClick(Qt.Key_F11)
+            tryCompare(page, "fullScreenActive", false)
+            tryCompare(desk, "visibility", Window.Maximized)
+            compare(main.visibility, original)
+            compare(Sessions.activeId, source)
+            compare(desk.page, page)
+        }
         function test_windowLibrary() {
             const desk = detachedPage("/desk-bookmark", false)
             const page = desk.page, tools = desk.actions
@@ -3820,6 +3870,19 @@ Item {
             tryCompare(library, "editingUrl", "")
             verify(!menu().visible)
             closeWindowPanel(desk, library)
+            keyClick(Qt.Key_D, Qt.ControlModifier | Qt.ShiftModifier)
+            tryCompare(library, "opened", true)
+            const folder = findChild(library.contentItem, "feriaBookmarkTabsFolder")
+            tryVerify(() => folder.visible && folder.activeFocus)
+            keyClick(Qt.Key_Escape)
+            tryCompare(folder, "visible", false)
+            verify(library.opened)
+            const search = findChild(library.contentItem, "feriaBrowserBookmarkSearch")
+            verify(!folder.activeFocus, "Hidden folder field kept keyboard focus")
+            tryCompare(search, "activeFocus", true)
+            keyClick(Qt.Key_Escape)
+            tryCompare(library, "visible", false)
+            tryVerify(() => desk.actions.available)
             keyClick(Qt.Key_H, Qt.ControlModifier)
             tryCompare(library, "opened", true)
             compare(library.section, "history")

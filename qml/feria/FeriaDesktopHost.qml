@@ -136,7 +136,11 @@ Window {
     readonly property bool privateMode: !!(entry && entry.descriptor.privateBrowsing)
     readonly property bool blank: !!page && !entry.initialWindowRequest && String(page.url) === "about:blank"
     readonly property bool fullscreenPage: !!page && page.fullScreenActive
-    property bool previouslyMaximized: false
+    // The window and its web content have independent fullscreen states.
+    // Escape from a player should leave the browser where F11 put it.
+    readonly property bool windowFullscreen: !fullscreenPage && visibility === Window.FullScreen
+    property int beforePageFullscreen: Window.Windowed
+    property int beforeWindowFullscreen: Window.Windowed
     property string notice: ""
     property string temporaryNotice: ""
     readonly property var actions: commandSlot.item
@@ -199,15 +203,29 @@ Window {
         if (id) navigation.hideAddress()
         return id
     }
+    function restoreDisplay(previous) {
+        if (previous === Window.Maximized) showMaximized()
+        else if (previous !== Window.FullScreen) showNormal()
+    }
+    function toggleWindowFullscreen() {
+        if (!live() || dialogWindow || floating || !keysEnabled) return
+        if (fullscreenPage) {
+            page.exitPageFullscreen()
+        } else if (windowFullscreen) {
+            restoreDisplay(beforeWindowFullscreen)
+        } else {
+            beforeWindowFullscreen = visibility
+            showFullScreen()
+        }
+    }
     onFullscreenPageChanged: {
         // A site's fullscreen control can fill the floating viewport while
         // the user continues to browse in the underlying window.
         if (!live() || floating) return
         if (fullscreenPage) {
-            previouslyMaximized = visibility === Window.Maximized
-            showFullScreen()
-        } else if (previouslyMaximized) showMaximized()
-        else showNormal()
+            beforePageFullscreen = visibility
+            if (visibility !== Window.FullScreen) showFullScreen()
+        } else restoreDisplay(beforePageFullscreen)
     }
     Loader {
         id: commandSlot
@@ -231,6 +249,12 @@ Window {
         HostKey { sequence: "Alt+Left"; onActivated: host.command("back") }
         HostKey { sequence: "Alt+Right"; onActivated: host.command("forward") }
         HostKey { sequence: "Alt+Home"; onActivated: host.appHome() }
+        Shortcut {
+            sequence: "F11"
+            autoRepeat: false
+            enabled: host.keysEnabled && !host.dialogWindow && !host.floating && !!host.actions
+            onActivated: host.toggleWindowFullscreen()
+        }
         Shortcut {
             sequence: "Alt+Shift+Home"
             enabled: shortcuts.eligible
@@ -446,6 +470,14 @@ Window {
                 iconSource: saved ? "../../assets/icons/lucide/bookmark-check.svg" : "../../assets/icons/lucide/bookmark-plus.svg"
                 helpText: saved ? "Edit bookmark (Ctrl+D)" : "Bookmark this page (Ctrl+D)"
                 onClicked: host.actions.showSection("bookmark")
+            }
+            FeriaPageToolButton {
+                objectName: "feriaWindowExitFullscreen"
+                visible: host.windowFullscreen && !!host.actions
+                enabled: host.keysEnabled
+                iconSource: "../../assets/icons/lucide/minimize.svg"
+                helpText: "Exit fullscreen (F11)"
+                onClicked: host.toggleWindowFullscreen()
             }
             FeriaPageToolButton {
                 objectName: "feriaWindowMenu"
