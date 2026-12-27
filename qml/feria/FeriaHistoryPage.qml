@@ -14,6 +14,8 @@ ColumnLayout {
     required property var account
     required property int generation
     property bool allowNewTab: false
+    property bool allowGroup: false
+    signal openGroup(string name, var pages)
     signal navigate(string url)
     signal openInTab(string url)
     signal removeOne(string url)
@@ -21,19 +23,40 @@ ColumnLayout {
     signal report(string text)
     property alias query: search.text
     property string selectedHost: ""
+    property bool bySite: false
     property int days: 0
     property double now: Date.now()
     property var selected: ({})
     property bool confirming: false
     readonly property var selection: Object.values(selected)
     readonly property bool compact: width < 740
-    readonly property var filtered: {
+    readonly property var matches: {
         const earliest = new Date(now)
         earliest.setHours(0, 0, 0, 0)
         if (days) earliest.setDate(earliest.getDate() - days + 1)
         return rows.filter(row => (!days || Number(row.at) >= earliest.getTime())
             && (!selectedHost || host(row.url) === selectedHost))
     }
+    // Entries arrive most recent first. Map preserves that order both
+    // between sites and within a site, without reordering the visit store.
+    readonly property var sites: {
+        const groups = new Map()
+        if (bySite) {
+            for (const row of matches) {
+                const key = host(row.url)
+                if (!groups.has(key)) groups.set(key, [])
+                groups.get(key).push(row)
+            }
+        }
+        return groups
+    }
+    readonly property var filtered: {
+        if (!bySite) return matches
+        const result = []
+        for (const pages of sites.values()) result.push(...pages)
+        return result
+    }
+    readonly property bool groupSelection: allowGroup && selection.length > 1
     readonly property bool allSelected: filtered.length > 0
         && filtered.every(row => selected[row.url] !== undefined)
     spacing: 12
@@ -56,6 +79,7 @@ ColumnLayout {
         days = 0
         now = Date.now()
         selectedHost = ""
+        bySite = false
         resetSelection()
         list.positionViewAtBeginning()
     }
@@ -73,6 +97,13 @@ ColumnLayout {
         if (!allSelected) for (const row of filtered) next[row.url] = row
         selected = next
         confirming = false
+    }
+    function openPages(pages) {
+        if (!allowGroup || !visible || generation !== account?.browserGeneration
+                || pages.length < 2 || pages.length > 50) return
+        const first = host(pages[0].url)
+        const name = first && pages.every(row => host(row.url) === first) ? first : "History"
+        openGroup(name, pages)
     }
     function removeSelection() {
         if (!selection.length) { confirming = true; return }
@@ -133,6 +164,15 @@ ColumnLayout {
             }
         }
         Action {
+            objectName: "feriaHistoryBySite"
+            text: "By site"
+            variant: historyPage.bySite ? "primary" : "link"
+            Accessible.checkable: true
+            Accessible.checked: historyPage.bySite
+            Accessible.name: "Group history by site"
+            onClicked: historyPage.bySite = !historyPage.bySite
+        }
+        Action {
             objectName: "feriaBrowserClearHistory"
             text: historyPage.selection.length ? "Remove selected (" + historyPage.selection.length + ")" : "Clear history"
             enabled: historyPage.total > 0 && !historyPage.confirming
@@ -187,14 +227,23 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        visible: !!historyPage.selectedHost
+        visible: !!historyPage.selectedHost || historyPage.groupSelection
         Caption {
             Layout.fillWidth: true
             color: theme.gold
-            text: "Visits to " + historyPage.selectedHost
+            text: historyPage.groupSelection && historyPage.selection.length > 50
+                ? "Choose up to 50 pages for a group"
+                : historyPage.selectedHost ? "Visits to " + historyPage.selectedHost : "Selected pages"
+        }
+        Action {
+            objectName: "feriaOpenHistorySelection"
+            visible: historyPage.groupSelection && historyPage.selection.length <= 50
+            text: "Open " + historyPage.selection.length + " as group"
+            onClicked: historyPage.openPages(historyPage.selection)
         }
         Action {
             objectName: "feriaAllHistorySites"
+            visible: !!historyPage.selectedHost
             text: "All sites"
             onClicked: historyPage.selectedHost = ""
         }
@@ -230,14 +279,33 @@ ColumnLayout {
             readonly property string dateLabel: historyPage.day(modelData.at)
             readonly property bool chosen: !!historyPage.selected[modelData.url]
             width: Math.max(0, list.width - 14)
-            Caption {
+            readonly property var previous: historyPage.filtered[index - 1]
+            readonly property var sitePages: historyPage.bySite && (!previous || historyPage.host(previous.url) !== domain)
+                ? historyPage.sites.get(domain) : null
+            RowLayout {
                 width: parent.width
                 height: 38
-                visible: !entry.index || historyPage.day((historyPage.filtered[entry.index-1] || {}).at) !== entry.dateLabel
-                text: entry.dateLabel
-                color: theme.gold
-                font.weight: Font.DemiBold
-                font.pixelSize: 14
+                visible: historyPage.bySite ? !!entry.sitePages
+                    : !entry.previous || historyPage.day(entry.previous.at) !== entry.dateLabel
+                Caption {
+                    objectName: "feriaHistoryHeading_" + entry.index
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: entry.sitePages ? entry.domain + "   ·   " + entry.sitePages.length
+                        + (entry.sitePages.length === 1 ? " page" : " pages") : entry.dateLabel
+                    color: theme.gold
+                    font.weight: Font.DemiBold
+                    font.pixelSize: 14
+                }
+                Action {
+                    objectName: "feriaOpenHistorySite_" + entry.index
+                    visible: historyPage.allowGroup && !historyPage.selection.length
+                        && !!entry.sitePages && entry.sitePages.length > 1 && entry.sitePages.length <= 50
+                    text: "Open in tab group"
+                    variant: "link"
+                    Accessible.name: "Open matching pages for " + entry.domain + " in a tab group"
+                    onClicked: historyPage.openPages(entry.sitePages)
+                }
             }
             Rectangle {
                 width: parent.width
@@ -258,8 +326,9 @@ ColumnLayout {
                     }
                     Caption {
                         visible: !historyPage.compact
-                        Layout.preferredWidth: 48
-                        text: entry.modelData.at ? Qt.formatTime(new Date(Number(entry.modelData.at)), "hh:mm") : ""
+                        Layout.preferredWidth: historyPage.bySite ? 100 : 48
+                        text: entry.modelData.at ? Qt.formatDateTime(new Date(Number(entry.modelData.at)),
+                            historyPage.bySite ? "d MMM, hh:mm" : "hh:mm") : ""
                     }
                     // A local monogram also works offline and does not ask the
                     // network (or a different profile) for historical favicons.
@@ -297,7 +366,7 @@ ColumnLayout {
                         objectName: "feriaVisitsForSite_" + entry.index
                         text: "This site"
                         variant: "link"
-                        visible: !!entry.domain && !historyPage.selectedHost
+                        visible: !!entry.domain && !historyPage.selectedHost && !historyPage.bySite
                         onClicked: historyPage.selectedHost = entry.domain
                         Accessible.name: "Show history for " + entry.domain
                     }

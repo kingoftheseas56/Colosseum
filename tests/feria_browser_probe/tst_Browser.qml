@@ -361,6 +361,83 @@ Item {
             tryCompare(menu(), "section", "groups")
             waitForRendering(stage)
         }
+        function showHistoryGroups(temporary) {
+            const page = webPage("/chapter/one")
+            const other = FixtureUrl.replace("127.0.0.1", "localhost")
+            for (const url of [other + "/other", FixtureUrl + "/chapter/two"]) {
+                const generation = page.navigationGeneration
+                page.url = url
+                tryVerify(() => page.navigationGeneration > generation && page.documentReady
+                    && !page.loading && !page.replacementLoadPending && String(page.url) === url, 15000)
+            }
+            if (temporary) webPage("/secret/chapter", true)
+            tryVerify(() => FeriaAccount.browserHistory.length === 3)
+            tryVerify(() => host().browserShortcuts)
+            keyClick(Qt.Key_H, Qt.ControlModifier)
+            tryCompare(menu(), "opened", true)
+            tryCompare(menu(), "section", "history")
+            waitForRendering(stage)
+            const list = tool("feriaBrowserHistoryList")
+            compare(list.count, 3)
+            compare(list.model[1].url, other + "/other")
+            mouseClick(tool("feriaHistoryBySite"))
+            tryVerify(() => list.model[1].url === FixtureUrl + "/chapter/one")
+            compare(list.model[0].url, FixtureUrl + "/chapter/two")
+            compare(list.model[2].url, other + "/other")
+            compare(FeriaAccount.browserHistory[1].url, other + "/other")
+            waitForRendering(stage)
+            return list
+        }
+        function test_historyBySite() {
+            const list = showHistoryGroups(false)
+            const views = FeriaBrowserPolicy.runtimeViewCount
+            const label = FixtureUrl.slice("http://".length)
+            verify(tool("feriaHistoryHeading_0").text.includes(label))
+            verify(tool("feriaHistoryHeading_2").text.includes("localhost"))
+            shot("history-by-site")
+            const search = tool("feriaBrowserHistorySearch")
+            search.text = "chapter"
+            tryCompare(list, "count", 2)
+            waitForRendering(stage)
+            mouseClick(tool("feriaOpenHistorySite_0"))
+            tryCompare(menu(), "visible", false)
+            tryCompare(deck, "unopenedTabCount", 1)
+            const group = Sessions.browsers().filter(row => row.target.tabGroup === label)
+            compare(group.length, 2)
+            compare(group[0].target.url, FixtureUrl + "/chapter/two")
+            compare(group[1].target.url, FixtureUrl + "/chapter/one")
+            compare(Sessions.activeId, group[0].id)
+            compare(deck.entries[group[1].id].browser, null)
+            tryCompare(FeriaBrowserPolicy, "runtimeViewCount", views + 1)
+        }
+        function test_historySelectionGroup() {
+            const list = showHistoryGroups(false)
+            mouseClick(tool("feriaHistoryBySite"))
+            tryVerify(() => list.model[1].url.endsWith("/other"))
+            waitForRendering(stage)
+            mouseClick(tool("feriaSelectVisit_1"))
+            mouseClick(tool("feriaSelectVisit_0"))
+            resize(600, 520)
+            shot("history-selection")
+            const command = tool("feriaOpenHistorySelection")
+            compare(command.text, "Open 2 as group")
+            mouseClick(command)
+            tryCompare(menu(), "visible", false)
+            tryCompare(deck, "unopenedTabCount", 1)
+            const group = Sessions.browsers().filter(row => row.target.tabGroup === "History")
+            compare(group.length, 2)
+            verify(group[0].target.url.endsWith("/other"))
+            compare(group[1].target.url, FixtureUrl + "/chapter/two")
+        }
+        function test_historyPrivateGroup() {
+            const list = showHistoryGroups(true)
+            verify(!list.model.some(page => page.url.includes("secret")))
+            verify(!findChild(menu().contentItem, "feriaOpenHistorySite_0").visible)
+            mouseClick(tool("feriaSelectAllVisits"))
+            verify(!findChild(menu().contentItem, "feriaOpenHistorySelection").visible)
+            compare(Sessions.browsers().length, 2)
+            compare(deck.unopenedTabCount, 0)
+        }
         function test_saveAndOpenGroups() {
             const a = deck.openWebTab(false, true, FixtureUrl + "/one")
             tryVerify(() => deck.activeBrowser?.documentReady && !deck.activeBrowser.loading, 20000)

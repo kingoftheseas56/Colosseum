@@ -1214,6 +1214,19 @@ Dialog {
                 generation: root.rowsGeneration
                 total: root.historyTotal
                 allowNewTab: !!root.deck && !!root.deck.openWebTab
+                allowGroup: root.groupsAvailable
+                onOpenGroup: (name, pages) => {
+                    if (!root.visible || root.section !== "history" || !root.groupsAvailable) return
+                    const current = root.accountStore.searchBrowserHistory(root.historyQuery)
+                    if (pages.every(page => current.some(row => row.id === page.id && row.url === page.url))
+                            && root.deck.openPageGroup(name, pages, root.rowsGeneration)) {
+                        root.close()
+                    } else {
+                        root.refreshRows()
+                        historyPage.resetSelection()
+                        root.notify("Couldn’t open these pages. Check the list and try again.")
+                    }
+                }
                 onQueryChanged: {
                     root.historyQuery = query
                     if (root.visible) root.refreshRows()
