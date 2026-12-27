@@ -1035,12 +1035,12 @@ Dialog {
                         HubButton {
                             objectName: "feriaOpenSiteWindow_" + index
                             visible: !bulk.active && modelData.siteWindow === true && !root.privateBrowsing
-                                && root.providerId === "browser" && root.workspaceActions
+                                && root.providerId === "browser"
                             variant: "link"
                             text: "Window"
                             Accessible.name: "Open in site window"
                             onClicked: {
-                                if (root.deck.openSiteWindow(modelData.url, root.rowsGeneration)) root.close()
+                                if (root.deck.openSiteWindow(modelData.url, root.rowsGeneration, root.sourceEntry)) root.close()
                                 else root.notify("Couldn't open this site window.")
                             }
                         }

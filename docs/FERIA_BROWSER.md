@@ -6,6 +6,8 @@ This guide covers a development build with Feria enabled. The release switch sta
 
 ## Opening the browser
 
+**Ctrl+T** opens the same new-tab page in Feria and in separate browser windows. Type in the address bar straight away, or press **Esc** in a new window tab to use the search field on the page. Shortcuts and history suggestions are hidden in private browsing. A saved site shortcut opens in the workspace of the window where you clicked it.
+
 From a regular web tab, go to **Settings → Home and startup**. Choose what **Open browser** on Feria home does. **Ctrl+T** still opens a fresh tab. Starting Colosseum leaves the pages parked.
 
 - **New tab** is the default. **Home page** opens the address you saved for Alt+Home.

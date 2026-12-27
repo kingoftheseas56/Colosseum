@@ -668,20 +668,24 @@ Item {
     }
     // A site window is a presentation of a normal regular tab, with a
     // launch address from a saved bookmark. There is no second cookie jar.
-    function openSiteWindow(url, generation) {
-        if (!ready || generation !== accountStore.browserGeneration || !activeEntry
-                || activeEntry.descriptor.privateBrowsing || activeEntry.descriptor.providerId !== "browser"
-                || activeEntry.closePending || closeQueue.busy || embeddedConsent) return ""
+    function openSiteWindow(url, generation, owner) {
+        const source = owner === undefined ? activeEntry : owner
+        if (!ready || generation !== accountStore.browserGeneration || !source
+                || entries[source.sessionId] !== source || source.retiring || source.closePending || source.closeConsent
+                || source.descriptor.privateBrowsing || source.descriptor.providerId !== "browser") return ""
+        const window = source.hostWindow
+        if (window ? window.entry !== source || !window.live() || window.closingTabs
+                   : source !== activeEntry || closeQueue.busy || embeddedConsent) return ""
         const app = accountStore.browserSiteWindow(generation, url)
         if (!app.url || !app.origin) return ""
         for (const id of Object.keys(entries)) {
             const existing = entries[id]
-            if (existing?.hostWindow?.siteApp?.url === app.url && existing.workspace === activeWorkspace
+            if (existing?.hostWindow?.siteApp?.url === app.url && existing.workspace === source.workspace
                     && !existing.closePending && !existing.retiring && existing.hostWindow.live()) {
                 return moveToDesktop(id) ? id : ""
             }
         }
-        const id = openWebTab(false, false, app.url)
+        const id = openWebTab(false, false, app.url, source.workspace)
         if (!id) return ""
         if (!moveToDesktop(id, null, false, null, "", false, app)) {
             activate(id)

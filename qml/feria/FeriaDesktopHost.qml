@@ -317,7 +317,10 @@ Window {
                 onBackRequested: host.command("back")
                 onForwardRequested: host.command("forward")
                 onReloadRequested: host.command(loading ? "stop" : "reload")
-                onEditingCancelled: if (host.page) host.page.forceActiveFocus()
+                onEditingCancelled: {
+                    if (windowStart.active && windowStart.item) windowStart.item.focusAddress()
+                    else if (host.page) host.page.forceActiveFocus()
+                }
                 onAddressEditingStarted: videoSurface.stop()
                 onAddressAccepted: text => host.navigate(text)
                 onNewTabRequested: (text, foreground) => host.newTab(text, foreground)
@@ -442,10 +445,28 @@ Window {
                 hostWindow: host
                 anchors.fill: parent
             }
+            Loader {
+                id: windowStart
+                active: host.blank && host.tabbed && !host.fullscreenPage
+                enabled: host.canSwitch
+                anchors.fill: parent
+                z: 10
+                sourceComponent: FeriaStartPage {
+                    objectName: "feriaWindowStartPage"
+                    toolbar: navigation
+                    onOpenRequested: (url, newTab) => {
+                        if (newTab) host.newTab(url, false)
+                        else host.navigate(url)
+                    }
+                    onMessage: text => host.alert(text)
+                    onSectionRequested: name => host.actions?.showSection(name)
+                    onEditRequested: row => host.actions?.editBookmark(row)
+                }
+            }
             Rectangle {
                 anchors.fill: parent
                 z: 10
-                visible: host.blank
+                visible: host.blank && !windowStart.active
                 color: theme.biblioWashTop
                 Text {
                     anchors.centerIn: parent

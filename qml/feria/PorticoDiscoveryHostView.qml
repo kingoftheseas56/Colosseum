@@ -239,7 +239,7 @@ Item {
         && !root.controller.browserDeck.embeddedConsent
     function focusStart() {
         if (newWebTab && root.visible && !browserMenu.visible && !navigationBar.popupOpen && !root.optionsOpen)
-            startField.forceActiveFocus()
+            startPage.focusAddress()
     }
     onNewWebTabChanged: if (newWebTab) Qt.callLater(root.focusStart)
     FeriaQuickCommands {
@@ -477,7 +477,7 @@ Item {
         navigationBar.hideAddress()
         syncRetainedState()
         if (root.newWebTab) {
-            startField.clear()
+            startPage.clear()
             Qt.callLater(root.focusStart)
         }
     }
@@ -908,82 +908,24 @@ Item {
         anchors.topMargin: root.fullScreenActive ? 0 : navigationBar.addressHeight ? strip.height + navigationBar.addressHeight
             : (root.webTab || root.paired || root.serviceSidebarShown) ? strip.height : 0
     }
-    Rectangle {
+    FeriaStartPage {
         id: startPage
         objectName: "feriaStartPage"
         anchors.fill: browserSlot
         visible: root.newWebTab
         color: root.controller.night
+        toolbar: navigationBar
         onVisibleChanged: {
-            startField.clear()
+            clear()
             if (visible) Qt.callLater(root.focusStart)
         }
-        MouseArea { anchors.fill: parent; onClicked: startField.forceActiveFocus() }
-        ColumnLayout {
-            anchors.centerIn: parent
-            width: Math.max(0, Math.min(608, parent.width - 64))
-            spacing: 20
-            Text {
-                Layout.alignment: Qt.AlignHCenter
-                text: browserMenu.privateBrowsing ? "Private browsing" : "Feria Browser"
-                color: startTheme.ink
-                font.family: startTheme.display
-                font.pixelSize: startPage.width < 700 ? 32 : 40
-                font.weight: Font.DemiBold
-            }
-            FeriaAddressInput {
-                id: startField
-                Layout.fillWidth: true
-                z: 1
-                start: true
-                toolbar: navigationBar
-                availableHeight: startPage.height - parent.y - y - inputHeight - 18
-            }
-            Text {
-                Layout.fillWidth: true
-                visible: browserMenu.privateBrowsing
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                text: "These tabs share a temporary session. History and tabs are not saved. Downloads and bookmarks you choose to keep stay on this device."
-                color: startTheme.inkDim
-                font.family: startTheme.ui
-                font.pixelSize: 13
-            }
-            FeriaBookmarksBar {
-                id: startShortcuts
-                onMessage: text => root.controller.setToast(text)
-                Layout.alignment: Qt.AlignHCenter
-                Layout.fillWidth: false
-                Layout.preferredWidth: Math.min(Math.max(0, startPage.width - 64), 608, Math.max(1, pinned.length) * 146 - 10)
-                visible: shown && startPage.height >= 370 && startPage.width >= 530
-                shortcuts: true
-                accountStore: root.newWebTab && !browserMenu.privateBrowsing ? root.controller.accountStore : null
-                onSiteWindowRequested: (url, generation) => {
-                    if (root.newWebTab && !browserMenu.privateBrowsing
-                            && !root.controller.browserDeck.openSiteWindow(url, generation))
-                        root.controller.setToast("Could not open this site window.")
-                }
-                onOpenRequested: (url, newTab) => {
-                    if (newTab) root.openAddressInTab(url, false)
-                    else root.navigate(url)
-                }
-                onEditRequested: row => root.editBookmark(row)
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignHCenter
-                spacing: 10
-                Repeater {
-                    model: ["Tabs", "Bookmarks", "History", "Settings"]
-                    delegate: BrowserAction {
-                        required property string modelData
-                        text: modelData
-                        variant: "link"
-                        onClicked: root.showBrowserTools(modelData.toLowerCase())
-                    }
-                }
-            }
+        onMessage: text => root.controller.setToast(text)
+        onOpenRequested: (url, newTab) => {
+            if (newTab) root.openAddressInTab(url, false)
+            else root.navigate(url)
         }
-        Colosseum.Theme { id: startTheme }
+        onEditRequested: row => root.editBookmark(row)
+        onSectionRequested: name => root.showBrowserTools(name)
     }
     // Generous top-edge hover reveal matching Taskbar's instant corner behavior (no dwell delay).
     Item {

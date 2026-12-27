@@ -3217,6 +3217,97 @@ Item {
             compare(desk.sessionId, foreground === false ? old : id)
             return item
         }
+        function test_windowSiteShortcut() {
+            const account = FeriaAccount.browserGeneration
+            const url = FixtureUrl + "/desk-paper"
+            verify(FeriaAccount.setBrowserBookmark(url, "Paper", true))
+            verify(FeriaAccount.editBrowserBookmark(account, url, url, "Paper", {shortcut:true, siteWindow:true}).ok)
+            const privatePage = webPage("/private", true)
+            const selected = Sessions.activeId
+            const id = deck.openDesktopTab(false, "", "News")
+            const desk = deck.entries[id].hostWindow
+            tryVerify(() => desk.live() && desk.blank && desk.actions?.available)
+            desk.requestActivate()
+            tryVerify(() => Fixture.focusWindowMatches(desk))
+            const start = findChild(desk.contentItem, "feriaWindowStartPage")
+            const navigation = findChild(desk.contentItem, "feriaWindowToolbar")
+            tryCompare(navigation, "addressOpen", true)
+            keyClick(Qt.Key_Escape)
+            tryCompare(navigation, "addressOpen", false)
+            const open = findChild(start, "feriaNewTabShortcut_0")
+            tryVerify(() => open?.visible && open.siteWindow)
+            waitForRendering(start)
+            mouseClick(open)
+            const app = () => Object.values(deck.entries).find(row => row.hostWindow?.siteApp?.url === url)
+            tryVerify(() => !!app()?.browser?.documentReady && !app().browser.loading, 15000)
+            compare(app().workspace, "News")
+            compare(app().browser.profile, desk.page.profile)
+            verify(!app().descriptor.privateBrowsing && desk.blank)
+            verify(!deck.openSiteWindow(url, account, deck.activeEntry))
+            compare(Sessions.activeId, selected)
+            compare(deck.activeBrowser, privatePage)
+        }
+        function test_windowStart_data() {
+            return [{tag:"regular", privateMode:false}, {tag:"private", privateMode:true}]
+        }
+        function test_windowStart(data) {
+            const url = FixtureUrl + "/window-shortcut"
+            const account = FeriaAccount.browserGeneration
+            verify(FeriaAccount.setBrowserBookmark(url, "Newspaper", true))
+            verify(FeriaAccount.editBrowserBookmark(account, url, url, "Newspaper", {shortcut:true}).ok)
+            const desk = detachedPage("/other-tab", data.privateMode)
+            const main = Sessions.activeId
+            tryVerify(() => FeriaAccount.browserHistory.some(row => row.url.endsWith("/still-in-the-app")))
+            keyClick(Qt.Key_T, Qt.ControlModifier)
+            tryCompare(desk, "tabCount", 2)
+            const blank = desk.entry
+            const page = findChild(desk.contentItem, "feriaWindowStartPage")
+            const field = findChild(page, "feriaStartAddress")
+            const rows = findChild(page, "feriaStartAddressSuggestions")
+            const list = findChild(page, "feriaNewTabShortcuts")
+            const navigation = findChild(desk.contentItem, "feriaWindowToolbar")
+            tryCompare(navigation, "addressOpen", true)
+            keyClick(Qt.Key_Escape)
+            tryCompare(field, "activeFocus", true)
+            tryCompare(list, "count", data.privateMode ? 0 : 1)
+            compare(page.privateBrowsing, data.privateMode)
+            desk.update()
+            verify(waitForRendering(page))
+            if (Fixture.evidenceRoot.length)
+                verify(Fixture.captureWindow(page, data.privateMode ? "window-private.png" : "window-start.png"))
+            field.text = "@history still-in-the-app"
+            tryCompare(rows, "count", data.privateMode ? 0 : 1)
+            field.text = "@tabs other-tab"
+            tryCompare(rows, "count", 1)
+            tryVerify(() => rows.visible && rows.model[0].url.endsWith("/other-tab"))
+            keyClick(Qt.Key_Escape)
+            tryCompare(field, "text", "")
+            mouseClick(findChild(page, "feriaStartSettings"))
+            tryVerify(() => desk.actions.library?.opened)
+            compare(desk.actions.library.section, "settings")
+            verify(!menu().visible)
+            closeWindowPanel(desk, desk.actions.library)
+            if (!data.privateMode) {
+                const shortcut = findChild(page, "feriaNewTabShortcut_0")
+                tryVerify(() => shortcut.visible && shortcut.width > 80)
+                mouseClick(shortcut, 40, 30, Qt.RightButton)
+                tryVerify(() => desk.actions.library.opened && desk.actions.library.editingUrl === url)
+                closeWindowPanel(desk, desk.actions.library)
+                waitForRendering(page)
+                mouseClick(shortcut)
+            } else {
+                mouseClick(field)
+                tryCompare(field, "activeFocus", true)
+                field.text = url
+                keyClick(Qt.Key_Return)
+            }
+            tryVerify(() => String(blank.browser.url) === url && blank.browser.documentReady
+                && !blank.browser.loading, 15000)
+            compare(desk.entry, blank)
+            compare(Sessions.activeId, main)
+            compare(desk.page.temporarySettings, data.privateMode)
+            if (data.privateMode) verify(!FeriaAccount.browserHistory.some(row => row.url === url))
+        }
         function test_windowTabs() {
             const desk = detachedPage("/a", false)
             const first = desk.entry, main = deck.activeBrowser

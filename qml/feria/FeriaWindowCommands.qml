@@ -55,6 +55,11 @@ Item {
             menu.beginEdit(store.browserBookmark(url))
         } else menu.openSection(section)
     }
+    function editBookmark(row) {
+        if (!available || !row || !store.isBrowserBookmarked(row.url)) return
+        showSection("bookmarks")
+        if (inLibrary) library.beginEdit(store.browserBookmark(row.url))
+    }
     function showSite() { if (prepare()) privacy.showSite() }
     function showData() { if (prepare()) privacy.showData() }
     function showDownloads() { if (prepare()) deck.showDownloads(host) }
