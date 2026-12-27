@@ -1,5 +1,37 @@
 .pragma library
 
+// Offer the remainder of a hostname only. Paths, signed parameters,
+// usernames and ports must never be inferred from a different document.
+function hostCompletion(text, rows) {
+    if (text.length < 2 || text.length > 260 || !/^(?:https?:\/\/)?[a-z0-9][a-z0-9.-]+$/i.test(text)) return ""
+    const lower = text.toLowerCase()
+    for (const row of rows) {
+        if (row.generation === undefined) continue
+        if (row.hint || row.command || row.answer || row.prefix) continue
+        const match = /^(https?:\/\/)([a-z0-9.-]+)(?:[/?#]|$)/i.exec(row.url)
+        if (!match || !match[2].includes(".") || !/[a-z]/i.test(match[2])) continue
+        let host = match[2].toLowerCase()
+        if (lower.includes("://")) host = match[1].toLowerCase() + host
+        if (host.startsWith(lower) && host.length > lower.length) return host.slice(lower.length)
+    }
+    return ""
+}
+
+function shortcuts(text, privateMode, engines, generation) {
+    const query = text.slice(1).toLowerCase()
+    const sources = [{key:"tabs", label:"Search open tabs"}, {key:"bookmarks", label:"Search bookmarks"},
+        {key:"reading", label:"Search the reading list"}]
+    if (!privateMode) sources.push({key:"history", label:"Search browsing history"})
+    const results = []
+    for (const item of sources.concat(Array.from(engines))) {
+        if (!item.key.startsWith(query)) continue
+        const prefix = "@" + item.key + " "
+        results.push({prefix, generation, title:item.label, source:prefix.trim(),
+                      url:sources.includes(item) ? "Search on this device" : "Search the web after pressing Enter"})
+    }
+    return results
+}
+
 // Evaluate a small, explicit arithmetic grammar locally. No page code or
 // script evaluation. Even incomplete "=" input stays out of search.
 function calculate(expression) {

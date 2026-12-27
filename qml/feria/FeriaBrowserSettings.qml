@@ -305,6 +305,18 @@ Flickable {
             text: "Clear browsing data"
             onClicked: settings.privacyRequested()
         }
+        Heading { text: "Address suggestions" }
+        Toggle { objectName: "feriaSuggestTabs"; text: "Open tabs in this browsing mode"; key: "suggestTabs" }
+        Toggle { objectName: "feriaSuggestBookmarks"; text: "Bookmarks and reading list"; key: "suggestBookmarks" }
+        Toggle { objectName: "feriaSuggestHistory"; text: "Browsing history in regular tabs"; key: "suggestHistory" }
+        Toggle { objectName: "feriaCompleteHost"; text: "Suggest a matching site address as I type"; key: "completeHost" }
+        LabelText {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            elide: Text.ElideNone
+            color: theme.inkDim
+            text: "Suggestions stay on this device. Type @ to choose a list or a search engine. Press Tab to complete a site address."
+        }
         Heading { text: "Browser and appearance" }
         RowLayout {
             Layout.fillWidth: true

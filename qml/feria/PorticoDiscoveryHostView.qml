@@ -829,7 +829,7 @@ Item {
         objectName: "feriaBrowserSlot"
         anchors { left: parent.left; right: siteSidebarSlot.left; top: parent.top; bottom: parent.bottom }
         anchors.leftMargin: root.sideTabs ? root.leftTabWidth : 0
-        anchors.topMargin: root.fullScreenActive ? 0 : navigationBar.addressOpen ? strip.height + navigationBar.addressHeight
+        anchors.topMargin: root.fullScreenActive ? 0 : navigationBar.addressHeight ? strip.height + navigationBar.addressHeight
             : (root.webTab || root.paired) ? strip.height : 0
     }
     Rectangle {
@@ -959,7 +959,7 @@ Item {
             height:52
             anchors.leftMargin: root.chromeMargin
             anchors.rightMargin: root.chromeMargin
-            spacing: strip.width < 1000 ? 6 : root.u
+            spacing: strip.width < 1000 ? 6 : root.webTab ? 8 : root.u
             Colosseum.BackAction {
                 objectName: "feriaBrowserReturn"
                 variant: "immersive"
@@ -994,6 +994,7 @@ Item {
                 Layout.preferredHeight: implicitHeight
                 currentUrl: root.newWebTab ? "" : root.currentUrl
                 dock: strip
+                addressDock: currentAddress.visible ? currentAddress : null
                 showHome: root.webTab && !root.newWebTab
                 onHomeRequested: root.appHome()
                 canGoBack: root.engineCanGoBack
@@ -1021,6 +1022,7 @@ Item {
                 onClicked: privacyDialog.showSite()
             }
             AccountUi.AccountButton {
+                id: currentAddress
                 objectName: "feriaCurrentAddress"
                 visible: root.webTab && !root.newWebTab
                 Layout.fillWidth: true
@@ -1032,6 +1034,11 @@ Item {
                 ToolTip.delay: 550
                 ToolTip.text: String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;")
                 onClicked: root.showAddress(false)
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    onTapped: point => navigationBar.addressContext(point.position.x, point.position.y)
+                }
+                Keys.onMenuPressed: navigationBar.addressContext(12, height)
                 contentItem: Text {
                     text: root.currentUrl
                     textFormat: Text.PlainText

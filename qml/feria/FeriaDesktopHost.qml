@@ -115,6 +115,7 @@ Window {
                 sourceEntry: host.entry
                 sourceBrowser: host.page
                 sourceId: host.sessionId
+                addressDock: addressDisplay
                 accountStore: host.deck.accountStore
                 currentUrl: host.page && !host.blank ? String(host.page.url) : ""
                 canGoBack: !!host.page && host.page.navCanGoBack
@@ -147,6 +148,11 @@ Window {
                 text: (host.privateMode ? "Private  ·  " : "") + (navigation.currentUrl || "Search or enter address")
                 Accessible.name: text
                 onClicked: host.editAddress(false)
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    onTapped: point => navigation.addressContext(point.position.x, point.position.y)
+                }
+                Keys.onMenuPressed: navigation.addressContext(12, height)
                 contentItem: Text {
                     text: addressDisplay.text
                     textFormat: Text.PlainText

@@ -2350,15 +2350,24 @@ Item {
             tryCompare(panel, "visible", false)
             tryCompare(page, "width", width)
             const height = page.height
+            const pageHeight = js(page, "innerHeight")
+            const field = findChild(host(), "feriaCurrentAddress")
             keyClick(Qt.Key_L, Qt.ControlModifier)
-            tryVerify(() => address().activeFocus && page.height <= height - 52)
+            tryVerify(() => address().activeFocus && page.height === height)
             address().text = "@bookmarks walk"
-            tryVerify(() => page.height < height - 90)
+            tryCompare(findChild(host(), "feriaAddressSuggestions"), "count", 1)
             const popup = findChild(host(), "feriaBrowserAddressPanel")
-            compare(Math.round(popup.contentItem.mapToItem(null, 0, 0).y + popup.contentItem.height + popup.bottomPadding),
-                    Math.round(deck.y))
+            compare(Math.round(address().mapToItem(null, 0, address().height / 2).y),
+                    Math.round(field.mapToItem(null, 0, field.height / 2).y))
+            verify(field.width > 300)
+            compare(Math.round(address().mapToItem(null, 0, 0).x), Math.round(field.mapToItem(null, 0, 0).x))
+            compare(Math.round(address().width), Math.round(field.width))
+            verify(popup.contentItem.mapToItem(null, 0, 0).x >= 0)
+            verify(popup.contentItem.mapToItem(null, popup.contentItem.width, 0).x <= stage.width)
             tryVerify(() => Math.abs(js(page, "window.innerWidth") - page.width) < 2)
             wait(120)
+            compare(page.height, height)
+            compare(js(page, "innerHeight"), pageHeight)
             shot("address-lane")
             keyClick(Qt.Key_Escape)
             tryCompare(page, "height", height)
@@ -3016,6 +3025,128 @@ Item {
             tryCompare(address(), "activeFocus", true)
             address().text = "@history selected"
             compare(suggestions.count, 0)
+        }
+        function test_completeAndChooseAddress() {
+            const page = webPage("/first")
+            const height = page.height
+            const button = findChild(host(), "feriaCurrentAddress")
+            const edit = address()
+            const list = findChild(host(), "feriaAddressSuggestions")
+            const hint = findChild(host(), "feriaAddressCompletion")
+            verify(FeriaAccount.setBrowserBookmark("https://green.example.org/personal?q=hidden", "Green", true))
+            verify(FeriaAccount.setBrowserBookmark("http://blue.example.org:9000/start", "Blue", true))
+            mouseClick(button)
+            tryCompare(edit, "activeFocus", true)
+            compare(edit.selectedText, FixtureUrl + "/first")
+            keyClick(Qt.Key_G)
+            keyClick(Qt.Key_R)
+            keyClick(Qt.Key_E)
+            tryCompare(hint, "visible", true)
+            compare(edit.text, "gre")
+            compare(hint.text, "en.example.org")
+            shot("site-completion")
+            keyClick(Qt.Key_Tab)
+            tryCompare(edit, "text", "green.example.org")
+            verify(!hint.visible)
+            verify(edit.activeFocus)
+            compare(page.height, height)
+            compare(String(page.url), FixtureUrl + "/first")
+            edit.text = "https://gre"
+            edit.cursorPosition = edit.length
+            tryCompare(hint, "visible", true)
+            keyClick(Qt.Key_Right)
+            compare(edit.text, "https://green.example.org")
+            edit.text = "green.example.org/p"
+            edit.cursorPosition = edit.length
+            compare(hint.visible, false)
+            edit.text = "blu"
+            edit.cursorPosition = edit.length
+            compare(hint.visible, false)
+            edit.text = "@"
+            tryCompare(list, "count", 4 + FeriaAccount.browserSearchEngines.length)
+            shot("scope-list")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            tryCompare(edit, "text", "@bookmarks ")
+            tryCompare(list, "count", 2)
+            edit.text = "@wik"
+            tryCompare(list, "count", 1)
+            keyClick(Qt.Key_Tab)
+            compare(edit.text, "@wikipedia ")
+            compare(list.count, 0)
+            compare(String(page.url), FixtureUrl + "/first")
+            keyClick(Qt.Key_Escape)
+            resize(550, 480)
+            waitForRendering(button)
+            mouseClick(button, button.width / 2, button.height / 2, Qt.RightButton)
+            const menu = findChild(host(), "feriaAddressMenu")
+            tryCompare(menu, "opened", true)
+            compare(edit.text, FixtureUrl + "/first")
+            keyClick(Qt.Key_Escape)
+            tryCompare(menu, "visible", false)
+            if (!edit.activeFocus) keyClick(Qt.Key_L, Qt.ControlModifier)
+            tryCompare(edit, "activeFocus", true)
+            edit.text = "green"
+            tryCompare(list, "count", 1)
+            tryVerify(() => edit.mapToItem(stage, 0, 0).x >= 0 && edit.mapToItem(stage, edit.width, 0).x <= stage.width)
+            shot("address-tight")
+            const before = page.height
+            mouseClick(findChild(host(), "feriaAddressCancel"))
+            tryCompare(edit, "visible", false)
+            compare(String(page.url), FixtureUrl + "/first")
+            keyClick(Qt.Key_L, Qt.ControlModifier)
+            tryCompare(edit, "activeFocus", true)
+            verify(FeriaAccount.setBrowserBookmark(FixtureUrl + "/change", "Next test page", true))
+            edit.text = "@bookmarks Next test"
+            tryCompare(list, "count", 1)
+            waitForRendering(stage)
+            mouseClick(list.itemAtIndex(0), 22, 22)
+            tryVerify(() => !edit.visible && String(page.url) === FixtureUrl + "/change" && !page.loading, 15000)
+            compare(page.height, before)
+        }
+        function test_suggestionPrivacySettings() {
+            const page = webPage("/saved-history")
+            const oldId = Sessions.activeId
+            webPage("/switch")
+            tryVerify(() => FeriaAccount.browserHistory.some(row => row.url === FixtureUrl + "/saved-history"))
+            verify(FeriaAccount.setBrowserBookmark("https://chosen.example.org/", "Chosen", true))
+            for (const setting of ["suggestHistory", "suggestTabs", "suggestBookmarks", "completeHost"]) {
+                verify(FeriaAccount.browserPreferences[setting])
+                verify(!FeriaAccount.setBrowserPreference(setting, "off"))
+                verify(FeriaAccount.setBrowserPreference(setting, false))
+            }
+            keyClick(Qt.Key_L, Qt.ControlModifier)
+            const edit = address()
+            const list = findChild(host(), "feriaAddressSuggestions")
+            tryCompare(edit, "activeFocus", true)
+            edit.text = "saved-history"
+            compare(list.count, 0)
+            edit.text = "chosen"
+            compare(list.count, 0)
+            edit.text = "@history saved-history"
+            tryCompare(list, "count", 1)
+            edit.text = "@bookmarks chosen"
+            tryCompare(list, "count", 1)
+            edit.text = "@tabs saved-history"
+            tryCompare(list, "count", 1)
+            keyClick(Qt.Key_Return)
+            tryCompare(Sessions, "activeId", oldId)
+            verify(deck.activeBrowser === page)
+            verify(FeriaAccount.setBrowserPreference("suggestBookmarks", true))
+            webPage("/private", true)
+            keyClick(Qt.Key_L, Qt.ControlModifier)
+            tryCompare(edit, "activeFocus", true)
+            edit.text = "@history saved-history"
+            compare(list.count, 0)
+            edit.text = "@"
+            tryVerify(() => list.count > 0)
+            verify(!list.model.some(row => row.prefix === "@history "))
+            edit.text = "chos"
+            edit.cursorPosition = edit.length
+            tryCompare(list, "count", 1)
+            verify(!findChild(host(), "feriaAddressCompletion").visible)
+            keyClick(Qt.Key_Escape)
         }
         function test_addressAndNavigation() {
             const a = open("/a")

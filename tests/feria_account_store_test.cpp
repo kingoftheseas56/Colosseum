@@ -323,6 +323,7 @@ int main(int argc, char **argv) {
     regression(validationFile.open(QIODevice::WriteOnly), "Open persisted validation fixture");
     validationFile.write(QJsonDocument::fromVariant(QVariantMap{{"version", 1}, {"browserTabs", allOffers},
         {"browserRestoreOffers", allOffers}, {"browserPreferences", QVariantMap{{"restoreTabs", "true"},
+        {"suggestTabs", 0}, {"suggestHistory", false}, {"suggestBookmarks", "false"}, {"completeHost", QVariantList{1}},
         {"freezeBackground", 0}, {"searchEngine", "unapproved"}, {"unknown", "ignored"}}}}).toJson());
     validationFile.close();
     FeriaAccountStore validated; validated.setStoragePath(validationPath);
@@ -331,6 +332,7 @@ int main(int argc, char **argv) {
         && !cleanTabs.first().toMap().contains("pageGeneration"),
         "Persisted tabs reject private/auth/unknown/oversized/malformed records and strip live state");
     regression(validated.browserPreferences() == QVariantMap{{"restoreTabs", false}, {"freezeBackground", true},
+        {"suggestTabs", true}, {"suggestHistory", false}, {"suggestBookmarks", true}, {"completeHost", true},
         {"alwaysShowTabs", true}, {"searchEngine", "duckduckgo"}},
         "Loaded preferences must enforce the same typed allowlist as writes");
     regression(validated.property("browserRestoreOffers").toList().size() == 1, "Loaded offers use the same descriptor validation");

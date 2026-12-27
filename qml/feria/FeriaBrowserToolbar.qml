@@ -31,7 +31,8 @@ Item {
     property string sourceId: deck && deck.sessions ? deck.sessions.activeId : ""
     property int popupOffset: 0
     property Item dock: null
-    readonly property int addressHeight: addressOpen ? addressPanel.height : 0
+    property Item addressDock: null
+    readonly property int addressHeight: addressOpen && !addressDock ? addressPanel.height : 0
     signal newTabRequested(string address, bool foreground)
     signal tabRequested(string id)
     readonly property bool popupOpen: addressOpen || historyPopup.visible
@@ -49,6 +50,11 @@ Item {
         addressEditor.begin(search)
     }
     function hideAddress() { addressPanel.close() }
+    function addressContext(x, y) {
+        focusAddress(false)
+        addressEditor.showMenu(x - addressPanel.x - addressPanel.leftPadding,
+                               y - addressPanel.y - addressPanel.topPadding)
+    }
     function cancelAddressEditing() {
         if (!addressPanel.visible) return false
         addressEditor.dismiss()
@@ -157,17 +163,29 @@ Item {
     Popup {
         id: addressPanel
         objectName: "feriaBrowserAddressPanel"
-        parent: root.dock || root
-        x: !root.dock && root.overlay ? Math.min(0, root.overlay.width - root.mapToItem(root.overlay, 0, 0).x - width - 12) : 0
-        y: parent.height + (root.dock ? 0 : 8 + root.popupOffset)
-        width: root.dock ? root.dock.width : root.overlay ? Math.min(520, Math.max(0, root.overlay.width - 24)) : 520
-        height: 52 + addressEditor.extraHeight
-        padding: 8
+        // Expand the existing field in place. Suggestions overlay the page
+        // so typing never changes the viewport of a live browser tab.
+        parent: root.addressDock || root.dock || root
+        readonly property bool inlineEditing: !!root.addressDock
+        readonly property real room: root.overlay ? Math.max(0, root.overlay.width - 16) : 520
+        x: {
+            if (!root.overlay) return 0
+            if (!inlineEditing)
+                return root.dock ? 0 : Math.min(0, root.overlay.width - root.mapToItem(root.overlay, 0, 0).x - width - 12)
+            const left = parent.mapToItem(root.overlay, 0, 0).x
+            return Math.round(Math.max(8 - left, Math.min((parent.width - width) / 2, room + 8 - left - width)))
+        }
+        y: inlineEditing ? Math.round((parent.height - addressEditor.inputHeight) / 2) - padding
+                         : parent.height + (root.dock ? 0 : 8 + root.popupOffset)
+        width: inlineEditing ? (parent.width < 300 ? room : Math.min(room, parent.width + 2 * padding))
+              : root.dock ? root.dock.width : root.overlay ? Math.min(520, Math.max(0, root.overlay.width - 24)) : 520
+        height: 2 * padding + addressEditor.inputHeight + addressEditor.extraHeight
+        padding: inlineEditing ? 4 : 8
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         onClosed: addressEditor.clear()
         background: Rectangle {
-            radius: root.dock ? 0 : 12
+            radius: root.dock && !root.addressDock ? 0 : 12
             color: theme.biblioWashTop
             border.color: theme.edge
         }

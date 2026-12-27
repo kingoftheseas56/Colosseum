@@ -23,6 +23,11 @@ FocusScope {
     readonly property var accountStore: toolbar.accountStore
     readonly property var deck: toolbar.deck
     readonly property var sourceEntry: toolbar.sourceEntry
+    readonly property var settings: accountStore ? accountStore.browserPreferences || ({}) : ({})
+    readonly property bool privateTab: !!(sourceEntry && sourceEntry.descriptor.privateBrowsing)
+    readonly property string completion: addressEdited && settings.completeHost !== false && address.activeFocus
+        && !address.inputMethodComposing && !address.selectedText && address.cursorPosition === address.length
+        && suggestions.currentIndex < 0 ? LocalTools.hostCompletion(address.text, suggestionRows) : ""
     readonly property string sourceId: toolbar.sourceId
     property bool addressEdited: false
     property bool initializing: false
@@ -46,6 +51,7 @@ FocusScope {
         initializing = false
         if (addressEdited) updateSuggestions()
     }
+    function showMenu(x, y) { addressMenu.popup(x, y) }
     function dismiss() {
         addressEdited = false
         clearSuggestions()
@@ -96,9 +102,18 @@ FocusScope {
             return
         }
         const scope = /^@(tabs|history|bookmarks|reading)(?:\s+|$)/i.exec(query)
+        if (!scope && /^@[a-z0-9_-]*$/i.test(address.text)) {
+            const options = LocalTools.shortcuts(query, privateTab, accountStore.browserSearchEngines || [],
+                                                 accountStore.browserGeneration)
+            if (options.length) {
+                suggestionRows = options
+                suggestions.currentIndex = -1
+                return
+            }
+        }
         if (scope) query = query.substring(scope[0].length)
         const kind = scope ? scope[1].toLowerCase() : ""
-        const tabs = deck && sourceEntry && (!kind || kind === "tabs")
+        const tabs = deck && sourceEntry && ((!kind && settings.suggestTabs !== false) || kind === "tabs")
             ? deck.sessions.browsers().filter(function(row) {
                 if (row.id === root.sourceId
                         || !!row.target.privateBrowsing !== !!root.sourceEntry.descriptor.privateBrowsing)
@@ -106,11 +121,12 @@ FocusScope {
                 const text = [row.title, row.target.url, row.target.tabGroup].join(" ").toLowerCase()
                 return query.toLowerCase().split(/\s+/).every(word => text.includes(word))
             }).map(row => ({url: row.target.url, title: row.title, tabId: row.id})) : []
-        const privateTab = !!(sourceEntry && sourceEntry.descriptor.privateBrowsing)
         const groups = [tabs,
             kind === "reading" ? accountStore.searchBrowserBookmarks(query).filter(row => !!row.reading)
-                : !kind || kind === "bookmarks" ? accountStore.searchBrowserBookmarks(query, 6) : [],
-            !privateTab && (!kind || kind === "history") ? accountStore.searchBrowserHistory(query) : []]
+                : ((!kind && settings.suggestBookmarks !== false) || kind === "bookmarks")
+                    ? accountStore.searchBrowserBookmarks(query, 6) : [],
+            !privateTab && ((!kind && settings.suggestHistory !== false) || kind === "history")
+                ? accountStore.searchBrowserHistory(query) : []]
         var rows = []
         var seen = new Set()
         for (var g = 0; g < groups.length && rows.length < 6; ++g) {
@@ -140,6 +156,13 @@ FocusScope {
         const row = suggestionRows[index]
         if (row.hint) return
         if (row.generation !== accountStore.browserGeneration) { dismiss(); return }
+        if (row.prefix) {
+            address.forceActiveFocus()
+            address.text = row.prefix
+            address.cursorPosition = address.length
+            updateSuggestions()
+            return
+        }
         if (row.answer) {
             address.text = "= " + row.answer
             address.forceActiveFocus()
@@ -165,7 +188,7 @@ FocusScope {
         objectName: root.start ? "feriaStartAddress" : "feriaBrowserAddress"
         focus: true
         leftPadding: root.start ? 48 : 12
-        rightPadding: root.start ? 16 : 12
+        rightPadding: closeEditor.visible ? closeEditor.width + 8 : root.start ? 16 : 12
         maximumLength: 8192
         color: theme.ink
         selectionColor: theme.gold
@@ -179,6 +202,7 @@ FocusScope {
         Accessible.name: "Web address"
         Accessible.description: "Enter to open, Alt+Enter for a new tab. Search @tabs, @bookmarks, @reading or @history. Use = to calculate."
             + (root.toolbar.commands ? " Use > or press F2 for commands." : "")
+            + (completionText.visible ? " Tab completes " + text + root.completion : "")
         Binding on text {
             when: !root.start && !address.activeFocus && !addressMenu.visible
             value: root.toolbar.currentUrl
@@ -188,7 +212,7 @@ FocusScope {
             if (!text.trim().length) return
             if (suggestions.currentIndex >= 0)
                 root.openSuggestion(suggestions.currentIndex)
-            else if (/^[>=]/.test(text.trim())) root.openSuggestion(0)
+            else if (/^[>=]/.test(text.trim()) || root.suggestionRows[0]?.prefix) root.openSuggestion(0)
             else if (!/^@(tabs|history|bookmarks|reading)(?:\s+|$)/i.test(text.trim())) root.toolbar.addressAccepted(text)
             else if (suggestions.count) root.openSuggestion(0)
         }
@@ -199,6 +223,20 @@ FocusScope {
             }
         }
         Keys.onPressed: function(event) {
+            if ((event.key === Qt.Key_Right || event.key === Qt.Key_Tab)
+                    && event.modifiers === Qt.NoModifier && !address.inputMethodComposing) {
+                if (completionText.visible) {
+                    event.accepted = true
+                    address.insert(address.length, root.completion)
+                    address.cursorPosition = address.length
+                    return
+                }
+                if (event.key === Qt.Key_Tab && root.suggestionRows[Math.max(0, suggestions.currentIndex)]?.prefix) {
+                    event.accepted = true
+                    root.openSuggestion(Math.max(0, suggestions.currentIndex))
+                    return
+                }
+            }
             if (event.key === Qt.Key_Delete && event.modifiers === Qt.ShiftModifier && suggestions.currentIndex >= 0) {
                 root.forgetSuggestion(suggestions.currentIndex)
                 event.accepted = true
@@ -216,6 +254,7 @@ FocusScope {
                 event.accepted = true
                 if (/^[>=]/.test(text.trim())) return
                 const row = root.suggestionRows[suggestions.currentIndex]
+                if (row?.prefix || root.suggestionRows[0]?.prefix) return
                 if (!row && /^@(tabs|history|bookmarks|reading)(?:\s+|$)/i.test(text.trim())) return
                 root.toolbar.newTabRequested(row ? row.url : text, !(event.modifiers & Qt.ShiftModifier))
                 return
@@ -253,6 +292,19 @@ FocusScope {
                 source: visible ? "../../assets/icons/lucide/search.svg" : ""
             }
         }
+        Text {
+            id: completionText
+            objectName: root.prefix + "Completion"
+            text: root.completion
+            textFormat: Text.PlainText
+            color: theme.inkDim
+            font: address.font
+            x: address.cursorRectangle.x + 1
+            y: address.cursorRectangle.y
+            height: address.cursorRectangle.height
+            verticalAlignment: Text.AlignVCenter
+            visible: !!text && x + implicitWidth <= address.width - address.rightPadding
+        }
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.RightButton
@@ -277,7 +329,7 @@ FocusScope {
                     address.clear()
                     address.paste()
                     const input = address.text.trim()
-                    if (/^[>=]/.test(input)) {
+                    if (/^[>=@]/.test(input)) {
                         address.forceActiveFocus()
                         root.addressEdited = true
                         root.updateSuggestions()
@@ -290,6 +342,16 @@ FocusScope {
         }
     }
 
+    FeriaPageToolButton {
+        id: closeEditor
+        objectName: root.prefix + "Cancel"
+        anchors { right: address.right; rightMargin: 2; verticalCenter: address.verticalCenter }
+        visible: !root.start && !!root.toolbar.addressDock
+        focusPolicy: Qt.NoFocus
+        iconSource: "../../assets/icons/lucide/x.svg"
+        helpText: "Cancel editing (Esc)"
+        onClicked: root.toolbar.cancelAddressEditing()
+    }
     Rectangle {
         visible: root.start && suggestions.visible
         anchors.fill: suggestions
@@ -309,6 +371,7 @@ FocusScope {
         visible: root.addressEdited && count > 0 && (!root.start || root.activeFocus)
         model: root.suggestionRows
         currentIndex: -1
+        ScrollBar.vertical: Colosseum.HouseScrollBar { flick: suggestions }
         interactive: contentHeight > height
         clip: true
         spacing: 2
