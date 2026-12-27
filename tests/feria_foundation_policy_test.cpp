@@ -224,6 +224,54 @@ private slots:
         QVERIFY(policy.rendererSample(nullptr).isEmpty());
         QVERIFY(policy.rendererSample(&unrelated).isEmpty());
     }
+    void multiTabEditsAreAtomicAndModeLocal() {
+        SessionStore store;
+        store.setBrowserProfile("A");
+        QVariantMap tab{{"providerId", "browser"}, {"url", "https://example.org/work"}};
+        const auto a = store.openBrowser(tab, true);
+        const auto b = store.openBrowser(tab, true);
+        const auto c = store.openBrowser(tab, true);
+        tab.insert("privateBrowsing", true);
+        const auto other = store.openBrowser(tab, true);
+        const auto identity = store.browserIdentity(a);
+        const auto original = store.revision();
+        QVERIFY(!store.groupBrowserTabs({a, a}, "Research", 4));
+        QVERIFY(!store.groupBrowserTabs({a, other}, "Research", 4));
+        QVERIFY(!store.groupBrowserTabs({a, b}, "Research", 9));
+        QVERIFY(!store.pinBrowserTabs({a, "gone"}, true));
+        QCOMPARE(store.revision(), original);
+        QVERIFY(store.groupBrowserTabs({a, b}, "  Research  ", 3));
+        QCOMPARE(store.revision(), original + 1);
+        auto target = [&](const QString &id) { return store.get(id).value("target").toMap(); };
+        QCOMPARE(target(a).value("tabGroup").toString(), "Research");
+        QCOMPARE(target(b).value("tabGroupColor").toInt(), 3);
+        QVERIFY(store.groupBrowserTabs({c}, "Research", 7));
+        QCOMPARE(target(c).value("tabGroupColor").toInt(), 3);
+        QVERIFY(store.groupBrowserTabs({other}, "Research", 7));
+        QCOMPARE(target(other).value("tabGroupColor").toInt(), 7);
+        QVERIFY(store.groupBrowserTabs({b, c, a}, "Research", 2));
+        QCOMPARE(target(b).value("tabGroupColor").toInt(), 2);
+        QCOMPARE(target(other).value("tabGroupColor").toInt(), 7);
+        QVERIFY(store.pinBrowserTabs({b, c}, true));
+        QVERIFY(!target(a).value("pinned").toBool() && target(b).value("pinned").toBool());
+        QCOMPARE(store.activeId(), other);
+        QCOMPARE(store.browserIdentity(a), identity);
+        const auto window = store.setBrowserHost(store.browserIdentity(c), "desktop:1");
+        QVERIFY(!window.isEmpty());
+        QVERIFY(!store.pinBrowserTabs({b, c}, false));
+        QVERIFY(target(b).value("pinned").toBool());
+        const auto closing = store.browserIdentity(b);
+        const auto attempt = store.beginBrowserClose(closing);
+        QVERIFY(!attempt.isEmpty());
+        QVERIFY(!store.groupBrowserTabs({a, b}, "Changed", 6));
+        QCOMPARE(target(a).value("tabGroup").toString(), "Research");
+        QVERIFY(store.settleBrowserClose(closing, attempt, true, {}));
+        const auto closed = store.closedBrowserRecords("browser");
+        QCOMPARE(closed.size(), 1);
+        QCOMPARE(closed.first().toMap().value("descriptor").toMap().value("tabGroupColor").toInt(), 2);
+        QVERIFY(store.organizeBrowser(a, false, ""));
+        QVERIFY(!target(a).contains("tabGroupColor"));
+    }
     void tabOrganizationPreservesSessions() {
         SessionStore store;
         store.setBrowserProfile("profile");

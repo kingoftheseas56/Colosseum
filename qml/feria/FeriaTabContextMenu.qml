@@ -77,6 +77,11 @@ Menu {
         onTriggered: menu.newToRight()
     }
     ActionItem {
+        objectName: "feriaTabSelectionMenu"; text: "Select and organize tabs…"
+        enabled: menu.available && !menu.deck.closeQueue.busy && !menu.deck.entries[menu.targetId]?.fullSizeHost
+        onTriggered: menu.strip.selectTabs(menu.targetId)
+    }
+    ActionItem {
         objectName: "feriaTabGroupMenu"; text: menu.tab.tabGroup ? "Change tab group…" : "Add to group…"
         onTriggered: menu.strip.editRequested(menu.targetId)
     }

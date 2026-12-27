@@ -210,7 +210,7 @@ Item {
     readonly property bool browserShortcuts: root.visible && root.retained && !root.fullScreenActive
         && !root.controller.browserSuppressed
         && !browserMenu.visible && !privacyDialog.visible && !readingPane.visible && !taskPanel.visible && !mediaPanel.visible
-        && !capturePane.visible && !sharePane.visible && !root.browserItem?.browserRequests?.printPromptPending
+        && !capturePane.visible && !sharePane.visible && !tabStrip.editing && !root.browserItem?.browserRequests?.printPromptPending
         && !root.controller.browserDeck.embeddedConsent
     function focusStart() {
         if (newWebTab && root.visible && !browserMenu.visible && !navigationBar.popupOpen && !root.optionsOpen)
@@ -332,7 +332,19 @@ Item {
     }
     Shortcut { sequences: ["Alt+F", "Alt+E"]; enabled: root.browserShortcuts; onActivated: root.showBrowserTools("tabs") }
     Shortcut { sequence: "Ctrl+U"; enabled: root.browserShortcuts && root.canInspect; onActivated: root.inspect(false, true) }
-    Shortcut { sequences: ["Ctrl+W", "Ctrl+F4"]; enabled: root.visible && root.retained; onActivated: root.controller.browserDeck.closePage(root.controller.hostSessionId) }
+    Shortcut {
+        sequences: ["Ctrl+W", "Ctrl+F4"]
+        enabled: root.visible && root.retained && !tabStrip.editing
+        onActivated: {
+            if (tabStrip.picking) tabStrip.closePicked()
+            else root.controller.browserDeck.closePage(root.controller.hostSessionId)
+        }
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: tabStrip.picking && root.browserShortcuts
+        onActivated: tabStrip.clearSelection()
+    }
     Shortcut { sequences: ["Ctrl+Tab", "Ctrl+PgDown"]; enabled: root.visible && root.retained; onActivated: root.cycleBrowserTab(1) }
     Shortcut { sequences: ["Ctrl+Shift+Tab", "Ctrl+PgUp"]; enabled: root.visible && root.retained; onActivated: root.cycleBrowserTab(-1) }
     Shortcut { sequence: "Ctrl+Shift+T"; enabled: root.visible && root.retained; onActivated: root.controller.browserDeck.restoreClosedTab() }
@@ -592,6 +604,7 @@ Item {
         sequence: "Escape"
         enabled: root.visible && root.retained && root.controller.browserDeck.activeEntry
             && root.controller.browserDeck.activeEntry.immersive
+            && !tabStrip.picking && !tabStrip.editing
             && !(root.browserItem && root.browserItem.fullScreenActive)
             && !(root.pageTools && root.pageTools.findOpen)
         onActivated: root.exitFullScreen()
@@ -1169,6 +1182,7 @@ Item {
             width: Math.max(0, (vertical ? root.leftTabWidth : strip.width) - 2 * x)
             height: vertical ? Math.max(0, root.height - y - 8) : 36
             onNewRequested: root.newTab(browserMenu.privateBrowsing)
+            onMessage: text => root.controller.setToast(text)
             onEditRequested: function(id) {
                 root.showBrowserTools("tabs")
                 browserMenu.showTabActions(id)

@@ -183,6 +183,14 @@ QVariantMap validatedBrowserPreferences(const QVariantMap &stored, const QVarian
     return result;
 }
 
+void copyGroupColor(const QVariantMap &source, QVariantMap &destination) {
+    const auto shade = source.value("tabGroupColor");
+    const auto type = shade.metaType().id();
+    if ((type == QMetaType::Int || type == QMetaType::Double || type == QMetaType::LongLong)
+        && shade.toDouble() >= 1 && shade.toDouble() <= 8 && shade.toInt() == shade.toDouble())
+        destination.insert("tabGroupColor", shade.toInt());
+}
+
 QVariantList validatedBrowserDescriptors(const QVariantList &descriptors) {
     QVariantList rows;
     QSet<QString> ids;
@@ -210,8 +218,10 @@ QVariantList validatedBrowserDescriptors(const QVariantList &descriptors) {
         const auto pinned = descriptor.value("pinned");
         if (pinned.metaType().id() == QMetaType::Bool && pinned.toBool()) row.insert("pinned", true);
         const auto group = descriptor.value("tabGroup");
-        if (group.metaType().id() == QMetaType::QString && !group.toString().simplified().isEmpty())
+        if (group.metaType().id() == QMetaType::QString && !group.toString().simplified().isEmpty()) {
             row.insert("tabGroup", group.toString().simplified().left(64));
+            copyGroupColor(descriptor, row);
+        }
         bool valid = true;
         for (const auto &key : {"providerName", "title", "mode", "launchMode", "titleId", "logo", "restoreId"}) {
             if (!descriptor.contains(key)) continue;
@@ -252,8 +262,10 @@ QVariantList groupPages(const QVariantList &tabs) {
         const auto address = browserUrl(url.toString(), true);
         if (address.isEmpty() || address.size() > 8192) continue;
         const auto title = tab.value("title").toString().simplified().left(300);
-        result.append(QVariantMap{{"providerId", "browser"}, {"url", address},
-                                  {"title", title.isEmpty() ? address.left(300) : title}});
+        QVariantMap page{{"providerId", "browser"}, {"url", address},
+                         {"title", title.isEmpty() ? address.left(300) : title}};
+        copyGroupColor(tab, page);
+        result.append(page);
         if (result.size() > maxGroupTabs) break;
     }
     return result;

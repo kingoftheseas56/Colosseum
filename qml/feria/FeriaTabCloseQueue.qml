@@ -17,6 +17,7 @@ QtObject {
             if (row.id === keep || row.target.pinned
                     || !!row.target.privateBrowsing !== !!target.privateBrowsing) return false
             if (kind === "others") return true
+            if (kind === "selected") return group.includes(row.id)
             if (kind === "group") return !!group && row.target.tabGroup === group
                 && row.target.providerId === "browser"
             if (kind === "right") return index > anchor
@@ -42,6 +43,17 @@ QtObject {
                 || (entry.browser?.navigationGeneration ?? -1) !== item.document) return false
         const row = deck.sessions.get(item.id)
         return row.target && row.target.url === item.url && row.browserIdentity.hostGeneration === item.host
+    }
+    function closeSelected(ids) {
+        if (busy || !deck.ready || deck.embeddedConsent || !deck.activeEntry || !ids.length) return false
+        const privateMode = !!deck.activeEntry.descriptor.privateBrowsing
+        const rows = available().filter(row => !!row.target.privateBrowsing === privateMode)
+        const selected = rows.filter(row => ids.includes(row.id) && !row.target.pinned)
+        if (!selected.length || rows.filter(row => ids.includes(row.id)).length !== ids.length) return false
+        const remaining = rows.filter(row => !ids.includes(row.id) || row.target.pinned)
+        const keep = remaining.find(row => row.id === deck.sessions.activeId) || remaining[0]
+        const id = keep ? keep.id : deck.openWebTab(privateMode, true)
+        return !!id && start(id, "selected", ids.slice())
     }
     function closeGroup(name) {
         if (!name || busy || !deck.ready || deck.embeddedConsent || !deck.activeEntry
@@ -69,7 +81,15 @@ QtObject {
     function advance() {
         const job = batch
         if (!job) return
-        if (!deck.ready || deck.sessions.activeId !== job.activeId || !current(job.anchor)) {
+        // An explicitly selected set does not depend on the *document* in
+        // the surviving tab. A new blank or deferred keeper can start loading
+        // while we wait for the first close. Every target still must match.
+        const anchor = job.kind === "selected" ? deck.entries[job.anchor.id] : null
+        const validKeeper = job.kind === "selected"
+            ? !!(anchor && !anchor.retiring && !anchor.closePending && !anchor.hostWindow && !anchor.fullSizeHost
+                && deck.sessions.browserIdentity(job.anchor.id).hostGeneration === job.anchor.host)
+            : current(job.anchor)
+        if (!deck.ready || deck.sessions.activeId !== job.activeId || !validKeeper) {
             batch = null
             return
         }

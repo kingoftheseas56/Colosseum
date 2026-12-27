@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import ".." as Colosseum
 import "../account" as AccountUi
 import "FeriaTabModel.js" as TabModel
+import "FeriaTabColors.js" as Colors
 
 // A projection of the shell's sessions. No second tab registry or page owners.
 GridLayout {
@@ -30,7 +31,22 @@ GridLayout {
         const group = groups["$" + row.target.tabGroup]
         return !group || group.representative === row.id
     })
-    onPrivateModeChanged: folded = []
+    onPrivateModeChanged: { folded = []; if (picked) picked.clear() }
+    onVisibleChanged: if (!visible && picked) picked.clear()
+    readonly property string activeId: deck && deck.sessions ? deck.sessions.activeId : ""
+    onActiveIdChanged: if (picked?.ids.length) picked.clear()
+    readonly property alias picking: picked.active
+    readonly property alias editing: picked.visible
+    function closePicked() { picked.closePicked() }
+    function clearSelection() { picked.clear() }
+    function selectTabs(id) { picked.openFor(id) }
+    function showContext(id, button, x, y) {
+        if (picked.active && picked.ids.includes(id)) picked.openFor(id)
+        else {
+            picked.clear()
+            actions.showAt(id, button, x, y)
+        }
+    }
     onGroupsChanged: {
         const next = folded.filter(name => !!groups["$" + name] && groups["$" + name].count > 1)
         if (next.length !== folded.length) folded = next
@@ -53,11 +69,18 @@ GridLayout {
     }
     readonly property int selectedIndex: displayed.findIndex(row => row.id === deck.sessions.activeId)
     signal editRequested(string sessionId)
+    signal message(string text)
     signal newRequested()
     rowSpacing: 6
     columnSpacing: 6
     Colosseum.Theme { id: theme }
     FeriaTabContextMenu { id: actions; strip: strip }
+    FeriaTabSelection {
+        id: picked
+        parent: Overlay.overlay
+        strip: strip
+        onMessage: text => strip.message(text)
+    }
     ListView {
         id: tabs
         objectName: "feriaTabStrip"
@@ -67,6 +90,7 @@ GridLayout {
         Layout.minimumHeight: 0
         orientation: strip.vertical ? ListView.Vertical : ListView.Horizontal
         readonly property bool sideTabs: strip.vertical
+        readonly property int selectionCount: picked.active ? picked.ids.length : 0
         ScrollBar.vertical: Colosseum.HouseScrollBar { id: scrolling; objectName: "feriaVerticalTabScroll"; flick: tabs }
         boundsBehavior: Flickable.StopAtBounds
         clip: true
@@ -101,6 +125,8 @@ GridLayout {
             readonly property var view: row && strip.deck && strip.deck.entries[sessionId]
                                         ? strip.deck.entries[sessionId].browser : null
             readonly property bool current: index === strip.selectedIndex
+            readonly property bool marked: picked.active && picked.ids.includes(sessionId)
+            readonly property int groupColor: tab.tabGroupColor || 0
             objectName: current ? "feriaCurrentTab" : ""
             readonly property var group: tab.tabGroup ? strip.groups["$" + tab.tabGroup] : null
             readonly property bool collapsed: !!group && strip.folded.includes(tab.tabGroup)
@@ -114,18 +140,26 @@ GridLayout {
                 anchors.fill: parent
                 objectName: "feriaStripTab_" + cell.sessionId
                 variant: "tab"
-                selected: cell.current
+                selected: cell.marked || cell.current
                 text: (cell.tab.privateBrowsing ? "Private · " : "") + (cell.tab.pinned ? "Pinned · " : "")
                     + (cell.tab.tabGroup ? cell.tab.tabGroup + " · " : "")
                     + ((cell.row && cell.row.title) || cell.tab.url || "New tab")
                 Accessible.name: text + (cell.view ? (cell.view.discarded ? " · Unloaded" : "") : " · Loads when selected")
                 Accessible.role: Accessible.PageTab
-                Accessible.selected: selected
+                Accessible.selected: picked.active ? cell.marked : cell.current
+                Accessible.description: "Ctrl-click to select individual tabs or Shift-click for a range. Use the menu for selection actions."
                 ToolTip.visible: hovered && !closeButton.hovered && !muteButton.hovered && !strip.dragging
                 ToolTip.delay: 650
                 ToolTip.text: Accessible.name.replace(/&/g, "&amp;").replace(/</g, "&lt;")
-                onClicked: strip.deck.activate(cell.sessionId)
-                Keys.onMenuPressed: actions.showAt(cell.sessionId, select, 0, select.height)
+                onClicked: { picked.clear(); strip.deck.activate(cell.sessionId) }
+                Keys.onMenuPressed: strip.showContext(cell.sessionId, select, 0, select.height)
+                Keys.onPressed: function(event) {
+                    if ((event.key === Qt.Key_Space || event.key === Qt.Key_Return)
+                            && (event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) {
+                        picked.pick(cell.sessionId, event.modifiers)
+                        event.accepted = true
+                    }
+                }
                 contentItem: Text {
                     text: (cell.view && cell.view.discarded ? "↻  " : "") + select.text
                     textFormat: Text.PlainText
@@ -135,7 +169,8 @@ GridLayout {
                     font.family: theme.ui
                     font.pixelSize: strip.vertical ? 13 : 12
                     font.weight: cell.current ? Font.DemiBold : Font.Medium
-                    color: cell.current ? theme.gold : (!cell.view || cell.view.discarded) ? theme.inkDim : theme.ink
+                    color: cell.current || cell.marked ? theme.gold
+                        : (!cell.view || cell.view.discarded) ? theme.inkDim : theme.ink
                     elide: Text.ElideRight
                 }
                 Image {
@@ -153,11 +188,34 @@ GridLayout {
                             && String(cell.view.icon).startsWith("image://favicon/")
                         ? cell.view.icon : ""
                 }
+                Rectangle {
+                    objectName: "feriaTabColor_" + cell.sessionId
+                    visible: !!cell.tab.tabGroup && !!cell.tab.tabGroupColor
+                    anchors { bottom: parent.bottom; left: parent.left; right: parent.right; margins: 4 }
+                    height: 2; radius: 1
+                    color: Colors.accent(cell.tab.tabGroupColor)
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    visible: cell.marked
+                    color: "transparent"
+                    radius: 7
+                    border.width: 2
+                    border.color: theme.gold
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton
+                    onPressed: mouse => {
+                        mouse.accepted = !!(mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier))
+                    }
+                    onClicked: mouse => picked.pick(cell.sessionId, mouse.modifiers)
+                }
                 TapHandler {
                     acceptedButtons: Qt.MiddleButton | Qt.RightButton
                     onTapped: (point, button) => {
                         if (button === Qt.MiddleButton) strip.deck.closePage(cell.sessionId)
-                        else actions.showAt(cell.sessionId, select, point.position.x, point.position.y)
+                        else strip.showContext(cell.sessionId, select, point.position.x, point.position.y)
                     }
                 }
             }
@@ -166,10 +224,12 @@ GridLayout {
                 target: null
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 acceptedButtons: Qt.LeftButton
+                acceptedModifiers: Qt.NoModifier
                 xAxis.enabled: !strip.vertical
                 yAxis.enabled: strip.vertical
                 onActiveChanged: {
                     if (active) {
+                        picked.clear()
                         strip.dragging = cell.sessionId
                         strip.targetAt(cell, centroid.position)
                     } else strip.finishDrag()
@@ -189,7 +249,7 @@ GridLayout {
                 text: (cell.collapsed ? "+" : "−") + (cell.group ? cell.group.count : 0)
                 selected: cell.collapsed
                 Accessible.name: (cell.collapsed ? "Expand " : "Collapse ") + (cell.tab.tabGroup || "") + " group"
-                onClicked: strip.toggleGroup(cell.tab.tabGroup)
+                onClicked: { picked.clear(); strip.toggleGroup(cell.tab.tabGroup) }
             }
             Rectangle {
                 visible: !!strip.dragging && strip.destination === cell.sessionId && strip.dragging !== cell.sessionId
@@ -225,8 +285,26 @@ GridLayout {
         Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
         spacing: 6
         AccountUi.AccountButton {
+            objectName: "feriaSelectionActions"
+            visible: picked.active
+            variant: "tab"
+            selected: true
+            text: picked.ids.length + " selected"
+            Accessible.name: "Manage " + text + " tabs"
+            implicitWidth: contentItem.implicitWidth + 20
+            implicitHeight: 32
+            onClicked: picked.openFor(picked.anchorId)
+        }
+        FeriaPageToolButton {
+            objectName: "feriaClearSelection"
+            visible: picked.active
+            iconSource: "../../assets/icons/lucide/x.svg"
+            helpText: "Clear tab selection (Esc)"
+            onClicked: picked.clear()
+        }
+        AccountUi.AccountButton {
             objectName: "feriaStripBrowsingMode"
-            visible: !!strip.partition.switchTo
+            visible: !picked.active && !!strip.partition.switchTo
             text: strip.privateMode ? "Regular" : "Private"
             Accessible.name: "Switch to " + text + " tabs"
             variant: "tab"
@@ -237,7 +315,7 @@ GridLayout {
         AccountUi.AccountButton {
             objectName: "feriaStripSplit"
             readonly property var split: strip.deck ? strip.deck.splitView || null : null
-            visible: !!split && (split.selected || split.possible) && (strip.vertical || strip.width >= 640)
+            visible: !picked.active && !!split && (split.selected || split.possible) && (strip.vertical || strip.width >= 640)
             selected: !!split && split.selected
             text: selected ? "Unsplit" : "Split"
             variant: "tab"

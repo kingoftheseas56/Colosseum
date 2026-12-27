@@ -138,19 +138,13 @@ public:
     // Change only tab presentation. Page identity, leases, account and provider
     // grouping remain exactly as they were when the tab was opened.
     Q_INVOKABLE bool organizeBrowser(const QString &id, bool pinned, const QString &group) {
-        const int index = indexOf(id);
-        if (index < 0 || group.size() > 64) return false;
-        auto record = m_sessions.at(index).toMap();
-        if (record.value(QStringLiteral("contentKind")) != QStringLiteral("browser")
-            || !record.value(QStringLiteral("browserCloseAttempt")).toString().isEmpty()) return false;
-        auto target = record.value(QStringLiteral("target")).toMap();
-        target.insert(QStringLiteral("pinned"), pinned);
-        target.insert(QStringLiteral("tabGroup"), group.simplified());
-        if (record.value(QStringLiteral("target")).toMap() == target) return true;
-        record.insert(QStringLiteral("target"), target);
-        m_sessions[index] = record;
-        bump();
-        return true;
+        return organizeTabs({id}, pinned, true, group, -1, false);
+    }
+    Q_INVOKABLE bool pinBrowserTabs(const QStringList &ids, bool pinned) {
+        return organizeTabs(ids, pinned, false, {}, -1, true);
+    }
+    Q_INVOKABLE bool groupBrowserTabs(const QStringList &ids, const QString &group, int color) {
+        return organizeTabs(ids, -1, true, group, color, true);
     }
 
     Q_INVOKABLE bool moveBrowser(const QString &id, int step) {
@@ -713,7 +707,11 @@ private:
         if (target.value(QStringLiteral("pinned")).toBool())
             result.insert(QStringLiteral("pinned"), true);
         const QString group = target.value(QStringLiteral("tabGroup")).toString().simplified().left(64);
-        if (!group.isEmpty()) result.insert(QStringLiteral("tabGroup"), group);
+        if (!group.isEmpty()) {
+            result.insert(QStringLiteral("tabGroup"), group);
+            const int color = target.value(QStringLiteral("tabGroupColor")).toInt();
+            if (color > 0 && color <= 8) result.insert(QStringLiteral("tabGroupColor"), color);
+        }
         const auto restoreId = target.value(QStringLiteral("restoreId"));
         if (restoreId.metaType().id() == QMetaType::QString && !restoreId.toString().isEmpty()
             && restoreId.toString().size() <= 100) result.insert(QStringLiteral("restoreId"), restoreId);
@@ -860,6 +858,58 @@ private:
     int m_revision = 0;
     int m_idSeq = 0;
     QString m_browserProfile;
+    // Validate the entire selection first. An ID lost to close, account
+    // switch or window transfer must never turn into a partial group edit.
+    // Publish a single revision so no view observes half of a pin or rename.
+    bool organizeTabs(const QStringList &ids, int pin, bool setGroup, const QString &name, int color, bool embeddedOnly) {
+        if (ids.isEmpty() || ids.size() > m_sessions.size() || name.size() > 64 || color < -1 || color > 8) return false;
+        const auto group = name.simplified();
+        QList<int> indexes;
+        bool privacy = false;
+        for (const auto &id : ids) {
+            const int index = indexOf(id);
+            if (index < 0 || indexes.contains(index)) return false;
+            const auto row = m_sessions.at(index).toMap();
+            if (!movableBrowser(row)) return false;
+            const auto identity = row.value(QStringLiteral("browserIdentity")).toMap();
+            if (embeddedOnly && identity.value(QStringLiteral("hostId")) != QStringLiteral("embedded")) return false;
+            const bool temporary = row.value(QStringLiteral("target")).toMap().value(QStringLiteral("privateBrowsing")).toBool();
+            if (!indexes.isEmpty() && temporary != privacy) return false;
+            privacy = temporary;
+            indexes.append(index);
+        }
+        // Joining part of an existing group inherits its color. Recoloring
+        // the whole group is explicit: select all members first.
+        if (setGroup && !group.isEmpty()) {
+            for (int i = 0; i < m_sessions.size(); ++i) {
+                const auto row = m_sessions.at(i).toMap();
+                const auto target = row.value(QStringLiteral("target")).toMap();
+                if (row.value(QStringLiteral("contentKind")) != QStringLiteral("browser")
+                    || target.value(QStringLiteral("privateBrowsing")).toBool() != privacy
+                    || target.value(QStringLiteral("tabGroup")).toString() != group
+                    || (color >= 0 && indexes.contains(i))) continue;
+                color = target.value(QStringLiteral("tabGroupColor")).toInt();
+                break;
+            }
+        }
+        bool changed = false;
+        for (int index : indexes) {
+            auto row = m_sessions.at(index).toMap();
+            auto tab = row.value(QStringLiteral("target")).toMap();
+            if (pin >= 0) tab.insert(QStringLiteral("pinned"), pin != 0);
+            if (setGroup) {
+                tab.insert(QStringLiteral("tabGroup"), group);
+                if (!group.isEmpty() && color > 0 && color <= 8) tab.insert(QStringLiteral("tabGroupColor"), color);
+                else tab.remove(QStringLiteral("tabGroupColor"));
+            }
+            if (tab == row.value(QStringLiteral("target")).toMap()) continue;
+            row.insert(QStringLiteral("target"), tab);
+            m_sessions[index] = row;
+            changed = true;
+        }
+        if (changed) bump();
+        return true;
+    }
     static bool movableBrowser(const QVariantMap &record) {
         return record.value(QStringLiteral("contentKind")) == QStringLiteral("browser")
             && record.value(QStringLiteral("browserCloseAttempt")).toString().isEmpty();

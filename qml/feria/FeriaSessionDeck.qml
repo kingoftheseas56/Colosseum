@@ -434,7 +434,8 @@ Item {
         return open({providerId: target.providerId, providerName: target.providerName || target.providerId,
                      title: record.title || url, mode: target.mode || "watch", url: url,
                      logo: target.logo || "", privateBrowsing: !!target.privateBrowsing,
-                     tabGroup: target.tabGroup || "", startUrl: target.startUrl || ""},
+                     tabGroup: target.tabGroup || "", tabGroupColor: target.tabGroupColor || 0,
+                     startUrl: target.startUrl || ""},
                     true, false, true)
     }
     function toggleTabMute(id) {
@@ -469,6 +470,10 @@ Item {
         const existing = sessions.browsers().filter(row => row.target.providerId === "browser"
             && !row.target.privateBrowsing && row.target.tabGroup === group
             && entries[row.id] && !entries[row.id].hostWindow && !entries[row.id].closePending)
+        // A snapshot may combine tabs from several groups. Only bring
+        // back a shared color, and defer to the open group's color.
+        const color = existing.length ? existing[0].target.tabGroupColor || 0
+            : pages.every(page => page.tabGroupColor === pages[0].tabGroupColor) ? pages[0].tabGroupColor || 0 : 0
         let first = ""
         for (const page of pages) {
             if (!ready || generation !== accountStore.browserGeneration) break
@@ -480,7 +485,7 @@ Item {
             const match = existing.findIndex(row => row.target.url === url)
             const id = match >= 0 ? existing.splice(match, 1)[0].id
                 : open({providerId: "browser", providerName: "Feria Browser", mode: "browser",
-                        url, title: page.title || url, tabGroup: group, deferUntilSelected: true,
+                        url, title: page.title || url, tabGroup: group, tabGroupColor: color, deferUntilSelected: true,
                         logo: String(Qt.resolvedUrl("../../assets/icons/feria.svg"))}, true, false, false)
             if (!first) first = id
         }
@@ -498,7 +503,7 @@ Item {
         if (!start || !normalizedStart.length) return ""
         descriptor.url = normalizedStart
         descriptor.title = descriptor.providerName || descriptor.providerId
-        delete descriptor.pinned; delete descriptor.tabGroup
+        delete descriptor.pinned; delete descriptor.tabGroup; delete descriptor.tabGroupColor
         descriptor.privateBrowsing = Boolean(privateBrowsing)
         delete descriptor.restoreId
         delete descriptor.position; delete descriptor.locator; delete descriptor.titleId
@@ -511,7 +516,7 @@ Item {
         if (!ready || !policy.allowsNavigation(url)) return ""
         var descriptor = Object.assign({}, activeEntry.descriptor)
         descriptor.url = url
-        delete descriptor.pinned; delete descriptor.tabGroup
+        delete descriptor.pinned; delete descriptor.tabGroup; delete descriptor.tabGroupColor
         descriptor.privateBrowsing = Boolean(privateBrowsing)
         delete descriptor.restoreId
         delete descriptor.position; delete descriptor.locator; delete descriptor.titleId

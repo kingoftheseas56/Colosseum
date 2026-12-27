@@ -53,7 +53,11 @@ int main(int argc, char **argv) {
         check(row.value("name") == "Read this" && tabs.constFirst().toMap().size() == 3
               && tabs.constFirst().toMap().value("title") == "Article" && library.browserBookmarks().isEmpty(),
               "No runtime handles, progress or duplicate bookmarks");
-        check(library.saveBrowserGroup(generation, id, "Evenings", {page, page}).value("saved") == 2,
+        auto colored = page;
+        colored.insert("tabGroupColor", 5);
+        auto invalid = page;
+        invalid.insert("tabGroupColor", 1.5);
+        check(library.saveBrowserGroup(generation, id, "Evenings", {colored, invalid}).value("saved") == 2,
               "An explicit update can preserve duplicate tabs");
         check(!library.setBrowserPreference("browserStartup", true)
               && !library.setBrowserPreference("browserStartup", "https://a.example/")
@@ -72,6 +76,9 @@ int main(int argc, char **argv) {
               && library.savedBrowserGroups().constFirst().toMap().value("name") == "Evenings"
               && library.savedBrowserGroups().constFirst().toMap().value("tabs").toList().size() == 2,
               "Named snapshots survive reopening the profile");
+        const auto restored = library.savedBrowserGroups().constFirst().toMap().value("tabs").toList();
+        check(restored.size() == 2 && restored.first().toMap().value("tabGroupColor") == 5
+              && !restored.last().toMap().contains("tabGroupColor"), "Keep supported colors only");
         check(!library.removeBrowserGroup(generation, id)
               && library.browserPreferences().value("browserStartup").toString() == "group:" + id
               && library.removeBrowserGroup(library.browserGeneration(), id)
