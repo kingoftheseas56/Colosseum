@@ -116,6 +116,7 @@ Dialog {
     signal mediaRequested()
     signal printRequested()
     signal savePageRequested()
+    signal openFileRequested()
     signal downloadsRequested()
     signal privacyRequested()
     signal message(string text)
@@ -410,6 +411,13 @@ Dialog {
                 enabled: root.readerAvailable
                 Layout.fillWidth: true
                 onClicked: { root.close(); root.readRequested() }
+            }
+            FeriaPageToolButton {
+                objectName: "feriaBrowserOpenFile"
+                visible: root.providerId === "browser"
+                iconSource: "../../assets/icons/lucide/folder-open.svg"
+                helpText: "Open a file offline (Ctrl+O)"
+                onClicked: { root.close(); root.openFileRequested() }
             }
             HubButton {
                 objectName: "feriaBrowserSavePage"

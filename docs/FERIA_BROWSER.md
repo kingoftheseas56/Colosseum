@@ -35,6 +35,7 @@ This follows [Chrome’s startup choices](https://support.google.com/chrome/answ
 | Share a link | Ctrl+Alt+S or right-click a page, link or highlighted passage. Check the address, then copy it or make a QR code |
 | Take a screenshot | Ctrl+Shift+S on a browser page. Drag to crop, then copy the image or save a PNG |
 | Save a copy | Ctrl+S for a web archive, complete HTML or HTML alone |
+| Open a file | Ctrl+O in the main browser, then paste a local path or choose Browse. Outside a browser tab, Colosseum keeps its Open Media shortcut |
 | Print | Ctrl+P opens a preview. Save as PDF or choose an available system printer |
 | View page source | Ctrl+U. Use Ctrl+F in the source window to search the markup |
 | Open developer tools | F12 or Inspect on a web page. Ctrl+Shift+I opens developer tools on a standalone browser tab and keeps the video statistics shortcut in provider spaces |
@@ -99,6 +100,12 @@ Media controls show one audio or video player per live tab in your current brows
 Floating moves the existing page into a compact window that stays on top. If a player supports fullscreen, use its fullscreen button to fill the window. Press Escape to leave the player's fullscreen view, then choose **Return** or press **Ctrl+Alt+P** to put the tab back in Feria. This keeps the page, its controls and its sign-in together.
 
 ## Saved pages and downloads
+
+Use **Open offline** in Downloads to read a saved web page, or open the document with Ctrl+O. For images and styles, prefer a single web archive (MHTML). Separate HTML resource folders stay outside the viewer. Only open files from a source you trust.
+
+Offline view accepts web archives, HTML, plain text, common images and PDFs up to 64 MB. It leaves the active tab in place and keeps local paths out of web history and session restore. Each non-PDF document uses a separate temporary profile. [WebEngine settings](https://doc.qt.io/qt-6/qml-qtwebengine-webenginesettings.html) and a [request interceptor](https://doc.qt.io/qt-6/qwebengineurlrequestinterceptor.html) restrict scripts, links and external resources. Embedded media and scripts may be unavailable. Saving a file can leave a download record or an operating system trace.
+
+Use **Ctrl+F**, **F3**, zoom and **Ctrl+W** in offline view. To read a PDF, use the arrows, Page Up, Page Down, Home, End or enter a page number. Fit the page or its width and rotate it as needed. The viewer uses [Qt PDF](https://doc.qt.io/qt-6/qpdfpagerenderer.html) and its [text search](https://doc.qt.io/qt-6/qpdfsearchmodel.html). Locked documents, form editing and link navigation are unavailable. A scan needs a text layer for search.
 
 - **Ctrl+D** saves the current page. Set a folder, choose **Read later** or select **Add to new tabs** for a shortcut. **Ctrl+Shift+D** saves regular tabs to a folder. **Ctrl+Shift+O** opens bookmarks and **Ctrl+Shift+B** toggles the bookmarks bar.
 - **Manage** in Bookmarks imports or exports a browser bookmarks HTML file. Import only a file you choose. No other browser profile is read.

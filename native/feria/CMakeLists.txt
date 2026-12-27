@@ -24,6 +24,8 @@ add_library(feria_discovery STATIC
     FeriaPrintDocument.cpp
     FeriaReaderVoice.cpp
     FeriaPageCapture.cpp
+    FeriaLocalDocument.cpp
+    FeriaPdfSheet.h
     FeriaSiteCookies.cpp
     FeriaSharePage.cpp
     FeriaShareLink.h

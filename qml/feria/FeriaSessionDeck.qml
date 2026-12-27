@@ -168,11 +168,14 @@ Item {
             deck.quiescenceFailed("A browser is still closing. Sign-out has not run; retry after it closes.")
     }
     signal message(string sessionId, string text)
+    signal offlineRequested(url file)
 
     FeriaBrowserDownloads {
         id: regularDownloads
         policy: deck.policy
         foreground: deck.displayed && !!deck.activeEntry && !deck.activeEntry.descriptor.privateBrowsing
+        offlineAvailable: foreground && deck.activeEntry?.descriptor.providerId === "browser"
+        onOfflineRequested: file => { if (offlineAvailable) deck.offlineRequested(file) }
         profile: deck.sharedProfile
         accountStore: deck.accountStore
         runtime: deck.runtime
@@ -182,6 +185,8 @@ Item {
         id: privateDownloads
         policy: deck.policy
         foreground: deck.displayed && !!deck.activeEntry && !!deck.activeEntry.descriptor.privateBrowsing
+        offlineAvailable: foreground && deck.activeEntry?.descriptor.providerId === "browser"
+        onOfflineRequested: file => { if (offlineAvailable) deck.offlineRequested(file) }
         profile: deck.privateProfile
         accountStore: deck.accountStore
         runtime: deck.runtime

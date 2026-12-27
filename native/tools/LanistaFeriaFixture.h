@@ -1,4 +1,5 @@
 #pragma once
+#include "FeriaFixturePdf.h"
 
 #include <QDir>
 #include <QDataStream>
@@ -41,6 +42,13 @@ public:
         if (!m_port) return false;
         auto data = QJsonDocument(steps).toJson(QJsonDocument::Compact);
         const QByteArray origin = "http://127.0.0.1:" + QByteArray::number(m_port);
+        if (data.contains("{{FERIA_DOCUMENT}}")) {
+            QFile file(m_folder.filePath(QStringLiteral("newspaper.pdf")));
+            const auto pdf = FeriaFixtures::dailyDocument();
+            if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly) || file.write(pdf) != pdf.size()
+                || !file.flush()) return false;
+            data.replace("{{FERIA_DOCUMENT}}", QUrl::fromLocalFile(file.fileName()).toEncoded());
+        }
         if (data.contains("{{FERIA_BOOKMARKS}}")) {
             QFile file(m_folder.filePath(QStringLiteral("bookmarks.html")));
             const QByteArray html = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p><DT><H3>Lakes</H3>"

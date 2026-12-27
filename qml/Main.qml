@@ -9327,7 +9327,7 @@ Window {
 
     Shortcut {
         sequences: openMediaCommand.sequences
-        enabled: win.localMediaAvailable
+        enabled: win.localMediaAvailable && !(win.feriaBrowserOwnsShortcuts && feriaLayer.item.hostApp === "browser")
         context: Qt.ApplicationShortcut
         onActivated: openMediaCommand.invoke("shortcut")
     }

@@ -1,6 +1,7 @@
 #include "SessionStore.h"
 #include "feria/FeriaAccountStore.h"
 #include "feria/FeriaBrowserPolicy.h"
+#include "tools/FeriaFixturePdf.h"
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -128,6 +129,35 @@ public:
     }
     Q_INVOKABLE int plainRequestsFor(const QString &path) const {
         return m_routeHits.value(path.toUtf8());
+    }
+    Q_INVOKABLE QUrl offlineExample(const QString &kind) const {
+        const auto write = [this](const QString &name, const QByteArray &body) -> QUrl {
+            QFile file(downloadRoot() + '/' + name);
+            if (!file.open(QIODevice::WriteOnly) || file.write(body) != body.size()) return {};
+            return QUrl::fromLocalFile(file.fileName());
+        };
+        if (kind == "pdf") return write("newspaper.pdf", FeriaFixtures::dailyDocument());
+        if (kind == "unreadable") return write("broken.pdf", "Not a PDF");
+        if (kind == "text") return write("notes.txt", "A note in a quiet room.");
+        if (kind == "image") {
+            QImage image(184, 110, QImage::Format_RGB32);
+            image.fill(QColor(8, 135, 180));
+            const QString name = downloadRoot() + "/sample.png";
+            if (image.save(name)) return QUrl::fromLocalFile(name);
+            return {};
+        }
+        if (kind != "html") return {};
+        if (write("sibling.txt", "Another local file").isEmpty()) return {};
+        const auto origin = QByteArray("http://127.0.0.1:") + QByteArray::number(m_server.serverPort());
+        return write("Notes #100%.html",
+            "<!doctype html><title>Offline edition</title>"
+            "<style>body{margin:55px auto;max-width:620px;font:20px Georgia;color:#233548}</style>"
+            "<h1>The evening edition</h1><p>A locally saved article about a comet.</p>"
+            "<script>document.title='Should not run'</script>"
+            "<img alt='Offline image' src='" + origin + "/plain-counter/offline-image'>"
+            "<iframe src='sibling.txt'></iframe>"
+            "<iframe src='" + origin + "/plain-counter/offline-frame'></iframe>"
+            "<a style='position:fixed;left:20px;top:30px' href='" + origin + "/plain-counter/offline-link'>Remote link</a>");
     }
     Q_INVOKABLE QByteArray downloadedContent(const QString &path) const {
         if (!QDir::cleanPath(path).startsWith(downloadRoot() + '/')) return {};
@@ -420,24 +450,7 @@ if (navigator.mediaSession && window.MediaMetadata) {
                         return;
                     }
                     if (path == "/daily-document.pdf" || path == "/daily-attachment.pdf") {
-                        // Pure ASCII, valid one-page PDF with computed xref offsets.
-                        body = "%PDF-1.4\n";
-                        QByteArray offsets[6];
-                        auto appendObject = [&](int id, const QByteArray &payload) {
-                            offsets[id] = QByteArray::number(body.size()).rightJustified(10, '0');
-                            body += QByteArray::number(id) + " 0 obj\n" + payload + "\nendobj\n";
-                        };
-                        appendObject(1, "<< /Type /Catalog /Pages 2 0 R >>");
-                        appendObject(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-                        appendObject(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>");
-                        const QByteArray text("BT /F1 24 Tf 72 700 Td (Feria daily PDF fixture) Tj ET\n");
-                        appendObject(4, "<< /Length " + QByteArray::number(text.size()) + " >>\nstream\n" + text + "endstream");
-                        appendObject(5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
-                        const qsizetype xref = body.size();
-                        body += "xref\n0 6\n0000000000 65535 f \n";
-                        for (int id = 1; id <= 5; ++id) body += offsets[id] + " 00000 n \n";
-                        body += "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n"
-                            + QByteArray::number(xref) + "\n%%EOF\n";
+                        body = FeriaFixtures::dailyDocument();
                         const QByteArray disposition = path == "/daily-attachment.pdf"
                             ? QByteArray("Content-Disposition: attachment; filename=daily-attachment.pdf\r\n")
                             : QByteArray{};

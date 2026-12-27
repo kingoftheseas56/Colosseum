@@ -40,6 +40,7 @@ Item {
         onReadRequested: root.readPage()
         onPrivacyRequested: privacyDialog.showData()
         onSavePageRequested: if (root.browserItem && root.browserItem.browserRequests) root.browserItem.browserRequests.savePage()
+        onOpenFileRequested: root.openLocalFile()
         onPrintRequested: if (root.browserItem && root.browserItem.browserRequests) root.browserItem.browserRequests.printPage()
         onMessage: (text) => { if (!browserMenu.visible) root.controller.setToast(text) }
     }
@@ -92,6 +93,22 @@ Item {
         root.optionsOpen = false
         navigationBar.hideAddress()
         if (!readingPane.read()) root.controller.setToast("Reading mode is unavailable on this page.")
+    }
+    FeriaLocalDocument {
+        id: localPane
+        parent: Overlay.overlay
+        deck: root.retained ? root.controller.browserDeck : null
+        presented: root.webTab && root.visible && !root.fullScreenActive && !root.controller.browserSuppressed
+        backdrop: root.controller.backdrop
+    }
+    function openLocalFile(file) {
+        optionsOpen = false
+        navigationBar.hideAddress()
+        localPane.begin(file)
+    }
+    Connections {
+        target: root.webTab ? root.controller.browserDeck : null
+        function onOfflineRequested(file) { root.openLocalFile(file) }
     }
     FeriaSharePage {
         id: sharePane
@@ -210,7 +227,8 @@ Item {
     readonly property bool browserShortcuts: root.visible && root.retained && !root.fullScreenActive
         && !root.controller.browserSuppressed
         && !browserMenu.visible && !privacyDialog.visible && !readingPane.visible && !taskPanel.visible && !mediaPanel.visible
-        && !capturePane.visible && !sharePane.visible && !tabStrip.editing && !root.browserItem?.browserRequests?.printPromptPending
+        && !capturePane.visible && !sharePane.visible && !localPane.visible
+        && !tabStrip.editing && !root.browserItem?.browserRequests?.printPromptPending
         && !root.controller.browserDeck.embeddedConsent
     function focusStart() {
         if (newWebTab && root.visible && !browserMenu.visible && !navigationBar.popupOpen && !root.optionsOpen)
@@ -351,6 +369,7 @@ Item {
     Shortcut { sequence: "Ctrl+H"; enabled: root.visible && root.retained; onActivated: root.showBrowserTools("history") }
     Shortcut { sequence: "Ctrl+D"; enabled: root.browserShortcuts; onActivated: root.saveBookmark() }
     Shortcut { sequence: "Ctrl+J"; enabled: root.visible && root.retained; onActivated: root.controller.browserDeck.showDownloads() }
+    Shortcut { sequence: "Ctrl+O"; enabled: root.webTab && root.browserShortcuts; onActivated: root.openLocalFile() }
     Shortcut { sequence: "Ctrl+S"; enabled: root.browserShortcuts && root.browserReady; onActivated: root.browserItem.browserRequests.savePage() }
     Shortcut { sequence: "Ctrl+P"; enabled: root.browserShortcuts && root.browserItem; onActivated: root.browserItem.browserRequests.printPage() }
     FeriaFindBar {

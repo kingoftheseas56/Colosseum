@@ -143,6 +143,20 @@ test('tab switch between two browser sessions keeps feriaLayer open', () => {
     assert.equal(makeTeardown(''), false, 'browser -> minimize/close-last closes feriaLayer');
 });
 
+test('Ctrl+O remains Open Media outside the focused general browser', () => {
+    const enabled = mainSource.match(/sequences: openMediaCommand\.sequences\s+enabled: ([^\n]+)/)[1];
+    const run = (owns, page, local = true) => runInNewContext(enabled, {
+        win: {localMediaAvailable: local, feriaBrowserOwnsShortcuts: owns},
+        feriaLayer: {item: page ? {hostApp: page} : null}
+    });
+    assert.equal(run(false, null), true);
+    assert.equal(run(false, 'browser'), true);
+    assert.equal(run(true, 'youtube'), true);
+    assert.equal(run(true, 'browser'), false);
+    assert.equal(run(false, null, false), false);
+    assert.match(hostSource, /sequence: "Ctrl\+O"; enabled: root\.webTab && root\.browserShortcuts; onActivated: root\.openLocalFile\(\)/);
+});
+
 test('layer z-order, topbar hiding, full viewport, and sidebar slot contracts hold', () => {
     const feriaZ = Number(mainSource.match(/id:\s*feriaLayer[\s\S]*?z:\s*([\d.]+)/)[1]);
     const deckZ = Number(mainSource.match(/id:\s*feriaSessionDeck[\s\S]*?z:\s*([\d.]+)/)[1]);

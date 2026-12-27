@@ -1,4 +1,5 @@
 #include "FeriaBrowserPolicy.h"
+#include "FeriaPdfSheet.h"
 
 #include <QBuffer>
 #include <QDir>
@@ -8,7 +9,6 @@
 #include <QPainter>
 #include <QPdfDocument>
 #include <QPointer>
-#include <QQuickPaintedItem>
 #include <QSaveFile>
 
 #ifdef FERIA_PRINT_SUPPORT
@@ -108,36 +108,6 @@ bool sendToPrinter(QByteArray bytes, const QString &device, const QPageRanges &p
 }
 #endif
 
-// Render a single sheet directly in Qt Quick. A print preview never needs a
-// disk file, image URL, network request, global image cache or web contents.
-class PrintSheet final : public QQuickPaintedItem
-{
-public:
-    explicit PrintSheet(QQuickItem *host) : QQuickPaintedItem(host)
-    {
-        setSize(host->size());
-        connect(host, &QQuickItem::widthChanged, this, [this, host] { setWidth(host->width()); });
-        connect(host, &QQuickItem::heightChanged, this, [this, host] { setHeight(host->height()); });
-    }
-    QSize setImage(QImage image)
-    {
-        m_image = std::move(image);
-        update();
-        return m_image.size();
-    }
-    void paint(QPainter *painter) override
-    {
-        if (m_image.isNull() || width() <= 0 || height() <= 0) return;
-        const auto fit = QSizeF(m_image.size()).scaled(size(), Qt::KeepAspectRatio);
-        const QRectF target((width() - fit.width()) / 2, (height() - fit.height()) / 2,
-                            fit.width(), fit.height());
-        painter->setRenderHint(QPainter::SmoothPixmapTransform);
-        painter->drawImage(target, m_image);
-    }
-private:
-    QImage m_image;
-};
-
 // The preview and the saved PDF use the same byte array from Chromium.
 // Keep previews in memory, including when the originating page is private.
 class FeriaPrintDocument final : public QObject
@@ -178,7 +148,7 @@ public:
                 || !host->window() || host->window() != view->window()) return {};
         if (m_sheet && m_sheet->parentItem() != host) return {};
         if (!m_sheet) {
-            m_sheet = new PrintSheet(host);
+            m_sheet = new FeriaPdfSheet(host);
             m_sheet->setParent(this);
         }
         return m_sheet->setImage(renderPage(m_document, page - 1, QSize(1400, 1600)));
@@ -269,7 +239,7 @@ private:
     qint64 m_work;
     QBuffer m_buffer;
     QPdfDocument m_document;
-    QPointer<PrintSheet> m_sheet;
+    QPointer<FeriaPdfSheet> m_sheet;
     bool m_busy = false;
     QStringList m_devices;
 };

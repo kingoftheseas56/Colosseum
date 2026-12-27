@@ -10,7 +10,11 @@ Item {
     id: tools
     required property var browser
     property bool suspended: false
-    readonly property bool active: browser && browser.visible && !browser.closingSession && !browser.secondaryPane && !suspended
+    property bool allowFocusProbe: true
+    property bool pdfMode: false
+    readonly property var pdf: pdfMode && browser ? browser.record.pdf : null
+    readonly property bool active: browser && browser.visible && !browser.closingSession
+        && (pdfMode || !browser.secondaryPane) && !suspended
     property bool findOpen: false
     property string query: ""
     property int numberOfMatches: 0
@@ -42,8 +46,9 @@ Item {
         Qt.callLater(function() {
             if (tools.active && !tools.findOpen && tools.generation === focusGeneration) {
                 tools.browser.forceActiveFocus()
-                if (clearSelection) {
+                if (clearSelection && !tools.pdfMode) {
                     tools.browser.triggerWebAction(WebEngineView.Unselect)
+                    if (!tools.allowFocusProbe) return
                     // Focus reaches Chromium asynchronously. Fence the final
                     // native Unselect behind that renderer round trip; do not
                     // let a late dismissal affect a newer Find/route/session.
@@ -73,7 +78,9 @@ Item {
         numberOfMatches = 0
         activeMatch = 0
         if (clearQuery) query = ""
-        if (browser) {
+        if (pdfMode) {
+            if (pdf) pdf.search("")
+        } else if (browser) {
             // Qt's empty search cancels the current native request. Its helper
             // rejects older request IDs, so late replies cannot re-open Find.
             issuing = true
@@ -82,13 +89,32 @@ Item {
         }
         // Popup.closed owns restoring focus after its exit transition.
     }
+    function syncPdfMatches() {
+        if (!findOpen || !pdf || !query) return
+        numberOfMatches = pdf.count
+        hasResults = true
+        if (numberOfMatches && !activeMatch) activeMatch = 1
+    }
+    Connections {
+        target: tools.pdf
+        function onCountChanged() { tools.syncPdfMatches() }
+    }
     function search(text, backward) {
         if (!active || !findOpen) return
+        if (pdf && query === text && activeMatch && numberOfMatches) {
+            activeMatch = 1 + (activeMatch - 1 + (backward ? -1 : 1) + numberOfMatches) % numberOfMatches
+            return
+        }
         query = String(text)
         requestGeneration = generation
         hasResults = false
         numberOfMatches = 0
         activeMatch = 0
+        if (pdfMode) {
+            if (pdf) pdf.search(query)
+            syncPdfMatches()
+            return
+        }
         pending = query.length > 0 && browser.documentReady
         issuing = true
         browser.findText(pending ? query : "", backward ? WebEngineView.FindBackward : 0)
@@ -114,10 +140,10 @@ Item {
             if (zoomSteps[i] < browser.zoomFactor - 0.001) { browser.zoomFactor = zoomSteps[i]; return }
         }
     }
-    function resetZoom() { if (active) browser.zoomFactor = browser.savedZoom || 1 }
+    function resetZoom() { if (active) browser.zoomFactor = pdfMode ? 1 : browser.savedZoom || 1 }
     onActiveChanged: if (!active) closeFind(false, true)
     Connections {
-        target: tools.browser
+        target: tools.pdfMode ? null : tools.browser
         function onUrlChanged() { tools.closeFind(false, true) }
         function onRenderProcessTerminated() { tools.closeFind(false, true) }
         function onNavigationGenerationChanged() { tools.closeFind(false, true) }

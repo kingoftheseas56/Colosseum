@@ -28,6 +28,8 @@ Item {
     property bool active: profile !== null
     property bool foreground: true
     property bool panelOpen: false
+    property bool offlineAvailable: false
+    signal offlineRequested(url file)
     property bool expanded: false
     property string category: "All"
     property int serial: 0
@@ -557,6 +559,16 @@ Item {
                                 visible: !cell.finished
                                 text: qsTr("Cancel")
                                 onClicked: cell.live.cancel()
+                            }
+                            ActionButton {
+                                objectName: "feriaOpenArchive_" + cell.index
+                                text: qsTr("Open offline")
+                                visible: root.offlineAvailable && cell.done && /\.(mht(ml)?|html?)$/i.test(cell.modelData.path || "")
+                                onClicked: {
+                                    const file = root.fileUrl(cell.modelData.path)
+                                    root.panelOpen = false
+                                    root.offlineRequested(file)
+                                }
                             }
                             ActionButton {
                                 objectName: "feriaOpenDownload_" + cell.index

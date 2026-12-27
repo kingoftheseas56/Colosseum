@@ -43,6 +43,7 @@ public:
                                                 const QString &name, const QUrl &source);
     Q_INVOKABLE bool canOpenDownload(const QString &path) const;
     Q_INVOKABLE bool openDownload(const QString &path, bool folder) const;
+    Q_INVOKABLE QVariantMap openLocalDocument(QObject *surface, const QUrl &file) const;
     Q_INVOKABLE QObject *createPrintDocument(QObject *view, qint64 work, const QByteArray &pdf) const;
     Q_INVOKABLE QObject *createReaderVoice(QObject *view) const;
     Q_INVOKABLE QObject *capturePage(QObject *view) const;
@@ -117,6 +118,7 @@ signals:
     void runtimeViewCountChanged();
     void cookiesCleared(int request, bool success);
 private:
+    static bool localFileName(const QString &path);
     bool m_choosingDownload = false;
     int m_cookieRequest = 0;
     quint64 m_storageGeneration = 0;

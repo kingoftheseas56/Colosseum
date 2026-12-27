@@ -28,6 +28,7 @@ QtObject {
         add("bookmarks", "Manage bookmarks", "Ctrl+Shift+O", "favorites folders import export", () => host.showBrowserTools("bookmarks"))
         add("history", "Browsing history", "Ctrl+H", "visits", () => host.showBrowserTools("history"), regular)
         add("downloads", "Downloads", "Ctrl+J", "files", () => deck.showDownloads())
+        add("file", "Open a file offline", "Ctrl+O", "archive local document html", () => host.openLocalFile())
         add("media", "Media controls", "Ctrl+Alt+M", "audio video music pause", () => host.showMedia())
         add("tasks", "Browser task manager", "Shift+Esc", "cpu memory freeze unload", () => tasks.open())
         add("groups", "Saved tab groups", "Ctrl+Alt+G", "workspace", () => host.showBrowserTools("groups"), menu.groupsAvailable)

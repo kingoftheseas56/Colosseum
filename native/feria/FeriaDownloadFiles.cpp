@@ -17,8 +17,7 @@
 #include <shobjidl.h>
 #endif
 
-namespace {
-bool localFileName(const QString &path)
+bool FeriaBrowserPolicy::localFileName(const QString &path)
 {
     // Receipts can outlive the file. Keep the shell away from URLs, device
     // paths, alternate data streams, ambiguous names and network shares.
@@ -37,7 +36,6 @@ bool localFileName(const QString &path)
     }
     const QString base = QFileInfo(path).fileName();
     return !base.isEmpty() && !base.endsWith('.') && !base.endsWith(' ');
-}
 }
 
 bool FeriaBrowserPolicy::canOpenDownload(const QString &file) const
