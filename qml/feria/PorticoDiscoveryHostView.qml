@@ -1060,15 +1060,16 @@ Item {
             AccountUi.AccountButton {
                 id: currentAddress
                 objectName: "feriaCurrentAddress"
+                implicitWidth: 160
                 visible: root.webTab && !root.newWebTab
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 implicitHeight: 34
                 text: root.currentUrl
-                Accessible.name: "Current address " + text
+                Accessible.name: "Current address " + currentLabel.safeCaption
                 ToolTip.visible: hovered
                 ToolTip.delay: 550
-                ToolTip.text: String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                ToolTip.text: currentLabel.hint
                 onClicked: root.showAddress(false)
                 ContextMenu.onRequested: point => navigationBar.addressContext(point.x, point.y)
                 Keys.onPressed: event => {
@@ -1077,16 +1078,11 @@ Item {
                         navigationBar.addressContext(12, height)
                     }
                 }
-                contentItem: Text {
-                    text: root.currentUrl
-                    textFormat: Text.PlainText
-                    color: theme.ink
-                    font.family: theme.ui
-                    font.pixelSize: 13
-                    leftPadding: 12; rightPadding: 12
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideRight
-                    Colosseum.Theme { id: theme }
+                contentItem: FeriaAddressLabel {
+                    id: currentLabel
+                    objectName: "feriaCurrentAddressLabel"
+                    caption: currentAddress.text
+                    origin: root.browserItem?.siteOrigin || ""
                 }
             }
             Text {

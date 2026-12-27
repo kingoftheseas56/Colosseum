@@ -266,6 +266,8 @@ Hover over a link in a browser tab to see the destination in that pane. Feria us
 
 The warning triangle beside an HTTP address indicates an unencrypted connection. For HTTPS, the information icon identifies the site controls. Check the host before entering information. The panel includes the [response type and status](https://doc.qt.io/qt-6/qml-qtwebengine-webengineloadinginfo.html) when the engine supplies them.
 
+When the address bar is narrow, Feria [keeps the hostname in view](https://chromium.googlesource.com/chromium/src/+/main/docs/security/url_display_guidelines/url_display_guidelines.md) before the path. It can split the host at a dot. When the whole host and port cannot fit, choose **Show URL**. The resting address and its tooltip use the same sign-in link protection as the hover preview. Click or press **Ctrl+L** to edit the full address.
+
 Use **Settings → Website defaults** to control JavaScript, images, autoplay, popups, dark colors, WebRTC interfaces, canvas access and PDF handling. Find **Stop animated images** separately in Settings. These [browser defaults and site exceptions](https://support.google.com/chrome/answer/114662?hl=en&co=GENIE.Platform%3DDesktop) apply to regular and private browsing. Reload open pages after a change. Blocking scripts or popups can prevent sign-in or playback.
 
 Open **Site information** to see which options apply to this site. Change a checkbox to make an exception. The reset arrow beside it restores the default for that one option. Regular and private tabs keep separate exceptions. **Site settings and permissions** lists saved choices and supports searches such as `images allowed`.

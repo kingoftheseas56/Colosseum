@@ -4550,6 +4550,11 @@ Item {
                 const address = findChild(preview.contentItem, "feriaWindowAddress")
                 tryVerify(() => keep.mapToItem(preview.contentItem, keep.width, 0).x <= preview.width
                     && address.width >= 90 && address.visible && address.enabled)
+                const endpoint = String(FixtureUrl).split("//")[1]
+                tryVerify(() => address.contentItem.text.replace("\n", "").includes(endpoint)
+                    && !address.contentItem.truncated)
+                verify(address.text.includes(FixtureUrl + "/b"))
+                waitForRendering(child)
                 if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(child, "link-preview-small.png"))
             }
             mouseClick(keep)
@@ -8043,6 +8048,41 @@ Item {
             tryCompare(list, "count", 1)
             verify(!findChild(host(), "feriaAddressCompletion").visible)
             keyClick(Qt.Key_Escape)
+        }
+        Component { id: addressSample; Feria.FeriaAddressLabel { height: 34 } }
+        function test_addressLabel() {
+            const prefix = "Private  ·  "
+            const domain = "not-example.co.uk:8080"
+            const origin = "http://" + domain
+            const url = prefix + origin + "/news?tag=<test>&part=\u202e"
+            const item = createTemporaryObject(addressSample, stage,
+                {caption:url, origin:origin, prefix:prefix, width:540, privateMode:true})
+            verify(!!item)
+            tryCompare(item, "text", prefix + origin + "/news?tag=%3Ctest%3E&part=%E2%80%AE")
+            verify(item.hint.includes("&amp;part="))
+            item.caption = prefix + origin + "/return?access_token=temporary"
+            compare(item.text, prefix + origin + "/…")
+            verify(!item.hint.includes("temporary"))
+            item.caption = url
+            for (let w = 55; w <= 420; w += 5) {
+                item.width = w
+                const shown = item.text.replace("\n", "")
+                if (shown !== "Show URL") {
+                    verify(shown.includes(domain), shown)
+                    if (item.truncated) verify(item.fits(prefix + origin + "…"), shown)
+                }
+            }
+            item.width = 120
+            item.caption = prefix + "https://example.org/hello"
+            item.origin = "https://example.org"
+            verify(item.text.includes("example.org"))
+            item.width = 105
+            item.origin = "https://an-entire-label-that-cannot-fit.example.org"
+            item.caption = prefix + item.origin + "/"
+            compare(item.text, "Show URL")
+            item.origin = ""
+            item.caption = "about:blank"
+            compare(item.text, "about:blank")
         }
         function test_addressShellKeys_data() {
             return [{tag:"main", desk:false}, {tag:"window", desk:true}]

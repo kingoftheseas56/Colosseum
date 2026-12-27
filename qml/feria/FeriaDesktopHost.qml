@@ -380,6 +380,7 @@ Window {
             AccountUi.AccountButton {
                 id: addressDisplay
                 objectName: "feriaWindowAddress"
+                implicitWidth: 160
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 implicitHeight: 34
@@ -388,7 +389,10 @@ Window {
                     : (host.privateMode ? "Private  ·  " : "") + (navigation.currentUrl || "Search or enter address")
                 variant: host.compactSite ? "link" : "secondary"
                 Accessible.description: host.compactSite ? "Show the full site address" : "Edit address"
-                Accessible.name: text
+                Accessible.name: windowLabel.safeCaption
+                ToolTip.visible: hovered
+                ToolTip.delay: 550
+                ToolTip.text: windowLabel.hint
                 onClicked: host.editAddress(false)
                 ContextMenu.onRequested: point => navigation.addressContext(point.x, point.y)
                 Keys.onPressed: event => {
@@ -397,15 +401,13 @@ Window {
                         navigation.addressContext(12, height)
                     }
                 }
-                contentItem: Text {
-                    text: addressDisplay.text
-                    textFormat: Text.PlainText
-                    color: host.privateMode ? theme.gold : theme.ink
-                    font.family: theme.ui
-                    font.pixelSize: 13
-                    leftPadding: 12; rightPadding: 12
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideRight
+                contentItem: FeriaAddressLabel {
+                    id: windowLabel
+                    objectName: "feriaWindowAddressLabel"
+                    caption: addressDisplay.text
+                    origin: host.blank ? "" : host.page?.siteOrigin || ""
+                    prefix: host.privateMode ? "Private  ·  " : ""
+                    privateMode: host.privateMode
                 }
             }
             FeriaPageToolButton {
