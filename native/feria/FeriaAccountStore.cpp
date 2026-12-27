@@ -124,7 +124,7 @@ bool validPreference(const QString &key, const QVariant &value) {
     const auto type = value.metaType().id();
     if (QStringList{"restoreTabs", "freezeBackground", "bookmarksBar", "blockThirdPartyCookies",
                     "smoothScroll", "readerSerif", "alwaysShowTabs", "verticalTabs",
-                    "tabImages", "tabMemory", "compactPins",
+                    "tabImages", "tabMemory", "compactPins", "recentTabCycle",
                     "suggestTabs", "suggestHistory", "suggestBookmarks", "completeHost",
                     "askDownloadLocation", "blockTrackers", "securePages",
                     "arrowNavigation", "stillImages", "muteSites", "historyCache",

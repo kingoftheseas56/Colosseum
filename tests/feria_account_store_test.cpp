@@ -285,6 +285,8 @@ int main(int argc, char **argv) {
               !settings.setBrowserPreference("historyCache", "true") &&
               settings.setBrowserPreference("verticalTabs", true) &&
               !settings.setBrowserPreference("verticalTabs", "false") &&
+              settings.setBrowserPreference("recentTabCycle", true) &&
+              !settings.setBrowserPreference("recentTabCycle", 1) &&
               settings.setBrowserPreference("tabImages", true) &&
               settings.setBrowserPreference("tabMemory", false) &&
               settings.setBrowserPreference("compactPins", false) &&
@@ -357,6 +359,7 @@ int main(int argc, char **argv) {
               settings.browserPreferences().value("freezeDelay") == 300 &&
               settings.browserPreferences().value("historyCache") == true &&
               settings.browserPreferences().value("verticalTabs") == true &&
+              settings.browserPreferences().value("recentTabCycle") == true &&
               settings.browserPreferences().value("tabImages") == true &&
               settings.browserPreferences().value("tabMemory") == false &&
               settings.browserPreferences().value("compactPins") == false &&

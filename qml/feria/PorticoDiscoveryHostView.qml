@@ -305,14 +305,6 @@ Item {
             else root.focusApp()
         })
     }
-    function cycleBrowserTab(step) {
-        var deck = root.controller.browserDeck
-        if (!deck) return
-        var records = tabStrip.records
-        if (!records.length) return
-        var current = records.findIndex(function(record) { return record.id === deck.sessions.activeId })
-        selectTabByKey(records[(current + step + records.length) % records.length].id)
-    }
     Shortcut {
         sequence: "Ctrl+T"
         enabled: root.visible && root.retained
@@ -396,8 +388,10 @@ Item {
         enabled: (tabStrip.picking || !!tabStrip.dragging) && root.browserShortcuts
         onActivated: { tabStrip.cancelDrag(); tabStrip.clearSelection() }
     }
-    Shortcut { sequences: ["Ctrl+Tab", "Ctrl+PgDown"]; enabled: root.visible && root.retained; onActivated: root.cycleBrowserTab(1) }
-    Shortcut { sequences: ["Ctrl+Shift+Tab", "Ctrl+PgUp"]; enabled: root.visible && root.retained; onActivated: root.cycleBrowserTab(-1) }
+    Shortcut { sequence: "Ctrl+Tab"; enabled: root.browserShortcuts; onActivated: tabStrip.cycle(1, true) }
+    Shortcut { sequence: "Ctrl+Shift+Tab"; enabled: root.browserShortcuts; onActivated: tabStrip.cycle(-1, true) }
+    Shortcut { sequence: "Ctrl+PgDown"; enabled: root.browserShortcuts; onActivated: tabStrip.cycle(1, false) }
+    Shortcut { sequence: "Ctrl+PgUp"; enabled: root.browserShortcuts; onActivated: tabStrip.cycle(-1, false) }
     Shortcut { sequence: "Ctrl+Shift+T"; enabled: root.visible && root.retained; onActivated: root.controller.browserDeck.restoreClosedTab() }
     Shortcut { sequence: "Ctrl+H"; enabled: root.visible && root.retained; onActivated: root.showBrowserTools("history") }
     Shortcut { sequence: "Ctrl+D"; enabled: root.browserShortcuts; onActivated: root.saveBookmark() }
@@ -1290,6 +1284,7 @@ Item {
             y: vertical ? strip.height + 6 : 52
             width: Math.max(0, (vertical ? root.leftTabWidth : strip.width) - 2 * x)
             height: vertical ? Math.max(0, root.height - y - 8) : 36
+            onCycleRequested: id => root.selectTabByKey(id)
             onNewRequested: root.newTab(browserMenu.privateBrowsing)
             onMessage: text => root.controller.setToast(text)
             onEditRequested: function(id) {

@@ -153,6 +153,8 @@ Ungrouped regular browser tabs pinned across the top use [compact pins like Chro
 
 Open **Ctrl+Shift+A** to filter by workspace, pins, audio or memory state. Choose **Recent first** to order results by last use. On a short screen, click **Tabs** to return to the full browser menu.
 
+For [recent tab cycling](https://help.vivaldi.com/desktop/tabs/tab-features/), open **Settings → Tabs and bookmarks** and turn on **Cycle through tabs in order of recent use**. Hold Ctrl and tap Tab to highlight the last tab you used in this window. Keep tapping Tab to move through the list or add Shift to reverse direction. Release Ctrl to switch or press Escape to cancel. The list stays within this workspace and browsing mode. Ctrl+Page Up and Ctrl+Page Down always follow strip order.
+
 **Find duplicates** groups exact address matches in this workspace, inspired by [Vivaldi’s Windows Panel](https://help.vivaldi.com/desktop/tabs/window-panel/). Review the extra copies, check the ones to close or choose **Select extras**, then confirm with **Close**. Pages can share an address and have different edits. The current tab, pinned pages and a representative of each set are protected. If a surviving copy navigates away while another page asks about unsaved work, Feria rechecks the matches before going on.
 
 Hover over a tab to see the title, site, activity and, on Windows, the renderer’s working memory. This number can include other pages in the same process. Like [Chrome’s tab hover cards](https://support.google.com/chrome/answer/12929150?hl=en), **Settings** lets you hide the memory figure.

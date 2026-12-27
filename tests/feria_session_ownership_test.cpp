@@ -43,6 +43,28 @@ private slots:
         QVERIFY(sessions.metaObject()->indexOfMethod("openBrowser(QVariantMap,bool,bool)") >= 0);
         QVERIFY(sessions.metaObject()->indexOfMethod("openBrowser(QVariantMap,bool)") >= 0);
     }
+    void desktopSelectionPreservesMainTab() {
+        SessionStore sessions;
+        sessions.setBrowserProfile(QStringLiteral("fixture"));
+        const QVariantMap tab{{"providerId", "browser"}, {"url", "https://example.com/"}};
+        const auto main = sessions.openBrowser(tab, true);
+        const auto second = sessions.openBrowser(tab, true, false, false);
+        QVERIFY(!sessions.noteDesktopTabUse(sessions.browserIdentity(main)));
+        const auto lease = sessions.setBrowserHost(sessions.browserIdentity(second), QStringLiteral("desktop:2"));
+        QVERIFY(sessions.noteDesktopTabUse(lease));
+        QCOMPARE(sessions.activeId(), main);
+        const auto order = [&](const QString &id) { return sessions.get(id).value("browserUseOrder").toULongLong(); };
+        QVERIFY(order(second) > order(main));
+        const auto last = order(second);
+        const auto fresh = sessions.advanceBrowserDocument(second);
+        QVERIFY(!sessions.noteDesktopTabUse(lease));
+        QCOMPARE(order(second), last);
+        QVERIFY(sessions.noteDesktopTabUse(fresh));
+        QVERIFY(order(second) > last);
+        sessions.setBrowserHost(fresh, QStringLiteral("embedded"));
+        QVERIFY(!sessions.noteDesktopTabUse(fresh));
+        QCOMPARE(sessions.activeId(), main);
+    }
     void browserIdentityAndMru() {
         SessionStore sessions;
         // Invocation keeps the baseline compilable: absent production support

@@ -461,6 +461,15 @@ public:
         bump();
         return moved;
     }
+    // A detached window has its own selected tab. Record the user's
+    // selection without switching the main window's active activity.
+    Q_INVOKABLE bool noteDesktopTabUse(const QVariantMap &identity) {
+        const int index = browserIdentityIndex(identity);
+        if (index < 0 || !identity.value(QStringLiteral("hostId")).toString()
+                .startsWith(QStringLiteral("desktop:"))) return false;
+        recordBrowserUse(index);
+        return true;
+    }
     Q_INVOKABLE QVariantList closedBrowserRecords(const QString &provider) const {
         QVariantList result;
         if (provider.isEmpty() || m_browserProfile.isEmpty()) return result;
@@ -887,20 +896,21 @@ private:
         return -1;
     }
 
+    void recordBrowserUse(int index) {
+        QVariantMap rec = m_sessions.at(index).toMap();
+        if (rec.value(QStringLiteral("contentKind")) != QStringLiteral("browser")) return;
+        rec.insert(QStringLiteral("browserUseOrder"), ++m_browserUseOrder);
+        m_sessions[index] = rec;
+        bump();
+    }
+
     void setActive(const QString &id) {
         if (m_activeId == id)
             return;
         const int index = indexOf(id);
         if (!id.isEmpty() && index < 0)
             return;
-        if (index >= 0) {
-            QVariantMap rec = m_sessions.at(index).toMap();
-            if (rec.value(QStringLiteral("contentKind")) == QStringLiteral("browser")) {
-                rec.insert(QStringLiteral("browserUseOrder"), ++m_browserUseOrder);
-                m_sessions[index] = rec;
-                bump();
-            }
-        }
+        if (index >= 0) recordBrowserUse(index);
         const QString prev = m_activeId;
         m_activeId = id;
         emit activeChangedProp();

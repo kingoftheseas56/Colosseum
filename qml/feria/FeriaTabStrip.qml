@@ -83,6 +83,19 @@ GridLayout {
         if (picked) picked.clear()
     }
     readonly property string activeId: windowHost ? windowHost.sessionId : deck?.sessions?.activeId || ""
+    signal cycleRequested(string id)
+    readonly property bool recentFirst: !!deck?.accountStore?.browserPreferences?.recentTabCycle
+    function cycle(step, usePreference) {
+        if (editing || !activeId || records.length < 2) return
+        const index = records.findIndex(row => row.id === activeId)
+        if (index < 0) return
+        if (usePreference && recentFirst && visible) {
+            card.dismiss()
+            recent.begin(step)
+        } else {
+            cycleRequested(records[(index + step + records.length) % records.length].id)
+        }
+    }
     function selectTab(id) {
         picked.clear()
         if (windowHost) windowHost.selectTab(id)
@@ -93,7 +106,7 @@ GridLayout {
         if (picked?.ids.length) picked.clear()
     }
     readonly property alias picking: picked.active
-    readonly property bool editing: picked.visible || spaces.visible
+    readonly property bool editing: picked.visible || spaces.visible || recent.visible
     function showWorkspaces(ids) {
         if (!workspaceAvailable) return
         const targets = ids || (picked.active ? picked.ids.slice() : [])
@@ -209,6 +222,12 @@ GridLayout {
         previews: thumbnails
     }
     FeriaTabContextMenu { id: actions; strip: strip }
+    FeriaTabCycler {
+        id: recent
+        parent: Overlay.overlay
+        strip: strip
+        onChosen: id => strip.cycleRequested(id)
+    }
     FeriaWorkspaces {
         id: spaces
         parent: Overlay.overlay

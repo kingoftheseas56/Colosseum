@@ -584,11 +584,12 @@ Flickable {
         Topic {
             id: layoutTopic
             title: "Tabs and bookmarks"
-            keywords: "appearance vertical tabs top horizontal pin compact toolbar preview cards thumbnails sidebar layout favorites"
-            targets: [always, compact, vertical, memory, images, bar]
+            keywords: "appearance vertical tabs top horizontal pin compact toolbar preview cards thumbnails sidebar layout favorites recent switch cycle keyboard"
+            targets: [always, compact, vertical, cycle, memory, images, bar]
             Toggle { id: always; objectName: "feriaAlwaysTabs"; text: "Show the tab strip with a single browser tab"; key: "alwaysShowTabs" }
             Toggle { id: compact; objectName: "feriaCompactPins"; text: "Use compact pins for ungrouped tabs along the top"; key: "compactPins" }
             Toggle { id: vertical; objectName: "feriaVerticalTabs"; text: "Show tabs on the left when space allows (Ctrl+Alt+V)"; key: "verticalTabs" }
+            Toggle { id: cycle; objectName: "feriaRecentTabCycle"; text: "Cycle through tabs in order of recent use (Ctrl+Tab)"; key: "recentTabCycle" }
             Toggle { id: memory; objectName: "feriaTabMemory"; text: "Show renderer memory on tab hover when available"; key: "tabMemory" }
             Toggle { id: images; objectName: "feriaTabImages"; text: "Show page images when hovering over regular tabs"; key: "tabImages" }
             LabelText {

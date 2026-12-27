@@ -911,6 +911,7 @@ Item {
         }
         if (!host.applyGeometry(rect)) { host.destroy(); return false }
         if (!placeOnDesktop(entry, host)) { host.destroy(); return false }
+        if (host.tabbed) sessions.noteDesktopTabUse(sessions.browserIdentity(id))
         host.show()
         // Frames become measurable after native exposure; apply the same clamp
         // again with actual screen/frame data, without changing page ownership.

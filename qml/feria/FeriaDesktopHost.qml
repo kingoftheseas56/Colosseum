@@ -53,6 +53,7 @@ Window {
         if (page) page.pageTools.closeFind(false)
         finishEditing()
         sessionId = id
+        deck.sessions.noteDesktopTabUse(deck.sessions.browserIdentity(id))
         if (!target.closeConsent) focusSelection(id)
         return true
     }
@@ -63,12 +64,6 @@ Window {
             if (host.blank) host.editAddress(false)
             else host.page.forceActiveFocus()
         })
-    }
-    function cycle(step) {
-        const tabs = strip.records
-        if (!canSwitch || tabs.length < 2) return
-        const index = tabs.findIndex(row => row.id === sessionId)
-        if (index >= 0) selectTab(tabs[(index + step + tabs.length) % tabs.length].id)
     }
     function release(id) {
         // SessionStore can remove this row before the entry retires. Use the
@@ -249,8 +244,10 @@ Window {
         component TabKey: Shortcut { enabled: host.canSwitch; autoRepeat: false }
         TabKey { sequence: "Ctrl+Shift+B"; onActivated: bookmarks.toggleBar() }
         TabKey { sequence: "Ctrl+Alt+V"; onActivated: strip.toggleVertical() }
-        TabKey { sequences: ["Ctrl+Tab", "Ctrl+PgDown"]; onActivated: host.cycle(1) }
-        TabKey { sequences: ["Ctrl+Shift+Tab", "Ctrl+PgUp"]; onActivated: host.cycle(-1) }
+        TabKey { sequence: "Ctrl+Tab"; onActivated: strip.cycle(1, true) }
+        TabKey { sequence: "Ctrl+Shift+Tab"; onActivated: strip.cycle(-1, true) }
+        TabKey { sequence: "Ctrl+PgDown"; onActivated: strip.cycle(1, false) }
+        TabKey { sequence: "Ctrl+PgUp"; onActivated: strip.cycle(-1, false) }
         TabKey { sequence: "Ctrl+Shift+PgUp"; onActivated: host.deck.sessions.moveBrowser(host.sessionId, -1) }
         TabKey { sequence: "Ctrl+Shift+PgDown"; onActivated: host.deck.sessions.moveBrowser(host.sessionId, 1) }
         TabKey {
@@ -302,6 +299,7 @@ Window {
         deck: host.deck
         windowHost: host
         allowHover: host.canSwitch && !navigation.popupOpen && !host.page?.pageTools?.findOpen
+        onCycleRequested: id => host.selectTab(id)
         onNewRequested: host.newTab("", true)
         onMessage: text => host.alert(text)
         onEditRequested: id => {
