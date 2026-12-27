@@ -3585,7 +3585,10 @@ Window {
 
         if (!win.ensureFeriaRuntime()) return
         if (!feriaLayer.open) win.openFeriaPage()
-        if (!feriaLayer.item) return
+        if (!feriaLayer.item || feriaLayer.opening) {
+            feriaLayer.deferFeriaAction("account", section)
+            return
+        }
         shellLayerFocus.remember(yourFeriaLayer, accountCenter.visible ? accountCenter.focusReturnItem : undefined)
         accountCenter.close(false)
         feriaLayer.item.accountTab = ["history", "highlights", "stats"].indexOf(section) >= 0 ? section : "history"
@@ -8487,8 +8490,37 @@ Window {
         anchors.fill: parent
         z: 58
         enabled: win.feriaRuntimeReady
+        // Compile off the UI thread. Construct a complete object graph in
+        // one turn. Incubating these live controls over multiple frames
+        // crashed Qt 6.11.1 in the desktop startup probe.
+        readonly property var prepared: win.feriaRuntimeReady && win.feriaAvailable && !win.feriaComingSoon
+            ? Qt.createComponent("feria/FeriaWorld.qml", Component.Asynchronous, feriaLayer) : null
         property bool open: false
+        readonly property bool opening: open && active && (!item || !feriaSessionDeck.item)
+        readonly property bool unavailable: status === Loader.Error || feriaSessionDeck.status === Loader.Error
+            || prepared?.status === Component.Error || feriaSessionDeck.prepared?.status === Component.Error
+        readonly property bool covered: taskbar.open || yourFeriaLayer.active || accountCenter.visible
+            || accountFlyout.visible || accountHost.visible || watchPartyJoinSheet.opened || openRecentPanel.visible
+        property var waitingForFeria: null
+        function deferFeriaAction(action, section) {
+            if (!opening || unavailable || win.applicationQuitPending || typeof FeriaAccount === "undefined") return
+            waitingForFeria = {action, section, fromAccount: accountCenter.visible,
+                               generation: FeriaAccount.browserGeneration}
+        }
+        function finishFeriaOpening() {
+            if (opening) return
+            const pending = waitingForFeria
+            waitingForFeria = null
+            if (!pending || !open || !item || !feriaSessionDeck.item || win.applicationQuitPending
+                    || typeof FeriaAccount === "undefined" || pending.generation !== FeriaAccount.browserGeneration) return
+            if (pending.action === "account") {
+                if (!pending.fromAccount || accountCenter.visible) win.openYourFeriaPage(pending.section)
+            } else if (!covered && item.launchShortcuts) item.requestBrowser(pending.action)
+        }
+        onOpeningChanged: if (!opening && waitingForFeria) Qt.callLater(finishFeriaOpening)
+        onCoveredChanged: if (covered && waitingForFeria?.action !== "account") waitingForFeria = null
         onOpenChanged: {
+            if (!open) waitingForFeria = null
             if (open && !win.ensureFeriaRuntime()) {
                 open = false
                 return
@@ -8500,8 +8532,8 @@ Window {
         }
         active: win.feriaAvailable && !win.feriaComingSoon && win.feriaRuntimeReady
             && (open || accountCenter.visible || (Sessions.revision, Sessions.browsers().length > 0))
-        visible: open && active
-        source: "feria/FeriaWorld.qml"
+        visible: open && active && !opening
+        sourceComponent: prepared?.status === Component.Ready ? prepared : null
         Binding {
             target: feriaLayer.item
             property: "lifecycleActive"
@@ -8518,8 +8550,7 @@ Window {
         Binding {
             target: feriaLayer.item
             property: "browserSuppressed"
-            value: taskbar.open || yourFeriaLayer.active || accountCenter.visible || accountFlyout.visible || accountHost.visible
-                || watchPartyJoinSheet.opened || openRecentPanel.visible
+            value: feriaLayer.covered
             when: feriaLayer.item !== null
         }
         onLoaded: {
@@ -8566,6 +8597,77 @@ Window {
         function onProfileChanged() { win.feriaReturnSnapshot = null }
     }
 
+    // Keep the shell responsive while the presentation and browser owners
+    // are compiled and instantiated. Neither loader needs the other to start.
+    Loader {
+        id: feriaOpening
+        objectName: "feriaOpening"
+        parent: dockScene
+        anchors.fill: parent
+        z: 58
+        active: feriaLayer.opening
+        visible: active
+        sourceComponent: Rectangle {
+            id: opening
+            color: theme.biblioWashTop
+            readonly property bool acceptsKeys: visible && !feriaLayer.covered && !feriaLayer.unavailable
+            Shortcut {
+                sequences: ["Ctrl+T", "Ctrl+L"]
+                enabled: opening.acceptsKeys
+                autoRepeat: false
+                onActivated: feriaLayer.deferFeriaAction("tab")
+            }
+            Shortcut {
+                sequence: "Ctrl+N"
+                enabled: opening.acceptsKeys
+                autoRepeat: false
+                onActivated: feriaLayer.deferFeriaAction("window")
+            }
+            Shortcut {
+                sequence: "Ctrl+Shift+N"
+                enabled: opening.acceptsKeys
+                autoRepeat: false
+                onActivated: feriaLayer.deferFeriaAction("private")
+            }
+            Shortcut {
+                sequence: "Ctrl+Shift+T"
+                enabled: opening.acceptsKeys
+                autoRepeat: false
+                onActivated: feriaLayer.deferFeriaAction("restore")
+            }
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = true }
+            Column {
+                anchors.centerIn: parent
+                spacing: 16
+                Image {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 52; height: 52
+                    source: "../assets/icons/feria.svg"
+                    sourceSize: Qt.size(104, 104)
+                }
+                Text {
+                    objectName: "feriaOpeningStatus"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    color: theme.ink
+                    font.family: theme.display
+                    font.pixelSize: theme.fontSize(24)
+                    text: feriaLayer.unavailable ? qsTr("Feria couldn’t open")
+                        : feriaLayer.waitingForFeria?.action === "private" ? qsTr("Opening a private tab…")
+                        : feriaLayer.waitingForFeria?.action === "account" ? qsTr("Opening your activity…")
+                        : feriaLayer.waitingForFeria ? qsTr("Opening the browser…") : qsTr("Opening Feria…")
+                    Accessible.role: Accessible.StatusBar
+                    Accessible.name: text
+                }
+                AccountButton {
+                    objectName: "feriaOpeningBack"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    variant: "link"
+                    text: qsTr("Back")
+                    onClicked: win.closeFeriaPage()
+                }
+            }
+        }
+    }
     // The deck is a string-source Loader so Android (no Feria, no QtWebEngine) never
     // parses FeriaSessionDeck.qml. Shell-side faces below stay null-safe while inactive.
     Loader {
@@ -8573,6 +8675,11 @@ Window {
         parent: dockScene
         objectName: "feriaSessionDeckLoader"
         active: win.feriaAvailable && !win.feriaComingSoon && win.feriaRuntimeReady
+        // Populate the same engine's component cache in the background.
+        // setSource below still supplies all required properties up front.
+        readonly property var prepared: active
+            ? Qt.createComponent("feria/FeriaSessionDeck.qml", Component.Asynchronous, feriaSessionDeck) : null
+        readonly property bool sourceReady: prepared?.status === Component.Ready
         // Required properties must exist during construction; onLoaded is too late.
         // Defer until the native enabledChanged handler has exposed Feria services.
         function loadBrowserDeck() {
@@ -8581,11 +8688,9 @@ Window {
                 sessions: Sessions, accountStore: FeriaAccount, policy: FeriaBrowserPolicy
             })
         }
-        onActiveChanged: {
-            if (active) Qt.callLater(loadBrowserDeck)
-            else source = ""
-        }
-        Component.onCompleted: if (active) Qt.callLater(loadBrowserDeck)
+        onSourceReadyChanged: if (sourceReady) Qt.callLater(loadBrowserDeck)
+        onActiveChanged: if (!active) source = ""
+        Component.onCompleted: if (sourceReady) Qt.callLater(loadBrowserDeck)
         // Sit just under feriaLayer (58) so the overlay toolbar renders and hovers over the live page.
         z: 57.9
         readonly property rect viewport: feriaLayer.item ? feriaLayer.item.browserViewport

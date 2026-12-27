@@ -6,6 +6,8 @@ This guide covers a development build with Feria enabled. The release switch sta
 
 ## Opening the browser
 
+While Feria is opening, press **Ctrl+T** for a tab, **Ctrl+Shift+N** for a private tab, **Ctrl+N** for a separate window or **Ctrl+Shift+T** to reopen a regular tab. The latest request wins. **Back** or **Esc** cancels it. A change of account also discards it.
+
 **Ctrl+T** opens the same new-tab page in Feria and in separate browser windows. You can type immediately. In a separate window press **Esc** to leave the address bar and use the search field on the page. Shortcuts and history suggestions are hidden in private browsing. A saved site shortcut opens in the workspace of the window where you clicked it.
 
 In **Settings → Home and startup → New tab shortcuts**, choose [My shortcuts or Most visited](https://support.google.com/chrome/answer/11032183?co=GENIE.Platform%3DDesktop&hl=en), or hide this row. My shortcuts shows the bookmarks you marked for new tabs. Most visited shows up to ten sites from this account’s regular browser history. It opens each site’s main address. Provider pages and private visits are excluded.

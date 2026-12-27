@@ -63,6 +63,52 @@ function makeShell(initialWindowed) {
     return ctx;
 }
 
+test('cold Feria startup runs only the latest request for this visit and account', () => {
+    function start() {
+        const calls = [];
+        const ctx = {
+            calls, win: {openYourFeriaPage: tab => calls.push('account-' + tab)},
+            open: true, opening: true, unavailable: false, covered: false, waitingForFeria: null,
+            accountCenter: {visible: false}, FeriaAccount: {browserGeneration: 42},
+            item: {launchShortcuts: true, requestBrowser: action => calls.push(action)},
+            feriaSessionDeck: {item: {}}
+        };
+        runInNewContext(['deferFeriaAction', 'finishFeriaOpening'].map(k => extractFn(mainSource, k)).join('\n'), ctx);
+        return ctx;
+    }
+    const ctx = start();
+    ctx.deferFeriaAction('tab');
+    ctx.finishFeriaOpening();
+    assert.deepEqual(ctx.calls, []);
+    ctx.deferFeriaAction('private');
+    ctx.opening = false;
+    ctx.finishFeriaOpening();
+    ctx.finishFeriaOpening();
+    assert.deepEqual(ctx.calls, ['private']);
+    for (const cancel of [
+        s => { s.open = false; }, s => { s.covered = true; },
+        s => { s.FeriaAccount.browserGeneration++; }, s => { s.item.launchShortcuts = false; },
+        s => { s.win.applicationQuitPending = true; }, s => { s.feriaSessionDeck.item = null; }
+    ]) {
+        const s = start();
+        s.deferFeriaAction('window');
+        cancel(s);
+        s.opening = false;
+        s.finishFeriaOpening();
+        assert.deepEqual(s.calls, []);
+        assert.equal(s.waitingForFeria, null);
+    }
+    for (const stay of [true, false]) {
+        const s = start();
+        s.covered = s.accountCenter.visible = true;
+        s.deferFeriaAction('account', 'history');
+        s.accountCenter.visible = stay;
+        s.opening = false;
+        s.finishFeriaOpening();
+        assert.deepEqual(s.calls, stay ? ['account-history'] : []);
+    }
+});
+
 test('windowed start enters fullscreen once and restores windowed on leave', () => {
     const s = makeShell(true);
     s.setBrowser(true);
