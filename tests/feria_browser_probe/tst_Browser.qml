@@ -475,6 +475,10 @@ Item {
             compare(list.currentIndex, 1)
             compare(chooser.ids, [three, two, one])
             compare(Sessions.activeId, three)
+            // The tab can finish loading while the shortcut is still held.
+            compare(js(deck.entries[one].browser, "document.title = 'Later edition'"), "Later edition")
+            tryVerify(() => list.itemAtIndex(2)?.title === "Later edition")
+            compare(list.currentIndex, 1)
             shot("tab-cycler")
             keyPress(Qt.Key_Tab, Qt.ControlModifier)
             tryCompare(list, "currentIndex", 2)
@@ -491,6 +495,30 @@ Item {
             keyClick(Qt.Key_PageDown, Qt.ControlModifier)
             tryCompare(Sessions, "activeId", one)
             verify(!chooser.visible)
+        }
+        function test_recentCycleClickAndClose() {
+            verify(FeriaAccount.setBrowserPreference("recentTabCycle", true))
+            const first = webPage("/first").accountSessionId
+            const second = webPage("/second").accountSessionId
+            const third = webPage("/third").accountSessionId
+            const chooser = findChild(host(), "feriaRecentTabs")
+            const list = findChild(chooser.contentItem, "feriaRecentTabList")
+            keyPress(Qt.Key_Tab, Qt.ControlModifier)
+            tryCompare(chooser, "opened", true)
+            compare(chooser.ids, [third, second, first])
+            tryVerify(() => !!list.itemAtIndex(2))
+            mouseClick(list.itemAtIndex(2))
+            keyRelease(Qt.Key_Control)
+            tryCompare(Sessions, "activeId", first)
+            tryVerify(() => deck.activeBrowser.activeFocus)
+            keyPress(Qt.Key_Tab, Qt.ControlModifier)
+            tryCompare(chooser, "opened", true)
+            compare(chooser.ids[list.currentIndex], third)
+            verify(deck.closePage(third))
+            tryCompare(chooser, "visible", false)
+            keyRelease(Qt.Key_Control)
+            compare(Sessions.activeId, first)
+            verify(!!deck.entries[second])
         }
         function test_recentCycleCancel() {
             verify(FeriaAccount.setBrowserPreference("recentTabCycle", true))
@@ -541,6 +569,10 @@ Item {
             compare(list.count, 3)
             verify(chooser.ids.includes(first) && chooser.ids.includes(two) && chooser.ids.includes(three))
             compare(Sessions.activeId, primary)
+            // Updating recency must not redirect this key release.
+            verify(Sessions.noteDesktopTabUse(Sessions.browserIdentity(first)))
+            compare(chooser.ids, [three, two, first])
+            compare(list.currentIndex, 1)
             keyRelease(Qt.Key_Control)
             tryCompare(desk, "sessionId", previous)
             tryCompare(desk.page, "activeFocus", true)
@@ -1387,6 +1419,9 @@ Item {
             tryCompare(menu(), "section", "settings")
             tryCompare(picker, "currentIndex", 0)
             verify(!recent.selected)
+            // Settings resizes the section buttons on the next layout pass.
+            stage.Window.window.update()
+            verify(waitForRendering(stage))
             mouseClick(tool("feriaBrowserTabsSection"))
             tryCompare(menu(), "section", "tabs")
             tryCompare(list, "count", 3)

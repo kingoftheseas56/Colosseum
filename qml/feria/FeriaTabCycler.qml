@@ -16,16 +16,18 @@ Popup {
     property string choice: ""
     property int generation: -1
     signal chosen(string id)
-    readonly property var entries: {
-        if (!ids.length) return []
+    // Replacing a ListView model resets its currentIndex. Keep the IDs fixed
+    // for this key hold and update titles and origins independently.
+    readonly property var rowsById: {
         const rows = new Map()
+        if (!ids.length) return rows
         for (const row of strip.records) rows.set(row.id, row)
-        return ids.map(id => rows.get(id)).filter(row => !!row)
+        return rows
     }
     function current() {
         return strip.visible && strip.enabled && source === strip.activeId && strip.deck?.ready
             && generation === strip.deck.accountStore?.browserGeneration
-            && strip.Window.window?.active && entries.length === ids.length
+            && strip.Window.window?.active && ids.every(id => rowsById.has(id))
     }
     function begin(direction) {
         if (visible || strip.records.length < 2) return
@@ -36,7 +38,7 @@ Popup {
         ids = [source, ...others.map(row => row.id)]
         if (!current()) { reset(); return }
         open()
-        list.currentIndex = direction < 0 ? entries.length - 1 : 1
+        list.currentIndex = direction < 0 ? ids.length - 1 : 1
         list.positionViewAtIndex(list.currentIndex, ListView.Contain)
         list.forceActiveFocus()
     }
@@ -71,7 +73,7 @@ Popup {
     padding: 16
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     width: Math.max(0, Math.min(514, parent ? parent.width - 28 : 514))
-    height: Math.max(0, Math.min(76 + Math.min(6, entries.length) * 60,
+    height: Math.max(0, Math.min(76 + Math.min(6, ids.length) * 60,
                                  parent ? parent.height - 28 : 440))
     x: parent ? Math.round((parent.width - width) / 2) : 0
     y: parent ? Math.round((parent.height - height) / 2) : 0
@@ -110,7 +112,7 @@ Popup {
             focus: true
             keyNavigationEnabled: false
             highlightMoveDuration: 0
-            model: chooser.entries
+            model: chooser.ids
             spacing: 6
             topMargin: 4
             bottomMargin: 4
@@ -135,17 +137,18 @@ Popup {
             }
             delegate: AccountUi.AccountButton {
                 id: tab
-                required property var modelData
+                required property string modelData
                 required property int index
                 objectName: "feriaRecentTab_" + index
                 readonly property bool highlightedRow: list.currentIndex === index
-                readonly property string title: modelData.title || modelData.target.providerName || "New tab"
+                readonly property var row: chooser.rowsById.get(modelData)
+                readonly property string title: row?.title || row?.target.providerName || "New tab"
                 width: Math.max(0, list.width - 8 - (list.contentHeight > list.height - 8 ? 13 : 0))
                 height: 54
                 activeFocusOnTab: false
                 Accessible.name: title
                 Accessible.selected: highlightedRow
-                onClicked: chooser.finish(modelData.id)
+                onClicked: chooser.finish(modelData)
                 background: Rectangle {
                     radius: 9
                     color: tab.highlightedRow || tab.hovered ? theme.glassHi : theme.glassTint
@@ -167,8 +170,8 @@ Popup {
                         Caption {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: chooser.strip.deck?.accountStore?.browserOrigin(tab.modelData.target.url || "")
-                                || tab.modelData.target.providerName || ""
+                            text: chooser.strip.deck?.accountStore?.browserOrigin(tab.row?.target.url || "")
+                                || tab.row?.target.providerName || ""
                         }
                     }
                     Caption { visible: tab.index === 0; text: "Current" }
