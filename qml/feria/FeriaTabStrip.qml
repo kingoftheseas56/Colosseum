@@ -11,23 +11,29 @@ import "FeriaTabColors.js" as Colors
 GridLayout {
     id: strip
     required property var deck
+    property var windowHost: null
+    readonly property var ownerEntry: windowHost ? windowHost.entry : deck?.activeEntry || null
+    readonly property var closeQueue: windowHost ? windowHost.closeQueue : deck?.closeQueue || null
+    readonly property string windowId: windowHost?.presentationId || ""
     property bool vertical: false
     property bool allowHover: true
     columns: vertical ? 1 : (switcher.visible ? 3 : 2)
-    readonly property string workspace: deck?.activeWorkspace || ""
-    readonly property bool workspaceAvailable: !!(deck?.ready && deck.activeEntry
+    readonly property string workspace: windowHost ? ownerEntry?.workspace || "" : deck?.activeWorkspace || ""
+    readonly property bool workspaceAvailable: !!(!windowHost && deck?.ready && deck.activeEntry
         && deck.activeEntry.descriptor.providerId === "browser" && !privateMode && !deck.embeddedConsent
         && !deck.closeQueue?.busy)
-    readonly property bool privateMode: !!(deck && deck.activeEntry && deck.activeEntry.descriptor.privateBrowsing)
+    readonly property bool privateMode: !!ownerEntry?.descriptor.privateBrowsing
     readonly property var partition: {
         if (!deck || !deck.sessions) return {tabs:[], switchTo:""}
         deck.sessions.revision
-        return TabModel.partition(deck.sessions.browsers().filter(row =>
-            !row.browserIdentity || !String(row.browserIdentity.hostId).startsWith("desktop:")), privateMode, workspace)
+        if (windowHost && !windowHost.tabbed) return {tabs:[], switchTo:""}
+        return TabModel.partition(deck.sessions.browsers().filter(row => windowHost
+            ? row.browserIdentity?.hostId === windowId
+            : !String(row.browserIdentity?.hostId).startsWith("desktop:")), privateMode, workspace)
     }
     readonly property var records: partition.tabs
     readonly property int windowCount: deck && deck.desktopTabCount ? deck.desktopTabCount : 0
-    readonly property var groups: TabModel.groups(records, deck ? deck.sessions.activeId : "")
+    readonly property var groups: TabModel.groups(records, activeId)
     property var folded: []
     property string dragging: ""
     property string destination: ""
@@ -48,7 +54,12 @@ GridLayout {
         cancelDrag()
         if (picked) picked.clear()
     }
-    readonly property string activeId: deck && deck.sessions ? deck.sessions.activeId : ""
+    readonly property string activeId: windowHost ? windowHost.sessionId : deck?.sessions?.activeId || ""
+    function selectTab(id) {
+        picked.clear()
+        if (windowHost) windowHost.selectTab(id)
+        else deck.activate(id)
+    }
     onActiveIdChanged: {
         cancelDrag()
         if (picked?.ids.length) picked.clear()
@@ -100,7 +111,7 @@ GridLayout {
         const local = frame ? tabs.mapToItem(frame, cursor.x, cursor.y) : null
         const outside = local && (local.x < 0 || local.x >= frame.width || local.y < 0 || local.y >= frame.height)
         pullingOut = !!(deck.entries[dragging]?.browser && source.target.providerId === "browser" && deck.ready
-            && !deck.closeQueue.busy && !deck.embeddedConsent && (distance > 38 || outside))
+            && !windowHost && !closeQueue.busy && !deck.embeddedConsent && (distance > 38 || outside))
         edgeScroll.direction = 0
         if (pullingOut) {
             windowPoint = tabs.mapToGlobal(cursor.x, cursor.y)
@@ -136,7 +147,7 @@ GridLayout {
     readonly property int pinCount: displayed.filter(row => compact(row.target)).length
     readonly property real ordinaryWidth: Math.min(252,
         Math.max(172, (tabs.width + 4 - pinCount * 52) / Math.max(1, displayed.length - pinCount) - 4))
-    readonly property int selectedIndex: displayed.findIndex(row => row.id === deck.sessions.activeId)
+    readonly property int selectedIndex: displayed.findIndex(row => row.id === activeId)
     signal editRequested(string sessionId)
     signal message(string text)
     signal newRequested()
@@ -146,6 +157,7 @@ GridLayout {
     FeriaTabPreviews {
         id: thumbnails
         deck: strip.deck
+        windowHost: strip.windowHost
         presented: strip.visible && !strip.privateMode
     }
     FeriaTabCard {
@@ -217,6 +229,7 @@ GridLayout {
         FeriaAddressDrop {
             parent: tabs
             deck: strip.deck
+            entry: strip.ownerEntry
             newTab: true
         }
         Rectangle {
@@ -332,7 +345,7 @@ GridLayout {
                 readonly property bool hint: hovered && !down && !closeButton.hovered && !muteButton.hovered
                     && !strip.dragging && !tabs.moving && !picked.visible && !actions.visible && strip.allowHover
                 onHintChanged: if (hint) card.enter(cell); else card.dismiss(cell)
-                onClicked: { picked.clear(); strip.deck.activate(cell.sessionId) }
+                onClicked: strip.selectTab(cell.sessionId)
                 ContextMenu.onRequested: point => strip.showContext(cell.sessionId, select, point.x, point.y)
                 Keys.onPressed: function(event) {
                     if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
@@ -495,7 +508,7 @@ GridLayout {
         }
         AccountUi.AccountButton {
             objectName: "feriaStripSplit"
-            readonly property var split: strip.deck ? strip.deck.splitView || null : null
+            readonly property var split: !strip.windowHost && strip.deck ? strip.deck.splitView || null : null
             visible: !picked.active && !!split && (split.selected || split.possible) && (strip.vertical || strip.width >= 640)
             selected: !!split && split.selected
             text: selected ? "Unsplit" : "Split"
@@ -507,7 +520,7 @@ GridLayout {
         }
         FeriaPageToolButton {
             objectName: "feriaStripNew"
-            FeriaAddressDrop { deck: strip.deck; newTab: true }
+            FeriaAddressDrop { deck: strip.deck; entry: strip.ownerEntry; newTab: true }
             iconSource: "../../assets/icons/lucide/minus.svg"
             crossBar: true
             helpText: "New tab (Ctrl+T)"

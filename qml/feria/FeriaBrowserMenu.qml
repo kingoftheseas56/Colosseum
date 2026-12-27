@@ -19,9 +19,14 @@ Dialog {
     property bool searchingTabs: false
     readonly property bool compactList: section === "tabs" && height < 540
         && (searchingTabs || tabFilters.copies || showingClosed || !!selectedTab)
-    readonly property var closedRows: visible && section === "tabs" && deck && !privateBrowsing && workspaceActions
-        ? (deck.recentlyClosed || []).map(row => ({id: row.recordId, title: row.descriptor.title,
-                                                 target: row.descriptor, closed: true})) : []
+    readonly property var closedRows: {
+        if (!visible || section !== "tabs" || !deck || privateBrowsing) return []
+        const inWindow = !!windowEntry?.hostWindow?.tabbed
+        if (!inWindow && !workspaceActions) return []
+        deck.sessions?.revision
+        const records = inWindow ? deck.sessions.closedBrowserRecords("browser") : deck.recentlyClosed || []
+        return records.map(row => ({id: row.recordId, title: row.descriptor.title, target: row.descriptor, closed: true}))
+    }
     onClosedRowsChanged: if (!closedRows.length) showingClosed = false
     function switchList() {
         tabFilters.reset()
@@ -202,14 +207,15 @@ Dialog {
     function notify(text) { statusText = text; message(text) }
     function newTab(isPrivate) {
         close()
-        if (windowEntry) deck.openWebTab(isPrivate, true, "", workspace)
+        if (windowEntry) deck.openWebTab(isPrivate, true, "", workspace, windowEntry.hostWindow)
         else deck.openWebTab(isPrivate, true)
     }
     function switchTab(id) {
         if (showingClosed) {
             const row = closedRows.find(row => row.id === id)
             if (!row || rowsGeneration !== accountStore.browserGeneration) return
-            if (!deck.reopenClosedSpace(row.target.providerId, id)) notify("That tab is no longer available.")
+            if (windowEntry?.hostWindow?.tabbed) close()
+            if (!deck.reopenClosedSpace(row.target.providerId, id, windowEntry?.hostWindow)) notify("That tab is no longer available.")
             else close()
             return
         }
@@ -691,7 +697,11 @@ Dialog {
                         HubButton {
                             objectName: "feriaTabDuplicate"
                             text: "Duplicate"
-                            onClicked: if (!root.deck.duplicateTab(root.editingTab)) root.notify("This tab cannot be duplicated.")
+                            onClicked: {
+                                const id = root.editingTab
+                                if (root.windowEntry?.hostWindow?.tabbed) root.close()
+                                if (!root.deck.duplicateTab(id)) root.notify("This tab cannot be duplicated.")
+                            }
                         }
                         HubButton {
                             objectName: "feriaTabMute"
@@ -1088,7 +1098,7 @@ Dialog {
                 onOpenInTab: url => {
                     const privateTab = root.privateBrowsing
                     root.close()
-                    if (root.windowEntry) root.deck.openWebTab(privateTab, true, url, root.workspace)
+                    if (root.windowEntry) root.deck.openWebTab(privateTab, true, url, root.workspace, root.windowEntry.hostWindow)
                     else root.deck.openWebTab(privateTab, true, url)
                 }
             }

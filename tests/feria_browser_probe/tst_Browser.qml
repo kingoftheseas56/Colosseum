@@ -3204,6 +3204,254 @@ Item {
             compare(deck.activeBrowser, regular)
             verify(!FeriaAccount.browserHistory.some(row => row.url.includes("window-private")))
         }
+        function windowTab(desk, path, foreground) {
+            const old = desk.sessionId
+            const id = desk.newTab(FixtureUrl + path, foreground !== false)
+            verify(!!id)
+            const item = deck.entries[id]
+            compare(item.hostWindow, desk)
+            tryVerify(() => item.browser && item.browser.documentReady && !item.browser.loading
+                && !item.browser.replacementLoadPending, 15000)
+            compare(item.browser.Window.window, desk)
+            compare(item.browser.visible, foreground !== false)
+            compare(desk.sessionId, foreground === false ? old : id)
+            return item
+        }
+        function test_windowTabs() {
+            const desk = detachedPage("/a", false)
+            const first = desk.entry, main = deck.activeBrowser
+            const id = first.sessionId, lease = desk.lease, primaryId = Sessions.activeId
+            const strip = findChild(desk.contentItem, "feriaWindowTabs")
+            tryVerify(() => strip.visible && strip.records.length === 1)
+            tryVerify(() => strip.height === 36 && desk.page.height >= desk.height - 110)
+            compare(js(first.browser, "window.draft='untouched'; window.draft"), "untouched")
+            keyClick(Qt.Key_T, Qt.ControlModifier)
+            tryCompare(desk, "tabCount", 2)
+            const second = desk.entry, b = second.sessionId
+            verify(first !== second && !first.browser.visible && first.browser.suppressed)
+            verify(!deck.hostCommand(lease, "navigate", FixtureUrl + "/wrong-tab"))
+            compare(Sessions.activeId, primaryId)
+            const navigation = findChild(desk.contentItem, "feriaWindowToolbar")
+            const bar = findChild(findChild(navigation, "feriaBrowserAddressPanel").contentItem, "feriaBrowserAddress")
+            tryCompare(bar, "activeFocus", true)
+            bar.text = FixtureUrl + "/second"
+            keyClick(Qt.Key_Return)
+            tryVerify(() => String(second.browser.url) === FixtureUrl + "/second"
+                && second.browser.documentReady && !second.browser.loading, 15000)
+            compare(desk.page, second.browser)
+            tryCompare(second.browser, "activeFocus", true)
+            keyClick(Qt.Key_Tab, Qt.ControlModifier)
+            tryCompare(desk, "sessionId", id)
+            tryCompare(first.browser, "activeFocus", true)
+            compare(js(first.browser, "window.draft"), "untouched")
+            keyClick(Qt.Key_9, Qt.ControlModifier)
+            tryCompare(desk, "sessionId", b)
+            keyClick(Qt.Key_PageUp, Qt.ControlModifier | Qt.ShiftModifier)
+            tryVerify(() => strip.records[0].id === b)
+            tryCompare(strip, "selectedIndex", 0)
+            compare(Sessions.activeId, primaryId)
+            compare(stripList().count, 1)
+            compare(deck.activeBrowser, main)
+            const third = windowTab(desk, "/background", false)
+            compare(desk.page, second.browser)
+            tryCompare(desk, "tabCount", 3)
+            desk.width = 840
+            desk.height = 540
+            tryVerify(() => {
+                const viewport = js(desk.page, "[innerWidth,innerHeight]")
+                return viewport && Math.abs(viewport[0] * desk.page.zoomFactor - desk.page.width) < 2
+                    && Math.abs(viewport[1] * desk.page.zoomFactor - desk.page.height) < 2
+            })
+            desk.update()
+            verify(waitForRendering(desk.page))
+            compare(strip.height, 36)
+            verify(desk.page.height >= desk.height - 110)
+            if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(desk.page, "desktop-tabs.png"))
+            const select = findChild(strip, "feriaStripTab_" + third.sessionId)
+            tryVerify(() => select && select.visible)
+            mouseClick(select)
+            tryVerify(() => desk.entry === third)
+            tryCompare(third.browser, "activeFocus", true)
+            const thirdId = third.sessionId
+            keyClick(Qt.Key_W, Qt.ControlModifier)
+            tryVerify(() => !deck.entries[thirdId])
+            tryCompare(desk, "tabCount", 2)
+            tryCompare(desk, "sessionId", id)
+            tryCompare(first.browser, "activeFocus", true)
+            keyClick(Qt.Key_T, Qt.ControlModifier | Qt.ShiftModifier)
+            tryCompare(desk, "tabCount", 3)
+            tryVerify(() => desk.page?.documentReady && String(desk.page.url) === FixtureUrl + "/background", 15000)
+            verify(desk.sessionId !== thirdId)
+            compare(Sessions.activeId, primaryId)
+            verify(deck.presentTab(id))
+            tryVerify(() => desk.entry === first)
+            mouseClick(findChild(desk.contentItem, "feriaWindowReturn"))
+            tryCompare(Sessions, "activeId", id)
+            tryCompare(desk, "tabCount", 2)
+            verify(desk.visible && desk.live() && desk.page !== first.browser)
+            compare(deck.activeBrowser, first.browser)
+            compare(first.browser.Window.window, stage.Window.window)
+            compare(js(first.browser, "window.draft"), "untouched")
+            verify(!deck.hostCommand(lease, "reload", ""))
+            desk.close()
+            tryCompare(deck, "desktopTabCount", 0, 15000)
+            compare(Sessions.activeId, id)
+            compare(Sessions.browsers().length, 2)
+        }
+        function test_windowTabAdoption() {
+            const desk = detachedPage("/a", false)
+            const source = desk.entry, main = Sessions.activeId
+            const page = source.browser
+            desk.update()
+            verify(waitForRendering(page))
+            mouseClick(page, 32, 76, Qt.LeftButton, Qt.ControlModifier)
+            tryCompare(desk, "tabCount", 2, 10000)
+            const child = Object.values(deck.entries).find(item => item !== source && item.hostWindow === desk)
+            verify(!!child)
+            tryVerify(() => child.adoptionState === "observed" && child.browser.documentReady, 15000)
+            compare(String(child.browser.url), FixtureUrl + "/b")
+            compare(child.browser.profile, page.profile)
+            compare(desk.entry, source)
+            verify(!child.browser.visible)
+            verify(Sessions.moveBrowser(child.sessionId, -1))
+            keyClick(Qt.Key_PageDown, Qt.ControlModifier)
+            tryVerify(() => desk.entry === child)
+            tryCompare(child.browser, "activeFocus", true)
+            keyClick(Qt.Key_W, Qt.ControlModifier | Qt.ShiftModifier)
+            tryVerify(() => !Object.values(deck.entries).some(entry => !!entry.hostWindow), 15000)
+            compare(Sessions.activeId, main)
+            compare(Sessions.browsers().length, 1)
+        }
+        function test_windowMultiSelect() {
+            const desk = detachedPage("/one", false)
+            const first = desk.entry, main = Sessions.activeId
+            const second = windowTab(desk, "/two")
+            const third = windowTab(desk, "/three")
+            const strip = findChild(desk.contentItem, "feriaWindowTabs")
+            const panel = findChild(strip, "feriaTabSelection")
+            desk.update()
+            verify(waitForRendering(desk.page))
+            const button = findChild(strip, "feriaStripTab_" + first.sessionId)
+            mouseClick(button, button.width / 2, button.height / 2, Qt.LeftButton, Qt.ControlModifier)
+            tryCompare(strip, "picking", true)
+            compare(panel.rows.map(row => row.id), [first.sessionId, third.sessionId])
+            desk.update()
+            verify(waitForRendering(desk.page))
+            mouseClick(findChild(strip, "feriaSelectionActions"))
+            tryCompare(panel, "opened", true)
+            waitForRendering(desk.page)
+            mouseClick(findChild(panel.contentItem, "feriaPinSelection"))
+            tryCompare(panel, "visible", false)
+            tryVerify(() => !!Sessions.get(first.sessionId).target.pinned && !!Sessions.get(third.sessionId).target.pinned)
+            verify(!Sessions.get(second.sessionId).target.pinned && !Sessions.get(main).target.pinned)
+            const b = second.sessionId
+            verify(desk.closeQueue.start(first.sessionId, "others"))
+            tryVerify(() => !deck.entries[b] && !desk.closingTabs)
+            compare(desk.tabCount, 2)
+            compare(Sessions.activeId, main)
+            desk.page.forceActiveFocus()
+            keyClick(Qt.Key_W, Qt.ControlModifier | Qt.ShiftModifier)
+            tryVerify(() => Sessions.browsers().length === 1)
+            compare(Sessions.activeId, main)
+        }
+        function test_windowSelectionKeys() {
+            const desk = detachedPage("/kept", false)
+            const first = desk.entry, main = Sessions.activeId
+            const b = windowTab(desk, "/two").sessionId
+            const c = windowTab(desk, "/three").sessionId
+            const strip = findChild(desk.contentItem, "feriaWindowTabs")
+            const button = findChild(strip, "feriaStripTab_" + b)
+            function selectPair() {
+                desk.update()
+                verify(waitForRendering(desk.page))
+                mouseClick(button, button.width / 2, button.height / 2, Qt.LeftButton, Qt.ControlModifier)
+                tryCompare(strip, "picking", true)
+            }
+            selectPair()
+            keyClick(Qt.Key_Escape)
+            tryCompare(strip, "picking", false)
+            compare(desk.tabCount, 3)
+            selectPair()
+            keyClick(Qt.Key_W, Qt.ControlModifier)
+            tryVerify(() => !deck.entries[b] && !deck.entries[c] && !desk.closingTabs)
+            tryVerify(() => desk.entry === first)
+            compare(desk.tabCount, 1)
+            compare(Sessions.activeId, main)
+        }
+        function test_windowMenuRouting() {
+            const desk = detachedPage("/current", false)
+            const first = desk.entry
+            const main = Sessions.activeId
+            function openLibrary() {
+                // Closing the current page can unload its command surface.
+                // Only interact with the controls of the live presentation.
+                tryVerify(() => !!desk.actions?.available)
+                desk.actions.showSection("tabs")
+                tryVerify(() => !!desk.actions?.library?.opened)
+                return desk.actions.library
+            }
+            const library = openLibrary()
+            library.showTabActions(desk.sessionId)
+            const duplicate = findChild(library.contentItem, "feriaTabDuplicate")
+            tryVerify(() => duplicate && duplicate.visible && duplicate.enabled)
+            desk.update()
+            verify(waitForRendering(desk.page))
+            mouseClick(duplicate)
+            tryCompare(desk, "tabCount", 2)
+            verify(desk.entry !== first)
+            const copy = desk.entry
+            tryVerify(() => copy.browser.documentReady && String(copy.browser.url) === FixtureUrl + "/current", 15000)
+            verify(copy.browser !== first.browser)
+            verify(desk.command("close"))
+            tryVerify(() => desk.entry === first)
+            const recent = openLibrary()
+            tryVerify(() => recent.closedRows.length === 1)
+            recent.showingClosed = true
+            recent.switchTab(recent.closedRows[0].id)
+            tryCompare(desk, "tabCount", 2)
+            const restored = desk.entry
+            verify(restored !== first)
+            tryVerify(() => restored.browser.documentReady && !restored.reopenRecordId, 15000)
+            compare(Sessions.activeId, main)
+            openLibrary().newTab(true)
+            tryVerify(() => Object.values(deck.entries).some(row => row.hostWindow?.privateMode))
+            const other = Object.values(deck.entries).find(row => row.hostWindow?.privateMode)
+            verify(other.hostWindow !== desk && other.browser.profile.offTheRecord)
+            compare(desk.entry, restored)
+            compare(desk.tabCount, 2)
+            compare(Sessions.activeId, main)
+        }
+        function test_windowCloseConsent() {
+            const desk = detachedPage("/one", true)
+            const main = Sessions.activeId
+            const earlier = desk.entry
+            const guarded = windowTab(desk, "/hosting")
+            const page = guarded.browser
+            const point = js(page, "(()=>{const r=document.querySelector('#guard').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()")
+            waitForRendering(page)
+            mouseClick(page, point[0], point[1])
+            tryVerify(() => js(page, "typeof window.onbeforeunload === 'function' && navigator.userActivation.hasBeenActive"))
+            verify(desk.selectTab(earlier.sessionId))
+            compare(page.visible, false)
+            desk.close()
+            tryVerify(() => !!guarded.closeConsent, 10000)
+            tryVerify(() => desk.entry === guarded)
+            verify(page.visible && !deck.embeddedConsent)
+            verify(deck.answerClose(guarded.sessionId, guarded.closeConsent.attempt, false))
+            tryCompare(desk, "closingTabs", false)
+            tryCompare(guarded, "closePending", false)
+            verify(earlier.browser && !earlier.closePending && desk.visible)
+            compare(Sessions.activeId, main)
+            compare(desk.tabCount, 2)
+            tryVerify(() => guarded.closeController.canTransfer(), 10000)
+            desk.close()
+            tryVerify(() => !!guarded.closeConsent, 10000)
+            verify(deck.answerClose(guarded.sessionId, guarded.closeConsent.attempt, true))
+            tryVerify(() => !Object.values(deck.entries).some(item => !!item.hostWindow), 15000)
+            compare(Sessions.activeId, main)
+            compare(Sessions.closedBrowserRecords("browser").length, 0)
+            verify(!FeriaAccount.browserHistory.some(row => row.url.endsWith("/hosting")))
+        }
         function test_desktopWindow() {
             const a = open("/a")
             keyClick(Qt.Key_N, Qt.ControlModifier)
@@ -3437,6 +3685,8 @@ Item {
             const page = desk.page
             const main = deck.activeBrowser
             const prior = Sessions.browsers().map(row => row.id)
+            desk.update()
+            verify(waitForRendering(page))
             mouseClick(page, 32, 76, Qt.RightButton)
             tryCompare(page.pageMenu, "opened", true)
             const link = page.pageMenu.entry("feriaPageMenuBackgroundLink")
@@ -3448,6 +3698,9 @@ Item {
             verify(bg && bg.target.privateBrowsing)
             const child = deck.entries[bg.id].browser
             compare(child.profile, page.profile)
+            compare(deck.entries[bg.id].hostWindow, desk)
+            compare(desk.tabCount, 2)
+            verify(!child.visible && page.visible && desk.page === page)
             tryVerify(() => child.documentReady && String(child.url) === FixtureUrl + "/b", 15000)
             compare(deck.activeBrowser, main)
             compare(String(page.url), FixtureUrl + "/a")

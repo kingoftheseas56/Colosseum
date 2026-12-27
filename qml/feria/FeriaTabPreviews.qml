@@ -9,9 +9,10 @@ QtObject {
     objectName: "feriaTabPreviews"
     required property var deck
     required property bool presented
-    readonly property bool enabled: !!(presented && deck && deck.ready && deck.displayed
+    property var windowHost: null
+    readonly property bool enabled: !!(presented && deck && deck.ready && (windowHost ? windowHost.visible : deck.displayed)
         && deck.accountStore?.browserPreferences?.tabImages === true)
-    readonly property var page: enabled ? deck.activeBrowser : null
+    readonly property var page: enabled ? (windowHost ? windowHost.page : deck.activeBrowser) : null
     readonly property bool eligible: !!(page && page.thumbnailAllowed && page.visible
         && !page.activitySuspended && !page.secondaryPane && !page.pageTools.suspended)
     property int serial: 0

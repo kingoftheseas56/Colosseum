@@ -16,7 +16,7 @@ FeriaMenu {
     readonly property bool web: /^https?:\/\//i.test(tab.url || "")
     readonly property bool deferred: !!(row && deck.entries[targetId]?.deferred)
     readonly property bool available: !!(row && (deferred || (page && !page.closingSession))
-        && deck.ready && !deck.embeddedConsent)
+        && deck.ready && (strip.windowHost ? !strip.windowHost.closingTabs : !deck.embeddedConsent))
     onAvailableChanged: if (!available && visible) close()
     onClosed: Qt.callLater(function() { if (!menu.visible) menu.targetId = "" })
 
@@ -35,7 +35,7 @@ FeriaMenu {
         if (index < 0) return
         const next = rows.slice(index + 1).find(item => !item.target.pinned)
         const group = row.target.tabGroup || ""
-        const fresh = deck.openWebTab(!!tab.privateBrowsing, true)
+        const fresh = strip.windowHost ? strip.windowHost.newTab("", true) : deck.openWebTab(!!tab.privateBrowsing, true)
         if (!fresh) return
         if (next) deck.sessions.moveBrowserTo(fresh, next.id)
         if (group) deck.sessions.organizeBrowser(fresh, false, group)
@@ -49,10 +49,10 @@ FeriaMenu {
         required property string operation
         required property string caption
         readonly property int affected: menu.available
-            ? menu.deck.closeQueue.choices(menu.strip.records, menu.targetId, operation).length : 0
-        enabled: affected > 0 && !menu.deck.closeQueue.busy
+            ? menu.strip.closeQueue.choices(menu.strip.records, menu.targetId, operation).length : 0
+        enabled: affected > 0 && !menu.strip.closeQueue.busy
         text: caption + (affected ? " (" + affected + ")" : "")
-        onTriggered: menu.deck.closeQueue.start(menu.targetId, operation)
+        onTriggered: menu.strip.closeQueue.start(menu.targetId, operation)
     }
     component Line: MenuSeparator {
         padding: 4
@@ -64,7 +64,7 @@ FeriaMenu {
     }
     ActionItem {
         objectName: "feriaTabSelectionMenu"; text: "Select and organize tabs…"
-        enabled: menu.available && !menu.deck.closeQueue.busy && !menu.deck.entries[menu.targetId]?.fullSizeHost
+        enabled: menu.available && !menu.strip.closeQueue.busy && !menu.deck.entries[menu.targetId]?.fullSizeHost
         onTriggered: menu.strip.selectTabs(menu.targetId)
     }
     ActionItem {
@@ -79,11 +79,13 @@ FeriaMenu {
     }
     ActionItem {
         objectName: "feriaTabDetach"; text: "Move to new window"
+        visible: !menu.strip.windowHost
         enabled: menu.available && !!menu.page && !menu.deck.entries[menu.targetId]?.hostWindow
         onTriggered: menu.deck.detachTab(menu.targetId)
     }
     ActionItem {
         objectName: "feriaTabFloat"; text: "Float tab on top"
+        visible: !menu.strip.windowHost
         enabled: menu.available && !!menu.page && menu.web && !menu.deck.entries[menu.targetId]?.hostWindow
         onTriggered: menu.deck.detachTab(menu.targetId, true)
     }
@@ -115,7 +117,8 @@ FeriaMenu {
     }
     ActionItem {
         objectName: "feriaTabSplitMenu"; text: "Split with current tab"
-        enabled: menu.available && !menu.deferred && menu.deck.sessions.activeId !== menu.targetId
+        visible: !menu.strip.windowHost
+        enabled: visible && menu.available && !menu.deferred && menu.deck.sessions.activeId !== menu.targetId
             && !!menu.deck.splitView.partner(menu.targetId) && menu.deck.splitView.roomy
         onTriggered: menu.deck.splitView.start(menu.targetId)
     }
@@ -136,8 +139,8 @@ FeriaMenu {
         visible: !!menu.tab.tabGroup && menu.tab.providerId === "browser" && !menu.tab.privateBrowsing
         height: visible ? implicitHeight : 0
         text: "Close group (keep pinned)"
-        enabled: visible && menu.available && !menu.deck.closeQueue.busy && menu.strip.records.some(item =>
+        enabled: visible && menu.available && !menu.strip.closeQueue.busy && menu.strip.records.some(item =>
             item.target.providerId === "browser" && !item.target.pinned && item.target.tabGroup === menu.tab.tabGroup)
-        onTriggered: menu.deck.closeQueue.closeGroup(menu.tab.tabGroup)
+        onTriggered: menu.strip.closeQueue.closeGroup(menu.tab.tabGroup)
     }
 }

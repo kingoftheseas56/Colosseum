@@ -329,6 +329,35 @@ private slots:
         QVERIFY(store.organizeBrowser(a, false, ""));
         QVERIFY(!target(a).contains("tabGroupColor"));
     }
+    void tabSelectionBelongsToOneWindow() {
+        SessionStore store;
+        store.setBrowserProfile("A");
+        const QVariantMap tab{{"providerId", "browser"}, {"url", "https://example.org/window"}};
+        const auto embedded = store.openBrowser(tab, true);
+        const auto a = store.openBrowser(tab, true);
+        const auto other = store.openBrowser(tab, true);
+        const auto b = store.openBrowser(tab, true);
+        QVERIFY(!store.setBrowserHost(store.browserIdentity(a), "desktop:7").isEmpty());
+        QVERIFY(!store.setBrowserHost(store.browserIdentity(b), "desktop:7").isEmpty());
+        QVERIFY(!store.setBrowserHost(store.browserIdentity(other), "desktop:8").isEmpty());
+        const auto original = store.revision();
+        QVERIFY(!store.pinBrowserTabs({a, b}, true));
+        QVERIFY(!store.pinBrowserTabs({a, embedded}, true, "desktop:7"));
+        QVERIFY(!store.groupBrowserTabs({a, other}, "Reading", 2, "desktop:7"));
+        QVERIFY(!store.moveBrowserTo(a, other));
+        QVERIFY(!store.moveBrowserTabsToWorkspace({a, b}, "Elsewhere"));
+        QCOMPARE(store.revision(), original);
+        QVERIFY(store.groupBrowserTabs({embedded}, "Reading", 4));
+        QVERIFY(store.groupBrowserTabs({a, b}, "Reading", 2, "desktop:7"));
+        QCOMPARE(store.get(b).value("target").toMap().value("tabGroupColor").toInt(), 2);
+        QVERIFY(store.moveBrowser(a, 1));
+        QCOMPARE(store.browsers().at(1).toMap().value("id").toString(), b);
+        QCOMPARE(store.browsers().at(2).toMap().value("id").toString(), other);
+        QVERIFY(store.pinBrowserTabs({a, b}, true, "desktop:7"));
+        QVERIFY(!store.setBrowserHost(store.browserIdentity(b), "desktop:8").isEmpty());
+        QVERIFY(!store.pinBrowserTabs({a, b}, false, "desktop:7"));
+        QVERIFY(store.get(a).value("target").toMap().value("pinned").toBool());
+    }
     void workspacesKeepTabIdentitiesAndSeparateOrders() {
         SessionStore store;
         store.setBrowserProfile("one");

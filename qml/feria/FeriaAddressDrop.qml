@@ -17,7 +17,8 @@ DropArea {
 
     function value(event) {
         if (!deck?.currentCommandSource || !entry || entry.descriptor.providerId !== "browser"
-                || !deck.currentCommandSource(entry) || deck.embeddedConsent || deck.closeQueue.busy
+                || !deck.currentCommandSource(entry)
+                || (entry.hostWindow ? entry.hostWindow.closingTabs : deck.embeddedConsent || deck.closeQueue.busy)
                 || !(event.supportedActions & (Qt.CopyAction | Qt.LinkAction))) return ""
         if (event.hasUrls && event.urls.length !== 1) return ""
         const raw = event.hasUrls ? String(event.urls[0]) : event.hasText ? event.text : ""
@@ -39,7 +40,7 @@ DropArea {
         sourceId = ""
         if (!text || !sameTab) return
         if (newTab) {
-            if (!deck.openWebTab(!!entry.descriptor.privateBrowsing, true, text, entry.workspace)) return
+            if (!deck.openWebTab(!!entry.descriptor.privateBrowsing, true, text, entry.workspace, entry.hostWindow)) return
         } else draft(text)
         drop.accept(drop.supportedActions & Qt.CopyAction ? Qt.CopyAction : Qt.LinkAction)
     }

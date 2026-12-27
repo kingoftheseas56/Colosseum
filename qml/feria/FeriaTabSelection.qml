@@ -20,9 +20,9 @@ Dialog {
     readonly property var rows: ids.length ? strip.records.filter(row => ids.includes(row.id)) : []
     readonly property bool active: !!(ids.length && deck && deck.ready && strip.visible
         && deck.accountStore && deck.accountStore.browserGeneration === generation
-        && !deck.embeddedConsent && !deck.closeQueue.busy && rows.length === ids.length
+        && (strip.windowHost || !deck.embeddedConsent) && !strip.closeQueue.busy && rows.length === ids.length
         && rows.every(row => deck.entries[row.id] && !deck.entries[row.id].closePending
-            && !deck.entries[row.id].retiring && !deck.entries[row.id].hostWindow
+            && !deck.entries[row.id].retiring && (deck.entries[row.id].hostWindow || null) === strip.windowHost
             && !deck.entries[row.id].fullSizeHost))
     readonly property bool allPinned: rows.length > 0 && rows.every(row => row.target.pinned)
     readonly property int closable: rows.filter(row => !row.target.pinned).length
@@ -60,7 +60,7 @@ Dialog {
     function pick(id, modifiers) {
         if (!deck || !deck.ready || visible) return
         const shown = strip.displayed.map(row => row.id)
-        const current = deck.sessions.activeId
+        const current = strip.activeId
         const index = shown.indexOf(id)
         if (index < 0) return
         const origin = shown.includes(anchorId) ? anchorId : current
@@ -102,7 +102,7 @@ Dialog {
         const next = remove ? "" : groupName
         const color = remove ? 0 : groupColor
         if (next && strip.folded.includes(next)) strip.toggleGroup(next)
-        finish(deck.sessions.groupBrowserTabs(ids, next, color))
+        finish(deck.sessions.groupBrowserTabs(ids, next, color, strip.windowId))
     }
     function mute() {
         if (!active || !audibleViews.length) return
@@ -120,7 +120,7 @@ Dialog {
     function closePicked() {
         if (!active) return
         const picked = ids.slice()
-        const queue = deck.closeQueue
+        const queue = strip.closeQueue
         clear()
         if (!queue.closeSelected(picked)) message("Pinned or unavailable tabs stayed open.")
     }
@@ -258,7 +258,7 @@ Dialog {
             Action {
                 objectName: "feriaPinSelection"
                 text: panel.allPinned ? "Unpin tabs" : "Pin tabs"
-                onClicked: panel.finish(panel.deck.sessions.pinBrowserTabs(panel.ids, !panel.allPinned))
+                onClicked: panel.finish(panel.deck.sessions.pinBrowserTabs(panel.ids, !panel.allPinned, panel.strip.windowId))
             }
             Action {
                 objectName: "feriaMuteSelection"

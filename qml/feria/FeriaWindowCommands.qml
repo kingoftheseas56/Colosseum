@@ -13,7 +13,7 @@ Item {
     readonly property var page: host.page
     readonly property var entry: host.entry
     readonly property var requests: page?.browserRequests || null
-    readonly property bool presented: !!(host.visible && host.live() && !host.fullscreenPage
+    readonly property bool presented: !!(host.visible && host.live() && !host.fullscreenPage && !host.closingTabs
         && !entry.closeConsent && !entry.closePending && !page.clearingSession && !page.closingSession
         && page.Window.window === host)
     readonly property var downloads: deck.downloadsFor(host)

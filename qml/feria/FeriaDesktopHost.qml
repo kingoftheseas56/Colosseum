@@ -12,6 +12,7 @@ Window {
     id: host
     required property var deck
     required property string sessionId
+    required property string presentationId
     property bool dialogWindow: false
     property bool floating: false
     property var siteApp: ({})
@@ -27,8 +28,68 @@ Window {
         }
     }
     property bool retiring: false
-    property var lease: null
+    readonly property var lease: entry?.desktopLease || null
     readonly property var entry: { deck.presentationRevision; return deck.entries[sessionId] || null }
+    readonly property bool tabbed: !!(!retiring && !dialogWindow && !floating && !siteWindow
+        && entry?.descriptor.providerId === "browser")
+    readonly property int tabCount: tabbed ? strip.records.length : 1
+    readonly property bool closingTabs: windowQueue.busy
+    readonly property alias closeQueue: windowQueue
+    readonly property bool canSwitch: !!(tabbed && live() && !closingTabs && !fullscreenPage
+        && !entry.closePending && !entry.closeConsent && !actions?.blocked && !strip.editing)
+    FeriaTabCloseQueue { id: windowQueue; deck: host.deck; windowHost: host }
+
+    function selectTab(id, requiredChange) {
+        const target = deck.entries[id]
+        if (retiring || !target || target.hostWindow !== host || target.retiring
+                || !target.browser || !deck.hostLeaseCurrent(target.desktopLease)) return false
+        if (id === sessionId) return true
+        if (!requiredChange && (!canSwitch || target.closePending)) return false
+        if (page) page.pageTools.closeFind(false)
+        finishEditing()
+        sessionId = id
+        if (!target.closeConsent) focusSelection(id)
+        return true
+    }
+    function focusSelection(id) {
+        Qt.callLater(function() {
+            if (host.retiring || host.sessionId !== id || !host.live() || !host.visible
+                    || host.entry.closePending || host.actions?.blocked || navigation.popupOpen) return
+            if (host.blank) host.editAddress(false)
+            else host.page.forceActiveFocus()
+        })
+    }
+    function cycle(step) {
+        const tabs = strip.records
+        if (!canSwitch || tabs.length < 2) return
+        const index = tabs.findIndex(row => row.id === sessionId)
+        if (index >= 0) selectTab(tabs[(index + step + tabs.length) % tabs.length].id)
+    }
+    function release(id) {
+        // SessionStore can remove this row before the entry retires. Use the
+        // surviving page owners, never the previous tab strip's cached count.
+        const peers = deck.sessions.browsers().filter(row => {
+            const other = deck.entries[row.id]
+            return other && other.hostWindow === host && !other.retiring
+        })
+        if (!peers.length || !deck.ready) {
+            retiring = true
+            hide()
+            destroy()
+        } else if (sessionId === id) {
+            const next = peers.find(row => row.id === neighbor)
+                || peers.find(row => !deck.entries[row.id].closePending) || peers[0]
+            selectTab(next.id, true)
+        }
+        neighbor = ""
+    }
+    property string neighbor: ""
+    function rememberNeighbor(id) {
+        if (id !== sessionId) return
+        const rows = strip.records
+        const index = rows.findIndex(row => row.id === id)
+        neighbor = (rows[index + 1] || rows[index - 1])?.id || ""
+    }
     readonly property alias viewport: videoSurface.viewport
     readonly property alias videoFocused: videoSurface.active
     readonly property alias videoReady: videoSurface.ready
@@ -51,7 +112,12 @@ Window {
     onClosing: function(event) {
         if (retiring) return
         event.accepted = false
-        deck.hostCommand(lease, "close", "")
+        closeWindow()
+    }
+    function closeWindow() {
+        if (!live() || closingTabs || entry.closePending || entry.closeConsent || actions?.blocked) return
+        if (tabbed && tabCount > 1) windowQueue.closeWindow()
+        else command("close")
     }
     // Native focus is window-local, not another writer of sidebar selection.
     // Foreground requests/selecting a space use SessionStore explicitly; a late
@@ -64,7 +130,8 @@ Window {
     property string notice: ""
     property string temporaryNotice: ""
     readonly property var actions: commandSlot.item
-    readonly property bool keysEnabled: !retiring && !actions?.blocked
+    readonly property bool keysEnabled: !retiring && !closingTabs && !entry?.closePending
+        && !entry?.closeConsent && !actions?.blocked && !strip.editing
     function alert(text) { temporaryNotice = text; alertTimer.restart() }
     function finishEditing() { navigation.hideAddress(); notice = ""; alertTimer.stop() }
     function openOffline(file) { if (actions && live()) actions.openFile(file) }
@@ -109,10 +176,12 @@ Window {
         if (page) page.forceActiveFocus()
     }
     function newTab(text, foreground) {
-        if (!live()) return
+        if (!live() || (tabbed && !canSwitch)) return ""
         const url = text ? deck.resolveAddress(text) : ""
-        if (text && !url) { notice = "Enter a web address or search."; return }
-        if (deck.openWebTab(privateMode, foreground, url, entry.workspace)) navigation.hideAddress()
+        if (text && !url) { notice = "Enter a web address or search."; return "" }
+        const id = deck.openWebTab(privateMode, foreground, url, entry.workspace, host)
+        if (id) navigation.hideAddress()
+        return id
     }
     onFullscreenPageChanged: {
         // A site's fullscreen control can fill the floating viewport while
@@ -147,9 +216,46 @@ Window {
         HostKey { sequence: "Alt+Right"; onActivated: host.command("forward") }
         HostKey { sequence: "Alt+Home"; onActivated: host.appHome() }
         HostKey { sequence: "Ctrl+M"; onActivated: if (host.live()) host.deck.toggleTabMute(host.sessionId) }
-        HostKey { sequences: ["Ctrl+W", "Ctrl+F4"]; onActivated: host.command("close") }
+        HostKey {
+            sequences: ["Ctrl+W", "Ctrl+F4"]
+            onActivated: {
+                if (strip.picking) strip.closePicked()
+                else host.command("close")
+            }
+        }
+        Shortcut {
+            sequence: "Esc"
+            enabled: host.canSwitch && !navigation.popupOpen && (strip.picking || !!strip.dragging)
+            onActivated: { strip.cancelDrag(); strip.clearSelection() }
+        }
         Shortcut { sequence: "Ctrl+Alt+P"; enabled: host.floating && !host.fullscreenPage; onActivated: host.command("attach") }
         HostKey { sequence: "Ctrl+T"; onActivated: host.newTab("", true) }
+        HostKey { sequence: "Ctrl+Shift+W"; onActivated: host.closeWindow() }
+        component TabKey: Shortcut { enabled: host.canSwitch; autoRepeat: false }
+        TabKey { sequences: ["Ctrl+Tab", "Ctrl+PgDown"]; onActivated: host.cycle(1) }
+        TabKey { sequences: ["Ctrl+Shift+Tab", "Ctrl+PgUp"]; onActivated: host.cycle(-1) }
+        TabKey { sequence: "Ctrl+Shift+PgUp"; onActivated: host.deck.sessions.moveBrowser(host.sessionId, -1) }
+        TabKey { sequence: "Ctrl+Shift+PgDown"; onActivated: host.deck.sessions.moveBrowser(host.sessionId, 1) }
+        TabKey {
+            sequence: "Ctrl+Shift+T"
+            enabled: host.canSwitch && !host.privateMode
+            onActivated: if (!host.deck.reopenClosedSpace("browser", "", host))
+                host.alert("No closed tab to reopen.")
+        }
+        Repeater {
+            model: host.tabbed ? 9 : 0
+            delegate: Item {
+                required property int index
+                TabKey {
+                    sequence: "Ctrl+" + (index + 1)
+                    onActivated: {
+                        const rows = strip.records
+                        const row = rows[index === 8 ? rows.length - 1 : index]
+                        if (row) host.selectTab(row.id)
+                    }
+                }
+            }
+        }
         HostKey { sequence: "Ctrl+N"; onActivated: if (host.live()) host.deck.openDesktopTab(host.privateMode) }
         HostKey { sequence: "Ctrl+Shift+N"; onActivated: if (host.live()) host.deck.openDesktopTab(true) }
         HostKey { sequence: "Ctrl+P"; onActivated: if (host.live()) host.page.browserRequests.printPage() }
@@ -158,8 +264,32 @@ Window {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
+        FeriaTabStrip {
+            id: strip
+            objectName: "feriaWindowTabs"
+            enabled: !host.closingTabs && !host.entry?.closeConsent && !host.entry?.closePending
+            visible: host.tabbed && !host.fullscreenPage && host.width >= 240 && host.height >= 180
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.fillHeight: false
+            Layout.preferredHeight: 36
+            Layout.maximumHeight: 36
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            Layout.topMargin: 5
+            deck: host.deck
+            windowHost: host
+            allowHover: host.canSwitch && !navigation.popupOpen && !host.page?.pageTools?.findOpen
+            onNewRequested: host.newTab("", true)
+            onMessage: text => host.alert(text)
+            onEditRequested: id => {
+                host.actions?.showSection("tabs")
+                host.actions?.library?.showTabActions(id)
+            }
+        }
         RowLayout {
             Layout.fillWidth: true
+            enabled: !host.closingTabs && !host.entry?.closeConsent && !host.entry?.closePending
             Layout.leftMargin: 8
             Layout.rightMargin: 8
             Layout.preferredHeight: host.floating || host.compactSite ? 42 : 50

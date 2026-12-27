@@ -344,8 +344,10 @@ Item {
         if (request.name === "back" || request.name === "forward" || request.name === "reload")
             return dispatchNavigation(id, request.name)
         if (request.name === "stop") { var nav = navigationForSession(id); return nav ? nav.stop() : false }
-        if (request.name === "close")
+        if (request.name === "close") {
+            entry?.hostWindow?.rememberNeighbor(id)
             return entry && !entry.retiring && entry.browser ? entry.closeController.begin(true, request.nextTabId) : false
+        }
         if (request.name === "recover") return recoverSession(id)
         return false
     }
@@ -415,6 +417,10 @@ Item {
         return runtime.leaseCurrent(lease)
     }
     function hostCommand(lease, action, value) {
+        // A toolbar event from the previously selected tab must not affect
+        // it after another tab has taken over this window's controls.
+        const window = entries[lease?.spaceId]?.hostWindow
+        if (window && window.sessionId !== lease.spaceId) return false
         // Presentation moves stay with this adapter; everything else is a
         // leased native command.
         if (action === "restore") return hostLeaseCurrent(lease) && restoreSession(lease.spaceId)
@@ -454,13 +460,15 @@ Item {
         if (!policy.allowsNavigation(url) || !/^https?:\/\//i.test(url)) return ""
         // Duplicate the current address, never the opener, a POST body, a
         // restore offer, pending adoption, login request or playback locator.
-        return open({providerId: target.providerId, providerName: target.providerName || target.providerId,
+        const host = source.hostWindow?.tabbed ? source.hostWindow : null
+        const copy = open({providerId: target.providerId, providerName: target.providerName || target.providerId,
                      title: record.title || url, mode: target.mode || "watch", url: url,
                      logo: target.logo || "", privateBrowsing: !!target.privateBrowsing,
                      tabGroup: target.tabGroup || "", tabGroupColor: target.tabGroupColor || 0,
                      workspace: target.workspace || "",
                      startUrl: target.startUrl || ""},
-                    true, false, true)
+                    true, false, !host)
+        return presentNewTab(copy, host, true)
     }
     function toggleTabMute(id) {
         const entry = entries[id]
@@ -492,14 +500,28 @@ Item {
         if (split.pair && split.first.workspace !== split.second.workspace) split.end()
         return true
     }
-    function openWebTab(privateBrowsing, activate, initialUrl, workspace) {
+    function presentNewTab(id, host, foreground) {
+        if (!host || !id) return id
+        if (joinDesktop(id, host, foreground)) return id
+        // Allocation can race a popup or a closing window. A normal tab
+        // remains reachable in Feria if it couldn't be presented there.
+        if (foreground) activate(id)
+        message(id, "Could not add this tab to the window. Opened it in Feria.")
+        return id
+    }
+    function openWebTab(privateBrowsing, activate, initialUrl, workspace, window) {
         if (!ready) return ""
         const url = initialUrl ? String(policy.navigationUrl(String(initialUrl))) : "about:blank"
         if (!url || (initialUrl && !/^https?:\/\//i.test(url))) return ""
-        return open({providerId: "browser", providerName: "Feria Browser", mode: "browser",
+        const host = window?.tabbed ? window : null
+        if (host && (!host.live() || host.deck !== deck || host.closingTabs)) return ""
+        if (host && host.privateMode !== !!privateBrowsing)
+            return openDesktopTab(privateBrowsing, initialUrl, "")
+        const id = open({providerId: "browser", providerName: "Feria Browser", mode: "browser",
                      title: initialUrl ? url : "New tab", url: url, privateBrowsing: !!privateBrowsing,
-                     workspace: privateBrowsing ? "" : (workspace ?? activeWorkspace),
-                     logo: String(Qt.resolvedUrl("../../assets/icons/feria.svg"))}, true, false, activate)
+                     workspace: privateBrowsing ? "" : (host ? host.entry.workspace : (workspace ?? activeWorkspace)),
+                     logo: String(Qt.resolvedUrl("../../assets/icons/feria.svg"))}, true, false, host ? false : activate)
+        return presentNewTab(id, host, activate !== false)
     }
     // Loading a large saved group should cost a single renderer until the
     // user selects a second tab. The canonical records exist immediately.
@@ -556,7 +578,8 @@ Item {
         var source = entries[sourceId]
         if (!source || source.retiring || !ready) return ""
         var descriptor = Object.assign({}, source.descriptor)
-        if (descriptor.providerId === "browser") return openWebTab(privateBrowsing, activate, "", source.workspace)
+        if (descriptor.providerId === "browser")
+            return openWebTab(privateBrowsing, activate, "", source.workspace, source.hostWindow)
         var normalizedStart = spaceHome(sourceId)
         if (!normalizedStart.length) return ""
         descriptor.url = normalizedStart
@@ -581,6 +604,8 @@ Item {
         if (!source || (from && !currentCommandSource(from))) return ""
         if (!url) return newSpace(source.sessionId, privateBrowsing, activate)
         if (!ready || !policy.allowsNavigation(url)) return ""
+        if (source.hostWindow?.tabbed)
+            return openWebTab(privateBrowsing, activate, url, source.workspace, source.hostWindow)
         var descriptor = Object.assign({}, source.descriptor)
         descriptor.workspace = privateBrowsing ? "" : source.workspace
         descriptor.url = url
@@ -598,6 +623,7 @@ Item {
     // Only an explicit tab close advances. The shell Close button and
     // shutdown still reveal the world behind, never a parked activity.
     function closePage(id, preferService) {
+        if (entries[id]?.hostWindow) return closeTab(id)
         if (sessions.activeId !== id || !activeEntry) return closeTab(id)
         const privateMode = !!activeEntry.descriptor.privateBrowsing
         const available = sessions.browsers().filter(row => !!row.target.privateBrowsing === privateMode
@@ -633,7 +659,8 @@ Item {
         var host = entry.hostWindow, full = entry.fullSizeHost
         if (host && inspector && inspector.sourcePage === entry.browser) closeInspector()
         entry.hostWindow = null; entry.fullSizeHost = null
-        if (host) { host.retiring = true; host.hide(); host.destroy() }
+        entry.desktopLease = null
+        if (host && !host.retiring) host.release(entry.sessionId)
         if (full) {
             full.destroy()
         }
@@ -700,10 +727,35 @@ Item {
         if (!entry || !entry.hostWindow) return activate(id)
         return moveToDesktop(id)
     }
+    function placeOnDesktop(entry, host) {
+        const identity = sessions.setBrowserHost(sessions.browserIdentity(entry.sessionId), host.presentationId)
+        if (!identity.spaceId) return false
+        entry.closeController.hostTransferred(identity)
+        entry.desktopLease = Object.assign({}, identity)
+        if (split.containsId(entry.sessionId)) split.end()
+        entry.browser.pageTools.closeFind(false)
+        savePlacement(entry)
+        entry.hostWindow = host
+        entry.parent = host.viewport
+        entry.anchors.fill = host.viewport
+        ++presentationRevision
+        return true
+    }
+    function joinDesktop(id, host, foreground) {
+        const entry = entries[id]
+        if (!entry || entry.retiring || !entry.browser || entry.hostWindow || entry.fullSizeHost
+                || !entry.closeController.canTransfer() || entry.descriptor.providerId !== "browser"
+                || !host?.tabbed || !host.live() || host.deck !== deck || host.closingTabs
+                || entry.browser.profile !== host.page.profile || entry.workspace !== host.entry.workspace
+                || (foreground && !host.canSwitch)) return false
+        if (!placeOnDesktop(entry, host)) return false
+        return !foreground || host.selectTab(id)
+    }
     function moveToDesktop(id, geometry, dialogWindow, originatingWindow, originatingScreenName, floating, siteApp) {
         var entry = entries[id]
         if (!entry || !entry.browser || entry.retiring || !entry.closeController.canTransfer()) return false
         if (entry.hostWindow) {
+            if (!entry.hostWindow.selectTab(id)) return false
             if (entry.hostWindow.visibility === Window.Minimized) entry.hostWindow.showNormal()
             else entry.hostWindow.show()
             entry.hostWindow.raise()
@@ -712,6 +764,7 @@ Item {
         }
         if (entry.fullSizeHost && !restoreSession(id)) return false
         var host = desktopHostFactory.createObject(deck, {deck: deck, sessionId: id,
+            presentationId: "desktop:" + (++hostSerial),
             siteApp: siteApp || ({}),
             dialogWindow: !!dialogWindow, floating: !!floating && !dialogWindow})
         if (!host) return false
@@ -733,16 +786,7 @@ Item {
             rect = Qt.rect(area.x + area.width - 544, area.y + area.height - 364, 520, 340)
         }
         if (!host.applyGeometry(rect)) { host.destroy(); return false }
-        var identity = sessions.setBrowserHost(sessions.browserIdentity(id), "desktop:" + (++hostSerial))
-        if (!identity.spaceId) { host.destroy(); return false }
-        entry.closeController.hostTransferred(identity)
-        host.lease = Object.assign({}, identity)
-        if (split.containsId(id)) split.end()
-        entry.browser.pageTools.closeFind(false)
-        savePlacement(entry)
-        entry.hostWindow = host
-        entry.parent = host.viewport
-        entry.anchors.fill = host.viewport
+        if (!placeOnDesktop(entry, host)) { host.destroy(); return false }
         host.show()
         // Frames become measurable after native exposure; apply the same clamp
         // again with actual screen/frame data, without changing page ownership.
@@ -752,7 +796,6 @@ Item {
         })
         host.requestActivate()
         entry.browser.forceActiveFocus()
-        ++presentationRevision
         return true
     }
     function maximizeSession(id, surface) {
@@ -821,6 +864,7 @@ Item {
     function openWindow(sourceId, request) {
         var source = entries[sourceId]
         if (!source || source.retiring || !source.browser || !ready || !request.userInitiated) return
+        if (source.hostWindow && (source.hostWindow.closingTabs || source.hostWindow.sessionId !== sourceId)) return
         var admission = source.browser.windowAdmission
         if (!admission || admission.consumed || admission.request !== request
             || admission.profile !== source.browser.profile || admission.sessionId !== sourceId
@@ -849,7 +893,8 @@ Item {
         // available in the app while the new window adopts its WebContents.
         var foreground = request.destination !== WebEngineNewWindowRequest.InNewBackgroundTab
             && !(nativeDestination && source.descriptor.providerId === "browser")
-        var id = sessions.openBrowser(descriptor, true, false, foreground)
+        const sameWindow = !nativeDestination && source.hostWindow?.tabbed ? source.hostWindow : null
+        var id = sessions.openBrowser(descriptor, true, false, foreground && !sameWindow)
         var entry = entries[id]
         // Adopt the original request synchronously: preserving opener/form/SSO
         // state requires openIn(), rather than reopening just its URL.
@@ -858,8 +903,9 @@ Item {
             && entry && entry.browser && entry.browser.profile === originProfile) {
             // Allocate the disposable native host before accepting the original
             // request; failed presentation rolls back the canonical placeholder.
-            if (nativeDestination && !moveToDesktop(id, request.requestedGeometry,
-                    request.destination === WebEngineNewWindowRequest.InNewDialog, source.browser.Window.window, source.browser.Screen.name)) {
+            if ((nativeDestination && !moveToDesktop(id, request.requestedGeometry,
+                    request.destination === WebEngineNewWindowRequest.InNewDialog, source.browser.Window.window, source.browser.Screen.name))
+                    || (sameWindow && !joinDesktop(id, sameWindow, foreground))) {
                 sessions.close(id)
                 message(sourceId, "Could not create the requested window")
                 return
@@ -922,11 +968,14 @@ Item {
         sessions.switchTo(selected || last)
         return sessions.activeId === (selected || last)
     }
-    function reopenClosedSpace(provider, recordId) {
-        if (!ready || !provider || (activeEntry && activeEntry.descriptor.privateBrowsing)) return ""
+    function reopenClosedSpace(provider, recordId, window) {
+        const host = window?.tabbed && provider === "browser" ? window : null
+        if (!ready || !provider || (host ? !host.live() || host.privateMode || host.closingTabs
+                : !!activeEntry?.descriptor.privateBrowsing)) return ""
         const record = sessions.prepareBrowserReopen(provider, recordId || "")
         if (!record.recordId || !record.descriptor || !policy.allowsNavigation(record.descriptor.url)) return ""
-        var id = sessions.openBrowser(record.descriptor, true, false, true)
+        const descriptor = host ? Object.assign({}, record.descriptor, {workspace:host.entry.workspace}) : record.descriptor
+        var id = sessions.openBrowser(descriptor, true, false, !host)
         var entry = entries[id]
         if (!entry || !entry.browser) {
             if (id) sessions.close(id)
@@ -936,7 +985,7 @@ Item {
         entry.reopenRecordId = record.recordId
         // Loader/DOM readiness is not a successful reconstruction. Only the
         // wrapper's actual main-document success event commits this record.
-        return id
+        return presentNewTab(id, host, true)
     }
     function restoreClosedTab() {
         return activeEntry ? reopenClosedSpace(activeEntry.descriptor.providerId) : ""
@@ -1045,6 +1094,7 @@ Item {
         activeEntry = next
         if (!activate && !selectionChanged) return
         if (activeEntry && activeEntry.hostWindow) {
+            activeEntry.hostWindow.selectTab(activeEntry.sessionId)
             if (activeEntry.hostWindow.visibility === Window.Minimized) activeEntry.hostWindow.showNormal()
             else activeEntry.hostWindow.show()
             activeEntry.hostWindow.raise()
@@ -1291,11 +1341,13 @@ Item {
             property bool retiring: false
             readonly property bool immersive: fullSizeHost !== null
             property var hostWindow: null
+            property var desktopLease: null
             property var fullSizeHost: null
             property var savedPlacement: null
             property bool restoring: false
             property var creationEntry: null
             property int liveAdoptedChildren: 0
+            onLiveAdoptedChildrenChanged: if (hostWindow) hostWindow.closeQueue.schedule("")
             property string adoptionState: "none"
             property real adoptionWork: 0
             function beginAdoption() {
@@ -1349,6 +1401,7 @@ Item {
             }
             readonly property alias closeController: closeControllerLoader.item
             readonly property var closeConsent: closeController ? closeController.consent : null
+            onCloseConsentChanged: if (closeConsent && hostWindow) hostWindow.selectTab(sessionId, true)
             readonly property bool closePending: closeController ? closeController.pending : false
             Component {
                 id: qtCloseFactory
@@ -1397,7 +1450,7 @@ Item {
             anchors.bottomMargin: paired && !second && split.vertical ? split.height - split.extent : 0
             anchors.leftMargin: second && !split.vertical ? split.extent + split.handle : 0
             anchors.rightMargin: paired && !second && !split.vertical ? split.width - split.extent : 0
-            visible: !retiring && (hostWindow ? hostWindow.visible
+            visible: !retiring && (hostWindow ? hostWindow.visible && hostWindow.sessionId === sessionId
                 : deck.displayed && (deck.sessions.activeId === sessionId || paired) && !deck.suppressed)
             function retire() {
                 if (retiring) return
@@ -1596,14 +1649,14 @@ Item {
                 function onSearchSelectionRequested(query) {
                     if (!deck.currentCommandSource(entry) || !query.trim()) return
                     const url = deck.resolveAddress("? " + query)
-                    if (url) deck.openWebTab(!!entry.descriptor.privateBrowsing, true, url, entry.workspace)
+                    if (url) deck.openWebTab(!!entry.descriptor.privateBrowsing, true, url, entry.workspace, entry.hostWindow)
                 }
                 function onSplitLinkRequested(linkUrl) { split.openLink(entry, linkUrl) }
                 function onLinkTabRequested(linkUrl, makePrivate) {
                     // This is an explicit menu action on a captured HTTP link.
                     // No WebEngineNewWindowRequest exists to adopt.
                     if (!deck.currentCommandSource(entry) || !linkUrl || !deck.policy.allowsNavigation(linkUrl)) return
-                    if (makePrivate) deck.openWebTab(true, true, linkUrl)
+                    if (makePrivate) deck.openWebTab(true, true, linkUrl, "", entry.hostWindow)
                     else deck.newTab(!!entry.descriptor.privateBrowsing, linkUrl, false, entry)
                 }
                 function onImageTabRequested(imageUrl) {
@@ -1613,7 +1666,9 @@ Item {
                     deck.newTab(!!entry.descriptor.privateBrowsing, imageUrl, true, entry)
                 }
                 function onGeometryChangeRequested(geometry) {
-                    if (entry.hostWindow && !entry.hostWindow.floating) entry.hostWindow.applyGeometry(geometry)
+                    const window = entry.hostWindow
+                    if (window && !window.floating && window.sessionId === entry.sessionId && window.tabCount < 2)
+                        window.applyGeometry(geometry)
                 }
                 function onMessage(text) { deck.message(entry.sessionId, text) }
                 function onTitleChanged() {

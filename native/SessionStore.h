@@ -140,13 +140,16 @@ public:
     // Change only tab presentation. Page identity, leases, account and provider
     // grouping remain exactly as they were when the tab was opened.
     Q_INVOKABLE bool organizeBrowser(const QString &id, bool pinned, const QString &group) {
-        return organizeTabs({id}, pinned, true, group, -1, false);
+        const auto host = browserIdentity(id).value(QStringLiteral("hostId")).toString();
+        return organizeTabs({id}, pinned, true, group, -1, host);
     }
-    Q_INVOKABLE bool pinBrowserTabs(const QStringList &ids, bool pinned) {
-        return organizeTabs(ids, pinned, false, {}, -1, true);
+    Q_INVOKABLE bool pinBrowserTabs(const QStringList &ids, bool pinned, const QString &window = {}) {
+        if (!window.isEmpty() && !window.startsWith(QStringLiteral("desktop:"))) return false;
+        return organizeTabs(ids, pinned, false, {}, -1, window.isEmpty() ? QStringLiteral("embedded") : window);
     }
-    Q_INVOKABLE bool groupBrowserTabs(const QStringList &ids, const QString &group, int color) {
-        return organizeTabs(ids, -1, true, group, color, true);
+    Q_INVOKABLE bool groupBrowserTabs(const QStringList &ids, const QString &group, int color, const QString &window = {}) {
+        if (!window.isEmpty() && !window.startsWith(QStringLiteral("desktop:"))) return false;
+        return organizeTabs(ids, -1, true, group, color, window.isEmpty() ? QStringLiteral("embedded") : window);
     }
 
     Q_INVOKABLE QString browserWorkspaceName(const QString &value) const {
@@ -155,7 +158,7 @@ public:
     Q_INVOKABLE bool moveBrowserTabsToWorkspace(const QStringList &ids, const QString &value) {
         const auto label = browserWorkspaceName(value);
         if (label.isEmpty() && !value.isEmpty()) return false;
-        const auto indexes = tabSelection(ids, true, true);
+        const auto indexes = tabSelection(ids, QStringLiteral("embedded"), true);
         if (indexes.isEmpty()) return false;
         if (m_sessions.at(indexes.first()).toMap().value("target").toMap().value("workspace").toString() == label)
             return true;
@@ -903,8 +906,8 @@ private:
     // Validate the entire selection first. An ID lost to close, account
     // switch or window transfer must never turn into a partial group edit.
     // Publish a single revision so no view observes half of a pin or rename.
-    QList<int> tabSelection(const QStringList &ids, bool embeddedOnly, bool webOnly = false) const {
-        if (ids.isEmpty() || ids.size() > m_sessions.size()) return {};
+    QList<int> tabSelection(const QStringList &ids, const QString &host, bool webOnly = false) const {
+        if (host.isEmpty() || ids.isEmpty() || ids.size() > m_sessions.size()) return {};
         QList<int> indexes;
         bool privacy = false;
         QString workspace;
@@ -914,7 +917,7 @@ private:
             const auto row = m_sessions.at(index).toMap();
             if (!movableBrowser(row)) return {};
             const auto identity = row.value(QStringLiteral("browserIdentity")).toMap();
-            if (embeddedOnly && identity.value(QStringLiteral("hostId")) != QStringLiteral("embedded")) return {};
+            if (identity.value(QStringLiteral("hostId")) != host) return {};
             const auto tab = row.value(QStringLiteral("target")).toMap();
             const bool temporary = tab.value(QStringLiteral("privateBrowsing")).toBool();
             const auto label = tab.value(QStringLiteral("workspace")).toString();
@@ -926,9 +929,9 @@ private:
         }
         return indexes;
     }
-    bool organizeTabs(const QStringList &ids, int pin, bool setGroup, const QString &name, int color, bool embeddedOnly) {
+    bool organizeTabs(const QStringList &ids, int pin, bool setGroup, const QString &name, int color, const QString &host) {
         if (name.size() > 64 || color < -1 || color > 8) return false;
-        const auto indexes = tabSelection(ids, embeddedOnly);
+        const auto indexes = tabSelection(ids, host);
         if (indexes.isEmpty()) return false;
         const auto first = m_sessions.at(indexes.first()).toMap().value(QStringLiteral("target")).toMap();
         const bool privacy = first.value(QStringLiteral("privateBrowsing")).toBool();
@@ -941,6 +944,7 @@ private:
                 const auto row = m_sessions.at(i).toMap();
                 const auto target = row.value(QStringLiteral("target")).toMap();
                 if (row.value(QStringLiteral("contentKind")) != QStringLiteral("browser")
+                    || row.value(QStringLiteral("browserIdentity")).toMap().value(QStringLiteral("hostId")) != host
                     || target.value(QStringLiteral("privateBrowsing")).toBool() != privacy
                     || target.value(QStringLiteral("workspace")).toString() != workspace
                     || target.value(QStringLiteral("tabGroup")).toString() != group
