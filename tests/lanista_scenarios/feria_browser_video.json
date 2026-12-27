@@ -21,7 +21,7 @@
     {"cmd":"window-set-state","payload":{"state":"hidden"},"expect":[{"path":"visible","op":"==","value":false}],"label":"Set isolated shell hidden"},
     {"cmd":"window-set-state","payload":{"state":"normal"},"expect":[{"path":"visible","op":"==","value":true}],"label":"Set isolated shell normal"},
     {"cmd":"__runner_local_presentation__","label":"Let the home transition finish","presentation_wait_ms":640},
-    {"cmd":"ui-wait-for","label":"Feria is enabled in the developer build","payload":{"object":"modePill_Feria","prop":"visible","value":true,"timeout_ms":30000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"Feria is visible in the active main window","payload":{"focusWindow":"colosseumMainWindow","object":"modePill_Feria","prop":"visible","value":true,"timeout_ms":30000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-text-input","label":"Focus modePillFocus_Feria without typing","payload":{"target":"modePillFocus_Feria","text":""},"expect":[{"path":"typed","op":"==","value":""}]},
     {"cmd":"ui-wait-for","label":"Feria has keyboard focus","payload":{"object":"modePillFocus_Feria","prop":"activeFocus","value":true,"timeout_ms":3200},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-keypress","payload":{"key":"Return"},"label":"Open Feria through the world selector","expect":[{"path":"pressed","op":"==","value":"Return"}]},

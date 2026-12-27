@@ -83,7 +83,7 @@ Window {
         visible: Qt.platform.os === "android" && !win.nativeVideoPresenting
     }
     title: "Colosseum"
-
+    objectName: "colosseumMainWindow"
     property bool applicationQuitPending: false
     property bool applicationQuitReady: false
     property bool applicationQuitWaitingForRecording: false
