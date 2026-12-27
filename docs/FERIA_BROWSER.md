@@ -45,7 +45,7 @@ The links open the service itself. Examples include [Netflix series](https://www
 | Keep a list beside the page | Ctrl+Alt+B opens the side panel for tabs, bookmarks, the reading list and visits |
 | Back or forward | Alt+Left or Alt+Right. Right-click a navigation arrow to jump through that page’s history |
 | Reload, or reload without the cache | Ctrl+R or F5, Ctrl+Shift+R or Ctrl+F5 |
-| Find | Ctrl+F. F3 and Shift+F3 move between matches |
+| [Find](https://help.vivaldi.com/desktop/tools/find-in-page/) | Ctrl+F. F3 or Ctrl+G moves forward, Shift+F3 or Ctrl+Shift+G moves back. Use **Aa** or Alt+C to [match case](https://doc.qt.io/qt-6/qml-qtwebengine-webengineview.html#findText-method) on a web page |
 | Zoom | Ctrl+plus, Ctrl+minus, Ctrl+wheel. Ctrl+0 resets |
 | Browser home | Alt+Home. Choose an address in Settings or leave the field empty for a new tab |
 | Read a page | F9 or the book button. You can also select text and choose reading mode in the page menu |
@@ -71,6 +71,8 @@ On Windows, **Read aloud** uses installed Microsoft desktop voices through the [
 The screenshot tool starts with the visible part of the active browser page. In a split it captures one pane. Use [Full page](https://help.vivaldi.com/desktop/tools/capture-a-screenshot/) to scroll through a longer or wider document and return to your original position. This requires JavaScript and can trigger lazy loading. A moving layout may interrupt capture. **Stop** keeps the original screenshot. The full image is limited to 24 million pixels, 32,760 pixels along either side and 48 views.
 
 Drag to crop. Use the arrow keys to move a selection, Shift with arrows to resize it, Ctrl for one-pixel steps and Ctrl+A to reset. Ctrl+C copies the result. Ctrl+S opens the PNG file chooser. Saved images and clipboard contents can outlive private tabs. The [Qt Quick capture](https://doc.qt.io/qt-6/qquickitem.html#grabToImage) can omit protected or separately composited media. Sticky headers and moving content may repeat. Only the outer document scrolls. Use Print for paginated output.
+
+Select a short passage before pressing **Ctrl+F** to start with that phrase. Feria takes up to 256 characters of ordinary page text or a selection in a local PDF. It skips longer selections and editable fields. The search stays in the current document. Local PDF search ignores case.
 
 Choose a default search engine in Settings. Under site search, give a site a keyword and an HTTPS address such as `https://example.org/search?q=%s`. Type `@example moon rocks` with a keyword of `example` and press Enter to send those words to the site. Suggestions come from local data.
 

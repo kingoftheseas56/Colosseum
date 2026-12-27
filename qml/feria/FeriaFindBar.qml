@@ -7,6 +7,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import ".." as Colosseum
+import "../account" as AccountUi
 
 Popup {
     id: panel
@@ -23,6 +24,16 @@ Popup {
     visible: tools && tools.active && tools.findOpen
     onClosed: if (tools) tools.finishDismissal()
     onOpened: { findInput.forceActiveFocus(); findInput.selectAll() }
+    Shortcut {
+        sequence: "Alt+C"
+        enabled: panel.visible && !!panel.tools && !panel.tools.pdfMode
+        onActivated: panel.toggleCase()
+    }
+    function toggleCase() {
+        if (!tools || findInput.inputMethodComposing) return
+        tools.toggleCase()
+        findInput.forceActiveFocus()
+    }
     Shortcut {
         sequence: "Escape"; context: Qt.WindowShortcut
         enabled: panel.visible
@@ -43,6 +54,14 @@ Popup {
         target: panel.tools
         function onFocusFindRequested() {
             if (panel.visible) { findInput.forceActiveFocus(); findInput.selectAll() }
+        }
+        function onSelectionReady(text) {
+            if (!panel.visible || !panel.tools || findInput.inputMethodComposing
+                    || (!findInput.activeFocus && !panel.tools.pdfMode)) return
+            const phrase = text.replace(/[\r\n\u2028\u2029]+/g, " ").trim()
+            if (!phrase) return
+            panel.tools.search(phrase, false)
+            findInput.selectAll()
         }
     }
     contentItem: RowLayout {
@@ -91,7 +110,9 @@ Popup {
         }
         Text {
             objectName: "feriaFindCount"
-            Layout.preferredWidth: 74
+            visible: panel.width >= 260
+            Layout.preferredWidth: panel.width < 300 ? 56 : 74
+            elide: Text.ElideRight
             horizontalAlignment: Text.AlignHCenter
             text: !panel.tools || !panel.tools.query.length ? ""
                 : panel.tools.pending ? "Searching…"
@@ -104,8 +125,24 @@ Popup {
             Accessible.role: Accessible.StaticText
             Accessible.name: text
         }
+        AccountUi.AccountButton {
+            objectName: "feriaFindMatchCase"
+            visible: !!panel.tools && !panel.tools.pdfMode
+            implicitWidth: 34; implicitHeight: 32
+            variant: "tab"
+            text: "Aa"
+            selected: !!panel.tools?.matchCase
+            Accessible.name: "Match case"
+            Accessible.checkable: true
+            Accessible.checked: selected
+            ToolTip.visible: hovered && !down
+            ToolTip.text: "Match case (Alt+C)"
+            ToolTip.delay: 500
+            onClicked: panel.toggleCase()
+        }
         FeriaPageToolButton {
             objectName: "feriaFindPrevious"
+            visible: panel.width >= 314
             iconSource: "../../assets/icons/reader2/chevron-left.svg"; iconRotation: 90
             helpText: "Previous match (Shift+F3)"
             enabled: panel.tools && panel.tools.numberOfMatches > 0 && !panel.tools.pending

@@ -17,6 +17,7 @@ Item {
         && (pdfMode || !browser.secondaryPane) && !suspended
     property bool findOpen: false
     property string query: ""
+    property bool matchCase: false
     property int numberOfMatches: 0
     property int activeMatch: 0
     property bool pending: false
@@ -34,12 +35,46 @@ Item {
     readonly property bool canZoomIn: active && browser.zoomFactor < maximumZoom - 0.001
     readonly property bool canZoomOut: active && browser.zoomFactor > minimumZoom + 0.001
     signal focusFindRequested()
+    signal selectionReady(string text)
 
-    function openFind() {
+    function openFind(useSelection) {
         if (!active) return
+        const first = !findOpen && useSelection !== false
+        const pdfText = first && pdfMode && browser.findSelection ? browser.findSelection() : ""
         restoreAfterDismissal = false
         findOpen = true
         focusFindRequested()
+        if (!first) return
+        if (pdfMode) {
+            if (pdfText) selectionReady(pdfText)
+            return
+        }
+        if (!allowFocusProbe || !browser.documentReady || browser.loading || browser.replacementLoadPending
+                || !browser.settings?.javascriptEnabled) return
+        const opened = generation
+        // Work only with a selection in ordinary document text. Do not read
+        // values in editors, follow frames or access the clipboard.
+        const script = `(() => {
+            const editable = node => {
+                const el = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+                return !el || el.isContentEditable || !!el.closest("input,textarea,select,[contenteditable]");
+            };
+            const s = window.getSelection();
+            if (!s || s.isCollapsed || editable(document.activeElement)
+                    || editable(s.anchorNode) || editable(s.focusNode)) return "";
+            const text = s.toString().trim();
+            return text.length <= 256 ? text : "";
+        })()`
+        browser.evaluateJavaScript(script, function(text) {
+            // Never overwrite even a single keystroke typed after Ctrl+F.
+            if (text && tools.active && tools.findOpen && opened === tools.generation
+                    && tools.requestGeneration !== opened) tools.selectionReady(text)
+        }, WebEngineScript.ApplicationWorld)
+    }
+    function toggleCase() {
+        if (!active || !findOpen || pdfMode) return
+        matchCase = !matchCase
+        if (query) search(query, false)
     }
     function restorePageFocus(clearSelection) {
         var focusGeneration = generation
@@ -77,7 +112,7 @@ Item {
         hasResults = false
         numberOfMatches = 0
         activeMatch = 0
-        if (clearQuery) query = ""
+        if (clearQuery) { query = ""; matchCase = false }
         if (pdfMode) {
             if (pdf) pdf.search("")
         } else if (browser) {
@@ -117,15 +152,17 @@ Item {
         }
         pending = query.length > 0 && browser.documentReady
         issuing = true
-        browser.findText(pending ? query : "", backward ? WebEngineView.FindBackward : 0)
+        const flags = (backward ? WebEngineView.FindBackward : 0)
+            | (matchCase ? WebEngineView.FindCaseSensitively : 0)
+        browser.findText(pending ? query : "", flags)
         issuing = false
     }
     function findNext() {
-        if (!findOpen) openFind()
+        if (!findOpen) openFind(false)
         search(query, false)
     }
     function findPrevious() {
-        if (!findOpen) openFind()
+        if (!findOpen) openFind(false)
         search(query, true)
     }
     function zoomIn() {

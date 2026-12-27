@@ -36,6 +36,10 @@ Item {
     readonly property bool hasEscapeAction: !!reviewUrl || marks.selected || outline.visible
     readonly property bool compact: width < 610
     readonly property bool hasSelection: marks.selected
+    function findSelection() {
+        const text = marks.selection?.text?.trim() || ""
+        return text.length <= 256 ? text : ""
+    }
     property string reviewUrl: ""
     property var previous: []
     property var following: []

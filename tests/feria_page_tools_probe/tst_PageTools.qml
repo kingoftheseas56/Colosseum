@@ -116,6 +116,57 @@ Item {
             compare(page.pageTools.numberOfMatches,count)
             if (active!==undefined) compare(page.pageTools.activeMatch,active)
         }
+        function test_documentSelectionAndCase() {
+            const page = open("mangaplus", "/find")
+            const tools = page.pageTools
+            const select = "document.body.innerHTML='<p><b>Comet</b> comet COMET Comet</p>';"
+                + "let r=document.createRange(); r.selectNodeContents(document.querySelector('b'));"
+                + "getSelection().removeAllRanges(); getSelection().addRange(r); String(getSelection())"
+            compare(evaluate(page, select), "Comet")
+            page.forceActiveFocus()
+            keyClick(Qt.Key_F, Qt.ControlModifier)
+            tryCompare(field(), "activeFocus", true)
+            tryCompare(field(), "selectedText", "Comet")
+            matches(page, 4)
+            const button = findChild(panel().contentItem, "feriaFindMatchCase")
+            verify(button.visible && !button.selected)
+            renderStage()
+            mouseClick(button)
+            matches(page, 2)
+            tryCompare(field(), "activeFocus", true)
+            verify(button.selected)
+            const first = tools.activeMatch
+            keyClick(Qt.Key_F3)
+            matches(page, 2, first === 1 ? 2 : 1)
+            keyClick(Qt.Key_C, Qt.AltModifier)
+            matches(page, 4)
+            verify(!button.selected)
+            keyClick(Qt.Key_Escape)
+            tryCompare(panel(), "visible", false)
+            tryCompare(page, "activeFocus", true)
+            keyClick(Qt.Key_F3)
+            matches(page, 4)
+            compare(field().text, "Comet")
+        }
+        function test_findDoesNotReadEditorsOrReplaceTyping() {
+            const page = open("mangaplus", "/find")
+            const tools = page.pageTools
+            verify(evaluate(page, "document.body.innerHTML='<input value=unsubmitted><p>Comet comet</p>';"
+                + "document.querySelector('input').select();true"))
+            tools.openFind()
+            tryCompare(field(), "activeFocus", true)
+            tryCompare(page, "pendingJavaScript", 0)
+            compare(field().text, "")
+            tools.closeFind(true, true)
+            tryCompare(page, "activeFocus", true)
+            verify(evaluate(page, "document.querySelector('input').blur();"
+                + "getSelection().selectAllChildren(document.querySelector('p'));true"))
+            tools.openFind()
+            tools.search("newer")
+            tryCompare(page, "pendingJavaScript", 0)
+            matches(page, 0)
+            compare(field().text, "newer")
+        }
         function test_nativeFindCountsAndClear() {
             var page=open("mangaplus","/find")
             page.pageTools.openFind(); page.pageTools.search("Comet")
