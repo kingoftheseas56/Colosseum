@@ -148,6 +148,10 @@ private:
                 "onplaying=\"document.title='Playing'\" onpause=\"document.title='Paused'\" "
                 "onratechange=\"document.title='Speed '+this.playbackRate\" "
                 "src=\"data:audio/wav;base64," + wav.toBase64() + "\"></audio>";
+        } else if (line == "GET /preview HTTP/1.1") {
+            header += "Content-Type: text/html; charset=utf-8\r\n";
+            body = "<!doctype html><title>Newspaper archive</title>"
+                "<a href=/edition style='position:fixed;inset:0;display:grid;place-items:center'>Evening edition</a>";
         } else if (line == "GET /lookup HTTP/1.1") {
             header += "Content-Type: text/html; charset=utf-8\r\n";
             body = "<!doctype html><title>Selected passage</title>"

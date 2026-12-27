@@ -693,6 +693,36 @@ Item {
         }
         return id
     }
+    // An explicit link preview is a real tab. Moving it later retains its
+    // document, history, profile and close checks without loading it twice.
+    function previewLink(source, url) {
+        if (!currentCommandSource(source) || !source.browser.canPreviewLink || !canMoveTab(source)
+                || !url || !policy.allowsNavigation(url)) return ""
+        const owner = source.hostWindow?.presentationId || "embedded"
+        const id = openWebTab(!!source.descriptor.privateBrowsing, false, url, source.workspace)
+        const entry = entries[id]
+        if (!entry || !entry.browser) return ""
+        if (!createDesktopWindow(entry, null, false, source.browser.Window.window,
+                source.browser.Screen.name, false, null, owner)) {
+            activate(id)
+            message(id, "Could not preview the link. Opened a tab instead.")
+        }
+        return id
+    }
+    function keepPreview(lease) {
+        if (!hostLeaseCurrent(lease)) return false
+        const window = entries[lease.spaceId]?.hostWindow
+        if (!window?.previewing || window.sessionId !== lease.spaceId || !window.canSwitch) return false
+        const owner = window.previewSource
+        if (owner !== "embedded") {
+            const target = otherWindows(lease.spaceId).find(row => row.hostId === owner)
+            if (target) return moveToWindow(lease, target)
+            // An open window with a modal or close in progress is not a
+            // reason to silently send the page to a different window.
+            if (Object.keys(entries).some(id => entries[id].hostWindow?.presentationId === owner)) return false
+        }
+        return !embeddedConsent && !closeQueue.busy && returnTab(lease)
+    }
     function openDesktopTab(privateMode, initialUrl, workspace) {
         const id = openWebTab(!!privateMode, false, initialUrl, workspace)
         const entry = id ? entries[id] : null
@@ -846,12 +876,13 @@ Item {
         }
         return createDesktopWindow(entry, geometry, dialogWindow, originatingWindow, originatingScreenName, floating, siteApp)
     }
-    function createDesktopWindow(entry, geometry, dialogWindow, originatingWindow, originatingScreenName, floating, siteApp) {
+    function createDesktopWindow(entry, geometry, dialogWindow, originatingWindow, originatingScreenName, floating, siteApp, previewSource) {
         const id = entry.sessionId
         if (entry.fullSizeHost && !restoreSession(id)) return false
         var host = desktopHostFactory.createObject(deck, {deck: deck, sessionId: id,
             presentationId: "desktop:" + (++hostSerial),
             siteApp: siteApp || ({}),
+            previewSource: previewSource || "",
             dialogWindow: !!dialogWindow, floating: !!floating && !dialogWindow})
         if (!host) return false
         var origin = originatingWindow || entry.browser.Window.window
@@ -870,6 +901,11 @@ Item {
         if (host.floating) {
             const area = policy.windowWorkArea(host)
             rect = Qt.rect(area.x + area.width - 544, area.y + area.height - 364, 520, 340)
+        } else if (previewSource) {
+            const area = policy.windowWorkArea(host)
+            const w = Math.min(820, Math.round(area.width * 0.72))
+            const h = Math.min(840, Math.round(area.height * 0.8))
+            rect = Qt.rect(area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h)
         }
         if (!host.applyGeometry(rect)) { host.destroy(); return false }
         if (!placeOnDesktop(entry, host)) { host.destroy(); return false }
@@ -1680,6 +1716,8 @@ Item {
                         && entry.descriptor.providerId !== "browser"
                     resumePosition: Number(entry.descriptor.position || 0)
                     resumeLocator: entry.descriptor.locator || null
+                    canPreviewLink: providerId === "browser" && !fullScreenActive && !entry.fullSizeHost
+                        && (!entry.hostWindow || entry.hostWindow.tabbed)
                     canSplitLink: deck.activeEntry === entry && split.roomy && split.eligible(entry)
                     secondaryPane: entry.paired && deck.activeEntry !== entry
                     suppressed: !entry.visible || secondaryPane
@@ -1793,6 +1831,7 @@ Item {
                     if (beside) split.openLink(entry, url)
                     else deck.openWebTab(!!entry.descriptor.privateBrowsing, true, url, entry.workspace, entry.hostWindow)
                 }
+                function onPreviewLinkRequested(linkUrl) { deck.previewLink(entry, linkUrl) }
                 function onSplitLinkRequested(linkUrl) { split.openLink(entry, linkUrl) }
                 function onLinkTabRequested(linkUrl, makePrivate) {
                     // This is an explicit menu action on a captured HTTP link.
@@ -1809,7 +1848,7 @@ Item {
                 }
                 function onGeometryChangeRequested(geometry) {
                     const window = entry.hostWindow
-                    if (window && !window.floating && window.sessionId === entry.sessionId && window.tabCount < 2)
+                    if (window && !window.floating && !window.previewing && window.sessionId === entry.sessionId && window.tabCount < 2)
                         window.applyGeometry(geometry)
                 }
                 function onMessage(text) { deck.message(entry.sessionId, text) }

@@ -4500,6 +4500,143 @@ Item {
             child.linkTabRequested(FixtureUrl + "/hidden", false)
             compare(Sessions.browsers().length, before)
         }
+        function previewFrom(page) {
+            const prior = Sessions.browsers().map(row => row.id)
+            const main = Sessions.activeId
+            page.Window.window.update()
+            waitForRendering(page)
+            mouseClick(page, 32, 76, Qt.RightButton)
+            tryCompare(page.pageMenu, "opened", true)
+            const action = page.pageMenu.entry("feriaPageMenuPreviewLink")
+            verify(action && action.visible && action.enabled)
+            waitForRendering(page)
+            mouseClick(action)
+            tryVerify(() => Sessions.browsers().length === prior.length + 1)
+            const row = Sessions.browsers().find(item => !prior.includes(item.id))
+            const preview = deck.entries[row.id].hostWindow
+            tryVerify(() => preview?.previewing && preview.actions?.available && preview.page?.documentReady
+                && String(preview.page.url) === FixtureUrl + "/b", 15000)
+            tryVerify(() => Fixture.focusWindowMatches(preview))
+            compare(preview.page.profile, page.profile)
+            compare(preview.entry.workspace, deck.entries[page.accountSessionId].workspace)
+            verify(!preview.tabStrip.visible && !findChild(preview.contentItem, "feriaWindowBookmarks").visible)
+            verify(findChild(preview.contentItem, "feriaWindowToolbar").visible)
+            compare(Sessions.activeId, main)
+            verify(page.visible)
+            compare(String(page.url), FixtureUrl + "/a")
+            return preview
+        }
+        function test_keepPreview_data() {
+            return [{tag:"main", separate:false}, {tag:"private window", separate:true}]
+        }
+        function test_keepPreview(data) {
+            const owner = data.separate ? detachedPage("/a", true) : null
+            const source = owner ? owner.page : webPage("/a")
+            const main = Sessions.activeId
+            const preview = previewFrom(source)
+            const id = preview.sessionId
+            const child = preview.page
+            const lease = preview.lease
+            const generation = child.navigationGeneration
+            compare(js(child, "window.previewTest = 'present'"), "present")
+            const keep = findChild(preview.contentItem, "feriaWindowReturn")
+            tryCompare(keep, "text", "Keep tab")
+            verify(keep.visible && keep.enabled)
+            waitForRendering(child)
+            if (owner && Fixture.evidenceRoot.length) verify(Fixture.captureWindow(child, "link-preview.png"))
+            if (owner) {
+                preview.width = 340
+                tryCompare(keep, "text", "Keep")
+                const address = findChild(preview.contentItem, "feriaWindowAddress")
+                tryVerify(() => keep.mapToItem(preview.contentItem, keep.width, 0).x <= preview.width
+                    && address.width >= 90 && address.visible && address.enabled)
+                if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(child, "link-preview-small.png"))
+            }
+            mouseClick(keep)
+            tryVerify(() => deck.entries[id].hostWindow === owner)
+            tryVerify(() => (owner ? owner.page : deck.activeBrowser) === child && child.visible)
+            compare(Sessions.activeId, owner ? main : id)
+            verify(!deck.keepPreview(lease))
+            compare(child.navigationGeneration, generation)
+            compare(js(child, "window.previewTest"), "present")
+            if (owner) {
+                verify(child.profile.offTheRecord)
+                verify(!FeriaAccount.browserHistory.some(item => item.url.endsWith("/b")))
+                compare(owner.tabCount, 2)
+                compare(String(source.url), FixtureUrl + "/a")
+            }
+        }
+        function test_previewEscape() {
+            const source = webPage("/a", true)
+            const before = Sessions.activeId
+            const preview = previewFrom(source)
+            const entry = preview.entry
+            const id = entry.sessionId
+            const page = preview.page
+            const toolbar = findChild(preview.contentItem, "feriaWindowToolbar")
+            keyClick(Qt.Key_L, Qt.ControlModifier)
+            tryCompare(toolbar, "addressOpen", true)
+            keyClick(Qt.Key_Escape)
+            tryCompare(toolbar, "addressOpen", false)
+            keyClick(Qt.Key_F, Qt.ControlModifier)
+            tryCompare(page.pageTools, "findOpen", true)
+            keyClick(Qt.Key_Escape)
+            tryCompare(page.pageTools, "findOpen", false)
+            verify(preview.previewing && page.visible)
+            const generation = page.navigationGeneration
+            preview.navigate(FixtureUrl + "/hosting")
+            tryVerify(() => page.navigationGeneration > generation && page.documentReady && !page.loading
+                && !page.replacementLoadPending && page.title === "Fixture /hosting", 15000)
+            const point = js(page, "(()=>{const r=document.querySelector('#guard').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()")
+            waitForRendering(page)
+            mouseClick(page, point[0], point[1])
+            tryVerify(() => js(page, "typeof window.onbeforeunload === 'function' && navigator.userActivation.hasBeenActive"))
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => !!entry.closeConsent, 10000)
+            verify(deck.answerClose(id, entry.closeConsent.attempt, false))
+            tryVerify(() => preview.canSwitch && entry.closeController.canTransfer(), 10000)
+            verify(preview.previewing && page.visible)
+            page.forceActiveFocus()
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => !!entry.closeConsent, 10000)
+            verify(deck.answerClose(id, entry.closeConsent.attempt, true))
+            tryVerify(() => !deck.entries[id])
+            compare(Sessions.activeId, before)
+            compare(deck.activeBrowser, source)
+            compare(Sessions.closedBrowserRecords("browser").length, 0)
+            verify(!FeriaAccount.browserHistory.length)
+        }
+        function test_previewAfterOwnerClose() {
+            const owner = detachedPage("/a", false)
+            const previous = owner.entry
+            compare(deck.previewLink(previous, "file:///local.txt"), "")
+            compare(deck.previewLink(previous, "javascript:alert(1)"), "")
+            const current = windowTab(owner, "/a")
+            compare(deck.previewLink(previous, FixtureUrl + "/hidden"), "")
+            const preview = previewFrom(current.browser)
+            const child = preview.page
+            const lease = preview.lease
+            const id = preview.sessionId
+            owner.close()
+            tryCompare(deck, "desktopTabCount", 1, 15000)
+            verify(deck.keepPreview(lease))
+            tryCompare(Sessions, "activeId", id)
+            compare(deck.activeBrowser, child)
+            compare(deck.desktopTabCount, 0)
+        }
+        function test_previewMoreTabs() {
+            const source = webPage("/a")
+            const preview = previewFrom(source)
+            const child = preview.page
+            keyClick(Qt.Key_T, Qt.ControlModifier)
+            tryCompare(preview, "tabCount", 2)
+            verify(!preview.previewing && preview.tabStrip.visible)
+            keyClick(Qt.Key_W, Qt.ControlModifier)
+            tryCompare(preview, "tabCount", 1)
+            compare(preview.page, child)
+            verify(!preview.previewing && preview.tabStrip.visible)
+            compare(deck.activeBrowser, source)
+        }
         function test_linkWindow() {
             const page = webPage("/a", true)
             const source = Sessions.activeId

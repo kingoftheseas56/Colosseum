@@ -171,7 +171,7 @@ FeriaMenu {
     function entries() {
         // Also provides deterministic inspection of actual MenuItem objects
         // without relying on a private Qt overlay delegate implementation.
-        return [openLink, backgroundLink, windowLink, splitLink, privateLink, saveLink, copyLink,
+        return [openLink, backgroundLink, windowLink, previewLink, splitLink, privateLink, saveLink, copyLink,
             openImage, saveImage, imagePixels, copyImage, playMedia, muteMedia, loopMedia,
             controlsMedia, saveMedia, copyMedia, spelling0, spelling1, spelling2,
             undoEdit, redoEdit, cutText, copyText,
@@ -219,6 +219,18 @@ FeriaMenu {
         text: "Open link in new window"
         visible: pageMenu.downloadableLink && !!pageMenu.browser?.sharedProfile
         onTriggered: pageMenu.invoke(WebEngineView.OpenLinkInNewWindow)
+    }
+    PageAction {
+        id: previewLink
+        objectName: "feriaPageMenuPreviewLink"
+        text: "Preview link"
+        visible: pageMenu.downloadableLink && !!pageMenu.browser?.canPreviewLink
+        onTriggered: {
+            if (!pageMenu.live() || !visible) return
+            const link = pageMenu.linkAddress
+            pageMenu.cancel()
+            pageMenu.browser.previewLinkRequested(link)
+        }
     }
     PageAction {
         id: splitLink

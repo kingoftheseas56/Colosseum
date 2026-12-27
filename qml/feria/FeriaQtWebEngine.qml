@@ -108,6 +108,8 @@ WebEngineView {
     signal inspectRequested()
     signal viewSourceRequested()
     signal linkTabRequested(string linkUrl, bool makePrivate)
+    property bool canPreviewLink: false
+    signal previewLinkRequested(string linkUrl)
     property bool canSplitLink: false
     signal splitLinkRequested(string linkUrl)
     property bool managedBeforeUnload: false

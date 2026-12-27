@@ -33,6 +33,10 @@ Window {
     readonly property bool tabbed: !!(!retiring && !dialogWindow && !floating && !siteWindow
         && entry?.descriptor.providerId === "browser")
     readonly property int tabCount: tabbed ? strip.records.length : 1
+    property string previewSource: ""
+    readonly property bool previewing: !!previewSource && tabbed && tabCount < 2
+    // A second tab makes this a normal window for the rest of its life.
+    onTabCountChanged: if (previewSource && tabCount > 1) previewSource = ""
     readonly property bool closingTabs: windowQueue.busy
     readonly property alias closeQueue: windowQueue
     readonly property alias tabStrip: strip
@@ -100,7 +104,7 @@ Window {
     readonly property alias findPanel: windowFind
     objectName: "feriaDesktopHost"
     title: compactSite ? siteApp.origin + (siteApp.title ? "  ·  " + siteApp.title : "") + "  ·  Feria"
-        : (privateMode ? "Private  ·  " : "") + (page && page.title || "Feria")
+        : (privateMode ? "Private  ·  " : "") + (previewing ? "Preview  ·  " : "") + (page && page.title || "Feria")
     transientParent: dialogWindow ? deck.Window.window : null
     flags: dialogWindow ? Qt.Dialog : floating ? Qt.Window | Qt.WindowStaysOnTopHint : Qt.Window
     width: 900; height: 700
@@ -231,8 +235,13 @@ Window {
         }
         Shortcut {
             sequence: "Esc"
-            enabled: host.canSwitch && !navigation.popupOpen && (strip.picking || !!strip.dragging)
-            onActivated: { strip.cancelDrag(); strip.clearSelection() }
+            enabled: host.canSwitch && !navigation.popupOpen && !host.page?.pageTools?.findOpen
+                && !host.page?.pageMenu?.visible && (strip.picking || !!strip.dragging || host.previewing)
+            autoRepeat: false
+            onActivated: {
+                if (strip.picking || strip.dragging) { strip.cancelDrag(); strip.clearSelection() }
+                else if (host.previewing) host.closeWindow()
+            }
         }
         Shortcut { sequence: "Ctrl+Alt+P"; enabled: host.floating && !host.fullscreenPage; onActivated: host.command("attach") }
         HostKey { sequence: "Ctrl+T"; onActivated: host.newTab("", true) }
@@ -282,7 +291,7 @@ Window {
         objectName: "feriaWindowTabs"
         readonly property int rowHeight: 36
         enabled: !host.closingTabs && !host.entry?.closeConsent && !host.entry?.closePending
-        visible: host.tabbed && !host.fullscreenPage && host.width >= 240 && host.height >= 180
+        visible: host.tabbed && !host.previewing && !host.fullscreenPage && host.width >= 240 && host.height >= 180
         vertical: visible && preferSide
         frameWidth: host.width
         frameHeight: host.height
@@ -317,7 +326,9 @@ Window {
                 visible: !host.floating || addressOpen
                 commands: host.tabbed ? host.actions?.commands || null : null
                 objectName: "feriaWindowToolbar"
-                siteWindowMode: host.compactSite
+                compact: host.previewing && host.width < 550
+                siteWindowMode: host.compactSite || (host.previewing && host.width < 470)
+                Layout.preferredWidth: host.previewing && siteWindowMode ? 32 : implicitWidth
                 showHome: host.siteWindow || !!host.actions
                 onHomeRequested: host.appHome()
                 deck: host.deck
@@ -429,12 +440,18 @@ Window {
             }
             AccountUi.AccountButton {
                 objectName: "feriaWindowReturn"
-                text: host.floating ? "Return" : host.siteWindow ? "Open in tab" : "Return to Feria"
-                Accessible.name: "Return to Feria"
+                text: host.previewing ? (host.width < 400 ? "Keep" : "Keep tab") : host.floating ? "Return" : host.siteWindow ? "Open in tab" : "Return to Feria"
+                Accessible.name: host.previewing ? "Keep tab" : text
+                ToolTip.visible: hovered && host.previewing
+                ToolTip.text: "Keep this page as a tab. Escape closes the preview."
+                enabled: !host.previewing || host.canSwitch
                 implicitWidth: contentItem.implicitWidth + 24
                 implicitHeight: 34
-                visible: !host.dialogWindow && (host.floating || host.width >= 500)
-                onClicked: host.command("attach")
+                visible: !host.dialogWindow && (host.floating || host.previewing || host.width >= 500)
+                onClicked: {
+                    if (!host.previewing) host.command("attach")
+                    else if (!host.deck.keepPreview(host.lease)) host.alert("Finish the action in the other window first.")
+                }
             }
         }
         FeriaScreenNotice {
@@ -451,7 +468,7 @@ Window {
             Layout.maximumHeight: 36
             Layout.leftMargin: 8
             Layout.rightMargin: 8
-            visible: shown && host.tabbed && !host.fullscreenPage && host.width >= 360 && host.height >= 280
+            visible: shown && host.tabbed && !host.previewing && !host.fullscreenPage && host.width >= 360 && host.height >= 280
             enabled: host.canSwitch
             accountStore: host.tabbed ? host.deck.accountStore : null
             onMessage: text => host.alert(text)
