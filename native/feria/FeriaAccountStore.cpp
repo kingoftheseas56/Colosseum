@@ -132,6 +132,7 @@ bool validPreference(const QString &key, const QVariant &value) {
     if (type == QMetaType::QString) {
         const auto text = value.toString();
         if (key == "searchEngine") return FeriaSearch::find(text) != nullptr;
+        if (key == "newTabShortcuts") return text == "saved" || text == "frequent" || text == "none";
         if (key == "browserStartup")
             return text == "blank" || text == "home" || text == "continue"
                 || (text.startsWith("group:") && text.size() <= 44 && !QUuid(text.mid(6)).isNull());
@@ -369,6 +370,7 @@ void FeriaAccountStore::setStoragePath(const QString &path) {
     emit savedBrowserGroupsChanged();
     emit browserPreferencesChanged();
     emit browserSitesChanged();
+    emit browserMostVisitedChanged();
     emit changed();
     emit profileChanged();
 }
@@ -730,6 +732,64 @@ bool FeriaAccountStore::removeBrowserBookmark(int generation, const QString &val
     auto state = m_state; state.insert("browserBookmarks", rows); return commit(state);
 }
 
+// Rank only the active account's retained browser history. A suggestion
+// always points to the site root, never to a page title, path or query.
+QVariantMap FeriaAccountStore::browserMostVisited() const {
+    if (browserPreferences().value("newTabShortcuts") != "frequent") return {};
+    QHash<QString, int> counts;
+    QSet<QString> hidden;
+    QStringList recent;
+    for (const auto &value : browserHistory()) {
+        const auto row = value.toMap();
+        if (row.value("pk") != "browser") continue;
+        const auto origin = siteOrigin(browserUrl(row.value("url").toString(), true));
+        if (origin.isEmpty()) continue;
+        if (row.value("hiddenShortcut").toBool()) hidden.insert(origin);
+        if (!counts.contains(origin)) recent.append(origin);
+        counts[origin] += std::clamp(row.value("visits").toInt(), 1, 10000);
+    }
+    // Rows already run from newest to oldest. Preserve recency on ties.
+    std::stable_sort(recent.begin(), recent.end(), [&](const QString &a, const QString &b) {
+        return counts.value(a) > counts.value(b);
+    });
+    QVariantList result;
+    for (const auto &origin : recent) {
+        if (hidden.contains(origin)) continue;
+        result.append(QVariantMap{{"url", origin}, {"title", origin.section("://", 1)}});
+        if (result.size() == 10) break;
+    }
+    return {{"sites", result}, {"hidden", hidden.size()}};
+}
+
+bool FeriaAccountStore::hideFrequentSite(int generation, const QString &origin) {
+    return !origin.isEmpty() && siteOrigin(origin) == origin && changeFrequentSites(generation, origin);
+}
+
+bool FeriaAccountStore::restoreFrequentSites(int generation) {
+    return changeFrequentSites(generation, {});
+}
+
+bool FeriaAccountStore::changeFrequentSites(int generation, const QString &hideOrigin) {
+    if (generation != m_generation || browserPreferences().value("newTabShortcuts") != "frequent") return false;
+    auto history = browserHistory();
+    bool edited = false;
+    for (auto &value : history) {
+        auto row = value.toMap();
+        if (hideOrigin.isEmpty()) {
+            if (!row.remove("hiddenShortcut")) continue;
+        } else {
+            if (row.value("pk") != "browser" || siteOrigin(row.value("url").toString()) != hideOrigin) continue;
+            row.insert("hiddenShortcut", true);
+        }
+        value = row;
+        edited = true;
+    }
+    if (!edited) return false;
+    auto state = m_state;
+    state.insert("browserHistory", history);
+    return commit(state);
+}
+
 bool FeriaAccountStore::recordBrowserVisit(const QString &sessionId, const QString &token,
                                           const QString &value, const QString &title,
                                           qint64 document) {
@@ -742,16 +802,28 @@ bool FeriaAccountStore::recordBrowserVisit(const QString &sessionId, const QStri
     // A reload, Back, Forward or a later visit from any tab refreshes the
     // address's one row and moves it to the top; it never adds a second.
     QString id;
+    QVariantMap previous;
     for (qsizetype i = rows.size(); i-- > 0;) {
         const auto row = rows.at(i).toMap();
         if (row.value("url").toString() != url) continue;
         id = row.value("id").toString();
+        previous = row;
         rows.removeAt(i);
     }
     if (id.isEmpty()) id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    rows.prepend(QVariantMap{{"id", id},
+    QVariantMap current{{"id", id},
         {"sessionId", sessionId}, {"url", url}, {"title", title.trimmed().left(300)},
-        {"pk", visit->context.value("pk")}, {"at", QDateTime::currentMSecsSinceEpoch()}});
+        {"pk", visit->context.value("pk")}, {"at", QDateTime::currentMSecsSinceEpoch()}};
+    // Store no second list of origins. Forgetting a visit also forgets
+    // its contribution to the ranking and its dismissal.
+    if (previous.value("hiddenShortcut").toBool()) current.insert("hiddenShortcut", true);
+    if (current.value("pk") == "browser" && previous.value("pk") == "browser"
+        && browserPreferences().value("newTabShortcuts") == "frequent") {
+        const int count = std::clamp(previous.value("visits").toInt(), 1, 10000);
+        const bool same = visit->historyDocument == document && visit->historyUrl == url;
+        current.insert("visits", same ? count : std::min(10000, count + 1));
+    }
+    rows.prepend(current);
     while (rows.size() > 1000) rows.removeLast();
     auto state = m_state; state.insert("browserHistory", rows);
     if (!commit(state)) return false;
@@ -895,7 +967,19 @@ bool FeriaAccountStore::setBrowserPreference(const QString &key, const QVariant 
         && preferences.value("siteSearches").toMap().contains(next.toString()))) return false;
     if (preferences.value(key) == next) return true;
     preferences.insert(key, next);
-    auto state = m_state; state.insert("browserPreferences", preferences); return commit(state);
+    auto state = m_state;
+    if (key == "newTabShortcuts" && next != "frequent") {
+        // Opting out stops counting. Keep deliberate dismissals on their
+        // history entries so switching back cannot reveal a hidden site.
+        auto rows = browserHistory();
+        for (auto &value : rows) {
+            auto row = value.toMap();
+            if (row.remove("visits")) value = row;
+        }
+        state.insert("browserHistory", rows);
+    }
+    state.insert("browserPreferences", preferences);
+    return commit(state);
 }
 
 bool FeriaAccountStore::setBrowserDownloadFolder(int generation, const QUrl &folder) {
@@ -1113,6 +1197,9 @@ bool FeriaAccountStore::commit(const QVariantMap &state, bool rememberBookmarks)
         return false;
     }
     const bool preferencesChanged = m_state.value("browserPreferences") != next.value("browserPreferences");
+    const bool suggestionsChanged = m_state.value("browserHistory") != next.value("browserHistory")
+        || (preferencesChanged && browserPreferences().value("newTabShortcuts")
+            != next.value("browserPreferences").toMap().value("newTabShortcuts"));
     const bool groupsChanged = m_state.value("savedBrowserGroups") != next.value("savedBrowserGroups");
     const bool bookmarksChanged = m_state.value("browserBookmarks") != next.value("browserBookmarks");
     if (bookmarksChanged) {
@@ -1128,6 +1215,7 @@ bool FeriaAccountStore::commit(const QVariantMap &state, bool rememberBookmarks)
     if (bookmarksChanged) emit browserBookmarksChanged();
     if (groupsChanged) emit savedBrowserGroupsChanged();
     if (preferencesChanged) emit browserPreferencesChanged();
+    if (suggestionsChanged) emit browserMostVisitedChanged();
     emit changed();
     return true;
 }

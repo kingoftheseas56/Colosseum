@@ -9,8 +9,11 @@ RowLayout {
     id: bar
     required property var accountStore
     property bool shortcuts: false
-    readonly property var pinned: shortcuts && accountStore
-        ? accountStore.browserBookmarks.filter(b => b.shortcut === true) : []
+    readonly property string choice: shortcuts ? accountStore?.browserPreferences?.newTabShortcuts || "saved" : ""
+    readonly property bool frequent: choice === "frequent"
+    readonly property var pinned: !shortcuts || !accountStore || choice === "none" ? []
+        : frequent ? accountStore.browserMostVisited?.sites || []
+        : accountStore.browserBookmarks.filter(b => b.shortcut === true)
     readonly property bool shown: shortcuts ? pinned.length > 0
         : !!(accountStore && accountStore.browserPreferences && accountStore.browserPreferences.bookmarksBar)
     readonly property bool paged: shortcuts && pinned.length > 5
@@ -53,8 +56,37 @@ RowLayout {
         })
     }
     onRevisionChanged: cancelDrag()
+    onChoiceChanged: cancelDrag()
     onAccountStoreChanged: cancelDrag()
     onVisibleChanged: if (!visible) cancelDrag()
+    onPinnedChanged: if (sitesMenu?.visible) sitesMenu.close()
+    FeriaMenu {
+        id: sitesMenu
+        objectName: bar.shortcuts ? "feriaFrequentMenu" : ""
+        property string site: ""
+        property int generation: -1
+        function current() {
+            return bar.visible && bar.frequent && generation === bar.accountStore?.browserGeneration
+                && bar.pinned.some(row => row.url === site)
+        }
+        FeriaMenuAction {
+            objectName: "feriaFrequentNewTab"
+            text: "Open in new tab"
+            colors: sitesMenu.menuColors
+            onTriggered: if (sitesMenu.current()) bar.openRequested(sitesMenu.site, true)
+        }
+        FeriaMenuAction {
+            objectName: "feriaFrequentHide"
+            text: "Hide from new tabs"
+            colors: sitesMenu.menuColors
+            onTriggered: {
+                if (!sitesMenu.current()) return
+                if (bar.accountStore.hideFrequentSite(sitesMenu.generation, sitesMenu.site))
+                    bar.message("Site hidden. Restore it in Settings under New tab shortcuts.")
+                else bar.message("Couldn't hide this site.")
+            }
+        }
+    }
     spacing: 4
     Colosseum.Theme { id: theme }
     component BookmarkButton: AccountUi.AccountButton {
@@ -120,6 +152,7 @@ RowLayout {
             readonly property bool siteWindow: bar.shortcuts && modelData.siteWindow === true
             opacity: bar.dragFrom?.url === modelData.url ? 0.55 : 1
             Accessible.description: siteWindow ? "Open site window. Middle-click to open a tab. Right-click to edit."
+                : bar.frequent ? "Frequently visited site. Right-click for options."
                 : bar.shortcuts ? "Open bookmark. Right-click to edit shortcut." : ""
             Image {
                 visible: link.siteWindow
@@ -146,17 +179,25 @@ RowLayout {
                 else bar.openRequested(modelData.url, false)
             }
             onActiveFocusChanged: if (activeFocus) list.positionViewAtIndex(index, ListView.Contain)
-            ContextMenu.onRequested: bar.editRequested(modelData)
+            function options(x, y) {
+                if (!bar.frequent) { bar.editRequested(modelData); return }
+                if (!bar.visible || !bar.accountStore) return
+                const pos = link.mapToItem(bar, x, y)
+                sitesMenu.site = modelData.url
+                sitesMenu.generation = bar.accountStore.browserGeneration
+                sitesMenu.popup(pos.x, pos.y)
+            }
+            ContextMenu.onRequested: point => options(point.x, point.y)
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
                     event.accepted = true
-                    bar.editRequested(modelData)
+                    options(12, height)
                 }
             }
             DragHandler {
                 id: drag
                 target: null
-                enabled: !!bar.accountStore?.organizeBrowserBookmarks && list.count > 1
+                enabled: !bar.frequent && !!bar.accountStore?.organizeBrowserBookmarks && list.count > 1
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 acceptedButtons: Qt.LeftButton
                 acceptedModifiers: Qt.NoModifier

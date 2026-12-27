@@ -19,6 +19,7 @@ class FeriaAccountStore final : public QObject {
     Q_PROPERTY(int browserBookmarkRevision READ browserBookmarkRevision NOTIFY browserBookmarksChanged)
     Q_PROPERTY(bool browserBookmarkUndoAvailable READ browserBookmarkUndoAvailable NOTIFY browserBookmarksChanged)
     Q_PROPERTY(QVariantList browserHistory READ browserHistory NOTIFY changed)
+    Q_PROPERTY(QVariantMap browserMostVisited READ browserMostVisited NOTIFY browserMostVisitedChanged)
     Q_PROPERTY(QVariantMap browserPreferences READ browserPreferences NOTIFY browserPreferencesChanged)
     Q_PROPERTY(QVariantList browserSearchEngines READ browserSearchEngines NOTIFY browserPreferencesChanged)
     Q_PROPERTY(QVariantMap browserSites READ browserSites NOTIFY browserSitesChanged)
@@ -52,6 +53,9 @@ public:
     static QString safeUrl(const QString &url);
     QVariantList browserBookmarks() const;
     QVariantList browserHistory() const;
+    QVariantMap browserMostVisited() const;
+    Q_INVOKABLE bool hideFrequentSite(int generation, const QString &origin);
+    Q_INVOKABLE bool restoreFrequentSites(int generation);
     QVariantMap browserPreferences() const;
     QVariantList browserSearchEngines() const;
     Q_INVOKABLE bool setBrowserShortcut(int generation, const QString &keyword, const QString &label,
@@ -124,10 +128,12 @@ signals:
     void profileChanged();
     void browserSitesChanged();
     void browserDataRemoved();
+    void browserMostVisitedChanged();
     void browserBookmarksChanged();
     void savedBrowserGroupsChanged();
     void browserPreferencesChanged();
 private:
+    bool changeFrequentSites(int generation, const QString &hideOrigin);
     QVariantMap mergeBrowserBookmarks(const QVariantList &candidates, bool fromTabs, const QString &folder);
     struct Visit {
         QVariantMap context;

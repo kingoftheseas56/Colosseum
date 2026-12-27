@@ -1068,6 +1068,55 @@ int main(int argc, char **argv) {
               && manage.browserBookmarks() == firstBookmarks,
               "Clearing history is guarded the same way and leaves bookmarks alone");
 
+        manage.setStoragePath(temp.filePath("frequent-history.json"));
+        const auto owner = manage.browserGeneration();
+        const auto openTab = manage.beginSessionVisit("web", {{"pk", "browser"}});
+        const auto frequent = [&] { return manage.browserMostVisited().value("sites").toList(); };
+        check(!manage.setBrowserPreference("newTabShortcuts", "invalid")
+              && manage.recordBrowserVisit("web", openTab, a, "Private title", 1)
+              && manage.recordBrowserVisit("web", openTab, a, "Private title", 2)
+              && frequent().isEmpty() && !manage.browserHistory().first().toMap().contains("visits"),
+              "Only count repeat visits when Most visited is enabled");
+        const QString first = "https://example.com", reader = "https://reader.example.org";
+        const auto service = manage.beginSessionVisit("video", {{"pk", "youtube"}});
+        check(manage.setBrowserPreference("newTabShortcuts", "frequent")
+              && manage.recordBrowserVisit("web", openTab, a, "Another visit", 3)
+              && manage.recordBrowserVisit("web", openTab, c, "Newest", 4)
+              && manage.recordBrowserVisit("video", service, "https://video.example/watch", "Video", 1)
+              && !manage.recordBrowserVisit("web", openTab, b + "?code=private", "Sign in", 5)
+              && urls(frequent()) == QStringList({first, reader})
+              && titles(frequent()) == QStringList({"example.com", "reader.example.org"}),
+              "Rank browser visits only, never return a page path, query or title");
+        check(manage.recordBrowserVisit("web", openTab, c, "Same document", 4)
+              && urls(frequent()) == QStringList({first, reader})
+              && manage.recordBrowserVisit("web", openTab, c, "Newer on tie", 5)
+              && urls(frequent()) == QStringList({reader, first})
+              && manage.recordBrowserVisit("web", openTab, b, "Same site", 6)
+              && urls(frequent()) == QStringList({first, reader}), "Coalesce sites and use recency on a tie");
+        check(!manage.hideFrequentSite(generation, first) && !manage.hideFrequentSite(owner, a)
+              && manage.hideFrequentSite(owner, first)
+              && manage.recordBrowserVisit("web", openTab, a, "Revisit", 7)
+              && urls(frequent()) == QStringList({reader}) && manage.browserHistory().size() == 4,
+              "Hiding an origin requires the current account and leaves ordinary history alone");
+        manage.setStoragePath(temp.filePath("different-landing-page.json"));
+        check(frequent().isEmpty() && !manage.restoreFrequentSites(owner), "No cross-account suggestions");
+        manage.setStoragePath(temp.filePath("frequent-history.json"));
+        const int restoredOwner = manage.browserGeneration();
+        check(urls(frequent()) == QStringList({reader}) && !manage.restoreFrequentSites(owner)
+              && manage.restoreFrequentSites(restoredOwner) && urls(frequent()) == QStringList({first, reader})
+              && manage.removeBrowserHistoryEntry(restoredOwner, a) && urls(frequent()) == QStringList({reader, first}),
+              "Dismissals survive restart and a deleted visit takes its count with it");
+        check(manage.setBrowserPreference("newTabShortcuts", "none") && frequent().isEmpty()
+              && manage.setBrowserPreference("newTabShortcuts", "frequent")
+              && urls(frequent()) == QStringList({first, reader}), "Disabling Most visited clears repeat counts");
+        const auto newVisit = manage.beginSessionVisit("new", {{"pk", "browser"}});
+        for (int i = 0; i < 13; ++i)
+            check(manage.recordBrowserVisit("new", newVisit, QString("https://host%1.example/news").arg(i),
+                                            "Story", i + 1), "Save local history sample");
+        check(frequent().size() == 10 && manage.clearBrowserHistory(restoredOwner)
+              && frequent().isEmpty() && manage.browserMostVisited().value("hidden").toInt() == 0,
+              "Cap suggestions and remove them with history");
+
         manage.setStoragePath(temp.filePath("selected-history.json"));
         const int batch = manage.browserGeneration();
         const auto session = manage.beginSessionVisit("one", {{"pk", "browser"}});

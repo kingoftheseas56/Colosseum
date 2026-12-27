@@ -45,7 +45,8 @@ Flickable {
         focusControl = item
         if (height <= 0) return
         const y = item.mapToItem(body, 0, 0).y
-        const bottom = y + item.height + 4 + (item === startup ? startupDetail.implicitHeight + 10 : 0)
+        const related = item === startup ? startupDetail : item === newTabSites && frequentDetail.visible ? frequentDetail : null
+        const bottom = y + item.height + 4 + (related ? related.implicitHeight + 10 : 0)
         if (y < contentY) contentY = Math.max(0, y - 4)
         else if (bottom > contentY + height)
             contentY = Math.min(Math.max(0, contentHeight - height), bottom - height + 10)
@@ -602,8 +603,8 @@ Flickable {
         Topic {
             id: startTopic
             title: "Home and startup"
-            keywords: "home page homepage address choose use current save new tab startup continue where i left off saved groups restore launch"
-            targets: [homeField, startup]
+            keywords: "home page homepage address choose use current save new tab startup continue where i left off saved groups restore launch shortcuts most visited frequent sites hidden"
+            targets: [homeField, startup, newTabSites, restoreSites]
             LabelText { text: "Browser home page  ·  Alt+Home" }
             RowLayout {
                 Layout.fillWidth: true
@@ -656,6 +657,39 @@ Flickable {
                         detail = "Open the saved group and load its other pages when selected."
                     else detail = "Open a fresh tab. Save a tab group to add it to this list."
                     return detail + " Ctrl+T always opens a new tab."
+                }
+            }
+            RowLayout {
+                visible: settings.webSettings
+                Layout.fillWidth: true
+                LabelText { text: "New tab shortcuts"; Layout.preferredWidth: 160 }
+                Picker {
+                    id: newTabSites
+                    objectName: "feriaShortcutMode"
+                    label: "New tab shortcuts and most visited sites"
+                    key: "newTabShortcuts"
+                    model: ["My shortcuts", "Most visited", "Hide shortcuts"]
+                    values: ["saved", "frequent", "none"]
+                }
+            }
+            LabelText {
+                id: frequentDetail
+                visible: newTabSites.visible && settings.preferences.newTabShortcuts === "frequent"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+                color: theme.inkDim
+                text: "Use regular browser history to show up to ten sites. Right-click one to hide it. Choosing another option clears repeat counts."
+            }
+            ActionButton {
+                id: restoreSites
+                objectName: "feriaRestoreShortcuts"
+                visible: newTabSites.visible && settings.preferences.newTabShortcuts === "frequent"
+                    && !!settings.accountStore?.browserMostVisited?.hidden
+                text: "Restore hidden sites"
+                onClicked: {
+                    if (settings.accountStore.restoreFrequentSites(settings.generation)) newTabSites.forceActiveFocus()
+                    else settings.message("Could not restore these sites.")
                 }
             }
         }

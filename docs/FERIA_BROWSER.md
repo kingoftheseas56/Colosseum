@@ -8,6 +8,10 @@ This guide covers a development build with Feria enabled. The release switch sta
 
 **Ctrl+T** opens the same new-tab page in Feria and in separate browser windows. You can type immediately. In a separate window press **Esc** to leave the address bar and use the search field on the page. Shortcuts and history suggestions are hidden in private browsing. A saved site shortcut opens in the workspace of the window where you clicked it.
 
+In **Settings → Home and startup → New tab shortcuts**, choose [My shortcuts or Most visited](https://support.google.com/chrome/answer/11032183?co=GENIE.Platform%3DDesktop&hl=en), or hide this row. My shortcuts shows the bookmarks you marked for new tabs. Most visited shows up to ten sites from this account’s regular browser history. It opens each site’s main address. Provider pages and private visits are excluded.
+
+Most visited counts pages already in history and repeat visits while enabled. The more recent site wins a tie. Right-click a site or use **Shift+F10 → Hide from new tabs**. **Restore hidden sites** brings them back. Changing modes clears repeat counts and preserves your saved shortcuts. Clearing history removes suggestions and dismissals. Private start pages always omit this row.
+
 From a regular web tab, go to **Settings → Home and startup**. Choose what **Open browser** on Feria home does. **Ctrl+T** still opens a fresh tab. Starting Colosseum leaves the pages parked.
 
 - **New tab** is the default. **Home page** opens the address you saved for Alt+Home.
