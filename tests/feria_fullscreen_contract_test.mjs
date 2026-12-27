@@ -183,15 +183,17 @@ test('layer z-order, topbar hiding, full viewport, and sidebar slot contracts ho
     assert.match(hostSource, /objectName:\s*"feriaTopEdgeReveal"[\s\S]*?blocking:\s*false/);
     assert.match(hostSource, /id:\s*browserLoader[\s\S]*?anchors\.fill:\s*browserSlot/);
     const pinned = hostSource.match(/readonly property bool toolbarPinned:\s*([\s\S]*?)\s+readonly property bool toolbarShown/)[1];
-    function pins(flags = {}, popupOpen = false) {
+    function pins(flags = {}, popupOpen = false, sharing = false) {
         return runInNewContext('Boolean(' + pinned + ')', {
-            root: flags, navigationBar: { popupOpen }, browserMenu: {}, privacyDialog: {}
+            root: flags, navigationBar: { popupOpen }, browserMenu: {}, privacyDialog: {},
+            screenNotice: { shown: sharing }
         });
     }
     assert.equal(pins(), false, 'Provider toolbar may hide');
     assert.equal(pins({ webTab: true }), true);
     assert.equal(pins({ optionsOpen: true }), true);
     assert.equal(pins({}, true), true, 'The address or history popup keeps the toolbar open');
+    assert.equal(pins({}, false, true), true, 'Keep the toolbar available for the screen access notice');
     const toolbarSource = readFileSync(new URL('../qml/feria/FeriaBrowserToolbar.qml', import.meta.url), 'utf8');
     assert.match(toolbarSource, /readonly property bool popupOpen:\s*addressOpen \|\| historyPopup\.visible/);
 });
