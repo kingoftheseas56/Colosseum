@@ -107,6 +107,8 @@ Drag a loaded web tab away from the strip and release when the window hint appea
 
 Drop a single HTTP or HTTPS link on the tab strip or its plus button to open it in the current workspace and browsing mode. Drop text or a link into the address field to review it before pressing Enter.
 
+To [move a tab between windows](https://help.vivaldi.com/desktop/tabs/windows/), right-click it and choose the window by its current page title. Only browser windows in the same workspace and browsing mode are offered. The list skips site windows, dialogs, floating players and windows waiting on a prompt. A tab can also move straight from a separate window back to Feria, or you can drag it out to start another window.
+
 **Workspaces** keep sets of live tabs together, as in [Vivaldi](https://help.vivaldi.com/desktop/tabs/workspaces/). Start in **Main**, then use the workspace control on the tab strip to create or switch sets. Use the arrow keys and Enter to return to the last selected page in a set. Right-click a regular browser tab and choose **Move to workspace** or use **Move to** after selecting several tabs. The active page follows a move. A split ends if its pages move apart.
 
 Tab cycling, split view, grouped closes, the side panel and saving tabs together apply to the current workspace. Use **Ctrl+Shift+A** or type `@tabs` to find tabs across workspaces. **Merge into Main** moves all tabs back without closing them. Groups with the same name combine. Return any detached windows before renaming or merging.

@@ -1,13 +1,16 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import QtQml.Models
 
 FeriaMenu {
-    id: menu
+    id: tabMenu
     objectName: "feriaTabContext"
     required property var strip
     readonly property var deck: strip.deck
     property string targetId: ""
+    property var moveSource: null
+    property var windows: []
     property string origin: ""
     property int generation: -1
     readonly property var row: strip.records.find(item => item.id === targetId) || null
@@ -18,13 +21,21 @@ FeriaMenu {
     readonly property bool available: !!(row && (deferred || (page && !page.closingSession))
         && deck.ready && (strip.windowHost ? !strip.windowHost.closingTabs : !deck.embeddedConsent))
     onAvailableChanged: if (!available && visible) close()
-    onClosed: Qt.callLater(function() { if (!menu.visible) menu.targetId = "" })
+    onClosed: Qt.callLater(function() {
+        if (!tabMenu.visible) {
+            tabMenu.targetId = ""
+            tabMenu.windows = []
+            tabMenu.moveSource = null
+        }
+    })
 
     function showAt(id, button, x, y) {
         targetId = id
         if (!available) return
         origin = String(page?.siteOrigin || "")
         generation = deck.accountStore.browserGeneration
+        moveSource = deck.sessions.browserIdentity(id)
+        windows = deck.otherWindows(id)
         const point = button.mapToItem(strip, x, y)
         popup(strip, point.x, point.y)
     }
@@ -42,105 +53,139 @@ FeriaMenu {
     }
 
     component ActionItem: FeriaMenuAction {
-        colors: menu.menuColors
-        enabled: menu.available
+        colors: tabMenu.menuColors
+        enabled: tabMenu.available
     }
     component Batch: ActionItem {
         required property string operation
         required property string caption
-        readonly property int affected: menu.available
-            ? menu.strip.closeQueue.choices(menu.strip.records, menu.targetId, operation).length : 0
-        enabled: affected > 0 && !menu.strip.closeQueue.busy
+        readonly property int affected: tabMenu.available
+            ? tabMenu.strip.closeQueue.choices(tabMenu.strip.records, tabMenu.targetId, operation).length : 0
+        enabled: affected > 0 && !tabMenu.strip.closeQueue.busy
         text: caption + (affected ? " (" + affected + ")" : "")
-        onTriggered: menu.strip.closeQueue.start(menu.targetId, operation)
+        onTriggered: tabMenu.strip.closeQueue.start(tabMenu.targetId, operation)
     }
     component Line: MenuSeparator {
         padding: 4
-        contentItem: Rectangle { implicitHeight: 1; color: menu.menuColors.edge }
+        contentItem: Rectangle { implicitHeight: 1; color: tabMenu.menuColors.edge }
     }
     ActionItem {
         objectName: "feriaTabNewRight"; text: "New tab to the right"
-        onTriggered: menu.newToRight()
+        onTriggered: tabMenu.newToRight()
     }
     ActionItem {
         objectName: "feriaTabSelectionMenu"; text: "Select and organize tabs…"
-        enabled: menu.available && !menu.strip.closeQueue.busy && !menu.deck.entries[menu.targetId]?.fullSizeHost
-        onTriggered: menu.strip.selectTabs(menu.targetId)
+        enabled: tabMenu.available && !tabMenu.strip.closeQueue.busy && !tabMenu.deck.entries[tabMenu.targetId]?.fullSizeHost
+        onTriggered: tabMenu.strip.selectTabs(tabMenu.targetId)
     }
     ActionItem {
-        objectName: "feriaTabGroupMenu"; text: menu.tab.tabGroup ? "Change tab group…" : "Add to group…"
-        onTriggered: menu.strip.editRequested(menu.targetId)
+        objectName: "feriaTabGroupMenu"; text: tabMenu.tab.tabGroup ? "Change tab group…" : "Add to group…"
+        onTriggered: tabMenu.strip.editRequested(tabMenu.targetId)
     }
     ActionItem {
         objectName: "feriaWorkspaceTab"; text: "Move to workspace…"
-        visible: menu.strip.workspaceAvailable && menu.tab.providerId === "browser"
-        enabled: menu.available && visible
-        onTriggered: menu.strip.showWorkspaces([menu.targetId])
+        visible: tabMenu.strip.workspaceAvailable && tabMenu.tab.providerId === "browser"
+        enabled: tabMenu.available && visible
+        onTriggered: tabMenu.strip.showWorkspaces([tabMenu.targetId])
     }
     ActionItem {
         objectName: "feriaTabDetach"; text: "Move to new window"
-        visible: !menu.strip.windowHost
-        enabled: menu.available && !!menu.page && !menu.deck.entries[menu.targetId]?.hostWindow
-        onTriggered: menu.deck.detachTab(menu.targetId)
+        visible: !tabMenu.strip.windowHost || tabMenu.strip.records.length > 1
+        enabled: visible && tabMenu.available && !!tabMenu.page
+        onTriggered: {
+            if (!tabMenu.deck.hostLeaseCurrent(tabMenu.moveSource) || !tabMenu.deck.detachTab(tabMenu.targetId))
+                tabMenu.strip.message("This tab can't move to a new window right now.")
+        }
     }
     ActionItem {
+        objectName: "feriaTabReturn"; text: "Move back to Feria"
+        visible: !!tabMenu.strip.windowHost
+        enabled: visible && tabMenu.available && !!tabMenu.page
+        onTriggered: {
+            if (!tabMenu.deck.returnTab(tabMenu.moveSource)) tabMenu.strip.message("This tab can't move right now.")
+        }
+    }
+    Instantiator {
+        model: tabMenu.windows
+        delegate: ActionItem {
+            required property var modelData
+            required property int index
+            objectName: "feriaTabMoveWindow_" + index
+            text: "Move to window  ·  " + modelData.title
+            onTriggered: {
+                if (!tabMenu.deck.moveToWindow(tabMenu.moveSource, modelData))
+                    tabMenu.strip.message("That window changed. Open the tab menu again.")
+            }
+        }
+        onObjectAdded: function(index, item) {
+            for (let i = 0; i < tabMenu.count; ++i) {
+                if (tabMenu.itemAt(i) === floatTab) { tabMenu.insertItem(i, item); return }
+            }
+            tabMenu.addItem(item)
+        }
+        onObjectRemoved: (index, item) => tabMenu.removeItem(item)
+    }
+    ActionItem {
+        id: floatTab
         objectName: "feriaTabFloat"; text: "Float tab on top"
-        visible: !menu.strip.windowHost
-        enabled: menu.available && !!menu.page && menu.web && !menu.deck.entries[menu.targetId]?.hostWindow
-        onTriggered: menu.deck.detachTab(menu.targetId, true)
+        enabled: tabMenu.available && !!tabMenu.page && tabMenu.web
+        onTriggered: {
+            if (!tabMenu.deck.hostLeaseCurrent(tabMenu.moveSource) || !tabMenu.deck.detachTab(tabMenu.targetId, true))
+                tabMenu.strip.message("This tab can't float right now.")
+        }
     }
     Line {}
     ActionItem {
-        text: "Reload"; enabled: menu.available && menu.web && !menu.deferred
-        onTriggered: menu.deck.reload(menu.targetId, false)
+        text: "Reload"; enabled: tabMenu.available && tabMenu.web && !tabMenu.deferred
+        onTriggered: tabMenu.deck.reload(tabMenu.targetId, false)
     }
     ActionItem {
         objectName: "feriaTabDuplicateMenu"; text: "Duplicate"
-        enabled: menu.available && menu.web
-        onTriggered: menu.deck.duplicateTab(menu.targetId)
+        enabled: tabMenu.available && tabMenu.web
+        onTriggered: tabMenu.deck.duplicateTab(tabMenu.targetId)
     }
     ActionItem {
-        objectName: "feriaTabPinMenu"; text: menu.tab.pinned ? "Unpin tab" : "Pin tab"
-        onTriggered: menu.deck.sessions.organizeBrowser(menu.targetId, !menu.tab.pinned, menu.tab.tabGroup || "")
+        objectName: "feriaTabPinMenu"; text: tabMenu.tab.pinned ? "Unpin tab" : "Pin tab"
+        onTriggered: tabMenu.deck.sessions.organizeBrowser(tabMenu.targetId, !tabMenu.tab.pinned, tabMenu.tab.tabGroup || "")
     }
     ActionItem {
-        text: menu.page && menu.page.audioMuted ? "Unmute tab" : "Mute tab"
-        enabled: menu.available && !!menu.page
-        onTriggered: menu.deck.toggleTabMute(menu.targetId)
+        text: tabMenu.page && tabMenu.page.audioMuted ? "Unmute tab" : "Mute tab"
+        enabled: tabMenu.available && !!tabMenu.page
+        onTriggered: tabMenu.deck.toggleTabMute(tabMenu.targetId)
     }
     ActionItem {
         objectName: "feriaTabSiteMute"
-        text: menu.page?.siteSilent ? "Unmute site" : "Mute site"
-        enabled: menu.available && !!menu.origin && menu.page?.siteOrigin === menu.origin
-            && menu.page.documentReady && !menu.page.loading
-        onTriggered: menu.deck.toggleSiteMute(menu.targetId, menu.origin, menu.generation)
+        text: tabMenu.page?.siteSilent ? "Unmute site" : "Mute site"
+        enabled: tabMenu.available && !!tabMenu.origin && tabMenu.page?.siteOrigin === tabMenu.origin
+            && tabMenu.page.documentReady && !tabMenu.page.loading
+        onTriggered: tabMenu.deck.toggleSiteMute(tabMenu.targetId, tabMenu.origin, tabMenu.generation)
     }
     ActionItem {
         objectName: "feriaTabSplitMenu"; text: "Split with current tab"
-        visible: !menu.strip.windowHost
-        enabled: visible && menu.available && !menu.deferred && menu.deck.sessions.activeId !== menu.targetId
-            && !!menu.deck.splitView.partner(menu.targetId) && menu.deck.splitView.roomy
-        onTriggered: menu.deck.splitView.start(menu.targetId)
+        visible: !tabMenu.strip.windowHost
+        enabled: visible && tabMenu.available && !tabMenu.deferred && tabMenu.deck.sessions.activeId !== tabMenu.targetId
+            && !!tabMenu.deck.splitView.partner(tabMenu.targetId) && tabMenu.deck.splitView.roomy
+        onTriggered: tabMenu.deck.splitView.start(tabMenu.targetId)
     }
     Line {}
     ActionItem {
         objectName: "feriaTabCloseMenu"; text: "Close tab"
-        onTriggered: menu.deck.closePage(menu.targetId)
+        onTriggered: tabMenu.deck.closePage(tabMenu.targetId)
     }
     Batch { objectName: "feriaCloseDuplicates"; caption: "Close duplicate tabs"; operation: "duplicates" }
     Batch { objectName: "feriaCloseOthers"; caption: "Close other tabs"; operation: "others" }
     Batch {
         objectName: "feriaCloseRight"
-        caption: menu.strip.vertical ? "Close tabs below" : "Close tabs to the right"
+        caption: tabMenu.strip.vertical ? "Close tabs below" : "Close tabs to the right"
         operation: "right"
     }
     ActionItem {
         objectName: "feriaCloseGroup"
-        visible: !!menu.tab.tabGroup && menu.tab.providerId === "browser" && !menu.tab.privateBrowsing
+        visible: !!tabMenu.tab.tabGroup && tabMenu.tab.providerId === "browser" && !tabMenu.tab.privateBrowsing
         height: visible ? implicitHeight : 0
         text: "Close group (keep pinned)"
-        enabled: visible && menu.available && !menu.strip.closeQueue.busy && menu.strip.records.some(item =>
-            item.target.providerId === "browser" && !item.target.pinned && item.target.tabGroup === menu.tab.tabGroup)
-        onTriggered: menu.strip.closeQueue.closeGroup(menu.tab.tabGroup)
+        enabled: visible && tabMenu.available && !tabMenu.strip.closeQueue.busy && tabMenu.strip.records.some(item =>
+            item.target.providerId === "browser" && !item.target.pinned && item.target.tabGroup === tabMenu.tab.tabGroup)
+        onTriggered: tabMenu.strip.closeQueue.closeGroup(tabMenu.tab.tabGroup)
     }
 }

@@ -129,6 +129,7 @@ Dialog {
     property string statusText: ""
     // A desktop host keeps a live entry independently of the main selection.
     property var windowEntry: null
+    onWindowEntryChanged: if (visible) close()
     readonly property var sourceEntry: windowEntry || deck?.activeEntry || null
     readonly property var sourceBrowser: windowEntry ? windowEntry.browser : deck?.activeBrowser
     readonly property bool privateBrowsing: !!sourceEntry?.descriptor?.privateBrowsing

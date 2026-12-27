@@ -111,7 +111,8 @@ GridLayout {
         const local = frame ? tabs.mapToItem(frame, cursor.x, cursor.y) : null
         const outside = local && (local.x < 0 || local.x >= frame.width || local.y < 0 || local.y >= frame.height)
         pullingOut = !!(deck.entries[dragging]?.browser && source.target.providerId === "browser" && deck.ready
-            && !windowHost && !closeQueue.busy && !deck.embeddedConsent && (distance > 38 || outside))
+            && (windowHost ? windowHost.canSwitch && records.length > 1 : !closeQueue.busy && !deck.embeddedConsent)
+            && (distance > 38 || outside))
         edgeScroll.direction = 0
         if (pullingOut) {
             windowPoint = tabs.mapToGlobal(cursor.x, cursor.y)

@@ -704,10 +704,55 @@ Item {
         }
         return id
     }
+    function canMoveTab(entry) {
+        if (!entry || !ready || entry.retiring || !entry.browser || entry.browser.fullScreenActive
+                || !entry.closeController.canTransfer() || entry.adoptionState === "pending") return false
+        const window = entry.hostWindow
+        return window ? window.tabbed && window.canSwitch : !embeddedConsent && !closeQueue.busy
+    }
+    function otherWindows(id) {
+        const source = entries[id]
+        if (!canMoveTab(source) || source.descriptor.providerId !== "browser" || source.fullSizeHost) return []
+        const result = []
+        for (const row of sessions.browsers()) {
+            const item = entries[row.id]
+            const window = item?.hostWindow
+            if (!window || window === source.hostWindow || window.sessionId !== row.id || !window.canSwitch
+                    || !window.visible || item.workspace !== source.workspace
+                    || item.browser.profile !== source.browser.profile) continue
+            result.push({hostId: window.presentationId, id: row.id, title: row.title || row.target.url || "New tab"})
+        }
+        return result
+    }
+    function moveToWindow(lease, destination) {
+        // Re-evaluate the destination when the action is triggered. A window
+        // that closed or changed its selected page can't silently be replaced.
+        if (!hostLeaseCurrent(lease) || !destination) return false
+        const id = lease.spaceId
+        if (!otherWindows(id).some(row => row.id === destination.id && row.hostId === destination.hostId))
+            return false
+        const entry = entries[id]
+        const host = entries[destination.id].hostWindow
+        if (!placeOnDesktop(entry, host)) return false
+        host.selectTab(id, true)
+        finishDesktopMove(entry)
+        return true
+    }
+    function returnTab(lease) {
+        if (!hostLeaseCurrent(lease)) return false
+        const entry = entries[lease.spaceId]
+        return !!(entry.hostWindow && canMoveTab(entry) && returnToEmbedded(entry.sessionId) && activate(entry.sessionId))
+    }
     function detachTab(id, floating, geometry) {
         const entry = entries[id]
-        if (!entry || entry.hostWindow || !entry.browser || entry.browser.fullScreenActive) return false
-        if (!moveToDesktop(id, geometry, false, null, "", !!floating)) return false
+        if (!canMoveTab(entry)) return false
+        if (entry.hostWindow && entry.hostWindow.tabCount < 2 && !floating) return false
+        if (!createDesktopWindow(entry, geometry, false, null, "", !!floating)) return false
+        finishDesktopMove(entry)
+        return true
+    }
+    function finishDesktopMove(entry) {
+        const id = entry.sessionId
         if (sessions.activeId === id) {
             const mode = !!entry.descriptor.privateBrowsing
             const next = sessions.browsers().find(row => row.id !== id && !!row.target.privateBrowsing === mode
@@ -718,9 +763,11 @@ Item {
         }
         const window = entry.hostWindow
         Qt.callLater(function() {
-            if (window && window.live()) { window.raise(); window.requestActivate() }
+            if (!window || !window.live() || window.sessionId !== id) return
+            if (window.visibility === Window.Minimized) window.showNormal()
+            window.raise()
+            window.requestActivate()
         })
-        return true
     }
     function presentTab(id) {
         const entry = entries[id]
@@ -728,6 +775,7 @@ Item {
         return moveToDesktop(id)
     }
     function placeOnDesktop(entry, host) {
+        const previous = entry.hostWindow
         const identity = sessions.setBrowserHost(sessions.browserIdentity(entry.sessionId), host.presentationId)
         if (!identity.spaceId) return false
         entry.closeController.hostTransferred(identity)
@@ -738,6 +786,7 @@ Item {
         entry.hostWindow = host
         entry.parent = host.viewport
         entry.anchors.fill = host.viewport
+        if (previous) previous.release(entry.sessionId)
         ++presentationRevision
         return true
     }
@@ -762,6 +811,10 @@ Item {
             entry.hostWindow.requestActivate()
             return true
         }
+        return createDesktopWindow(entry, geometry, dialogWindow, originatingWindow, originatingScreenName, floating, siteApp)
+    }
+    function createDesktopWindow(entry, geometry, dialogWindow, originatingWindow, originatingScreenName, floating, siteApp) {
+        const id = entry.sessionId
         if (entry.fullSizeHost && !restoreSession(id)) return false
         var host = desktopHostFactory.createObject(deck, {deck: deck, sessionId: id,
             presentationId: "desktop:" + (++hostSerial),

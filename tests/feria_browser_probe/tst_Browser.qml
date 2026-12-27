@@ -3298,6 +3298,121 @@ Item {
             compare(Sessions.activeId, id)
             compare(Sessions.browsers().length, 2)
         }
+        function windowTabMenu(desk, id) {
+            const strip = findChild(desk.contentItem, "feriaWindowTabs")
+            const button = findChild(strip, "feriaStripTab_" + id)
+            tryVerify(() => button && button.visible && button.width > 40)
+            desk.update()
+            verify(waitForRendering(desk.page))
+            mouseClick(button, 22, button.height / 2, Qt.RightButton)
+            const menu = findChild(strip, "feriaTabContext")
+            tryCompare(menu, "opened", true)
+            return menu
+        }
+        function test_moveBetweenWindows() {
+            const desk = detachedPage("/a", false)
+            const main = Sessions.activeId
+            const first = desk.entry
+            const second = windowTab(desk, "/second")
+            const id = second.sessionId, moved = second.browser
+            compare(js(moved, "window.notes='window draft';window.notes"), "window draft")
+            const generation = moved.navigationGeneration, lease = desk.lease
+            const third = deck.openDesktopTab(false, FixtureUrl + "/third")
+            const receiving = deck.entries[third].hostWindow
+            tryVerify(() => receiving && receiving.live() && receiving.page.documentReady && !receiving.page.loading, 15000)
+            compare(deck.otherWindows(id).length, 1)
+            const targets = deck.otherWindows(id)
+            const added = windowTab(receiving, "/fourth")
+            verify(!deck.moveToWindow(lease, targets[0]))
+            compare(desk.entry, second)
+            desk.requestActivate()
+            moved.forceActiveFocus()
+            tryVerify(() => Fixture.focusWindowMatches(desk))
+            const actions = windowTabMenu(desk, id)
+            const move = findChild(actions.contentItem, "feriaTabMoveWindow_0")
+            tryVerify(() => move && move.visible && move.enabled && move.text.includes("/fourth"))
+            desk.update()
+            verify(waitForRendering(desk.page))
+            if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(moved, "desktop-move.png"))
+            mouseClick(move)
+            tryVerify(() => receiving.entry === second && second.hostWindow === receiving)
+            tryVerify(() => Fixture.focusWindowMatches(receiving))
+            compare(receiving.tabCount, 3)
+            compare(desk.tabCount, 1)
+            compare(desk.entry, first)
+            verify(!added.browser.visible && first.browser.visible && moved.visible)
+            compare(moved.Window.window, receiving)
+            compare(moved.navigationGeneration, generation)
+            compare(js(moved, "window.notes"), "window draft")
+            verify(!deck.hostCommand(lease, "reload"))
+            compare(Sessions.activeId, main)
+            // Moving from a window back to the app, even for a background
+            // tab, preserves the live page and its original parent.
+            verify(receiving.selectTab(third))
+            const context = windowTabMenu(receiving, id)
+            const back = findChild(context.contentItem, "feriaTabReturn")
+            tryVerify(() => back && back.visible && back.enabled)
+            receiving.update()
+            verify(waitForRendering(receiving.page))
+            mouseClick(back)
+            tryCompare(Sessions, "activeId", id)
+            tryVerify(() => deck.activeBrowser === moved && moved.visible)
+            compare(receiving.sessionId, third)
+            compare(receiving.tabCount, 2)
+            compare(moved.Window.window, stage.Window.window)
+            compare(js(moved, "window.notes"), "window draft")
+            compare(moved.navigationGeneration, generation)
+            verify(deck.otherWindows(id).length === 2)
+            const choice = deck.otherWindows(id).find(row => row.id === first.sessionId)
+            verify(deck.moveToWindow(Sessions.browserIdentity(id), choice))
+            tryVerify(() => desk.page === moved && moved.Window.window === desk)
+            compare(Sessions.activeId, main)
+            compare(desk.tabCount, 2)
+            compare(js(moved, "window.notes"), "window draft")
+            const otherLease = desk.lease
+            verify(deck.detachTab(id, false))
+            const newWindow = second.hostWindow
+            verify(newWindow !== desk && newWindow !== receiving)
+            tryVerify(() => newWindow.live() && newWindow.page === moved)
+            compare(newWindow.tabCount, 1)
+            compare(desk.tabCount, 1)
+            verify(!deck.hostCommand(otherLease, "reload"))
+            compare(js(moved, "window.notes"), "window draft")
+        }
+        function test_moveWindowBoundaries() {
+            const desk = detachedPage("/private", true)
+            const secret = desk.entry
+            const main = Sessions.activeId
+            const otherId = deck.openDesktopTab(false, FixtureUrl + "/regular")
+            const other = deck.entries[otherId].hostWindow
+            const separate = deck.openDesktopTab(false, FixtureUrl + "/different", "Different")
+            const blocked = deck.entries[separate].hostWindow
+            tryVerify(() => other.live() && other.page.documentReady && blocked.live() && blocked.page.documentReady, 15000)
+            compare(deck.otherWindows(secret.sessionId).length, 0)
+            compare(deck.otherWindows(otherId).length, 0)
+            compare(deck.otherWindows(separate).length, 0)
+            const destination = {id:otherId, hostId:other.presentationId}
+            verify(!deck.moveToWindow(desk.lease, destination))
+            verify(!deck.moveToWindow(blocked.lease, destination))
+            compare(deck.otherWindows(main).length, 1)
+            compare(deck.otherWindows(main)[0].id, otherId)
+            compare(desk.page, secret.browser)
+            verify(desk.page.profile.offTheRecord)
+            verify(!other.page.profile.offTheRecord)
+            const id = secret.sessionId, old = desk.lease
+            const privatePeer = deck.openDesktopTab(true, FixtureUrl + "/private-peer")
+            const receiving = deck.entries[privatePeer].hostWindow
+            tryVerify(() => receiving.live() && receiving.page.documentReady, 15000)
+            const targets = deck.otherWindows(id)
+            compare(targets.length, 1)
+            compare(targets[0].id, privatePeer)
+            verify(deck.moveToWindow(old, targets[0]))
+            tryVerify(() => receiving.entry === secret && receiving.tabCount === 2)
+            verify(receiving.privateMode && receiving.page.profile.offTheRecord)
+            verify(!deck.hostLeaseCurrent(old))
+            compare(Sessions.activeId, main)
+            verify(!FeriaAccount.browserHistory.some(row => row.url.includes("private")))
+        }
         function test_windowTabAdoption() {
             const desk = detachedPage("/a", false)
             const source = desk.entry, main = Sessions.activeId

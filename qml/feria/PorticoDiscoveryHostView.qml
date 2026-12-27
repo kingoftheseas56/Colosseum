@@ -1013,7 +1013,7 @@ Item {
         z: 20
         readonly property bool showTabStrip: !root.serviceSidebarShown && (tabStrip.records.length > 1
             || !!tabStrip.partition.switchTo || !!tabStrip.workspace
-            || (root.webTab && !!root.controller.accountStore.browserPreferences.alwaysShowTabs))
+            || (root.webTab && (tabStrip.windowCount > 0 || !!root.controller.accountStore.browserPreferences.alwaysShowTabs)))
         height: (showTabStrip && !root.sideTabs ? 94 : 52) + (bookmarkBar.shown ? 36 : 0)
         y: root.toolbarShown ? 0 : -height
         visible: !root.fullScreenActive && (root.toolbarShown || y > -height)
