@@ -105,6 +105,17 @@ def main():
                 assert_audit(report, json.loads(args.baseline_report.read_text()))
             finally:
                 (extracted / 'package-check.json').write_bytes(original_audit)
+            if tuple(map(int, identity['version'].split('.'))) >= (1, 9, 1):
+                tests = Path(__file__).resolve().parents[2] / 'tests'
+                result = subprocess.run([str(LAUNCHER), '--check-cinematic', str(tests / 'cinematic-page.png')],
+                                        check=True, text=True, capture_output=True, timeout=150)
+                if 'Cinematic Reading:' not in result.stdout:
+                    raise RuntimeError('Missing AppImage Cinematic Reading result')
+                receipt['cinematic'] = result.stdout.strip()
+                receipt['read_along'] = subprocess.check_output(
+                    [sys.executable, str(tests / 'installer/packaged_media.py'), '--app', str(LAUNCHER),
+                     '--engine', str(extracted / 'usr/bin/colosseum-stream')], text=True, timeout=390).strip()
+                print(receipt['cinematic'], receipt['read_along'])
             if tuple(map(int, identity['version'].split('.'))) >= (1, 6, 0):
                 verifier = Path(__file__).parents[2] / 'scripts/vinyl/unix-runtime.py'
                 command = [sys.executable, str(verifier), 'verify', str(extracted / 'usr/bin/scripts/vinyl'),

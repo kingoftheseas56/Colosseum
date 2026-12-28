@@ -248,10 +248,11 @@ class LinuxReleasePolicyTests(unittest.TestCase):
                 assembly.validate_shipping_cache(cache + setting, "1.6.0")
         assembly.validate_shipping_cache(cache + "COLOSSEUM_VINYL_IN_APP:BOOL=ON\n", "1.6.0")
         current = cache + "COLOSSEUM_VINYL_IN_APP:BOOL=ON\n"
-        assembly.validate_shipping_cache(current + "COLOSSEUM_FERIA_IN_APP:BOOL=OFF\n", "1.9.0")
-        for setting in ("", "COLOSSEUM_FERIA_IN_APP:BOOL=ON\n"):
-            with self.assertRaisesRegex(ValueError, "Feria must be explicitly disabled"):
-                assembly.validate_shipping_cache(current + setting, "1.9.0")
+        for version in ("1.9.0", "1.9.1"):
+            assembly.validate_shipping_cache(current + "COLOSSEUM_FERIA_IN_APP:BOOL=OFF\n", version)
+            for setting in ("", "COLOSSEUM_FERIA_IN_APP:BOOL=ON\n"):
+                with self.subTest(version=version, setting=setting), self.assertRaisesRegex(ValueError, "Feria must be explicitly disabled"):
+                    assembly.validate_shipping_cache(current + setting, version)
 
 
 if __name__ == "__main__":

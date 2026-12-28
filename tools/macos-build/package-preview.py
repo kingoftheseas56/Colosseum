@@ -706,6 +706,12 @@ def smoke(output, *, archive=None, dmg=None):
                     raise RuntimeError(f'Installed Cinematic Reading failed: {result}')
                 report['cinematic'] = result.stdout.strip()
                 print(report['cinematic'])
+                checker = fixture.parent / 'installer/packaged_media.py'
+                report['read_along'] = subprocess.check_output(
+                    [sys.executable, str(checker), '--app', str(executable),
+                     '--engine', str(executable.with_name('colosseum-stream'))],
+                    cwd=cwd, env=environment, text=True, timeout=390).strip()
+                print(report['read_along'])
             vinyl = require_vinyl_bundle(app, app_version)
             if vinyl is not None:
                 verifier = Path(__file__).parents[2] / 'scripts/vinyl/unix-runtime.py'

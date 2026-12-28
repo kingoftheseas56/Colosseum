@@ -70,6 +70,9 @@ if ([version]$ExpectedVersion -ge [version]'1.9.1') {
     $analysis = (& $appExe --check-cinematic "$PSScriptRoot\..\cinematic-page.png" | Out-String).Trim()
     Require ($LASTEXITCODE -eq 0 -and $analysis -match 'Cinematic Reading: [1-9]\d* panels, [1-9]\d* bubbles') "Cinematic Reading: $analysis"
     Write-Host $analysis
+    $streamExe = Join-Path $installRoot "native\build-msvc\colosseum-stream.exe"
+    & python "$PSScriptRoot\packaged_media.py" --app $appExe --engine $streamExe
+    Require ($LASTEXITCODE -eq 0) "Installed stream server and Read Along"
 }
 $env:COLOSSEUM_APPDATA_TAG = "github-release-smoke-$env:GITHUB_RUN_ID"
 $env:COLOSSEUM_LANISTA_PIPE = "ColosseumReleaseSmoke-$env:GITHUB_RUN_ID"

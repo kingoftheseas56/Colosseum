@@ -313,6 +313,11 @@ jobs:
               /usr/bin/colosseum --check-cinematic /tmp/cinematic-page.png \
               | tee /tmp/installed-receipts/cinematic.txt
             grep -F 'Cinematic Reading:' /tmp/installed-receipts/cinematic.txt
+            runuser -u package-test -- dbus-run-session -- xvfb-run -a \
+              python3 tests/installer/packaged_media.py --app /usr/bin/colosseum \
+                --engine /opt/colosseum/usr/bin/colosseum-stream \
+                > /tmp/installed-receipts/read-along.txt
+            cat /tmp/installed-receipts/read-along.txt
           fi
           runuser -u package-test -- dbus-run-session -- xvfb-run -a -s '-screen 0 1920x1080x24' \
             python3 tools/linux-release/smoke_installed.py --platform-theme gtk3 --output /tmp/installed-receipts
