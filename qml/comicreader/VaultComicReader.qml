@@ -13,15 +13,27 @@ Item {
     property string archivePath: ""     // the CBZ on disk == the shell's chapterId (store key)
     property string vaultId: ""         // "vault:<sha1>" — the session/progress identity
     property string title: "Comic"
+    property var pages: typeof VaultPageStore !== "undefined" ? VaultPageStore : null
+    property var progress: typeof Progress !== "undefined" ? Progress : null
+    property var cinematicCore: typeof CinematicReader !== "undefined" ? CinematicReader : null
+    property bool cinematic: false
+    property bool leftToRight: true
+    property var from: null
+    readonly property bool playing: cinematic && !!cinematicCore?.available
 
     signal minimizeRequested()
     signal closeRequested()
     signal backRequested()
     signal fullscreenRequested()
+    signal cinematicRequested(int page, bool leftToRight)
 
     // Standalone Vault comics preserve ComicReaderShell's Escape law too: Escape
     // dismisses reader-local chrome/overlays; the visible Back control closes the session.
-    function requestEscape() { shell.closeTop() }
+    function requestEscape() {
+        if (!player.item) { shell.closeTop(); return }
+        if (player.item.choosing) player.item.choosing = false
+        else player.item.leave()
+    }
 
     // The injected store: delegate localPages to the real C++ VaultPageStore, and supply the
     // no-op acquisition seams + download-line signals the shell's Connections expect. A local
@@ -33,7 +45,7 @@ Item {
         signal finished(string cid)
         signal failed(string cid, string reason)
         function localPages(entryId) {
-            return (typeof VaultPageStore !== "undefined") ? VaultPageStore.localPages(entryId) : []
+            return root.pages ? root.pages.localPages(entryId) : []
         }
         function downloadChapter(cid, seriesId, seriesTitle, label) {}
         function downloadIssue(cid, url, seriesId, seriesTitle, label, bytes) {}
@@ -44,7 +56,10 @@ Item {
         id: shell
         objectName: "comicReaderShell"   // the reader-state vocabulary surface (test ledger slice 6)
         anchors.fill: parent
-        focus: true
+        visible: !root.playing
+        focus: visible
+        cinematicAvailable: !!root.cinematicCore?.available
+        onCinematicRequested: (id, label, page) => root.cinematicRequested(page, !shell.rtl)
 
         // Open Media uses the filename as its display title. The series folder
         // identifies the curated passage without changing the Vault progress key.
@@ -52,7 +67,7 @@ Item {
         seriesTitle: root.title
         seriesId: root.vaultId          // progress namespaces to the content id (resume is Slice 9)
         chapters: [ { "id": root.archivePath, "number": 1, "name": root.title } ]
-        chapterId: root.archivePath      // store.localPages(chapterId) → the CBZ pages, in order
+        chapterId: root.playing ? "" : root.archivePath
         chapterLabel: root.title
         // entryKind IS the Progress namespace for non-western callers (ComicReaderState.progressKind).
         // The Vault files a loose comic under kind "comic" (VaultKit classifier), so the reader must
@@ -67,11 +82,38 @@ Item {
         pageStore: vaultStore
         // Real Progress (Slice 9): a Vault comic records + resumes at its saved page, keyed by
         // (progressKind "comic", seriesId == the content id), so reopening lands where it was left.
-        progress: (typeof Progress !== "undefined") ? Progress : null
+        progress: root.playing ? null : root.progress
 
         onMinimizeRequested: root.minimizeRequested()
         onCloseRequested: root.closeRequested()
         onBackRequested: root.backRequested()
         onFullscreenRequested: root.fullscreenRequested()
+    }
+
+    // Both modes read the same archive. Only the active one owns a progress
+    // record. CinematicPlayer already keeps its place under cinematic:<id>.
+    Loader {
+        id: player
+        anchors.fill: parent
+        active: root.playing && root.archivePath.length > 0
+        focus: active
+        sourceComponent: CinematicPlayer {
+            objectName: "vaultCinematicPlayer"
+            focus: true
+            core: root.cinematicCore
+            store: vaultStore
+            progress: root.progress
+            entryKind: "comic"
+            seriesId: root.vaultId
+            seriesTitle: root.title
+            chapterId: root.archivePath
+            chapterLabel: root.title
+            chapters: shell.chapters
+            leftToRight: root.leftToRight
+            from: root.from
+            onBackRequested: root.backRequested()
+            onMinimizeRequested: root.minimizeRequested()
+            onFullscreenRequested: root.fullscreenRequested()
+        }
     }
 }

@@ -4989,8 +4989,9 @@ Window {
             win.openComicSession(title, r.cinematic ? r.seriesId : entry.id || "", r.chapterId || "", "tankoban", r.cinematic === true)
         } else if (entry.kind === "manga" || entry.kind === "comic") {
             // Loose Vault comics save the archive as chapterId; they have no series page.
-            if (/^(vault:|vault-file:)/.test(String(entry.id || "")))
-                win.openVaultComic(r.path || r.chapterId || "", entry.id, title)
+            const comicId = r.cinematic ? r.seriesId : entry.id
+            if (/^(vault:|vault-file:)/.test(String(comicId || "")))
+                win.openVaultComic(r.path || r.chapterId || "", comicId, title, r.cinematic === true)
             else win.openComicSession(title, r.cinematic ? r.seriesId : entry.id || "", r.chapterId || "", "", r.cinematic === true)
         } else if (entry.kind === "book") {
             const book = BiblioApi.bookForRoute(r.book, entry)
@@ -5621,12 +5622,21 @@ Window {
     }
     // A loose local comic has no series page — open it in the standalone Vault reader host
     // (vaultComicLayer) as a taskbar comic session keyed to its content id.
-    function openVaultComic(path, vaultId, title) {
+    function openVaultComic(path, vaultId, title, cinematic, page, leftToRight) {
         if (!path) return
-        Sessions.openOrSwitch({
-            "appType": "tankoban", "contentKind": "comic", "title": title || "Comic",
-            "target": { "vaultPath": path, "id": vaultId || ("vault-file:" + path), "title": title || "" }
+        const target = { vaultPath: path, id: vaultId || ("vault-file:" + path), title: title || "Comic" }
+        if (cinematic === true) Object.assign(target, {
+            cinematic: true, showKey: "cinematic:" + target.id, leftToRight: leftToRight !== false
         })
+        // Only a direct handoff overrides the player's saved page. Session
+        // switches and Continue pick up where playback stopped.
+        vaultComicLayer.handoff = page > 0 ? { id: path, page: page } : null
+        try {
+            Sessions.openOrSwitch({
+                appType: "tankoban", contentKind: "comic", target: target,
+                title: (cinematic === true ? qsTr("Cinematic Reading") + " · " : "") + target.title
+            })
+        } finally { vaultComicLayer.handoff = null }
     }
     function showLocalRejection(r) {
         var msg = "Can't open this file."
@@ -5881,14 +5891,9 @@ Window {
             if (t.vaultPath && String(t.vaultPath).length) {
                 // a loose local comic (Vault): no series page — mount the standalone reader
                 // host with the injected VaultPageStore (execution plan Slice 8).
-                vaultComicLayer.archivePath = t.vaultPath
-                vaultComicLayer.vaultId = t.id || ""
-                vaultComicLayer.title = t.title || rec.title || "Comic"
-                if (vaultComicLayer.active && vaultComicLayer.item) {
-                    vaultComicLayer.item.vaultId = t.id || ""
-                    vaultComicLayer.item.title = vaultComicLayer.title
-                    vaultComicLayer.item.archivePath = t.vaultPath
-                } else vaultComicLayer.active = true
+                vaultComicLayer.comic = t
+                if (vaultComicLayer.active && vaultComicLayer.item) vaultComicLayer.showArchive()
+                else vaultComicLayer.active = true
                 return
             }
             if (t.seriesPage && Comics.statusOf(t.chapterId)?.state !== "done") {
@@ -7903,16 +7908,24 @@ Window {
         z: 57
         active: false
         visible: active
-        property string archivePath: ""
-        property string vaultId: ""
-        property string title: "Comic"
+        property var comic: ({})
+        property var handoff: null
         source: "comicreader/VaultComicReader.qml"
-        onLoaded: {
+        function showArchive() {
             // archivePath opens the reader synchronously. Supply its progress key
             // first so the first load can restore the saved page.
-            item.vaultId = vaultComicLayer.vaultId
-            item.title = vaultComicLayer.title
-            item.archivePath = vaultComicLayer.archivePath
+            item.vaultId = comic.id || ""
+            item.title = comic.title || "Comic"
+            item.leftToRight = comic.leftToRight !== false
+            item.from = handoff
+            item.cinematic = comic.cinematic === true
+            item.archivePath = comic.vaultPath
+        }
+        onLoaded: {
+            showArchive()
+            item.cinematicRequested.connect(function(page, leftToRight) {
+                win.openVaultComic(comic.vaultPath, comic.id, comic.title, true, page, leftToRight)
+            })
             item.minimizeRequested.connect(win.minimizeVaultComic)
             item.closeRequested.connect(win.closeVaultComic)
             item.backRequested.connect(win.closeVaultComic)

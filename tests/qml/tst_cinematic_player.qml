@@ -11,6 +11,7 @@ TestCase {
 
     QtObject {
         id: engine
+        readonly property bool available: true
         property int ticket: 0
         property var closed: []
         property int focus: -1
@@ -190,6 +191,40 @@ TestCase {
     // Settings needs a name to save under.
     function initTestCase() { Qt.application.organization = "ColosseumTests"; Qt.application.name = "tst_cinematic_player" }
     function init() { history.last = null; history.kept = ({}); engine.closed = [] }
+    function test_vault_handoff_and_resume_keep_the_archive_identity() {
+        const host = Qt.createComponent("../../qml/comicreader/VaultComicReader.qml")
+        compare(host.status, Component.Ready, host.errorString())
+        const props = {archivePath: "loose.cbz", vaultId: "vault:fixture", title: "Loose",
+                       pages: files, progress: history, cinematicCore: engine,
+                       cinematic: true, leftToRight: false, width: width, height: height}
+        history.kept = {resume: {chapterId: props.archivePath, page: 2}}
+        const vault = createTemporaryObject(host, test, Object.assign({}, props, {
+            from: {id: props.archivePath, page: 3}
+        }))
+        verify(vault)
+        const p = findChild(vault, "vaultCinematicPlayer")
+        verify(p)
+        compare(engine.focus, 2)
+        verify(!engine.leftToRight)
+        compare(history.asked, "cinematic:vault:fixture")
+        engine.opened(spreads)
+        for (let i = 0; i < 4; ++i) engine.pageReady(i, panels)
+        p.opening = 0
+        p.playing = false
+        p.record()
+        compare(history.last.kind, "comic")
+        compare(history.last.id, "cinematic:vault:fixture")
+        compare(history.last.resume.chapterId, "loose.cbz")
+        compare(history.last.resume.seriesId, "vault:fixture")
+        verify(history.last.resume.cinematic)
+        p.choosing = true
+        vault.requestEscape()
+        verify(!p.choosing)
+        vault.destroy()
+        wait(0)
+        verify(createTemporaryObject(host, test, props))
+        compare(engine.focus, 1)
+    }
     function start() {
         const p = createTemporaryObject(player, test)
         engine.opened(spreads)
