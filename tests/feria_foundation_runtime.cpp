@@ -700,7 +700,8 @@ if (navigator.mediaSession && window.MediaMetadata) {
                     } else if (path == "/storage-worker.js") {
                         mime = "application/javascript";
                         body = "self.addEventListener('install', e => e.waitUntil(self.skipWaiting()))";
-                    } else if (path == "/focus-video" || path == "/private-clip" || path == "/floating-navigation") {
+                    } else if (path == "/focus-video" || path == "/focus-video-shadow"
+                               || path == "/private-clip" || path == "/floating-navigation") {
                         body = FeriaFixtures::silentVideo();
                     } else if (path == "/browser-icon.png") {
                         mime = "image/png";

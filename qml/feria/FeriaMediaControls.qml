@@ -77,6 +77,7 @@ Dialog {
             }
             const data = {space:id, mediaKey:owner.key, title:page.title || page.siteOrigin,
                 origin:page.siteOrigin, kind:sample.kind, position:sample.position, duration:sample.duration,
+                live:sample.live, windowStart:sample.windowStart,
                 playing:sample.playing, muted:sample.muted, speed:sample.speed, volume:sample.volume,
                 repeating:sample.loop, seekable:sample.seekable, denied:sample.denied,
                 canFrame:!!sample.video && page.providerId === "browser",
@@ -296,7 +297,9 @@ Dialog {
                         Layout.fillWidth: true
                         spacing: 10
                         LabelText {
-                            text: seek.fmtTime(seek.shownPos)
+                            text: row.model.live && row.model.seekable ? "−" + seek.behindLive
+                                : seek.fmtTime(seek.shownPos)
+                            visible: !row.model.live || row.model.seekable
                             color: theme.ink
                         }
                         Colosseum.PlaybackSeekBar {
@@ -304,16 +307,44 @@ Dialog {
                             objectName: "feriaMediaSeek_" + row.index
                             Layout.fillWidth: true
                             enabled: row.model.seekable
+                            // Hold the original time axis during a drag. A later
+                            // poll may advance the start or change the span.
+                            property real dragStart: 0
+                            property real dragDuration: 0
+                            readonly property string behindLive: fmtTime(Math.max(0, dur - shownPos))
+                            onSeekingChanged: if (seeking) {
+                                dragStart = row.model.windowStart
+                                dragDuration = row.model.duration
+                            }
+                            onEnabledChanged: if (!enabled) seeking = false
+                            Accessible.name: row.model.live ? "Seek live stream" : "Seek"
+                            Accessible.description: row.model.live && enabled
+                                ? behindLive + " behind live. " + fmtTime(dur) + " available." : ""
+                            Accessible.onIncreaseAction: if (seek.enabled) seek.session.seekRelative(10)
+                            Accessible.onDecreaseAction: if (seek.enabled) seek.session.seekRelative(-10)
                             session: QtObject {
-                                readonly property real duration: row.model.duration
+                                readonly property real duration: seek.seeking ? seek.dragDuration : row.model.duration
                                 readonly property real position: row.model.position
                                 readonly property real bufferedSeconds: row.model.bufferEnd
                                 readonly property var chapters: []
-                                function seekExact(seconds) { row.send("seek", seconds) }
-                                function seekRelative(delta) { seekExact(position + delta) }
+                                function seekExact(seconds) {
+                                    if (row.model.live && seconds >= duration) row.send("live")
+                                    else row.send("seek", (seek.seeking ? seek.dragStart : row.model.windowStart) + seconds)
+                                }
+                                function seekRelative(delta) { row.send("skip", delta) }
                             }
                         }
-                        LabelText { text: row.model.duration ? seek.fmtTime(row.model.duration) : "Live" }
+                        LabelText {
+                            visible: !row.model.live || !row.model.seekable
+                            text: row.model.live ? "Live" : seek.fmtTime(row.model.duration)
+                        }
+                        Action {
+                            objectName: "feriaMediaLive_" + row.index
+                            visible: row.model.live && row.model.seekable
+                            text: "Live"
+                            Accessible.name: "Jump to live"
+                            onClicked: row.send("live")
+                        }
                     }
                     RowLayout {
                         Layout.fillWidth: true

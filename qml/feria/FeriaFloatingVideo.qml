@@ -94,7 +94,7 @@ Item {
     }
     function toggle() { send(playing ? "pause" : "play", 0) }
     function skip(delta) {
-        if (ready && frame.seekable) send("seek", frame.position + delta)
+        if (ready && frame.seekable) send("skip", delta)
     }
     readonly property bool monitoring: active && hostWindow.visible && hostWindow.visibility !== Window.Minimized
     onMonitoringChanged: {

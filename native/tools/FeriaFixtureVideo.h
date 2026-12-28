@@ -17,6 +17,11 @@ inline QByteArray silentVideo()
  style="display:block;position:absolute;left:98px;top:88px"></video>
 <script>
 const movie = document.querySelector("video")
+if (location.pathname === "/focus-video-shadow") {
+    const outer = document.body.appendChild(document.createElement("div")).attachShadow({mode:"open"})
+    const inner = outer.appendChild(document.createElement("section")).attachShadow({mode:"open"})
+    inner.appendChild(movie)
+}
 const caption = movie.addTextTrack("captions","English","en")
 caption.addCue(new VTTCue(0, 2, "A white rectangle on green"))
 caption.mode = "disabled"

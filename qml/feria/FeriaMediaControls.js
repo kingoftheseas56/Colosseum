@@ -9,7 +9,7 @@ var transport = `(function(action, key, value) {
     const keyboard = action.startsWith("key-")
     if (keyboard && (self !== top || document.visibilityState !== 'visible')) return null
     const ledger = globalThis.__feriaControls || (globalThis.__feriaControls = {
-        serial: 0, items: new WeakMap()
+        serial: 0, items: new WeakMap(), targets: new Map()
     })
     function remember(m) {
         let record = ledger.items.get(m)
@@ -21,40 +21,97 @@ var transport = `(function(action, key, value) {
         }
         return record
     }
-    let selected = null
-    let highest = -1
-    // Address the main document only. Never cross frames or expose a URL,
-    // a media stream, cue text or the contents of a player to the host.
-    for (const media of document.querySelectorAll('video, audio')) {
-        if (!media.isConnected || media.error || !media.readyState || !media.currentSrc || media.srcObject) continue
-        if (action !== 'read' && (!keyboard || key)) {
-            if (remember(media).key === key) { selected = media; break }
-            continue
+    function available(media) {
+        return media?.isConnected && !media.error && media.readyState && media.currentSrc && !media.srcObject
+    }
+    // Both discovery and subsequent commands stay inside the top document's
+    // open trees. Check the whole hit path: an overlay can cover a shadow host.
+    function reachable(node, point) {
+        for (let depth = 0; depth <= 5; ++depth) {
+            const root = node.getRootNode()
+            if (point && root.elementFromPoint?.(point.x, point.y) !== node) return false
+            if (root === document) return true
+            if (root.host?.shadowRoot !== root) return false
+            node = root.host
         }
+        return false
+    }
+    let m = null
+    let highest = -1
+    function consider(media) {
+        if (!available(media)) return
         let score = (media.paused ? 0 : 8) + (media.currentTime > 0 && !media.ended ? 4 : 0)
             + (media.controls ? 2 : 0) + (media.clientWidth && media.clientHeight ? 1 : 0)
         if (keyboard) {
-            if (media.paused && !media.controls && !media.played.length) continue
+            if (media.paused && !media.controls && !media.played.length) return
             if (!media.paused) score += media.muted || !media.volume ? 16 : 32
             if (ledger.lastKey && ledger.items.get(media)?.key === ledger.lastKey) score += 8
         }
-        if (score > 0 && score > highest) { selected = media; highest = score }
+        if (score > 0 && score > highest) { m = media; highest = score }
     }
-    if (!selected) return null
-    const m = selected
+    // One budget across all open roots, without enumerating every DOM node.
+    // A keyed action (including the floating view's timer) never walks the DOM.
+    let remaining = 4096
+    function visit(root, depth) {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT)
+        let node
+        while (remaining > 0 && (node = walker.nextNode())) {
+            --remaining
+            if (node.tagName === 'VIDEO' || node.tagName === 'AUDIO') consider(node)
+            else if (depth < 5 && node.shadowRoot) visit(node.shadowRoot, depth + 1)
+        }
+    }
+    if (key) {
+        m = ledger.targets.get(key)?.deref()
+        if (!available(m) || !reachable(m) || remember(m).key !== key) return null
+    } else {
+        if (!keyboard && action !== 'read') return null
+        visit(document, 0)
+        // Preserve the document's native media lookup on long pages even
+        // when the bounded shadow-root search stopped before the player.
+        if (!remaining) {
+            for (const media of document.querySelectorAll('video,audio')) consider(media)
+        }
+        if (!m) return null
+    }
     const record = remember(m)
-    const duration = Number.isFinite(m.duration) ? m.duration : 0
-    const seekable = duration > 0 && m.seekable.length > 0
+    if (!ledger.targets.has(record.key)) {
+        if (ledger.targets.size >= 16) ledger.targets.delete(ledger.targets.keys().next().value)
+        ledger.targets.set(record.key, new WeakRef(m))
+    }
+    // The slider is relative to the live window. Commands carry absolute media
+    // times and always consult a fresh snapshot, even while that window slides.
+    const live = m.duration === Infinity
+    const ranges = m.seekable
+    const first = ranges.length ? ranges.start(0) : 0
+    const last = ranges.length ? ranges.end(ranges.length - 1) : 0
+    const seekable = (live || m.duration > 0) && Number.isFinite(first) && Number.isFinite(last) && last > first
+    const windowStart = live && seekable ? first : 0
+    const duration = live ? (seekable ? last - first : 0) : Number.isFinite(m.duration) ? m.duration : 0
+    function offset(time) {
+        return Number.isFinite(time) ? Math.max(0, Math.min(duration, time - windowStart)) : 0
+    }
+    // TimeRanges is sorted and disjoint. Skips cross gaps in the requested
+    // direction; dragging to a gap chooses its nearer boundary.
+    function destination(time, direction) {
+        if (time <= first) return first
+        if (time >= last) return last
+        let lo = 0, hi = ranges.length - 1
+        while (lo < hi) {
+            const mid = Math.floor((lo + hi) / 2)
+            if (ranges.end(mid) < time) lo = mid + 1
+            else hi = mid
+        }
+        const next = ranges.start(lo)
+        if (time >= next) return time
+        const previous = ranges.end(lo - 1)
+        return direction > 0 || (!direction && next - time < time - previous) ? next : previous
+    }
     if (keyboard) {
         action = action.substring(4)
         if (!key) key = record.key
         ledger.lastKey = record.key
         if (action === 'toggle') action = m.paused ? 'play' : 'pause'
-        if (action === 'skip') {
-            if (!seekable) return null
-            value = m.currentTime + value
-            action = 'seek'
-        }
     }
     // Frame the existing page item only. The host gets a rectangle, never
     // pixels, a media URL or a separate player. Ignore protected media and
@@ -67,10 +124,10 @@ var transport = `(function(action, key, value) {
         const b = m.getBoundingClientRect()
         if (b.width < 96 || b.height < 54 || b.left < -0.5 || b.top < -0.5 ||
             b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5) return null
-        if (document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) !== m) return null
+        if (!reachable(m, {x:b.left + b.width / 2, y:b.top + b.height / 2})) return null
         return {key:record.key, x:b.left / innerWidth, y:b.top / innerHeight,
             width:b.width / innerWidth, height:b.height / innerHeight, playing:!m.paused,
-            denied:record.denied, position:m.currentTime, seekable:seekable}
+            denied:record.denied, seekable:seekable}
     }
     // Only expose labels and short-lived IDs. A playlist can replace or
     // reorder tracks at the same address while a menu is open.
@@ -99,7 +156,7 @@ var transport = `(function(action, key, value) {
             if (action === 'pause') m.pause()
             else if (action === 'stop') {
                 m.pause()
-                if (seekable) m.currentTime = m.seekable.start(0)
+                if (seekable) m.currentTime = first
             }
             else if (action === 'play') {
                 const promise = m.play()
@@ -116,18 +173,24 @@ var transport = `(function(action, key, value) {
                     else if (tracks[i].mode === 'showing') tracks[i].mode = 'disabled'
                 }
             }
-            else if (action === 'seek' && seekable && Number.isFinite(value)) {
-                m.currentTime = Math.max(0, Math.min(duration, value))
+            // A lost seek window does not invalidate the player. Return the
+            // latest state so the controls disable seeking without closing.
+            else if (action === 'live') {
+                if (live && seekable) m.currentTime = last
+            } else if (action === 'seek' && Number.isFinite(value)) {
+                if (seekable) m.currentTime = destination(value, 0)
+            } else if (action === 'skip' && Number.isFinite(value)) {
+                if (seekable) m.currentTime = destination(m.currentTime + value, value)
             } else return null
         } catch (_) {record.denied = true}
     }
     if (!m.paused) record.denied = false
     const quality = m.getVideoPlaybackQuality?.()
     let buffered = -1
-    const ranges = m.buffered
-    for (let i = 0; i < Math.min(128, ranges.length); ++i) {
-        if (ranges.start(i) <= m.currentTime && m.currentTime <= ranges.end(i)) {
-            buffered = ranges.end(i)
+    const cache = m.buffered
+    for (let i = 0; i < Math.min(128, cache.length); ++i) {
+        if (cache.start(i) <= m.currentTime && m.currentTime <= cache.end(i)) {
+            buffered = offset(cache.end(i))
             break
         }
     }
@@ -136,7 +199,7 @@ var transport = `(function(action, key, value) {
         buffered:buffered, width:m.videoWidth || 0, height:m.videoHeight || 0,
         frames:quality?.totalVideoFrames || 0, dropped:quality?.droppedVideoFrames || 0,
         playing:!m.paused, muted:m.muted, loop:m.loop, volume:m.volume, speed:m.playbackRate,
-        position:Number.isFinite(m.currentTime) ? m.currentTime : 0, duration:duration,
+        position:offset(m.currentTime), duration:duration, live:live, windowStart:windowStart,
         seekable:seekable, denied:record.denied}
 })`
 

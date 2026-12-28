@@ -3048,6 +3048,70 @@ Item {
                 }
             return true
         }
+        function test_openShadowVideo() {
+            const page = webPage("/focus-video-shadow")
+            tryCompare(page, "title", "Silent video playing", 15000)
+            verify(js(page, "!document.querySelector('video') && movie.getRootNode().host.getRootNode().host.isConnected"))
+            keyClick(Qt.Key_MediaPause)
+            tryCompare(page, "title", "Silent video paused")
+            keyClick(Qt.Key_MediaPlay)
+            tryCompare(page, "title", "Silent video playing")
+            const win = videoWindow(page)
+            tryVerify(() => greenPlayer(win), 6000)
+            verify(js(page, `(() => {
+                const cover = movie.getRootNode().appendChild(document.createElement('div'))
+                cover.style = 'position:fixed;inset:0;background:black;z-index:9'
+                return true
+            })()`))
+            tryCompare(win, "videoFocused", false, 6000)
+            verify(win.command("attach"))
+            tryVerify(() => page === deck.activeBrowser && page.enabled)
+        }
+        function test_liveMediaWindow() {
+            const page = webPage("/focus-video")
+            sampleVideo(page)
+            // Build a DVR timeline from the same two-second silent VP8 clip.
+            // No remote stream or wall-clock fixture is needed.
+            verify(js(page, `(() => {
+                movie.pause()
+                movie.loop = false
+                movie.controls = true
+                const live = new MediaSource()
+                live.addEventListener('sourceopen', () => {
+                    const track = live.addSourceBuffer('video/webm; codecs="vp8"')
+                    track.mode = 'sequence'
+                    let repeats = 10
+                    track.addEventListener('updateend', () => {
+                        if (--repeats > 0) { track.appendBuffer(bytes); return }
+                        live.duration = Infinity
+                        live.setLiveSeekableRange(0, 20)
+                        movie.currentTime = 4
+                    })
+                    track.appendBuffer(bytes)
+                }, {once:true})
+                movie.src = URL.createObjectURL(live)
+                return true
+            })()`))
+            tryVerify(() => js(page, "movie.readyState >= 2 && movie.duration === Infinity && movie.seekable.end(0) >= 19 && Math.abs(movie.currentTime - 4)<0.1"), 15000)
+            keyClick(Qt.Key_M, Qt.ControlModifier | Qt.AltModifier)
+            const panel = findChild(host(), "feriaMediaControls")
+            tryCompare(panel, "opened", true)
+            const action = name => findChild(panel.contentItem, "feriaMedia" + name + "_0")
+            tryVerify(() => action("Live")?.visible && action("Seek")?.enabled, 10000)
+            const seek = action("Seek")
+            tryVerify(() => seek.dur >= 19 && Math.abs(seek.shownPos - 4) < 0.2)
+            shot("media-live")
+            resize(490, 410)
+            tryVerify(() => action("Live").visible && action("Live").mapToItem(stage, action("Live").width, 0).x <= stage.width)
+            shot("media-live-small")
+            seek.forceActiveFocus()
+            keyClick(Qt.Key_Right)
+            tryVerify(() => js(page, "movie.currentTime > 8 && movie.currentTime < 19"))
+            mouseClick(action("Live"))
+            tryVerify(() => js(page, "movie.currentTime >= 19"))
+            panel.close()
+            tryCompare(panel, "visible", false)
+        }
         function test_focusVideo() {
             const page = webPage("/focus-video")
             const id = Sessions.activeId
