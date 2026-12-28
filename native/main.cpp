@@ -549,7 +549,10 @@ int main(int argc, char *argv[]) {
         const auto fixture = cache.filePath(check == QStringLiteral("--check-cinematic")
                                              ? QStringLiteral("cinematic-page.png") : QStringLiteral("speech.epub"));
         if (!QFileInfo(fixture).isFile() || QFileInfo(fixture).isSymLink()
-            || QFileInfo(fixture) != QFileInfo(app.arguments().value(2))) return 2;
+            || QFileInfo(fixture) != QFileInfo(app.arguments().value(2))) {
+            qWarning("Package check requires a staged fixture in the app cache");
+            return 2;
+        }
     }
 #endif
     // Hosted Android tests translate ARM64 instructions on an x86 emulator.
@@ -596,7 +599,10 @@ int main(int argc, char *argv[]) {
     if (app.arguments().value(1) == QStringLiteral("--check-read-along")) {
         const auto epub = app.arguments().value(2);
         const auto port = app.arguments().value(3).toUShort();
-        if (app.arguments().size() != 4 || !QFileInfo(epub).isFile() || !port) return 2;
+        if (app.arguments().size() != 4 || !QFileInfo(epub).isFile() || !port) {
+            qWarning("Read Along: expected a local EPUB and tracker port");
+            return 2;
+        }
         // Only the public speech fixture in tests/installer/packaged_media.py.
         // The installed app must launch its own child and find the recording.
 #ifdef Q_OS_ANDROID
@@ -606,8 +612,18 @@ int main(int argc, char *argv[]) {
 #endif
         // The ZIP and the mounted DMG are tested on the same machine. Each
         // installation must fetch the recording from its own test peer.
-        QTemporaryDir checkCache;
-        if (!checkCache.isValid()) return 2;
+        // Android apps can write to their own cache even when the system's
+        // temporary directory is inaccessible to the application UID.
+        const QDir root(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
+        if (!root.mkpath(QStringLiteral("."))) {
+            qWarning("Read Along: could not prepare the app cache");
+            return 2;
+        }
+        QTemporaryDir checkCache(root.filePath(QStringLiteral("read-along-check-XXXXXX")));
+        if (!checkCache.isValid()) {
+            qWarning() << "Read Along: could not isolate the stream cache" << checkCache.errorString();
+            return 2;
+        }
         StreamServer stream(0, nullptr, checkCache.path());
         AudiobookStream recordings(&stream, QStringLiteral(":/check/recordings.json"));
         LiveNarration live(&app);
