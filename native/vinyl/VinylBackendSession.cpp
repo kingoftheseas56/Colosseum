@@ -269,11 +269,23 @@ std::optional<QueueOccurrence> VinylBackendSession::occurrence(const QVariantMap
     auto parsed=QueueOccurrence::createLocal(*id.value,row.value("trackId").toString(),mapping);
     return parsed.ok()?parsed.value:std::nullopt;
 }
+// A reference is local to this batch. Expand it before the usual occurrence
+// validation so neither the live queue nor durable checkpoints store row offsets.
+static QVariantMap queueInputRow(const QVariantList &input, int index) {
+    auto row=input.at(index).toMap();
+    if(row.contains("editionRow")) {
+        bool ok=false;
+        const int first=row.take("editionRow").toInt(&ok);
+        if(!ok||first<0||first>=index||row.contains("edition"))return {};
+        row.insert("edition",input.at(first).toMap().value("edition"));
+    }
+    return row;
+}
 bool VinylBackendSession::replaceRows(const QVariantList &input,int index,bool shuffle) {
     if(m_shutdown||!m_profileActive||input.size()>10000||index< -1||index>=input.size())return false;
     VinylQueue queue;QHash<QString,QVariantMap> metadata;
-    for(const auto &value:input) {
-        auto row=value.toMap();row["queueId"]="queue:"+QUuid::createUuid().toString(QUuid::WithoutBraces);
+    for(int i=0;i<input.size();++i) {
+        auto row=queueInputRow(input,i);row["queueId"]="queue:"+QUuid::createUuid().toString(QUuid::WithoutBraces);
         auto item=occurrence(row);if(!item||!queue.append(*item).ok)return false;
         metadata.insert(item->occurrenceId().value(),row);
     }
@@ -291,8 +303,8 @@ bool VinylBackendSession::replaceRows(const QVariantList &input,int index,bool s
 bool VinylBackendSession::appendRows(const QVariantList &input,bool playNext) {
     if(m_shutdown||!m_profileActive||input.isEmpty()||input.size()+m_backend->queue.size()>10000)return false;
     QVector<QueueOccurrence> items;QHash<QString,QVariantMap> metadata;
-    for(const auto &value:input) {
-        auto row=value.toMap();row["queueId"]="queue:"+QUuid::createUuid().toString(QUuid::WithoutBraces);
+    for(int i=0;i<input.size();++i) {
+        auto row=queueInputRow(input,i);row["queueId"]="queue:"+QUuid::createUuid().toString(QUuid::WithoutBraces);
         auto item=occurrence(row);if(!item)return false;
         items.append(*item);metadata.insert(item->occurrenceId().value(),row);
     }
@@ -1247,7 +1259,16 @@ QVariantMap VinylBackendSession::checkpoint() const {
         m_backend->coordinator.pendingInput()->occurrenceId,m_backend->coordinator.pendingInput()->playWhenReady};
     auto captured=VinylSessionPersistence::capture(*profile.value,m_backend->queue,m_backend->session,intent);
     if(!captured.ok())return {};
-    // Editions are stored once, preserving the host's compact checkpoint shape.
+    auto result=projectRows(false);
+    result.insert(QVariantMap{{"version",3},{"backendState",QString::fromUtf8(*captured.value)},
+        {"repeatMode",m_repeat},{"shuffleEnabled",m_shuffleEnabled},
+        {"position",position()},{"duration",m_duration},
+        {"lastPlaybackAtMs",m_lastPlaybackAtMs},{"radioContext",m_radioContext}});
+    return result;
+}
+QVariantMap VinylBackendSession::projectRows(bool keepTrack) const {
+    // Send an edition once, both to the live QML queue and to disk. Live
+    // tracks can carry extra fields. Checkpoints reconstruct them on restore.
     QVariantList compact,editions;QHash<QString,QList<int>> editionKeys;
     for(const auto &value:rows()) {
         auto row=value.toMap();const auto edition=row.take("edition").toMap();
@@ -1255,12 +1276,10 @@ QVariantMap VinylBackendSession::checkpoint() const {
         for(int candidate:editionKeys.value(editionId))
             if(editions[candidate].toMap()==edition){key=candidate;break;}
         if(key<0){key=editions.size();editions.append(edition);editionKeys[editionId].append(key);}
-        row.remove("track");row["editionKey"]=key;compact.append(row);
+        if(!keepTrack)row.remove("track");
+        row["editionKey"]=key;compact.append(row);
     }
-    return {{"version",3},{"backendState",QString::fromUtf8(*captured.value)},
-        {"rows",compact},{"editionTable",editions},{"repeatMode",m_repeat},{"shuffleEnabled",m_shuffleEnabled},
-        {"position",position()},{"duration",m_duration},
-        {"lastPlaybackAtMs",m_lastPlaybackAtMs},{"radioContext",m_radioContext}};
+    return {{"rows",compact},{"editionTable",editions}};
 }
 bool VinylBackendSession::inspectCheckpoint(const QVariantMap &checkpoint,QVariantList *decodedRows,QString *activeId) const {
     if(m_shutdown||!m_profileActive||checkpoint.value("version").toInt()!=3)return false;

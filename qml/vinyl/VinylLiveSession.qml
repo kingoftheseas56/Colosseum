@@ -83,7 +83,15 @@ Item {
         next[data.videoId]=album && typeof album.name==="string" && album.name.length ? {name:album.name,browseId:String(album.browseId || "")} : {};
         songAlbums=next;songAlbumRevision++;applyAlbumCorrection(data.videoId);
     }
-    readonly property var queue: backend.rows
+    readonly property var queue: {
+        const batch=backend.queueProjection;
+        const editions=Array.from(batch.editionTable);
+        return batch.rows.map(row=>{
+            const full=Object.assign({},row,{edition:editions[row.editionKey]});
+            delete full.editionKey;
+            return full;
+        });
+    }
     readonly property int queueIndex: backend.activeIndex
     readonly property bool canPrevious: queueIndex>0 || (queueIndex>=0 && repeatMode==="all")
     readonly property bool canNext: (queueIndex>=0 && queueIndex+1<queue.length) || (queueIndex>=0 && repeatMode==="all")
@@ -352,7 +360,7 @@ Item {
         if(!personalEnabled || !rows || !rows.length)return false;
         manualPlaybackStarted();
         snapshot();cancelQueueRequest();refreshSource();
-        var ok=backend.replaceRows(rows,index===undefined ? 0 : index,!!shuffleOrder);snapshot();return ok;
+        var ok=backend.replaceRows(rowsForBackend(rows),index===undefined ? 0 : index,!!shuffleOrder);snapshot();return ok;
     }
     function createPlaylistFromSongs(title,songs,artistId) {
         var rows=[];
@@ -971,6 +979,24 @@ Item {
             title:t.title,artist:t.artist,seconds:t.seconds,cover:e.cover,track:t,edition:e};
     }
     function editionRows(e) {var rows=[];e.discs.forEach((d,di)=>d.forEach((t,i)=>rows.push(rowFor(e,di,i))));return rows;}
+    // QVariantList converts each JS object independently. A large album would cross
+    // the boundary in full once per song. Only share the very same edition object,
+    // since a queued copy and a newer release can have the same ID.
+    function rowsForBackend(rows) {
+        if(rows.length < 2) return rows;
+        const first=new Map();
+        return rows.map((row,index)=>{
+            if(!row || !row.edition) return row;
+            if(!first.has(row.edition)) {
+                first.set(row.edition,index);
+                return row;
+            }
+            const compact=Object.assign({},row);
+            compact.editionRow=first.get(row.edition);
+            delete compact.edition;
+            return compact;
+        });
+    }
     function playableRows(rows) {return rows.filter(r=>r && r.track && r.track.available!==false);}
     function albumTrackRow(album,index,editionId) {
         album=albumData(album);
@@ -1128,7 +1154,7 @@ Item {
         if(at<0){browseError="This song is unavailable.";return;}
         if(rows.length>10000){browseError="This collection exceeds the queue limit.";return;}
         if(startWithVideo === true) rows[at].startWithVideo = true;
-        manualPlaybackStarted();snapshot();cancelQueueRequest();refreshSource(rows);browseError="";backend.replaceRows(rows,at,false);snapshot();
+        manualPlaybackStarted();snapshot();cancelQueueRequest();refreshSource(rows);browseError="";backend.replaceRows(rowsForBackend(rows),at,false);snapshot();
     }
     function shuffleAlbum(album) {album=albumData(album);if(!validAlbum(album)) return;if(album.type==="Playlist"&&album.complete!==true){playCatalogueAlbum(album.id,true);return;}playSongs(editionRows(normalize(album)).map(r=>({album:album,track:r.track})),true);}
     function playSongs(songs,shuffleOrder) {
@@ -1137,7 +1163,7 @@ Item {
         if(songs.length>10000){browseError="This collection exceeds the queue limit.";return;}
         var rows=rowsForSongs(songs);
         if(!rows.length){browseError="No available songs could be played.";return;}
-        manualPlaybackStarted();snapshot();cancelQueueRequest();refreshSource(rows);browseError="";backend.replaceRows(rows,0,!!shuffleOrder);snapshot();
+        manualPlaybackStarted();snapshot();cancelQueueRequest();refreshSource(rows);browseError="";backend.replaceRows(rowsForBackend(rows),0,!!shuffleOrder);snapshot();
     }
     // Keep ownership and the original checkpoint together until this trailer ends
     // or a new playback choice replaces it.
@@ -1200,7 +1226,7 @@ Item {
             manualPlaybackStarted();snapshot();cancelQueueRequest();
         }
         refreshSource(rows);browseError="";
-        if(backend.replaceRows(rows,at,false)) {
+        if(backend.replaceRows(rowsForBackend(rows),at,false)) {
             snapshot();
             return true;
         }
@@ -1236,7 +1262,7 @@ Item {
         if(!rows.length || !Number.isInteger(index) || index<0 || index>=rows.length)return false;
         if(!context || context.kind!=="artist-radio")manualPlaybackStarted();
         snapshot();cancelQueueRequest();refreshSource(rows);browseError="";
-        if(!backend.replaceRows(rows,index,!!shuffleOrder))return false;
+        if(!backend.replaceRows(rowsForBackend(rows),index,!!shuffleOrder))return false;
         backend.radioContext=context || {};snapshot();return true;
     }
     function appendHomeSongs(songs,radio) {
@@ -1265,7 +1291,7 @@ Item {
             playCatalogueAlbum(album.id,shuffleOrder,shuffleOrder ? undefined : allRows.indexOf(chosen),shuffleOrder ? "" : chosen.trackId);return;
         }
         snapshot();cancelQueueRequest();refreshSource();
-        manualPlaybackStarted();browseError="";backend.replaceRows(rows,selected,!!shuffleOrder);snapshot();
+        manualPlaybackStarted();browseError="";backend.replaceRows(rowsForBackend(rows),selected,!!shuffleOrder);snapshot();
     }
     function enqueueTrack(index,playNext) {
         if(shuttingDown || !profileActive) return;
@@ -1297,7 +1323,7 @@ Item {
     function appendRows(rows,playNext) {
         restoreMusicBeforeQueueEdit();
         if(rows.length>Math.max(0,10000-queue.length)){browseError="The queue is full. Remove some tracks and try again.";return false;}
-        if(!backend.appendRows(rows,playNext)){browseError="The tracks could not be queued.";return false;}
+        if(!backend.appendRows(rowsForBackend(rows),playNext)){browseError="The tracks could not be queued.";return false;}
         browseError="";refreshSource();snapshot();return true;
     }
     function playQueue(index,skipSnapshot) {

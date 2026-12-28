@@ -61,7 +61,7 @@ session.backend = {
   clearQueue() { assert.fail('closing a trailer must not clear the music queue'); }
 };
 vm.createContext(session);
-for (const name of ['beginUniverseTrailer', 'endUniverseTrailer', 'playArtistVideo', 'snapshot']) {
+for (const name of ['beginUniverseTrailer', 'endUniverseTrailer', 'playArtistVideo', 'rowsForBackend', 'snapshot']) {
   const start = liveSource.indexOf('    function ' + name + '(');
   assert.ok(start >= 0, 'missing Vinyl route ' + name);
   vm.runInContext(liveSource.slice(start, liveSource.indexOf('\n    }', start) + 6), session);

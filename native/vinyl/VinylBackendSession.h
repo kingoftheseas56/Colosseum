@@ -46,6 +46,7 @@ class VinylBackendSession : public QObject {
     Q_PROPERTY(QObject *preferences MEMBER m_preferences)
     Q_PROPERTY(QString profileScope READ profileScope WRITE setProfileScope NOTIFY profileScopeChanged)
     Q_PROPERTY(QVariantList rows READ rows NOTIFY queueChanged)
+    Q_PROPERTY(QVariantMap queueProjection READ queueProjection NOTIFY queueChanged)
     Q_PROPERTY(int activeIndex READ activeIndex NOTIFY queueChanged)
     Q_PROPERTY(QObject *player READ player NOTIFY stateChanged)
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
@@ -96,6 +97,7 @@ public:
     QString profileScope() const { return m_profile; }
     void setProfileScope(const QString &profile);
     QVariantList rows() const;
+    QVariantMap queueProjection() const { return projectRows(true); }
     int activeIndex() const;
     QObject *player() const;
     bool paused() const { return m_paused; }
@@ -238,6 +240,7 @@ private:
     void observeSeekRestart(const vinyl::PlaybackWorkToken &token,qint64 entry,double position,qint64 observedMs);
     QVariantMap activeRow() const;
     bool validRow(const QVariantMap &row) const;
+    QVariantMap projectRows(bool keepTrack) const;
     bool inspectCheckpoint(const QVariantMap &checkpoint,QVariantList *rows,QString *activeId) const;
     std::optional<vinyl::QueueOccurrence> occurrence(const QVariantMap &row) const;
     static qint64 monotonicMs();

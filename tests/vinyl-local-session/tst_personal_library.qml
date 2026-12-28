@@ -222,10 +222,13 @@ TestCase {
             signal searchFinished(string handle, string error)
             signal albumReady(string profileScope, var paths)
             signal albumFailed(string profileScope, string error)
+            signal changed()
             signal downloadedChanged()
+            property var activeRows: []
             property var downloadedRows: []
             property var marked: []          // markImported(paths) calls: the ledger's imported:true
             property var pending: []         // pendingImports(scope): ledger rows still imported:false
+            function activeDownloads() { return activeRows; }
             function downloadedAlbums() { return downloadedRows; }
             function markImported(paths) { marked = marked.concat([Array.from(paths)]); }
             function pendingImports(scope) { return pending; }
@@ -237,9 +240,27 @@ TestCase {
             function downloadAlbum(row, scope) {
                 picks = picks.concat([[row, scope]]);
                 if (!allowDownload) lastError = "Fixture refused the album.";
+                else {
+                    activeRows = [{id: row.infoHash, state: "downloading", ratio: 0.5}];
+                    changed();
+                }
                 return allowDownload;
             }
         }
+    }
+
+    function test_albumSourceStatePrefersTheActiveJob() {
+        const service = createTemporaryObject(albumTorrentsFixture, test);
+        world.albumTorrentService = service;
+        const hash = "abcd".repeat(10);
+        const row = {infoHash: hash.toUpperCase()};
+        compare(world.albumRowDownload(row), null);
+        service.downloadedRows = [{id: hash, availability: "ready"}];
+        service.downloadedChanged();
+        tryVerify(() => world.albumRowDownload(row)?.state === "done");
+        service.activeRows = [{id: hash, state: "downloading", ratio: 0.5}];
+        compare(world.albumRowDownload(row).state, "downloading");
+        compare(world.albumRowDownload(row).ratio, 0.5);
     }
 
     function test_albumTankorentOpensSourcesAndDownloadsPickedRow() {
@@ -266,13 +287,17 @@ TestCase {
         const row = findChild(sheet, "sourceRow_0");
         verify(row && waitForRendering(row));
         mouseClick(row);
-        tryCompare(world, "albumSourcesOpen", false);
+        tryVerify(() => row.download.state === "downloading");
+        verify(world.albumSourcesOpen, "Keep the row available to check progress or cancel.");
+        mouseClick(row);
         compare(service.picks.length, 1);
         compare(service.picks[0][0].infoHash, result.infoHash);
         compare(service.picks[0][1], world.session.profileScope);
         compare(service.picks[0][0].albumTitle, "Personal Test Album (Deluxe Edition)",
                 "the Downloads row is named after the album, not the torrent release");
         compare(service.picks[0][0].albumArtist, "Personal Test Artist");
+        sheet.hide();
+        tryCompare(world, "albumSourcesOpen", false);
         compare(service.cancelled, ["search-2"]);
         compare(world.page, "album");
         verify(world.session.notice === undefined, "Vinyl has no notice state: the dock pop and chip are the feedback");
@@ -399,7 +424,8 @@ TestCase {
         verify(!message || !message.visible, "Vinyl feeds the sheet no reason sentence");
         service.allowDownload = true;
         mouseClick(row);
-        tryCompare(world, "albumSourcesOpen", false);
+        tryVerify(() => row.download.state === "downloading");
+        verify(world.albumSourcesOpen);
         compare(service.picks.length, 2);
     }
 

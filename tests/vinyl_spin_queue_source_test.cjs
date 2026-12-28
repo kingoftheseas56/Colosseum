@@ -18,23 +18,33 @@ function install(ctx,source,names){
     for(const name of names)vm.runInContext(extract(source,name),ctx,{filename:name+".qml.js"});
 }
 let queue=[],index=-1,replacements=0,registered=[],calls=[],cancels=[],serial=0,occurrence=0,refuseRequest=false,events=[];
-function occurrenceRow(row){return {...row,queueId:"queue-"+(++occurrence)};}
+function occurrences(rows){
+    return Array.from(rows,(row,index)=>{
+        const {editionRow,...entry}=row;
+        if(editionRow!==undefined){
+            assert(editionRow>=0 && editionRow<index);
+            entry.edition=rows[editionRow].edition;
+            assert(entry.edition);
+        }
+        return {...entry,queueId:"queue-"+(++occurrence)};
+    });
+}
 const sessionCtx=vm.createContext({
     profileActive:true,shuttingDown:false,browseError:"",
     sourceState:"playing",
     creditGroups:()=>[],formatTime:String,
-    snapshot(){},manualPlaybackStarted(){},cancelQueueRequest(){},
+    snapshot(){},manualPlaybackStarted(){},cancelQueueRequest(){},universeTrailerPlayback:null,
     refreshSource(rows){registered=Array.from(rows || queue,r=>r.trackId);},
     backend:{
-        replaceRows(rows,at,shuffle){assert(!shuffle);queue=Array.from(rows,occurrenceRow);index=at;replacements++;events.push("play:"+queue[index].trackId);return true;},
-        appendRows(rows,playNext){assert(!playNext);queue.push(...Array.from(rows,occurrenceRow));return true;},
+        replaceRows(rows,at,shuffle){assert(!shuffle);queue=occurrences(rows);index=at;replacements++;events.push("play:"+queue[index].trackId);return true;},
+        appendRows(rows,playNext){assert(!playNext);queue.push(...occurrences(rows));return true;},
         moveQueue(from,to){const active=queue[index].queueId;queue.splice(to,0,queue.splice(from,1)[0]);index=queue.findIndex(row=>row.queueId===active);},
         next(delta){const at=index+delta;if(at>=0&&at<queue.length)index=at;},
         radioContext:{}
     }
 });
 Object.defineProperty(sessionCtx,"queue",{get:()=>queue});
-install(sessionCtx,sessionSource,["plainData","albumData","validAlbum","normalize","rowFor","editionRows","playableRows","albumTrackRow","albumEdition","trackRow","rowsForSongs","playHomeSongs","appendHomeSongs","appendRows","moveQueue","playAlbum","next"]);
+install(sessionCtx,sessionSource,["plainData","albumData","validAlbum","normalize","rowFor","editionRows","rowsForBackend","playableRows","albumTrackRow","albumEdition","trackRow","rowsForSongs","playHomeSongs","appendHomeSongs","appendRows","moveQueue","playAlbum","next","restoreMusicBeforeQueueEdit"]);
 const provider={
     request(lane,operation,value,options){events.push("lookup:"+value);if(refuseRequest)return -1;const id=++serial;calls.push({id,lane,operation,value,options});return id;},
     cancel(lane){cancels.push(lane);}

@@ -135,9 +135,29 @@ TestCase {
     function test_snapshotStoresEditionOnceForLargeQueue() {
         var a=album("large");a.tracks=[];for(var i=0;i<1000;++i) a.tracks.push({id:"track:"+i,title:"Track "+i,seconds:60});
         session.playSongs(a.tracks.map((t,i)=>({album:a,track:t,index:i})),false);session.snapshot();
+        compare(session.queue.length,1000);
+        verify(session.queue[0].edition===session.queue[999].edition);
+        compare(session.queue[999].track.id,"track:999");
         var resume=progress.recorded.resume;compare(resume.rows.length,1000);compare(resume.editionTable.length,1);
         verify(resume.rows.every(row=>row.edition===undefined && row.track===undefined));
         verify(JSON.stringify(resume).length<1000000);
+    }
+    function test_sharedEditionsPreserveOccurrencesAndDifferentSnapshots() {
+        const old=session.normalize(album("same","Original"));
+        const fresh=session.normalize(album("same","Revised"));
+        const row=session.rowFor(old,0,0);
+        verify(session.appendRows([row,session.rowFor(fresh,0,0),row],false));
+        compare(session.queue.length,3);
+        verify(session.queue[0].queueId!==session.queue[2].queueId);
+        verify(session.queue[0].edition===session.queue[2].edition);
+        compare(session.queue[1].edition.sourceAlbum.title,"Revised");
+        const saved=progress.recorded;
+        compare(saved.resume.editionTable.length,2);
+        session.clearQueue();session.restore(saved);
+        compare(session.queue[0].edition.sourceAlbum.title,"Original");
+        compare(session.queue[1].edition.sourceAlbum.title,"Revised");
+        compare(session.queue[2].edition.sourceAlbum.title,"Original");
+        verify(session.queue.every(r=>r.editionRow===undefined && r.editionKey===undefined));
     }
     function test_invalidResumeDoesNotMutateLiveSelection() {
         session.shownEdition=session.normalize(album("old"));session.playTrack(0);var id=session.playingTrack.id;
