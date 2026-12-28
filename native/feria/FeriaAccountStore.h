@@ -76,6 +76,12 @@ public:
     Q_INVOKABLE QVariantList searchBrowserBookmarks(const QString &query, int limit = 0,
                                                     bool includeNotes = false) const;
     Q_INVOKABLE QVariantList searchBrowserHistory(const QString &query) const;
+    // Bounded, address-input-only projection. Manager searches retain their
+    // original order and behavior. Exclusions are already emitted URLs.
+    Q_INVOKABLE QVariantList localAddressSuggestions(const QString &source, const QString &query,
+        int limit, const QStringList &excluded, bool rankHost, bool privateTab) const;
+    Q_INVOKABLE int addressSuggestionRank(const QString &query, const QString &url, bool rankHost) const;
+
     Q_INVOKABLE bool isBrowserBookmarked(const QString &url) const;
     Q_INVOKABLE QVariantMap browserBookmark(const QString &url) const;
     Q_INVOKABLE QVariantMap browserSiteWindow(int generation, const QString &url) const;
@@ -158,6 +164,13 @@ private:
     bool saveReadingPlace(Visit &visit, const QString &url, const QString &title);
     bool commit(const QVariantMap &state, bool rememberBookmarks = false);
     bool record(Visit &visit, const QVariantMap &sample, bool reading);
+    struct AddressRow {
+        QVariant value;
+        QString url, host, scheme, searchable;
+        bool reading = false;
+    };
+    static QList<AddressRow> addressRows(const QVariantList &values, bool bookmarks);
+    QList<AddressRow> m_addressBookmarks, m_addressHistory;
     QVariantMap m_state;
     QString m_path, m_error, m_legacyToken;
     QHash<QString, Visit> m_visits;

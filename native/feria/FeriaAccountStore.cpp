@@ -69,6 +69,39 @@ QVariantList matchingBrowserRows(const QVariantList &rows, const QString &query,
     return result;
 }
 
+struct HostQuery {
+    QString host, scheme;
+};
+HostQuery addressHostQuery(const QString &query, bool enabled) {
+    if (!enabled || query.size() > 260
+        || std::any_of(query.cbegin(), query.cend(), [](QChar c) { return c.unicode() > 127; })) return {};
+    static const QRegularExpression syntax(QStringLiteral("^(?:(https?)://)?([a-z0-9][a-z0-9.-]+)$"),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto m = syntax.match(query);
+    if (!m.hasMatch() || m.capturedLength() != query.size()) return {};
+    return {m.captured(2).toLower(), m.captured(1).toLower()};
+}
+
+bool safeAddressSuggestion(const QUrl &url) {
+    if (!url.isValid() || url.isEmpty() || !url.userInfo().isEmpty() || url.authority().contains(u'@')) return false;
+    // Persisted rows should already be sanitized. Open tabs and legacy rows
+    // may still carry credentials; don't reveal them in the suggestion UI.
+    for (const auto &section : {url.query(QUrl::FullyEncoded), url.fragment(QUrl::FullyEncoded)}) {
+        for (const auto &part : QUrlQuery(section).queryItems())
+            if (FeriaAddress::sensitiveBrowserKey(part.first)) return false;
+    }
+    return true;
+}
+
+int addressRank(const HostQuery &query, const QString &host, const QString &scheme) {
+    if (query.host.isEmpty()) return 2;
+    if (!query.scheme.isEmpty() && scheme != query.scheme) return -1;
+    if (scheme != "https" && scheme != "http") return 2;
+    if (host == query.host) return 0;
+    if (host.startsWith(query.host)) return 1;
+    return 2;
+}
+
 // One row per address, newest first: files written before visits were merged
 // by address can repeat one.
 QVariantList uniqueBrowserHistory(const QVariantList &rows) {
@@ -399,6 +432,8 @@ void FeriaAccountStore::setStoragePath(const QString &path) {
     // Profile observers may immediately save restore offers. Release our read
     // handle before their atomic replacement of this file, especially on Windows.
     file.close();
+    m_addressBookmarks = addressRows(browserBookmarks(), true);
+    m_addressHistory = addressRows(browserHistory(), false);
     emit browserBookmarksChanged();
     emit savedBrowserGroupsChanged();
     emit browserPreferencesChanged();
@@ -482,6 +517,70 @@ QVariantList FeriaAccountStore::searchBrowserBookmarks(const QString &query, int
 QVariantList FeriaAccountStore::searchBrowserHistory(const QString &query) const {
     return matchingBrowserRows(browserHistory(), query);
 }
+QList<FeriaAccountStore::AddressRow> FeriaAccountStore::addressRows(const QVariantList &values, bool bookmarks)
+{
+    QList<AddressRow> result;
+    result.reserve(values.size());
+    for (const auto &value : values) {
+        auto row = value.toMap();
+        const auto address = row.value("url").toString();
+        const QUrl url = FeriaAddress::fromDisplayedUrl(address);
+        if (!safeAddressSuggestion(url)) continue;
+        const auto host = QString::fromLatin1(QUrl::toAce(url.host())).toLower();
+        if (bookmarks) row.remove("note");
+        const auto text = row.value("title").toString() + u'\n' + row.value("folder").toString() + u'\n'
+            + address + u'\n' + QUrl::fromPercentEncoding(address.toUtf8());
+        result.append(AddressRow{row, address, host, url.scheme().toLower(), text, row.value("reading").toBool()});
+    }
+    return result;
+}
+
+int FeriaAccountStore::addressSuggestionRank(const QString &query, const QString &address, bool rankHost) const
+{
+    const auto url = FeriaAddress::fromDisplayedUrl(address);
+    if (!safeAddressSuggestion(url)) return -1;
+    return addressRank(addressHostQuery(query, rankHost), QString::fromLatin1(QUrl::toAce(url.host())).toLower(),
+                       url.scheme().toLower());
+}
+
+QVariantList FeriaAccountStore::localAddressSuggestions(const QString &source, const QString &query,
+    int limit, const QStringList &excluded, bool rankHost, bool privateTab) const
+{
+    if (limit <= 0 || limit > 6 || (source != "bookmarks" && source != "reading" && source != "history")
+        || (source == "history" && privateTab)) return {};
+    const auto &candidates = source == "history" ? m_addressHistory : m_addressBookmarks;
+    const auto hostQuery = addressHostQuery(query, rankHost);
+    const auto terms = query.simplified().split(u' ', Qt::SkipEmptyParts);
+    const QSet<QString> exclusions(excluded.cbegin(), excluded.cend());
+    QVariantList buckets[3];
+    QSet<QString> selected;
+    // At most six rows per rank. Once the exact bucket fills, no lower
+    // ranked candidate can displace it. Stable encounter order within ties.
+    for (const auto &row : candidates) {
+        if ((!row.reading && source == "reading") || exclusions.contains(row.url)) continue;
+        const int rank = addressRank(hostQuery, row.host, row.scheme);
+        if (rank < 0 || buckets[rank].size() >= limit || selected.contains(row.url)) continue;
+        if (!std::all_of(terms.cbegin(), terms.cend(), [&row](const QString &term) {
+                return row.searchable.contains(term, Qt::CaseInsensitive); })) continue;
+        selected.insert(row.url);
+        buckets[rank].append(row.value);
+        if (buckets[0].size() == limit || (hostQuery.host.isEmpty() && buckets[2].size() == limit)) break;
+    }
+    QVariantList result;
+    result.reserve(limit);
+    QSet<QString> seen = exclusions;
+    for (const auto &bucket : buckets) {
+        for (const auto &value : bucket) {
+            const auto url = value.toMap().value("url").toString();
+            if (seen.contains(url)) continue;
+            seen.insert(url);
+            result.append(value);
+            if (result.size() == limit) return result;
+        }
+    }
+    return result;
+}
+
 bool FeriaAccountStore::isBrowserBookmarked(const QString &value) const {
     return !browserBookmark(value).isEmpty();
 }
@@ -1292,7 +1391,8 @@ bool FeriaAccountStore::commit(const QVariantMap &state, bool rememberBookmarks)
         return false;
     }
     const bool preferencesChanged = m_state.value("browserPreferences") != next.value("browserPreferences");
-    const bool suggestionsChanged = m_state.value("browserHistory") != next.value("browserHistory")
+    const bool historyChanged = m_state.value("browserHistory") != next.value("browserHistory");
+    const bool suggestionsChanged = historyChanged
         || (preferencesChanged && browserPreferences().value("newTabShortcuts")
             != next.value("browserPreferences").toMap().value("newTabShortcuts"));
     const bool groupsChanged = m_state.value("savedBrowserGroups") != next.value("savedBrowserGroups");
@@ -1305,6 +1405,8 @@ bool FeriaAccountStore::commit(const QVariantMap &state, bool rememberBookmarks)
         ++m_bookmarkRevision;
     }
     m_state = next;
+    if (bookmarksChanged) m_addressBookmarks = addressRows(browserBookmarks(), true);
+    if (historyChanged) m_addressHistory = addressRows(browserHistory(), false);
     m_writeFailed = false;
     m_error.clear();
     if (bookmarksChanged) emit browserBookmarksChanged();

@@ -23,6 +23,55 @@ int main(int argc, char **argv) {
         if (!ok) { regressionsPass = false; qCritical() << "REGRESSION:" << message; }
     };
     {
+        // Legacy/synthetic records deliberately include raw credentials to
+        // exercise the address-only projection without altering manager order.
+        const QString path = temp.filePath("address-ranking.json");
+        const QString exact = "https://docs.example/";
+        const QString port = "https://docs.example:8443/";
+        const QString prefix = "https://docs.example.org/";
+        const QString other = "https://other.example/docs.example";
+        const QString http = "http://docs.example/";
+        const QString credential = "https://demo:synthetic@docs.example/";
+        const QString signedUrl = "https://docs.example/?access_token=synthetic";
+        QVariantList rows;
+        for (const auto &url : QStringList{other, prefix, port, exact, http, credential, signedUrl})
+            rows.append(QVariantMap{{"url",url},{"title","Documentation"},{"note","Hidden note"}});
+        QFile fixture(path);
+        check(fixture.open(QIODevice::WriteOnly), "Address ranking fixture opened");
+        fixture.write(QJsonDocument::fromVariant(QVariantMap{{"version",1},{"browserBookmarks",rows},
+            {"browserHistory",rows}}).toJson()); fixture.close();
+        FeriaAccountStore addressStore;
+        addressStore.setStoragePath(path);
+        auto urlsOf = [](const QVariantList &values) {
+            QStringList result;
+            for (const auto &value : values) result.append(value.toMap().value("url").toString());
+            return result;
+        };
+        auto suggestions = [&](const QString &query, const QString &source = "bookmarks",
+                               const QStringList &exclude = {}, bool rank = true, bool privateTab = false) {
+            return urlsOf(addressStore.localAddressSuggestions(source,query,6,exclude,rank,privateTab));
+        };
+        check(suggestions("DOCS.EXAMPLE") == QStringList({port,exact,http,prefix,other}), "Exact host including port, then prefix, stable ties; no credentials");
+        check(suggestions("https://docs.example") == QStringList({port,exact,prefix})
+              && suggestions("http://docs.example") == QStringList({http}), "Explicit scheme restricts candidates and uses actual host");
+        check(suggestions("docs.example","bookmarks",{port,exact}) == QStringList({http,prefix,other}), "Earlier source URL exclusions refill the bounded projection");
+        check(suggestions("docs.example","bookmarks",{},false) == QStringList({other,prefix,port,exact,http}), "Scoped searches preserve manager order");
+        check(suggestions("docs.example","history",{},true,true).isEmpty(), "Private history suggestions inaccessible");
+        check(suggestions("docs.example","bookmarks",{},true,true).size() == 5, "Private bookmarks remain eligible");
+        check(addressStore.searchBrowserBookmarks("docs.example").first().toMap().value("url") == other, "Bookmark manager ordering unchanged");
+        check(!addressStore.localAddressSuggestions("bookmarks","docs.example",6,{},true,false).first().toMap().contains("note"), "No notes in suggestion projection");
+        check(addressStore.addressSuggestionRank("docs.example",credential,true) < 0
+              && addressStore.addressSuggestionRank("docs.example",signedUrl,true) < 0
+              && addressStore.addressSuggestionRank("https://docs.example",http,true) < 0, "Tab ranking fences credentials and explicit scheme");
+        check(addressStore.addressSuggestionRank("docs.example",port,true) == 0
+              && addressStore.addressSuggestionRank("docs.example",prefix,true) == 1
+              && addressStore.addressSuggestionRank("docs.example",other,true) == 2
+              && addressStore.addressSuggestionRank(QString::fromUtf8("d\xc3\xb6" "cs.example"), exact,true) == 2
+              && addressStore.addressSuggestionRank("docs example",exact,true) == 2, "Tab ranks mirror persisted source; non-ASCII and multiword queries stay unranked");
+        addressStore.setStoragePath(temp.filePath("address-ranking-other.json"));
+        check(suggestions("docs.example").isEmpty(), "Profile switch clears cached suggestion rows");
+    }
+    {
         FeriaAccountStore notes;
         const auto source = temp.filePath("notes.json");
         notes.setStoragePath(source);

@@ -8,11 +8,13 @@ function hostCompletion(text, rows) {
     for (const row of rows) {
         if (row.generation === undefined) continue
         if (row.hint || row.command || row.answer || row.prefix) continue
-        const match = /^(https?:\/\/)([a-z0-9.-]+)(?:[/?#]|$)/i.exec(row.url)
+        const match = /^(https?:\/\/)([a-z0-9.-]+)(?::([0-9]+))?(?:[/?#]|$)/i.exec(row.url)
         if (!match || !match[2].includes(".") || !/[a-z]/i.test(match[2])) continue
         let host = match[2].toLowerCase()
         if (lower.includes("://")) host = match[1].toLowerCase() + host
-        if (host.startsWith(lower) && host.length > lower.length) return host.slice(lower.length)
+        // An exact hostname must not silently expand into a longer lookalike.
+        if (host === lower) return ""
+        if (!match[3] && host.startsWith(lower) && host.length > lower.length) return host.slice(lower.length)
     }
     return ""
 }

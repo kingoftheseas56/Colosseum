@@ -121,6 +121,7 @@ FocusScope {
         }
         if (scope) query = query.substring(scope[0].length)
         const kind = scope ? scope[1].toLowerCase() : ""
+        const rankHost = !kind
         const tabs = deck && sourceEntry && ((!kind && settings.suggestTabs !== false) || kind === "tabs")
             ? deck.sessions.browsers().filter(function(row) {
                 if (row.id === root.sourceId
@@ -131,25 +132,38 @@ FocusScope {
                 return query.toLowerCase().split(/\s+/).every(word => text.includes(word))
             }).map(row => ({url: row.target.url, title: (row.target.workspace ? row.target.workspace + " · " : "")
                                                  + (row.title || row.target.url), tabId: row.id})) : []
-        const groups = [tabs,
-            kind === "reading" ? accountStore.searchBrowserBookmarks(query).filter(row => !!row.reading)
-                : ((!kind && settings.suggestBookmarks !== false) || kind === "bookmarks")
-                    ? accountStore.searchBrowserBookmarks(query, 6) : [],
-            !privateTab && ((!kind && settings.suggestHistory !== false) || kind === "history")
-                ? accountStore.searchBrowserHistory(query) : []]
-        var rows = []
-        var seen = new Set()
-        for (var g = 0; g < groups.length && rows.length < 6; ++g) {
-            for (var i = 0; i < groups[g].length && rows.length < 6; ++i) {
-                var row = groups[g][i]
-                var url = row && row.url ? String(row.url) : ""
+        // Rank only the eligible tabs; retain separate tab identities even
+        // when they share a URL. Stable buckets preserve order within ties.
+        const tabRanks = [[], [], []]
+        for (const tab of tabs) {
+            const rank = accountStore.addressSuggestionRank(query, tab.url, rankHost)
+            if (rank >= 0) tabRanks[rank].push(tab)
+        }
+        const rows = []
+        const seen = new Set()
+        function append(group, source, history) {
+            for (let i = 0; i < group.length && rows.length < 6; ++i) {
+                const row = group[i]
+                const url = row && row.url ? String(row.url) : ""
                 if (!url.length || (!row.tabId && seen.has(url))) continue
                 seen.add(url)
-                rows.push({url: url, title: row.title ? String(row.title) : "", tabId: row.tabId || "",
-                           visit: g === 2 ? row : null, generation: accountStore.browserGeneration,
-                           source: g === 0 ? "Switch to tab" : g === 1
-                               ? (kind === "reading" ? "Reading list" : "Bookmark") : "History"})
+                rows.push({url, title: row.title ? String(row.title) : "", tabId: row.tabId || "",
+                    visit: history ? row : null, generation: accountStore.browserGeneration, source})
             }
+        }
+        for (const bucket of tabRanks) append(bucket, "Switch to tab", false)
+        // Native projections inspect cached host/search fields and return
+        // only the remaining slots, not a potentially huge QVariantList.
+        if (rows.length < 6 && (kind === "reading" || kind === "bookmarks" || (!kind && settings.suggestBookmarks !== false))) {
+            const reading = kind === "reading"
+            const result = accountStore.localAddressSuggestions(reading ? "reading" : "bookmarks", query,
+                6 - rows.length, Array.from(seen), rankHost, privateTab)
+            append(result, reading ? "Reading list" : "Bookmark", false)
+        }
+        if (rows.length < 6 && !privateTab && ((!kind && settings.suggestHistory !== false) || kind === "history")) {
+            const result = accountStore.localAddressSuggestions("history", query, 6 - rows.length,
+                Array.from(seen), rankHost, privateTab)
+            append(result, "History", true)
         }
         suggestionRows = rows
         suggestions.currentIndex = -1
