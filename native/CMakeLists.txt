@@ -1509,7 +1509,7 @@ target_sources(colosseum PRIVATE
     vinyl/VinylProvider.h
     vinyl/VinylResolverAddon.h vinyl/VinylResolverAddon.cpp
     torrent/MusicTorrentQueryPlanner.h torrent/MusicTorrentQueryPlanner.cpp)
-if(NOT ANDROID)
+if(NOT COLOSSEUM_ANDROID_NUVIO_BACKEND)
     target_sources(colosseum PRIVATE vinyl/VinylTorrentProvider.h vinyl/VinylTorrentProvider.cpp)
 endif()
 include("${CMAKE_CURRENT_SOURCE_DIR}/vinyl/backend/CMakeLists.txt")

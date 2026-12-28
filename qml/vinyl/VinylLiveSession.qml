@@ -370,8 +370,8 @@ Item {
         id: backend
         objectName: "vinylBackendSession"
         // The next song is fetched from a torrent while this one plays; if it is not ready, YouTube plays it.
-        nextPreparationEnabled: Qt.platform.os !== "android"
-        nextFromTorrents: Qt.platform.os !== "android"
+        nextPreparationEnabled: true
+        nextFromTorrents: true
         source: root.source
         surface: root
         videoSurface: root.videoSurface

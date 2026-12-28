@@ -5851,6 +5851,13 @@ set_tests_properties(colosseum.qml.vinyl_native_session_bridge PROPERTIES
     LABELS "qml;vinyl;local;native-adapter"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic"
     TIMEOUT 60)
+add_test(NAME colosseum.qml.vinyl_next_preparation
+    COMMAND vinyl_native_session_bridge
+        -input "${CMAKE_CURRENT_SOURCE_DIR}/vinyl-next-preparation"
+        -import "${CMAKE_CURRENT_SOURCE_DIR}/vinyl-local-session/imports")
+set_tests_properties(colosseum.qml.vinyl_next_preparation PROPERTIES
+    LABELS "unit;qml;vinyl;native-adapter" TIMEOUT 120
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic")
 add_test(NAME colosseum.qml.vinyl_continue_restore_native
     COMMAND vinyl_native_session_bridge
         -input "${CMAKE_CURRENT_SOURCE_DIR}/vinyl-native-session-bridge/tst_continue_restore.qml"

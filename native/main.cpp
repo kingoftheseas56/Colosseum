@@ -2969,7 +2969,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("VinylLocalSource"), vinylLocalSource);
     engine.rootContext()->setContextProperty(QStringLiteral("VinylCatalogueSource"), vinylCatalogueSource);
     vinylCatalogueSource->setArtworkNetworkManager(engine.networkAccessManager());
-#ifndef Q_OS_ANDROID
+#ifndef COLOSSEUM_ANDROID_NUVIO_BACKEND
     vinylCatalogueSource->setTorrentProvider(new VinylTorrentProvider(engine.networkAccessManager(),stream,&backendServices));
 #endif
     vinylCatalogueSource->setDownloadedMusicResolver([download, accountRuntime](const QString &videoId) {
