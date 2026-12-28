@@ -8,6 +8,7 @@
 #include <QOpenGLFunctions>
 #include <QPointer>
 #include <QQuickWindow>
+#include <QVariant>
 
 namespace Colosseum::Platform {
 
@@ -25,6 +26,11 @@ inline void installAndroidGraphicsWorkarounds(QQuickWindow* window)
                 emulatorContext = context->isOpenGLES() && context->format().majorVersion() >= 3
                     && renderer && QByteArray(reinterpret_cast<const char*>(renderer))
                                        .contains("Android Emulator OpenGL ES Translator");
+                // Only the render thread knows the active renderer. Notify QML on the
+                // window thread and refresh the flag if Android recreates the context.
+                QMetaObject::invokeMethod(window, [window, emulated = emulatorContext] {
+                    window->setProperty("androidEmulatorGles", emulated);
+                }, Qt::QueuedConnection);
                 if (emulatorContext)
                     qInfo("[graphics] emulator indexed-strip primitive-restart workaround enabled");
             }

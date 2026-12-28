@@ -529,6 +529,7 @@ Window {
     property string wallpaperSource: win.defaultWallpaperSource
     onDefaultWallpaperSourceChanged: Qt.callLater(win.refreshWallpaper)
     property alias androidHost: phoneShell.androidHost
+    property bool androidEmulatorGles: false  // AndroidGraphicsWorkarounds reports the active renderer
     readonly property real layoutWidth: rotationCover.layoutSize.width
     readonly property real layoutHeight: rotationCover.layoutSize.height
     AndroidRotationCover {

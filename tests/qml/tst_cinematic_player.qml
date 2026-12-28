@@ -226,6 +226,21 @@ TestCase {
         verify(createTemporaryObject(host, test, props))
         compare(engine.focus, 1)
     }
+    Component {
+        id: rendererWindow
+        Window { width: 524; height: 930; property bool androidEmulatorGles: false }
+    }
+    function test_page_filtering_follows_the_active_renderer() {
+        const host = createTemporaryObject(rendererWindow, test)
+        const p = createTemporaryObject(player, host.contentItem)
+        const page = findChild(p, "cinematicPageArt")
+        verify(page)
+        verify(page.mipmap)
+        host.androidEmulatorGles = true
+        tryCompare(page, "mipmap", false)
+        host.androidEmulatorGles = false
+        tryCompare(page, "mipmap", true)
+    }
     function start() {
         const p = createTemporaryObject(player, test)
         engine.opened(spreads)

@@ -428,9 +428,12 @@ FocusScope {
 
     // ---- the picture ----
     component PageArt: Image {
+        objectName: "cinematicPageArt"
         property int at: -1
         asynchronous: true
-        mipmap: true
+        // The Android emulator's GLES translator can return blank mip levels
+        // when pulling back from a panel. Keep normal filtering on devices.
+        mipmap: root.Window.window?.androidEmulatorGles !== true
         readonly property var page: root.pages[at] || null
         width: page ? page.w : 0
         height: 900
