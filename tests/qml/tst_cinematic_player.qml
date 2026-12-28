@@ -216,6 +216,7 @@ TestCase {
         compare(history.last.id, "cinematic:vault:fixture")
         compare(history.last.resume.chapterId, "loose.cbz")
         compare(history.last.resume.seriesId, "vault:fixture")
+        compare(history.last.resume.leftToRight, false)
         verify(history.last.resume.cinematic)
         p.choosing = true
         vault.requestEscape()

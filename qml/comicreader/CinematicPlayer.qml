@@ -239,6 +239,7 @@ FocusScope {
         })
         entry.resume.cinematic = true
         entry.resume.seriesId = seriesId
+        entry.resume.leftToRight = leftToRight
         if (seriesPage.length) entry.resume.seriesPage = seriesPage
         if (quietly) progress.recordSilent(entry)
         else progress.record(entry)

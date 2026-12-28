@@ -14,6 +14,8 @@ const biblioSource = readFileSync(new URL('../qml/BiblioApi.js', import.meta.url
 runInNewContext(biblioSource.replace(/^\.pragma library\r?$/m, ''), BiblioApi);
 const context = {
     Qt: {platform: {os: 'windows'}},
+    vaultComicLayer: {handoff: null},
+    qsTr: text => text,
     Sessions: {openOrSwitch: target => calls.push(JSON.parse(JSON.stringify(target)))},
     VideoPresentation: {forEntry: () => ({})},
     BiblioApi,
@@ -41,6 +43,12 @@ for (const prefix of ['vault:', 'vault-file:']) {
         assert.deepEqual(result, [{appType:'tankoban',contentKind:'comic',title:'Local comic',
             target:{vaultPath:'/tmp/local.cbz',id,title:'Local comic'}}],
             'Local archive Details must reopen its existing reader, not silently ignore or resolve a provider');
+        const cinematic = details({kind, id:'cinematic:'+id, title:'Local comic',
+            resume:{chapterId:'/tmp/local.cbz',seriesId:id,cinematic:true,leftToRight:false,page:3}});
+        assert.deepEqual(cinematic, [{appType:'tankoban',contentKind:'comic',title:'Cinematic Reading · Local comic',
+            target:{vaultPath:'/tmp/local.cbz',id,title:'Local comic',cinematic:true,
+                showKey:'cinematic:'+id,leftToRight:false}}]);
+        count++;
         count++;
     }
     const book = {id:prefix+'local-book', title:'Local book'};

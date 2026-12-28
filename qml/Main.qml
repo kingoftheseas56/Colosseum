@@ -4916,7 +4916,10 @@ Window {
         var r = entry.resume || ({})
         // Continue never guesses a replacement chapter or drops saved progress.
         // A vanished download leads to the series/download surface, not an empty reader.
-        var isLocalArchive = /^(vault:|vault-file:)/.test(String(entry.id || ""))
+        // The player's Continue key is cinematic:<id>. Its underlying comic
+        // still belongs to the Vault and must never be queried as a download.
+        const comicId = r.cinematic ? r.seriesId : entry.id
+        const isLocalArchive = /^(vault:|vault-file:)/.test(String(comicId || ""))
         if (entry.kind === "tankoban" || (entry.kind === "manga" && !isLocalArchive)) {
             var savedId = String(r.chapterId || "").trim()
             if (!savedId.length) { win.detailContinue(entry); return }
@@ -4989,10 +4992,9 @@ Window {
             win.openComicSession(title, r.cinematic ? r.seriesId : entry.id || "", r.chapterId || "", "tankoban", r.cinematic === true)
         } else if (entry.kind === "manga" || entry.kind === "comic") {
             // Loose Vault comics save the archive as chapterId; they have no series page.
-            const comicId = r.cinematic ? r.seriesId : entry.id
-            if (/^(vault:|vault-file:)/.test(String(comicId || "")))
-                win.openVaultComic(r.path || r.chapterId || "", comicId, title, r.cinematic === true)
-            else win.openComicSession(title, r.cinematic ? r.seriesId : entry.id || "", r.chapterId || "", "", r.cinematic === true)
+            if (isLocalArchive)
+                win.openVaultComic(r.path || r.chapterId || "", comicId, title, r.cinematic === true, 0, r.leftToRight)
+            else win.openComicSession(title, comicId || "", r.chapterId || "", "", r.cinematic === true)
         } else if (entry.kind === "book") {
             const book = BiblioApi.bookForRoute(r.book, entry)
             const streams = typeof BookStreams !== "undefined" ? BookStreams : null

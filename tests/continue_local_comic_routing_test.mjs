@@ -13,6 +13,7 @@ const functions = names.map(name => {
 }).join('\n');
 const calls = [];
 const context = {
+    vaultComicLayer: { handoff: null },
     Sessions: { openOrSwitch: value => calls.push(JSON.parse(JSON.stringify(value))) },
     VideoPresentation: { forEntry: () => ({}) },
     cancelPendingVinylContinueOpen() {},
@@ -38,6 +39,20 @@ for (const kind of ['comic', 'manga']) {
             target: { vaultPath: path, id, title: 'Local comic' }
         }, 'A local Continue must restore the canonical Vault reader target, never a provider series');
         count++;
+        context.Comics = context.Downloads = { statusOf() {
+            assert.fail('A local archive has no provider download status');
+        } };
+        const cinema = resume({ kind, id: 'cinematic:' + id, title: 'Local comic',
+            resume: { chapterId: path, page: 3, seriesId: id, cinematic: true, leftToRight: false } });
+        assert.deepEqual(cinema, [{
+            appType: 'tankoban', contentKind: 'comic', title: 'Cinematic Reading · Local comic',
+            target: { vaultPath: path, id, title: 'Local comic', cinematic: true,
+                      showKey: 'cinematic:' + id, leftToRight: false }
+        }]);
+        assert.equal(context.vaultComicLayer.handoff, null);
+        delete context.Comics;
+        delete context.Downloads;
+        count++;
     }
 }
 for (const kind of ['comic', 'manga', 'tankoban']) {
@@ -56,22 +71,25 @@ count++;
 const shellSource = readFileSync(new URL('../qml/comicreader/ComicReaderShell.qml', import.meta.url), 'utf8');
 const applyResume = shellSource.match(/    function _applyResume\([^]*?\n    }/)[0];
 const loaderSource = source.slice(source.indexOf('id: vaultComicLayer'));
+const showArchive = loaderSource.match(/        function showArchive\(\) \{[^]*?\n        }/)[0];
 const onLoaded = loaderSource.match(/        onLoaded: \{([^]*?)\n        }/)[1];
 const activateSession = source.match(/    function activateSession\([^]*?\n    }/)[0];
 for (const initialLoad of [true, false]) {
     const path = '/tmp/A comic.cbz';
     const id = 'vault:8697cea015efd85af0a150836a7d1e4096eca12f';
-    const item = { vaultId: '', title: '', minimizeRequested: { connect() {} },
+    const item = { vaultId: '', title: '', minimizeRequested: { connect() {} }, cinematicRequested: { connect() {} },
         closeRequested: { connect() {} }, backRequested: { connect() {} },
         fullscreenRequested: { connect() {} } };
     const loaded = { _resumeArmed: true, curChapterId: '', pageCount: 4,
         currentPage: 1, maxSeen: 0, mode: 'single', progressKind: 'comic',
         progress: { get: (kind, identity) => kind === 'comic' && identity === id
             ? { resume: { chapterId: path, page: 3, maxSeen: 3 } } : null },
-        item, vaultComicLayer: { archivePath: path, vaultId: id, title: 'Local', active: true, item },
+        item, active: true, comic: { vaultPath: path, id, title: 'Local' }, handoff: null,
         wallpaperWorldForSession: () => 'Vault', refreshWallpaper() {} };
     Object.defineProperty(loaded, 'seriesId', { get: () => item.vaultId });
     loaded.win = loaded;
+    loaded.vaultComicLayer = loaded;
+    runInNewContext(showArchive, loaded);
     runInNewContext(applyResume, loaded);
     Object.defineProperty(item, 'archivePath', { set(value) {
         loaded.curChapterId = value;

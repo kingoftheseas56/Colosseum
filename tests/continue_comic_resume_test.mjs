@@ -11,9 +11,11 @@ function mainFunction(name, nextName) {
 }
 const routes = [];
 const context = {
+    vaultComicLayer: { handoff: null },
     VideoPresentation: { forEntry: () => ({}) },
     Sessions: { openOrSwitch: request => routes.push(JSON.parse(JSON.stringify(request))) },
-    win: { openComicSession: (...args) => routes.push({ series: args }) }
+    win: { cancelPendingVinylContinueOpen() {},
+           openComicSession: (...args) => routes.push({ series: args }) }
 };
 runInNewContext(mainFunction("resumeContinue", "    //  detail"), context);
 runInNewContext(mainFunction("openVaultComic", "    function showLocalRejection("), context);
@@ -56,8 +58,7 @@ assert.equal(routes.pop().target.vaultPath, archivePath,
 for (const [kind, id] of [["comic", "gc:run"], ["manga", "manga-series"], ["tankoban", "manga-series"]]) {
     context.resumeContinue({ kind, id, title: "Series", resume: { chapterId: "chapter-2" } });
     assert.deepEqual(routes.pop(), {
-        series: kind === "tankoban" ? ["Series", id, "chapter-2", "tankoban"]
-            : ["Series", id, "chapter-2"]
+        series: ["Series", id, "chapter-2", kind === "tankoban" ? "tankoban" : "", false]
     }, "catalogue " + kind + " continues through its existing series route");
 }
 assert.equal(routes.length, 0);
@@ -70,24 +71,30 @@ function readerItem(id = "", title = "Comic") {
     Object.defineProperty(item, "archivePath", {
         set(path) { opens.push({ path, id: item.vaultId, title: item.title }); }
     });
-    for (const signal of ["minimizeRequested", "closeRequested", "backRequested", "fullscreenRequested"])
+    for (const signal of ["cinematicRequested", "minimizeRequested", "closeRequested", "backRequested", "fullscreenRequested"])
         item[signal] = { connect: () => {} };
     return { item, opens };
 }
 const coldReader = readerItem();
-const loader = { archivePath, vaultId: saved.id, title: saved.title };
 const loaderStart = main.indexOf("        id: vaultComicLayer");
+const showArchive = main.slice(loaderStart).match(/        function showArchive\(\) \{[^]*?\n        }/)[0];
+function makeLayer(item, comic) {
+    const loader = { item, comic, handoff: null, active: true, win: {} };
+    runInNewContext(showArchive, loader);
+    return loader;
+}
+const loader = makeLayer(coldReader.item, { vaultPath: archivePath, id: saved.id, title: saved.title });
 const handlerStart = main.indexOf("        onLoaded: {", loaderStart);
 const handlerEnd = main.indexOf("\n        }", handlerStart);
 assert(loaderStart >= 0 && handlerStart > loaderStart && handlerEnd > handlerStart);
 const handler = main.slice(handlerStart + "        onLoaded: {".length, handlerEnd);
-runInNewContext(handler, { item: coldReader.item, vaultComicLayer: loader, win: {} });
+runInNewContext(handler, loader);
 assert.deepEqual(coldReader.opens, [{ path: archivePath, id: saved.id, title: saved.title }],
     "cold reader must know its progress identity and title before opening the archive");
 
 const liveReader = readerItem("vault:previous-comic", "Previous comic");
 const activation = {
-    win: {}, vaultComicLayer: { active: true, item: liveReader.item },
+    win: {}, vaultComicLayer: makeLayer(liveReader.item, {}),
     wallpaperWorldForSession: () => "Tankoban", refreshWallpaper: () => {}
 };
 runInNewContext(mainFunction("activateSession", "    function captureSession("), activation);
