@@ -89,6 +89,7 @@ public:
     Q_INVOKABLE void clearBlockedSites(QObject *profile) const;
     Q_INVOKABLE bool requestCookieDeletion(QObject *profile);
     Q_INVOKABLE QObject *reviewSiteCookies(QObject *view) const;
+    Q_INVOKABLE QObject *reviewProfileCookies(QObject *view) const;
     Q_INVOKABLE QStringList spellDictionaries() const;
     Q_INVOKABLE int clearQtCookies(const QString &profilePath, const QStringList &domains);
     static bool cookieInScope(QString domain, const QStringList &domains) {

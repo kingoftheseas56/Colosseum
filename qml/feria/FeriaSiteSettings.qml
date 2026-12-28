@@ -14,21 +14,85 @@ ColumnLayout {
     property var sourceBrowser: deck?.activeBrowser || null
     readonly property var browser: visible && deck && deck.ready ? sourceBrowser : null
     readonly property var profile: browser ? browser.profile : null
-    readonly property bool temporary: !!(profile && profile.offTheRecord)
     property var items: []
     property int generation: -1
     property int revision: 0
     property double blocked: 0
     property var transport: ({})
+    property var cookies: null
+    property var selectedDomain: null
+    property var cookieRows: []
+    readonly property bool reviewing: !!cookies
+    readonly property bool pending: !!cookies?.pending
     readonly property var filtered: {
         const words = query.text.toLowerCase().trim().split(/\s+/)
-        return items.filter(row => words.every(word => row.search.includes(word)))
+        return (reviewing ? cookieRows : items).filter(row => words.every(word => row.search.includes(word)))
     }
     signal backRequested()
     signal message(string text)
     spacing: 12
     Colosseum.Theme { id: theme }
 
+    function finishCookies() {
+        const old = cookies
+        selectedDomain = null
+        cookieRows = []
+        cookies = null
+        if (old) old.discard()
+    }
+    function showCookies() {
+        finishCookies()
+        if (!browser || !profile || browser.profileState?.engine !== profile
+                || profile.offTheRecord !== browser.temporarySettings
+                || generation !== accountStore?.browserGeneration) return
+        cookies = deck.policy.reviewProfileCookies(browser)
+        if (!cookies) {
+            message("Open a browser tab to review cookies.")
+            return
+        }
+        updateCookies()
+        query.clear()
+        query.forceActiveFocus()
+    }
+    function updateCookies() {
+        if (!cookies) return
+        const rows = cookies.domains().map(bucket => {
+            const shared = bucket.domain.startsWith(".")
+            const origin = shared ? bucket.domain.slice(1) : bucket.domain
+            const amount = bucket.count + (bucket.count === 1 ? " cookie" : " cookies")
+            const text = amount + (shared ? " · This domain and its subdomains" : " · This host only")
+            return {origin, text, amount, shared, domain:bucket.domain, revision:bucket.revision,
+                    search:(origin + " " + text).toLowerCase()}
+        })
+        rows.sort((a,b) => a.origin.localeCompare(b.origin) || a.domain.localeCompare(b.domain))
+        if (selectedDomain && !rows.some(row => row.domain === selectedDomain.domain
+                && row.revision === selectedDomain.revision)) {
+            selectedDomain = null
+            message("Cookies changed. Review the updated list.")
+        }
+        cookieRows = rows
+    }
+    function removeCookies() {
+        const row = selectedDomain
+        selectedDomain = null
+        query.forceActiveFocus()
+        if (!row || !browser || !cookies || !profile || browser !== sourceBrowser
+                || browser.profileState?.engine !== profile || generation !== accountStore?.browserGeneration
+                || !cookies.eraseDomain(row.domain, row.revision)) {
+            message("Cookies changed. Review the updated list.")
+            updateCookies()
+        }
+    }
+    Connections {
+        target: panel.cookies
+        function onChanged() {
+            if (panel.cookies && !panel.cookies.busy) panel.updateCookies()
+        }
+    }
+    Connections {
+        target: panel.reviewing ? panel.browser : null
+        function onNavigationGenerationChanged() { panel.finishCookies() }
+    }
     function refresh() {
         ++revision
         if (!profile || !accountStore || !browser || !browser.browserRequests || browser.profileState?.engine !== profile
@@ -38,7 +102,7 @@ ColumnLayout {
         }
         generation = accountStore.browserGeneration
         const rows = []
-        // This signal may run before the derived 'temporary' label updates.
+        // This signal may run before the page's browsing mode updates.
         // Never choose the regular store while switching to a private view.
         if (profile.offTheRecord !== browser.temporarySettings) {
             items = []
@@ -93,6 +157,7 @@ ColumnLayout {
         refresh()
     }
     onVisibleChanged: {
+        finishCookies()
         items = []
         generation = -1
         query.clear()
@@ -101,11 +166,15 @@ ColumnLayout {
             query.forceActiveFocus()
         }
     }
-    onProfileChanged: if (visible) refresh()
+    onBrowserChanged: finishCookies()
+    onProfileChanged: {
+        finishCookies()
+        if (visible) refresh()
+    }
     Connections {
         target: panel.visible ? panel.accountStore : null
         function onBrowserSitesChanged() { panel.refresh() }
-        function onProfileChanged() { panel.items = []; panel.generation = -1 }
+        function onProfileChanged() { panel.finishCookies(); panel.items = []; panel.generation = -1 }
     }
     component LabelText: Text {
         textFormat: Text.PlainText
@@ -125,21 +194,35 @@ ColumnLayout {
         Layout.fillWidth: true
         Action {
             objectName: "feriaSiteSettingsBack"
-            text: "Back to settings"
+            text: panel.width < 500 ? "Back" : "Back to settings"
             onClicked: panel.backRequested()
         }
-        LabelText {
-            horizontalAlignment: Text.AlignRight
-            text: panel.temporary ? "Private session only" : "Regular profile"
+        Action {
+            objectName: "feriaSiteRulesTab"
+            text: panel.width < 500 ? "Permissions" : "Rules and permissions"
+            variant: "tab"
+            selected: !panel.reviewing
+            onClicked: { panel.finishCookies(); query.clear(); query.forceActiveFocus() }
         }
+        Action {
+            objectName: "feriaSiteCookiesTab"
+            text: "Cookies"
+            variant: "tab"
+            selected: panel.reviewing
+            enabled: !panel.pending
+            onClicked: panel.showCookies()
+        }
+        Item { Layout.fillWidth: true }
         Action {
             objectName: "feriaSiteSettingsRefresh"
             text: "Refresh"
-            onClicked: panel.refresh()
+            enabled: !panel.pending || !!panel.cookies?.delayed
+            onClicked: panel.reviewing ? panel.showCookies() : panel.refresh()
         }
     }
     LabelText {
         objectName: "feriaBlockedRequests"
+        visible: !panel.reviewing
         text: "Use site information on an open page to change how that site works. " +
               (panel.browser?.profileState?.filterActive
                ? "Blocked requests since this profile opened · " + panel.blocked : "")
@@ -147,10 +230,20 @@ ColumnLayout {
     }
     LabelText {
         objectName: "feriaSecurePageCounts"
-        visible: !!panel.browser?.profileState?.securePages
+        visible: !panel.reviewing && !!panel.browser?.profileState?.securePages
         text: "HTTPS upgrade attempts · " + (panel.transport.upgraded || 0)
               + "     Blocked page requests · " + (panel.transport.refused || 0)
         wrapMode: Text.Wrap
+    }
+    LabelText {
+        objectName: "feriaCookieStatus"
+        visible: panel.reviewing && !panel.selectedDomain
+        wrapMode: Text.Wrap
+        text: !panel.cookies ? "" : panel.cookies.delayed ? "Some removals are unconfirmed. Refresh to check."
+            : panel.pending ? "Waiting for the browser to confirm removal…"
+            : panel.cookies.removed ? "Removed " + panel.cookies.removed + (panel.cookies.removed === 1 ? " cookie." : " cookies.")
+            : !panel.cookies.previousAvailable ? "Earlier cookies could not be read. Only cookies seen this session are shown."
+            : "Removing cookies can sign you out. Other site data stays on this device."
     }
     TextField {
         id: query
@@ -162,9 +255,32 @@ ColumnLayout {
         font.family: theme.ui; font.pixelSize: 14
         selectByMouse: true
         placeholderTextColor: theme.inkDimmer
-        placeholderText: "Search sites, settings and permissions"
+        placeholderText: panel.reviewing ? "Search cookie domains" : "Search sites, settings and permissions"
+        onTextChanged: panel.selectedDomain = null
         Accessible.name: placeholderText
         background: Rectangle { radius: 10; color: theme.glassTint; border.color: query.activeFocus ? theme.gold : theme.edge }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        visible: !!panel.selectedDomain
+        LabelText {
+            color: theme.ink
+            text: panel.selectedDomain ? "Remove " + panel.selectedDomain.amount + " from "
+                + panel.selectedDomain.origin + (panel.selectedDomain.shared ? " and its subdomains" : "")
+                + "? You may be signed out." : ""
+            wrapMode: Text.Wrap
+        }
+        Action {
+            id: cancel
+            objectName: "feriaCancelCookieRemoval"
+            text: "Cancel"
+            onClicked: { panel.selectedDomain = null; query.forceActiveFocus() }
+        }
+        Action {
+            objectName: "feriaConfirmCookieRemoval"
+            text: "Remove"
+            onClicked: panel.removeCookies()
+        }
     }
     ListView {
         id: list
@@ -202,11 +318,18 @@ ColumnLayout {
                     LabelText { text: entry.modelData.text; wrapMode: Text.Wrap }
                 }
                 Action {
-                    objectName: "feriaSiteReset_" + entry.index
-                    text: entry.modelData.permission ? "Ask again" : "Reset settings"
+                    objectName: (entry.modelData.domain ? "feriaRemoveCookies_" : "feriaSiteReset_") + entry.index
+                    text: entry.modelData.domain ? "Remove…" : entry.modelData.permission ? "Ask again" : "Reset settings"
+                    enabled: !entry.modelData.domain || !panel.pending
                     Accessible.name: text + " for " + entry.modelData.origin + ", " + entry.modelData.text
                     onActiveFocusChanged: if (activeFocus) list.positionViewAtIndex(entry.index, ListView.Contain)
-                    onClicked: panel.reset(entry.modelData)
+                    onClicked: {
+                        if (!entry.modelData.domain) panel.reset(entry.modelData)
+                        else {
+                            panel.selectedDomain = entry.modelData
+                            cancel.forceActiveFocus()
+                        }
+                    }
                 }
             }
         }
@@ -215,7 +338,8 @@ ColumnLayout {
             visible: !list.count
             width: Math.max(0, parent.width - 20)
             horizontalAlignment: Text.AlignHCenter
-            text: query.text.trim() ? "No sites match your search." : "No saved site settings or permissions."
+            text: query.text.trim() ? "No sites match your search."
+                : panel.reviewing ? "No cookies to show." : "No saved site settings or permissions."
         }
     }
 }

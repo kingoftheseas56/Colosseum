@@ -40,6 +40,7 @@ public:
         store->loadAllCookies();
     }
     const auto &keys() const { return m_keys; }
+    qint64 revision(const QString &domain) const { return m_revisions.value(domain); }
     bool previousAvailable() const { return m_previous; }
 signals:
     void updated(const QNetworkCookie &entry, bool added);
@@ -107,10 +108,17 @@ private:
         auto &entries = m_keys[key.domain()];
         entries.removeIf([&key](const auto &other) { return other.hasSameIdentifier(key); });
         if (added) entries.append(key);
-        else if (entries.isEmpty()) m_keys.remove(key.domain());
+        if (entries.isEmpty()) {
+            m_keys.remove(key.domain());
+            m_revisions.remove(key.domain());
+        } else {
+            m_revisions.insert(key.domain(), ++m_serial);
+        }
         emit updated(key, added);
     }
     QHash<QString, QList<QNetworkCookie>> m_keys;
+    QHash<QString, qint64> m_revisions;
+    qint64 m_serial = 0;
 };
 
 CookieIdentifiers *identifiers(QQuickWebEngineProfile *profile)
@@ -145,8 +153,10 @@ public:
         connect(&m_quiet, &QTimer::timeout, this, &SiteCookies::changed);
         connect(m_identifiers, &CookieIdentifiers::updated, this, &SiteCookies::observe);
         m_quiet.start();
-        for (const auto &bucket : m_identifiers->keys())
-            if (!bucket.isEmpty() && applies(bucket.first().domain())) m_records += bucket;
+        if (!m_origin.isEmpty()) {
+            for (const auto &bucket : m_identifiers->keys())
+                if (!bucket.isEmpty() && applies(bucket.first().domain())) m_records += bucket;
+        }
     }
     ~SiteCookies() override { release(); }
     bool previousAvailable() const { return m_identifiers && m_identifiers->previousAvailable(); }
@@ -163,11 +173,50 @@ public:
         return result;
     }
 
+    // Settings may review a closed site. Expose only domain, scope and
+    // count. A replacement, even at the same count, invalidates consent.
+    Q_INVOKABLE QVariantList domains() const
+    {
+        QVariantList result;
+        if (!m_origin.isEmpty() || !live()) return result;
+        const auto &keys = m_identifiers->keys();
+        for (auto it = keys.cbegin(); it != keys.cend(); ++it) {
+            const QString &domain = it.key();
+            result.append(QVariantMap{{"domain", domain}, {"count", int(it->size())},
+                                      {"revision", m_identifiers->revision(domain)}});
+        }
+        return result;
+    }
+    Q_INVOKABLE bool eraseDomain(const QString &domain, qint64 revision)
+    {
+        if (!m_origin.isEmpty() || !live() || pending() || revision <= 0
+            || m_identifiers->revision(domain) != revision) return false;
+        // A leading dot is a distinct shared bucket. Never expand the
+        // selection to parent domains, subdomains or host-only siblings.
+        QUrl origin;
+        origin.setScheme(QStringLiteral("https"));
+        origin.setHost(domain.startsWith('.') ? domain.mid(1) : domain);
+        if (!origin.isValid() || origin.host().isEmpty()) return false;
+        m_requested = m_identifiers->keys().value(domain);
+        return expire(origin);
+    }
     Q_INVOKABLE bool erase(bool sharedDomains)
     {
-        if (!live() || busy() || pending() || !count()) return false;
+        if (m_origin.isEmpty() || !live() || busy() || pending() || !count()) return false;
         for (const auto &entry : m_records)
             if (sharedDomains || !entry.domain().startsWith('.')) m_requested.append(entry);
+        return expire(m_origin);
+    }
+    Q_INVOKABLE void discard()
+    {
+        release();
+        deleteLater();
+    }
+signals:
+    void changed();
+private:
+    bool expire(const QUrl &source)
+    {
         if (m_requested.isEmpty()) return false;
         m_removed = 0;
         m_confirmation.start();
@@ -178,25 +227,17 @@ public:
         for (auto entry : selected) {
             if (!entry.domain().startsWith('.')) entry.setDomain({});
             entry.setExpirationDate(QDateTime::fromSecsSinceEpoch(1, QTimeZone::UTC));
-            auto origin = m_origin;
+            auto origin = source;
             if (entry.isSecure()) origin.setScheme(QStringLiteral("https"));
             m_store->setCookie(entry, origin);
         }
         emit changed();
         return true;
     }
-    Q_INVOKABLE void discard()
-    {
-        release();
-        deleteLater();
-    }
-signals:
-    void changed();
-private:
     bool live() const
     {
-        return m_work && m_store && m_runtime && m_runtime->ownsRequest(parent(), m_work)
-            && parent()->property("siteOrigin").toString() == m_origin.toString(QUrl::FullyEncoded)
+        return m_work && m_store && m_identifiers && m_runtime && m_runtime->ownsRequest(parent(), m_work)
+            && (m_origin.isEmpty() || parent()->property("siteOrigin").toString() == m_origin.toString(QUrl::FullyEncoded))
             && parent()->property("visible").toBool() && !parent()->property("closingSession").toBool();
     }
     bool applies(const QString &domain) const
@@ -207,13 +248,15 @@ private:
     }
     void observe(const QNetworkCookie &incoming, bool added)
     {
-        if (!applies(incoming.domain()) || !live()) return;
+        if ((!m_origin.isEmpty() && !applies(incoming.domain())) || !live()) return;
         const auto matches = [&incoming](const QNetworkCookie &entry) {
             return entry.hasSameIdentifier(incoming);
         };
-        m_records.removeIf(matches);
-        if (added) m_records.append(incoming);
-        else if (m_requested.removeIf(matches)) {
+        if (!m_origin.isEmpty()) {
+            m_records.removeIf(matches);
+            if (added) m_records.append(incoming);
+        }
+        if (!added && m_requested.removeIf(matches)) {
             ++m_removed;
             if (m_requested.isEmpty()) m_confirmation.stop();
         }
@@ -268,6 +311,17 @@ QObject *FeriaBrowserPolicy::reviewSiteCookies(QObject *view) const
         || origin.scheme() != actual.scheme()) return nullptr;
     const auto work = m_runtime->admitWork(view, QStringLiteral("request"));
     return work ? new SiteCookies(view, m_runtime, work, profile, origin) : nullptr;
+}
+
+QObject *FeriaBrowserPolicy::reviewProfileCookies(QObject *view) const
+{
+    if (!view || !m_runtime->hasView(view) || !view->property("visible").toBool()
+        || view->property("secondaryPane").toBool() || view->property("closingSession").toBool()
+        || view->property("rendererLost").toBool()) return nullptr;
+    auto *profile = view->property("profile").value<QQuickWebEngineProfile *>();
+    if (!profile || !m_runtime->hasProfile(profile) || !identifiers(profile)) return nullptr;
+    const auto work = m_runtime->admitWork(view, QStringLiteral("request"));
+    return work ? new SiteCookies(view, m_runtime, work, profile, {}) : nullptr;
 }
 
 #include "FeriaSiteCookies.moc"
