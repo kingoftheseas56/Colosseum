@@ -14,8 +14,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev
+      - run: cmake -S tests/feria_tracker_validator -B tracker-validator && cmake --build tracker-validator --parallel 2
       - run: python -m unittest discover -s scripts -p test_refresh_feria_tracker_baseline.py
-      - run: python scripts/refresh_feria_tracker_baseline.py
+        env:
+          FERIA_TRACKER_VALIDATOR: tracker-validator/feria_tracker_validator
+      - run: python scripts/refresh_feria_tracker_baseline.py --validator tracker-validator/feria_tracker_validator
+      - run: python scripts/refresh_feria_tracker_baseline.py --check --validator tracker-validator/feria_tracker_validator
       - uses: actions/upload-artifact@v4
         with:
           name: feria-tracker-snapshot

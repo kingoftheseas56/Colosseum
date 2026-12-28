@@ -2138,7 +2138,8 @@ Item {
             const regular = open("/tracker-baseline")
             const page = deck.activeBrowser
             tryVerify(() => page.profileState.filterActive)
-            const tracker = "telemetry.001-studio.com"
+            const tracker = TrackerFixtureHost
+            verify(tracker.length > 0, "Set FERIA_TRACKER_FIXTURE_HOST using --fixture-host")
             const child = "child." + tracker
             const lookalike = "not" + tracker
             function address(host, path) { return FixtureUrl.replace("127.0.0.1", host) + path }

@@ -2,6 +2,7 @@
 #include "feria/FeriaBrowserPolicy.h"
 #include "feria/FeriaRequestRules.h"
 #include "feria/FeriaHostList.h"
+#include "feria/FeriaTrackerBaselineValidation.h"
 #include "feria/FeriaShareLink.h"
 #include <QtTest>
 #include <QUrlQuery>
@@ -32,18 +33,23 @@ private slots:
     void bundledTrackerRules() {
         using namespace FeriaRequestRules;
         const auto &list = trackerBaseline();
-        const QUrl site("https://reader.example/page");
-        const QUrl tracker("https://telemetry.001-studio.com/p");
+        QCOMPARE(list.size(), trackerBaselineExpectedCount());
         QVERIFY(list.size() >= 50000);
-        QVERIFY(list.contains("telemetry.001-studio.com"));
+        for (const auto &ip : QStringList{"127.1", "10.0.1", "192.168.1", "0x7f.1", "0177.0.0.1"})
+            QVERIFY(!validTrackerDomain(ip));
+        QVERIFY(validTrackerDomain("abc.example"));
+        QVERIFY(validTrackerDomain("abc.xn--p1ai"));
+        const QSet<QString> fixture{"tracker.example"};
+        const QUrl site("https://reader.example/page");
+        const QUrl tracker("https://tracker.example/p");
         Match hit;
-        QVERIFY(matches({}, {}, site, tracker, &hit, list));
-        QCOMPARE(hit.rule, QStringLiteral("telemetry.001-studio.com"));
-        QVERIFY(matches({}, {}, site, QUrl("https://child.telemetry.001-studio.com/p"), nullptr, list));
-        QVERIFY(!matches({}, {}, site, QUrl("https://nottelemetry.001-studio.com/p"), nullptr, list));
-        QVERIFY(!matches({}, {}, tracker, tracker, nullptr, list));
-        QVERIFY(!matches({}, {siteOrigin(site)}, site, tracker, nullptr, list));
-        QVERIFY(!matches({}, {}, site, tracker, nullptr, list, {{siteOrigin(site), {"telemetry.001-studio.com"}}}));
+        QVERIFY(matches({}, {}, site, tracker, &hit, fixture));
+        QCOMPARE(hit.rule, QStringLiteral("tracker.example"));
+        QVERIFY(matches({}, {}, site, QUrl("https://child.tracker.example/p"), nullptr, fixture));
+        QVERIFY(!matches({}, {}, site, QUrl("https://nottracker.example/p"), nullptr, fixture));
+        QVERIFY(!matches({}, {}, tracker, tracker, nullptr, fixture));
+        QVERIFY(!matches({}, {siteOrigin(site)}, site, tracker, nullptr, fixture));
+        QVERIFY(!matches({}, {}, site, tracker, nullptr, fixture, {{siteOrigin(site), {"tracker.example"}}}));
     }
     void hostListFormat() {
         const auto rules = FeriaHostList::parse(

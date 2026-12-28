@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import subprocess
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,7 +48,7 @@ def validate(data, now, prior_count=0):
             continue
         if not row:
             continue
-        if not DOMAIN.fullmatch(row) or row in seen:
+        if not DOMAIN.fullmatch(row) or not re.fullmatch(r"(?:[a-z]{2,63}|xn--[a-z0-9-]+)", row.rsplit(".", 1)[-1]) or row in seen:
             raise ValueError("invalid or duplicate domain: " + row[:120])
         try:
             ipaddress.ip_address(row)
@@ -70,7 +71,32 @@ def validate(data, now, prior_count=0):
         raise ValueError("snapshot stale or future dated")
     return fields, domains, stamp
 
-def refresh(output, revision=None, local=None):
+def check_snapshot(path, validator, now=None):
+    now = now or dt.datetime.now(dt.timezone.utc)
+    contents = path.read_text()
+    date = dt.datetime.fromisoformat(re.search(r"// Date: (\S+)", contents)[1])
+    if not dt.timedelta(hours=-2) <= now - date <= dt.timedelta(days=7):
+        raise ValueError("bundled snapshot is stale or future dated; review a fresh update")
+    if not validator:
+        raise ValueError("native validator executable required")
+    subprocess.run([str(Path(validator).resolve()), str(path.resolve())], check=True, timeout=60)
+    print("Freshness and native validation passed")
+
+def fixture_host(path):
+    rows = path.read_text().splitlines()
+    domains = {host for line in rows if line.startswith('"') for host in json.loads(line[:-1]).splitlines()}
+    builtin = {"google-analytics.com", "googletagmanager.com", "doubleclick.net",
+               "googlesyndication.com", "googleadservices.com", "clarity.ms"}
+    blocked = domains | builtin
+    def hits(host):
+        labels = host.split(".")
+        return any(".".join(labels[i:]) in blocked for i in range(len(labels)))
+    for host in sorted(domains):
+        if len(host) < 200 and len(host.split(".")[0]) < 55 and not hits("not" + host) and not hits(host.split(".", 1)[1]):
+            return host
+    raise ValueError("no suitable deterministic fixture host")
+
+def refresh(output, revision=None, local=None, validator=None):
     if revision is None:
         revision = json.loads(fetch(f"https://api.github.com/repos/{REPO}/commits/main", 1024*1024))["sha"]
     if not re.fullmatch("[0-9a-f]{40}", revision):
@@ -85,7 +111,8 @@ def refresh(output, revision=None, local=None):
     # Small string chunks avoid MSVC's maximum individual literal length.
     lines = [f"// HaGeZi Multi LIGHT; GPL-3.0-only; see LICENSE.txt and README.md",
              f"// Upstream: {revision}", f"// Version: {fields['Version']}", f"// Date: {stamp.isoformat()}",
-             f"// Count: {len(domains)}", f"// Source SHA256: {hashlib.sha256(data).hexdigest()}"]
+             f"// Count: {len(domains)}", f"// Source SHA256: {hashlib.sha256(data).hexdigest()}",
+             f"#define FERIA_TRACKER_BASELINE_COUNT {len(domains)}"]
     chunk = ""
     for domain in domains:
         if len(chunk) + len(domain) + 2 > 7000:
@@ -97,6 +124,7 @@ def refresh(output, revision=None, local=None):
     result = ("\n".join(lines) + "\n").encode()
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists() and output.read_bytes() == result:
+        check_snapshot(output, validator)
         print(f"Already current: {len(domains)} domains, {revision}")
         return
     with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as f:
@@ -106,6 +134,7 @@ def refresh(output, revision=None, local=None):
             f.flush()
             os.fsync(f.fileno())
             f.close()
+            check_snapshot(temp, validator)
             os.replace(temp, output)
         finally:
             temp.unlink(missing_ok=True)
@@ -115,5 +144,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision")
     parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--validator", type=Path)
+    parser.add_argument("--check", action="store_true", help="Validate shipped snapshot and enforce seven-day freshness, without network")
+    parser.add_argument("--fixture-host", action="store_true", help="Print a deterministic actual baseline rule for loopback testing")
     args = parser.parse_args()
-    refresh(args.output, args.revision)
+    if args.fixture_host:
+        print(fixture_host(args.output))
+    elif args.check:
+        check_snapshot(args.output, args.validator)
+    else:
+        if not args.validator:
+            parser.error("--validator is required for refresh")
+        refresh(args.output, args.revision, validator=args.validator)

@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(FeriaTrackerValidator LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+find_package(Qt6 REQUIRED COMPONENTS Core Network)
+add_executable(feria_tracker_validator main.cpp)
+target_include_directories(feria_tracker_validator PRIVATE "../../native/feria")
+target_link_libraries(feria_tracker_validator PRIVATE Qt6::Core Qt6::Network)

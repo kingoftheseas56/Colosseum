@@ -83,6 +83,7 @@ inline QSet<QString> rules(const QStringList &extra)
 }
 
 const QSet<QString> &trackerBaseline();
+qsizetype trackerBaselineExpectedCount();
 
 struct Match {
     QString origin;

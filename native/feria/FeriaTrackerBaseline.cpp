@@ -1,29 +1,25 @@
-#include "FeriaRequestRules.h"
+#include "FeriaTrackerBaselineValidation.h"
+#include <QDebug>
 
 namespace FeriaRequestRules {
-// The build carries a validated, immutable wildcard-domain snapshot. No
-// network or disk access on the request path. Each independently configured
-// profile shares the same immutable source, not its site exceptions or counts.
-const QSet<QString> &trackerBaseline()
+namespace {
+struct Baseline { qsizetype expected; QSet<QString> hosts; };
+const Baseline &bundled()
 {
-    static const QSet<QString> baseline = [] {
+    static const Baseline baseline = [] {
         static constexpr const char *chunks[] = {
 #include "tracker-baseline/TrackerDomains.inc"
         };
-        QSet<QString> hosts;
-        hosts.reserve(110000);
-        for (const auto *chunk : chunks) {
-            const auto lines = QString::fromLatin1(chunk).split(u'\n', Qt::SkipEmptyParts);
-            for (const auto &host : lines) {
-                if (!validHost(host) || host == u"localhost" || hosts.contains(host)
-                    || (host.back().isDigit() && !QHostAddress(host).isNull())) return QSet<QString>{};
-                hosts.insert(host);
-            }
-        }
-        if (hosts.size() < 50000 || hosts.size() > 150000) return QSet<QString>{};
-        return hosts;
+        QStringList text;
+        for (const auto *chunk : chunks) text.append(QString::fromLatin1(chunk));
+        auto result = validateTrackerChunks(text, FERIA_TRACKER_BASELINE_COUNT);
+        if (result.isEmpty()) qCritical("Feria bundled tracker list validation failed");
+        return Baseline{FERIA_TRACKER_BASELINE_COUNT, std::move(result)};
+#undef FERIA_TRACKER_BASELINE_COUNT
     }();
     return baseline;
 }
-
+}
+const QSet<QString> &trackerBaseline() { return bundled().hosts; }
+qsizetype trackerBaselineExpectedCount() { return bundled().expected; }
 } // namespace FeriaRequestRules
