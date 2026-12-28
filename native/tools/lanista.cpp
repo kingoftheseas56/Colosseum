@@ -38,6 +38,7 @@
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QThread>
 #include <QUuid>
 #include <filesystem>
@@ -225,6 +226,7 @@ struct SessionSpec {
     QString exe = defaultAppPath;
     QString qml = QStringLiteral("qml/Main.qml");
     QString tag;                 // COLOSSEUM_APPDATA_TAG value; defaults to the session id
+    QString feriaMediaRoot;      // fresh temporary directory for the browser fixture only
     QString seedDir;             // optional fixture tree copied into the AppData root pre-launch
     QStringList appArgs;         // optional arguments appended after the QML path
     bool drive = false;          // COLOSSEUM_LANISTA_DRIVE=1
@@ -294,9 +296,11 @@ static void startSession(Session& s)
 {
     // Identity. QUuid keeps parallel sessions collision-free without needing a
     // registry; the stamp keeps the artifact dirs humanly sortable.
-    s.id = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))
-         + QLatin1Char('-')
-         + QUuid::createUuid().toString(QUuid::Id128).left(8);
+    const auto uuid = QUuid::createUuid().toString(QUuid::Id128);
+    const bool playback = !s.spec.feriaMediaRoot.isEmpty();
+    s.id = playback ? QStringLiteral("playback-") + uuid
+                    : QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))
+                          + QLatin1Char('-') + uuid.left(8);
     if (s.spec.tag.isEmpty()) s.spec.tag = s.id;
     s.pipe = QStringLiteral("ColosseumLanista-") + s.id;
     s.dir = QStringLiteral("artifacts/lanista-sessions/") + s.id;
@@ -340,6 +344,10 @@ static void startSession(Session& s)
     if (!s.spec.keepProfile && !QFileInfo::exists(expectedAppData)
         && !QFileInfo::exists(expectedLocalData))
         s.ownedProfile = {expectedAppData, expectedLocalData};
+    if (playback && s.ownedProfile.isEmpty()) {
+        s.error = QStringLiteral("Feria requires a new disposable profile");
+        return;
+    }
     if (!s.spec.seedDir.isEmpty()) {
         if (!QDir(s.spec.seedDir).exists()) {
             s.error = QStringLiteral("seed dir not found: ") + s.spec.seedDir;
@@ -354,6 +362,12 @@ static void startSession(Session& s)
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("COLOSSEUM_LANISTA_PIPE"), s.pipe);
     env.insert(QStringLiteral("COLOSSEUM_APPDATA_TAG"), s.spec.tag);
+    if (playback) {
+        env.insert(QStringLiteral("COLOSSEUM_PLAYBACK_MEDIA_ROOT"), s.spec.feriaMediaRoot);
+        env.insert(QStringLiteral("COLOSSEUM_LANISTA_WRITE"), QStringLiteral("0"));
+        env.insert(QStringLiteral("COLOSSEUM_LANISTA_SELFTEST"), QStringLiteral("0"));
+        env.insert(QStringLiteral("COLOSSEUM_AUTOMATION_FOCUS_SEAMS"), QStringLiteral("0"));
+    }
     if (s.spec.drive)
         env.insert(QStringLiteral("COLOSSEUM_LANISTA_DRIVE"), QStringLiteral("1"));
     if (s.spec.selftest)
@@ -406,6 +420,16 @@ static void startSession(Session& s)
                 s.proc.kill(); s.proc.waitForFinished(5000);
                 s.error = QStringLiteral("pipe answered with a foreign pid");
                 return;
+            }
+            if (playback) {
+                const auto gates = pong.value(QStringLiteral("gates")).toObject();
+                if (pong.value(QStringLiteral("pipe")).toString() != s.pipe
+                    || !gates.value(QStringLiteral("drive")).toBool()
+                    || gates.value(QStringLiteral("write")).toBool(true)) {
+                    s.proc.kill(); s.proc.waitForFinished(5000);
+                    s.error = QStringLiteral("Feria playback pipe or gates did not match");
+                    return;
+                }
             }
             readyAt = QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
             if (g_timingEnabled)
@@ -566,16 +590,12 @@ struct ScenarioRun {
 // default so gates stay terse.
 static bool g_verbose = false;
 
-static ScenarioRun runScenario(const QString& file, bool keepGoing,
-                               lanista::CaptureController* capture = nullptr)
+static QJsonObject readScenario(const QString& file)
 {
-    ScenarioRun out;
-
     QFile f(file);
     if (!f.open(QIODevice::ReadOnly)) {
         std::cerr << "SCENARIO ERROR: cannot open " << file.toStdString() << "\n";
-        out.scenarioError = true;
-        return out;
+        return {};
     }
 
     // I1: a malformed scenario must NEVER report success. A JSON typo — or any
@@ -588,14 +608,28 @@ static ScenarioRun runScenario(const QString& file, bool keepGoing,
         std::cerr << "SCENARIO ERROR: " << file.toStdString() << ": "
                   << perr.errorString().toStdString()
                   << " (offset " << perr.offset << ")\n";
-        out.scenarioError = true;
-        return out;
+        return {};
     }
     const QJsonObject scenario = doc.object();
     if (!scenario.value(QStringLiteral("steps")).isArray()
         || scenario.value(QStringLiteral("steps")).toArray().isEmpty()) {
         std::cerr << "SCENARIO ERROR: " << file.toStdString()
                   << ": no non-empty \"steps\" array\n";
+        return {};
+    }
+    return scenario;
+}
+
+static bool usesFeriaFixture(const QJsonObject& scenario)
+{
+    return scenario.value(QStringLiteral("fixture")).toString() == QStringLiteral("feria-browser");
+}
+
+static ScenarioRun runScenario(const QJsonObject& scenario, bool keepGoing,
+                               lanista::CaptureController* capture = nullptr)
+{
+    ScenarioRun out;
+    if (scenario.isEmpty()) {
         out.scenarioError = true;
         return out;
     }
@@ -607,7 +641,7 @@ static ScenarioRun runScenario(const QString& file, bool keepGoing,
     int stepIndex = 0;
     QJsonArray steps = scenario.value(QStringLiteral("steps")).toArray();
     std::unique_ptr<lanista::FeriaFixture> fixture;
-    if (scenario.value(QStringLiteral("fixture")).toString() == QStringLiteral("feria-browser")) {
+    if (usesFeriaFixture(scenario)) {
         const auto ping = call({{QStringLiteral("cmd"), QStringLiteral("ping")},
                                 {QStringLiteral("seq"), ++seq}}, 10000);
         fixture = std::make_unique<lanista::FeriaFixture>();
@@ -942,6 +976,7 @@ static void printUsage(std::ostream& os)
        << "     (launches a DISPOSABLE tagged app on a unique pipe, proves isolation,\n"
        << "      runs the scenario, stops the app, writes artifacts/lanista-sessions/<id>/,\n"
        << "      then deletes the profile it created unless --keep-profile is given)\n"
+       << "     Feria browser fixtures require --drive and a fresh temporary profile.\n"
        << "\n"
        << "exit codes:\n"
        << "  0  pass (green)\n"
@@ -1029,7 +1064,25 @@ int main(int argc, char** argv)
             spec.captureOut = captureOutText;
 
         if (args.isEmpty()) { std::cerr << "session run: missing <scenario.json>\n"; return 2; }
-        const QString scenario = args.takeFirst();
+        const auto scenario = readScenario(args.takeFirst());
+        if (scenario.isEmpty()) return 5;
+        // Match the runtime reviewer's disposable playback sessions. Do not
+        // grant a caller-supplied tag or an existing profile fixture access.
+        std::unique_ptr<QTemporaryDir> media;
+        if (usesFeriaFixture(scenario)) {
+            if (!spec.drive || spec.keepProfile || !spec.tag.isEmpty()
+                || !spec.seedDir.isEmpty() || spec.selftest) {
+                std::cerr << "Feria browser fixtures require --drive without --tag, --seed, "
+                             "--selftest or --keep-profile\n";
+                return 2;
+            }
+            media = std::make_unique<QTemporaryDir>();
+            if (!media->isValid()) {
+                std::cerr << "Cannot create a temporary Feria media directory\n";
+                return 4;
+            }
+            spec.feriaMediaRoot = media->path();
+        }
 
         Session s; s.spec = spec;
         startSession(s);
@@ -1116,7 +1169,7 @@ int main(int argc, char** argv)
             std::cerr << "run <scenario.json> [--keep-going]\n";
             return 2;
         }
-        const ScenarioRun run = runScenario(args.value(0), keep);
+        const ScenarioRun run = runScenario(readScenario(args.value(0)), keep);
         if (run.scenarioError)
             return 5;   // SCENARIO ERROR already went to stderr
         int failed = 0;
@@ -1184,7 +1237,7 @@ int main(int argc, char** argv)
             const QString scenario = QFileInfo(file).baseName();
             // Each scenario is graded independently, keepGoing so a red step never
             // truncates its own scenario's rows.
-            const ScenarioRun run = runScenario(file, /*keepGoing=*/true);
+            const ScenarioRun run = runScenario(readScenario(file), /*keepGoing=*/true);
             if (g_timingEnabled) {
                 suiteTimings.append(QJsonObject{
                     {QStringLiteral("scenario"), scenario},

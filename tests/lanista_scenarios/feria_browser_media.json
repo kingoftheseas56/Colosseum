@@ -3,6 +3,7 @@
   "comment":"Drive a silent player across tabs, check real playback events and float the existing page.",
   "covers":[
     "native/tools/LanistaFeriaFixture.h",
+    "native/tools/lanista.cpp",
     "qml/feria/FeriaBrowserProfile.qml",
     "qml/feria/FeriaDesktopHost.qml",
     "qml/feria/FeriaMediaControls.js",
@@ -14,7 +15,10 @@
     "qml/feria/PorticoDiscoveryHostView.qml"
   ],
   "steps":[
-    {"cmd":"ping","label":"isolated app answers","expect":[{"path":"gates.drive","op":"==","value":"true"}]},
+    {"cmd":"ping","label":"isolated playback app answers with writes off","expect":[
+      {"path":"pipe","op":"contains","value":"ColosseumLanista-playback-"},
+      {"path":"gates.drive","op":"==","value":"true"},
+      {"path":"gates.write","op":"==","value":"false"}]},
     {"cmd":"ui-wait-for","label":"boot splash leaves","payload":{"object":"bootSplash","prop":"visible","value":false,"timeout_ms":60000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"app.call","label":"Prepare the isolated local account","payload":{"action":"shell.state","timeout_ms":40000},"expect":[{"path":"result.surface","op":"==","value":"Home"}]},
     {"cmd":"ui-wait-for","label":"The sign-in layer closes","payload":{"object":"accountHost","prop":"visible","value":false,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
