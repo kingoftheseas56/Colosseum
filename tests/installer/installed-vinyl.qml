@@ -42,6 +42,12 @@ Window {
         collectionStore: null
         progressStore: store
         activitySink: null
+        // Hosted desktops may have no sound device. Keep mpv decoding the WAV
+        // and driving its own clock, as in the installed audiobook check.
+        onPlayerChanged: {
+            if (Qt.platform.os !== "android" && session.player)
+                session.player.setProperty("ao", "null")
+        }
     }
     property var player
     function row(key) {
@@ -102,6 +108,8 @@ Window {
                 switched = true
                 player.next(1)
             } else if (switched && player.activeIndex === 1 && player.loaded && player.sourceKind === "torrent" && player.position > 0.25) {
+                if (Qt.platform.os !== "android")
+                    console.log("INSTALLED_AUDIO_OUTPUT", session.player.getProperty("current-ao"))
                 const ok = player.preparationState.hits === 1 && catalogue.plays === 1 && catalogue.prepared === 1
                 console.log("INSTALLED_NEXT", ok, catalogue.plays, catalogue.prepared, player.preparationState.hits)
                 player.shutdown()

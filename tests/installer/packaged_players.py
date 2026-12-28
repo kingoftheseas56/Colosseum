@@ -2,13 +2,14 @@
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import time
 import zipfile
 
 from packaged_ui import click_control, query, ready_to_click, wait_for
 
 
-def seed_recent_media(stage, profile):
+def seed_recent_media(stage, profile, *, ffmpeg=None):
     """Give Open Media a recent comic and a short silent clip in the isolated upgrade profile."""
     archive = stage / 'four-pages.cbz'
     tests = Path(__file__).resolve().parents[1]
@@ -16,6 +17,13 @@ def seed_recent_media(stage, profile):
     clip = tests / 'lanista_capture/assets/Colosseum.mp4'
     if not clip.is_file():
         raise FileNotFoundError(clip)
+    if ffmpeg:
+        # Give the Mac VM time to present the first frame and receive the
+        # native click. Remux the same audio and video without re-encoding.
+        longer = stage / 'local-clip.mp4'
+        subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-stream_loop', '5', '-i', clip,
+                        '-c', 'copy', '-y', longer], check=True, timeout=30)
+        clip = longer
     with zipfile.ZipFile(archive, 'w') as book:
         for number in range(1, 5):
             book.write(page, f'{number}.png')
@@ -36,12 +44,19 @@ def exercise_players(call, stage):
         call('ui-keypress', {'key': sequence})
 
     def state(name, props, ready, timeout=60):
-        deadline = time.monotonic() + timeout
+        start = time.monotonic()
+        deadline = start + timeout
+        last = None
         while time.monotonic() < deadline:
             info = call('qml-get', {'object': name, 'props': props})['props']
+            if name == 'player' and info != last:
+                print(f'Video at {time.monotonic() - start:.2f}s: {info}', flush=True)
+                last = info
             if ready(info):
                 return info
             time.sleep(0.25)
+        if name == 'player':
+            frame('video-timeout')
         raise RuntimeError(f'No expected transition in {name}: {info}')
 
     def frame(label):
@@ -99,11 +114,11 @@ def exercise_players(call, stage):
     key('Escape')
     wait_for(call, player, lambda s: not s.get('visible'))
     print('PASS installed Cinematic Reading: opened, advanced, paused, turned a page, resumed and exited')
-    # The bundled test clip is eight seconds long. Enter PiP as soon as its first frames decode.
+    # Enter PiP as soon as the first frames decode.
     recent(1)
     wait_for(call, 'player', ready_to_click)
     video = ['playerReady', 'playbackStarted', 'playbackPosition', 'pipMode', 'decodedWidth', 'decodedHeight',
-             'width', 'height', 'nativeX11Video']
+             'width', 'height', 'nativeX11Video', 'starting', 'fileReady', 'errored', 'playbackDuration']
     full = state('player', video, lambda s: s['playerReady'] and s['playbackStarted'] and not s['pipMode'])
     if (full['decodedWidth'], full['decodedHeight']) != (1280, 720):
         raise RuntimeError(f'Unexpected fixture dimensions: {full}')
@@ -127,7 +142,7 @@ def exercise_players(call, stage):
     controls = call('dump-ui', {'root': overlay, 'maxDepth': 1})['items']
     close, = (item for item in controls if 'RoundButton' in item['class'] and item['visible']
               and call('qml-get', {'object': item['handle'], 'props': ['actionLabel']})['props']['actionLabel'] == 'Close')
-    click_control(call, close['handle'], close)
+    click_control(call, close['handle'], query(call, close['handle']))
     wait_for(call, 'player', lambda s: not s.get('visible'), timeout=10)
     print('PASS installed mini player closed')
     return dict(reader=opened, playing=playing, paused=paused, advanced=advanced, resumed=resumed,

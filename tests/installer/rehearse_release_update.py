@@ -431,11 +431,12 @@ def exercise(stage, kind, live):
         marker.write_text(f'saved by the {OLD} rehearsal profile')
         digest = sha(marker)
         app.quit(process, executable)
-        if OLD == '1.9.0':
-            from packaged_players import seed_recent_media
-            seed_recent_media(stage, profile)
         executable = install(kind, new, stage, upgrade=True)
         need(installed_version() == f'Colosseum {NEW}', 'Unexpected installed version')
+        if OLD == '1.9.0':
+            from packaged_players import seed_recent_media
+            ffmpeg = executable.with_name('ffmpeg') if kind == 'macos' else None
+            seed_recent_media(stage, profile, ffmpeg=ffmpeg)
         process = app.launch(executable, 'upgraded')
         updated = app.boot()
         need(Path(updated['appDataRoot']) == profile and sha(marker) == digest, 'Profile changed during upgrade')
