@@ -52,7 +52,11 @@ AudiobookStream::AudiobookStream(StreamServer *stream, const QString &store, QOb
             // would eventually exhaust the shared server's 32 request slots.
             m_stream->cancelRequest(token);
             const auto audio = audioFiles(files);
+#ifndef Q_OS_ANDROID
+            // Android opens the winner through ask() so its own request keeps the
+            // local server alive across screen lock until close() releases it.
             if (!audio.isEmpty()) m_found.insert(key, {hash, audio});
+#endif
             QStringList names;
             for (const auto &file : audio) names.append(file.path);
             emit found(key, addresses(hash, audio), names);

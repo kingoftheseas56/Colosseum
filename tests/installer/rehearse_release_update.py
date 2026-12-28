@@ -402,6 +402,9 @@ def exercise(stage, kind, live):
         marker.write_text(f'saved by the {OLD} rehearsal profile')
         digest = sha(marker)
         app.quit(process, executable)
+        if OLD == '1.9.0':
+            from packaged_players import seed_recent_media
+            seed_recent_media(stage, profile)
         executable = install(kind, new, stage, upgrade=True)
         need(installed_version() == f'Colosseum {NEW}', 'Unexpected installed version')
         process = app.launch(executable, 'upgraded')
@@ -424,7 +427,10 @@ def exercise(stage, kind, live):
     try:
         # Keep the AppImage running while its extracted helper is inspected.
         if OLD == '1.9.0':
+            from packaged_players import exercise_players
             verify_stream_transport(stage, kind, executable)
+            players = exercise_players(app.call, stage)
+            (stage / 'cinematic-ui.json').write_text(json.dumps(players, indent=2) + '\n')
         if kind in ('macos', 'deb', 'appimage') and os.environ.get('COLOSSEUM_REHEARSAL_UPDATER_ONLY') != 'true':
             vinyl = exercise_vinyl(app, profile, kind, executable)
             (stage / 'vinyl-playback-receipt.json').write_text(json.dumps(vinyl, indent=2) + '\n')

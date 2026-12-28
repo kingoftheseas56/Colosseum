@@ -95,7 +95,7 @@ function session(os = 'android') {
     loadSource(url, headers) { assert.ok(!url.startsWith('home-server:')); events.push('plain-load'); plain.push({ url, headers }); },
     stopPlayback() { events.push('backend-stop'); },
   };
-  const platform = { applicationState: 'active' };
+  const platform = { applicationState: 'active', foreground: true };
   const context = vm.createContext({ root, mpv, qsTr: value => value, PlatformRuntime: platform,
     Qt: { platform: { os } }, Date: { now: () => 100000 },
     Stream: {
@@ -110,7 +110,7 @@ function session(os = 'android') {
     EpisodeBrowser: { seriesRootId: id => id.split(':')[0] },
     activityTracker: { playbackStateChanged: noop },
   });
-  for (const name of ['homeServerIdentityMetadata', 'normalizeStreamCandidates', 'directStreamUrl', 'findStreamIndex', 'streamCandidateKey',
+  for (const name of ['beginAndroidStreamDemand', 'homeServerIdentityMetadata', 'normalizeStreamCandidates', 'directStreamUrl', 'findStreamIndex', 'streamCandidateKey',
     'currentStreamCandidate', 'clearActiveDirectHeaders', 'loadHomeServerCandidate', 'failHomeServerPlayback', 'invalidateHomeServerRoute', 'reportHomeServerPlayback',
     'clearHomeReconnect', 'homePlaybackRouteCurrent', 'homePlaybackContextCurrent',
     'homeReconnectForeground', 'scheduleHomeReconnect', 'reconnectHomeServer',

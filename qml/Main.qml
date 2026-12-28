@@ -7596,7 +7596,7 @@ Window {
         // Always there (one pixel, off screen, while idle): mpv needs the window to exist
         // when the player page loads, and a window made on demand arrives a frame too late.
         readonly property bool playing: win.playerOpen && win.nativePlayerControlsActive
-        visible: win.nativePlayerControlsAvailable && Qt.platform.os === "windows"
+        visible: win.nativePlayerControlsAvailable
         x: !playing ? -1 : win.playerMini ? win.playerMiniRect.x : 0
         y: !playing ? -1 : win.playerMini ? win.playerMiniRect.y : 0
         width: !playing ? 1 : win.playerMini ? win.playerMiniRect.width : win.width
@@ -7646,7 +7646,7 @@ Window {
         onLoaded: {
             if (win.nativePlayerControlsAvailable && nativePlayerControls.status === Loader.Ready
                     && item.enableNativeVideo)
-                win.nativePlayerControlsActive = item.enableNativeVideo(Qt.platform.os === "windows" ? playerVideoHost : win)
+                win.nativePlayerControlsActive = item.enableNativeVideo(playerVideoHost)
             presentationReady = true
             // Say which engine is driving, every time the player opens. Without this, telling the two
             // apart means reading process paths after the fact - which is exactly what happened on the

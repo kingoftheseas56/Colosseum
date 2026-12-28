@@ -307,7 +307,8 @@ bool MpvItem::enableNativeVideo(QWindow *host)
 #ifdef COLOSSEUM_MPV_XCB
     if (m_nativeVideoWindow)
         return m_nativeVideoWindow->parent() == host;
-    if (!x11HasCompositor(x11Connection(), host->winId()) || !x11HasAcceleratedOpenGL(host->screen()))
+    auto *connection = x11Connection();
+    if (!x11HasCompositor(connection, host->winId()) || !x11HasAcceleratedOpenGL(host->screen()))
         return false;
 
     auto surface = std::make_unique<QWindow>(host);
@@ -319,6 +320,20 @@ bool MpvItem::enableNativeVideo(QWindow *host)
     const qlonglong wid = surface->winId();
     if (!wid)
         return false;
+
+    // Let mpv map and resize its child directly. Redirecting these requests to
+    // Qt deadlocks if the GUI thread is waiting for mpv's first frame.
+    const auto window = static_cast<xcb_window_t>(wid);
+    auto *attrs = xcb_get_window_attributes_reply(connection, xcb_get_window_attributes(connection, window), nullptr);
+    if (!attrs)
+        return false;
+    const uint32_t mask = attrs->your_event_mask & ~uint32_t(XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT);
+    std::free(attrs);
+    if (auto *error = xcb_request_check(connection, xcb_change_window_attributes_checked(
+            connection, window, XCB_CW_EVENT_MASK, &mask))) {
+        std::free(error);
+        return false;
+    }
 
     // The original controller still owns decoding, audio, subtitles and commands.
     // Choose its video output before the first file or Qt render context exists.

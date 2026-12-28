@@ -25,7 +25,7 @@ function fixture() {
     const root = new Proxy({stubDurationThresholdSec: 60, resolveAdjacentContext() { return {}; },
         playStreamAt(index, reason) { switches.push({index, reason}); }},
         {get: (object, key) => key in object ? object[key] : () => {}});
-    const context = {root, mpv, DirectSourcePolicy: policyModule(), streamWatchdog: {stop() {}}};
+    const context = {root, mpv, Qt: {platform: {os: 'linux'}}, DirectSourcePolicy: policyModule(), streamWatchdog: {stop() {}}};
     for (const name of ['playLocalFile', 'playUrl', 'loadDirectStreamUrl', 'detectStubStream',
         'directStreamUrl', 'currentStreamCandidate', 'streamCandidateKey', 'markStreamDead', 'isStreamDead', 'nextPlayableStreamIndex'])
         root[name] = load(name, context);

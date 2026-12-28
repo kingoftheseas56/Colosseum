@@ -625,7 +625,10 @@ int main(int argc, char *argv[]) {
             return 2;
         }
         StreamServer stream(0, nullptr, checkCache.path());
-        AudiobookStream recordings(&stream, QStringLiteral(":/check/recordings.json"));
+        AudiobookStream recordings(&stream, checkCache.filePath(QStringLiteral("recordings.json")));
+        const QVariantMap recording{{"recordingKey", "check"},
+                                    {"infoHash", "23fe505a3535f37eb938f01ff5a130a3b0831875"},
+                                    {"trackers", QStringList{tracker}}};
         LiveNarration live(&app);
         int words = 0;
         QObject::connect(&stream, &StreamServer::audiobookProgress, &live, &LiveNarration::streamProgress);
@@ -633,6 +636,22 @@ int main(int argc, char *argv[]) {
                          [&](const QString &key, const QStringList &files) {
             if (files.size() != 1) {
                 qWarning("Read Along: packaged server could not find the reference recording");
+                QCoreApplication::exit(6);
+                return;
+            }
+            recordings.stopFinding(key);
+            recordings.remember(recording);
+            recordings.open(key);
+        });
+        QObject::connect(&recordings, &AudiobookStream::ready, &app, [&](const QString &key) {
+#ifdef Q_OS_ANDROID
+            // The winning recording must still have a working server after lock.
+            stream.setForeground(false);
+            stream.setForeground(true);
+#endif
+            const auto files = recordings.files(key);
+            if (!stream.ready() || files.size() != 1) {
+                qWarning("Read Along: the paired recording lost its server");
                 QCoreApplication::exit(6);
                 return;
             }
@@ -656,11 +675,7 @@ int main(int argc, char *argv[]) {
             QCoreApplication::exit(words > 12 ? 0 : 4);
         }, Qt::QueuedConnection);
         QTimer::singleShot(packageCheckTimeout, &app, [] { QCoreApplication::exit(5); });
-        QTimer::singleShot(0, &app, [&] {
-            recordings.find({{"recordingKey", "check"},
-                             {"infoHash", "23fe505a3535f37eb938f01ff5a130a3b0831875"},
-                             {"trackers", QStringList{tracker}}});
-        });
+        QTimer::singleShot(0, &app, [&] { recordings.find(recording); });
         return app.exec();
     }
 #endif

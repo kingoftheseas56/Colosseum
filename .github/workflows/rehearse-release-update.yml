@@ -123,6 +123,8 @@ jobs:
           retention-days: 14
           path: |
             ${{ runner.temp }}/colosseum-upgrade/*.log
+            ${{ runner.temp }}/colosseum-upgrade/cinematic-ui.json
+            ${{ runner.temp }}/colosseum-upgrade/cinematic-*.png
             ${{ runner.temp }}/colosseum-upgrade/live-discovery.json
             ${{ runner.temp }}/colosseum-upgrade/upgrade-receipt.json
             ${{ runner.temp }}/colosseum-upgrade/vinyl-playback-receipt.json

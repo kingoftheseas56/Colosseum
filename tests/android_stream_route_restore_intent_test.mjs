@@ -48,7 +48,7 @@ const restoreSelectedSubtitle = new Function("root", "mpv", "console", "subtitle
 const toggle = new Function("root", "mpv", "WatchPartySync", toggleBody);
 const quiet = { info() {} };
 const watchdog = { restart() {}, stop() {} };
-const active = { applicationState: "active" };
+const active = { applicationState: "active", foreground: true };
 const clearRestore = clearBody ? new Function("root", clearBody) : null;
 
 let failures = 0;
@@ -64,7 +64,7 @@ function makePlayback(positionSec, manuallyPaused) {
         visible: true, windowMinimized: false, streamDemandActive: true, streamDemandEpoch: 1,
         streamRestoreEpoch: -1, mediaId: "item-a", activitySessionId: "session-a",
         streamRestoreMediaId: "", streamRestoreSessionId: "",
-        streamRouteRestorePending: false,
+        streamRouteRestorePending: false, streamRequestInterrupted: false,
         streamRouteRestoreLoadPending: false,
         streamRouteRestoreSec: -1,
         streamRouteRestoreIntent: "",
@@ -126,6 +126,38 @@ function makePlayback(positionSec, manuallyPaused) {
         watchStats: (hash, fileIdx) => streamCalls.push(["watchStats", hash, fileIdx]),
     };
     return { root, mpv, stream, streamCalls, calls, sidecar };
+}
+
+const background = {applicationState: "suspended", foreground: false};
+const retryBody = extract(/function retryCurrentStream\(\) \{([\s\S]*?)\n    \}\n/, "retryCurrentStream");
+const begin = new Function("root", "candidate", "PlatformRuntime",
+    extract(/function beginAndroidStreamDemand\(candidate\) \{([\s\S]*?)\n    \}\n/, "beginAndroidStreamDemand"));
+
+for (const mode of ["initial", "retry"]) {
+    const s = makePlayback(0, false);
+    const hash = s.root.streamRouteHash;
+    Object.assign(s.root, {
+        streamCandidates: [{infoHash: hash.toUpperCase(), fileIdx: 3}], currentStreamIndex: 0,
+        streamRouteUrl: "", currentPlaybackUrl: "", directStreamUrl: () => "", isStreamDead: () => false,
+        streamRouteRetired: () => false, beginAndroidStreamDemand: c => begin(s.root, c, active)
+    });
+    const play = new Function("root", "mpv", "Stream", "streamWatchdog", "index", "reason",
+                               mode === "initial" ? playStreamAtBody : retryBody);
+    play(s.root, s.mpv, s.stream, watchdog, 0, mode);
+    check(s.root.streamRouteHash === hash, mode + " expects the server's lowercase hash");
+    const update = state => restore(s.root, s.mpv, watchdog, s.stream, state, quiet);
+    update(background);
+    update({foreground: true, applicationState: "inactive"});
+    check(s.streamCalls.length === 1, mode + " does not request a stream in the background");
+    update(active);
+    update(active);
+    check(s.streamCalls.length === 2, mode + " reissues an interrupted start only once");
+    update(background);
+    update(active);
+    check(s.streamCalls.length === 3, mode + " can recover from Home during reconnection");
+    onReady(s.root, s.mpv, s.stream, watchdog, "http://127.0.0.1:11450/stream/new", hash, 3);
+    check(s.root.streamRouteRestoreLoadPending && s.mpv.pause && s.calls.some(x => x.startsWith("load:")),
+          mode + " accepts the replacement URL and remains paused");
 }
 
 function startReturn(positionSec, manuallyPaused) {

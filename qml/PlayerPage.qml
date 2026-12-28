@@ -403,6 +403,7 @@ Item {
     property string streamRouteUrl: ""
     property string streamRouteHash: ""
     property int streamRouteFileIdx: 0
+    property bool streamRequestInterrupted: false
     property bool streamRouteRestorePending: false
     property bool streamRouteRestoreLoadPending: false
     // Pre-background position for that re-demand. Kept apart from the
@@ -1914,14 +1915,8 @@ Item {
         root.mediaTransport = "Torrent stream"
         root.updateMediaSubtitle()
         root.clearActiveDirectHeaders()
-        if (Qt.platform.os === "android") {
-            root.streamDemandActive = true
-            root.streamDemandEpoch++
-            if (root.streamRouteRestorePending || root.streamRouteRestoreLoadPending)
-                root.streamRestoreEpoch = root.streamDemandEpoch
-            root.streamRouteHash = String(c.infoHash || "")
-            root.streamRouteFileIdx = Number(c.fileIdx || 0)
-        }
+        if (Qt.platform.os === "android")
+            root.beginAndroidStreamDemand(c)
         Stream.play(c.infoHash, c.fileIdx || 0)
     }
 
@@ -2096,14 +2091,8 @@ Item {
             root.loadDirectStreamUrl(directUrl, c.headers)
             return
         }
-        if (Qt.platform.os === "android") {
-            root.streamDemandActive = true
-            root.streamDemandEpoch++
-            if (root.streamRouteRestorePending || root.streamRouteRestoreLoadPending)
-                root.streamRestoreEpoch = root.streamDemandEpoch
-            root.streamRouteHash = String(c.infoHash || "")
-            root.streamRouteFileIdx = Number(c.fileIdx || 0)
-        }
+        if (Qt.platform.os === "android")
+            root.beginAndroidStreamDemand(c)
         Stream.play(c.infoHash, c.fileIdx || 0)
     }
 
@@ -2248,6 +2237,17 @@ Item {
     // Android background quiesce retires the Stream route, so restoring Media3
     // on the old loopback URL could only fail. Re-demand the same source and
     // reopen at the pre-background position (onStreamReady -> onFileLoaded).
+    function beginAndroidStreamDemand(candidate) {
+        root.streamDemandActive = true
+        root.streamDemandEpoch++
+        if (root.streamRouteRestorePending || root.streamRouteRestoreLoadPending)
+            root.streamRestoreEpoch = root.streamDemandEpoch
+        // The server returns lowercase hashes. A previous URL cannot describe this request.
+        root.streamRouteHash = String(candidate.infoHash || "").toLowerCase()
+        root.streamRouteFileIdx = Number(candidate.fileIdx || 0)
+        root.streamRouteUrl = ""
+        root.streamRequestInterrupted = !PlatformRuntime.foreground
+    }
     function streamRouteRetired() {
         if (typeof Qt === "undefined" || Qt.platform.os !== "android"
                 || !root.visible || !root.streamDemandActive) return false
@@ -2263,6 +2263,7 @@ Item {
                 && root.streamRestoreSessionId === root.activitySessionId
     }
     function clearStreamRouteRestore() {
+        root.streamRequestInterrupted = false
         root.streamRestoreEpoch = -1
         root.streamRestoreMediaId = ""
         root.streamRestoreSessionId = ""
@@ -2273,24 +2274,33 @@ Item {
         root.streamRouteRestoreSubtitle = null
     }
     function restoreRetiredStreamRoute() {
-        if (!root.visible || !root.streamDemandActive) return false
-        if (String(PlatformRuntime.applicationState).toLowerCase() !== "active")
+        if (!root.streamDemandActive || root.errored) return false
+        if (!PlatformRuntime.foreground) {
+            // Backgrounding cancels a pending Stream.play even before it has issued a URL.
+            if (root.streamRouteRestorePending || (!root.streamRouteUrl && root.starting)) {
+                root.streamRequestInterrupted = true
+                streamWatchdog.stop()
+            }
             return false
-        if (!root.streamRouteRestorePending && !root.streamRouteRetired())
-            return false
-        if (root.streamRouteRestorePending)
-            return true
-        root.streamRestoreEpoch = root.streamDemandEpoch
-        root.streamRestoreMediaId = root.mediaId
-        root.streamRestoreSessionId = root.activitySessionId
-        root.streamRouteRestorePending = true
-        root.streamRouteRestoreLoadPending = false
-        root.streamRouteRestoreSec = mpv.position > 1 ? mpv.position
-                : (root.recoveryResumePending ? root.recoveryPositionSec : -1)
-        // Android foreground return reopens in a parked state. An explicit Play
-        // tap during recovery may replace this intent before the fresh load lands.
+        }
+        if (!root.visible || PlatformRuntime.applicationState !== "active") return false
+        if (root.streamRouteRestorePending) {
+            if (!root.streamRequestInterrupted) return true
+            if (!root.streamRestoreContextCurrent()) return false
+        } else {
+            if (!root.streamRequestInterrupted && !root.streamRouteRetired()) return false
+            root.streamRestoreEpoch = root.streamDemandEpoch
+            root.streamRestoreMediaId = root.mediaId
+            root.streamRestoreSessionId = root.activitySessionId
+            root.streamRouteRestorePending = true
+            root.streamRouteRestoreLoadPending = false
+            root.streamRouteRestoreSec = mpv.position > 1 ? mpv.position
+                    : (root.recoveryResumePending ? root.recoveryPositionSec : -1)
+            root.streamRouteRestoreSubtitle = root.captureSelectedSidecarSubtitle() || root.streamRouteRestoreSubtitle
+        }
+        root.streamRequestInterrupted = false
+        // Foreground return waits for an explicit Play tap, even after a second interruption.
         root.streamRouteRestoreIntent = "paused"
-        root.streamRouteRestoreSubtitle = root.captureSelectedSidecarSubtitle() || root.streamRouteRestoreSubtitle
         root.resetRecoveryResume()
         root.resetRecoveryWatch()
         root.statusMsg = "Reconnecting stream..."
