@@ -762,7 +762,7 @@ Item {
     // An explicit link preview is a real tab. Moving it later retains its
     // document, history, profile and close checks without loading it twice.
     function previewLink(source, url) {
-        if (!currentCommandSource(source) || !source.browser.canPreviewLink || !canMoveTab(source)
+        if (!currentCommandSource(source) || !source.browser.canOpenTabWindow || !canMoveTab(source)
                 || !url || !policy.allowsNavigation(url)) return ""
         const owner = source.hostWindow?.presentationId || "embedded"
         const id = openWebTab(!!source.descriptor.privateBrowsing, false, url, source.workspace)
@@ -871,6 +871,15 @@ Item {
         if (!hostLeaseCurrent(lease)) return false
         const entry = entries[lease.spaceId]
         return !!(entry.hostWindow && canMoveTab(entry) && returnToEmbedded(entry.sessionId) && activate(entry.sessionId))
+    }
+    function floatTab(id, videoKey) {
+        const page = entries[id]?.browser
+        if (!page) return false
+        const target = videoKey ? {key:videoKey, epoch:page.javascriptEpoch,
+            width:page.width, height:page.height, url:String(page.url)} : null
+        if (!detachTab(id, true)) return false
+        if (target) entries[id]?.hostWindow?.focusVideo(target)
+        return true
     }
     function detachTab(id, floating, geometry) {
         const entry = entries[id]
@@ -1780,7 +1789,7 @@ Item {
                         && entry.descriptor.providerId !== "browser"
                     resumePosition: Number(entry.descriptor.position || 0)
                     resumeLocator: entry.descriptor.locator || null
-                    canPreviewLink: providerId === "browser" && !fullScreenActive && !entry.fullSizeHost
+                    canOpenTabWindow: providerId === "browser" && !fullScreenActive && !entry.fullSizeHost
                         && (!entry.hostWindow || entry.hostWindow.tabbed)
                     canSplitLink: deck.activeEntry === entry && split.roomy && split.eligible(entry)
                     secondaryPane: entry.paired && deck.activeEntry !== entry
@@ -1933,6 +1942,11 @@ Item {
                     else deck.openWebTab(!!entry.descriptor.privateBrowsing, true, url, entry.workspace, entry.hostWindow)
                 }
                 function onPreviewLinkRequested(linkUrl) { deck.previewLink(entry, linkUrl) }
+                function onFloatVideoRequested(key) {
+                    if (!key || !deck.currentCommandSource(entry) || !entry.browser.canOpenTabWindow) return
+                    if (!deck.floatTab(entry.sessionId, key))
+                        deck.message(entry.sessionId, "This tab could not move to a floating window.")
+                }
                 function onSplitLinkRequested(linkUrl) { split.openLink(entry, linkUrl) }
                 function onLinkTabRequested(linkUrl, makePrivate) {
                     // This is an explicit menu action on a captured HTTP link.

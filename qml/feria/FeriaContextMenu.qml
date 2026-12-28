@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtWebEngine
 import "FeriaSiteSearch.js" as SiteSearch
+import "FeriaMediaControls.js" as Media
 
 // Browser-owned menu. A context snapshot never stores Qt's ephemeral request
 // object; all contextual actions go back through the originating WebEngineView.
@@ -31,6 +32,7 @@ FeriaMenu {
     property string linkAddress: ""
     property int mediaFlags: 0
     property bool hasMedia: false
+    property int videoKey: 0
     readonly property bool downloadableLink: hasLink && /^https?:\/\//i.test(linkAddress)
     function media(flag) { return (mediaFlags & flag) !== 0 }
     property bool hasImage: false
@@ -56,6 +58,7 @@ FeriaMenu {
         Qt.callLater(function() {
             if (pageMenu.contextSerial === serial && !pageMenu.visible) {
                 pageMenu.contextActive = false
+                pageMenu.videoKey = 0
                 pageMenu.corrections = []
                 pageMenu.selectedText = ""
                 pageMenu.searchProposal = null
@@ -71,7 +74,9 @@ FeriaMenu {
             && browser.navigationGeneration === documentGeneration
     }
     function cancel() {
+        ++contextSerial
         contextActive = false
+        videoKey = 0
         searchProposal = null
         if (visible) close()
     }
@@ -92,6 +97,26 @@ FeriaMenu {
             pageMenu.searchProposal = result
         }, WebEngineScript.ApplicationWorld)
     }
+    function checkVideo(selectedKey) {
+        const page = browser
+        if (!live() || !page.canOpenTabWindow || !page.documentReady || page.loading
+                || !page.settings.javascriptEnabled || !page.siteOrigin || page.replacementLoadPending) return
+        const serial = contextSerial
+        const epoch = page.javascriptEpoch
+        const zoom = page.zoomFactor
+        page.evaluateJavaScript(Media.videoAt(hitX / zoom, hitY / zoom), function(result) {
+            if (!pageMenu || !page || serial !== pageMenu.contextSerial || epoch !== page.javascriptEpoch
+                    || page.zoomFactor !== zoom || !page.canOpenTabWindow || page.replacementLoadPending) return
+            if (selectedKey) {
+                // Activation can finish after the menu closes. Confirm the
+                // player at the original hit before detaching the live tab.
+                if (result?.key === selectedKey) page.floatVideoRequested(selectedKey)
+                else page.message("The video changed. Right-click the video again.")
+            } else if (pageMenu.visible && pageMenu.live() && result?.key) {
+                pageMenu.videoKey = result.key
+            }
+        }, WebEngineScript.ApplicationWorld)
+    }
     function openForRequest(request) {
         cancel()
         if (!browser || !browser.visible || browser.suppressed
@@ -102,6 +127,7 @@ FeriaMenu {
         linkAddress = String(request.linkUrl)
         hasLink = linkAddress.length > 0
         mediaFlags = Number(request.mediaFlags)
+        videoKey = 0
         hasMedia = request.mediaType === ContextMenuRequest.MediaTypeVideo
             || request.mediaType === ContextMenuRequest.MediaTypeAudio
         imageAddress = String(request.mediaUrl)
@@ -123,6 +149,7 @@ FeriaMenu {
         // for keyboard and programmatically requested context positions.
         popup(hitX, hitY)
         offerSiteSearch()
+        if (request.mediaType === ContextMenuRequest.MediaTypeVideo) checkVideo(0)
     }
     // Page-dependent actions may take a layout pass to become visible. Qt
     // clamps to the window by default, which could cover an adjacent pane.
@@ -172,7 +199,7 @@ FeriaMenu {
         // Also provides deterministic inspection of actual MenuItem objects
         // without relying on a private Qt overlay delegate implementation.
         return [openLink, backgroundLink, windowLink, previewLink, splitLink, privateLink, saveLink, copyLink,
-            openImage, saveImage, imagePixels, copyImage, playMedia, muteMedia, loopMedia,
+            openImage, saveImage, imagePixels, copyImage, playMedia, floatVideo, muteMedia, loopMedia,
             controlsMedia, saveMedia, copyMedia, spelling0, spelling1, spelling2,
             undoEdit, redoEdit, cutText, copyText,
             readText, searchText, engineItem, searchBeside, share, translate, note, pasteText, plainPaste, selectAll,
@@ -224,7 +251,7 @@ FeriaMenu {
         id: previewLink
         objectName: "feriaPageMenuPreviewLink"
         text: "Preview link"
-        visible: pageMenu.downloadableLink && !!pageMenu.browser?.canPreviewLink
+        visible: pageMenu.downloadableLink && !!pageMenu.browser?.canOpenTabWindow
         onTriggered: {
             if (!pageMenu.live() || !visible) return
             const link = pageMenu.linkAddress
@@ -304,6 +331,13 @@ FeriaMenu {
         text: pageMenu.media(ContextMenuRequest.MediaPaused) ? "Play" : "Pause"
         visible: pageMenu.hasMedia
         command: WebEngineView.ToggleMediaPlayPause
+    }
+    PageAction {
+        id: floatVideo
+        objectName: "feriaPageMenuFloatVideo"
+        text: "Float this video"
+        visible: pageMenu.hasMedia && pageMenu.videoKey > 0
+        onTriggered: pageMenu.checkVideo(pageMenu.videoKey)
     }
     CommandItem {
         id: muteMedia

@@ -3315,6 +3315,58 @@ Item {
             tryCompare(win, "videoFocused", false)
             tryCompare(control("Seek"), "visible", false)
         }
+        function test_floatVideoByContextMenu() {
+            const page = webPage("/focus-video")
+            const id = Sessions.activeId
+            sampleVideo(page)
+            page.zoomFactor = 1.25
+            tryCompare(page, "zoomFactor", 1.25)
+            verify(js(page, `(() => {
+                const second = window.second = movie.cloneNode()
+                second.id = 'second'
+                second.muted = true
+                second.volume = 0.7
+                second.style.left = '552px'
+                second.width = 192
+                second.height = 108
+                second.src = movie.src
+                document.body.appendChild(second)
+                return true
+            })()`))
+            tryVerify(() => js(page, "second.readyState>=2 && second.paused && !movie.paused"), 12000)
+            function openPlayerMenu() {
+                waitForRendering(page)
+                mouseClick(page, 800, 170, Qt.RightButton)
+                tryCompare(page.pageMenu, "opened", true)
+                const item = page.pageMenu.entry("feriaPageMenuFloatVideo")
+                tryVerify(() => item.visible && item.enabled)
+                waitForRendering(page)
+                return item
+            }
+            const stale = openPlayerMenu()
+            verify(js(page, "second.disablePictureInPicture=true; true"))
+            mouseClick(stale)
+            tryCompare(page.pageMenu, "visible", false)
+            tryVerify(() => !page.pendingJavaScript)
+            compare(deck.desktopTabCount, 0)
+            mouseClick(page, 800, 170, Qt.RightButton)
+            tryCompare(page.pageMenu, "opened", true)
+            tryCompare(page, "pendingJavaScript", 0)
+            verify(!page.pageMenu.entry("feriaPageMenuFloatVideo").visible)
+            keyClick(Qt.Key_Escape)
+            tryCompare(page.pageMenu, "visible", false)
+            verify(js(page, "second.disablePictureInPicture=false; true"))
+            const action = openPlayerMenu()
+            shot("video-menu")
+            mouseClick(action)
+            tryVerify(() => !!deck.entries[id].hostWindow?.videoReady, 12000)
+            const win = deck.entries[id].hostWindow
+            compare(win.page, page)
+            const level = findChild(win.contentItem, "feriaFloatingVideoVolume")
+            tryCompare(level, "text", "70%")
+            mouseClick(findChild(win.contentItem, "feriaFloatingVideoSofter"))
+            tryVerify(() => js(page, "second.volume===0.6 && second.paused && movie.volume===1 && !movie.paused"))
+        }
         function test_focusVideo() {
             const page = webPage("/focus-video")
             const id = Sessions.activeId

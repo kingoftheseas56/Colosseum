@@ -121,14 +121,10 @@ Dialog {
             close()
             deck.presentTab(id)
         } else if (action === "float" || action === "video") {
-            const target = action === "video" ? {key:owner.element, epoch:owner.document,
-                width:page.width, height:page.height, url:String(page.url)} : null
-            if (!deck.detachTab(id, true)) {
+            if (!deck.floatTab(id, action === "video" ? owner.element : 0)) {
                 notice = "This tab could not move to a floating window."
                 return
             }
-            const window = deck.entries[id]?.hostWindow
-            if (target && window) window.focusVideo(target)
             close()
         } else if (action === "muteOthers") {
             deck.muteOtherTabs(id, "")

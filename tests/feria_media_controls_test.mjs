@@ -54,6 +54,17 @@ const inner = shadow(outer)
 const video = player(inner)
 const key = ask()?.key
 assert.ok(key, 'nested open shadow player discovered')
+const pick = () => vm.runInContext(transport.videoAt(100, 80), page)
+assert.equal(pick().key, key)
+const alternate = player(inner)
+alternate.paused = true
+assert.notEqual(pick().key, key, 'choose the clicked player, even when a different one is playing')
+alternate.disablePictureInPicture = true
+assert.equal(pick(), null, 'never fall through to another player')
+inner.hit = {tagName:'IFRAME'}
+assert.equal(pick(), null)
+inner.nodes.pop()
+inner.hit = video
 assert.equal(ask('key-pause').playing, false)
 assert.equal(ask('play', key).playing, true)
 const beforeFrame = visits

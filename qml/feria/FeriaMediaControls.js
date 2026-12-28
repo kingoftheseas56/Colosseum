@@ -61,7 +61,16 @@ var transport = `(function(action, key, value, framed) {
             else if (depth < 5 && node.shadowRoot) visit(node.shadowRoot, depth + 1)
         }
     }
-    if (key) {
+    if (action === 'pick') {
+        // Only the actual hit video in the top document is eligible. A frame,
+        // overlay or closed shadow host must never fall back to another player.
+        const [x, y] = value
+        m = document.elementFromPoint(x, y)
+        for (let depth = 0; m?.shadowRoot && depth < 5; ++depth)
+            m = m.shadowRoot.elementFromPoint(x, y)
+        if (m?.tagName !== 'VIDEO' || !available(m)) return null
+        action = 'frame'
+    } else if (key) {
         m = ledger.targets.get(key)?.deref()
         if (!available(m) || !reachable(m) || remember(m).key !== key) return null
     } else {
@@ -214,4 +223,8 @@ var transport = `(function(action, key, value, framed) {
 function request(action, key, value, framed) {
     return transport + "(" + JSON.stringify(String(action)) + "," +
         JSON.stringify(Number(key)) + "," + JSON.stringify(Number(value)) + "," + !!framed + ")"
+}
+
+function videoAt(x, y) {
+    return transport + '("pick",0,' + JSON.stringify([Number(x), Number(y)]) + ',false)'
 }

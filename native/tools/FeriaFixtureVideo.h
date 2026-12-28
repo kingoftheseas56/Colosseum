@@ -17,6 +17,11 @@ inline QByteArray silentVideo()
  style="display:block;position:absolute;left:98px;top:88px"></video>
 <script>
 const movie = document.querySelector("video")
+// Lanista sends pointer events to the center of the web view.
+if (location.hash === "#center") {
+    movie.style.left = "calc(50% - 208px)"
+    movie.style.top = "calc(50% - 117px)"
+}
 if (location.pathname === "/focus-video-shadow") {
     const outer = document.body.appendChild(document.createElement("div")).attachShadow({mode:"open"})
     const inner = outer.appendChild(document.createElement("section")).attachShadow({mode:"open"})

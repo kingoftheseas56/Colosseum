@@ -123,7 +123,8 @@ WebEngineView {
     signal inspectRequested()
     signal viewSourceRequested()
     signal linkTabRequested(string linkUrl, bool makePrivate)
-    property bool canPreviewLink: false
+    property bool canOpenTabWindow: false
+    signal floatVideoRequested(int key)
     signal previewLinkRequested(string linkUrl)
     property bool canSplitLink: false
     signal splitLinkRequested(string linkUrl)
