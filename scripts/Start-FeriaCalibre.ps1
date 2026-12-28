@@ -64,7 +64,7 @@ Copy-Item -LiteralPath $ConcurrentDll -Destination "$bin/Qt6Concurrent.dll" -For
 foreach ($file in 'Qt6PrintSupport.dll','Qt6Widgets.dll') {
     Copy-Item -LiteralPath (Join-Path (Split-Path -LiteralPath $ConcurrentDll) $file) -Destination $bin -Force
 }
-foreach ($folder in 'Reader4','readalong','scripts') {
+foreach ($folder in 'Reader4','readalong','scripts','qtwebengine_dictionaries') {
     if (Test-Path -LiteralPath "$Build/$folder") { Copy-FeriaTree "$Build/$folder" "$bin/$folder" }
 }
 foreach ($file in 'colosseum-developer.exe','colosseum-nuvio-host.exe','qml-build.manifest') {
