@@ -581,6 +581,63 @@ Item {
             tryCompare(desk, "sessionId", first)
             compare(Sessions.activeId, primary)
         }
+        function test_editSavedGroupPages() {
+            const live = webPage("/unrelated")
+            const generation = FeriaAccount.browserGeneration
+            const rows = [
+                {providerId:"browser", title:"Article", url:FixtureUrl + "/article"},
+                {providerId:"browser", title:"Another copy", url:FixtureUrl + "/article"},
+                {providerId:"browser", title:"Index", url:FixtureUrl + "/index", tabGroupColor:4}]
+            const result = FeriaAccount.saveBrowserGroup(generation, "", "Study", rows)
+            verify(result.ok && result.saved === 3)
+            verify(FeriaAccount.setBrowserPreference("browserStartup", "group:" + result.id))
+            resize(760, 540)
+            showSavedGroups()
+            function button(name) { return findChild(menu().contentItem, "feriaSavedPage" + name) }
+            function edit() {
+                waitForRendering(stage)
+                mouseClick(tool("feriaEditGroup_0"))
+                tryVerify(() => button("List")?.visible && button("List").count === 3)
+                waitForRendering(stage)
+            }
+            edit()
+            verify(!button("Up_0").enabled && !button("Down_2").enabled)
+            mouseClick(button("Down_0"))
+            tryCompare(button("List").itemAtIndex(0).page, "title", "Another copy")
+            shot("saved-edit-small")
+            mouseClick(button("Remove_0"))
+            tryCompare(button("List"), "count", 2)
+            mouseClick(button("Remove_0"))
+            tryCompare(button("List"), "count", 1)
+            verify(!button("Remove_0").enabled)
+            mouseClick(tool("feriaCancelGroupEdit"))
+            compare(FeriaAccount.savedBrowserGroups[0].tabs.length, 3)
+            edit()
+            mouseClick(button("Remove_0"))
+            tryCompare(button("List"), "count", 2)
+            waitForRendering(stage)
+            mouseClick(button("Up_1"))
+            tryVerify(() => button("List").itemAtIndex(0).page.title === "Index")
+            mouseClick(tool("feriaSaveBrowserGroup"))
+            tryVerify(() => !button("List").visible)
+            const saved = FeriaAccount.savedBrowserGroups[0]
+            compare(saved.id, result.id)
+            compare(saved.tabs.map(t => t.title).join(","), "Index,Another copy")
+            compare(saved.tabs[0].tabGroupColor, 4)
+            compare(FeriaAccount.browserPreferences.browserStartup, "group:" + result.id)
+            compare(deck.activeBrowser, live)
+            compare(String(live.url), FixtureUrl + "/unrelated")
+            resize(1280, 720)
+            waitForRendering(stage)
+            mouseClick(tool("feriaEditGroup_0"))
+            tryVerify(() => button("List").visible)
+            shot("saved-edit")
+            verify(FeriaAccount.saveBrowserGroup(generation, result.id, "Other window", rows).ok)
+            tryVerify(() => !findChild(menu().contentItem, "feriaSaveBrowserGroup").enabled)
+            verify(!findChild(menu().contentItem, "feriaUpdateSavedGroup").enabled)
+            keyClick(Qt.Key_Return)
+            compare(FeriaAccount.savedBrowserGroups[0].name, "Other window")
+        }
         function test_saveAndOpenGroups() {
             const a = deck.openWebTab(false, true, FixtureUrl + "/one")
             tryVerify(() => deck.activeBrowser?.documentReady && !deck.activeBrowser.loading, 20000)
@@ -1288,6 +1345,57 @@ Item {
             page.formSubmission = true
             tryCompare(store, "count", 0)
             verify(!store.preview(page))
+        }
+        function test_collapsedVerticalTabs() {
+            const initial = webPage("/icon-doc")
+            const a = Sessions.activeId
+            tryVerify(() => !!findChild(host(), "feriaTabIcon_" + a)?.visible, 10000)
+            verify(Sessions.organizeBrowser(a, true, ""))
+            webPage("/notes")
+            const b = Sessions.activeId
+            const last = webPage("/sources")
+            const c = Sessions.activeId
+            verify(Sessions.groupBrowserTabs([b, c], "Study", 4))
+            compare(js(last, "window.tabMarker=32"), 32)
+            const tabs = findChild(host(), "feriaTabStrip")
+            const toggle = findChild(host(), "feriaToggleTabRail")
+            keyClick(Qt.Key_V, Qt.ControlModifier | Qt.AltModifier)
+            tryCompare(toggle, "visible", true)
+            const wide = host().leftTabWidth
+            waitForRendering(tabs)
+            mouseClick(toggle)
+            tryCompare(tabs, "railMode", true)
+            tryVerify(() => host().leftTabWidth < wide && last.width === stage.width - host().leftTabWidth)
+            tryVerify(() => Math.abs(js(last, "innerWidth") - last.width) < 2)
+            const fold = findChild(host(), "feriaCollapseGroup_" + b)
+            tryCompare(fold, "visible", true)
+            mouseMove(last, 50, 50)
+            shot("vertical-rail")
+            mouseClick(fold)
+            tryCompare(tabs, "count", 2)
+            const card = hoverTab(a)
+            shot("vertical-rail-hover")
+            mouseClick(findChild(host(), "feriaStripTab_" + a))
+            tryCompare(deck, "activeBrowser", initial)
+            tryCompare(card, "visible", false)
+            resize(680, 540)
+            tryCompare(tabs, "railMode", false)
+            tryCompare(toggle, "visible", false)
+            resize(800, 540)
+            tryCompare(tabs, "railMode", true)
+            const regular = deck.activeBrowser
+            webPage("/private", true)
+            tryCompare(findChild(host(), "feriaRailPrivate"), "visible", true)
+            verify(!findChild(host(), "feriaWorkspaceSwitch").visible)
+            shot("vertical-rail-private")
+            mouseClick(findChild(host(), "feriaStripBrowsingMode"))
+            tryCompare(deck, "activeBrowser", regular)
+            tryCompare(findChild(host(), "feriaRailPrivate"), "visible", false)
+            toggle.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Space)
+            tryVerify(() => tabs.sideTabs && !tabs.railMode)
+            verify(deck.activate(c))
+            compare(js(last, "window.tabMarker"), 32)
         }
         function test_verticalTabs() {
             const first = webPage("/icon-doc")

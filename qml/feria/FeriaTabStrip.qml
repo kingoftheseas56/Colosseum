@@ -19,7 +19,11 @@ GridLayout {
     property real frameWidth: 0
     property real frameHeight: 0
     property real panelWidth: 0
-    readonly property real sideWidth: Math.max(218, Math.min(306, Math.round(frameWidth * 0.21)))
+    // Both hosts derive vertical from preferSide. Keep this sizing decision
+    // independent of vertical so a resize cannot feed back through the host.
+    property bool collapsedSide: false
+    readonly property bool rail: vertical && collapsedSide
+    readonly property real sideWidth: collapsedSide ? 100 : Math.max(218, Math.min(306, Math.round(frameWidth * 0.21)))
     readonly property bool preferSide: frameHeight >= 420 && frameWidth >= 800
         && frameWidth - panelWidth - sideWidth >= 480 && !!deck?.accountStore?.browserPreferences?.verticalTabs
     function toggleVertical() {
@@ -30,11 +34,13 @@ GridLayout {
         else if (requested && !vertical) message("Tabs move to the left when space allows.")
     }
     property bool allowHover: true
-    columns: vertical ? 1 : (switcher.visible ? 3 : 2)
+    columns: vertical ? 1 : (showWorkspaceSwitch ? 3 : 2)
     readonly property string workspace: windowHost ? ownerEntry?.workspace || "" : deck?.activeWorkspace || ""
     readonly property bool workspaceAvailable: !!(!windowHost && deck?.ready && deck.activeEntry
         && deck.activeEntry.descriptor.providerId === "browser" && !privateMode && !deck.embeddedConsent
         && !deck.closeQueue?.busy)
+    readonly property bool showWorkspaceSwitch: workspaceAvailable && !picked.active
+        && (vertical || width >= 660 || !!workspace)
     readonly property bool privateMode: !!ownerEntry?.descriptor.privateBrowsing
     readonly property var partition: {
         if (!deck || !deck.sessions) return {tabs:[], switchTo:""}
@@ -240,34 +246,63 @@ GridLayout {
         strip: strip
         onMessage: text => strip.message(text)
     }
-    AccountUi.AccountButton {
-        id: switcher
-        objectName: "feriaWorkspaceSwitch"
-        visible: strip.workspaceAvailable && !picked.active
-            && (strip.vertical || strip.width >= 660 || !!strip.workspace)
-        text: strip.workspace || "Workspaces"
-        contentItem: Text {
-            text: switcher.text
-            textFormat: Text.PlainText
-            font.family: switcher.labelFamily
-            font.pixelSize: switcher.labelSize
-            font.weight: Font.DemiBold
-            color: switcher.selected ? theme.gold : theme.ink
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
-        }
-        Accessible.name: "Workspaces, current " + (strip.workspace || "Main") + " (Ctrl+Alt+W)"
-        variant: "tab"
-        selected: !!strip.workspace
-        implicitWidth: Math.min(156, Math.max(80, contentItem.implicitWidth + 24))
-        implicitHeight: 32
+    RowLayout {
+        visible: strip.vertical || strip.showWorkspaceSwitch
         Layout.fillWidth: strip.vertical
         Layout.maximumWidth: strip.vertical ? 500 : strip.width < 560 ? 78 : 156
-        ToolTip.visible: hovered
-        ToolTip.delay: 750
-        ToolTip.text: "Switch workspaces or move tabs (Ctrl+Alt+W)"
-        onClicked: strip.showWorkspaces()
+        spacing: 4
+        AccountUi.AccountButton {
+            id: switcher
+            objectName: "feriaWorkspaceSwitch"
+            visible: strip.showWorkspaceSwitch
+            text: strip.rail ? "" : strip.workspace || "Workspaces"
+            icon.source: strip.rail ? "../../assets/icons/lucide/folder-open.svg" : ""
+            contentItem: Text {
+                text: switcher.text
+                leftPadding: strip.rail ? 16 : 0
+                textFormat: Text.PlainText
+                font.family: switcher.labelFamily
+                font.pixelSize: switcher.labelSize
+                font.weight: Font.DemiBold
+                color: switcher.selected ? theme.gold : theme.ink
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+            Accessible.name: "Workspaces, current " + (strip.workspace || "Main") + " (Ctrl+Alt+W)"
+            variant: "tab"
+            selected: !!strip.workspace
+            implicitWidth: strip.rail ? 32 : Math.min(156, Math.max(80, contentItem.implicitWidth + 24))
+            implicitHeight: 32
+            Layout.fillWidth: strip.vertical && !strip.rail
+            ToolTip.visible: hovered || (strip.rail && visualFocus)
+            ToolTip.delay: 750
+            ToolTip.text: strip.rail ? Accessible.name.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                                     : "Switch workspaces or move tabs (Ctrl+Alt+W)"
+            onClicked: strip.showWorkspaces()
+        }
+        Image {
+            objectName: "feriaRailPrivate"
+            visible: strip.vertical && strip.privateMode
+            source: "../../assets/icons/lucide/eye-off.svg"
+            sourceSize: Qt.size(18, 18)
+            Layout.leftMargin: 8
+            Accessible.role: Accessible.StaticText
+            Accessible.name: "Private tabs"
+        }
+        Item { visible: strip.vertical && (strip.rail || !strip.showWorkspaceSwitch); Layout.fillWidth: true }
+        FeriaPageToolButton {
+            objectName: "feriaToggleTabRail"
+            visible: strip.vertical
+            iconSource: strip.rail ? "../../assets/icons/lucide/chevron-right.svg"
+                                   : "../../assets/icons/lucide/chevron-left.svg"
+            helpText: strip.rail ? "Expand vertical tabs" : "Collapse vertical tabs"
+            onClicked: {
+                card.dismiss()
+                strip.cancelDrag()
+                strip.collapsedSide = !strip.collapsedSide
+            }
+        }
     }
     ListView {
         id: tabs
@@ -278,6 +313,7 @@ GridLayout {
         Layout.minimumHeight: 0
         orientation: strip.vertical ? ListView.Vertical : ListView.Horizontal
         readonly property bool sideTabs: strip.vertical
+        readonly property bool railMode: strip.rail
         readonly property int selectionCount: picked.active ? picked.ids.length : 0
         ScrollBar.vertical: Colosseum.HouseScrollBar { id: scrolling; objectName: "feriaVerticalTabScroll"; flick: tabs }
         boundsBehavior: Flickable.StopAtBounds
@@ -313,7 +349,8 @@ GridLayout {
                 color: theme.gold
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
-                text: strip.receiving ? "Release to move here"
+                text: strip.rail ? (strip.receiving || strip.landing ? "Move" : "Detach")
+                    : strip.receiving ? "Release to move here"
                     : strip.landing ? "Move to this window  ·  Esc to cancel"
                     : strip.vertical ? "Release for a window" : "Release to open in a new window  ·  Esc to cancel"
             }
@@ -389,13 +426,16 @@ GridLayout {
             readonly property bool collapsed: !!group && strip.folded.includes(tab.tabGroup)
             readonly property bool sound: view && (view.recentlyAudible || view.audioMuted)
             readonly property bool compactPin: strip.compact(tab)
+            readonly property bool iconOnly: compactPin || strip.rail
+            readonly property int groupHeader: strip.rail && groupButton.visible ? 30 : 0
             width: strip.vertical ? Math.max(0, tabs.width - (scrolling.policy === ScrollBar.AlwaysOn ? 16 : 0))
                     : compactPin ? (sound ? 80 : 48) : strip.ordinaryWidth
-            height: strip.vertical ? 42 : tabs.height
+            height: strip.vertical ? 42 + groupHeader : tabs.height
             opacity: strip.dragging && strip.dragging === sessionId ? 0.55 : 1
             AccountUi.AccountButton {
                 id: select
                 anchors.fill: parent
+                anchors.topMargin: cell.groupHeader
                 objectName: "feriaStripTab_" + cell.sessionId
                 variant: "tab"
                 selected: cell.marked || cell.current
@@ -407,7 +447,7 @@ GridLayout {
                 Accessible.role: Accessible.PageTab
                 Accessible.selected: picked.active ? cell.marked : cell.current
                 Accessible.description: "Ctrl-click to select individual tabs or Shift-click for a range. Use the menu for selection actions."
-                readonly property bool hint: hovered && !down && !closeButton.hovered && !muteButton.hovered
+                readonly property bool hint: (hovered || (strip.rail && visualFocus)) && !down && !closeButton.hovered && !muteButton.hovered
                     && !strip.dragging && !tabs.moving && !picked.visible && !actions.visible && strip.allowHover
                 onHintChanged: if (hint) card.enter(cell); else card.dismiss(cell)
                 onClicked: strip.selectTab(cell.sessionId)
@@ -425,19 +465,19 @@ GridLayout {
                 contentItem: Text {
                     objectName: "feriaStripCaption_" + cell.sessionId
                     text: {
-                        if (!cell.compactPin) return (cell.view?.discarded ? "↻  " : "") + select.text
+                        if (!cell.iconOnly) return (cell.view?.discarded ? "↻  " : "") + select.text
                         if (favicon.visible) return ""
                         const title = String(cell.row?.title || cell.tab.url || "")
                             .replace(/^https?:\/\/(www\.)?/i, "").trim()
                         return Array.from(title)[0]?.toUpperCase() || "·"
                     }
                     textFormat: Text.PlainText
-                    horizontalAlignment: cell.compactPin ? Text.AlignHCenter : Text.AlignLeft
-                    leftPadding: cell.compactPin ? 0 : favicon.x + (favicon.visible ? 22 : 0)
-                    rightPadding: (cell.sound ? 32 : 0) + (cell.compactPin ? 0 : closeButton.visible ? 34 : 8)
+                    horizontalAlignment: cell.iconOnly ? Text.AlignHCenter : Text.AlignLeft
+                    leftPadding: cell.iconOnly ? 0 : favicon.x + (favicon.visible ? 22 : 0)
+                    rightPadding: (cell.sound ? 32 : 0) + (cell.iconOnly ? 0 : closeButton.visible ? 34 : 8)
                     verticalAlignment: Text.AlignVCenter
                     font.family: theme.ui
-                    font.pixelSize: cell.compactPin ? 15 : strip.vertical ? 13 : 12
+                    font.pixelSize: cell.iconOnly ? 15 : strip.vertical ? 13 : 12
                     font.weight: cell.current ? Font.DemiBold : Font.Medium
                     color: cell.current || cell.marked ? theme.gold
                         : (!cell.view || cell.view.discarded) ? theme.inkDim : theme.ink
@@ -446,7 +486,8 @@ GridLayout {
                 Image {
                     id: favicon
                     objectName: "feriaTabIcon_" + cell.sessionId
-                    x: cell.compactPin ? 16 : groupButton.visible ? groupButton.width + 4 : 10
+                    x: strip.rail ? Math.round((select.width - (cell.sound ? 32 : 0) - width) / 2)
+                        : cell.compactPin ? 16 : groupButton.visible ? groupButton.width + 4 : 10
                     anchors.verticalCenter: parent.verticalCenter
                     width: 16; height: 16
                     sourceSize: Qt.size(16, 16)
@@ -459,13 +500,12 @@ GridLayout {
                         ? cell.view.icon : ""
                 }
                 Rectangle {
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 3
-                    x: 18
+                    y: strip.rail ? 3 : parent.height - height - 3
+                    x: strip.rail ? favicon.x + 2 : 18
                     width: 12
                     height: 2
                     radius: 1
-                    visible: cell.compactPin
+                    visible: cell.compactPin || (strip.rail && !!cell.tab.pinned)
                     color: theme.gold
                 }
                 Rectangle {
@@ -500,14 +540,18 @@ GridLayout {
                 id: groupButton
                 objectName: "feriaCollapseGroup_" + cell.sessionId
                 visible: !!cell.group && cell.group.count > 1 && (cell.collapsed || cell.group.first === cell.sessionId)
-                anchors.left: parent.left
+                anchors.left: strip.rail ? undefined : parent.left
+                anchors.horizontalCenter: strip.rail ? parent.horizontalCenter : undefined
                 anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: strip.rail ? -21 : 0
                 implicitWidth: Math.max(34, contentItem.implicitWidth + 12)
                 implicitHeight: 30
                 variant: "tab"
                 text: (cell.collapsed ? "+" : "−") + (cell.group ? cell.group.count : 0)
                 selected: cell.collapsed
                 Accessible.name: (cell.collapsed ? "Expand " : "Collapse ") + (cell.tab.tabGroup || "") + " group"
+                ToolTip.visible: strip.rail && (hovered || visualFocus)
+                ToolTip.text: Accessible.name.replace(/&/g, "&amp;").replace(/</g, "&lt;")
                 onClicked: { picked.clear(); strip.toggleGroup(cell.tab.tabGroup) }
             }
             Rectangle {
@@ -520,7 +564,7 @@ GridLayout {
             }
             Row {
                 anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenter: select.verticalCenter
                 FeriaPageToolButton {
                     id: muteButton
                     visible: cell.sound
@@ -532,7 +576,7 @@ GridLayout {
                 FeriaPageToolButton {
                     id: closeButton
                     objectName: "feriaStripClose_" + cell.sessionId
-                    visible: !cell.tab.pinned
+                    visible: !cell.tab.pinned && !strip.rail
                     iconSource: "../../assets/icons/lucide/x.svg"
                     helpText: "Close tab"
                     onClicked: strip.deck.closePage(cell.sessionId)
@@ -540,16 +584,20 @@ GridLayout {
             }
         }
     }
-    RowLayout {
+    GridLayout {
         Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
-        spacing: 6
+        columns: strip.rail ? 1 : 5
+        rowSpacing: 4
+        columnSpacing: 6
         AccountUi.AccountButton {
             objectName: "feriaSelectionActions"
             visible: picked.active
             variant: "tab"
             selected: true
-            text: picked.ids.length + " selected"
-            Accessible.name: "Manage " + text + " tabs"
+            text: picked.ids.length + (strip.rail ? "" : " selected")
+            Accessible.name: "Manage " + picked.ids.length + " selected tabs"
+            ToolTip.visible: strip.rail && (hovered || visualFocus)
+            ToolTip.text: Accessible.name
             implicitWidth: contentItem.implicitWidth + 20
             implicitHeight: 32
             onClicked: picked.openFor(picked.anchorId)
@@ -564,10 +612,13 @@ GridLayout {
         AccountUi.AccountButton {
             objectName: "feriaStripBrowsingMode"
             visible: !picked.active && !!strip.partition.switchTo
-            text: strip.privateMode ? "Regular" : "Private"
-            Accessible.name: "Switch to " + text + " tabs"
+            text: strip.rail ? "" : strip.privateMode ? "Regular" : "Private"
+            icon.source: !strip.rail ? "" : strip.privateMode ? "../../assets/icons/lucide/eye.svg" : "../../assets/icons/lucide/eye-off.svg"
+            Accessible.name: strip.privateMode ? "Switch to regular tabs" : "Switch to private tabs"
+            ToolTip.visible: strip.rail && (hovered || visualFocus)
+            ToolTip.text: Accessible.name
             variant: "tab"
-            implicitWidth: contentItem.implicitWidth + 20
+            implicitWidth: strip.rail ? 32 : contentItem.implicitWidth + 20
             implicitHeight: 32
             onClicked: strip.deck.activate(strip.partition.switchTo)
         }
@@ -576,11 +627,14 @@ GridLayout {
             readonly property var split: !strip.windowHost && strip.deck ? strip.deck.splitView || null : null
             visible: !picked.active && !!split && (split.selected || split.possible) && (strip.vertical || strip.width >= 640)
             selected: !!split && split.selected
-            text: selected ? "Unsplit" : "Split"
+            text: strip.rail ? "" : selected ? "Unsplit" : "Split"
+            icon.source: strip.rail ? "../../assets/icons/lucide/arrow-left-right.svg" : ""
             variant: "tab"
-            implicitWidth: contentItem.implicitWidth + 22
+            implicitWidth: strip.rail ? 32 : contentItem.implicitWidth + 22
             implicitHeight: 32
-            Accessible.name: text + " view (Alt+Shift+N)"
+            Accessible.name: (selected ? "Unsplit" : "Split") + " view (Alt+Shift+N)"
+            ToolTip.visible: strip.rail && (hovered || visualFocus)
+            ToolTip.text: Accessible.name
             onClicked: split.toggle()
         }
         FeriaPageToolButton {

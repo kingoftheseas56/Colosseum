@@ -17,6 +17,8 @@ ColumnLayout {
     Colosseum.Theme { id: theme }
     property int generation: -1
     property string editing: ""
+    property string original: ""
+    property var draft: []
     property string removing: ""
     property string expanded: ""
     readonly property bool active: !!(visible && deck && deck.ready && deck.activeEntry
@@ -24,6 +26,7 @@ ColumnLayout {
         && generation === accountStore.browserGeneration)
     readonly property var groups: active ? accountStore.savedBrowserGroups || [] : []
     readonly property var selected: groups.find(row => row.id === editing) || null
+    readonly property bool currentEdit: active && !!selected && JSON.stringify(selected) === original
     readonly property var candidates: {
         if (!active) return []
         deck.sessions.revision
@@ -39,24 +42,37 @@ ColumnLayout {
     readonly property string source: sources[chooser.currentIndex] || ""
     readonly property var pages: source ? candidates.filter(tab => tab.tabGroup === source) : candidates
     readonly property bool canSave: active && pages.length > 0 && pages.length <= 50 && !!nameField.text.trim()
+    readonly property bool canCommit: editing ? currentEdit && draft.length > 0 && !!nameField.text.trim() : canSave
 
     function reset() {
         editing = ""; removing = ""; expanded = ""
+        original = ""; draft = []
         nameField.clear()
         chooser.currentIndex = 0
     }
     function beginEdit(group) {
         reset()
         editing = group.id
+        original = JSON.stringify(group)
+        draft = group.tabs.slice()
         nameField.text = group.name
         chooser.currentIndex = Math.max(0, sources.indexOf(group.name))
         nameField.forceActiveFocus()
         nameField.selectAll()
     }
+    // Positions distinguish two saved pages with the same address.
+    function editPage(index, step) {
+        if (!currentEdit || !draft[index] || !draft[index + step] || (!step && draft.length === 1)) return
+        const next = draft.slice()
+        const page = next.splice(index, 1)[0]
+        if (step) next.splice(index + step, 0, page)
+        draft = next
+        editor.currentIndex = Math.min(index + step, next.length - 1)
+    }
     function save(replace) {
-        if (!active || (editing && !selected)) return
+        if (replace ? !currentEdit || !canSave : !canCommit) return
         const result = accountStore.saveBrowserGroup(generation, editing, nameField.text,
-            selected && !replace ? selected.tabs : pages)
+            editing && !replace ? draft : pages)
         if (!result.ok) {
             message(({
                 "empty-group": "There are no regular web pages that can be saved.",
@@ -114,7 +130,8 @@ ColumnLayout {
     }
     LabelText {
         Layout.fillWidth: true
-        text: pane.selected ? "Rename this saved group, or replace its contents with the tabs you choose below."
+        text: pane.editing && !pane.currentEdit ? "This group changed. Cancel and open it again."
+            : pane.editing ? "Move a page to the top to start there next time. Open tabs stay unchanged."
             : "Save open browser tabs to this profile. Private tabs and sign-in links stay out. Reopen a group to load the first page and keep the rest ready."
         wrapMode: Text.WordWrap
     }
@@ -138,7 +155,7 @@ ColumnLayout {
             background: Rectangle {
                 radius: 8; color: theme.glassTint; border.color: nameField.activeFocus ? theme.gold : theme.edge
             }
-            onAccepted: if (pane.selected || pane.canSave) pane.save(false)
+            onAccepted: pane.save(false)
             Keys.onEscapePressed: pane.reset()
         }
         FeriaBrowserPicker {
@@ -148,13 +165,13 @@ ColumnLayout {
             label: "Choose the tabs to save"
             model: pane.sources.map(name => name ? "Group · " + name : "All tabs in this workspace")
             currentIndex: 0
-            onActivated: if (!pane.selected && pane.source) nameField.text = pane.source
+            onActivated: if (!pane.editing && pane.source) nameField.text = pane.source
         }
         Action {
             objectName: "feriaSaveBrowserGroup"
-            text: pane.selected ? "Rename" : "Save group"
+            text: pane.editing ? "Save changes" : "Save group"
             variant: "primary"
-            enabled: pane.selected ? pane.active && !!nameField.text.trim() : pane.canSave
+            enabled: pane.canCommit
             onClicked: pane.save(false)
         }
     }
@@ -162,23 +179,88 @@ ColumnLayout {
         Layout.fillWidth: true
         LabelText {
             Layout.fillWidth: true
-            text: pane.pages.length > 50 ? "Choose up to 50 tabs."
+            text: pane.editing ? pane.draft.length + (pane.draft.length === 1 ? " saved page" : " saved pages")
+                : pane.pages.length > 50 ? "Choose up to 50 tabs."
                 : pane.pages.length + (pane.pages.length === 1 ? " tab selected" : " tabs selected")
-            color: pane.pages.length > 50 ? theme.gold : theme.inkDim
+            color: !pane.editing && pane.pages.length > 50 ? theme.gold : theme.inkDim
         }
         Action {
             objectName: "feriaUpdateSavedGroup"
-            text: "Replace with selected tabs"
-            visible: !!pane.selected
-            enabled: pane.canSave
+            text: pane.pages.length > 50 ? "Select up to 50 tabs to replace"
+                : "Replace with " + pane.pages.length + (pane.pages.length === 1 ? " open tab" : " open tabs")
+            visible: !!pane.editing
+            enabled: pane.currentEdit && pane.canSave
             onClicked: pane.save(true)
         }
-        Action { visible: !!pane.selected; text: "Cancel"; onClicked: pane.reset() }
+        Action {
+            objectName: "feriaCancelGroupEdit"
+            visible: !!pane.editing
+            text: "Cancel"
+            onClicked: pane.reset()
+        }
     }
     Rectangle { Layout.fillWidth: true; height: 1; color: theme.edge }
     ListView {
+        id: editor
+        objectName: "feriaSavedPageList"
+        visible: !!pane.editing
+        enabled: pane.currentEdit
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        clip: true
+        model: pane.draft.length
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: Colosseum.HouseScrollBar { flick: editor }
+        delegate: RowLayout {
+            id: saved
+            required property int index
+            readonly property var page: pane.draft[index] || {}
+            width: editor.width - 14
+            height: 56
+            LabelText { text: String(saved.index + 1); Layout.preferredWidth: 22 }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                LabelText {
+                    Layout.fillWidth: true
+                    text: saved.page.title || saved.page.url || ""
+                    color: theme.ink
+                    font.weight: Font.DemiBold
+                }
+                LabelText {
+                    Layout.fillWidth: true
+                    text: saved.page.url || ""
+                    elide: Text.ElideMiddle
+                }
+            }
+            Action {
+                objectName: "feriaSavedPageUp_" + saved.index
+                text: "Up"
+                Accessible.name: "Move saved page " + (saved.index + 1) + " up"
+                enabled: saved.index > 0
+                onClicked: pane.editPage(saved.index, -1)
+            }
+            Action {
+                objectName: "feriaSavedPageDown_" + saved.index
+                text: "Down"
+                Accessible.name: "Move saved page " + (saved.index + 1) + " down"
+                enabled: saved.index + 1 < pane.draft.length
+                onClicked: pane.editPage(saved.index, 1)
+            }
+            Action {
+                objectName: "feriaSavedPageRemove_" + saved.index
+                text: "Remove"
+                variant: "link"
+                Accessible.name: "Remove saved page " + (saved.index + 1)
+                enabled: pane.draft.length > 1
+                onClicked: pane.editPage(saved.index, 0)
+            }
+        }
+    }
+    ListView {
         id: list
         objectName: "feriaSavedGroupList"
+        visible: !pane.editing
         Layout.fillWidth: true
         Layout.fillHeight: true
         clip: true
