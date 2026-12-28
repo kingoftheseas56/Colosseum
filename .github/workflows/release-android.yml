@@ -124,6 +124,15 @@ jobs:
             --stream-engine "$RUNNER_TEMP/app/android-package/libs/arm64-v8a/libcolosseum_stream.so" --output out/inspect.json
           python scripts/android/verify_vinyl_runtime.py "$apk"
           python tests/verify_android_apk_runtime_bundle.py "$apk"
+          # The panel detector runs without drawing the player. Check its controls too.
+          glass="$RUNNER_TEMP/cinematic-glass"
+          unzip -p "$apk" assets/colosseum-runtime/qml/shaders/cinematic-glass.frag.qsb > "$glass.qsb"
+          "$COLOSSEUM_QT_HOST_ROOT/bin/qsb" -x glsl,100es -o "$glass.glsl" "$glass.qsb"
+          test -s "$glass.glsl"
+          if grep -E 'GL_EXT_shader_texture_lod[[:space:]]*:[[:space:]]*require' "$glass.glsl"; then
+            echo "Cinematic controls require an optional GLES extension. Rebuild with qsb --qt6 --per-target."
+            exit 1
+          fi
           "$tools/zipalign" -c -P 16 4 "$apk"
           sha256sum "$apk" > out/sha256.txt
       - uses: actions/upload-artifact@v4
