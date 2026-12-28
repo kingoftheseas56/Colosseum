@@ -7,11 +7,13 @@
 #ifndef COLOSSEUM_MPVITEM_H
 #define COLOSSEUM_MPVITEM_H
 
+#include <QDir>
 #include <QElapsedTimer>
 #include <QMutex>
 #include <QPointer>
 #include <MpvAbstractItem>
 #include <QTimer>
+#include <QUrl>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
@@ -208,6 +210,14 @@ public:
     // next timer tick wins, so one slow batch can never queue up behind another.
     Q_INVOKABLE void requestPlaybackStatsAsync();
     Q_INVOKABLE QString captureFrame(const QString &title = QString(), const QString &subtitle = QString());
+    Q_INVOKABLE QUrl captureDockFrame(unsigned int frame)
+    {
+        // Finish the write before the dock loads the URL. Rotate a bounded set of previews.
+        const QString path = QDir::temp().filePath(QStringLiteral("colosseum-dock-%1.jpg").arg(frame % 24));
+        setProperty(QStringLiteral("screenshot-sw"), QStringLiteral("yes"));
+        commandBlocking({QStringLiteral("screenshot-to-file"), path, QStringLiteral("video")});
+        return QUrl::fromLocalFile(path);
+    }
     Q_INVOKABLE void revealCaptureFolder(const QString &path = QString());
     Q_INVOKABLE bool startGifRecording();
     // Kicks off the FFmpeg encode asynchronously; the result arrives via

@@ -27,6 +27,7 @@ def test_neutral_qml_type() -> None:
 def test_neutral_operations() -> None:
     for surface_name, surface in (("PlayerPage", PLAYER_PAGE), ("AudiobookSession", AUDIOBOOK)):
         forbid(surface, "mpv.command(", f"{surface_name} must not issue raw libmpv commands")
+        forbid(surface, "mpv.commandBlocking(", f"{surface_name} must not issue blocking libmpv commands")
         forbid(surface, "mpv.setProperty(", f"{surface_name} must not set raw libmpv properties")
         forbid(surface, "mpv.mpvProperty(", f"{surface_name} must not read raw libmpv properties")
 

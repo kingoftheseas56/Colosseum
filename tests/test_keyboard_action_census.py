@@ -62,7 +62,9 @@ def test_residual_census_is_complete_and_evidenced():
             assert marker in text, f"{relative}: missing classification evidence {marker!r}"
 
     manga_route = (ROOT / "qml/Main.qml").read_text(encoding="utf-8-sig")
-    assert 'source: legacyWeebCentral ? "MangaSeriesThumbnailMock.qml" : "MangaSeries.qml"' in manga_route
+    assert ('source: legacyWeebCentral ? "MangaSeriesThumbnailMock.qml" '
+            ': (viewSettings.rebuiltTitlePages ? "TankobanSeriesView.qml" : "MangaSeries.qml")'
+            in " ".join(manga_route.split()))
 
     reader_area = (ROOT / "qml/reader2/ReaderKeyboardArea.qml").read_text(encoding="utf-8-sig")
     assert "Keys.onPressed" in reader_area and "activeFocusOnTab" in reader_area

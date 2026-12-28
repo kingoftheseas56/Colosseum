@@ -33,7 +33,8 @@ const win = {
     openMissingDownloadSources() { return false }
 };
 const ctx = {win, Qt: {platform: {os: "windows"}}, Downloads: downloader, TankobanVolumes: volumes,
-    BiblioApi: {bookForRoute: (book, entry) => book || {id: entry.id, title: entry.title}},
+    BiblioApi: {bookForRoute: (book, entry) => book || {id: entry.id, title: entry.title},
+                readableDownloadedPath: path => path === "C:/Books/Novel.epub"},
     VideoPresentation: {forEntry: () => ({title: "",cover:"",type:""})}};
 runInNewContext(source,ctx);
 let checked=0;

@@ -567,8 +567,7 @@ Item {
     readonly property string stateLineText: {
         if (root.starting || root.errored) return ""
         // buffering: cacheBufferingState is the OBSERVED property (kept current by mpv events),
-        // so this binding re-evaluates from memory. It used to call mpv.mpvProperty() — a
-        // blocking mpv-core read inside a binding (2026-09-19 drop-burst diagnosis).
+        // so this binding re-evaluates from memory instead of blocking on mpv-core.
         var buf = mpv.cacheBufferingState
         if (!mpv.pause && buf >= 0 && buf < 100)
             return "Buffering " + buf.toFixed(0) + "%"
@@ -2826,15 +2825,9 @@ Item {
     // The film as it stands, for the dock. Native video never enters the Qt scene, so only mpv has it.
     property int dockFrames: 0
     function dockFrame() {
-        if (Qt.platform.os === "android" || typeof mpv.commandBlocking !== "function" || !(mpv.decodedWidth > 0))
+        if (Qt.platform.os === "android" || typeof mpv.captureDockFrame !== "function" || !(mpv.decodedWidth > 0))
             return ""
-        // A few rotating names: the folder never grows, and a new picture always has a new address.
-        const file = StandardPaths.writableLocation(StandardPaths.TempLocation)
-                   + "/colosseum-dock-" + (root.dockFrames++ % 24) + ".jpg"
-        mpv.setProperty("screenshot-sw", "yes")
-        mpv.commandBlocking(["screenshot-to-file", decodeURIComponent(String(file)).replace(/^file:\/\/(?=\/)/, "")
-            .replace(/^\/(?=[A-Za-z]:)/, ""), "video"])
-        return file
+        return mpv.captureDockFrame(root.dockFrames++)
     }
     function captureFrameGrab() {
         if (!root.supportsPlayerCapability("frameCapture"))
