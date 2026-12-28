@@ -181,21 +181,11 @@ def exercise_android(stage: Path, live: bool):
         if live:
             wait_for_label(stage, 'home', ('Open Colosseum taskbar', 'Update available', 'Updates'), timeout=150)
             labels = {n.get('content-desc', '') for n in screen_nodes(stage, 'home-layout')}
-            if 'Open Colosseum taskbar' in labels and not labels.intersection({'Update available','Updates'}):
+            if 'Open Colosseum taskbar' in labels and not labels.intersection({'Update available', 'Updates'}):
                 wait_for_label(stage, 'taskbar', ('Open Colosseum taskbar',), click=True)
-                # 1.7.0 uses a fixed portrait picker here. This row was measured
-                # on its captured 640x1280 frame. The next action requires the
-                # actual update page, so a misplaced tap cannot pass the test.
-                frame = adb('exec-out', 'screencap', '-p')
-                width = int.from_bytes(frame[16:20], 'big')
-                height = int.from_bytes(frame[20:24], 'big')
-                if (width, height) == (640, 1280):
-                    time.sleep(1)
-                    shell('input', 'tap', '169', '674')
-                else:
-                    tap_visible_label(stage, 'update-badge', 'Updates')
-            else:
-                wait_for_label(stage, 'update-badge', ('Update available',), click=True)
+            # Both 1.8 releases expose the live offer in the accessibility tree.
+            # The portrait row can move even when the screen size is unchanged.
+            wait_for_label(stage, 'update-badge', ('Update available',), click=True)
             try:
                 wait_for_label(stage, 'download-apk', ('Download APK',), click=True, timeout=12)
             except RuntimeError:
