@@ -58,9 +58,9 @@ def seed(audio):
                         b"piece length": PIECE, b"pieces": pieces}), audio)
 
 
-def open_stream(url, peer):
+def open_stream(url, peer, tracker_host="127.0.0.1"):
     key = peer.hash.hex()
-    magnet = f"magnet:?xt=urn:btih:{key}&tr=udp://127.0.0.1:{peer.udp.getsockname()[1]}/announce"
+    magnet = f"magnet:?xt=urn:btih:{key}&tr=udp://{tracker_host}:{peer.udp.getsockname()[1]}/announce"
     with urllib.request.urlopen(f"{url}/{key}/create", data=json.dumps(magnet).encode(), timeout=60) as response:
         response.read()
     return f"{url}/{key}/0?audiobook=1"

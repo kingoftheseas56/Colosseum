@@ -10,6 +10,10 @@ on:
         description: Production Android version code
         type: string
         required: true
+      receive_run_id:
+        description: Recheck the unchanged APK from this Android candidate run instead of compiling
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -25,7 +29,7 @@ env:
 
 jobs:
   arm64:
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master' && !inputs.receive_run_id
     runs-on: ubuntu-24.04
     timeout-minutes: 260
     steps:
@@ -129,3 +133,67 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+  installed-media:
+    needs: arm64
+    if: ${{ !cancelled() && github.ref == 'refs/heads/master' && (needs.arm64.result == 'success' || inputs.receive_run_id != '') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Confirm the candidate is from the Android release workflow on master
+        if: inputs.receive_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ inputs.receive_run_id }}
+        run: |
+          [[ "$CANDIDATE" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE" > "$RUNNER_TEMP/candidate.json"
+          jq -e '.event == "workflow_dispatch" and .head_branch == "master" and .path == ".github/workflows/release-android.yml"' "$RUNNER_TEMP/candidate.json"
+      - uses: actions/download-artifact@v4
+        with:
+          name: Colosseum-Android-${{ inputs.version }}-arm64-unsigned
+          path: out
+          run-id: ${{ inputs.receive_run_id || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify and sign a disposable test copy
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$VERSION_CODE" =~ ^[0-9]+$ ]]
+          sha256sum -c --strict out/sha256.txt
+          apk="out/Colosseum-Android-$VERSION-arm64-v8a-unsigned.apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          python scripts/android/qualify_apk.py identity --aapt-output "$RUNNER_TEMP/badging.txt" \
+            --package world.getcolosseum.app --version-name "$VERSION" --version-code "$VERSION_CODE" \
+            --output "$RUNNER_TEMP/test-identity.json"
+          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/test.p12" -alias test -keyalg RSA -keysize 2048 \
+            -validity 1 -dname "CN=Disposable Android package test" -storepass android -keypass android
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/test.p12" --ks-pass pass:android --out "$RUNNER_TEMP/test.apk" "$apk"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Analyze a page and align streamed speech in the installed ARM64 application
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 31
+          arch: x86_64
+          target: google_apis
+          emulator-options: '-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none'
+          disable-animations: true
+          script: |
+            adb install -g "$RUNNER_TEMP/test.apk"
+            python tests/installer/android_package_media.py --stage "$RUNNER_TEMP/media" --version "$VERSION"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installed-android-media
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/media/android-*.json
+            ${{ runner.temp }}/media/android-*.log
+            out/sha256.txt
