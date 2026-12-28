@@ -138,6 +138,18 @@ def tap_visible_label(stage, step, label):
     raise RuntimeError(f'Could not locate visible {label!r} in {step}')
 
 
+def apk_view_target(activities, url):
+    # Android 12 abbreviates HTTPS paths in logcat. The activity record
+    # contains the full intent. Require the exact data field on a VIEW.
+    for line in activities.splitlines():
+        fields = line.split()
+        if 'act=android.intent.action.VIEW' in fields and f'dat={url}' in fields:
+            for field in fields:
+                if field.startswith('cmp='):
+                    return field[4:]
+    return None
+
+
 def vinyl_cards(stage, tab, exclude=()):
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
@@ -192,11 +204,11 @@ def exercise_android(stage: Path, live: bool):
                 tap_visible_label(stage, 'download-apk', 'Download APK')
             url = f'https://github.com/kingoftheseas56/Colosseum/releases/download/v{NEW}/{new.name}'
             deadline = time.monotonic() + 45
-            while not any(url in line and 'android.intent.action.VIEW' in line
-                          for line in adb('logcat','-d','-s','ActivityTaskManager').decode(errors='replace').splitlines()):
+            while not (target := apk_view_target(shell('dumpsys', 'activity', 'activities'), url)):
                 need(time.monotonic() < deadline, 'Update button did not open the published APK')
-                time.sleep(1)
-            (stage / 'live-discovery.json').write_text(json.dumps(dict(platform='android', version=NEW, url=url)))
+                time.sleep(0.25)
+            (stage / 'live-discovery.json').write_text(json.dumps(
+                dict(platform='android', version=NEW, url=url, target=target)))
             return
         adb('install', '-r', new, timeout=180)
         after = package_identity()
