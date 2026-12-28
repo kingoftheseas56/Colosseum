@@ -49,7 +49,6 @@ Need 'qml\player2\controls\ShortcutsSheet.qml' 'Keys.onEscapePressed' 'shortcuts
 
 # Arc 41 composite-region and modal-containment acceptance.
 Need 'qml\PlayerFocusContainment.js' 'function move(windowObject, container, forward)' 'shared player modal focus containment helper missing.'
-Need 'qml\BrowserDrawer.qml' 'id: tabStrip' 'browser tabs must be one composite region.'
 Need 'qml\BrowserDrawer.qml' 'id: seasonStrip' 'browser seasons must be one composite region.'
 Need 'qml\SubtitleMenu.qml' 'id: languageCollection' 'subtitle languages must be one composite region.'
 Need 'qml\SubtitleMenu.qml' 'id: sourceStrip' 'subtitle source tabs must be one composite region.'

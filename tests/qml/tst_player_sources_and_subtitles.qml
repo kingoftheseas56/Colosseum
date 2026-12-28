@@ -90,8 +90,13 @@ TestCase {
     }
     function test_series_opens_on_the_page_its_button_names() {
         const props = { subType: "series", nowId: "tt1:1:1", queue: [{ id: "tt1:1:1", title: "One", season: 1, episode: 1 }] }
-        compare(openDrawer(props).tab, "episodes")
-        compare(openDrawer(Object.assign({ openTab: "sources" }, props)).tab, "sources")
+        const texts = drawer => ["Episodes", "Sources"].filter(t => find(drawer, i => i.visible && i.text === t))
+        const episodes = openDrawer(props)
+        compare(episodes.tab, "episodes")
+        compare(texts(episodes), ["Episodes"], "Sources have their own button, not a place inside Episodes")
+        const sourcesPage = openDrawer(Object.assign({ openTab: "sources" }, props))
+        compare(sourcesPage.tab, "sources")
+        compare(texts(sourcesPage), ["Sources"])
     }
 
     function openMenu(props) {

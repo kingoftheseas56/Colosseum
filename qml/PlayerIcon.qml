@@ -41,7 +41,8 @@ Item {
         case "download":       return "download"           // download (idle)
         case "check":          return "circle-check"       // download complete
         case "warning":        return "triangle-alert"     // download error
-        case "fit":            return "sliders-horizontal"  // picture / aspect
+        case "aspect":         return "../aspect-ratio"    // ours: Lucide has no aspect ratio glyph
+        case "fit":            return "sliders-horizontal"  // subtitle appearance
         case "sources":        return "magnet"             // where the film comes from
         case "browser":
         case "episodes":       return "list-video"         // episodes browser

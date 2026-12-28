@@ -347,8 +347,10 @@ Item {
     function toggleBrowser(tab) {
         var wasOpen = root.browserOpen
         root.closeMenus()
+        // The other button swaps the page; the same one closes it.
+        var samePage = (tab === "sources" || !root.hasEpisodeList) === (browserDrawer.tab === "sources")
         root.browserTab = tab
-        root.browserOpen = !wasOpen
+        root.browserOpen = !(wasOpen && samePage)
         root.wakeChrome()
     }
     // Feature 8: the traveling episode queue (playbackContext.episodeQueue) retained so
@@ -1270,6 +1272,8 @@ Item {
     // fullscreen 150%-DPI window and hid change-stream + download for no layout reason.
     readonly property bool barSnug: utilitySpace < 360
     readonly property bool barTiny: utilitySpace < 260
+    // A series has one button more (Episodes and Sources), so its speed button folds a little sooner.
+    readonly property bool speedFolded: utilitySpace < (hasEpisodeList ? 320 : 260)
     readonly property bool anyMenuOpen: watchPartyMenu.panelOpen || audioMenu.panelOpen || subMenu.panelOpen || speedMenu.panelOpen || fillMenu.panelOpen || subStyleBar.open || root.liveGuideOpen || root.dvrPanelOpen || root.overflowOpen || root.closeConfirmOpen || root.browserOpen || root.touchOptionsOpen
     readonly property bool abLoopActive: root.abLoopA >= 0 && root.abLoopB > root.abLoopA
     readonly property bool sleepTimerActive: root.sleepTimerMode !== "off"
@@ -5972,10 +5976,10 @@ Item {
                             { "label": "DVR record", "kind": "dvr", "when": (typeof Live !== "undefined" && Live.isLive) },
                             { "label": "Jump to live edge", "kind": "liveEdge", "when": (typeof Live !== "undefined" && Live.isLive) },
                             { "label": "Episodes", "kind": "browser", "when": root.barTiny && root.hasEpisodeList && root.mediaId.indexOf("iptv:") !== 0 },
-                            { "label": "Sources", "kind": "sources", "when": (root.barTiny || (root.barSnug && root.hasEpisodeList)) && root.mediaId.indexOf("iptv:") !== 0 },
+                            { "label": "Sources", "kind": "sources", "when": root.barTiny && root.mediaId.indexOf("iptv:") !== 0 },
                             { "label": "Download", "kind": "download", "when": root.barSnug && !root.playingLocalFile && root.currentCastUrl().length > 0 },
                             { "label": "Audio tracks", "kind": "audio", "when": root.barTiny },
-                            { "label": "Speed", "kind": "speed", "when": root.barTiny },
+                            { "label": "Speed", "kind": "speed", "when": root.speedFolded },
                             { "label": "Aspect ratio", "kind": "fill", "when": root.barSnug && root.videoTransformAvailable },
                             // The two rows Player 2's menu carried and this one never did. Both features
                             // already existed here (WindowMode.enterPip/exitPip, root.shortcutsOpen) --
@@ -7338,20 +7342,18 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         size: 40
                         icon: "episodes"
-                        active: root.browserOpen
+                        active: root.browserOpen && browserDrawer.tab === "episodes"
                         actionLabel: "Episodes (E)"
                         onClicked: root.toggleBrowser("")
                     }
 
-                    // A series has both buttons; on a snug bar its Sources stay one tab away.
                     RoundButton {
                         objectName: "playerSourcesButton"
-                        visible: root.mediaId.indexOf("iptv:") !== 0
-                                 && !(root.hasEpisodeList ? root.barSnug : root.barTiny)
+                        visible: root.mediaId.indexOf("iptv:") !== 0 && !root.barTiny
                         anchors.verticalCenter: parent.verticalCenter
                         size: 40
                         icon: "sources"
-                        active: root.browserOpen
+                        active: root.browserOpen && browserDrawer.tab === "sources"
                         actionLabel: root.hasEpisodeList ? "Sources" : "Sources (E)"
                         onClicked: root.toggleBrowser("sources")
                     }
@@ -7454,7 +7456,7 @@ Item {
                         id: speedMenu
                         objectName: "playerSpeedButton"
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: !root.barTiny || speedMenu.panelOpen
+                        visible: !root.speedFolded || speedMenu.panelOpen
                     }
 
                     RoundButton {
@@ -8409,7 +8411,7 @@ Item {
         RoundButton {
             anchors.fill: parent
             size: 48
-            icon: "fit"
+            icon: "aspect"
             active: fm.panelOpen || root.fillModeIndex !== 0
             actionLabel: "Aspect ratio"
             onClicked: {

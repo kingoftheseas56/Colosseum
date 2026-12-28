@@ -32,7 +32,7 @@ Assert-Contains $player "readonly property bool barTiny" `
 # The folded buttons must reappear as overflow rows, not vanish.
 # Switching source by itself left the player (Hemanth, 2026-12-29): Sources is the one way to
 # change source, so it is the row that must survive a narrow bar.
-Assert-Contains $player '"kind": "sources", "when": (root.barTiny' `
+Assert-Contains $player '"kind": "sources", "when": root.barTiny' `
     "Sources must fold into the overflow panel when its button does."
 if ($player -match 'actionLabel: "Pick another stream"|"label": "Pick another stream"') {
     throw "The player must not offer a button that switches source blindly."

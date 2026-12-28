@@ -127,9 +127,8 @@ Item {
         var w = drawer.Window.window; drawer.focusReturnItem = w ? w.activeFocusItem : null
         drawer.tab = hasEpisodes && openTab !== "sources" ? "episodes" : "sources"
         drawer.showPage()
-        Qt.callLater(function() { (drawer.hasEpisodes ? tabStrip : sourceList).forceActiveFocus(Qt.PopupFocusReason) })
+        Qt.callLater(function() { (drawer.tab === "episodes" ? episodeList : sourceList).forceActiveFocus(Qt.PopupFocusReason) })
     }
-    onTabChanged: if (open) drawer.showPage()
     function showPage() {
         if (tab === "episodes") { ensureMeta(); return }
         showRows(false)
@@ -248,55 +247,24 @@ Item {
             anchors.margins: 18
             spacing: 12
 
-            // tabs â€” one composite Tab stop; arrows move inside the strip.
-            Row {
-                id: tabStrip
-                readonly property real closeSpace: drawer.compactPanel ? closeDrawer.width + spacing : 0
-                readonly property var options: drawer.hasEpisodes ? ["episodes", "sources"] : ["sources"]
-                property int keyboardIndex: Math.max(0, options.indexOf(drawer.tab))
+            // One page, named: Episodes and Sources each open from their own button.
+            Item {
                 width: parent.width
-                spacing: 8
-                focusPolicy: drawer.open && options.length > 1 ? Qt.TabFocus : Qt.NoFocus
-                Keys.onPressed: function(event) {
-                    if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
-                        var delta = event.key === Qt.Key_Left ? -1 : 1
-                        var next = keyboardIndex + delta
-                        if (next >= 0 && next < options.length) { keyboardIndex = next; event.accepted = true }
-                    } else if (event.key === Qt.Key_Home) { keyboardIndex = 0; event.accepted = true }
-                    else if (event.key === Qt.Key_End) { keyboardIndex = options.length - 1; event.accepted = true }
-                    else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) { drawer.tab = options[keyboardIndex]; event.accepted = true }
-                }
-                Repeater {
-                    model: tabStrip.options
-                    delegate: Rectangle {
-                        id: tabPill
-                        required property int index
-                        required property string modelData
-                        anchors.verticalCenter: tabStrip.verticalCenter
-                        width: (header.width - 8 - tabStrip.closeSpace) / (drawer.hasEpisodes ? 2 : 1)
-                        height: drawer.compactPanel ? 48 : 34
-                        radius: 6
-                        // With nothing to switch to, this is the page's title rather than a tab.
-                        readonly property bool alone: tabStrip.options.length === 1
-                        color: tabPill.alone ? "transparent"
-                             : drawer.tab === tabPill.modelData ? Qt.rgba(212 / 255, 175 / 255, 55 / 255, 0.12) : Qt.rgba(1, 1, 1, 0.05)
-                        border.width: tabStrip.activeFocus && tabStrip.keyboardIndex === tabPill.index ? 2 : 0
-                        border.color: theme.gold
-                        Text {
-                            x: tabPill.alone ? 2 : (parent.width - width) / 2
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: tabPill.modelData === "episodes" ? qsTr("Episodes") : qsTr("Sources")
-                            color: tabPill.alone ? theme.ink : drawer.tab === tabPill.modelData ? theme.gold : theme.inkDim
-                            font.family: theme.ui; font.pixelSize: tabPill.alone ? 19 : 14
-                            font.weight: Font.DemiBold
-                        }
-                        MouseArea { anchors.fill: parent; enabled: !tabPill.alone; cursorShape: Qt.PointingHandCursor; onClicked: drawer.tab = tabPill.modelData }
-                    }
+                height: drawer.compactPanel ? 48 : 34
+                Text {
+                    objectName: "playerBrowserTitle"
+                    x: 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: drawer.tab === "episodes" ? qsTr("Episodes") : qsTr("Sources")
+                    color: theme.ink
+                    font.family: theme.ui; font.pixelSize: 19
+                    font.weight: Font.DemiBold
                 }
                 Rectangle {
                     id: closeDrawer
                     objectName: "playerBrowserCloseButton"
                     visible: drawer.compactPanel
+                    anchors.right: parent.right
                     width: 48
                     height: 48
                     radius: 9
@@ -305,7 +273,7 @@ Item {
                     KeyboardAction {
                         id: closeAction
                         anchors.fill: parent
-                        accessibleName: qsTr("Close episodes and sources")
+                        accessibleName: drawer.tab === "episodes" ? qsTr("Close episodes") : qsTr("Close sources")
                         focusRadius: closeDrawer.radius
                         onTriggered: drawer.dismissed()
                     }
