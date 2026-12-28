@@ -3598,6 +3598,26 @@ Item {
             tryCompare(entry, "hostWindow", null)
             verify(deck.activeBrowser === page)
         }
+        function test_siteWindowCloseRestoresShortcuts() {
+            const account = FeriaAccount.browserGeneration
+            const url = FixtureUrl + "/paper"
+            webPage("/article")
+            const home = deck.openWebTab(false, true)
+            tryCompare(host(), "newWebTab", true)
+            verify(FeriaAccount.setBrowserBookmark(url, "Paper", true))
+            verify(FeriaAccount.editBrowserBookmark(account, url, url, "Paper", {shortcut:true, siteWindow:true}).ok)
+            const id = deck.openSiteWindow(url, account)
+            const win = deck.entries[id].hostWindow
+            tryCompare(win, "compactSite", true, 15000)
+            tryVerify(() => Fixture.focusWindowMatches(win))
+            keyClick(Qt.Key_W, Qt.ControlModifier)
+            tryCompare(deck, "desktopTabCount", 0)
+            compare(Sessions.activeId, home)
+            tryVerify(() => Fixture.focusWindowMatches(stage.Window.window))
+            keyClick(Qt.Key_N, Qt.ControlModifier)
+            tryCompare(deck, "desktopTabCount", 1)
+            compare(Sessions.activeId, home)
+        }
         function test_siteWindowDestinations() {
             const account = FeriaAccount.browserGeneration
             const saved = FixtureUrl + "/paper"

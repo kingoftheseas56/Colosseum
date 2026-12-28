@@ -76,8 +76,12 @@ Window {
             return other && other.hostWindow === host && !other.retiring
         })
         if (!peers.length || !deck.ready) {
+            // Closing a site window can leave the selected tab unchanged, so
+            // no selection signal brings its keyboard shortcuts back.
+            const returnFocus = active && deck.ready && !deck.entries[id]?.hostWindow
             retiring = true
             hide()
+            if (returnFocus) deck.selectActive(true)
             destroy()
         } else if (sessionId === id) {
             const next = peers.find(row => row.id === neighbor)
