@@ -91,6 +91,18 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Verify Cinematic Reading model archive
+        if: hashFiles('scripts/prepare_cinematic.ps1') != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = "$env:RUNNER_TEMP/cinematic.zip"
+          gh api "repos/$env:GITHUB_REPOSITORY/releases/assets/955873427" -H "Accept: application/octet-stream" > $zip
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $zip).Hash -ne 'fd425dd7bf25f748939447169b7abf7d450904c2a7d4def905b54a0cfbccf7f1') {
+            throw 'Expected the verified Colosseum 1.9.0 Cinematic Reading model archive'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath "$env:RUNNER_TEMP/cinematic"
       - name: Install Qt 6.11.1
         uses: jurplel/install-qt-action@48d3ad6db93f3627c8ee7a0454bc6f3744f7e730 # v4.3.1
         with:
@@ -115,6 +127,10 @@ jobs:
         if: hashFiles('native/reader4/prepare-windows.ps1') != ''
         shell: pwsh
         run: ./native/reader4/prepare-windows.ps1 -WorkDir "$env:RUNNER_TEMP/r4" -Qt $env:QT_ROOT_DIR
+      - name: Stage Cinematic Reading with the verified Reader 4 runtime
+        if: hashFiles('scripts/prepare_cinematic.ps1') != ''
+        shell: pwsh
+        run: ./scripts/prepare_cinematic.ps1 -BuildDir "$env:GITHUB_WORKSPACE/native/build-msvc" -Models "$env:RUNNER_TEMP/cinematic"
       - name: Install native dependencies
         shell: pwsh
         run: |

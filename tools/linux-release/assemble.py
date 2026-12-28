@@ -75,7 +75,7 @@ def validate_shipping_cache(cache, version=None):
     hidden_world_versions = ('1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.5.1')
     if (version == '1.1.10' or version in hidden_world_versions) and not re.search(r'^COLOSSEUM_VINYL_IN_APP:BOOL=OFF$',cache,re.M):
         raise ValueError('Vinyl must be explicitly disabled in '+version+' shipping builds')
-    if version in hidden_world_versions and not re.search(r'^COLOSSEUM_FERIA_IN_APP:BOOL=OFF$',cache,re.M):
+    if (version in hidden_world_versions or version == '1.9.0') and not re.search(r'^COLOSSEUM_FERIA_IN_APP:BOOL=OFF$',cache,re.M):
         raise ValueError(f'Feria must be explicitly disabled in {version} shipping builds')
     if version and tuple(map(int, version.split('.'))) >= (1, 6, 0):
         if not re.search(r'^COLOSSEUM_VINYL_IN_APP:BOOL=ON$', cache, re.M):

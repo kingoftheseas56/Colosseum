@@ -23,6 +23,7 @@ foreach ($name in $expected.Keys) {
 }
 # The panel model may only be passed on together with its notice.
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../native/comicreader/cinematic-NOTICE.txt') -Destination (Join-Path $pack 'NOTICE.txt') -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../native/reader4/third_party/spindle/LICENSE') -Destination (Join-Path $pack 'Apache-2.0.txt') -Force
 $header = 'onnxruntime_c_api.h'
 if (Test-Path -LiteralPath (Join-Path $BuildDir "readalong/$header")) { return }
 if (!$Runtime) { throw 'This build has no readalong pack, so -Runtime is needed.' }

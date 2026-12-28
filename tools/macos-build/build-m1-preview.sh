@@ -163,6 +163,10 @@ cmake -DCOLOSSEUM_READER_PACK="$work/reader-pack" -S "$repo/native" -B "$work/ap
     -DCOLOSSEUM_UPDATE_TESTING=OFF -DCOLOSSEUM_ENABLE_VINYL_QUALIFICATION=OFF \
     -DCOLOSSEUM_ENABLE_VINYL_TEST_FIXTURES=OFF \
     -DCOLOSSEUM_CONTENT_API_URL=https://colosseum-content-api.colosseum-watchparty-relay.workers.dev
+grep -Fxq 'COLOSSEUM_FERIA_IN_APP:BOOL=OFF' "$work/app/CMakeCache.txt" || {
+    echo "Refusing a release with Feria enabled or unspecified" >&2
+    exit 1
+}
 cmake --build "$work/app" --target colosseum_runtime_ready --parallel "$jobs"
 executable="$work/app/colosseum"
 app_bundle=""

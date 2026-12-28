@@ -213,6 +213,11 @@ class LinuxReleasePolicyTests(unittest.TestCase):
             with self.subTest(setting=setting), self.assertRaisesRegex(ValueError, "Vinyl must be enabled"):
                 assembly.validate_shipping_cache(cache + setting, "1.6.0")
         assembly.validate_shipping_cache(cache + "COLOSSEUM_VINYL_IN_APP:BOOL=ON\n", "1.6.0")
+        current = cache + "COLOSSEUM_VINYL_IN_APP:BOOL=ON\n"
+        assembly.validate_shipping_cache(current + "COLOSSEUM_FERIA_IN_APP:BOOL=OFF\n", "1.9.0")
+        for setting in ("", "COLOSSEUM_FERIA_IN_APP:BOOL=ON\n"):
+            with self.assertRaisesRegex(ValueError, "Feria must be explicitly disabled"):
+                assembly.validate_shipping_cache(current + setting, "1.9.0")
 
 
 if __name__ == "__main__":

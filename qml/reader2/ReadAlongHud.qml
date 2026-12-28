@@ -51,7 +51,7 @@ Item {
     Image {
         objectName: "readAlongLeather"
         anchors.fill: parent
-        source: Qt.platform.os === "android" ? "qrc:/Reader4/leather.webp"
+        source: Qt.platform.os !== "windows" ? "qrc:/Reader4/leather.webp"
                 : Qt.resolvedUrl("../../assets/universes/hall/sherlock-holmes/leather.webp")
         sourceClipRect: Qt.rect(292,38,624,154)
         fillMode: Image.Tile

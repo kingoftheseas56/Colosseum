@@ -52,6 +52,12 @@ $required = @(
     "native\build-msvc\tools\swscale-5.dll",
     "native\build-msvc\tools\FFMPEG-LICENSE.md"
 )
+if ($ExpectedVersion -eq '1.9.0') {
+    $required += 'assets\universes\hall\sherlock-holmes\leather.webp'
+    foreach ($asset in 'panels.onnx','bubbles.onnx','words.onnx','words.txt','sounds.onnx','NOTICE.txt','Apache-2.0.txt') {
+        $required += "native\build-msvc\cinematic\$asset"
+    }
+}
 foreach ($relative in $required) {
     Require (Test-Path -LiteralPath (Join-Path $installRoot $relative)) "missing runtime file: $relative"
 }

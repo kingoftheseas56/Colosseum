@@ -92,6 +92,13 @@ if [[ "$VERSION" = 1.2.0 || "$VERSION" = 1.3.0 || "$VERSION" = 1.4.0 ||
   done
 fi
 
+if [[ "$VERSION" = 1.9.0 ]]; then
+  grep -Fxq 'COLOSSEUM_FERIA_IN_APP:BOOL=OFF' "$BUILD_DIR/CMakeCache.txt" \
+    || { echo "refusing $VERSION with Feria enabled or unspecified"; exit 1; }
+  grep -Fxq 'COLOSSEUM_VINYL_IN_APP:BOOL=ON' "$BUILD_DIR/CMakeCache.txt" \
+    || { echo "refusing $VERSION without Vinyl"; exit 1; }
+fi
+
 # API builds use semantic queries and never download whole catalogues. The
 # checksummed staging step below also removes the delivered tribute artwork.
 
@@ -141,6 +148,11 @@ if grep -Eq '^COLOSSEUM_CONTENT_API_URL:STRING=https://' "$BUILD_DIR/CMakeCache.
   python "$REPO/scripts/stage_api_content.py" --stage "$STAGE" --apply
 fi
 
+# This shared control texture is required offline even when Hall artwork is served remotely.
+texture="assets/universes/hall/sherlock-holmes/leather.webp"
+mkdir -p "$STAGE/$(dirname "$texture")"
+git -C "$REPO" show "$SOURCE_COMMIT:$texture" > "$STAGE/$texture"
+
 # Function 0001 bootstrap integrity: the executable's build manifest must describe
 # the exact qml/ tree staged from the release tag. This catches a clean native build
 # accidentally packaged with QML from a different commit before NSIS can ship it.
@@ -172,7 +184,7 @@ python "$REPO/scripts/installer/prune_windows_build.py" "$RUNTIME"
 [ -f "$STAGE/native/build-msvc/colosseum-stream.exe" ] \
   || { echo "streaming engine missing after runtime pruning"; exit 1; }
 
-for asset in Qt6Xml.dll Reader4/{ReaderPlugin.dll,qmldir,NativeReader.qml,PaperBook.qml,icu/icudt78l.dat,fontconfig/fonts.conf,english.dict,english.idx,english.ifo,paper.frag.qsb,contents.frag.qsb,leather.frag.qsb,grain.png} readalong/{cavaalign.onnx,onnxruntime.dll} cinematic/{panels.onnx,bubbles.onnx,words.onnx,words.txt,NOTICE.txt}; do
+for asset in Qt6Xml.dll Reader4/{ReaderPlugin.dll,qmldir,NativeReader.qml,PaperBook.qml,icu/icudt78l.dat,fontconfig/fonts.conf,english.dict,english.idx,english.ifo,paper.frag.qsb,contents.frag.qsb,leather.frag.qsb,grain.png} readalong/{cavaalign.onnx,onnxruntime.dll} cinematic/{panels.onnx,bubbles.onnx,words.onnx,words.txt,sounds.onnx,NOTICE.txt,Apache-2.0.txt}; do
   [ -s "$RUNTIME/$asset" ] || { echo "Missing Windows reader runtime: $asset"; exit 1; }
 done
 # Cinematic Reading runs on Read Along's runtime, so its own copy stays out of the installer.
