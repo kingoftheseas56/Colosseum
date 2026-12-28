@@ -42,7 +42,28 @@ concurrency:
   group: release-installer-smoke-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  receive-models:
+    # GitHub requires writer access to read draft assets. No checkout or build
+    # commands run in this job. The build itself uses read-only permissions.
+    if: inputs.receive_run_id == '' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Receive the Cinematic Reading model archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/955873427" -H "Accept: application/octet-stream" > cinematic.zip
+          echo 'fd425dd7bf25f748939447169b7abf7d450904c2a7d4def905b54a0cfbccf7f1  cinematic.zip' | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cinematic-models
+          path: cinematic.zip
+          retention-days: 1
+          compression-level: 0
   build-installer:
+    needs: receive-models
     if: inputs.receive_run_id == ''
     runs-on: windows-2025
     timeout-minutes: 120
@@ -91,15 +112,17 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        if: hashFiles('scripts/prepare_cinematic.ps1') != ''
+        with:
+          name: cinematic-models
+          path: ${{ runner.temp }}
       - name: Verify Cinematic Reading model archive
         if: hashFiles('scripts/prepare_cinematic.ps1') != ''
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           $zip = "$env:RUNNER_TEMP/cinematic.zip"
-          gh api "repos/$env:GITHUB_REPOSITORY/releases/assets/955873427" -H "Accept: application/octet-stream" > $zip
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $zip).Hash -ne 'fd425dd7bf25f748939447169b7abf7d450904c2a7d4def905b54a0cfbccf7f1') {
+          if ((Get-FileHash $zip).Hash -ne 'fd425dd7bf25f748939447169b7abf7d450904c2a7d4def905b54a0cfbccf7f1') {
             throw 'Expected the verified Colosseum 1.9.0 Cinematic Reading model archive'
           }
           Expand-Archive -LiteralPath $zip -DestinationPath "$env:RUNNER_TEMP/cinematic"
