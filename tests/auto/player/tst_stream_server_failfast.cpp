@@ -144,32 +144,19 @@ void tst_stream_server_failfast::ownedChildWithDeadListenerRestartsPendingPlay()
 
 void tst_stream_server_failfast::readyChildShutdownIsNotReportedAsStartupFailure()
 {
-#if !defined(Q_OS_LINUX)
-    QSKIP("Linux packaged-runtime shutdown regression");
-#else
     QTemporaryDir runtimeDir;
     QVERIFY(runtimeDir.isValid());
-
-    QFile runtime(runtimeDir.filePath(QString::fromLatin1(kEngineName)));
-    QVERIFY(runtime.open(QIODevice::WriteOnly));
-    const QByteArray script =
-        "#!/bin/sh\n"
-        "echo 'EngineFS server started at http://127.0.0.1:11470'\n"
-        "trap 'exit 0' TERM INT\n"
-        "while :; do sleep 1; done\n";
-    QCOMPARE(runtime.write(script), script.size());
-    runtime.close();
-    QVERIFY(runtime.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner
-                                   | QFileDevice::ExeOwner));
+    // The first POST follows the ready signal. The child must actually listen.
+    QVERIFY(stageFakeRuntime(runtimeDir.path()));
 
     ScopedEnvironment runtimeOverride("COLOSSEUM_STREAM_SERVER", runtimeDir.path().toUtf8());
+    ScopedEnvironment mode("COLOSSEUM_FAKE_ENGINE_MODE", QByteArrayLiteral("ready"));
     QTest::failOnWarning(QRegularExpression(QStringLiteral(".*engine failed before ready.*")));
     {
         StreamServer stream;
         stream.warmUp();
         QTRY_VERIFY_WITH_TIMEOUT(stream.ready(), 6000);
     }
-#endif
 }
 
 void tst_stream_server_failfast::failedStartReportsAndCanRetry()
@@ -498,10 +485,11 @@ void tst_stream_server_failfast::warmSourceFailuresAndColdStartStaySilent()
     {
         LocalEngineStub engine;
         QVERIFY(engine.start());
-        int settingsCount = 0;
-        engine.handler = [&settingsCount](const std::shared_ptr<RecordedRequest> &rec, QTcpSocket *s) {
+        int probes = 0, tuningPosts = 0;
+        engine.handler = [&probes, &tuningPosts](const std::shared_ptr<RecordedRequest> &rec, QTcpSocket *s) {
             if (rec->path == "/settings") {
-                ++settingsCount;
+                if (rec->method == "GET") ++probes;
+                if (rec->method == "POST") ++tuningPosts;
                 LocalEngineStub::replyJson(s, 200, "{}");
             } else {
                 s->abort();
@@ -512,12 +500,14 @@ void tst_stream_server_failfast::warmSourceFailuresAndColdStartStaySilent()
         QSignalSpy fetchSpy(&stream, &StreamServer::fetchReady);
         QSignalSpy errorSpy(&stream, &StreamServer::streamError);
         stream.warmUp();
-        QTRY_COMPARE_WITH_TIMEOUT(settingsCount, 1, 3000);
-        QTest::qWait(50);
+        QTRY_COMPARE_WITH_TIMEOUT(tuningPosts, 1, 3000);
+        QCOMPARE(probes, 1);
         // Close the listener so warmSource's /create gets connection refused.
         engine.server.close();
         stream.warmSource(QStringLiteral("1111111111111111111111111111111111111111"), 0);
         QTest::qWait(150);
+        QCOMPARE(probes, 1);
+        QCOMPARE(tuningPosts, 1);
         QCOMPARE(readySpy.count(), 0);
         QCOMPARE(fetchSpy.count(), 0);
         QCOMPARE(errorSpy.count(), 0);
