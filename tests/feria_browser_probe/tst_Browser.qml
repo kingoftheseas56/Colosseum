@@ -3178,6 +3178,34 @@ Item {
             tryVerify(() => js(page, "movie.currentTime >= 19"))
             panel.close()
             tryCompare(panel, "visible", false)
+            // The same DVR player and clock survive a move to a small window.
+            resize(1280, 720)
+            verify(js(page, "movie.pause();movie.currentTime=4;movie.volume=0.6;movie.muted=true;true"))
+            tryVerify(() => js(page, "movie.readyState>=2 && Math.abs(movie.currentTime-4)<0.1"))
+            const win = videoWindow(page)
+            const control = name => findChild(win.contentItem, "feriaFloatingVideo" + name)
+            win.width = 320
+            win.height = 280
+            tryCompare(win, "width", 320)
+            tryVerify(() => control("Live")?.visible && control("Seek")?.enabled && control("Volume")?.text === "60%")
+            tryVerify(() => control("Seek").width > 28 && control("Louder").mapToItem(win.contentItem, control("Louder").width, 0).x <= win.width)
+            waitForRendering(page)
+            if (Fixture.evidenceRoot.length) verify(Fixture.captureWindow(page, "float-video-live-small.png"))
+            const tabMuted = page.audioMuted
+            mouseClick(control("Softer"))
+            tryCompare(control("Volume"), "text", "50%")
+            verify(js(page, "movie.muted && movie.paused && movie.volume===0.5"))
+            compare(page.audioMuted, tabMuted)
+            keyClick(Qt.Key_Up)
+            tryCompare(control("Volume"), "text", "60%")
+            control("Seek").forceActiveFocus()
+            keyClick(Qt.Key_Right)
+            tryVerify(() => js(page, "movie.currentTime>8 && movie.currentTime<19 && movie.paused"))
+            mouseClick(control("Live"))
+            tryVerify(() => js(page, "movie.currentTime>=19"))
+            keyClick(Qt.Key_Escape)
+            tryCompare(win, "videoFocused", false)
+            tryCompare(control("Seek"), "visible", false)
         }
         function test_focusVideo() {
             const page = webPage("/focus-video")

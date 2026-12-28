@@ -3,7 +3,7 @@
 // The application world keeps the selected element and its source in the
 // document. Return only a ticket and playback properties. A recycled element
 // with new media needs a fresh ticket, even on a single-page site.
-var transport = `(function(action, key, value) {
+var transport = `(function(action, key, value, framed) {
     // A window media key chooses and controls a player in one operation.
     // No scan of other tabs and no native round trip to a changed element.
     const keyboard = action.startsWith("key-")
@@ -119,15 +119,30 @@ var transport = `(function(action, key, value) {
     const video = m.tagName === 'VIDEO' && m.videoWidth > 0 && m.videoHeight > 0
         && !m.mediaKeys && !m.disablePictureInPicture && !m.hasAttribute('disablepictureinpicture')
         && document.featurePolicy?.allowsFeature('picture-in-picture') !== false
-    if (action === 'frame') {
+    function playback() {
+        let buffered = -1
+        const cache = m.buffered
+        for (let i = 0; i < Math.min(128, cache.length); ++i) {
+            if (cache.start(i) <= m.currentTime && m.currentTime <= cache.end(i)) {
+                buffered = offset(cache.end(i))
+                break
+            }
+        }
+        return {key:record.key, playing:!m.paused, volume:m.volume, denied:record.denied,
+            position:offset(m.currentTime), duration, live, windowStart, seekable, buffered}
+    }
+    // A page may replace or cover the player between a refresh and a click.
+    // Re-check framing eligibility before issuing any floating-window command.
+    let rectangle
+    if (action === 'frame' || framed) {
         if (!video || document.fullscreenElement || document.visibilityState !== 'visible') return null
         const b = m.getBoundingClientRect()
         if (b.width < 96 || b.height < 54 || b.left < -0.5 || b.top < -0.5 ||
             b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5) return null
         if (!reachable(m, {x:b.left + b.width / 2, y:b.top + b.height / 2})) return null
-        return {key:record.key, x:b.left / innerWidth, y:b.top / innerHeight,
-            width:b.width / innerWidth, height:b.height / innerHeight, playing:!m.paused,
-            denied:record.denied, seekable:seekable}
+        rectangle = {x:b.left / innerWidth, y:b.top / innerHeight,
+            width:b.width / innerWidth, height:b.height / innerHeight}
+        if (action === 'frame') return {...rectangle, ...playback()}
     }
     // Only expose labels and short-lived IDs. A playlist can replace or
     // reorder tracks at the same address while a menu is open.
@@ -135,7 +150,7 @@ var transport = `(function(action, key, value) {
     const tracks = []
     const clean = (s, n) => String(s || '').slice(0, n)
         .replace(/[\\x00-\\x1f\\x7f\\u202a-\\u202e\\u2066-\\u2069]/g, ' ').trim()
-    for (let i = 0; i < Math.min(m.textTracks.length, 128) && tracks.length < 64; ++i) {
+    for (let i = 0; !framed && i < Math.min(m.textTracks.length, 128) && tracks.length < 64; ++i) {
         const track = m.textTracks[i]
         if (track.kind !== 'captions' && track.kind !== 'subtitles') continue
         let id = record.trackKeys.get(track)
@@ -164,7 +179,9 @@ var transport = `(function(action, key, value) {
             } else if (action === 'mute') m.muted = !!value
             else if (action === 'loop') m.loop = !!value
             else if (action === 'speed' && [0.5,0.75,1,1.25,1.5,1.75,2].includes(value)) m.playbackRate = value
-            else if (action === 'volume' && value >= 0 && value <= 1) m.volume = value
+            else if (action === 'volumeStep' && (value === 1 || value === -1)) {
+                m.volume = Math.min(1, Math.max(0, Math.round(m.volume * 10 + value) / 10))
+            }
             else if (action === 'caption') {
                 const choice = options.findIndex(item => item.id === value)
                 if (value !== 0 && choice < 0) return null
@@ -185,25 +202,16 @@ var transport = `(function(action, key, value) {
         } catch (_) {record.denied = true}
     }
     if (!m.paused) record.denied = false
+    if (framed) return {...rectangle, ...playback()}
     const quality = m.getVideoPlaybackQuality?.()
-    let buffered = -1
-    const cache = m.buffered
-    for (let i = 0; i < Math.min(128, cache.length); ++i) {
-        if (cache.start(i) <= m.currentTime && m.currentTime <= cache.end(i)) {
-            buffered = offset(cache.end(i))
-            break
-        }
-    }
-    return {key:record.key, kind:m.tagName === 'VIDEO' ? 'Video' : 'Audio', video:video,
+    return {...playback(), kind:m.tagName === 'VIDEO' ? 'Video' : 'Audio', video:video,
         captions:JSON.stringify(options), activeTrack:1 + tracks.findIndex(t => t.mode === 'showing'),
-        buffered:buffered, width:m.videoWidth || 0, height:m.videoHeight || 0,
+        width:m.videoWidth || 0, height:m.videoHeight || 0,
         frames:quality?.totalVideoFrames || 0, dropped:quality?.droppedVideoFrames || 0,
-        playing:!m.paused, muted:m.muted, loop:m.loop, volume:m.volume, speed:m.playbackRate,
-        position:offset(m.currentTime), duration:duration, live:live, windowStart:windowStart,
-        seekable:seekable, denied:record.denied}
+        muted:m.muted, loop:m.loop, speed:m.playbackRate}
 })`
 
-function request(action, key, value) {
+function request(action, key, value, framed) {
     return transport + "(" + JSON.stringify(String(action)) + "," +
-        JSON.stringify(Number(key)) + "," + JSON.stringify(Number(value)) + ")"
+        JSON.stringify(Number(key)) + "," + JSON.stringify(Number(value)) + "," + !!framed + ")"
 }

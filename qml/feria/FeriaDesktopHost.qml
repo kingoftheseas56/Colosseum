@@ -100,6 +100,7 @@ Window {
     readonly property alias viewport: videoSurface.viewport
     readonly property alias videoFocused: videoSurface.active
     readonly property alias videoReady: videoSurface.ready
+    minimumWidth: videoFocused ? 320 : 0
     function focusVideo(target) {
         if (!videoSurface.begin(target)) notice = videoSurface.fallback
     }
@@ -592,6 +593,7 @@ Window {
             FeriaFloatingVideo {
                 id: videoSurface
                 hostWindow: host
+                seekFocused: floatingTimeline.seekFocused
                 anchors.fill: parent
             }
             Loader {
@@ -634,6 +636,28 @@ Window {
                 x: Math.max(8, viewport.width - width - 16)
                 y: 8
                 width: Math.min(382, Math.max(0, viewport.width - 16))
+            }
+        }
+        RowLayout {
+            visible: host.videoReady
+            Layout.fillWidth: true
+            Layout.leftMargin: 10
+            Layout.rightMargin: 10
+            Layout.preferredHeight: 42
+            spacing: 12
+            FeriaMediaTimeline {
+                id: floatingTimeline
+                Layout.fillWidth: true
+                namePrefix: "feriaFloatingVideo"
+                colors: theme
+                sample: videoSurface.frame
+                onCommand: (action, value) => videoSurface.send(action, value)
+            }
+            FeriaMediaVolume {
+                namePrefix: "feriaFloatingVideo"
+                colors: theme
+                level: videoSurface.frame?.volume ?? 0
+                onStep: direction => videoSurface.send("volumeStep", direction)
             }
         }
     }

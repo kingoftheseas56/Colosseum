@@ -10,6 +10,8 @@
     "qml/feria/FeriaMediaControls.qml",
     "qml/feria/FeriaMediaKeys.qml",
     "qml/feria/FeriaMediaSupport.qml",
+    "qml/feria/FeriaMediaTimeline.qml",
+    "qml/feria/FeriaMediaVolume.qml",
     "qml/feria/FeriaSessionDeck.qml",
     "qml/feria/PorticoDiscoveryHostView.qml"
   ],
@@ -82,6 +84,13 @@
     {"cmd":"ui-wait-for","label":"The floating window received a visible video rectangle","payload":{"object":"feriaFloatingVideo","prop":"ready","value":true,"timeout_ms":20000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-wait-for","label":"The original video is playing in the new window","payload":{"object":"feriaFloatingVideo","prop":"playing","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-wait-for","label":"The window can pause the live video","payload":{"object":"feriaFloatingVideoPlay","prop":"enabled","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"The floating timeline can seek","payload":{"object":"feriaFloatingVideoSeek","prop":"enabled","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"The player starts at full volume","payload":{"object":"feriaFloatingVideoVolume","prop":"text","value":"100%","timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-keypress","label":"Turn down the player in its own window","payload":{"key":"Down","focusWindow":"feriaDesktopHost"},"expect":[{"path":"pressed","op":"==","value":"Down"}]},
+    {"cmd":"ui-wait-for","label":"The window reflects the lower player volume","payload":{"object":"feriaFloatingVideoVolume","prop":"text","value":"90%","timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-keypress","label":"Restore the original player volume","payload":{"key":"Up","focusWindow":"feriaDesktopHost"},"expect":[{"path":"pressed","op":"==","value":"Up"}]},
+    {"cmd":"ui-wait-for","label":"The player is back at full volume","payload":{"object":"feriaFloatingVideoVolume","prop":"text","value":"100%","timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"The original video keeps playing","payload":{"object":"feriaFloatingVideo","prop":"playing","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-wait-for","label":"There is a visible way back to the page","payload":{"object":"feriaFloatingVideoShowPage","prop":"visible","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]}
   ]
 }

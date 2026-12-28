@@ -17,6 +17,7 @@ Item {
     property var frame: null
     property bool reading: false
     property bool acting: false
+    property bool seekFocused: false
     property int failures: 0
     readonly property bool active: !!target
     readonly property bool ready: !!frame && valid
@@ -61,7 +62,7 @@ Item {
     }
     function refresh() {
         if (!valid || !hostWindow.live() || !hostWindow.visible || hostWindow.visibility === Window.Minimized) return
-        if (reading || page.pendingJavaScript) return
+        if (reading || acting || page.pendingJavaScript) return
         const selected = target
         reading = page.evaluateJavaScript(Transport.request("frame", selected.key, 0), function(data) {
             if (!surface || !surface.valid || surface.target !== selected) return
@@ -81,14 +82,15 @@ Item {
     function send(action, value) {
         if (!ready || acting || !hostWindow.live()) return
         const selected = target
-        acting = page.evaluateJavaScript(Transport.request(action, selected.key, value), function(sample) {
+        acting = page.evaluateJavaScript(Transport.request(action, selected.key, value, true), function(sample) {
             if (!surface || !surface.valid || surface.target !== selected) return
             surface.acting = false
-            if (!sample || !sample.video || sample.key !== selected.key || sample.denied) {
+            if (!sample || sample.key !== selected.key || sample.denied) {
                 surface.stop(surface.fallback)
                 return
             }
-            Qt.callLater(surface.refresh)
+            surface.frame = sample
+            if (surface.monitoring) watchdog.restart()
         }, WebEngineScript.ApplicationWorld)
         if (!acting) stop(fallback)
     }
@@ -114,8 +116,11 @@ Item {
     }
     Shortcut { sequence: "Space"; enabled: surface.ready; onActivated: surface.toggle() }
     Shortcut { sequence: "Esc"; enabled: surface.active; onActivated: surface.stop() }
-    Shortcut { sequence: "Left"; enabled: surface.ready; onActivated: surface.skip(-10) }
-    Shortcut { sequence: "Right"; enabled: surface.ready; onActivated: surface.skip(10) }
+    component Arrow: Shortcut { enabled: surface.ready && !surface.seekFocused }
+    Arrow { sequence: "Left"; onActivated: surface.skip(-10) }
+    Arrow { sequence: "Right"; onActivated: surface.skip(10) }
+    Arrow { sequence: "Down"; onActivated: surface.send("volumeStep", -1) }
+    Arrow { sequence: "Up"; onActivated: surface.send("volumeStep", 1) }
     Rectangle { anchors.fill: parent; visible: surface.active; color: "black" }
     Item {
         id: crop

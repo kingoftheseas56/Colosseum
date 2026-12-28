@@ -24,8 +24,8 @@ const document = Object.assign(root(null), {
 })
 const page = vm.createContext({document, NodeFilter: {SHOW_ELEMENT: 1}, innerWidth: 800, innerHeight: 600})
 page.self = page.top = page
-function ask(action = 'read', key = 0, value = 0) {
-    return vm.runInContext(transport.request(action, key, value), page)
+function ask(action = 'read', key = 0, value = 0, framed = false) {
+    return vm.runInContext(transport.request(action, key, value, framed), page)
 }
 function attach(parent, child) {
     child.getRootNode = () => parent
@@ -58,16 +58,34 @@ assert.equal(ask('key-pause').playing, false)
 assert.equal(ask('play', key).playing, true)
 const beforeFrame = visits
 assert.equal(ask('frame', key).width, 0.4)
+video.muted = true
+const lowered = ask('volumeStep', key, -1, true)
+assert.equal(lowered.volume, 0.9)
+assert.equal(video.muted, true, 'volume never changes mute state')
+assert.equal(ask('frame', key).volume, 0.9)
+assert.equal(ask('volumeStep', key, 1).volume, 1, 'the dialog uses the same player volume')
+assert.equal(ask('volumeStep', key, 2, true), null)
+video.volume = 0.03
+assert.equal(ask('volumeStep', key, -1, true).volume, 0)
+video.volume = 0.98
+assert.equal(ask('volumeStep', key, 1, true).volume, 1)
+assert.equal(ask('seek', key, 27, true).position, 27)
+assert.equal(ask('frame', key).buffered, 30)
+assert.equal(ask('frame', key).duration, 60)
 assert.equal(visits, beforeFrame, 'a floating refresh does not scan the page')
 for (const layer of [document, outer, inner]) {
     const hit = layer.hit
     layer.hit = {}
     assert.equal(ask('frame', key), null, 'overlay at any depth prevents framing')
+    assert.equal(ask('seek', key, 10, true), null)
+    assert.equal(video.currentTime, 27, 'do not seek an obscured player')
     layer.hit = hit
 }
 for (const flag of ['mediaKeys', 'disablePictureInPicture']) {
     video[flag] = true
     assert.equal(ask('frame', key), null)
+    assert.equal(ask('volumeStep', key, -1, true), null)
+    assert.equal(video.volume, 1)
     video[flag] = false
 }
 document.featurePolicy.allowsFeature = () => false
@@ -86,6 +104,8 @@ assert.equal(ask(), null)
 assert.equal(ask('pause', key), null, 'old ticket cannot reach a closed tree')
 inner.host.shadowRoot = inner
 video.currentSrc = 'blob:replacement'
+assert.equal(ask('seek', key, 1, true), null)
+assert.equal(video.currentTime, 27)
 assert.equal(ask('pause', key), null)
 assert.equal(video.paused, false)
 video.isConnected = false
@@ -104,9 +124,12 @@ assert.equal(sample.windowStart, 100)
 assert.equal(sample.duration, 80)
 assert.equal(sample.position, 20)
 assert.equal(sample.buffered, 22)
-assert.equal(ask('frame', sample.key).seekable, true)
+const frame = ask('frame', sample.key)
+for (const field of ['seekable', 'live', 'position', 'windowStart', 'duration', 'volume', 'buffered']) {
+    assert.equal(frame[field], sample[field], 'framed ' + field)
+}
 const id = sample.key
-ask('skip', id, 10)
+assert.equal(ask('key-skip', id, 10, true).position, 50)
 assert.equal(live.currentTime, 150, 'forward crosses gap')
 ask('key-skip', 0, -10)
 assert.equal(live.currentTime, 125, 'rewind crosses gap')
@@ -117,7 +140,7 @@ ask('seek', id, sample.windowStart + 35)
 assert.equal(live.currentTime, 135, 'preserve the intended instant during a drag')
 ask('seek', id, sample.windowStart)
 assert.equal(live.currentTime, 115, 'expired time clamps to the new start')
-ask('live', id)
+assert.equal(ask('live', id, 0, true).position, 85)
 assert.equal(live.currentTime, 200, 'jump uses fresh live edge')
 ask('key-stop')
 assert.equal(live.currentTime, 115)

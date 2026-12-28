@@ -81,7 +81,7 @@ Dialog {
                 playing:sample.playing, muted:sample.muted, speed:sample.speed, volume:sample.volume,
                 repeating:sample.loop, seekable:sample.seekable, denied:sample.denied,
                 canFrame:!!sample.video && page.providerId === "browser",
-                captionChoices:sample.captions, captionIndex:sample.activeTrack, bufferEnd:sample.buffered,
+                captionChoices:sample.captions, captionIndex:sample.activeTrack, buffered:sample.buffered,
                 resolution:sample.width ? sample.width + " × " + sample.height : "",
                 frameCount:sample.frames, dropped:sample.dropped,
                 tabMuted:page.audioMuted, detached:!!controls.deck.entries[id].hostWindow}
@@ -293,58 +293,12 @@ Dialog {
                             onClicked: row.send("float")
                         }
                     }
-                    RowLayout {
+                    FeriaMediaTimeline {
                         Layout.fillWidth: true
-                        spacing: 10
-                        LabelText {
-                            text: row.model.live && row.model.seekable ? "−" + seek.behindLive
-                                : seek.fmtTime(seek.shownPos)
-                            visible: !row.model.live || row.model.seekable
-                            color: theme.ink
-                        }
-                        Colosseum.PlaybackSeekBar {
-                            id: seek
-                            objectName: "feriaMediaSeek_" + row.index
-                            Layout.fillWidth: true
-                            enabled: row.model.seekable
-                            // Hold the original time axis during a drag. A later
-                            // poll may advance the start or change the span.
-                            property real dragStart: 0
-                            property real dragDuration: 0
-                            readonly property string behindLive: fmtTime(Math.max(0, dur - shownPos))
-                            onSeekingChanged: if (seeking) {
-                                dragStart = row.model.windowStart
-                                dragDuration = row.model.duration
-                            }
-                            onEnabledChanged: if (!enabled) seeking = false
-                            Accessible.name: row.model.live ? "Seek live stream" : "Seek"
-                            Accessible.description: row.model.live && enabled
-                                ? behindLive + " behind live. " + fmtTime(dur) + " available." : ""
-                            Accessible.onIncreaseAction: if (seek.enabled) seek.session.seekRelative(10)
-                            Accessible.onDecreaseAction: if (seek.enabled) seek.session.seekRelative(-10)
-                            session: QtObject {
-                                readonly property real duration: seek.seeking ? seek.dragDuration : row.model.duration
-                                readonly property real position: row.model.position
-                                readonly property real bufferedSeconds: row.model.bufferEnd
-                                readonly property var chapters: []
-                                function seekExact(seconds) {
-                                    if (row.model.live && seconds >= duration) row.send("live")
-                                    else row.send("seek", (seek.seeking ? seek.dragStart : row.model.windowStart) + seconds)
-                                }
-                                function seekRelative(delta) { row.send("skip", delta) }
-                            }
-                        }
-                        LabelText {
-                            visible: !row.model.live || !row.model.seekable
-                            text: row.model.live ? "Live" : seek.fmtTime(row.model.duration)
-                        }
-                        Action {
-                            objectName: "feriaMediaLive_" + row.index
-                            visible: row.model.live && row.model.seekable
-                            text: "Live"
-                            Accessible.name: "Jump to live"
-                            onClicked: row.send("live")
-                        }
+                        sample: row.model
+                        colors: theme
+                        nameSuffix: "_" + row.index
+                        onCommand: (action, value) => row.send(action, value)
                     }
                     RowLayout {
                         Layout.fillWidth: true
@@ -355,7 +309,7 @@ Dialog {
                             Accessible.name: "Back ten seconds"
                             enabled: row.model.seekable
                             visible: row.wide
-                            onClicked: seek.session.seekRelative(-10)
+                            onClicked: row.send("skip", -10)
                         }
                         Action {
                             objectName: "feriaMediaPlay_" + row.index
@@ -370,7 +324,7 @@ Dialog {
                             Accessible.name: "Forward ten seconds"
                             enabled: row.model.seekable
                             visible: row.wide
-                            onClicked: seek.session.seekRelative(10)
+                            onClicked: row.send("skip", 10)
                         }
                         Action {
                             objectName: "feriaMediaLoop_" + row.index
@@ -397,30 +351,12 @@ Dialog {
                             helpText: row.model.tabMuted ? "Unmute tab" : row.model.muted ? "Unmute player" : "Mute player"
                             onClicked: row.send(row.model.tabMuted ? "tabMute" : "mute", !row.model.muted)
                         }
-                        RowLayout {
+                        FeriaMediaVolume {
                             visible: !row.compact
-                            spacing: 3
-                            Action {
-                                objectName: "feriaMediaSofter_" + row.index
-                                text: "−"
-                                implicitWidth: 30
-                                Accessible.name: "Lower player volume"
-                                enabled: row.model.volume > 0
-                                onClicked: row.send("volume", Math.max(0, Math.round(row.model.volume * 10 - 1) / 10))
-                            }
-                            LabelText {
-                                Layout.preferredWidth: 42
-                                text: Math.round(100 * row.model.volume) + "%"
-                                horizontalAlignment: Text.AlignHCenter
-                            }
-                            Action {
-                                objectName: "feriaMediaLouder_" + row.index
-                                text: "+"
-                                implicitWidth: 30
-                                Accessible.name: "Raise player volume"
-                                enabled: row.model.volume < 1
-                                onClicked: row.send("volume", Math.min(1, Math.round(row.model.volume * 10 + 1) / 10))
-                            }
+                            level: row.model.volume
+                            colors: theme
+                            nameSuffix: "_" + row.index
+                            onStep: direction => row.send("volumeStep", direction)
                         }
                     }
                     RowLayout {
