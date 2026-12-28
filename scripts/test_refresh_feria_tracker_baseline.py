@@ -30,6 +30,7 @@ class RefreshTests(unittest.TestCase):
                             fixture(count=50001), fixture()[:-1], fixture(b"tracker0.example\n", 50001),
                             *(fixture().replace(b"tracker49999.example\n", ip + b"\n")
                               for ip in (b"127.1", b"10.0.1", b"192.168.1", b"0x7f.1", b"0177.0.0.1")),
+                            fixture().replace(b"# Version: test", b"# Version: test" + bytes([92])),
                             b"<html>failure</html>\n"):
                 with patch.object(r, "fetch", return_value=invalid):
                     with self.assertRaises(ValueError):

@@ -62,6 +62,8 @@ def validate(data, now, prior_count=0):
         raise ValueError("unexpected source or syntax")
     if fields.get("License") != "https://github.com/hagezi/dns-blocklists/blob/main/LICENSE":
         raise ValueError("license metadata changed")
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", fields.get("Version", "")):
+        raise ValueError("invalid snapshot version metadata")
     if int(fields["Number of entries"].replace(",", "")) != len(domains) or not 50000 <= len(domains) <= 150000:
         raise ValueError("unexpected or incomplete rule count")
     if prior_count and not 0.8 * prior_count <= len(domains) <= 1.2 * prior_count:
