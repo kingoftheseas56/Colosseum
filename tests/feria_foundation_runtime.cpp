@@ -770,6 +770,7 @@ if (navigator.mediaSession && window.MediaMetadata) {
         engine->rootContext()->setContextProperty("FeriaAccount", m_account);
         engine->rootContext()->setContextProperty("FeriaBrowserPolicy", m_policy);
         engine->rootContext()->setContextProperty("Fixture", this);
+        engine->rootContext()->setContextProperty("TrackerFixtureEnabled", qEnvironmentVariableIntValue("FERIA_TRACKER_FIXTURE") == 1);
         // Use Qt::DisplayRole and native model indexes, like the desktop
         // media dialog, without ever enumerating a person's open windows.
         auto *windows = new QStringListModel({QStringLiteral("Team whiteboard"),

@@ -331,9 +331,14 @@ bool FeriaBrowserPolicy::configureRequestFilter(QObject *object, bool enabled, c
     auto *filter = profileFilter(profile);
     if (!filter && !enabled && !securePages && !noImages && !noScripts && origins.isEmpty()) return true;
     if (!filter) filter = new RequestFilter(profile);
-    if (enabled) loadHostList();
+    QSet<QString> listRules;
+    if (enabled) {
+        loadHostList();
+        listRules = FeriaRequestRules::trackerBaseline();
+        listRules.unite(m_hostList);
+    }
     const bool attach = filter->configure(enabled, extra, origins, securePages, noImages, noScripts,
-                                          enabled ? m_hostList : QSet<QString>{});
+                                          listRules);
     if (filter->attached != attach) {
         profile->setUrlRequestInterceptor(attach ? filter : nullptr);
         filter->attached = attach;

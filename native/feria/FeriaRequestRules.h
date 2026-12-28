@@ -82,6 +82,8 @@ inline QSet<QString> rules(const QStringList &extra)
     return result;
 }
 
+const QSet<QString> &trackerBaseline();
+
 struct Match {
     QString origin;
     QString rule;

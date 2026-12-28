@@ -362,3 +362,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Feria tracker baseline
+
+HaGeZi Multi LIGHT wildcard-domain list (GPL-3.0), copyright HaGeZi and contributors. See [source, attribution, version and license](native/feria/tracker-baseline/README.md) and [GPL license text](native/feria/tracker-baseline/LICENSE.txt).

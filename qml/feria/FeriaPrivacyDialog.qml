@@ -44,7 +44,7 @@ Dialog {
         else {
             if (!filtering || !row.imported || browser.siteOptions.allowTrackers) return
             if (rules.length >= 32) {
-                notice = "You can allow up to 32 imported rules per site."
+                notice = "You can allow up to 32 list rules per site."
                 return
             }
             rules.push(row.rule)

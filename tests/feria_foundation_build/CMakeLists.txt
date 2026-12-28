@@ -19,6 +19,7 @@ add_library(foundation_owners STATIC
     "${ROOT}/native/feria/FeriaSharePage.cpp"
     "${ROOT}/native/third_party/qrcodegen/qrcodegen.cpp"
     "${ROOT}/native/feria/FeriaRequestFilter.cpp"
+    "${ROOT}/native/feria/FeriaTrackerBaseline.cpp"
     "${ROOT}/native/feria/FeriaBrowserOperations.cpp"
     "${ROOT}/native/feria/FeriaBrowserRuntime.cpp"
     "${ROOT}/native/feria/app-state/PorticoAppStateBridge.cpp")

@@ -354,7 +354,7 @@ Flickable {
                 Layout.fillWidth: true
                 color: theme.inkDim
                 wrapMode: Text.Wrap
-                text: "Covers selected Google ads, tag and analytics domains and Microsoft Clarity. Add more hostnames below. Use site information to make an exception."
+                text: "Includes a maintained offline domain list for advertising, trackers, metrics and some badware. Updated with Colosseum releases. Add more hostnames below or use site information to make an exception."
             }
             RowLayout {
                 visible: trackerBlocking.checked

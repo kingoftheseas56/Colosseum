@@ -180,7 +180,7 @@ bool availableStartup(const QString &option, const QVariantList &groups) {
 }
 
 QVariantMap validatedBrowserPreferences(const QVariantMap &stored, const QVariantList &groups) {
-    QVariantMap result{{"restoreTabs", false}, {"freezeBackground", true},
+    QVariantMap result{{"restoreTabs", false}, {"blockTrackers", true}, {"freezeBackground", true},
                        {"suggestTabs", true}, {"suggestHistory", true}, {"suggestBookmarks", true}, {"completeHost", true},
                        {"alwaysShowTabs", true}, {"tabMemory", true}, {"compactPins", true},
                        {"searchEngine", "duckduckgo"}};

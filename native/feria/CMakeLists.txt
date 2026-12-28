@@ -32,6 +32,7 @@ add_library(feria_discovery STATIC
     FeriaPageImage.h
     ../third_party/qrcodegen/qrcodegen.cpp
     FeriaRequestFilter.cpp
+    FeriaTrackerBaseline.cpp
     FeriaRequestRules.h
     FeriaBrowserOperations.h
     FeriaBrowserOperations.cpp

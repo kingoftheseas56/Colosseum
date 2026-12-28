@@ -29,6 +29,22 @@ private slots:
             Q_RETURN_ARG(bool, repaired), Q_ARG(QObject *, &view));
         QVERIFY(repaired);
     }
+    void bundledTrackerRules() {
+        using namespace FeriaRequestRules;
+        const auto &list = trackerBaseline();
+        const QUrl site("https://reader.example/page");
+        const QUrl tracker("https://telemetry.001-studio.com/p");
+        QVERIFY(list.size() >= 50000);
+        QVERIFY(list.contains("telemetry.001-studio.com"));
+        Match hit;
+        QVERIFY(matches({}, {}, site, tracker, &hit, list));
+        QCOMPARE(hit.rule, QStringLiteral("telemetry.001-studio.com"));
+        QVERIFY(matches({}, {}, site, QUrl("https://child.telemetry.001-studio.com/p"), nullptr, list));
+        QVERIFY(!matches({}, {}, site, QUrl("https://nottelemetry.001-studio.com/p"), nullptr, list));
+        QVERIFY(!matches({}, {}, tracker, tracker, nullptr, list));
+        QVERIFY(!matches({}, {siteOrigin(site)}, site, tracker, nullptr, list));
+        QVERIFY(!matches({}, {}, site, tracker, nullptr, list, {{siteOrigin(site), {"telemetry.001-studio.com"}}}));
+    }
     void hostListFormat() {
         const auto rules = FeriaHostList::parse(
             "\xef\xbb\xbf# local file\r\n\n"

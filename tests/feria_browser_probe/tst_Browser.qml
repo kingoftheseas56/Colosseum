@@ -2019,6 +2019,7 @@ Item {
             compare(Fixture.siteEditText(), "A note in a quiet room.")
         }
         function test_domainList() {
+            verify(FeriaAccount.setBrowserPreference("blockTrackers", false))
             const page = webPage("/domain-settings")
             const regular = Sessions.activeId
             const destination = FixtureUrl.replace("127.0.0.1", "stats.localhost")
@@ -2128,6 +2129,59 @@ Item {
             tryCompare(deck, "activeBrowser", other)
             resource(other, "ok")
             compare(FeriaBrowserPolicy.blockedSiteRequests(other).count, 0)
+        }
+        // Run with Chromium --host-resolver-rules mapping these exact
+        // names to 127.0.0.1 and --no-proxy-server. No public requests.
+        function test_defaultTrackerBaseline() {
+            if (typeof TrackerFixtureEnabled === "undefined" || !TrackerFixtureEnabled) skip("Requires explicit loopback host mappings")
+            verify(FeriaAccount.browserPreferences.blockTrackers === true)
+            const regular = open("/tracker-baseline")
+            const page = deck.activeBrowser
+            tryVerify(() => page.profileState.filterActive)
+            const tracker = "telemetry.001-studio.com"
+            const child = "child." + tracker
+            const lookalike = "not" + tracker
+            function address(host, path) { return FixtureUrl.replace("127.0.0.1", host) + path }
+            let requestSerial = 0
+            function fetchResult(view, host, expected) {
+                const path = "/plain-counter-tracker-" + (++requestSerial)
+                const url = address(host, path)
+                js(view, "window.filterProbe='pending'; fetch(" + JSON.stringify(url)
+                    + ", {mode:'no-cors', cache:'no-store'}).then(()=>window.filterProbe='ok',()=>window.filterProbe='blocked'); true")
+                tryVerify(() => js(view, "window.filterProbe") === expected, 12000)
+                compare(Fixture.plainRequestsFor(path), expected === "ok" ? 1 : 0)
+            }
+            fetchResult(page, tracker, "blocked")
+            fetchResult(page, child, "blocked")
+            fetchResult(page, lookalike, "ok")
+            verify(FeriaBrowserPolicy.blockedSiteRequests(page).count >= 2)
+            const dialog = privacy()
+            dialog.showSite()
+            tryCompare(dialog, "opened", true)
+            const show = findChild(dialog.contentItem, "feriaShowBlockedHosts")
+            tryVerify(() => show.visible)
+            verify(waitForRendering(stage))
+            mouseClick(show)
+            tryCompare(dialog, "showingRules", true)
+            tryVerify(() => dialog.resourceCounts.rules.some(row => row.rule === tracker))
+            shot("tracker-baseline-rules")
+            dialog.close()
+            tryCompare(dialog, "opened", false)
+            verify(page.changeSite(FixtureUrl, FeriaAccount.browserGeneration, {allowTrackers:true}))
+            fetchResult(page, tracker, "ok")
+            const temporary = webPage("/tracker-private", true)
+            fetchResult(temporary, tracker, "blocked")
+            verify(deck.activate(regular))
+            tryCompare(deck, "activeBrowser", page)
+            verify(page.changeSite(FixtureUrl, FeriaAccount.browserGeneration, {}))
+            verify(FeriaAccount.setBrowserPreference("blockTrackers", false))
+            fetchResult(page, tracker, "ok")
+            verify(FeriaAccount.setBrowserPreference("blockTrackers", true))
+            fetchResult(page, tracker, "blocked")
+            verify(deck.navigateSession(regular, address(tracker, "/tracker-first-party")))
+            tryVerify(() => page.documentReady && page.title === "Fixture /tracker-first-party", 15000)
+            fetchResult(page, tracker, "ok")
+            fetchResult(page, child, "ok")
         }
         function test_profileResourceFilter() {
             const regular = open("/filters")
@@ -2545,6 +2599,7 @@ Item {
             verify(!seen("shared"))
         }
         function test_securePages() {
+            verify(FeriaAccount.setBrowserPreference("blockTrackers", false))
             const page = webPage("/secure-switch")
             const id = Sessions.activeId
             const profile = page.profile

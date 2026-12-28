@@ -519,10 +519,15 @@ int main(int argc, char **argv) {
     regression(cleanTabs.size() == 1 && !cleanTabs.first().toMap().contains("opener")
         && !cleanTabs.first().toMap().contains("pageGeneration"),
         "Persisted tabs reject private/auth/unknown/oversized/malformed records and strip live state");
-    regression(validated.browserPreferences() == QVariantMap{{"restoreTabs", false}, {"freezeBackground", true},
+    regression(validated.browserPreferences() == QVariantMap{{"restoreTabs", false}, {"blockTrackers", true}, {"freezeBackground", true},
         {"suggestTabs", true}, {"suggestHistory", false}, {"suggestBookmarks", true}, {"completeHost", true},
         {"alwaysShowTabs", true}, {"tabMemory", true}, {"compactPins", true}, {"searchEngine", "duckduckgo"}},
         "Loaded preferences must enforce the same typed allowlist as writes");
+    regression(validated.setBrowserPreference("blockTrackers", false), "Explicit tracker opt-out saved");
+    FeriaAccountStore trackerRestart; trackerRestart.setStoragePath(validationPath);
+    regression(trackerRestart.browserPreferences().value("blockTrackers") == false,
+        "Explicit tracker opt-out survives account restart");
+    regression(trackerRestart.setBrowserPreference("blockTrackers", true), "Tracker opt-in saved");
     regression(validated.property("browserRestoreOffers").toList().size() == 1, "Loaded offers use the same descriptor validation");
     regression(validated.saveBrowserTabs(allOffers) && validated.browserTabs().size() == 1,
         "Written descriptors reject malformed and oversized rows as well as loaded descriptors");

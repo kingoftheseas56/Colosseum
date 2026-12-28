@@ -1,0 +1,22 @@
+name: Feria tracker snapshot refresh
+on:
+  workflow_dispatch:
+  workflow_call:
+  schedule:
+    - cron: '20 6 * * 1'
+permissions:
+  contents: read
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s scripts -p test_refresh_feria_tracker_baseline.py
+      - run: python scripts/refresh_feria_tracker_baseline.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feria-tracker-snapshot
+          path: native/feria/tracker-baseline/
