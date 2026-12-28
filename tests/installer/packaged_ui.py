@@ -28,17 +28,49 @@ def ready_to_click(state):
     return state.get('visible') is True and state.get('enabled') is True
 
 
+def click_windows(call, x, y):
+    """Keep native input within the foreground window of this isolated app."""
+    import ctypes
+    from ctypes import wintypes
+
+    user = ctypes.windll.user32
+    user.GetForegroundWindow.restype = user.WindowFromPoint.restype = wintypes.HWND
+    window = next(w for w in call('get-state', {})['windows'] if w['visible'] and w['active'])
+    hwnd = wintypes.HWND(user.GetForegroundWindow())
+    pid = wintypes.DWORD()
+    if not user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)) or pid.value != call('ping', {})['pid']:
+        raise RuntimeError('The foreground window does not belong to the installed app')
+    if not (0 <= x < window['width'] and 0 <= y < window['height']):
+        raise RuntimeError(f'Control outside the active window: {x}, {y}')
+    # Qt reports logical scene coordinates. Map them to client coordinates
+    # before converting to the screen space used by the native pointer.
+    rect = wintypes.RECT()
+    if not user.GetClientRect(hwnd, ctypes.byref(rect)):
+        raise ctypes.WinError()
+    point = wintypes.POINT(round(x * rect.right / window['width']), round(y * rect.bottom / window['height']))
+    if not user.ClientToScreen(hwnd, ctypes.byref(point)):
+        raise ctypes.WinError()
+    if user.WindowFromPoint(point) != hwnd.value or not user.SetCursorPos(point.x, point.y):
+        raise RuntimeError('The installed window is covered or the pointer is unavailable')
+    if user.GetForegroundWindow() != hwnd.value or user.WindowFromPoint(point) != hwnd.value:
+        raise RuntimeError('The installed app lost focus before the click')
+    user.mouse_event(0x0002, 0, 0, 0, 0)  # MOUSEEVENTF_LEFTDOWN
+    user.mouse_event(0x0004, 0, 0, 0, 0)  # MOUSEEVENTF_LEFTUP
+
+
 def click_control(call, name, state):
     try:
         call('ui-click', {'target': name})
         return
     except RuntimeError as error:
-        if 'TARGET_OBSTRUCTED' not in str(error) or sys.platform not in ('linux', 'darwin'):
+        if 'TARGET_OBSTRUCTED' not in str(error) or sys.platform not in ('linux', 'darwin', 'win32'):
             raise
     # An actual native click still goes through every overlay and hit test.
     rect = state['rect']
     x, y = (round(rect[k] + rect[size] / 2) for k, size in [('x','width'), ('y','height')])
-    if sys.platform == 'linux':
+    if sys.platform == 'win32':
+        click_windows(call, x, y)
+    elif sys.platform == 'linux':
         window = subprocess.check_output(['xdotool', 'getwindowfocus'], text=True).strip()
         title = subprocess.check_output(['xdotool', 'getwindowname', window], text=True).strip()
         if 'colosseum' not in title.lower():

@@ -81,7 +81,7 @@ jobs:
             --draft-release-id "$DRAFT_RELEASE_ID" --source-sha "$CANDIDATE_SOURCE" \
             ${{ inputs.live && '--live' || '' }}
       - name: Install macOS native click helper
-        if: runner.os == 'macOS' && inputs.live
+        if: runner.os == 'macOS'
         run: brew install cliclick
       - name: Install Linux desktop test prerequisites
         if: runner.os == 'Linux'
