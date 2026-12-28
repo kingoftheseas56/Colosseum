@@ -15,7 +15,7 @@ function fn(source, name) {
     assert.ok(m, name);
     return m;
 }
-const root = { trackTech: () => 'tech' };
+const root = { trackTech: () => 'tech', onlineSubs: [] };
 for (const name of ['subtitleDisplayTitle', 'subtitleRow', 'trackCodecLabel']) {
     const m = fn(player, name);
     root[name] = new Function('root', 'Subtitles', ...m[1].split(',').map(s => s.trim()).filter(Boolean), m[2])

@@ -138,7 +138,7 @@ TestCase {
         menu.panelOpen = true; menu.appearanceOpen = true
         wait(180)
         compare(label("Appearance").parent.width, 280)
-        compare(variants.width, 440)
+        tryCompare(variants, "width", 440)
     }
     function test_small_landscape_filters_drag_without_activation_and_footer_is_reachable() {
         makeMenu(792, 354, true)

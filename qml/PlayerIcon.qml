@@ -42,6 +42,7 @@ Item {
         case "check":          return "circle-check"       // download complete
         case "warning":        return "triangle-alert"     // download error
         case "fit":            return "sliders-horizontal"  // picture / aspect
+        case "sources":        return "magnet"             // where the film comes from
         case "browser":
         case "episodes":       return "list-video"         // episodes browser
         case "audio":          return "languages"          // audio track

@@ -30,13 +30,18 @@ Assert-Contains $player "readonly property bool barTiny" `
     "Tier C fold signal (audio/tools) must exist."
 
 # The folded buttons must reappear as overflow rows, not vanish.
-Assert-Contains $player '"kind": "stream", "when": root.barSnug' `
-    "Pick-another-stream must fold into the overflow panel when snug."
+# Switching source by itself left the player (Hemanth, 2026-12-29): Sources is the one way to
+# change source, so it is the row that must survive a narrow bar.
+Assert-Contains $player '"kind": "sources", "when": (root.barTiny' `
+    "Sources must fold into the overflow panel when its button does."
+if ($player -match 'actionLabel: "Pick another stream"|"label": "Pick another stream"') {
+    throw "The player must not offer a button that switches source blindly."
+}
 Assert-Contains $player '"kind": "download", "when": root.barSnug' `
     "Download must fold into the overflow panel when snug."
 Assert-Contains $player '"kind": "browser", "when": root.barTiny' `
-    "Episodes & sources must fold into the overflow panel when snug."
-Assert-Contains $player 'else if (kind === "browser")' `
+    "Episodes must fold into the overflow panel when snug."
+Assert-Contains $player 'else if (kind === "browser" || kind === "sources")' `
     "The overflow row must actually open the drawer."
 
 Write-Host "Player bar-fold contract checks passed."

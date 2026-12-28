@@ -101,6 +101,7 @@ function session(os = 'android') {
     Stream: {
       stopDemand: () => stops++, play(hash) { assert.ok(!hash.startsWith('home-server:')); events.push('torrent-play'); torrents.push(hash); },
     },
+    SourceFilterRows: { resolution: row => row.quality || 'SD' },
     DirectSourcePolicy: {
       admitProviderUrl(url) { policyInputs.push(url); assert.ok(!url.startsWith('home-server:')); return /^https?:/.test(url) ? url : ''; },
       copyHeaders: headers => ({ ...headers }),

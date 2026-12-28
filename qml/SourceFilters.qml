@@ -4,6 +4,7 @@ Flow {
     id: pills
     property int currentIndex: 0
     property bool phoneLayout: false
+    property string namePrefix: "sourceQuality_"
     property bool outlined: false   // the chosen pill gets a gold ring instead of a gold fill
     required property var options
     required property string selected
@@ -24,7 +25,7 @@ Flow {
             id: pill
             required property string modelData
             required property int index
-            objectName: "sourceQuality_" + pill.modelData
+            objectName: pills.namePrefix + pill.modelData
             property bool on: pills.selected === pill.modelData
             property int n: pills.countFor(pill.modelData)
             visible: n > 0 || pill.modelData === "all"

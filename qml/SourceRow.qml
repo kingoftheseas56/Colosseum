@@ -14,6 +14,7 @@ Item {
     property bool keyboardSelected: false
     property bool choosingDownload: false
     property bool copyAvailable: true
+    property bool copyAlwaysShown: false   // touch has no hover to reveal it
     property bool downloadAvailable: false
     property bool copied: false
     property bool queued: false
@@ -25,6 +26,7 @@ Item {
     property bool stackedMetadata: false
     property bool singleAction: false
     property var metaDetails: []
+    property bool metaDetailsBelow: false  // narrow lists: the details get a line of their own
     property bool activationEnabled: true
     // Some lists reserve a separate action (such as Download) for the icon.
     property var rowAction: null
@@ -274,7 +276,7 @@ Item {
                         objectName: "sourceProviderWide" + row.suffix
                         width: Math.min(implicitWidth, parent.width)
                         text: [row.provider, row.site, row.torrent ? "" : row.kind].filter(Boolean).join(" · ")
-                            + ((row.multiSubs || row.flags.length || row.metaDetails.length) && (row.provider || row.site || !row.torrent) ? " ·" : "")
+                            + ((row.multiSubs || row.flags.length || row.metaDetails.length && !row.metaDetailsBelow) && (row.provider || row.site || !row.torrent) ? " ·" : "")
                         wrapMode: row.bookSource ? Text.Wrap : Text.NoWrap
                         elide: row.bookSource ? Text.ElideNone : Text.ElideRight
                         visible: text.length > 0
@@ -306,8 +308,8 @@ Item {
                             required property string modelData
                             required property int index
                             objectName: "sourceMetaDetail" + row.suffix + "_" + index
-                            width: Math.min(implicitWidth, meta.width)
-                            text: (index > 0 || row.flags.length || row.multiSubs ? "· " : "") + modelData
+                            width: row.metaDetailsBelow ? meta.width : Math.min(implicitWidth, meta.width)
+                            text: (row.metaDetailsBelow ? "" : index > 0 || row.flags.length || row.multiSubs ? "· " : "") + modelData
                             wrapMode: Text.Wrap
                             elide: Text.ElideNone
                         }
@@ -415,7 +417,7 @@ Item {
                     id: copyButton
                     objectName: "sourceCopyWide" + row.suffix
                     anchors.right: playButton.left; anchors.rightMargin: parent.gap
-                    shown: row.copyAvailable && row.revealActions
+                    shown: row.copyAvailable && (row.copyAlwaysShown || row.revealActions)
                     label: qsTr("Copy link")
                     copyIcon: !row.copied
                     symbol: "check"

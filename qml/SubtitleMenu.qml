@@ -29,6 +29,33 @@ Item {
     property bool syncAvailable: true
     property string chipValue: ""      // native chrome: live value shown on the chip face
     property bool loading: false
+    property bool failed: false        // no subtitle source could be reached
+    property string releaseName: ""    // the copy that is playing; the closest subtitles come first
+    signal refreshRequested()          // look online again (after adding a source, or on Try again)
+    // Nothing installed can answer for this title. Kept honest instead of reading as "none found".
+    property bool sourceMissing: false
+    function checkSource() {
+        sourceMissing = searchId.length > 0 && !Subtitles.hasSource(searchType || "movie", searchId)
+    }
+    onLoadingChanged: checkSource()
+    onSearchIdChanged: { searchResults = null; searchError = ""; checkSource() }
+    // No subtitles at all: a small panel that says why, without controls that sort nothing.
+    readonly property bool bare: allCount === 0 && !searching && !appearanceOpen
+    readonly property int hiCount: (tracks || []).filter(function(t) { return !!t.hearingImpaired }).length
+    readonly property int forcedCount: (tracks || []).filter(function(t) { return !!t.forced }).length
+    readonly property string emptyMessage: loading ? qsTr("Finding subtitles…")
+        : allCount > 0 ? qsTr("No tracks match these filters.")
+        : sourceMissing ? qsTr("This video has no subtitles of its own. OpenSubtitles can find them online.")
+        : failed ? qsTr("Couldn't reach the subtitle service.")
+        : !searchId.length ? qsTr("This video has no subtitles of its own.")
+        : qsTr("No subtitles found for this title.")
+    readonly property string emptyAction: loading || !bare ? ""
+        : sourceMissing ? qsTr("Add OpenSubtitles") : failed ? qsTr("Try again") : ""
+    function runEmptyAction() {
+        const again = function() { menu.checkSource(); menu.refreshRequested() }
+        if (!sourceMissing || !EssentialInstall.request(menu, menu.Window.window, "org.stremio.opensubtitlesv3", again))
+            again()
+    }
     property int count: (tracks || []).length
     property int panelWidth: 760
     property int panelHeight: 520
@@ -50,7 +77,10 @@ Item {
     property string filterMode: "all"
     property bool appearanceOpen: false
     onAppearanceOpenChanged: resetBodyViewport()
-    onSearchingChanged: resetBodyViewport()
+    onSearchingChanged: {
+        resetBodyViewport()
+        if (searching && searchResults === null) runSearch()
+    }
     property var fontFamilies: {
         var families = Qt.fontFamilies()
         return families && families.length ? families : ["Arial", "Segoe UI", "Verdana", "Tahoma", "Georgia"]
@@ -58,6 +88,19 @@ Item {
     property bool searching: false
     property bool searchLoading: false
     property var searchResults: null
+    property string searchLang: ""      // "" = follow the list's language, then English
+    readonly property var searchGroups: SubtitleGroups.groupByLanguage(searchResults || [])
+    readonly property int foundCount: (searchResults || []).length
+    readonly property string searchLangKey: {
+        var wanted = [searchLang, lang]
+        for (var i = 0; i < wanted.length; ++i)
+            if (wanted[i] === "__all__" ? i === 0 : searchGroups.some(function(g) { return g.key === wanted[i] })) return wanted[i]
+        var english = searchGroups.find(function(g) { return g.label === "English" })
+        return english ? english.key : "__all__"
+    }
+    readonly property var searchLanguageOptions: [{ "key": "__all__", "label": qsTr("All languages") }]
+        .concat(searchGroups.map(function(g) { return { "key": g.key, "label": g.label + " · " + g.count } }))
+    readonly property var shownResults: SubtitleGroups.filterTracks(searchResults || [], { "lang": searchLangKey })
     property string searchError: ""
 
     // Click-through fix (Agent 0 on A4's behalf, 2026-07-15). The popover is hosted on the
@@ -82,14 +125,15 @@ Item {
     property var focusReturnItem: null
     function filteredTracks() {
         var rows = SubtitleGroups.filterTracks(tracks, {
-            "lang": lang,
-            "source": source === "all" ? undefined : source,
+            // A language kept from the last title must not hide this one's tracks.
+            "lang": groups.some(function(g) { return g.key === lang }) ? lang : "__all__",
+            "source": (source === "embedded" && embeddedCount) || (source === "external" && externalCount) ? source : undefined,
             "hi": true,
             "forced": false
         })
-        if (filterMode === "hi")
+        if (filterMode === "hi" && hiCount)
             return rows.filter(function(track) { return !!track.hearingImpaired })
-        if (filterMode === "forced")
+        if (filterMode === "forced" && forcedCount)
             return rows.filter(function(track) { return !!track.forced })
         return rows
     }
@@ -165,6 +209,7 @@ Item {
 
     function dismissPanelLayer() {
         if (languageCollection.popup.visible) languageCollection.popup.close()
+        else if (searchLanguage.popup.visible) searchLanguage.popup.close()
         else if (fontPicker.popup.visible) fontPicker.popup.close()
         else if (menu.appearanceOpen) {
             menu.appearanceOpen = false
@@ -214,6 +259,9 @@ Item {
     }
 
     function rowMeta(track) {
+        // The release a subtitle was made for is what tells two English ones apart.
+        if (track.release && String(track.release).length)
+            return String(track.release);
         // Tier 2 rich rows (2026-07-20): builder pre-computes `tech` (codec · embedded/
         // external, or "provider · fetched" for online). Salient state moves to the
         // right-aligned tag; this line stays the source facts.
@@ -280,12 +328,14 @@ Item {
         searchLoading = true;
         searchError = "";
         var reqId = searchId;
-        Subtitles.fetch(searchType || "movie", searchId, function(list) {
+        // Everything the sources have, closest release first; the main list keeps a few per language.
+        Subtitles.fetch(searchType || "movie", searchId, function(list, failed) {
+            menu.searchLoading = false;
             if (menu.searchId !== reqId)
                 return;
-            menu.searchLoading = false;
-            menu.searchResults = list || [];
-        });
+            menu.searchError = failed ? qsTr("Couldn't reach the subtitle service.") : "";
+            menu.searchResults = failed ? null : (list || []);
+        }, { "release": menu.releaseName, "all": true });
     }
 
     function clampX(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
@@ -387,6 +437,7 @@ Item {
 
     onSelectedIdChanged: resolvePending()
     onPanelOpenChanged: {
+        if (panelOpen) checkSource()
         if (!panelOpen) {
             clearPending(); pendingTimer.stop(); selectionError = ""
             menu.searching = false
@@ -476,7 +527,8 @@ Item {
         width: menu.touchInput && menu.overlayParent
             ? Math.min(menu.panelWidth, Math.max(1, menu.overlayParent.width - 20)) : menu.panelWidth
         height: menu.touchInput && menu.overlayParent
-            ? Math.min(menu.panelHeight, Math.max(1, menu.overlayParent.height - 20)) : menu.panelHeight
+            ? Math.min(menu.panelHeight, Math.max(1, menu.overlayParent.height - 20))
+            : menu.bare ? Math.min(280, menu.panelHeight) : menu.panelHeight
         onHeightChanged: if (visible) menu.positionPanel(panel)
         onWidthChanged: if (visible) menu.positionPanel(panel)
         onVisibleChanged: if (visible) menu.positionPanel(panel)
@@ -532,6 +584,7 @@ Item {
                 anchors.left: title.right
                 anchors.leftMargin: 8
                 anchors.baseline: title.baseline
+                visible: menu.allCount > 0
                 text: menu.allCount
                 color: theme.inkDimmer
                 font.family: theme.hud
@@ -555,6 +608,7 @@ Item {
             }
             HeaderButton {
                 id: searchButton
+                visible: !menu.bare
                 anchors.right: styleButton.left
                 anchors.rightMargin: 7
                 anchors.verticalCenter: parent.verticalCenter
@@ -564,7 +618,6 @@ Item {
                 onClicked: {
                     menu.appearanceOpen = false
                     menu.searching = !menu.searching
-                    if (menu.searching) menu.searchError = ""
                 }
             }
             HeaderButton {
@@ -603,7 +656,7 @@ Item {
             id: body
             objectName: "subtitleBodyScroll"
             contentWidth: menu.touchInput && !menu.compactPanel ? Math.max(width, menu.panelWidth) : width
-            contentHeight: menu.touchInput ? Math.max(height, menu.panelHeight - header.height) : height
+            contentHeight: menu.touchInput && !menu.bare ? Math.max(height, menu.panelHeight - header.height) : height
             interactive: menu.touchInput && (contentWidth > width || contentHeight > height)
             flickableDirection: Flickable.HorizontalAndVerticalFlick
             boundsBehavior: Flickable.StopAtBounds
@@ -636,6 +689,7 @@ Item {
 
                     Flow {
                         id: toolbar
+                        visible: !menu.bare
                         x: 20
                         y: 18
                         width: parent.width - 40
@@ -650,7 +704,10 @@ Item {
 
                         Flow {
                             id: sourceStrip
-                            width: menu.compactPanel ? toolbar.width : implicitWidth
+                            // A Flow offered its own implicitWidth settles at its widest child and
+                            // stacks the rest, so the three buttons state their real width.
+                            width: menu.compactPanel ? toolbar.width
+                                 : allSources.width + embeddedSources.width + externalSources.width + 2 * spacing
                             spacing: 4
                             height: menu.compactPanel ? implicitHeight : 36
                             property int keyboardIndex: menu.source === "embedded" ? 1 : menu.source === "external" ? 2 : 0
@@ -675,6 +732,7 @@ Item {
                             }
 
                             SegmentButton {
+                                id: allSources
                                 text: "All " + menu.allCount
                                 selected: menu.source === "all"
                                 keyboardEnabled: false
@@ -682,6 +740,7 @@ Item {
                                 onClicked: menu.source = "all"
                             }
                             SegmentButton {
+                                id: embeddedSources
                                 text: "Embedded " + menu.embeddedCount
                                 selected: menu.source === "embedded"
                                 enabled: menu.embeddedCount > 0
@@ -690,6 +749,7 @@ Item {
                                 onClicked: menu.source = "embedded"
                             }
                             SegmentButton {
+                                id: externalSources
                                 text: "External " + menu.externalCount
                                 selected: menu.source === "external"
                                 enabled: menu.externalCount > 0
@@ -700,70 +760,43 @@ Item {
                         }
                     }
 
-                    Controls.ComboBox {
+                    MenuCombo {
                         id: languageCollection
-                        Keys.onPressed: function(event) {
-                            if (menu.tvPlayer) event.accepted = subtitleSpatial.handleTitleChoice(event, languageCollection)
-                        }
+                        visible: !menu.bare
+                        // Beside the source buttons while they leave room; under them otherwise.
+                        readonly property bool below: menu.appearanceOpen || menu.compactPanel
                         anchors.right: parent.right
                         anchors.rightMargin: 20
-                        y: menu.compactPanel ? filters.y + filters.height + 8 : 77
-                        width: menu.compactPanel ? parent.width - 40 : 142
-                        height: 36
+                        y: menu.compactPanel ? (filters.visible ? filters.y + filters.height : toolbar.y + toolbar.height) + 8
+                         : below ? 77 : 18
+                        width: menu.compactPanel ? parent.width - 40 : 176
                         model: menu.languageOptions()
                         textRole: "label"
                         currentIndex: menu.languageIndex()
-                        font.family: theme.hud
-                        font.pixelSize: 14
                         onActivated: function(index) {
                             var row = menu.languageOptions()[index]
                             if (row) menu.lang = row.key
-                        }
-                        contentItem: Text {
-                            leftPadding: 12
-                            rightPadding: 28
-                            verticalAlignment: Text.AlignVCenter
-                            text: languageCollection.displayText
-                            color: theme.inkDim
-                            font.family: theme.hud
-                            font.pixelSize: 14
-                            elide: Text.ElideRight
-                        }
-                        indicator: PlayerIcon {
-                            anchors.right: parent.right
-                            anchors.rightMargin: 10
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 16
-                            height: 16
-                            iconSize: 13
-                            kind: "chevronRight"
-                            rotation: 90
-                            ink: theme.inkDimmer
-                        }
-                        background: Rectangle {
-                            radius: 11
-                            color: Qt.rgba(1, 1, 1, 0.055)
-                            border.width: 1
-                            border.color: Qt.rgba(1, 1, 1, 0.08)
                         }
                     }
 
                     Row {
                         id: filters
+                        visible: menu.hiCount > 0 || menu.forcedCount > 0
                         x: 20
                         y: menu.compactPanel ? toolbar.y + toolbar.height + 10 : 79
                         height: 32
                         spacing: 7
 
                         FilterPill { text: "All"; selected: menu.filterMode === "all"; onClicked: menu.filterMode = "all" }
-                        FilterPill { text: "HI / SDH"; selected: menu.filterMode === "hi"; onClicked: menu.filterMode = menu.filterMode === "hi" ? "all" : "hi" }
-                        FilterPill { text: "Forced"; selected: menu.filterMode === "forced"; onClicked: menu.filterMode = menu.filterMode === "forced" ? "all" : "forced" }
+                        FilterPill { text: "HI / SDH"; visible: menu.hiCount > 0; selected: menu.filterMode === "hi"; onClicked: menu.filterMode = menu.filterMode === "hi" ? "all" : "hi" }
+                        FilterPill { text: "Forced"; visible: menu.forcedCount > 0; selected: menu.filterMode === "forced"; onClicked: menu.filterMode = menu.filterMode === "forced" ? "all" : "forced" }
                     }
 
                     ListView {
                         id: variants
                         x: 20
-                        y: menu.compactPanel ? languageCollection.y + languageCollection.height + 8 : 126
+                        y: menu.compactPanel ? languageCollection.y + languageCollection.height + 8
+                         : filters.visible || languageCollection.below ? 126 : 66
                         width: parent.width - 40
                         height: Math.max(40, footer.y - y - 8
                             - (menu.compactPanel && delayRow.visible ? delayRow.height + 8 : 0))
@@ -796,17 +829,33 @@ Item {
                         }
                     }
 
-                    Text {
+                    Column {
                         visible: menu.visibleTracks.length === 0
                         anchors.horizontalCenter: parent.horizontalCenter
-                        y: menu.compactPanel ? variants.y + 10 : 184
+                        y: menu.bare ? Math.max(12, (footer.y - height) / 2) : variants.y + (menu.compactPanel ? 10 : 58)
                         width: parent.width - 80
-                        text: menu.loading ? "Finding subtitles..." : "No tracks match these filters."
-                        color: theme.inkDimmer
-                        font.family: theme.hud
-                        font.pixelSize: 13
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
+                        spacing: 14
+                        Text {
+                            objectName: "subtitleEmptyMessage"
+                            width: parent.width
+                            text: menu.emptyMessage
+                            color: theme.inkDim
+                            font.family: theme.hud
+                            font.pixelSize: 14
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                        }
+                        FooterButton {
+                            objectName: "subtitleEmptyAction"
+                            visible: menu.emptyAction.length > 0
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 190
+                            height: 40
+                            primary: true
+                            text: menu.emptyAction
+                            icon: menu.sourceMissing ? "download" : "reset"
+                            onClicked: menu.runEmptyAction()
+                        }
                     }
 
                     Rectangle {
@@ -815,7 +864,7 @@ Item {
                         anchors.leftMargin: 20
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: 13
-                        width: Math.min(320, parent.width - 40)
+                        width: Math.min(menu.bare ? 160 : 320, parent.width - 40)
                         height: 48
                         radius: 13
                         color: Qt.rgba(1, 1, 1, 0.025)
@@ -828,6 +877,7 @@ Item {
                             spacing: 6
 
                             FooterButton {
+                                visible: !menu.bare
                                 width: (parent.width - 6) / 2
                                 height: parent.height
                                 text: "Find more"
@@ -835,11 +885,10 @@ Item {
                                 onClicked: {
                                     menu.appearanceOpen = false
                                     menu.searching = true
-                                    menu.searchError = ""
                                 }
                             }
                             FooterButton {
-                                width: (parent.width - 6) / 2
+                                width: menu.bare ? parent.width : (parent.width - 6) / 2
                                 height: parent.height
                                 text: "Load file"
                                 icon: "folder"
@@ -854,61 +903,31 @@ Item {
                     anchors.fill: parent
                     visible: menu.searching
 
-                    Row {
+                    Item {
                         id: searchHead
                         x: 20
                         y: 20
                         width: parent.width - 40
                         height: 38
-                        spacing: 8
+                        visible: menu.foundCount > 0
 
-                        Rectangle {
-                            width: parent.width - 86
-                            height: 38
-                            radius: 11
-                            color: Qt.rgba(240 / 255, 196 / 255, 74 / 255, 0.05)
-                            border.width: 1
-                            border.color: Qt.rgba(240 / 255, 196 / 255, 74 / 255, 0.28)
-                            Text {
-                                anchors.left: parent.left
-                                anchors.leftMargin: 12
-                                anchors.right: parent.right
-                                anchors.rightMargin: 12
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: menu.searchId.length ? ("IMDb " + menu.searchId) : "Online search needs a matched title"
-                                color: menu.searchId.length ? theme.ink : theme.inkDimmer
-                                font.family: theme.hud
-                                font.pixelSize: 14
-                                elide: Text.ElideRight
-                            }
+                        MenuCombo {
+                            id: searchLanguage
+                            width: Math.min(220, parent.width - 120)
+                            anchors.verticalCenter: parent.verticalCenter
+                            model: menu.searchLanguageOptions
+                            textRole: "label"
+                            currentIndex: Math.max(0, menu.searchLanguageOptions.findIndex(function(o) { return o.key === menu.searchLangKey }))
+                            onActivated: function(index) { menu.searchLang = menu.searchLanguageOptions[index].key }
                         }
-                        Rectangle {
-                            width: 78
-                            height: 38
-                            radius: 11
-                            color: menu.searchId.length ? theme.gold : Qt.rgba(1, 1, 1, 0.07)
-                            opacity: menu.searchLoading ? 0.7 : 1
-                            Text {
-                                anchors.centerIn: parent
-                                text: menu.searchLoading ? "..." : "Search"
-                                color: menu.searchId.length ? "#111111" : theme.inkDimmer
-                                font.family: theme.hud
-                                font.pixelSize: 13
-                                font.weight: Font.DemiBold
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                enabled: menu.searchId.length > 0 && !menu.searchLoading
-                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                onClicked: menu.runSearch()
-                            }
-                            KeyboardAction {
-                                anchors.fill: parent
-                                pointerEnabled: false
-                                focusEnabled: menu.searchId.length > 0 && !menu.searchLoading
-                                accessibleName: "Search subtitles"
-                                onTriggered: menu.runSearch()
-                            }
+                        Text {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("%1 found").arg(menu.shownResults.length)
+                            color: theme.inkDimmer
+                            font.family: theme.hud
+                            font.features: ({ "tnum": 1 })
+                            font.pixelSize: 13
                         }
                     }
 
@@ -921,7 +940,7 @@ Item {
                         clip: true
                         spacing: 6
                         boundsBehavior: Flickable.StopAtBounds
-                        model: menu.searchResults || []
+                        model: menu.shownResults
                         focusPolicy: menu.panelOpen && count > 0 ? Qt.TabFocus : Qt.NoFocus
                         keyNavigationEnabled: !menu.tvPlayer && interactive
                         Keys.onPressed: function(event) { searchKeyboard.handle(event) }
@@ -930,11 +949,12 @@ Item {
                             width: searchList.width
                             track: ({
                                 "id": modelData.id || modelData.url,
-                                "label": modelData.title || modelData.label || "OpenSubtitles",
+                                "label": modelData.label || modelData.title || "OpenSubtitles",
                                 "lang": modelData.lang || "",
-                                "tech": "OpenSubtitles \u00B7 fetched",
+                                "release": modelData.release || "",
+                                "tech": modelData.source || "OpenSubtitles",
                                 "external": true,
-                                "tag": ""
+                                "tag": modelData.hearingImpaired ? "SDH" : modelData.forced ? "Forced" : ""
                             })
                             selected: false
                             pending: menu.pendingOnline
@@ -948,20 +968,22 @@ Item {
                         orientation: "vertical"
                         count: searchList.count
                         onActivated: function(index) {
-                            var row = (menu.searchResults || [])[index]
+                            var row = menu.shownResults[index]
                             if (!row) return
                             menu.pickOnline(row.url, row.title || row.label || "OpenSubtitles", row.lang || "")
                         }
                     }
 
                     Text {
-                        visible: !menu.searchId.length || menu.searchResults === null || (menu.searchResults && menu.searchResults.length === 0)
+                        visible: !menu.searchId.length || menu.foundCount === 0
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: 150
                         width: parent.width - 80
-                        text: !menu.searchId.length ? "Online search needs a matched title (IMDb id). Use Load file instead."
-                             : menu.searchResults === null ? "Press Search to find subtitles online."
-                             : "No subtitles found."
+                        text: !menu.searchId.length ? qsTr("This video isn't matched to a title, so there is nothing to search for. Use Load file instead.")
+                             : menu.searchLoading ? qsTr("Finding subtitles…")
+                             : menu.searchError.length ? menu.searchError
+                             : menu.sourceMissing ? qsTr("OpenSubtitles hasn't been added yet.")
+                             : qsTr("No subtitles found for this title.")
                         color: theme.inkDimmer
                         font.family: theme.hud
                         font.pixelSize: 13
@@ -984,7 +1006,7 @@ Item {
 
                 DelayRow {
                     id: delayRow
-                    visible: menu.syncAvailable && !menu.appearanceOpen && (!menu.compactPanel || !menu.searching)
+                    visible: menu.syncAvailable && !menu.bare && !menu.appearanceOpen && (!menu.compactPanel || !menu.searching)
                     anchors.right: parent.right
                     anchors.rightMargin: 20
                     anchors.bottom: parent.bottom
@@ -1251,6 +1273,7 @@ Item {
             anchors.centerIn: parent
             width: 20
             height: 20
+            iconSize: 20
             kind: button.icon
             ink: button.active ? theme.gold : mouse.containsMouse ? theme.ink : theme.inkDim
             accessibleName: button.accessibleName
@@ -1617,15 +1640,93 @@ Item {
         }
     }
 
+    // The house look for a dropdown here, list included.
+    component MenuCombo: Controls.ComboBox {
+        id: combo
+        height: 36
+        font.family: theme.hud
+        font.pixelSize: 14
+        Keys.onPressed: function(event) {
+            if (menu.tvPlayer) event.accepted = subtitleSpatial.handleTitleChoice(event, combo)
+        }
+        contentItem: Text {
+            leftPadding: 12
+            rightPadding: 28
+            verticalAlignment: Text.AlignVCenter
+            text: combo.displayText
+            color: theme.inkDim
+            font: combo.font
+            elide: Text.ElideRight
+        }
+        indicator: PlayerIcon {
+            anchors.right: parent.right
+            anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            width: 16
+            height: 16
+            iconSize: 13
+            kind: "chevronRight"
+            rotation: 90
+            ink: theme.inkDimmer
+        }
+        background: Rectangle {
+            radius: 11
+            color: Qt.rgba(1, 1, 1, 0.055)
+            border.width: combo.visualFocus ? 2 : 1
+            border.color: combo.visualFocus ? theme.gold : Qt.rgba(1, 1, 1, 0.08)
+        }
+        delegate: Controls.ItemDelegate {
+            id: choice
+            required property var modelData
+            required property int index
+            width: ListView.view ? ListView.view.width : combo.width
+            height: menu.touchInput ? 44 : 34
+            highlighted: combo.highlightedIndex === index
+            contentItem: Text {
+                leftPadding: 4
+                verticalAlignment: Text.AlignVCenter
+                text: choice.modelData.label
+                color: combo.currentIndex === choice.index ? theme.gold : theme.ink
+                font: combo.font
+                elide: Text.ElideRight
+            }
+            background: Rectangle {
+                radius: 8
+                color: choice.highlighted ? Qt.rgba(1, 1, 1, 0.09) : "transparent"
+            }
+        }
+        popup: Controls.Popup {
+            y: combo.height + 6
+            width: combo.width
+            padding: 6
+            implicitHeight: Math.min(contentItem.implicitHeight + 12, 300)
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: combo.popup.visible ? combo.delegateModel : null
+                currentIndex: combo.highlightedIndex
+                boundsBehavior: Flickable.StopAtBounds
+            }
+            background: Rectangle {
+                radius: 12
+                color: Qt.rgba(0.045, 0.05, 0.075, 0.98)
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.14)
+            }
+        }
+    }
+
     component FooterButton: Rectangle {
         id: button
         property string text: ""
         property string icon: ""
+        property bool primary: false
+        readonly property color ink: primary ? "#1a1306" : footerMouse.containsMouse ? theme.ink : theme.inkDim
         signal clicked()
         height: 36
         radius: 10
-        color: footerMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.055) : "transparent"
-        border.width: 1
+        color: primary ? theme.gold : footerMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.055) : "transparent"
+        border.width: button.primary ? 0 : 1
         border.color: Qt.rgba(1, 1, 1, 0.08)
 
         Row {
@@ -1637,13 +1738,13 @@ Item {
                 height: 16
                 iconSize: 15
                 kind: button.icon
-                ink: footerMouse.containsMouse ? theme.ink : theme.inkDim
+                ink: button.ink
                 accessibleName: button.text
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: button.text
-                color: footerMouse.containsMouse ? theme.ink : theme.inkDim
+                color: button.ink
                 font.family: theme.hud
                 font.pixelSize: 14
                 font.weight: Font.Medium

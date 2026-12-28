@@ -15,6 +15,7 @@ import "Torrentio.js" as Torrentio
 import "AddonClient.js" as AddonClient
 import "EssentialInstall.js" as EssentialInstall
 import "DirectSourcePolicy.js" as DirectSourcePolicy
+import "SourceFilterRows.js" as SourceFilterRows
 import "SkipSegments.js" as SkipSegments
 import "TrackLanguage.js" as TrackLanguage
 import "SmartPlayPreferences.js" as SmartPlayPreferences
@@ -319,6 +320,7 @@ Item {
     property var    addedOnlineUrls: ({}) // url -> true once loaded into mpv (drops it from the online list)
     property int    subModelRev: 0        // bump to re-evaluate subRows after an add
     property bool   subsLoading: false
+    property bool   subsFailed: false     // no subtitle source could be reached
     property bool   fileReady: false      // mpv has a file open (needed before sub-add)
     property bool   playbackEnded: false  // natural EOF unloaded the source; explicit play must reload
     property bool   autoSubDone: false    // auto-load ran for this file
@@ -340,6 +342,15 @@ Item {
     onShortcutsOpenChanged: if (root.tvPlayer && !root.shortcutsOpen && root.tvControlsVisible) hideTimer.restart()
 
     property bool browserOpen: false      // Feature 8: the episode/source drawer
+    property string browserTab: ""        // the page its button asked for ("" = episodes if there are any)
+    readonly property bool hasEpisodeList: browserDrawer.hasEpisodes
+    function toggleBrowser(tab) {
+        var wasOpen = root.browserOpen
+        root.closeMenus()
+        root.browserTab = tab
+        root.browserOpen = !wasOpen
+        root.wakeChrome()
+    }
     // Feature 8: the traveling episode queue (playbackContext.episodeQueue) retained so
     // the drawer's Episodes tab has an instant, fetch-free floor.
     property var playbackQueue: []
@@ -655,14 +666,23 @@ Item {
         if (!root.subStreamType.length || !root.subStreamId.length)
             return
         root.subsLoading = true
+        root.subsFailed = false
         var reqId = root.subStreamId
-        Subtitles.fetch(root.subStreamType, root.subStreamId, function(list) {
+        Subtitles.fetch(root.subStreamType, root.subStreamId, function(list, failed) {
             if (root.subStreamId !== reqId) return    // a newer play superseded this fetch
             root.subsLoading = false
+            root.subsFailed = !!failed
             root.onlineSubs = list
             root.maybeAutoSelectTracks("online-subs")  // Feature 6: automation before pickDefault fallback
             root.maybeAutoSub()
-        })
+        }, { "release": root.playingReleaseName() })
+    }
+
+    // The name of the copy that is playing, for choosing subtitles timed to it.
+    function playingReleaseName() {
+        if (root.mediaLocalPath.length) return root.subtitleBasename(root.mediaLocalPath)
+        var c = root.currentStreamCandidate()
+        return [c.title, c.filename].filter(Boolean).join(" ")
     }
 
     // Route a subtitle pick: online → download/add into mpv; embedded → just select.
@@ -755,7 +775,10 @@ Item {
         var title = root.subtitleDisplayTitle(track.title || track.label, track.lang)
         var lang = track.lang || ""
         var hiProbe = (title + " " + lang).toLowerCase()
+        // An online subtitle keeps the release it was made for after the player loads it.
+        var fetched = root.onlineSubs.find(function(s) { return !!track.external && s.title === track.title })
         return {
+            "release": fetched ? fetched.release : "",
             "id": String(track.id || ""),
             "label": title,
             "lang": lang,
@@ -776,6 +799,7 @@ Item {
 
     function onlineSubtitleRow(subtitle) {
         return {
+            "release": subtitle.release || "",
             "id": String(subtitle.id || ""),
             "label": subtitle.langName || subtitle.label || subtitle.lang || "OpenSubtitles",
             "lang": subtitle.lang || "",
@@ -1228,7 +1252,7 @@ Item {
     // download, episodes browser) slid the cluster further under the transport.
     // utilitySpace = the real room between the transport's edge and the bar's margin,
     // from LIVE transport width (prev/next buttons change it). The panel is symmetric,
-    // so ONE number governs BOTH sides: left = volume + retry/stream/download (~330px
+    // so ONE number governs BOTH sides: left = volume + retry/download (~330px
     // max), right = the chip cluster + overflow. Fold tiers:
     //   barSnug — the chip roster doesn't fit: fold speed/fill (as before) AND
     //             stream/download/browser into the overflow panel (left side shrinks
@@ -1553,8 +1577,15 @@ Item {
                 "fileIdx": c.fileIdx !== undefined ? Number(c.fileIdx) : 0,
                 "title": c.release || c.title || title || "Stream",
                 "quality": c.qualityLine || c.quality || "",
+                // What the Sources page filters by and shows beside each release.
+                "resolution": SourceFilterRows.resolution({ "quality": c.resolution || c.quality || c.qualityLine }),
+                "nuvio": !!c.nuvio,
+                "size": c.size || c.sizeText || "",
+                "filename": c.filename || "",
+                "languages": c.languages || [],
                 "seeders": c.seeders !== undefined ? c.seeders : -1,
-                "sourceName": c.sourceName || c.addonName || "Torrentio",
+                // Torrentio puts a gear emoji before the site's name; the player shows the name.
+                "sourceName": String(c.sourceName || "").replace(/^\s*\u2699\uFE0F?\s*/, "") || c.addonName || "Torrentio",
                 // Preserve the source owner's stable identity separately from its display name.
                 // Watch Party may inspect this provenance locally; transportUrl never enters the row.
                 "addonId": c.addonId || "",
@@ -1608,6 +1639,49 @@ Item {
                 return i
         }
         return root.streamCandidates.length ? 0 : -1
+    }
+
+    function withNewCandidates(rows, more) {
+        var known = ({})
+        for (var i = 0; i < rows.length; i++) known[root.streamCandidateKey(rows[i])] = true
+        return rows.concat(more.filter(function(c) { return !known[root.streamCandidateKey(c)] }))
+    }
+
+    // Nuvio's rows travel in with a film started from its Sources page. A resumed film or the
+    // next episode has none, so the player asks once per title, when Sources is opened: every
+    // ask starts plugin workers, which is too much to do for each play.
+    property var nuvioSourceService: typeof NuvioSources !== "undefined" ? NuvioSources : null
+    property int nuvioRequestId: 0
+    property string nuvioAskedFor: ""
+    function askNuvioSources() {
+        var id = root.subStreamId
+        if (!root.nuvioSourceService || root.mediaLocalPath.length || root.nuvioAskedFor === id
+                || !/^(tt\d|tmdb:)/.test(id)
+                || root.streamCandidates.some(function(c) { return c.nuvio }))
+            return
+        root.nuvioAskedFor = id
+        // -1/0: the resolver reads the season and episode from the id itself.
+        root.nuvioRequestId = root.nuvioSourceService.resolve(id, root.subStreamType || "movie", -1, 0)
+    }
+    Connections {
+        target: root.nuvioSourceService
+        function onStreamsReady(requestId, streams) {
+            if (!root.nuvioRequestId || requestId !== root.nuvioRequestId || root.nuvioAskedFor !== root.subStreamId) return
+            var rows = []
+            for (var i = 0; i < streams.length; ++i) {
+                var stream = streams[i]
+                var row = AddonClient.parseStream({
+                    url: stream.url, name: stream.name, title: stream.title,
+                    behaviorHints: { proxyHeaders: { request: stream.headers || ({}) } }
+                }, stream.pluginName, 0, "nuvio:" + stream.repoId + ":" + stream.pluginId)
+                if (row) { row.nuvio = true; rows.push(row) }
+            }
+            root.streamCandidates = root.withNewCandidates(root.streamCandidates,
+                root.normalizeStreamCandidates("", 0, root.mediaTitle, rows))
+        }
+        function onFinished(requestId) {
+            if (requestId === root.nuvioRequestId) root.nuvioRequestId = 0
+        }
     }
 
     function streamCandidateKey(candidateOrHash, maybeFileIdx) {
@@ -1782,7 +1856,9 @@ Item {
                         root.normalizeStreamCandidates("", 0, root.mediaTitle, rows))
             if (!merged)
                 return
-            root.streamCandidates = merged.list
+            // Nuvio may have answered first; its rows stay at the end of the list.
+            root.streamCandidates = root.withNewCandidates(merged.list,
+                root.streamCandidates.filter(function(c) { return c.nuvio }))
             root.currentStreamIndex = merged.index
             root.updateMediaSubtitle()
         }
@@ -2025,6 +2101,7 @@ Item {
         root.autoPausedInactive = false
         root.cancelUpNext()
         root.streamCandidates = root.normalizeStreamCandidates(infoHash, fileIdx, title, streamCandidates)
+        root.nuvioAskedFor = ""
         root.currentStreamIndex = root.findStreamIndex(infoHash, fileIdx)
         root.adjacentEpisodes = root.resolveAdjacentContext(playbackContext)
         root.updateMediaSubtitle()
@@ -4335,10 +4412,7 @@ Item {
             }
             return
         case "browser": {
-            var wasOpen = root.browserOpen
-            root.closeMenus()
-            root.browserOpen = !wasOpen
-            root.wakeChrome()
+            root.toggleBrowser("")
             return
         }
         case "contextMenu":
@@ -4380,8 +4454,10 @@ Item {
         if (kind === "audio") audioMenu.panelOpen = true
         else if (kind === "speed") speedMenu.panelOpen = true
         else if (kind === "fill") fillMenu.panelOpen = true
-        else if (kind === "browser") root.browserOpen = true
-        else if (kind === "stream") root.pickAnotherStream()
+        else if (kind === "browser" || kind === "sources") {
+            root.browserTab = kind === "sources" ? "sources" : ""
+            root.browserOpen = true
+        }
         else if (kind === "download") root.handleDownloadAction()
         else if (kind === "screenshot") root.captureFrameGrab()
         else if (kind === "gif") {
@@ -5895,8 +5971,8 @@ Item {
                             { "label": "Live guide", "kind": "liveGuide", "when": (typeof Live !== "undefined" && Live.isLive) },
                             { "label": "DVR record", "kind": "dvr", "when": (typeof Live !== "undefined" && Live.isLive) },
                             { "label": "Jump to live edge", "kind": "liveEdge", "when": (typeof Live !== "undefined" && Live.isLive) },
-                            { "label": "Episodes & sources", "kind": "browser", "when": root.barTiny && root.mediaId.indexOf("iptv:") !== 0 },
-                            { "label": "Pick another stream", "kind": "stream", "when": root.barSnug && root.streamCandidates.length > 1 },
+                            { "label": "Episodes", "kind": "browser", "when": root.barTiny && root.hasEpisodeList && root.mediaId.indexOf("iptv:") !== 0 },
+                            { "label": "Sources", "kind": "sources", "when": (root.barTiny || (root.barSnug && root.hasEpisodeList)) && root.mediaId.indexOf("iptv:") !== 0 },
                             { "label": "Download", "kind": "download", "when": root.barSnug && !root.playingLocalFile && root.currentCastUrl().length > 0 },
                             { "label": "Audio tracks", "kind": "audio", "when": root.barTiny },
                             { "label": "Speed", "kind": "speed", "when": root.barTiny },
@@ -6504,6 +6580,11 @@ Item {
         BrowserDrawer {
             id: browserDrawer
             open: root.browserOpen
+            openTab: root.browserTab
+            touchInput: root.touchPlayback
+            localFile: root.playingLocalFile
+            searchingMore: root.nuvioRequestId !== 0
+            onSourcesShown: root.askNuvioSources()
             queue: root.playbackQueue
             queueIndex: root.playbackQueueIndex
             nowId: root.mediaId
@@ -7147,7 +7228,7 @@ Item {
                 // Utility icons live LEFT of the playback arrows, chips live right — the
                 // two sides stay apart and nothing may crowd the transport (Hemanth
                 // 2026-07-08: "they should stay apart, on either side of the playback
-                // arrows"). Fold rules unchanged: stream/download still duck into the
+                // arrows"). Fold rules unchanged: download still ducks into the
                 // overflow panel at barSnug.
                 Row {
                     id: leftUtilityRow
@@ -7168,15 +7249,6 @@ Item {
                         icon: "retry"
                         actionLabel: "Retry stream"
                         onClicked: root.retryCurrentStream()
-                    }
-
-                    RoundButton {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: root.streamCandidates.length > 1 && !root.barSnug
-                        size: 48
-                        icon: "stream"
-                        actionLabel: "Pick another stream"
-                        onClicked: root.pickAnotherStream()
                     }
 
                     RoundButton {
@@ -7261,19 +7333,27 @@ Item {
                     // right side is the chip cluster's alone.
 
                     RoundButton {
-                        objectName: "playerEpisodesSourcesButton"
-                        visible: root.mediaId.indexOf("iptv:") !== 0 && !root.barTiny
+                        objectName: "playerEpisodesButton"
+                        visible: !!root.hasEpisodeList && root.mediaId.indexOf("iptv:") !== 0 && !root.barTiny
                         anchors.verticalCenter: parent.verticalCenter
                         size: 40
                         icon: "episodes"
                         active: root.browserOpen
-                        actionLabel: "Episodes & sources (E)"
-                        onClicked: {
-                            var wasOpen = root.browserOpen
-                            root.closeMenus()
-                            root.browserOpen = !wasOpen
-                            root.wakeChrome()
-                        }
+                        actionLabel: "Episodes (E)"
+                        onClicked: root.toggleBrowser("")
+                    }
+
+                    // A series has both buttons; on a snug bar its Sources stay one tab away.
+                    RoundButton {
+                        objectName: "playerSourcesButton"
+                        visible: root.mediaId.indexOf("iptv:") !== 0
+                                 && !(root.hasEpisodeList ? root.barSnug : root.barTiny)
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: 40
+                        icon: "sources"
+                        active: root.browserOpen
+                        actionLabel: root.hasEpisodeList ? "Sources" : "Sources (E)"
+                        onClicked: root.toggleBrowser("sources")
                     }
 
                     WatchPartyPanel {
@@ -7345,6 +7425,10 @@ Item {
                         selectedId: mpv.subtitleTrack
                         searchType: root.subtitleSearchMeta.type
                         searchId: root.subtitleSearchMeta.imdbId.length ? root.subStreamId : ""
+                        releaseName: root.playingReleaseName()
+                        loading: root.subsLoading
+                        failed: !!root.subsFailed
+                        onRefreshRequested: root.fetchSubtitles()
                         autoStatusText: root.subtitleAutoStatusText()
                         emptyText: root.subsLoading ? "Finding subtitles…" : "No subtitles found for this title."
                         offRow: true

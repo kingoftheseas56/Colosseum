@@ -11,6 +11,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtCore
 import "AddonClient.js" as AddonClient
+import "SourceFilterRows.js" as SourceFilterRows
 import "Magnet.js" as Magnet
 import "TrackLanguage.js" as TrackLanguage
 import "SmartPlayPreferences.js" as SmartPlayPreferences
@@ -914,37 +915,10 @@ Item {
         return out;
     }
 
-    function providerKey(row) {
-        if (row.vaultLocal) return "vault-local";
-        if (row.homeServer) return "home-server:" + row.connectionId;
-        return row.nuvio ? "nuvio" : "stremio:" + (row.addonName || "?");
-    }
+    function providerKey(row) { return SourceFilterRows.providerKey(row) }
 
     // Native plugins share a menu entry. Stremio add-ons follow the existing row order.
-    function extOptions() {
-        var base = baseRows();
-        var all = { key: "all", label: qsTr("All"), count: base.length };
-        var nuvio = { key: "nuvio", label: qsTr("Nuvio"), count: 0 };
-        var byKey = ({ nuvio: nuvio });
-        var stremio = [];
-        var homeServers = [];
-        var localCopies = [];
-        for (var i = 0; i < base.length; ++i) {
-            var row = base[i];
-            var key = providerKey(row);
-            if (!byKey[key]) {
-                var option = { key: key, label: row.vaultLocal ? qsTr("Your Copy") : row.addonName || "?", count: 0 };
-                byKey[key] = option;
-                if (row.vaultLocal) localCopies.push(option);
-                else if (row.homeServer) homeServers.push(option);
-                else stremio.push(option);
-            }
-            ++byKey[key].count;
-        }
-        if (nuvio.count && byKey["stremio:Nuvio"])
-            byKey["stremio:Nuvio"].label = qsTr("Nuvio (Stremio)");
-        return [all].concat(localCopies, homeServers, nuvio.count ? [nuvio] : [], stremio);
-    }
+    function extOptions() { return SourceFilterRows.providerOptions(baseRows()) }
 
     function filteredRows() {
         var base = extRows();

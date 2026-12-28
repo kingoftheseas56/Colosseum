@@ -9,6 +9,7 @@ import "EpisodeBrowser.js" as EpisodeBrowser
 import "TheatreApi.js" as TheatreApi
 import "Magnet.js" as Magnet
 import "PlayerFocusContainment.js" as FocusContainment
+import "SourceFilterRows.js" as SourceFilterRows
 
 Item {
     id: drawer
@@ -29,10 +30,52 @@ Item {
     property var candidates: []           // root.streamCandidates (normalized)
     property int currentStreamIndex: -1
     property var isDead: function(i) { return false }   // root.isStreamDead
+    property string openTab: ""           // the page the opening button asked for ("" = default)
+    property bool touchInput: false
+    property bool localFile: false        // a downloaded file plays without any source list
+    property bool searchingMore: false    // the player is still asking Nuvio
 
     signal episodePicked(var target)
     signal sourcePicked(int index)
+    signal sourcesShown()
     signal dismissed()
+
+    // ---- source filters (same rules as the title page's Sources sheet) ----
+    property string providerFilter: "all"
+    property string qualityFilter: "all"
+    readonly property var providerOptions: SourceFilterRows.providerOptions(candidates)
+    // A choice only counts while the current list still has rows for it.
+    readonly property string activeProvider:
+        providerOptions.some(function(o) { return o.key === providerFilter }) ? providerFilter : "all"
+    readonly property string activeQuality: qualityCount(qualityFilter) > 0 ? qualityFilter : "all"
+    readonly property var qualityOptions:
+        SourceFilterRows.QUALITIES.filter(function(q) { return drawer.qualityCount(q) > 0 })
+    readonly property var sourceRows: SourceFilterRows.pick(candidates, activeProvider, activeQuality)
+    property var shownRows: []            // what the list draws: sourceRows, set without losing the place
+    onSourceRowsChanged: showRows(true)
+
+    function qualityCount(q) { return SourceFilterRows.pick(candidates, activeProvider, q).length }
+    function providerCount(key) {
+        for (var i = 0; i < providerOptions.length; ++i)
+            if (providerOptions[i].key === key) return providerOptions[i].count
+        return 0
+    }
+    function providerLabel(key) {
+        if (key === "all") return qsTr("All sources")
+        for (var i = 0; i < providerOptions.length; ++i)
+            if (providerOptions[i].key === key) return providerOptions[i].label
+        return key
+    }
+    // Late answers join the end of the list, so the reader keeps the place they scrolled to.
+    function showRows(keepPlace) {
+        var y = sourceList.contentY
+        shownRows = sourceRows
+        var now = shownRows.findIndex(function(r) { return r.index === drawer.currentStreamIndex })
+        sourceList.currentIndex = now >= 0 ? now : (shownRows.length ? 0 : -1)
+        sourceList.forceLayout()
+        if (keepPlace) sourceList.contentY = Math.max(0, Math.min(y, sourceList.contentHeight - sourceList.height))
+        else sourceList.positionViewAtBeginning()
+    }
 
     focusPolicy: open ? Qt.TabFocus : Qt.NoFocus
     property var focusReturnItem: null
@@ -51,7 +94,6 @@ Item {
         var link = Magnet.linkFor({ "infoHash": row.infoHash, "filename": row.title })
         if (!link.length) return false
         Clipboard.copy(link)
-        if (sourceList.currentItem && sourceList.currentItem.showCopied) sourceList.currentItem.showCopied()
         return true
     }
     Keys.onPressed: function(event) {
@@ -83,17 +125,24 @@ Item {
             return
         }
         var w = drawer.Window.window; drawer.focusReturnItem = w ? w.activeFocusItem : null
-        drawer.tab = hasEpisodes ? "episodes" : "sources"
-        if (drawer.tab === "episodes") drawer.ensureMeta()
-        Qt.callLater(function() { tabStrip.forceActiveFocus(Qt.PopupFocusReason) })
+        drawer.tab = hasEpisodes && openTab !== "sources" ? "episodes" : "sources"
+        drawer.showPage()
+        Qt.callLater(function() { (drawer.hasEpisodes ? tabStrip : sourceList).forceActiveFocus(Qt.PopupFocusReason) })
     }
-    onTabChanged: if (open && tab === "episodes") drawer.ensureMeta()
+    onTabChanged: if (open) drawer.showPage()
+    function showPage() {
+        if (tab === "episodes") { ensureMeta(); return }
+        showRows(false)
+        sourcesShown()
+    }
 
     // A NEW series invalidates the cached season metadata. This drawer instance persists
     // across shows and the fetch is "once per series", so without this a new show keeps the
     // previous one's seasons + episode list (One Piece's 23 seasons over Batman's 2). A same-
     // series episode change keeps the cache (root id unchanged) so browsing state survives.
     onNowIdChanged: {
+        drawer.providerFilter = "all"
+        drawer.qualityFilter = "all"
         if (EpisodeBrowser.seriesRootId(nowId) === drawer.loadedRootId)
             return
         drawer.metaState = "idle"
@@ -175,7 +224,8 @@ Item {
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: drawer.compactPanel ? parent.width : Math.max(380, Math.round(parent.width * 0.32))
+        width: drawer.compactPanel ? parent.width
+             : Math.min(parent.width, Math.max(480, Math.min(620, Math.round(parent.width * 0.40))))
         color: Qt.rgba(0.04, 0.05, 0.07, 0.94)
         border.width: 1
         border.color: Qt.rgba(1, 1, 1, 0.10)
@@ -206,7 +256,7 @@ Item {
                 property int keyboardIndex: Math.max(0, options.indexOf(drawer.tab))
                 width: parent.width
                 spacing: 8
-                focusPolicy: drawer.open ? Qt.TabFocus : Qt.NoFocus
+                focusPolicy: drawer.open && options.length > 1 ? Qt.TabFocus : Qt.NoFocus
                 Keys.onPressed: function(event) {
                     if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
                         var delta = event.key === Qt.Key_Left ? -1 : 1
@@ -226,16 +276,21 @@ Item {
                         width: (header.width - 8 - tabStrip.closeSpace) / (drawer.hasEpisodes ? 2 : 1)
                         height: drawer.compactPanel ? 48 : 34
                         radius: 6
-                        color: drawer.tab === tabPill.modelData ? Qt.rgba(212 / 255, 175 / 255, 55 / 255, 0.12) : Qt.rgba(1, 1, 1, 0.05)
+                        // With nothing to switch to, this is the page's title rather than a tab.
+                        readonly property bool alone: tabStrip.options.length === 1
+                        color: tabPill.alone ? "transparent"
+                             : drawer.tab === tabPill.modelData ? Qt.rgba(212 / 255, 175 / 255, 55 / 255, 0.12) : Qt.rgba(1, 1, 1, 0.05)
                         border.width: tabStrip.activeFocus && tabStrip.keyboardIndex === tabPill.index ? 2 : 0
                         border.color: theme.gold
                         Text {
-                            anchors.centerIn: parent
-                            text: tabPill.modelData === "episodes" ? "EPISODES" : "SOURCES"
-                            color: drawer.tab === tabPill.modelData ? theme.gold : theme.inkDim
-                            font.family: theme.ui; font.pixelSize: 11; font.letterSpacing: 1
+                            x: tabPill.alone ? 2 : (parent.width - width) / 2
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: tabPill.modelData === "episodes" ? qsTr("Episodes") : qsTr("Sources")
+                            color: tabPill.alone ? theme.ink : drawer.tab === tabPill.modelData ? theme.gold : theme.inkDim
+                            font.family: theme.ui; font.pixelSize: tabPill.alone ? 19 : 14
+                            font.weight: Font.DemiBold
                         }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: drawer.tab = tabPill.modelData }
+                        MouseArea { anchors.fill: parent; enabled: !tabPill.alone; cursorShape: Qt.PointingHandCursor; onClicked: drawer.tab = tabPill.modelData }
                     }
                 }
                 Rectangle {
@@ -298,6 +353,38 @@ Item {
                 }
             }
 
+
+            // Provider first, then resolution: the counts below answer for the provider above.
+            SourceFilters {
+                objectName: "playerSourceProviders"
+                namePrefix: "playerSourceProvider_"
+                width: parent.width
+                phoneLayout: true
+                outlined: true
+                visible: drawer.tab === "sources" && drawer.providerOptions.length > 2
+                options: drawer.providerOptions.map(function(o) { return o.key })
+                selected: drawer.activeProvider
+                countFor: function(key) { return drawer.providerCount(key) }
+                labelFor: function(key) { return drawer.providerLabel(key) }
+                onPicked: function(key) { drawer.providerFilter = key; drawer.showRows(false) }
+            }
+            SourceFilters {
+                objectName: "playerSourceQualities"
+                namePrefix: "playerSourceQuality_"
+                width: parent.width
+                phoneLayout: true
+                visible: drawer.tab === "sources" && drawer.qualityOptions.length > 2
+                options: drawer.qualityOptions
+                selected: drawer.activeQuality
+                countFor: function(q) { return drawer.qualityCount(q) }
+                labelFor: function(q) { return q === "all" ? qsTr("All") : q }
+                onPicked: function(q) { drawer.qualityFilter = q; drawer.showRows(false) }
+            }
+            Text {
+                visible: drawer.tab === "sources" && drawer.searchingMore
+                text: qsTr("Checking Nuvio…")
+                color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
+            }
 
             // honest fetch states
             Text {
@@ -423,105 +510,61 @@ Item {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: HouseScrollBar { flick: sourceList }
-            model: drawer.candidates
-            currentIndex: drawer.currentStreamIndex >= 0 ? drawer.currentStreamIndex : (count > 0 ? 0 : -1)
+            model: drawer.shownRows
             focusPolicy: visible ? Qt.TabFocus : Qt.NoFocus
             Keys.onPressed: function(event) {
-                if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_C) { event.accepted = drawer.copySource(sourceList.currentIndex); return }
+                if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_C) {
+                    event.accepted = !!sourceList.currentItem && sourceList.currentItem.copy()
+                    return
+                }
                 sourceKeyboard.handle(event)
             }
             delegate: Item {
                 id: srcRow
-                required property var modelData
+                required property var modelData     // {index, source}; index = place in the full list
                 required property int index
-                property bool copiedTick: false
-                function showCopied() { copiedTick = true; srcTickTimer.restart() }
-                width: ListView.view.width
-                height: 64
+                readonly property int candidateIndex: modelData.index
                 readonly property string st: EpisodeBrowser.sourceRowState(
-                    srcRow.index, drawer.currentStreamIndex, drawer.isDead(srcRow.index))
-                Rectangle {
-                    anchors.fill: parent
-                    color: srcRow.st === "now" ? Qt.rgba(212 / 255, 175 / 255, 55 / 255, 0.07)
-                         : srcMa.containsMouse && srcRow.st === "playable" ? Qt.rgba(1, 1, 1, 0.05)
-                         : "transparent"
+                    candidateIndex, drawer.currentStreamIndex, drawer.isDead(candidateIndex))
+                function copy() {
+                    if (!drawer.copySource(srcRow.candidateIndex)) return false
+                    card.copied = true
+                    copiedTimer.restart()
+                    return true
                 }
+                width: ListView.view.width
+                height: card.implicitHeight
                 Rectangle {
                     visible: srcRow.st === "now"
-                    anchors.left: parent.left; width: 2
-                    anchors.top: parent.top; anchors.bottom: parent.bottom
-                    color: theme.gold
+                    anchors.fill: parent
+                    color: Qt.rgba(theme.gold.r, theme.gold.g, theme.gold.b, 0.07)
+                    Rectangle { width: 2; height: parent.height; color: theme.gold }
                 }
-                Column {
-                    anchors.left: parent.left; anchors.leftMargin: 12
-                    anchors.right: copySrc.left; anchors.rightMargin: 10
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 4
-                    Row {
-                        spacing: 8
-                        Text {
-                            text: srcRow.modelData.sourceName || "Source"
-                            color: srcRow.st === "dead" ? theme.inkDimmer : theme.ink
-                            font.family: theme.ui; font.pixelSize: 12; font.weight: Font.DemiBold
-                        }
-                        Text {
-                            text: srcRow.modelData.quality || ""
-                            color: theme.gold; font.family: theme.ui; font.pixelSize: 11
-                        }
-                        Text {
-                            visible: srcRow.st === "now"
-                            text: "PLAYING"
-                            color: theme.gold; font.family: theme.ui; font.pixelSize: 9; font.letterSpacing: 1
-                        }
-                        Text {
-                            visible: srcRow.st === "dead"
-                            text: "didn't start"
-                            color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 10
-                        }
-                    }
-                    Text {
-                        width: parent.width
-                        text: (srcRow.modelData.title || "") +
-                              (Number(srcRow.modelData.seeders) > 0 ? "  ·  " + srcRow.modelData.seeders + " seeders" : "")
-                        elide: Text.ElideRight
-                        color: srcRow.st === "dead" ? theme.inkDimmer : theme.inkDim
-                        font.family: theme.ui; font.pixelSize: 11
-                    }
+                SourceRow {
+                    id: card
+                    width: parent.width
+                    opacity: srcRow.st === "dead" ? 0.5 : 1
+                    source: SourceFilterRows.displayRow(srcRow.modelData.source)
+                    rowIndex: srcRow.index
+                    primaryObjectName: "playerSourcePlay_" + srcRow.index
+                    stackedMetadata: true
+                    metaDetailsBelow: true
+                    metaDetails: SourceFilterRows.details(srcRow.modelData.source)
+                    episodeSource: drawer.hasEpisodes
+                    season: Math.max(0, EpisodeBrowser.seasonOf(drawer.nowId))
+                    keyboardSelected: sourceList.activeFocus && srcRow.ListView.isCurrentItem
+                    copyAvailable: Magnet.linkFor({ "infoHash": srcRow.modelData.source.infoHash,
+                                                    "filename": srcRow.modelData.source.title }).length > 0
+                    copyAlwaysShown: drawer.touchInput
+                    note: srcRow.st === "now" ? qsTr("Playing now") : srcRow.st === "dead" ? qsTr("Didn't start") : ""
+                    activationEnabled: srcRow.st === "playable"
+                    primaryReplacement: srcRow.st === "playable" ? null : srcRow.st === "now" ? playingMark : noMark
+                    onActivated: if (srcRow.st === "playable") drawer.sourcePicked(srcRow.candidateIndex)
+                    onCopyRequested: srcRow.copy()
                 }
-                // copy link — same affordance the sources sheet ships (2026-07-08)
-                Rectangle {
-                    id: copySrc
-                    anchors.right: parent.right; anchors.rightMargin: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 32; height: 32; radius: 16
-                    color: copySrcMa.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.05)
-                    border.width: 1; border.color: theme.edge
-                    Text {
-                        anchors.centerIn: parent
-                        text: srcRow.copiedTick ? "✓" : "⧉"
-                        color: srcRow.copiedTick ? theme.gold : theme.inkDim
-                        font.family: theme.ui; font.pixelSize: 13
-                    }
-                    MouseArea {
-                        id: copySrcMa
-                        anchors.fill: parent; hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (!drawer.copySource(srcRow.index)) return
-                            srcRow.showCopied()
-                        }
-                    }
-                }
-                Timer { id: srcTickTimer; interval: 1200; onTriggered: srcRow.copiedTick = false }
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1
-                    color: Qt.rgba(1, 1, 1, 0.05) }
-                MouseArea {
-                    id: srcMa
-                    z: -1   // under the copy button
-                    anchors.fill: parent; hoverEnabled: true
-                    cursorShape: srcRow.st === "playable" ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onClicked: if (srcRow.st === "playable") drawer.sourcePicked(srcRow.index)
-                }
+                Component { id: playingMark; PlayerIcon { width: 40; height: 40; iconSize: 20; kind: "audioLines"; ink: theme.gold } }
+                Component { id: noMark; Item {} }
+                Timer { id: copiedTimer; interval: 1200; onTriggered: card.copied = false }
             }
             KeyboardCollectionController {
                 id: sourceKeyboard
@@ -529,8 +572,9 @@ Item {
                 orientation: "vertical"
                 count: sourceList.count
                 onActivated: function(index) {
-                    if (index < 0 || index >= drawer.candidates.length) return
-                    if (EpisodeBrowser.sourceRowState(index, drawer.currentStreamIndex, drawer.isDead(index)) === "playable") drawer.sourcePicked(index)
+                    if (index < 0 || index >= drawer.shownRows.length) return
+                    var at = drawer.shownRows[index].index
+                    if (EpisodeBrowser.sourceRowState(at, drawer.currentStreamIndex, drawer.isDead(at)) === "playable") drawer.sourcePicked(at)
                 }
             }
             footer: Text {
@@ -538,7 +582,7 @@ Item {
                 width: ListView.view ? ListView.view.width : 0
                 horizontalAlignment: Text.AlignHCenter
                 topPadding: 30
-                text: "This is a downloaded file — no live sources."
+                text: drawer.localFile ? "This is a downloaded file — no live sources." : qsTr("No sources to switch to.")
                 color: theme.inkDimmer
                 font.family: theme.ui; font.pixelSize: 12
             }
