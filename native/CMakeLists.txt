@@ -1050,6 +1050,8 @@ if(NOT ANDROID)
     # only lends its uTP transport, on Windows (streamengine/peer_socket.hpp).
     include(cmake/StreamEngine.cmake)
     add_executable(colosseum-stream streamengine/main.cpp)
+    # The Mac app embeds this command-line helper beside its main executable.
+    set_target_properties(colosseum-stream PROPERTIES MACOSX_BUNDLE FALSE)
     colosseum_stream_engine(colosseum-stream)
     add_dependencies(colosseum colosseum-stream)
 endif()
