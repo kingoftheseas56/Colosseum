@@ -12,6 +12,8 @@ import os
 from pathlib import Path, PurePosixPath
 import shutil
 import tempfile
+import time
+from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
@@ -41,7 +43,19 @@ def _verify(path, entry):
     return length == entry["bytes"] and h.hexdigest() == entry["sha256"]
 
 
-def restore(root, *, scope="all", source_dir=None, offline=False, verify_only=False, manifest=None):
+def _open_media(url):
+    request = Request(url, headers={"User-Agent": "Colosseum-source-archive-media/1"})
+    for attempt in range(3):
+        try:
+            return urlopen(request, timeout=35)
+        except HTTPError as error:
+            if error.code not in (502, 503, 504) or attempt == 2:
+                raise
+            error.close()
+            time.sleep(2 ** (attempt + 1))
+
+
+def restore(root, *, scope="all", only=None, source_dir=None, offline=False, verify_only=False, manifest=None):
     root = Path(root).resolve()
     source = Path(source_dir).resolve() if source_dir is not None else None
     manifest = manifest or json.loads(MANIFEST.read_text(encoding="utf-8"))
@@ -50,9 +64,12 @@ def restore(root, *, scope="all", source_dir=None, offline=False, verify_only=Fa
     if scope != "all" and scope not in SCOPES:
         raise ValueError("Unknown media scope")
     summary = {"verified": 0, "restored": 0, "bytesRestored": 0}
-    for entry in manifest["files"]:
-        if scope != "all" and entry["scope"] != scope:
-            continue
+    files = [row for row in manifest["files"] if scope == "all" or row["scope"] == scope]
+    if only is not None:
+        files = [row for row in files if row["path"] == only]
+        if len(files) != 1:
+            raise ValueError("Expected one pinned media file in the selected scope: " + only)
+    for entry in files:
         relative = entry["path"]
         destination = _target(root, relative)
         if destination.exists():
@@ -75,8 +92,7 @@ def restore(root, *, scope="all", source_dir=None, offline=False, verify_only=Fa
                         raise FileNotFoundError("Offline media unavailable: " + relative)
                     url = ("https://raw.githubusercontent.com/" + manifest["repository"] +
                            "/" + manifest["sourceCommit"] + "/" + quote(relative, safe="/"))
-                    with urlopen(Request(url, headers={"User-Agent": "Colosseum-source-archive-media/1"}),
-                                 timeout=35) as stream:
+                    with _open_media(url) as stream:
                         shutil.copyfileobj(stream, sink, length=1024 * 1024)
             staged = Path(temp_name)
             if not _verify(staged, entry):
@@ -93,13 +109,14 @@ def restore(root, *, scope="all", source_dir=None, offline=False, verify_only=Fa
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scope", choices=("all",) + SCOPES, default="all")
+    parser.add_argument("--only", help="Exact manifest path to restore within the selected scope")
     parser.add_argument("--source-dir", type=Path, help="Full Git checkout or unpacked asset cache")
     parser.add_argument("--offline", action="store_true", help="Never access the network")
     parser.add_argument("--verify-only", action="store_true", help="Only check files already present")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1],
                         help=argparse.SUPPRESS)
     args = parser.parse_args()
-    print(json.dumps(restore(args.root, scope=args.scope, source_dir=args.source_dir,
+    print(json.dumps(restore(args.root, scope=args.scope, only=args.only, source_dir=args.source_dir,
                              offline=args.offline, verify_only=args.verify_only)))
 
 

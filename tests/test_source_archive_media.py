@@ -5,6 +5,8 @@ import subprocess
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
@@ -15,6 +17,34 @@ MANIFEST = json.loads((ROOT / "scripts/source_archive_media_manifest.json").read
 
 
 class TestSourceArchiveMedia(unittest.TestCase):
+    def test_player_smoke_needs_only_the_pinned_video(self):
+        video = "tests/lanista_capture/assets/Colosseum.mp4"
+        with tempfile.TemporaryDirectory() as directory:
+            result = restore_module.restore(directory, scope="capture", only=video, source_dir=ROOT, offline=True)
+            self.assertEqual(result["restored"], 1)
+            self.assertEqual(result["bytesRestored"], (ROOT / video).stat().st_size)
+            for scope, file in (("docs", video), ("capture", "not-in-the-manifest")):
+                with self.assertRaisesRegex(ValueError, "one pinned media file"):
+                    restore_module.restore(directory, scope=scope, only=file, offline=True)
+
+    @patch.object(restore_module.time, "sleep")
+    @patch.object(restore_module, "urlopen")
+    def test_transient_fixture_host_failure_is_bounded(self, fetch, sleep):
+        url = "https://example.invalid/fixture"
+        def error(status):
+            return HTTPError(url, status, "unavailable", {}, None)
+        response = object()
+        fetch.side_effect = [error(503), response]
+        self.assertIs(restore_module._open_media(url), response)
+        self.assertEqual(fetch.call_count, 2)
+        sleep.assert_called_once_with(2)
+        for status, calls in ((404, 1), (503, 3)):
+            fetch.reset_mock()
+            fetch.side_effect = [error(status) for _ in range(calls)]
+            with self.assertRaises(HTTPError):
+                restore_module._open_media(url)
+            self.assertEqual(fetch.call_count, calls)
+
     def test_only_manifest_media_is_archive_excluded(self):
         if not (ROOT / ".git").exists():
             self.skipTest("Git metadata unavailable in downloaded source ZIP")

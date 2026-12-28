@@ -160,7 +160,7 @@ jobs:
           useradd --create-home --shell /bin/bash appimage-test
           mkdir -p /tmp/.X11-unix
           chmod 1777 /tmp/.X11-unix
-          python3 scripts/restore_source_archive_media.py --scope capture
+          python3 scripts/restore_source_archive_media.py --scope capture --only tests/lanista_capture/assets/Colosseum.mp4
           chmod 0644 tests/lanista_capture/assets/Colosseum.mp4
       - name: Prepare isolated AppImage launch adapter
         run: |
