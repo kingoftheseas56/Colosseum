@@ -1,0 +1,44 @@
+{
+  "eyebrow": "Colosseum update",
+  "title": "Colosseum 1.9.0",
+  "summary": "Read Along now renders EPUBs natively. Windows brings manga and comics to life with Cinematic Reading.",
+  "notes_url": "https://github.com/kingoftheseas56/Colosseum/releases/tag/v1.9.0",
+  "highlights": [
+    {
+      "kind": "feature",
+      "section": "Tankoban on Windows",
+      "title": "Cinematic Reading",
+      "body": "Start on the page you're reading. Follow the panels, pause to preview pages and set your own pace."
+    },
+    {
+      "kind": "feature",
+      "section": "Biblio",
+      "title": "Read, Listen or Read Along",
+      "body": "Choose how to enjoy a book from one page. Read Along follows the narration with native EPUB text and seven motion styles."
+    },
+    {
+      "kind": "feature",
+      "section": "Desktop",
+      "title": "Stream the recording",
+      "body": "Read Along can match the text to an audiobook and play the recording without saving the entire audiobook to your library."
+    },
+    {
+      "kind": "feature",
+      "section": "Theatre",
+      "title": "Keep watching while you browse",
+      "body": "Open a small picture-in-picture player inside Colosseum. Search now includes installed catalogue extensions."
+    },
+    {
+      "kind": "feature",
+      "section": "Vinyl",
+      "title": "Find the artist first",
+      "body": "Exact artist matches come before songs with the same name."
+    },
+    {
+      "kind": "feature",
+      "section": "Home",
+      "title": "Ambient lighting",
+      "body": "Supported wallpapers pick up colours from your posters. You can switch this off in Wallpapers."
+    }
+  ]
+}

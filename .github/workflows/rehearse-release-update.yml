@@ -1,14 +1,19 @@
-name: Rehearse 1.8.0 on published desktop apps
+name: Rehearse 1.9.0 on published desktop apps
 
 on:
   workflow_dispatch:
     inputs:
+      baseline:
+        description: Public installer to upgrade
+        type: choice
+        options: ['1.8.1', '1.8.0']
+        default: '1.8.1'
       live:
-        description: Check discovery in the published 1.7.0 app after 1.8.0 goes live
+        description: Check discovery in the selected prior app after 1.9.0 goes live
         type: boolean
         default: false
       draft_release_id:
-        description: Exact 1.8.0 release ID
+        description: Exact 1.9.0 release ID
         required: false
         type: string
       source_sha:
@@ -30,6 +35,9 @@ on:
         default: all
 permissions:
   contents: read
+
+env:
+  COLOSSEUM_REHEARSAL_FROM: ${{ inputs.baseline }}
 
 jobs:
   upgrade:

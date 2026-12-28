@@ -18,13 +18,31 @@ from packaged_ui import click_control, continue_local, open_vinyl, query, ready_
 
 
 REPO = 'kingoftheseas56/Colosseum'
-OLD, NEW = '1.7.0', '1.8.0'
+OLD = os.environ.get('COLOSSEUM_REHEARSAL_FROM', '1.8.1')
+NEW = '1.9.0'
+# Independently pin the public installers used to create each prior profile.
+PRIOR = {
+    '1.8.1': {
+        'android': '5d18812e679fd314368da95f6916ca177cf765c63ea0f502aff8a724d2c133a1',
+        'windows': '55a08b071d0eeacc888cd275542067b024d8c039b8037b4d584d97cc58aebb56',
+        'macos': 'eb754e3fed5a7275b879e7d8f1e129cafb2289cf9f3849ff2972868bb4de8e20',
+        'deb': '5bd70ed12c8e4d96492f4ce893f9c1bae9e171139d37748c15e07c80630d2a07',
+        'appimage': 'a3a9b75e30da65708bd78c2df5b20976239e86ecf6b4511f537b7d460bb3dad0',
+    },
+    '1.8.0': {
+        'android': '4f57bac53518caca178bab94bd5aa899bb7aa4890ec797ae12f874c7fc2a183e',
+        'windows': '46bfc17a2463ec95c67112ba220502c1fbb3628b18cd92122f77a5717be621c6',
+        'macos': '965f3d109602062a2dcdb716b6c192123f775835626b65f7b7988866a8356c1c',
+        'deb': '830739bbbf433968c02c86a2bc8b60b210745fd31ab934b8912c95ee23fa46de',
+        'appimage': '413635dc7248eaeb09b3ca142bcc46f8936292be000ae55ba899b58ba9d6a05d',
+    },
+}
 FORMATS = {
-    'android': ('Colosseum-Android-{}-arm64-v8a.apk', 'ae3ed07cd392b60a6c51520ec231f66bc75f3d488e5cb03b998d7f1a96c328de'),
-    'windows': ('Colosseum-{}-setup.exe', '9593bf5927b0bd180edb824ffc8a9093d2c7a87ce7b495bf1763e49a0d004848'),
-    'macos': ('Colosseum-{}-macOS-arm64.dmg', 'dc20afd5e53753c4e256b0f87eb8e04b3cd61fff25f2a2ac2d69fd6dc9c52b80'),
-    'deb': ('Colosseum-{}-linux-amd64.deb', '50978ca991ed4680cf185b60a1fcf35e1e388ef70b87f29d4cd5e12b4033b1c9'),
-    'appimage': ('Colosseum-{}-x86_64.AppImage', '4175acf4d7321b324f2dc2e90d869971914c00d2e00b468b597dc8be1849a3ca'),
+    'android': ('Colosseum-Android-{}-arm64-v8a.apk', PRIOR[OLD]['android']),
+    'windows': ('Colosseum-{}-setup.exe', PRIOR[OLD]['windows']),
+    'macos': ('Colosseum-{}-macOS-arm64.dmg', PRIOR[OLD]['macos']),
+    'deb': ('Colosseum-{}-linux-amd64.deb', PRIOR[OLD]['deb']),
+    'appimage': ('Colosseum-{}-x86_64.AppImage', PRIOR[OLD]['appimage']),
 }
 
 
@@ -356,7 +374,7 @@ def exercise(stage, kind, live):
             (stage / 'live-discovery.json').write_text(json.dumps(dict(platform=kind, version=NEW, offer=offer)))
             return
         marker = profile / 'update-rehearsal.json'
-        marker.write_text('saved by the 1.7.0 rehearsal profile')
+        marker.write_text(f'saved by the {OLD} rehearsal profile')
         digest = sha(marker)
         app.quit(process, executable)
         executable = install(kind, new, stage, upgrade=True)
