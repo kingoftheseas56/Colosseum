@@ -82,6 +82,15 @@ class UpdateReleaseToolingTests(unittest.TestCase):
                 (runtime / "resources").mkdir()
                 (runtime / "resources/model.obj").write_bytes(b"v 0 0 0\n")
                 (runtime / "resources/LICENSE.txt").write_bytes(b"runtime notice")
+                lexbor = runtime / "_deps/colosseum_lexbor_src-src"
+                (lexbor / "test").mkdir(parents=True)
+                (lexbor / "test/unicode.h").write_bytes(b"generated fixture")
+                (lexbor / "LICENSE").write_bytes(b"parser license")
+                (lexbor / "NOTICE").write_bytes(b"parser notice")
+                archive = runtime / "_deps/colosseum_lexbor_src-subbuild/source.tar.gz"
+                archive.parent.mkdir()
+                archive.write_bytes(b"source archive")
+                (runtime / "_deps/other.dll").write_bytes(b"other dependency")
                 (runtime / "feria/CMakeFiles/feria.dir").mkdir(parents=True)
                 (runtime / "feria/CMakeFiles/feria.dir/source.cpp.obj").write_bytes(b"compiled")
                 (runtime / "feria/feria_discovery_autogen").mkdir()
@@ -112,7 +121,12 @@ class UpdateReleaseToolingTests(unittest.TestCase):
                 "native/build-msvc/feria/feria_discovery.lib",
                 "native/build-msvc/feria/cmake_install.cmake",
                 "native/build-msvc/.ninja_deps",
+                "native/build-msvc/_deps/colosseum_lexbor_src-src/test/unicode.h",
+                "native/build-msvc/_deps/colosseum_lexbor_src-subbuild/source.tar.gz",
             })
+            self.assertEqual((lexbor / "LICENSE").read_bytes(), b"parser license")
+            self.assertEqual((lexbor / "NOTICE").read_bytes(), b"parser notice")
+            self.assertEqual((runtime / "_deps/other.dll").read_bytes(), b"other dependency")
             self.assertEqual((runtime / "resources/model.obj").read_bytes(), b"v 0 0 0\n")
             self.assertEqual((runtime / "resources/LICENSE.txt").read_bytes(), b"runtime notice")
             manifest = root / LEGACY_MANIFEST

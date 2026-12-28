@@ -19,12 +19,20 @@ BUILD_SUFFIXES = {".exp", ".ilk", ".lib", ".pdb"}
 
 
 def build_debris(directory: Path) -> Iterator[Path]:
+    # Lexbor is statically linked. Keep the upstream license and attribution in
+    # place without shipping its FetchContent archive, source or test fixtures.
+    lexbor_source = directory.parts[-2:] == ("_deps", "colosseum_lexbor_src-src")
     for path in sorted(directory.iterdir()):
         info = path.lstat()
         name = path.name.casefold()
         if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
             raise ValueError(f"linked path in staged Windows runtime: {path}")
-        if stat.S_ISDIR(info.st_mode):
+        if lexbor_source:
+            if name not in {"license", "notice"}:
+                yield path
+        elif directory.name == "_deps" and name in {"colosseum_lexbor_src-build", "colosseum_lexbor_src-subbuild"}:
+            yield path
+        elif stat.S_ISDIR(info.st_mode):
             if name == "cmakefiles" or name.endswith("_autogen"):
                 yield path
             else:
