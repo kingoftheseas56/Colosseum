@@ -1,4 +1,4 @@
-# Player first-open must not synchronously construct PlayerPage on the caller's GUI event.
+# Only Windows native video needs to claim its child window synchronously.
 # The Loader may incubate only on first activation; once loaded it stays alive for warm resume.
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -15,7 +15,7 @@ function Isolate($text, $signature, $what) {
 
 $loader = [regex]::Match($main, 'Loader \{\s*id: playerLayer[\s\S]*?\n    \}').Value
 if (-not $loader) { throw "Could not isolate playerLayer Loader." }
-Assert-Contains $loader 'asynchronous: true' "PlayerPage must incubate asynchronously on first activation."
+Assert-Contains $loader 'asynchronous: Qt.platform.os !== "windows" || !win.nativePlayerControlsAvailable' "Only native Windows video should bypass async first-open. X11 may still need the embedded renderer."
 Assert-Contains $loader 'Qt.callLater(win.flushPendingPlayerOpen)' "onLoaded must flush queued playback on a later event-loop turn."
 
 Assert-Contains $main 'property var pendingPlayerOpen: null' "Shell must own one pending first-open request."
