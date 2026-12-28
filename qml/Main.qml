@@ -4401,6 +4401,8 @@ Window {
         return true
     }
     function showPlayer() {
+        // A new open can arrive after readiness but before the deferred flush.
+        win.pendingPlayerOpen = null
         if (win.televisionMode && !win.playerOpen && !shellLayerFocus.openers.has(playerLayer))
             shellLayerFocus.remember(playerLayer)
         win.playerMini = false
@@ -6012,7 +6014,7 @@ Window {
             // If first-open incubation has not dispatched playback yet, cancel that queued open;
             // there is no warm stream to resume. Once playback exists, preserve the old keep-alive.
             var wasPending = win.clearPendingPlayerSession(rec.id)
-            if (playerLayer.item && !wasPending) {
+            if (playerLayer.canOpen && !wasPending) {
                 playerLayer.item.suspendForMinimize()
                 win.warmPlayerSessionId = rec.id
             } else {

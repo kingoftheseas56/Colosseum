@@ -515,17 +515,21 @@ Item {
     // Android and native desktop windows own their own video output.
     property bool embeddedRendererReady: false
     readonly property bool waitingForVideoOutput: !PlatformRuntime.android && !nativeVideoHost
-        && !embeddedRendererReady && typeof mpv.requestUpdateFromRenderer === "function"
+        && !embeddedRendererReady && GraphicsInfo.api !== GraphicsInfo.Software
+        && typeof mpv.ready === "function" && typeof mpv.requestUpdateFromRenderer === "function"
     Connections {
         target: root.waitingForVideoOutput ? mpv : null
         ignoreUnknownSignals: true
         function onReady() { root.embeddedRendererReady = true }
     }
     Connections {
-        // MpvQt reports ready on the sync after framebuffer creation. Ask for that
-        // sync even when the player is idle and has no video frames to draw yet.
+        // Ask once for the sync after framebuffer creation. An unavailable renderer
+        // must never cause frameSwapped to schedule its own redraw indefinitely.
         target: root.waitingForVideoOutput && mpv.visible ? mpv.Window.window : null
-        function onFrameSwapped() { mpv.requestUpdateFromRenderer() }
+        function onFrameSwapped() {
+            enabled = false
+            mpv.requestUpdateFromRenderer()
+        }
     }
 
     function enableNativeVideo(host) {

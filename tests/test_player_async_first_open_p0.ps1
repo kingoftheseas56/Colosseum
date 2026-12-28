@@ -21,6 +21,13 @@ Assert-Contains $loader 'item.waitingForVideoOutput !== true' "An embedded playe
 Assert-Contains $loader 'onCanOpenChanged: if (canOpen) Qt.callLater(win.flushPendingPlayerOpen)' "Flush queued playback after the output is ready."
 Assert-Contains $page 'waitingForVideoOutput: !PlatformRuntime.android && !nativeVideoHost' "Native windows and Android must not wait for an embedded framebuffer."
 Assert-Contains $page 'function onReady() { root.embeddedRendererReady = true }' "Wait for MpvQt readiness, not an arbitrary delay."
+Assert-Contains $page 'GraphicsInfo.api !== GraphicsInfo.Software' "The software scene graph cannot create a libmpv framebuffer."
+$swap = Isolate $page 'function onFrameSwapped()' 'embedded frame swap'
+if ($swap -notmatch 'enabled = false\s+mpv\.requestUpdateFromRenderer\(\)') {
+    throw 'The first frame must not trigger an unbounded redraw loop.'
+}
+$show = Isolate $main 'function showPlayer()' 'showPlayer'
+Assert-Contains $show 'win.pendingPlayerOpen = null' "A new open must supersede pending work even if the output has just become ready."
 
 Assert-Contains $main 'property var pendingPlayerOpen: null' "Shell must own one pending first-open request."
 Assert-Contains $main 'function queuePlayerSessionOpen(sessionId)' "Session opens must be queueable while PlayerPage incubates."
