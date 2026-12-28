@@ -1232,7 +1232,8 @@ Item {
             verify(!bar.pickerShown)
             verify(!findChild(bar, "taskbarOpenMedia").visible)
             verify(!findChild(bar, "taskbarExtensions").visible)
-            tryCompare(dock, "width", bar.closedWidth)
+            // A title tile acquires its implicit width after the initial render.
+            tryVerify(() => strip.implicitWidth > 0 && dock.width === bar.closedWidth)
             verify(bar.closedWidth > bar.appsWidth + strip.implicitWidth)
             verify(dock.width < picker.width)
             tryCompare(dock, "radius", bar.closedSize / 2)

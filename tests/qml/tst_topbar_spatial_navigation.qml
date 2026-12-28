@@ -219,24 +219,26 @@ TestCase {
         compare(boundarySpy.signalArguments[0][0], Qt.Key_Down)
     }
 
-    function test_universes_is_the_fourth_world_and_feria_has_no_tab() {
+    function test_keyboard_reaches_theatre_without_a_feria_tab() {
+        var biblio = focusableFace(findChild(bar, "modePill_Biblio"))
         var theatre = focusableFace(findChild(bar, "modePill_Theatre"))
-        var universesPill = findChild(bar, "modePill_Universes")
-        var universes = focusableFace(universesPill)
+        // Universes opens from the Hall on Home.
+        compare(findChild(bar, "modePill_Universes"), null)
         compare(findChild(bar, "modePill_Feria"), null)
+        compare(findChild(bar, "modePillFocus_Feria"), null)
         var vinylFocus = findChild(bar, "modePillFocus_Vinyl")
-        verify(theatre !== null && universes !== null)
+        verify(biblio !== null && theatre !== null)
         verify(vinylFocus !== null)
         verify(!vinylFocus.enabled)
-        theatre.forceActiveFocus(Qt.OtherFocusReason)
+        biblio.forceActiveFocus(Qt.OtherFocusReason)
         keyClick(Qt.Key_Right)
-        verify(universes.activeFocus)
+        verify(theatre.activeFocus)
         keyClick(Qt.Key_Return)
         compare(mediumSpy.count, 1)
-        compare(mediumSpy.signalArguments[0][0], "Universes")
-        bar.activeMedium = "Universes"
-        compare(universesPill.active, true)
-        compare(findChild(bar, "modePill_Theatre").active, false)
+        compare(mediumSpy.signalArguments[0][0], "Theatre")
+        bar.activeMedium = "Theatre"
+        compare(findChild(bar, "modePill_Theatre").active, true)
+        compare(findChild(bar, "modePill_Biblio").active, false)
     }
 
     function test_feria_requires_enabled_desktop_runtime() {

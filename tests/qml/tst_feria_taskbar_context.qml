@@ -22,12 +22,13 @@ Item {
         }
         function test_same_taskbar_action_identifies_current_activity_domain() {
             verify(find(bar, "taskbarFeria") === null)
-            compare(bar.closedWidth, 130)
+            compare(bar.closedWidth, 188)
             const action = find(bar, "taskbarHistoryStatsInput")
             verify(action !== null)
             compare(action.accessibleName, "Your Colosseum")
             const position = action.mapToItem(window, 0, 0)
             bar.feriaContext = true
+            compare(bar.closedWidth, 188)
             compare(action.accessibleName, "Your Feria")
             compare(action.mapToItem(window, 0, 0), position)
             action.forceActiveFocus()
