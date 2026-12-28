@@ -540,12 +540,30 @@ int main(int argc, char *argv[]) {
     app.setApplicationName(QStringLiteral("Colosseum"));
 #endif
     app.setApplicationVersion(QStringLiteral(COLOSSEUM_VERSION));
+#ifdef Q_OS_ANDROID
+    // Qt accepts activity arguments from other apps. Only run package checks
+    // with a fixture staged in this installation's private cache.
+    const auto check = app.arguments().value(1);
+    if (check == QStringLiteral("--check-cinematic") || check == QStringLiteral("--check-read-along")) {
+        const QDir cache(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
+        const auto fixture = cache.filePath(check == QStringLiteral("--check-cinematic")
+                                             ? QStringLiteral("cinematic-page.png") : QStringLiteral("speech.epub"));
+        if (!QFileInfo(fixture).isFile() || QFileInfo(fixture).isSymLink()
+            || QFileInfo(fixture) != QFileInfo(app.arguments().value(2))) return 2;
+    }
+#endif
 #ifdef COLOSSEUM_CINEMATIC
     // Package check: run the installed reader on a local fixture before touching
     // the user's profile. An empty result or a missing model must fail the job.
     if (app.arguments().value(1) == QStringLiteral("--check-cinematic")) {
-        QTemporaryDir cache;
-        if (!cache.isValid() || app.arguments().size() != 3) return 2;
+        if (app.arguments().size() != 3) {
+            qWarning("Cinematic Reading: expected one local fixture");
+            return 2;
+        }
+        const QDir root(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
+        if (!root.mkpath(QStringLiteral("."))) return 2;
+        QTemporaryDir cache(root.filePath(QStringLiteral("cinematic-check-XXXXXX")));
+        if (!cache.isValid()) { qWarning() << cache.errorString(); return 2; }
         comicreader::CinematicReader reader(cache.path());
         if (!reader.available()) return 3;
         QObject::connect(&reader, &comicreader::CinematicReader::pageReady, &app,
@@ -560,11 +578,45 @@ int main(int argc, char *argv[]) {
             }
             std::printf("Cinematic Reading: %lld panels, %d bubbles\n", static_cast<long long>(panels.size()), bubbles);
             std::fflush(stdout);
+#ifdef Q_OS_ANDROID
+            qInfo("Cinematic Reading: %lld panels, %d bubbles", static_cast<long long>(panels.size()), bubbles);
+#endif
             QCoreApplication::exit(panels.size() >= 2 && bubbles > 0 ? 0 : 4);
         });
         QTimer::singleShot(120000, &app, [] { QCoreApplication::exit(5); });
         const QUrl page = QUrl::fromLocalFile(QFileInfo(app.arguments().at(2)).absoluteFilePath());
         reader.open({QVariantMap{{"url", page.toString()}}}, 0);
+        return app.exec();
+    }
+#endif
+#ifdef COLOSSEUM_CAVAALIGN
+    if (app.arguments().value(1) == QStringLiteral("--check-read-along")) {
+        const auto epub = app.arguments().value(2);
+        const auto audio = app.arguments().value(3);
+        if (app.arguments().size() != 4 || !QFileInfo(epub).isFile()
+            || !QRegularExpression(QStringLiteral(R"(^http://127\.0\.0\.1:[1-9][0-9]{0,4}/[0-9a-f]{40}/0\?audiobook=1\z)"))
+                    .match(audio).hasMatch()) return 2;
+        LiveNarration live(&app);
+        int words = 0;
+        QObject::connect(&live, &LiveNarration::paintRequested, &app, [&] { ++words; });
+        QObject::connect(&live, &LiveNarration::changed, &app, [&] {
+            if (!live.error().isEmpty()) {
+                qWarning() << live.error();
+                QCoreApplication::exit(3);
+            }
+        });
+        QObject::connect(&live, &LiveNarration::readyAt, &app, [&](qint64 start) {
+            for (auto ms = start; ms < start + 22000; ms += 40)
+                live.setPlayhead(QStringLiteral("check"), 0, ms);
+            std::printf("Read Along: %d cues\n", words);
+            std::fflush(stdout);
+#ifdef Q_OS_ANDROID
+            qInfo("Read Along: %d cues", words);
+#endif
+            QCoreApplication::exit(words > 12 ? 0 : 4);
+        }, Qt::QueuedConnection);
+        QTimer::singleShot(120000, &app, [] { QCoreApplication::exit(5); });
+        QTimer::singleShot(0, &app, [&] { live.begin(QStringLiteral("check"), epub, audio, 0, 0); });
         return app.exec();
     }
 #endif

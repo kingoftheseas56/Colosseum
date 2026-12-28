@@ -664,12 +664,6 @@ void StreamServer::launchChild()
     // Relative folders keep non-ASCII user names off the command line.
     m_proc->setWorkingDirectory(cacheDir);
     m_proc->setProgram(engine);
-#ifdef Q_OS_ANDROID
-    // The standalone executable needs the same packaged libc++ as Qt.
-    auto environment = QProcessEnvironment::systemEnvironment();
-    environment.insert(QStringLiteral("LD_LIBRARY_PATH"), QFileInfo(engine).absolutePath());
-    m_proc->setProcessEnvironment(environment);
-#endif
     QStringList arguments{QStringLiteral("--port"), QString::number(childPort),
                           QStringLiteral("--cache"), QStringLiteral("small-engine")};
     // Diagnostics name every torrent played, so only Colosseum Developer keeps them.

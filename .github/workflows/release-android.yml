@@ -97,6 +97,14 @@ jobs:
           unset COLOSSEUM_TMDB_KEY
           grep -Fx 'COLOSSEUM_FERIA_IN_APP:BOOL=OFF' "$build/CMakeCache.txt"
           cmake --build "$build" --target apk --parallel "$JOBS"
+          # This is a separate executable. The app's Java class loader cannot
+          # supply its C++ library after exec on every Android runtime.
+          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d \
+            "$build/android-package/libs/arm64-v8a/libcolosseum_stream.so" > "$RUNNER_TEMP/stream-dynamic.txt"
+          if grep -F 'libc++_shared.so' "$RUNNER_TEMP/stream-dynamic.txt"; then
+            echo "Android stream server still depends on the app's C++ library"
+            exit 1
+          fi
       - name: Verify package identity, native engine, QML and Vinyl
         run: |
           source "$COLOSSEUM_ANDROID_TOOLCHAIN/env.sh"

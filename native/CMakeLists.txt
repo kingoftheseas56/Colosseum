@@ -1058,7 +1058,9 @@ if(NOT COLOSSEUM_ANDROID_NUVIO_BACKEND)
         set_target_properties(colosseum-stream PROPERTIES
             OUTPUT_NAME libcolosseum_stream SUFFIX ".so"
             RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/android-package/libs/${ANDROID_ABI}")
-        target_link_options(colosseum-stream PRIVATE "-Wl,-z,max-page-size=16384" "$<$<CONFIG:Release>:-Wl,--strip-all>")
+        # This is an isolated process, outside Qt's library namespace. The
+        # Android native bridge can discard LD_LIBRARY_PATH on exec.
+        target_link_options(colosseum-stream PRIVATE -static-libstdc++ "-Wl,-z,max-page-size=16384" "$<$<CONFIG:Release>:-Wl,--strip-all>")
     endif()
     add_dependencies(colosseum colosseum-stream)
     target_sources(colosseum PRIVATE player/streamserver.cpp player/streamserver.h
