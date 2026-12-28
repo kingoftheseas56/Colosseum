@@ -152,11 +152,15 @@ All workspaces share the regular profile. Private browsing and provider spaces s
 
 Pin, duplicate and group pages from the tab controls. Select the group counter to fold or expand a group. A split displays two live pages from the same profile. Drag the divider, swap the pages or stack them. Leaving the split keeps both tabs. You can also open a link beside the current page from its context menu.
 
+Right-click a tab and choose **Select and organize tabs… → Group all by site** to collect tabs that share a host, similar to [Vivaldi’s tab stacks](https://help.vivaldi.com/desktop/tabs/tab-stacks/). This covers the current window, workspace and browsing mode. Feria skips pinned tabs, existing groups and tabs with no matching host.
+
 For [multi-tab selection](https://help.vivaldi.com/desktop/tabs/tab-selection/), start with the active tab and Ctrl+click another tab. On a focused tab button, Ctrl+Space and Shift+Space work too. Click the selection count or right-click a selected tab to group, pin, mute loaded pages, bookmark or close the selection. Right-click a single tab and choose **Select and organize tabs** to select the same site, the same group or all tabs in the current strip. Private browsing stays separate.
 
 Give a group a color when creating it. To recolor it, select the whole group. Ctrl+W closes selected unpinned tabs while the selection is active. If the last page closes, Feria keeps a new tab in the same browsing mode. Choosing to stay on a page with unsaved work stops the remaining closes. Pages already closed stay closed.
 
 To keep tabs on the left, enable **Show tabs on the left** in Settings or press **Ctrl+Alt+V**. The layout preference and bookmarks bar apply to all tabbed windows. Each window moves its strip back to the top automatically when it is narrow or when the library needs the space. Your preference stays saved. Both layouts support pinning, folding groups and dragging to rearrange tabs.
+
+Use the chevron above the tabs to [collapse the strip to icons](https://brave.com/blog/vertical-tabs/) in just this window. Hover over an icon or move keyboard focus to it to see the title. Middle-click a tab to close it, or use **Ctrl+W** for the current tab. Use the chevron again to bring back the labels.
 
 Ungrouped regular browser tabs pinned across the top use [compact pins like Chrome](https://support.google.com/chrome/answer/2391819?co=GENIE.Platform%3DDesktop&hl=en). You’ll see a site icon or a letter. Hover for the full title. To keep the labels, disable **Use compact pins** in Settings.
 
@@ -172,7 +176,9 @@ Hover over a tab to see the title, site, activity and, on Windows, the renderer�
 
 Right-click a tab to open a neighbor or to close duplicates, other tabs or tabs to its right. The menu shows the number of tabs affected. If a site asks about unsaved work, choosing to stay stops the remaining closes. In the tab list, **Recently closed** lets you reopen a specific regular page or forget it.
 
-Save the regular browser tabs in your workspace or a named group together. A saved group remembers addresses, titles and order. It stays available after you close the tabs. Use **Replace with selected tabs** to replace the snapshot. Opening a group loads the selected page first and waits until you select the others. You can also open a bookmark folder as a group. Private pages, provider spaces and sign-in links are excluded from snapshots.
+Save the regular browser tabs in your workspace or a named group together. A saved group remembers addresses, titles and order. It stays available after you close the tabs. Opening a group loads the selected page first and waits until you select the others. You can also open a bookmark folder as a group. Private pages, provider spaces and sign-in links are excluded from snapshots.
+
+In **Ctrl+Alt+G → Edit**, use **Up**, **Down** and **Remove** to change the saved pages, then **Save changes**. Open tabs stay as they are. If this group opens at startup, the first saved page opens first. **Cancel** discards the edits. To replace the whole list, choose a set of open tabs and use **Replace**.
 
 The activity view reports renderer CPU and memory on Windows. Several pages can share a renderer. Adding all rows can count the same process more than once. **Freeze** pauses background work and keeps the page in memory. Switching back wakes it. Use site information to keep a particular site active.
 
@@ -180,7 +186,7 @@ The activity view reports renderer CPU and memory on Windows. Several pages can 
 
 In **Settings → Performance**, enable **Keep pages in memory for faster Back and Forward** to use the [Qt WebEngine back/forward cache](https://doc.qt.io/qt-6/qml-qtwebengine-webenginesettings.html#backForwardCacheEnabled-prop) for regular browser tabs. It starts off. [Eligible pages can return with their live state](https://web.dev/articles/bfcache), including edits. The engine can evict a page at any time. For instance, [a cookie change can cause a page marked no-store to reload](https://developer.chrome.com/docs/web-platform/bfcache-ccns). This uses more memory and a restored page can show old information. Press F5 for a fresh copy. Close the tab to discard its in-memory pages.
 
-Media controls show one audio or video player per live tab in your current browsing mode. Pause, play, mute, loop, seek, change speed or switch to the source tab. Some sites handle playback inside embedded frames or custom controls. Use their own controls if a player is missing or a command is declined.
+Media controls show one audio or video player per live tab in your current browsing mode. Pause, play, change the volume, mute, loop, seek, change speed or switch to the source tab. If a live stream allows seeking, move back within its available range and choose **Live** to catch up. Some sites handle playback inside embedded frames or custom controls. Use their own controls if a player is missing or a command is declined.
 
 For [Mute other tabs](https://help.opera.com/en/latest/browser-window/), right-click a tab or choose **Mute others** next to a player. Other tabs and service spaces in that browsing mode go quiet, including new ones. The selected page keeps its existing sound settings. **Ctrl+M** can unmute one other tab for its current site. Use **Undo** in Media controls or **Undo mute other tabs** from a tab menu to restore the previous sound settings. Closing the chosen tab also removes the temporary mute. Regular and private browsing stay separate.
 
@@ -192,7 +198,7 @@ Open a loaded web page and choose **Formats** in Media controls to check this in
 
 Floating moves the existing page into a compact window that stays on top. If a player supports fullscreen, use its fullscreen button to fill the window. Press Escape to leave the player's fullscreen view, then choose **Return** or press **Ctrl+Alt+P** to put the tab back in Feria. This keeps the page, its controls and its sign-in together.
 
-For a [pop-out video](https://help.vivaldi.com/desktop/media/pop-out-video/) view, open Media controls with **Ctrl+Alt+M** and choose **Float video**. Feria frames the player in its original tab. Press **Space** or click the video to pause and resume. The arrow keys seek ten seconds back or forward where available. Choose **Page** or press **Escape** to see the whole tab. Choose **Return** to reattach it.
+For a [pop-out video](https://help.vivaldi.com/desktop/media/pop-out-video/) view, open Media controls with **Ctrl+Alt+M** and choose **Float video**. On a page with several players, right-click the one you want and choose **Float this video**. Feria frames the player in its original tab. Press **Space** or click the video to pause and resume. Use the volume buttons or drag the timeline. The arrow keys seek ten seconds back or forward where available. Choose **Page** or press **Escape** to see the whole tab. Choose **Return** to reattach it.
 
 The video must fit in the visible page. If a site changes the player, covers it or scrolls it off screen, the window can return to the whole tab. The feature skips embedded frames, live camera streams, [encrypted media](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/mediaKeys) and players that [disable picture-in-picture](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/disablePictureInPicture).
 
@@ -292,6 +298,8 @@ Under **Settings → Home and startup**, choose [Continue where I left off](http
 
 Feria remembers which regular tabs were together, the selected tab in each window, workspaces, pins and groups. It can reopen up to eight separate tabbed windows and fits their saved positions to the current screen. Extra pages stay in the main browser. Only the [selected pages load at first](https://help.vivaldi.com/desktop/appearance-customization/starting-vivaldi/). The other tabs wait until you select them.
 
+When the recovery list reaches 50 pages, Feria keeps the newest eligible pages and drops older entries to make room. Dismissing an offer removes it from recovery.
+
 Private windows, service spaces, compact site windows, link previews, floating players and web dialogs stay out of automatic window recovery. The manual **Restore previous tabs** action keeps restored pages together in Feria.
 
 If [Qt cannot open the profile](https://doc.qt.io/qt-6/qml-qtwebengine-webengineprofileprototype.html), Feria leaves the tab unloaded. After the profile becomes available, choose **Try again** or press **F5** to open the same address. You can also close the tab with **Ctrl+W**.
@@ -330,11 +338,15 @@ With host blocking on, open **Site information → Blocked requests here → Det
 
 Feria keeps counts in memory for up to 64 recently affected origins per profile. It skips request paths, query strings and individual third-party addresses. Removing regular browsing history or clearing site settings resets the regular profile’s site counts. Changing the list or turning off blocking resets site counts in both profiles. The single total under **Site settings and permissions** continues until the profile closes.
 
+If a page needs a domain blocked by the imported list, select **Allow on this site** beside the matching rule. That exception covers the domain and its subdomains for this site only. Other rules still apply. Use **Block again** to remove the exception. Regular and private tabs keep separate exceptions.
+
 Under **Privacy and security**, choose whether to block [third-party cookies](https://support.google.com/chrome/answer/95647?hl=en&co=GENIE.Platform%3DDesktop). If a sign-in form or embedded player stops working, open **Site information** on the page containing it. Change **Block third-party cookies and cross-site storage** there, then reload. The exception applies to [the top-level origin Qt reports](https://doc.qt.io/qt-6/qwebenginecookiestore-filterrequest.html#firstPartyUrl-var). It can also affect [other embedded storage](https://doc.qt.io/qt-6/qwebenginecookiestore.html#setCookieFilter). The site can still impose its own restrictions.
 
 The reset arrow returns a site to the browser default. Private tabs share their own temporary exceptions. Changing the rule leaves existing cookies in place.
 
 Choose **Site information → Review site cookies** to see counts for the current host in the current regular or private profile. Remove host cookies or explicitly include cookies shared with related hosts. Cookies can apply across ports and schemes. The panel waits for [removal events](https://doc.qt.io/qt-6/qwebenginecookiestore.html) before confirming removals. Sites can set new cookies as you browse.
+
+To find cookies for a site you closed, go to **Settings → Site settings and permissions → Cookies** and search for the domain. Check whether the row covers only this host or also its subdomains before choosing **Remove**. If the set of cookies changes, review it again. A warning stays visible when earlier cookies could be missing, even after a successful removal.
 
 Qt 6.11.1 [doesn’t replay a complete list of previously loaded cookies](https://github.com/qt/qtwebengine/blob/v6.11.1/src/core/net/cookie_monster_delegate_qt.cpp). When a regular Feria profile starts, the browser reads cookie identifiers, paths, domains and security flags from its own store in read-only mode. It skips cookie values. If this information is unavailable, the panel says so. Partitioned cookies may be missing or impossible to target individually. Deleting cookies leaves other storage in place.
 
