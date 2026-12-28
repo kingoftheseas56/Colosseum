@@ -285,8 +285,8 @@ StreamServer::StreamServer(QObject *parent)
 {
 }
 
-StreamServer::StreamServer(quint16 servicePort, QObject *parent)
-    : QObject(parent), m_servicePort(servicePort)
+StreamServer::StreamServer(quint16 servicePort, QObject *parent, const QString &cacheDirectory)
+    : QObject(parent), m_servicePort(servicePort), m_cacheDirectory(cacheDirectory)
 {
     m_nam = new QNetworkAccessManager(this);
 }
@@ -643,8 +643,9 @@ void StreamServer::launchChild()
         return;
     }
 
-    const QString cacheDir =
-        QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/colosseum-stream");
+    const QString cacheDir = m_cacheDirectory.isEmpty()
+        ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/colosseum-stream")
+        : m_cacheDirectory;
     QDir().mkpath(cacheDir);
 
     removeStremioLeftovers(cacheDir);

@@ -69,7 +69,8 @@ def exercise(app, engine, folder):
     print(result.stdout, flush=True)
     cues = re.search(r"Read Along: (\d+) cues", result.stdout)
     if result.returncode or not cues or int(cues[1]) <= 12 or not peer.sent:
-        raise RuntimeError(f"Installed narration failed ({result.returncode}, {peer.sent} bytes): {result.stderr[-1200:]}")
+        raise RuntimeError(f"Installed narration failed ({result.returncode}, {peer.sent} bytes): "
+                           f"{result.stdout[-200:]} {result.stderr[-1200:]}")
     print(f"PASS installed reader received audio from the packaged server ({peer.sent} peer bytes)")
 
 

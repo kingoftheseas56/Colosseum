@@ -44,8 +44,9 @@ class StreamServer : public QObject
 public:
     explicit StreamServer(QObject *parent = nullptr);
 #ifndef COLOSSEUM_ANDROID_NUVIO_BACKEND
-    // Tests: use the engine already listening on this port instead of launching one.
-    StreamServer(quint16 servicePort, QObject *parent);
+    // Tests can attach to a listening port or launch the packaged engine
+    // in a disposable cache without touching an existing user's streams.
+    StreamServer(quint16 servicePort, QObject *parent, const QString &cacheDirectory = {});
     // Available only while delivering streamReady for this exact video.
     Q_INVOKABLE QVariantList bundledSubtitles(const QString &videoUrl) const;
 #endif
@@ -210,6 +211,7 @@ private:
     quint64 m_playGeneration = 0;
     quint64 m_fetchGeneration = 0;
     quint16 m_servicePort = 0;
+    const QString m_cacheDirectory;
 
     QProcess *m_proc = nullptr;
     QNetworkAccessManager *m_nam = nullptr;

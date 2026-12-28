@@ -182,9 +182,9 @@ void installPlutoPaper(QQmlEngine &);
 #include "anime/AnimeOrderService.h"
 #include "reader2/Reader2Bridge.h"
 #include "comicreader/ComicReaderCore.h"
+#include <QTemporaryDir>
 #ifdef COLOSSEUM_CINEMATIC
 #include "comicreader/CinematicReader.h"
-#include <QTemporaryDir>
 #endif
 #include "comicreader/ComicReaderProvider.h"
 #include "engine/ComicCoverProvider.h"
@@ -604,7 +604,11 @@ int main(int argc, char *argv[]) {
 #else
         const auto tracker = QStringLiteral("udp://127.0.0.1:%1/announce").arg(port);
 #endif
-        StreamServer stream;
+        // The ZIP and the mounted DMG are tested on the same machine. Each
+        // installation must fetch the recording from its own test peer.
+        QTemporaryDir checkCache;
+        if (!checkCache.isValid()) return 2;
+        StreamServer stream(0, nullptr, checkCache.path());
         AudiobookStream recordings(&stream, QStringLiteral(":/check/recordings.json"));
         LiveNarration live(&app);
         int words = 0;
