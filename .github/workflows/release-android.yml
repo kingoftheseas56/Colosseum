@@ -1,0 +1,142 @@
+name: Android ARM64 release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version declared by native/CMakeLists.txt
+        type: string
+        required: true
+      version_code:
+        description: Production Android version code
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  QT_VERSION: "6.11.1"
+  COLOSSEUM_ANDROID_QT_ARCHS: android_arm64_v8a
+  COLOSSEUM_ANDROID_TOOLCHAIN: ${{ github.workspace }}/../colosseum-android
+  COLOSSEUM_ANDROID_DEPS: ${{ github.workspace }}/../colosseum-android-deps
+  JOBS: "3"
+  VERSION: ${{ inputs.version }}
+  VERSION_CODE: ${{ inputs.version_code }}
+
+jobs:
+  arm64:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 260
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Check candidate identity and host tools
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]
+          grep -F "project(colosseum VERSION $VERSION " native/CMakeLists.txt
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build binutils patch perl make \
+            libegl1 libgl1 libxkbcommon0 libfontconfig1 libx11-6 libdbus-1-3 libglib2.0-0t64
+          df -h "$GITHUB_WORKSPACE"
+      - name: Normalize dependency paths
+        id: paths
+        run: bash scripts/android/prepare_cache_paths.sh
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.paths.outputs.toolchain }}/Qt
+          key: release-android-arm64-${{ hashFiles('scripts/android/install_toolchain.sh') }}
+      - name: Prepare Qt, SDK and NDK
+        run: scripts/android/install_toolchain.sh
+      - name: Prepare arm64-v8a dependencies
+        uses: ./.github/actions/android-dependencies
+        with:
+          abi: arm64-v8a
+          deps: ${{ steps.paths.outputs.deps }}
+      - name: Prepare native EPUB and live narration
+        run: |
+          source "$COLOSSEUM_ANDROID_TOOLCHAIN/env.sh"
+          bash native/reader4/prepare-android.sh "$RUNNER_TEMP/reader"
+      - name: Prepare the pinned Android playback backend
+        run: |
+          set -euo pipefail
+          source "$COLOSSEUM_ANDROID_TOOLCHAIN/env.sh"
+          donor="$RUNNER_TEMP/nuvio-engine"
+          git -c core.autocrlf=false clone --depth 1 --branch v0.1.5 https://github.com/NuvioMedia/nuvio-engine.git "$donor"
+          test "$(git -C "$donor" rev-parse HEAD)" = "99a18601fa12858cc8c62576dc72b87edbd81b9a"
+          git -C "$donor" apply --index --binary "$GITHUB_WORKSPACE/native/third_party/nuvio-engine/patches/0001-android-hardening.patch"
+          python scripts/android/prepare_nuvio_engine.py --source "$donor" --verify-only
+          # Limit a temporary copy of the donor's OpenSSL recipe to this ABI.
+          sed -e 's/^abis=(armeabi-v7a arm64-v8a x86 x86_64)/abis=(arm64-v8a)/' \
+              -e 's/^targets=(android-arm android-arm64 android-x86 android-x86_64)/targets=(android-arm64)/' \
+              "$donor/scripts/build-android-openssl.sh" > "$RUNNER_TEMP/openssl.sh"
+          grep -F 'abis=(arm64-v8a)' "$RUNNER_TEMP/openssl.sh"
+          NUVIO_BUILD_JOBS="$JOBS" bash "$RUNNER_TEMP/openssl.sh" "$ANDROID_NDK_ROOT" "$RUNNER_TEMP/nuvio-openssl"
+          python scripts/android/prepare_nuvio_engine.py --source "$donor" --ndk "$ANDROID_NDK_ROOT" \
+            --abi arm64-v8a --api 28 --openssl-prefix "$RUNNER_TEMP/nuvio-openssl/install/arm64-v8a" \
+            --prefix "$RUNNER_TEMP/nuvio-engine-prefix"
+      - name: Build unsigned production APK
+        env:
+          COLOSSEUM_TMDB_KEY: ${{ secrets.COLOSSEUM_TMDB_KEY }}
+        run: |
+          set -euo pipefail
+          source "$COLOSSEUM_ANDROID_TOOLCHAIN/env.sh"
+          test -n "$COLOSSEUM_TMDB_KEY"
+          reader="$RUNNER_TEMP/reader"
+          deps="$COLOSSEUM_ANDROID_DEPS/arm64-v8a"
+          build="$RUNNER_TEMP/app"
+          "$COLOSSEUM_ANDROID_TOOLCHAIN/Qt/$QT_VERSION/android_arm64_v8a/bin/qt-cmake" -S native -B "$build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH="$COLOSSEUM_QT_HOST_ROOT" \
+            -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
+            -DCMAKE_PREFIX_PATH="$deps" -DCMAKE_FIND_ROOT_PATH="$deps" -DBoost_ROOT="$deps" \
+            -DOPENSSL_ROOT_DIR="$deps" -DOPENSSL_USE_STATIC_LIBS=ON \
+            -DOPENSSL_INCLUDE_DIR="$deps/include" -DOPENSSL_SSL_LIBRARY="$deps/lib/libssl.a" \
+            -DOPENSSL_CRYPTO_LIBRARY="$deps/lib/libcrypto.a" -DCOLOSSEUM_NO_COMPILER_CACHE=ON \
+            -DBUILD_TESTING=OFF -DCOLOSSEUM_UPDATE_TESTING=OFF -DCOLOSSEUM_NO_ACCOUNT_EDITION=OFF \
+            -DQT_ANDROID_DEPLOYMENT_TYPE=RELEASE -DQT_ANDROID_SIGN_APK=OFF \
+            -DCOLOSSEUM_ANDROID_APPLICATION_ID=world.getcolosseum.app -DCOLOSSEUM_ANDROID_APP_NAME=Colosseum \
+            -DCOLOSSEUM_ANDROID_VERSION_NAME="$VERSION" -DCOLOSSEUM_ANDROID_VERSION_CODE="$VERSION_CODE" \
+            -DCOLOSSEUM_CONTENT_API_URL=https://colosseum-content-api.colosseum-watchparty-relay.workers.dev \
+            -DCOLOSSEUM_ACCOUNT_SERVICE_URL=https://colosseum-account-service.onrender.com \
+            -DCOLOSSEUM_ENABLE_VINYL_QUALIFICATION=OFF -DCOLOSSEUM_ENABLE_VINYL_TEST_FIXTURES=OFF \
+            -DCOLOSSEUM_VINYL_IN_APP=ON -DCOLOSSEUM_FERIA_IN_APP=OFF -DCOLOSSEUM_ANDROID_QML_HOT_RELOAD=OFF \
+            -DCOLOSSEUM_ANDROID_NUVIO_BACKEND=ON -DCOLOSSEUM_NUVIO_ANDROID=ON -DCOLOSSEUM_NUVIO_ANDROID_PROOF=OFF \
+            -DCOLOSSEUM_ANDROID_READALONG_DIR="$reader/readalong" -DCOLOSSEUM_PLUTOBOOK_BUILD="$reader/build" \
+            -DCOLOSSEUM_PLUTOBOOK_SOURCE="$reader/pb" -DCOLOSSEUM_WORDNET_DIR="$reader" \
+            -DCOLOSSEUM_NUVIO_ENGINE_PREFIX="$RUNNER_TEMP/nuvio-engine-prefix"
+          unset COLOSSEUM_TMDB_KEY
+          grep -Fx 'COLOSSEUM_FERIA_IN_APP:BOOL=OFF' "$build/CMakeCache.txt"
+          cmake --build "$build" --target apk --parallel "$JOBS"
+      - name: Verify package identity, native engine, QML and Vinyl
+        run: |
+          source "$COLOSSEUM_ANDROID_TOOLCHAIN/env.sh"
+          mkdir out
+          apk="out/Colosseum-Android-$VERSION-arm64-v8a-unsigned.apk"
+          cp "$RUNNER_TEMP"/app/android-build/build/outputs/apk/release/*.apk "$apk"
+          tools="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          "$tools/aapt" dump badging "$apk" > out/badging.txt
+          if grep -q '^application-debuggable' out/badging.txt; then exit 1; fi
+          python scripts/android/qualify_apk.py identity --aapt-output out/badging.txt \
+            --package world.getcolosseum.app --version-name "$VERSION" --version-code "$VERSION_CODE" --output out/identity.json
+          python scripts/android/qualify_apk.py inspect --apk "$apk" --require-unsigned --require-stripped-app-libs \
+            --engine-library "$RUNNER_TEMP/nuvio-engine-prefix/android/arm64-v8a/lib/libnuvio_engine.so" --output out/inspect.json
+          python scripts/android/verify_vinyl_runtime.py "$apk"
+          python tests/verify_android_apk_runtime_bundle.py "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          sha256sum "$apk" > out/sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Colosseum-Android-${{ inputs.version }}-arm64-unsigned
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
