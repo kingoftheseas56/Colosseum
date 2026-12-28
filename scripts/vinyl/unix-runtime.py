@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from urllib.request import urlopen
 
 
@@ -144,19 +145,29 @@ def verify_package(vinyl, catalogue):
         {"operation": "browseCatalogue", "value": "songs", "catalogueSource": "vinyl", "list": "popular"},
         {"operation": "browseCatalogue", "value": "songs", "catalogueSource": "lastfm", "list": "chill"},
     ]
-    result = subprocess.run([runtime / "bin/python3", "-I", "-B", helper, "--serve"],
-                            input="".join(json.dumps(query) + "\n" for query in queries),
-                            text=True, capture_output=True, cwd=tempfile.gettempdir(),
-                            env=runtime_env(), check=True, timeout=75)
-    replies = [json.loads(line) for line in result.stdout.splitlines()]
-    if len(replies) != len(queries):
-        raise ValueError("Packaged Vinyl helper did not answer all catalogue requests")
+
+    def request(batch):
+        result = subprocess.run([runtime / "bin/python3", "-I", "-B", helper, "--serve"],
+                                input="".join(json.dumps(query) + "\n" for query in batch),
+                                text=True, capture_output=True, cwd=tempfile.gettempdir(),
+                                env=runtime_env(), check=True, timeout=75)
+        replies = [json.loads(line) for line in result.stdout.splitlines()]
+        if len(replies) != len(batch):
+            raise ValueError("Packaged Vinyl helper did not answer all catalogue requests")
+        return replies
+
     expected = [("youtube-music", ("artists", "albums")), ("vinyl", ("items",)),
                 ("vinyl", ("items",)), ("listenbrainz", ("items",))]
-    for query, reply, (source, fields) in zip(queries, replies, expected):
+    for query, reply, (source, fields) in zip(queries, request(queries), expected):
+        name = query.get("list", query["operation"])
+        for delay in (3, 8):
+            if reply.get("ok") is not False or reply.get("errorCode") not in ("timeout", "unavailable"):
+                break
+            print(f"Vinyl {name} reported {reply['errorCode']}. Retrying in {delay}s.", flush=True)
+            time.sleep(delay)
+            reply, = request([query])
         data = reply.get("data") or {}
         if not reply.get("ok") or data.get("source") != source or not all(data.get(field) for field in fields):
-            name = query.get("list", query["operation"])
             raise ValueError(f"Packaged Vinyl {name} did not return live catalogue cards: {reply.get('error')}")
     print("VINYL_CATALOGUE_OK live search, weekly chart, Popular and an Explore mood")
 

@@ -1,9 +1,11 @@
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("linux_assemble", ROOT / "tools/linux-release/assemble.py")
@@ -15,9 +17,41 @@ DEB_SPEC.loader.exec_module(deb)
 SMOKE_SPEC = importlib.util.spec_from_file_location("linux_smoke", ROOT / "tools/linux-release/smoke_installed.py")
 smoke = importlib.util.module_from_spec(SMOKE_SPEC)
 SMOKE_SPEC.loader.exec_module(smoke)
+VINYL_SPEC = importlib.util.spec_from_file_location("vinyl_unix", ROOT / "scripts/vinyl/unix-runtime.py")
+vinyl = importlib.util.module_from_spec(VINYL_SPEC)
+VINYL_SPEC.loader.exec_module(vinyl)
 
 
 class LinuxReleasePolicyTests(unittest.TestCase):
+    def test_offline_playback_runs_even_if_the_live_catalogue_fails(self):
+        workflow = (ROOT / ".github/workflows/release-linux-deb.yml").read_text()
+        playback = workflow.split("- name: Play a checked-in local fixture", 1)[1].split("- name:", 1)[0]
+        self.assertIn("!cancelled() && steps.install.outcome == 'success'", playback)
+
+    def test_live_catalogue_retries_only_transient_failures_and_still_requires_cards(self):
+        search = {"ok": True, "data": {"source": "youtube-music", "artists": [1], "albums": [1]}}
+        chart = {"ok": True, "data": {"source": "vinyl", "items": [1]}}
+        mood = {"ok": True, "data": {"source": "listenbrainz", "items": [1]}}
+        timeout = {"ok": False, "errorCode": "timeout"}
+        offline = {"ok": False, "errorCode": "unavailable"}
+        invalid = {"ok": False, "errorCode": "invalid_response"}
+        empty = {"ok": True, "data": {"source": "listenbrainz", "items": []}}
+        for responses, success in (([timeout, mood], True), ([offline, timeout, timeout], False),
+                                   ([invalid], False), ([timeout, empty], False)):
+            with self.subTest(responses=responses), patch.object(vinyl, "verify_runtime"), \
+                    patch.object(vinyl.time, "sleep"), patch.object(vinyl.subprocess, "run") as run:
+                batches = [[search, chart, chart, responses[0]]] + [[reply] for reply in responses[1:]]
+                run.side_effect = [vinyl.subprocess.CompletedProcess([], 0, stdout="\n".join(map(json.dumps, batch)))
+                                   for batch in batches]
+                if success:
+                    vinyl.verify_package(ROOT / "scripts/vinyl", True)
+                else:
+                    with self.assertRaisesRegex(ValueError, "chill"):
+                        vinyl.verify_package(ROOT / "scripts/vinyl", True)
+                self.assertEqual(run.call_count, len(responses))
+                for retry in run.call_args_list[1:]:
+                    self.assertEqual(json.loads(retry.kwargs["input"])["list"], "chill")
+
     def test_deb_command_uses_uniform_xz_level_six(self):
         self.assertEqual(deb.deb_build_command(Path("payload"), Path("candidate.deb")),
                          ["dpkg-deb", "--root-owner-group", "-Zxz", "-z6",

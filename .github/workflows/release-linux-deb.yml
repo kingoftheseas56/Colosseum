@@ -317,6 +317,7 @@ jobs:
             > /tmp/installed-receipts/vinyl-catalogue.log 2>&1 || { cat /tmp/installed-receipts/vinyl-catalogue.log; exit 1; }
           cat /tmp/installed-receipts/vinyl-catalogue.log
       - name: Play a checked-in local fixture through installed Player 1
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           # Minimal containers may make checkout fall back to a source archive.
           # Restore export-ignored capture media and verify its pinned digest.
