@@ -1,6 +1,6 @@
 {
   "id": "colosseum.well.tankoyomi",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "name": "Tankoyomi",
   "description": "Language-aware manga chapter source router for Tankoban Chapter Mode.",
   "type": "tankoyomi",
@@ -65,10 +65,32 @@
           "pageAccessPolicy": "public-https"
         },
         {
+          "id": "mangaoni",
+          "name": "MangaOni",
+          "entry": "languages/es/mangaoni.js",
+          "priority": 2,
+          "enabled": true,
+          "allowedHosts": [
+            "manga-oni.com"
+          ],
+          "pageAccessPolicy": "public-https"
+        },
+        {
+          "id": "lectortmo",
+          "name": "LectorTMO",
+          "entry": "languages/es/lectortmo.js",
+          "priority": 3,
+          "enabled": false,
+          "allowedHosts": [
+            "lectortmo.vip"
+          ],
+          "pageAccessPolicy": "public-https"
+        },
+        {
           "id": "niadd",
           "name": "NiAdd",
           "entry": "languages/es/niadd.js",
-          "priority": 2,
+          "priority": 4,
           "enabled": true,
           "allowedHosts": [
             "es.niadd.com"
@@ -79,7 +101,7 @@
           "id": "mangasin",
           "name": "MangaSin",
           "entry": "languages/es/mangasin.js",
-          "priority": 3,
+          "priority": 5,
           "enabled": false,
           "allowedHosts": [
             "m440.in"
@@ -97,10 +119,21 @@
       ],
       "providers": [
         {
+          "id": "manga-livre-blog",
+          "name": "Manga Livre Blog",
+          "entry": "languages/pt/manga-livre-blog.js",
+          "priority": 1,
+          "enabled": true,
+          "allowedHosts": [
+            "mangalivre.blog"
+          ],
+          "pageAccessPolicy": "public-https"
+        },
+        {
           "id": "taiyo",
           "name": "Taiyō",
           "entry": "languages/pt/taiyo.js",
-          "priority": 1,
+          "priority": 2,
           "enabled": true,
           "allowedHosts": [
             "taiyo.moe",
@@ -112,7 +145,7 @@
           "id": "manga-online",
           "name": "Manga Online",
           "entry": "languages/pt/manga-online.js",
-          "priority": 2,
+          "priority": 3,
           "enabled": true,
           "allowedHosts": [
             "mangaonline.green",
@@ -124,7 +157,7 @@
           "id": "manga-night",
           "name": "Manga Night",
           "entry": "languages/pt/manga-night.js",
-          "priority": 3,
+          "priority": 4,
           "enabled": true,
           "allowedHosts": [
             "www.manganight.com.br",
@@ -181,6 +214,24 @@
           "enabled": true,
           "allowedHosts": [
             "mangamoins.com"
+          ],
+          "pageAccessPolicy": "public-https"
+        }
+      ]
+    },
+    {
+      "code": "it",
+      "label": "Italiano",
+      "countryCode": "IT",
+      "providers": [
+        {
+          "id": "mangaworld",
+          "name": "MangaWorld",
+          "entry": "languages/it/mangaworld.js",
+          "priority": 1,
+          "enabled": true,
+          "allowedHosts": [
+            "mangaworld.me"
           ],
           "pageAccessPolicy": "public-https"
         }

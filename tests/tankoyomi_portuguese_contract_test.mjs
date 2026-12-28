@@ -5,6 +5,7 @@ const service = fs.readFileSync('native/engine/TankoyomiChapterService.cpp', 'ut
 const registry = fs.readFileSync('native/engine/TankoyomiProviderRegistry.cpp', 'utf8');
 const cmake = fs.readFileSync('native/CMakeLists.txt', 'utf8');
 const providers = [
+  ['manga-livre-blog', 'extensions/tankoyomi/languages/pt/manga-livre-blog.js'],
   ['taiyo', 'extensions/tankoyomi/languages/pt/taiyo.js'],
   ['manga-night', 'extensions/tankoyomi/languages/pt/manga-night.js'],
   ['manga-online', 'extensions/tankoyomi/languages/pt/manga-online.js']
@@ -23,8 +24,8 @@ for (const [id, path] of providers) {
   check(!src.includes('fetch('), `${id} uses the scoped Tankoyomi network context`);
 }
 const pt = (manifest.languages || []).find(x => x.code === 'pt') || {};
-check((pt.providers || []).map(x => x.id).join(',') === 'taiyo,manga-online,manga-night',
-  'PT provider priority is Taiyo -> Manga Online -> Manga Night');
+check((pt.providers || []).map(x => x.id).join(',') === 'manga-livre-blog,taiyo,manga-online,manga-night',
+  'PT provider priority is Manga Livre Blog -> Taiyo -> Manga Online -> Manga Night');
 check((pt.providers || []).every(x => Array.isArray(x.allowedHosts) && x.allowedHosts.length > 0),
   'every PT provider declares its network capability allowlist');
 check(cmake.includes('GLOB_RECURSE TANKOYOMI_RESOURCE_FILES CONFIGURE_DEPENDS'),

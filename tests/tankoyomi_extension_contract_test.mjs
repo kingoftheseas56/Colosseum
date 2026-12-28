@@ -21,8 +21,8 @@ check(manifest.id === 'colosseum.well.tankoyomi', 'stable extension id');
 check(manifest.defaultLanguage === 'en', 'English is the default language');
 check(manifest.fallbackPolicy === 'same-language-only', 'never silently crosses languages');
 const languages = manifest.languages || [];
-check(languages.map(x => x.code).join(',') === 'en,es,pt,fr', 'language order is English, Spanish, Portuguese, then French');
-check(languages.map(x => x.label).join('|') === 'English|Espa\u00f1ol|Portugu\u00eas (Brasil)|Fran\u00e7ais',
+check(languages.map(x => x.code).join(',') === 'en,es,pt,fr,it', 'language order is English, Spanish, Portuguese, French, then Italian');
+check(languages.map(x => x.label).join('|') === 'English|Espa\u00f1ol|Portugu\u00eas (Brasil)|Fran\u00e7ais|Italiano',
   'language labels preserve their intended UTF-8 text');
 
 const en = languages.find(x => x.code === 'en') || {};
@@ -31,15 +31,15 @@ const pt = languages.find(x => x.code === 'pt') || {};
 const fr = languages.find(x => x.code === 'fr') || {};
 check((en.providers || []).map(x => x.id).join(',') === 'weebcentral',
   'English routes only to WeebCentral');
-check((es.providers || []).map(x => x.id).join(',') === 'zonatmo,niadd,mangasin',
-  'Spanish inventory keeps ZonaTMO and NiAdd before the MangaSin addon');
-check((es.providers || []).filter(x => x.enabled === false).map(x => x.id).join(',') === 'mangasin',
-  'MangaSin remains disabled by default until user opt-in');
+check((es.providers || []).map(x => x.id).join(',') === 'zonatmo,mangaoni,lectortmo,niadd,mangasin',
+  'Spanish inventory keeps the open Spanish sources before the MangaSin addon');
+check((es.providers || []).filter(x => x.enabled === false).map(x => x.id).join(',') === 'lectortmo,mangasin',
+  'LectorTMO and MangaSin remain disabled by default until user opt-in');
 check(!(es.providers || []).some(x => x.id === 'lectorxd'),
   'LectorXD stays parked outside the Spanish production inventory');
-check((pt.providers || []).map(x => x.id).join(',') === 'taiyo,manga-online,manga-night',
-  'Portuguese routes Taiyo, Manga Online, then Manga Night');
-check((pt.providers || [])[0]?.name === 'Taiy\u014d', 'Taiyo display name preserves its intended UTF-8 text');
+check((pt.providers || []).map(x => x.id).join(',') === 'manga-livre-blog,taiyo,manga-online,manga-night',
+  'Portuguese routes Manga Livre Blog, Taiyo, Manga Online, then Manga Night');
+check((pt.providers || []).find(x => x.id === 'taiyo')?.name === 'Taiy\u014d', 'Taiyo display name preserves its intended UTF-8 text');
 check((fr.providers || []).map(x => x.id).join(',') === 'sushiscan-fr,lelscan-vf,lelmanga,mangamoins',
   'French routes SushiScan, Lelscan-VF, Lelmanga, then MangaMoins');
 
@@ -78,11 +78,11 @@ if (fs.existsSync(`${root}/tankoyomi.js`)) {
   check(router.resolveLanguage(manifest, 'de') === null, 'explicit unsupported language resolves to nothing');
   check(router.resolveLanguage(manifest, 'xx-XX') === null, 'unknown regional language resolves to nothing');
   check(router.providersForLanguage(manifest, 'de').length === 0, 'unsupported language never crosses to English providers');
-  check(router.providersForLanguage(manifest, 'es').map(x => x.id).join(',') === 'zonatmo,niadd',
+  check(router.providersForLanguage(manifest, 'es').map(x => x.id).join(',') === 'zonatmo,mangaoni,niadd',
     'normal Spanish ladder preserves enabled-provider priority');
   check(router.providerEntry(manifest, 'es', 'mangasin') === null,
     'disabled MangaSin does not enter the normal provider ladder before user opt-in');
-  check(router.providersForLanguage(manifest, 'pt-BR').map(x => x.id).join(',') === 'taiyo,manga-online,manga-night',
+  check(router.providersForLanguage(manifest, 'pt-BR').map(x => x.id).join(',') === 'manga-livre-blog,taiyo,manga-online,manga-night',
     'router preserves Portuguese provider priority');
 }
 
