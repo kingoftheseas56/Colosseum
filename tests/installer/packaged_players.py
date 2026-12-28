@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import time
 import zipfile
 
@@ -63,6 +64,19 @@ def exercise_players(call, stage):
         response = call('ping', {'grab': {'target': 'window'}})
         shutil.copyfile(response['grabPath'], stage / f'cinematic-{label}.png')
 
+    def activate_button(name):
+        control = wait_for(call, name, ready_to_click)
+        if sys.platform != 'darwin':
+            click_control(call, name, control)
+            return
+        # The hosted Mac can acknowledge a synthesized click without delivering
+        # it to the player. Use the visible button's own keyboard action.
+        children = call('dump-ui', {'root': name, 'maxDepth': 1})['items']
+        action, = (child for child in children if child['visible'] and 'KeyboardAction' in child['class'])
+        focus(action['handle'])
+        state(action['handle'], ['activeFocus'], lambda s: s['activeFocus'], timeout=3)
+        key('Return')
+
     def recent(row):
         # The disclosure arrow is optional. Use the dock action's keyboard menu on all desktops.
         if not ready_to_click(query(call, 'dockShortcut_media')):
@@ -122,8 +136,10 @@ def exercise_players(call, stage):
     full = state('player', video, lambda s: s['playerReady'] and s['playbackStarted'] and not s['pipMode'])
     if (full['decodedWidth'], full['decodedHeight']) != (1280, 720):
         raise RuntimeError(f'Unexpected fixture dimensions: {full}')
-    button = 'playerPipButton'
-    click_control(call, button, wait_for(call, button, ready_to_click))
+    if sys.platform == 'darwin':
+        frame('video-start')
+    activate_button('playerPipButton')
+    state('player', video, lambda s: s['pipMode'], timeout=6)
     wait_for(call, 'playerPipOverlay', ready_to_click)
     mini = state('player', video, lambda s: s['pipMode'] and s['playerReady'])
     moving = state('player', video, lambda s: s['pipMode'] and s['playerReady']
@@ -142,7 +158,7 @@ def exercise_players(call, stage):
     controls = call('dump-ui', {'root': overlay, 'maxDepth': 1})['items']
     close, = (item for item in controls if 'RoundButton' in item['class'] and item['visible']
               and call('qml-get', {'object': item['handle'], 'props': ['actionLabel']})['props']['actionLabel'] == 'Close')
-    click_control(call, close['handle'], query(call, close['handle']))
+    activate_button(close['handle'])
     wait_for(call, 'player', lambda s: not s.get('visible'), timeout=10)
     print('PASS installed mini player closed')
     return dict(reader=opened, playing=playing, paused=paused, advanced=advanced, resumed=resumed,
