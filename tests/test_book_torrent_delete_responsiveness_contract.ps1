@@ -6,8 +6,11 @@ $header = Get-Content (Join-Path $PSScriptRoot '..\native\torrent\BookTorrentDow
 if ($source -notmatch 'QFutureWatcher<bool>') {
     throw 'Book torrent deletion must publish an asynchronous result.'
 }
-if ($source -notmatch 'QtConcurrent::run\(\[path\]') {
+if ($source -notmatch 'QtConcurrent::run\(\[path, file\]\(\)\s*\{[^}]*QDir\(path\)\.removeRecursively\(\)') {
     throw 'Book torrent recursive deletion must run on the worker pool.'
+}
+if ($source -notmatch 'startPayload\(job\);[ \t]*(?://[^\r\n]*)?\s*\}\s*void BookTorrentDownloader::startPayload') {
+    throw 'Metadata handling must return immediately after startPayload can delete the job on a failed reservation.'
 }
 if ($source -match 'QDir\(dirFor\(h\)\)\.removeRecursively\(\)') {
     throw 'Book torrent deletion must not recurse on the owner thread.'

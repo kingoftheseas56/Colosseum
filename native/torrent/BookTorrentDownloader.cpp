@@ -153,9 +153,9 @@ void BookTorrentDownloader::applyMetadata(Job* job, const QJsonArray& files)
     for (const auto& m : mfs) if (m.idx == pick.idx) job->totalBytes = m.length;
     job->picked = true;
     m_engine->setFilePriorities(job->infoHash, BookTorrentMagnet::pickToPriorities(pick.idx, mfs.size()));
-    startPayload(job);
     qInfo() << "[BookTorrentDownloader]" << job->infoHash << "→ picked" << job->fileName
             << "(" << mfs.size() << "files," << job->totalBytes << "bytes )";
+    startPayload(job); // A failed space reservation can delete the job immediately.
 }
 
 void BookTorrentDownloader::startPayload(Job *job)
