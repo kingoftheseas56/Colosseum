@@ -18058,7 +18058,7 @@
         "path": "qml/Main.qml",
         "anchor": "Qt.createComponent(\"feria/FeriaWorld.qml\", Component.Asynchronous, feriaLayer)",
         "route": "direct",
-        "note": "The shell prepares FeriaWorld on first use and loads it into feriaLayer. Returning from another world can restore a navigation snapshot."
+        "note": "The main Feria tab opens the browser and resumes a regular tab on return. The separate TV probe still exercises provider navigation snapshots."
       },
       "feature_status": "Integrated in master; desktop development/qualification route, release-gated Coming Soon.",
       "related_files": [
@@ -18696,7 +18696,7 @@
         "tests/lanista_scenarios/feria_browser_navigation.json",
         "tests/lanista_scenarios/feria_browser_tools.json",
         "tests/lanista_scenarios/feria_browser_search.json",
-        "tests/lanista_scenarios/feria_browser_services.json"
+        "tests/lanista_scenarios/feria_browser_entry.json"
       ],
       "context": [
         {

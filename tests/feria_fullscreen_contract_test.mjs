@@ -68,7 +68,7 @@ test('cold Feria startup runs only the latest request for this visit and account
         const calls = [];
         const ctx = {
             calls, win: {openYourFeriaPage: tab => calls.push('account-' + tab)},
-            open: true, opening: true, unavailable: false, covered: false, waitingForFeria: null,
+            open: true, opening: true, awaitingBrowser: false, unavailable: false, covered: false, waitingForFeria: null,
             accountCenter: {visible: false}, FeriaAccount: {browserGeneration: 42},
             item: {launchShortcuts: true, requestBrowser: action => calls.push(action)},
             feriaSessionDeck: {item: {}}
@@ -77,6 +77,48 @@ test('cold Feria startup runs only the latest request for this visit and account
         return ctx;
     }
     const ctx = start();
+    for (const action of ['startup', 'private', 'window', 'tab', 'restore']) {
+        const browser = start();
+        browser.awaitingBrowser = true;
+        browser.item.launchShortcuts = false;
+        browser.item.requestBrowser = which => {
+            browser.calls.push(which);
+            browser.awaitingBrowser = which === 'window';
+            return true;
+        };
+        browser.deferFeriaAction('startup');
+        if (action !== 'startup') browser.deferFeriaAction(action);
+        browser.opening = false;
+        browser.finishFeriaOpening();
+        browser.finishFeriaOpening();
+        assert.deepEqual(browser.calls, [action]);
+        assert.equal(browser.open, action !== 'window');
+    }
+    const changed = start();
+    changed.awaitingBrowser = true;
+    changed.deferFeriaAction('startup');
+    changed.FeriaAccount.browserGeneration++;
+    changed.opening = false;
+    changed.finishFeriaOpening();
+    assert.equal(changed.open, false);
+    assert.deepEqual(changed.calls, []);
+    const warm = start();
+    const tasks = new Set();
+    warm.awaitingBrowser = true;
+    warm.opening = false;
+    warm.Qt = {callLater: task => tasks.add(task)};
+    warm.deferFeriaAction('startup');
+    warm.deferFeriaAction('private');
+    warm.covered = true;
+    for (const task of tasks) task();
+    assert.equal(warm.open, false);
+    assert.deepEqual(warm.calls, []);
+    const disabled = start();
+    disabled.awaitingBrowser = true;
+    disabled.FeriaAccount = null;
+    disabled.deferFeriaAction('startup');
+    assert.equal(disabled.launchFailed, true);
+    assert.equal(disabled.waitingForFeria, null);
     ctx.deferFeriaAction('tab');
     ctx.finishFeriaOpening();
     assert.deepEqual(ctx.calls, []);

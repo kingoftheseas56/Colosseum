@@ -1270,18 +1270,22 @@ Item {
             return restoreClosedWindow(latest.windowGroup, window)
         return latest.recordId ? reopenClosedSpace(provider, latest.recordId, window) : ""
     }
-    function launchBrowser() {
+    function launchBrowser(fromWorld) {
         if (!ready || closeQueue.busy || embeddedConsent) return false
         const prefs = accountStore.browserPreferences || {}
         const option = prefs.browserStartup || "blank"
-        if (option === "continue") {
-            // Return to the most recently used regular tab if already open.
+        if (fromWorld || option === "continue") {
+            // Switching worlds parks the main browser. The startup preference
+            // applies only when there is no regular tab left in that browser.
             const running = sessions.browsers().filter(row => row.target.providerId === "browser"
-                && !row.target.privateBrowsing && entries[row.id] && !entries[row.id].closePending)
+                && !row.target.privateBrowsing && entries[row.id] && !entries[row.id].closePending
+                && !entries[row.id].retiring && (!fromWorld || !entries[row.id].hostWindow))
             if (running.length) {
                 running.sort((a,b) => (b.browserUseOrder || 0) - (a.browserUseOrder || 0))
                 return presentTab(running[0].id)
             }
+        }
+        if (option === "continue") {
             if (restoreTabs("browser", true)) return true
         } else if (option === "home" && prefs.homePage && policy.canReloadAutomatically(prefs.homePage)) {
             return !!openWebTab(false, true, prefs.homePage)

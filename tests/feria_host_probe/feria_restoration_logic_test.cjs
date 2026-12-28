@@ -56,12 +56,14 @@ test('browser world parking preserves snapshot and does not restore over active 
 });
 test('browser switch tears down outgoing fullscreen only and preserves both pages',()=>{
  const M=read('qml/Main.qml');let a=0,b=0;
- const old={immersive:true,browser:{fullScreenActive:true,runJavaScript:()=>a++}};
- const next={immersive:true,browser:{fullScreenActive:true,runJavaScript:()=>b++}};
- const c={feriaLayer:{open:true},feriaSessionDeck:{entries:{a:old,b:next},activeEntry:next,activeBrowser:next.browser}};
+ const old={fullSizeHost:true,browser:{fullScreenActive:true,runJavaScript:()=>a++}};
+ const next={fullSizeHost:true,browser:{fullScreenActive:true,runJavaScript:()=>b++}};
+ const c={feriaLayer:{open:true},Sessions:{activeId:'b',get:id=>({id,contentKind:'browser'})},
+  feriaSessionDeck:{entries:{a:old,b:next},activeEntry:next,activeBrowser:next.browser,
+   restoreSession(id){this.entries[id].fullSizeHost=false}}};
  bind(c,M,['teardownSession']);c.teardownSession({id:'a',contentKind:'browser'});
- assert.equal(a,1);assert.equal(b,0);assert.equal(old.immersive,false);assert.equal(next.immersive,true);
- assert.strictEqual(c.feriaSessionDeck.entries.a,old);assert.strictEqual(c.feriaSessionDeck.entries.b,next);assert.equal(c.feriaLayer.open,false);
+ assert.equal(a,1);assert.equal(b,0);assert.equal(old.fullSizeHost,false);assert.equal(next.fullSizeHost,true);
+ assert.strictEqual(c.feriaSessionDeck.entries.a,old);assert.strictEqual(c.feriaSessionDeck.entries.b,next);assert.equal(c.feriaLayer.open,true);
 });
 
 test('input wiring preserves native handlers and passive pointer/wheel delivery',()=>{

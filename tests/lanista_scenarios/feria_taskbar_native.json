@@ -1,6 +1,6 @@
 {
   "name": "feria-taskbar-native",
-  "comment": "Open Feria from the shared selector. Verify services, lenses, search and a public provider landing page. Return to Colosseum with the tab parked.",
+  "comment": "TV prototype only. Run with --qml tests/feria_host_probe/FeriaTvShell.qml. Verify services, lenses, search and a public provider landing page. Return to Colosseum with the tab parked.",
   "steps": [
     {
       "cmd": "ping",

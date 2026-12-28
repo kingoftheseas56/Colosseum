@@ -39,7 +39,6 @@
     "qml/feria/FeriaTabStrip.qml",
     "qml/feria/FeriaTaskManager.qml",
     "qml/feria/FeriaWorld.qml",
-    "qml/feria/PorticoDiscoveryHome.qml",
     "qml/feria/PorticoDiscoveryHostView.qml",
     "native/feria/FeriaReaderVoice.cpp",
     "qml/feria/FeriaReadAloud.qml"
@@ -57,8 +56,9 @@
     {"cmd":"ui-wait-for","label":"Feria has keyboard focus","payload":{"object":"modePillFocus_Feria","prop":"activeFocus","value":true,"timeout_ms":3200},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-keypress","payload":{"key":"Return"},"label":"Open Feria through the world selector","expect":[{"path":"pressed","op":"==","value":"Return"}]},
     {"cmd":"ui-keypress","label":"Request a browser tab immediately after selecting Feria","payload":{"key":"Ctrl+T"},"expect":[{"path":"pressed","op":"==","value":"Ctrl+T"}]},
-    {"cmd":"ui-wait-for","label":"original Feria app is active","payload":{"object":"feriaAppPage","prop":"lifecycleActive","value":true,"timeout_ms":15000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"The world opens the browser directly","payload":{"object":"feriaAppPage","prop":"hostApp","value":"browser","timeout_ms":15000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-wait-for","label":"A new tab accepts an address","payload":{"object":"feriaStartAddress","prop":"activeFocus","value":true,"timeout_ms":12000},"expect":[{"path":"matched","op":"==","value":"true"}]},
+    {"cmd":"ui-wait-for","label":"Exactly one regular browser tab","payload":{"object":"feriaTabStrip","prop":"count","value":1,"timeout_ms":15000},"expect":[{"path":"matched","op":"==","value":"true"}]},
     {"cmd":"ui-text-input","label":"Enter StartAddress","payload":{"target":"feriaStartAddress","text":"{{FERIA_ORIGIN}}/reading"},"expect":[{"path":"typed","op":"==","value":"{{FERIA_ORIGIN}}/reading"}]},
     {"cmd":"ui-keypress","label":"Return","payload":{"key":"Return"},"expect":[{"path":"pressed","op":"==","value":"Return"}]},
     {"cmd":"ui-wait-for","label":"The document supplies its own title","payload":{"object":"feriaBrowserHost","prop":"pageTitle","value":"A walk by the lake","timeout_ms":30000},"expect":[{"path":"matched","op":"==","value":"true"}]},

@@ -8,6 +8,7 @@ import "../../qml" as App
 
 App.Main {
     id: shell
+    feriaTvPreview: true
     property bool smokeCompleted: false
     property int smokeFailures: 0
     property int smokeChecks: 0

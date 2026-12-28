@@ -15,6 +15,7 @@ Item {
     Accessible.role: Accessible.Pane
     Accessible.name: "Feria"
     property bool lifecycleActive: false
+    property bool browserOnly: false
     property var browserDeck: null
     property string hostSessionId: ""
     property bool managedBrowserRoute: false
@@ -57,13 +58,17 @@ Item {
         if (!browserDeck || !browserDeck.ready) {
             setToast("Wait for the browser to finish closing.")
         } else if (action === "restore") {
-            if (!browserDeck.reopenClosedSpace("browser")) setToast("No recently closed browser tabs.")
+            if (browserDeck.reopenClosedSpace("browser")) return true
+            setToast("No recently closed browser tabs.")
+            return browserOnly && !!browserDeck.openWebTab(false, true)
         } else {
-            const opened = action === "startup" ? browserDeck.launchBrowser()
+            const opened = action === "startup" ? browserDeck.launchBrowser(browserOnly)
                 : action === "window" ? browserDeck.openDesktopTab(false)
                 : browserDeck.openWebTab(action === "private", true)
             if (!opened) setToast("The browser couldn’t open. Try again after pending tabs have closed.")
+            return !!opened
         }
+        return false
     }
     function openBrowser(privateMode) { requestBrowser(privateMode ? "private" : "tab") }
     function launchBrowser() { requestBrowser("startup") }
@@ -157,9 +162,10 @@ Item {
     onLifecycleActiveChanged: {
         navigationEpoch++
         navigationSuspended = !lifecycleActive
+        if (browserOnly) return
         if (!lifecycleActive) {
-            homeView.suspendRestoration()
-            seeAllView.cancelRestoration()
+            homeView?.suspendRestoration()
+            seeAllView?.cancelRestoration()
         }
         if (!lifecycleActive && accountStore) accountStore.endVisit()
         if (lifecycleActive && liveDiscovery && !discoveryStarted) {
@@ -167,8 +173,8 @@ Item {
             discovery.refresh()
         }
         if (lifecycleActive) {
-            homeView.resumeRestoration()
-            content.forceActiveFocus()
+            homeView?.resumeRestoration()
+            content?.forceActiveFocus()
         }
     }
 
@@ -191,7 +197,7 @@ Item {
     property var activeApps: Data.DEFAULT_APPS.slice()
     property var saved: []
     property string lens: "all"
-    property string viewState: "home"
+    property string viewState: browserOnly ? "host" : "home"
     property string searchReturnState: "home"
     property var seeAllReturnSnapshot: null
     property string seeAllKind: "shelf"
@@ -312,7 +318,7 @@ Item {
         property string catalogueRegion: "United States"
     }
     Timer { id: toastTimer; interval: 2200; onTriggered: shell.toast = "" }
-    Timer { id: clockTimer; interval: 1000; repeat: true; running: true; onTriggered: shell.clockRevision++ }
+    Timer { id: clockTimer; interval: 1000; repeat: true; running: !shell.browserOnly; onTriggered: shell.clockRevision++ }
     property int clockRevision: 0
     property alias keyboardTarget: content
 
@@ -321,7 +327,7 @@ Item {
     readonly property var appStateBridge: typeof porticoAppState !== "undefined" ? porticoAppState : null
     readonly property var destinationRouter: typeof porticoDestinationRouter !== "undefined" ? porticoDestinationRouter : null
     readonly property var identityBridge: typeof porticoIdentityState !== "undefined" ? porticoIdentityState : null
-    readonly property bool liveDiscovery: discovery !== null && contentStore !== null
+    readonly property bool liveDiscovery: !browserOnly && discovery !== null && contentStore !== null
     onActiveAppsChanged: if (liveDiscovery && appStateBridge) appStateBridge.settingsApps = activeApps
     onLensChanged: {
         navigationEpoch++
@@ -567,6 +573,7 @@ Item {
         }
     }
     function navigationSnapshot() {
+        if (browserOnly) return null
         var safeState = viewState === "host" ? hostReturnState : viewState
         if (["home", "title", "search", "seeAll", "apps"].indexOf(safeState) < 0)
             safeState = "home"
@@ -754,9 +761,10 @@ Item {
             if (hostView.cancelServiceEditing()) return
             if (hostView.optionsOpen) { hostView.focusApp(); return }
             if (hostSessionId.length > 0) {
-                browserParkRequested(true)
+                browserParkRequested(!browserOnly)
                 return
             }
+            if (browserOnly) { homeRequested(); return }
             viewState = hostReturnState
         }
         else if (viewState === "title") {
@@ -899,8 +907,9 @@ Item {
         target: shell.accountStore
         function onProfileChanged() {
             shell.navigationEpoch++
-            homeView.cancelRestoration()
-            seeAllView.cancelRestoration()
+            if (shell.browserOnly) return
+            homeView?.cancelRestoration()
+            seeAllView?.cancelRestoration()
             shell.viewState = "home"
         }
     }
@@ -944,6 +953,7 @@ Item {
     function clockSuffix() { clockRevision; return Qt.formatTime(new Date(), "AP") }
 
     Component.onCompleted: {
+        if (browserOnly) return
         try {
             if (settings.appsJson) activeApps = JSON.parse(settings.appsJson).filter(function(k) { return Data.P[k] && !Data.P[k].app })
             if (settings.savedJson) {
@@ -1002,6 +1012,14 @@ Item {
         }, Qt.size(shell.width, shell.height))
         }
     }
+
+    // Keep the TV prototype out of the browser's object tree and focus order.
+    readonly property var homeView: tvViews.item?.home
+    readonly property var titleView: tvViews.item?.titleDetails
+    readonly property var seeAllView: tvViews.item?.seeAll
+    readonly property var searchView: tvViews.item?.search
+    readonly property var appsView: tvViews.item?.apps
+    readonly property var accountView: tvViews.item?.account
 
     Item {
         id: content
@@ -1122,96 +1140,110 @@ Item {
                 color: shell.night
                 opacity: 0.38
             }
-            PorticoDiscoveryHome {
-                id: homeView
+            Loader {
+                id: tvViews
+                active: !shell.browserOnly
                 anchors.fill: parent
-                controller: shell
-                visible: shell.viewState === "home" || shell.viewState === "apps"
-            }
-            PorticoDiscoveryTitleView {
-                id: titleView
-                Accessible.role: Accessible.Pane
-                Accessible.name: "Title details"
-                anchors.fill: parent
-                controller: shell
-                visible: shell.viewState === "title"
-            }
-            FeriaSeeAllView {
-                id: seeAllView
-                Accessible.role: Accessible.Pane
-                Accessible.name: "All titles"
-                anchors.fill: parent
-                controller: shell
-                visible: shell.viewState === "seeAll"
-            }
-            PorticoDiscoverySearchRedesign {
-                id: searchView
-                Accessible.role: Accessible.Pane
-                Accessible.name: "Search Feria"
-                anchors.fill: parent
-                controller: shell
-                visible: shell.viewState === "search"
-            }
-            PorticoCombinedParityAppsView {
-                id: appsView
-                Accessible.role: Accessible.Pane
-                Accessible.name: "Feria apps"
-                anchors.fill: parent
-                controller: shell
-                visible: shell.viewState === "apps"
-            }
-            PorticoCombinedParityAccountView {
-                id: accountView
-                Accessible.role: Accessible.Pane
-                Accessible.name: "Feria account"
-                anchors.fill: parent
-                controller: shell
-                visible: shell.viewState === "account"
-                enabled: visible
+                onLoaded: if (shell.lifecycleActive && shell.viewState === "home") item.home.resumeRestoration()
+                sourceComponent: Item {
+                    property alias home: homePage
+                    property alias titleDetails: titlePage
+                    property alias seeAll: seeAllPage
+                    property alias search: searchPage
+                    property alias apps: appsPage
+                    property alias account: accountPage
+                    PorticoDiscoveryHome {
+                        id: homePage
+                        anchors.fill: parent
+                        controller: shell
+                        visible: shell.viewState === "home" || shell.viewState === "apps"
+                    }
+                    PorticoDiscoveryTitleView {
+                        id: titlePage
+                        Accessible.role: Accessible.Pane
+                        Accessible.name: "Title details"
+                        anchors.fill: parent
+                        controller: shell
+                        visible: shell.viewState === "title"
+                    }
+                    FeriaSeeAllView {
+                        id: seeAllPage
+                        Accessible.role: Accessible.Pane
+                        Accessible.name: "All titles"
+                        anchors.fill: parent
+                        controller: shell
+                        visible: shell.viewState === "seeAll"
+                    }
+                    PorticoDiscoverySearchRedesign {
+                        id: searchPage
+                        Accessible.role: Accessible.Pane
+                        Accessible.name: "Search Feria"
+                        anchors.fill: parent
+                        controller: shell
+                        visible: shell.viewState === "search"
+                    }
+                    PorticoCombinedParityAppsView {
+                        id: appsPage
+                        Accessible.role: Accessible.Pane
+                        Accessible.name: "Feria apps"
+                        anchors.fill: parent
+                        controller: shell
+                        visible: shell.viewState === "apps"
+                    }
+                    PorticoCombinedParityAccountView {
+                        id: accountPage
+                        Accessible.role: Accessible.Pane
+                        Accessible.name: "Feria account"
+                        anchors.fill: parent
+                        controller: shell
+                        visible: shell.viewState === "account"
+                        enabled: visible
+                    }
+                    PorticoCombinedMast {
+                        id: topbar
+                        Accessible.role: Accessible.ToolBar
+                        Accessible.name: "Feria navigation"
+                        objectName: "feriaMast"
+                        controller: shell
+                        backdrop: shell.backdrop
+                        showLenses: false
+                        visible: !shell.sharedAccount && shell.viewState !== "host" && shell.viewState !== "account"
+                        anchors { left: parent.left; right: parent.right; top: parent.top }
+                        z: 80
+                    }
+                    Colosseum.TopBar {
+                        id: sharedTopbar
+                        Accessible.role: Accessible.ToolBar
+                        Accessible.name: "Feria navigation"
+                        objectName: "feriaWorldTopBar"
+                        backdrop: shell.backdrop
+                        activeMedium: "Feria"
+                        compactBrowserChrome: shell.viewState === "host" && shell.width < 900
+                        backLabel: shell.viewState === "home" ? "Home" : "Feria"
+                        lifecycleActive: shell.lifecycleActive
+                        wallpaperEnabled: false
+                        x: shell.marginX; y: 30
+                        width: parent.width - 2 * shell.marginX
+                        z: 80
+                        visible: shell.sharedAccount && shell.viewState !== "account" && shell.viewState !== "host"
+                        onMediumSelected: (medium) => shell.mediumSelected(medium)
+                        onHomeRequested: {
+                            if (shell.viewState === "home") shell.homeRequested()
+                            else shell.back()
+                        }
+                        onSearchClicked: shell.openSearch("")
+                        onAccountClicked: shell.openAccount()
+                        onFullscreenClicked: shell.fullscreenClicked()
+                        onMinimizeClicked: shell.minimizeClicked()
+                        onPowerClicked: shell.powerClicked()
+                    }
+                }
             }
             PorticoDiscoveryHostView {
                 id: hostView
                 anchors.fill: parent
                 controller: shell
                 visible: shell.viewState === "host"
-            }
-            PorticoCombinedMast {
-                id: topbar
-                Accessible.role: Accessible.ToolBar
-                Accessible.name: "Feria navigation"
-                objectName: "feriaMast"
-                controller: shell
-                backdrop: shell.backdrop
-                showLenses: false
-                visible: !shell.sharedAccount && shell.viewState !== "host" && shell.viewState !== "account"
-                anchors { left: parent.left; right: parent.right; top: parent.top }
-                z: 80
-            }
-            Colosseum.TopBar {
-                id: sharedTopbar
-                Accessible.role: Accessible.ToolBar
-                Accessible.name: "Feria navigation"
-                objectName: "feriaWorldTopBar"
-                backdrop: shell.backdrop
-                activeMedium: "Feria"
-                compactBrowserChrome: shell.viewState === "host" && shell.width < 900
-                backLabel: shell.viewState === "home" ? "Home" : "Feria"
-                lifecycleActive: shell.lifecycleActive
-                wallpaperEnabled: false
-                x: shell.marginX; y: 30
-                width: parent.width - 2 * shell.marginX
-                z: 80
-                visible: shell.sharedAccount && shell.viewState !== "account" && shell.viewState !== "host"
-                onMediumSelected: (medium) => shell.mediumSelected(medium)
-                onHomeRequested: {
-                    if (shell.viewState === "home") shell.homeRequested()
-                    else shell.back()
-                }
-                onSearchClicked: shell.openSearch("")
-                onAccountClicked: shell.openAccount()
-                onFullscreenClicked: shell.fullscreenClicked()
-                onMinimizeClicked: shell.minimizeClicked()
-                onPowerClicked: shell.powerClicked()
             }
             Rectangle {
                 anchors { right: parent.right; top: parent.top; rightMargin: shell.marginX; topMargin: 6.2 * shell.unit }

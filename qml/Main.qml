@@ -194,6 +194,8 @@ Window {
     readonly property QtObject dockVideoRecorder: typeof DockVideoRecorder !== "undefined" ? DockVideoRecorder : null
     readonly property bool feriaComingSoon: !win.feriaAvailable || typeof FeriaLiveEnabled === "undefined" || !FeriaLiveEnabled
     property bool feriaRuntimeReady: false
+    // Only the separate TV prototype shell opts into provider discovery.
+    property bool feriaTvPreview: false
     readonly property alias televisionMode: phoneShell.televisionMode
     readonly property Item tvDockOccluder: televisionMode && taskbar.visible ? taskbar.dockFace : null
     readonly property real tvDockBottomInset: tvDockOccluder ? taskbar.contentBottomInset + 4 : 0
@@ -1882,7 +1884,7 @@ Window {
                     && extensionsLayer.item.requestEscape()) return
             win.closeExtensionsPage(); return
         case "feria":
-            if (feriaLayer.item) feriaLayer.item.back()
+            if (feriaLayer.item && !feriaLayer.awaitingBrowser) feriaLayer.item.back()
             else win.closeFeriaPage()
             return
         case "vault": win.vaultBack(); return
@@ -1995,7 +1997,13 @@ Window {
         homeGlide.toTop()
         win.focusHomePrimary()
     }
-    Shortcut { sequences: quitCommand.sequences; onActivated: quitCommand.invoke("shortcut") }
+    Shortcut {
+        sequences: quitCommand.sequences
+        // Keep the same Quit command in detached browser and inspector windows.
+        context: win.feriaDesktopOwnsShortcuts || feriaSessionDeck.item?.inspector?.active
+            ? Qt.ApplicationShortcut : Qt.WindowShortcut
+        onActivated: quitCommand.invoke("shortcut")
+    }
 
     function focusHomePrimary() {
         if (!page.visible || !page.enabled)
@@ -3497,7 +3505,7 @@ Window {
         }
     }
 
-    // ---- Feria: streaming world, entered from the shared selector ----
+    // ---- Feria: desktop browser, entered from the shared world selector ----
     function openFeriaPage() {
         if (win.guardNamedCollectionsNavigation(function() { win.openFeriaPage() })) return
 
@@ -3516,7 +3524,8 @@ Window {
         setGuiStallContext("browser", "Feria")
         refreshWallpaper()
         taskbar.open = false
-        Qt.callLater(win.restoreFeriaIfReady)
+        if (win.feriaTvPreview) Qt.callLater(win.restoreFeriaIfReady)
+        else if (!win.activeBrowserSessionId.length) feriaLayer.deferFeriaAction("startup")
     }
     function closeFeriaPage() {
         win.parkFeria(false)
@@ -3581,6 +3590,7 @@ Window {
             Qt.callLater(historyStatsLayer.item.takeKeyboardFocus)
     }
     function openYourFeriaPage(section) {
+        if (!win.feriaTvPreview) return
         if (win.guardNamedCollectionsNavigation(function() { win.openYourFeriaPage(section) })) return
 
         if (!win.ensureFeriaRuntime()) return
@@ -5870,7 +5880,7 @@ Window {
         }
         if (rec.contentKind === "browser") {
             if (!win.ensureFeriaRuntime()) return
-            if (!win.activeBrowserSessionId.length) win.browserReturnToFeria = feriaLayer.open
+            if (!win.activeBrowserSessionId.length) win.browserReturnToFeria = win.feriaTvPreview && feriaLayer.open
             win.activeBrowserSessionId = rec.id
             feriaLayer.open = true
             win.currentSurface = "Feria"
@@ -8005,6 +8015,11 @@ Window {
                 if (prev.contentKind !== "music") win.teardownSession(prev)
             }
             var next = Sessions.get(nextId)
+            // An accepted Close removes the record before activeChanged.
+            // There is then no outgoing session for teardownSession to see.
+            if (prevId && win.activeBrowserSessionId === prevId && !prev?.id
+                    && !win.feriaTvPreview && next?.contentKind !== "browser")
+                feriaLayer.open = false
             if (next && next.id) win.activateSession(next)
             else {
                 // no next session: land on the world behind (Windows-like), not always home
@@ -8482,7 +8497,7 @@ Window {
         }
     }
 
-    // ---- Feria: its own native app, entered from the taskbar. ----
+    // ---- Feria shares one browser deck across visits to the world. ----
     Loader {
         id: feriaLayer
         parent: dockScene
@@ -8497,30 +8512,52 @@ Window {
             ? Qt.createComponent("feria/FeriaWorld.qml", Component.Asynchronous, feriaLayer) : null
         property bool open: false
         readonly property bool opening: open && active && (!item || !feriaSessionDeck.item)
-        readonly property bool unavailable: status === Loader.Error || feriaSessionDeck.status === Loader.Error
+        readonly property bool awaitingBrowser: open && !win.feriaTvPreview && !win.activeBrowserSessionId.length
+        property bool launchFailed: false
+        readonly property bool unavailable: launchFailed || status === Loader.Error || feriaSessionDeck.status === Loader.Error
             || prepared?.status === Component.Error || feriaSessionDeck.prepared?.status === Component.Error
         readonly property bool covered: taskbar.open || yourFeriaLayer.active || accountCenter.visible
             || accountFlyout.visible || accountHost.visible || watchPartyJoinSheet.opened || openRecentPanel.visible
         property var waitingForFeria: null
         function deferFeriaAction(action, section) {
-            if (!opening || unavailable || win.applicationQuitPending || typeof FeriaAccount === "undefined") return
+            if (!(opening || awaitingBrowser) || unavailable || win.applicationQuitPending) return
+            if (typeof FeriaAccount === "undefined" || !FeriaAccount) {
+                launchFailed = true
+                return
+            }
             waitingForFeria = {action, section, fromAccount: accountCenter.visible,
                                generation: FeriaAccount.browserGeneration}
+            if (!opening) Qt.callLater(finishFeriaOpening)
         }
         function finishFeriaOpening() {
             if (opening) return
             const pending = waitingForFeria
             waitingForFeria = null
-            if (!pending || !open || !item || !feriaSessionDeck.item || win.applicationQuitPending
-                    || typeof FeriaAccount === "undefined" || pending.generation !== FeriaAccount.browserGeneration) return
+            if (!pending || !open || !item || !feriaSessionDeck.item || win.applicationQuitPending) return
+            if (!FeriaAccount || pending.generation !== FeriaAccount.browserGeneration) {
+                if (awaitingBrowser) open = false
+                return
+            }
             if (pending.action === "account") {
                 if (!pending.fromAccount || accountCenter.visible) win.openYourFeriaPage(pending.section)
+            } else if (awaitingBrowser) {
+                if (covered) { open = false; return }
+                const opened = item.requestBrowser(pending.action)
+                // Ctrl+N and a restored desktop-only session have no embedded page.
+                if (opened && awaitingBrowser) open = false
+                else if (!opened && awaitingBrowser) launchFailed = true
             } else if (!covered && item.launchShortcuts) item.requestBrowser(pending.action)
         }
         onOpeningChanged: if (!opening && waitingForFeria) Qt.callLater(finishFeriaOpening)
-        onCoveredChanged: if (covered && waitingForFeria?.action !== "account") waitingForFeria = null
+        onCoveredChanged: if (covered && waitingForFeria && waitingForFeria.action !== "account") {
+            waitingForFeria = null
+            if (awaitingBrowser) open = false
+        }
         onOpenChanged: {
-            if (!open) waitingForFeria = null
+            if (!open) {
+                waitingForFeria = null
+                launchFailed = false
+            }
             if (open && !win.ensureFeriaRuntime()) {
                 open = false
                 return
@@ -8531,9 +8568,14 @@ Window {
             }
         }
         active: win.feriaAvailable && !win.feriaComingSoon && win.feriaRuntimeReady
-            && (open || accountCenter.visible || (Sessions.revision, Sessions.browsers().length > 0))
-        visible: open && active && !opening
-        sourceComponent: prepared?.status === Component.Ready ? prepared : null
+            && (open || (win.feriaTvPreview && accountCenter.visible) || (Sessions.revision, Sessions.browsers().length > 0))
+        visible: open && active && !opening && !awaitingBrowser
+        // Set the route before construction so a first visit never builds the TV pages.
+        readonly property bool canLoad: active && prepared?.status === Component.Ready
+        onCanLoadChanged: {
+            if (canLoad) setSource("feria/FeriaWorld.qml", {browserOnly: !win.feriaTvPreview, sharedAccount: true})
+            else if (!active) source = ""
+        }
         Binding {
             target: feriaLayer.item
             property: "lifecycleActive"
@@ -8555,7 +8597,6 @@ Window {
         }
         onLoaded: {
             item.backdrop = wall
-            item.sharedAccount = true
             item.browserOpenRequested.connect(function(descriptor, fresh, navigate, siteClickMs) {
                 var id = feriaSessionDeck.open(descriptor, fresh, navigate, siteClickMs)
                 if (!id.length) { item.setToast("Browser session is unavailable for this profile."); return }
@@ -8566,7 +8607,7 @@ Window {
                 })
             })
             item.browserParkRequested.connect(function(returnToFeria) {
-                if (returnToFeria) win.browserReturnToFeria = true
+                if (returnToFeria && win.feriaTvPreview) win.browserReturnToFeria = true
                 Sessions.switchTo("")
             })
             item.browserCloseRequested.connect(win.closeSession)
@@ -8589,7 +8630,7 @@ Window {
             item.accountClicked.connect(function(anchorRight, anchorBottom) {
                 accountFlyout.toggleAt(anchorRight, anchorBottom)
             })
-            Qt.callLater(win.restoreFeriaIfReady)
+            if (win.feriaTvPreview) Qt.callLater(win.restoreFeriaIfReady)
         }
     }
     Connections {
@@ -8605,7 +8646,7 @@ Window {
         parent: dockScene
         anchors.fill: parent
         z: 58
-        active: feriaLayer.opening
+        active: feriaLayer.opening || feriaLayer.awaitingBrowser
         visible: active
         sourceComponent: Rectangle {
             id: opening
@@ -8713,7 +8754,7 @@ Window {
         Binding {
             target: feriaSessionDeck.item
             property: "displayed"
-            value: feriaLayer.open && feriaLayer.item && feriaLayer.item.viewState === "host"
+            value: feriaLayer.visible && feriaLayer.item && feriaLayer.item.viewState === "host"
                 && feriaLayer.item.hostSessionId.length > 0
         }
         Binding {
@@ -9282,10 +9323,10 @@ Window {
         extensionsActive: extensionsLayer.active
         onExtensionsClicked: !extensionsLayer.active ? win.openExtensionsPage() : win.closeExtensionsPage()
         historyStatsActive: historyStatsLayer.active || yourFeriaLayer.active
-        feriaContext: feriaLayer.open
+        feriaContext: win.feriaTvPreview && feriaLayer.open
         feriaBrowserActive: feriaLayer.open && !!feriaSessionDeck.item?.displayed && !yourFeriaLayer.active
         onHistoryStatsClicked: {
-            if (feriaLayer.open) {
+            if (win.feriaTvPreview && feriaLayer.open) {
                 if (yourFeriaLayer.active) win.closeYourFeriaPage()
                 else win.openYourFeriaPage("history")
             } else {
@@ -9712,7 +9753,7 @@ Window {
         onFullscreenRequested: win.toggleFullscreenShell()
         onQuitRequested: win.requestApplicationQuit()
         feriaController: feriaLayer.item
-        feriaEnabled: win.feriaAvailable && !win.feriaComingSoon
+        feriaEnabled: win.feriaAvailable && !win.feriaComingSoon && win.feriaTvPreview
         onFeriaActivityRequested: function(section) { win.openYourFeriaPage(section) }
         controller: typeof AccountController !== "undefined" ? AccountController : null
         recoveryPresenter: typeof AccountRecoveryPresenter !== "undefined" ? AccountRecoveryPresenter : null

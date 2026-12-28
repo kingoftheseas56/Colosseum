@@ -1010,7 +1010,7 @@ Item {
             Colosseum.BackAction {
                 objectName: "feriaBrowserReturn"
                 variant: "immersive"
-                tip: "Back to Feria"
+                tip: controller.browserOnly ? "Back to Colosseum" : "Back to Feria"
                 idleColor: controller.mist
                 hoverColor: controller.ink
                 onTriggered: controller.back()

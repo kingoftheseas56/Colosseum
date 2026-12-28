@@ -1,8 +1,10 @@
 # Feria Plan
 
+**2026-12-28 v1 decision.** The first Feria release is the desktop browser. Select the existing **Feria** tab in Colosseum’s main world selector to open it directly. The TV Web OS, provider home and app manager come later. Keep the existing release and platform gates. Prioritize reliable everyday browsing and add advanced Chrome features over successive releases. This supersedes the earlier mode-first order and separate taskbar launcher in sections 1 and 3.
+
 **2026-12-26 browser parity decision.** Hemanth authorized an isolated worktree to pursue the desktop capabilities of Chrome and other Chromium browsers inside Feria’s Qt WebEngine. Browser fundamentals and built-in tools can now proceed alongside the provider experience. This supersedes the earlier implementation hold for this scope. It leaves release availability, the engine choice and the website notification decision unchanged. See the [desktop browser guide](FERIA_BROWSER.md) for controls and limits.
 
-**Current plan, revised 2026-12-06** (installed by Agent 0 (Claude) after the full Codex archive read). This is the one place for Feria's product decisions; every Feria worker reads it first. Reconciled from the previous consolidated plan, all 21 Codex archive slice reports, the separate sidebar hunt, the 22-site check, the Widevine research and read-only checks of master. See EVIDENCE.md for provenance and CODEX_START_HERE.md for the working order.
+**Earlier plan, revised 2026-12-06** (installed by Agent 0 (Claude) after the full Codex archive read). This is the one place for Feria's product decisions; every Feria worker reads it first. Reconciled from the previous consolidated plan, all 21 Codex archive slice reports, the separate sidebar hunt, the 22-site check, the Widevine research and read-only checks of master. See EVIDENCE.md for provenance and CODEX_START_HERE.md for the working order.
 
 Hemanth's words are quoted. A later dated decision replaces an earlier one; suggestions, prototypes and worker reports do not become decisions or release claims merely by being recorded. Change this document when Hemanth decides otherwise, recording the date. Evidence snapshot: master and locally tracked origin/master e77b53cf4c2a950f80ed73480ac939dfaca1d712, 2026-12-06; no builds or runtime tests in this handoff.
 
@@ -17,12 +19,12 @@ Hemanth's words are quoted. A later dated decision replaces an earlier one; sugg
 
 ## 1. What Feria is
 
-There are two things called Feria (Hemanth, 2026-12-05):
+Earlier distinction, with release order superseded on 2026-12-28 (Hemanth, 2026-12-05):
 
-- **Feria mode** is the near-term product: "my browser-based TV OS, which takes a set of websites and turns them into apps through browser customization ... what Fire Stick, Android TV, and all these things are, we do that through the web approach."
-- **Feria browser** is a long-term ambition, "much like Colosseum OS": a browser people would choose over Chrome (2026-10-09; 2026-12-01: "a browser that is actually better than Chrome").
+- **Feria mode** was the near-term product: "my browser-based TV OS, which takes a set of websites and turns them into apps through browser customization ... what Fire Stick, Android TV, and all these things are, we do that through the web approach."
+- **Feria browser** was a long-term ambition, "much like Colosseum OS": a browser people would choose over Chrome (2026-10-09; 2026-12-01: "a browser that is actually better than Chrome").
 
-Lasting principles:
+Earlier product principles and TV design references follow.
 
 - "We are not creating a browser. but apps with a browser." (2026-08-19)
 - "Feria is our take on TV OS and a legal safe haven alternative to everything we provide in the other worlds." (2026-10-20) Feria is the legal twin of Theatre, Tankoban and Biblio: legal watching, reading and listening. Do not mix licensed acquisition with torrent streaming.
@@ -30,7 +32,7 @@ Lasting principles:
 - "If a provider cannot open inside Feria, it's no longer a provider." (2026-09-25)
 - "Colosseum itself is a TV OS emulator meant to be used with keyboard and mouse ... suited for remotes/joysticks but still primarily a keyboard/mouse experience. Very few layers. Instant clicks." Learn from PlayStation 5 and Xbox, not the "slop" of Fire TV or Google TV; Plasma Bigscreen "is our religion". (2026-09-23)
 - "We are building a chrome-grade browser for Feria. Let's never resort to opening external sites." (2026-10-30) Links that open Windows' default browser today should eventually move into Feria. Do not silently introduce external-browser playback as Feria support.
-- **Functioning mode first, enrichment later.** "if we cover that, we would have a functioning feria, full chrome parity can follow" (2026-10-20); "Not the browser, bro the mode." (2026-11-01). On 2026-10-13 Hemanth wanted the Chrome capabilities and security needed by streaming sites, not every feature for its own sake. Browser fundamentals precede packs. No Chrome extensions: Colosseum writes its own built-in features (2026-12-01).
+- **Earlier mode-first order, superseded for v1.** "if we cover that, we would have a functioning feria, full chrome parity can follow" (2026-10-20); "Not the browser, bro the mode." (2026-11-01). On 2026-10-13 Hemanth wanted the Chrome capabilities and security needed by streaming sites, not every feature for its own sake. Browser fundamentals precede packs. No Chrome extensions: Colosseum writes its own built-in features (2026-12-01).
 - Native Colosseum QML for the interface, C++ for durable shared browser machinery: "rather than porting qt browser code, we just recreate chrome capabilties in c++" (2026-10-09). Reuse existing controls and owners. Do not ship mock HTML as the native app.
 - **Desktop V1, Windows first** (2026-10-26), then qualify Linux and macOS separately. "Feria (and vault) aren't even part of Android's scope and will never be added to android." (2026-10-18). A 2026-11-02 Codex summary of a mobile strategy conversation reports a possible non-video Android Feria if the previous browser work can meaningfully be reused; the actual owner transcript is missing locally. This may revise the permanent wording, not the current desktop-only scope. No Android Feria implementation or release authorized by that summary. Android TV/Fire Stick (2026-11-01) and Colosseum OS are separate long-term projects.
 
@@ -49,8 +51,9 @@ Lasting principles:
 
 ## 3. Where Feria lives in Colosseum
 
-- **Feria is a mode; the taskbar is for the Feria browser.** "feria brwoser, which will come so much later will be taskbar. feria is a mode" (2026-12-06). Do not give Feria mode a taskbar launcher. **Feria sits in the top tabs, after Vinyl**: "yes feria come after vinyl in the top tabs" (2026-12-06). The history below, including the earlier taskbar-icon requests, is **REPLACED** for the mode by this line.
-- History: ~~Feria as the 4th world~~ (2026-09-24, reversed): "not a fan of feria ... as the 4th world, very asymmetrical. Let's make a taskbar icon." 2026-10-02: "it's still supposed to be diffrent from the rest of the app and needs to be launched through the task bar". On 2026-10-04 he briefly reversed this: "I want to promote Feria as an actual world of Colosseum"; integration moved it into the world selector, and the separate launcher was removed. The present consolidated plan returns to the taskbar direction; the later Dock-shortcut direction below supports app identity, but does not itself prove the exact launcher slot. Do not mistake the old implementation or temporary release pill for a new owner decision; confirm placement before changing the shell.
+- **Desktop v1** opens the browser from the main Feria tab. The taskbar can still hold live sessions. There is no separate browser launcher.
+- **Superseded placement from 2026-12-06.** **Feria is a mode; the taskbar is for the Feria browser.** "feria brwoser, which will come so much later will be taskbar. feria is a mode" (2026-12-06). Do not give Feria mode a taskbar launcher. **Feria sits in the top tabs, after Vinyl**: "yes feria come after vinyl in the top tabs" (2026-12-06). The history below, including the earlier taskbar-icon requests, is **REPLACED** for the mode by this line.
+- History: ~~Feria as the 4th world~~ (2026-09-24, reversed): "not a fan of feria ... as the 4th world, very asymmetrical. Let's make a taskbar icon." 2026-10-02: "it's still supposed to be diffrent from the rest of the app and needs to be launched through the task bar". On 2026-10-04 he briefly reversed this: "I want to promote Feria as an actual world of Colosseum"; integration moved it into the world selector, and the separate launcher was removed. The 2026-12-28 decision confirms the v1 position.
 - Name: Portico, then Siaran, then **Feria** ("Spanish for fair or festival", 2026-09-24). Earlier replacing Vinyl and combining both kinds of activity were superseded.
 - It matches the main app's look: "study the QML of ... the three worlds. Feria strays away from the main app's aesthetics. The font, font size, tile size" (2026-10-02). It has Colosseum's own back, minimise, maximise and close controls (2026-10-03).
 - Real service logos only: "we are gonna use real netflix, youtube, prime etc logo no cheap shit" (2026-09-24). Hemanth wants the site icons to read as genuine app icons, not generic stars.

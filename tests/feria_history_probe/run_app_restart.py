@@ -133,7 +133,7 @@ def run(args, name, steps, tag, out_dir):
     env['PATH'] = str(args.qt_bin) + os.pathsep + env['PATH']
     env['QT_QPA_PLATFORM'] = 'offscreen'   # no window on the desktop, no focus taken
     result = subprocess.run([str(args.lanista), 'session', 'run', str(scenario), '--exe', str(args.exe),
-                             '--qml', 'qml/Main.qml', '--drive', '--keep-going', '--tag', tag],
+                             '--qml', 'tests/feria_host_probe/FeriaTvShell.qml', '--drive', '--keep-going', '--tag', tag],
                             cwd=ROOT, env=env, capture_output=True, text=True)
     (out_dir / (name + '.out')).write_text(result.stdout + result.stderr)
     summary = re.search(r'(\d+) steps, (\d+) failed', result.stdout)

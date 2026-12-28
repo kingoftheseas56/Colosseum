@@ -1,10 +1,12 @@
 # Feria Browser on desktop
 
-Open **Feria → Open browser** or press **Ctrl+T** on Feria home. Type an address or a search. Use **Alt+F** in an open page for tabs, saved pages, history, downloads and settings. The browser runs in Colosseum’s Qt WebEngine process family. Provider spaces keep their own home, navigation and presentation.
+Select **Feria** in the main world tabs. Type an address or a search. Use **Alt+F** in an open page for tabs, saved pages, history, downloads and settings. Feria uses Colosseum’s Qt WebEngine.
 
 This guide covers a development build with Feria enabled. The release switch stays separate.
 
 ## Opening the browser
+
+**Back to Colosseum** parks the page. Select **Feria** again to return to the most recent regular tab in the main window. Private tabs and separate windows stay separate. Closing the last tab leaves the browser. The next visit uses your startup choice.
 
 While Feria is opening, press **Ctrl+T** for a tab, **Ctrl+Shift+N** for a private tab, **Ctrl+N** for a separate window or **Ctrl+Shift+T** to reopen a regular tab. The latest request wins. **Back** or **Esc** cancels it. A change of account also discards it.
 
@@ -14,15 +16,18 @@ In **Settings → Home and startup → New tab shortcuts**, choose [My shortcuts
 
 Most visited counts pages already in history and repeat visits while enabled. The more recent site wins a tie. Right-click a site or use **Shift+F10 → Hide from new tabs**. **Restore hidden sites** brings them back. Changing modes clears repeat counts and preserves your saved shortcuts. Clearing history removes suggestions and dismissals. Private start pages always omit this row.
 
-From a regular web tab, go to **Settings → Home and startup**. Choose what **Open browser** on Feria home does. **Ctrl+T** still opens a fresh tab. Starting Colosseum leaves the pages parked.
+In a regular tab, go to **Settings → Home and startup → On startup**. Choose what happens when you enter Feria with no regular tabs in the main window. Starting Colosseum leaves the pages parked.
 
 - **New tab** is the default. **Home page** opens the address you saved for Alt+Home.
-- **Continue where I left off** returns to the most recent regular browser tab if one is still open. Otherwise it restores eligible pages from the previous run and focuses the most recently used one. The remaining pages wait for you to select them.
+- **Continue where I left off** restores eligible pages from the previous run and focuses the most recently used one. The remaining pages wait for you to select them.
 - Choose a **saved group** to start with its current list of pages. Removing that group returns the choice to New tab.
 
 This follows [Chrome’s startup choices](https://support.google.com/chrome/answer/95314?hl=en&co=GENIE.Platform%3DDesktop). Feria saves addresses, names, tab groups and pins. Private tabs, provider spaces, detected sign-in links, submitted forms and pop-ups are excluded from automatic startup. An older session or failed page can still appear under **Restore previous tabs**. Reopening loads an address from scratch. It cannot recover unsaved work or a form body.
 
-## Service sidebars
+<details>
+<summary>TV prototype only · Service sidebars</summary>
+
+The TV interface is deferred. These controls are only available in the separate prototype.
 
 Open a service on Feria home, reveal the toolbar at the top and choose its library icon, or press **Ctrl+Alt+B**. A Watchspace, Soundspace or Readspace is a live page for that service. The left sidebar lists the current service’s pages in the active browsing mode. **Ctrl+Shift+A** still finds pages across services. Standalone browser tabs keep their own right-hand library.
 
@@ -39,7 +44,9 @@ Press **F10** and choose **Site controls** to switch off App layout or Arrow nav
 
 The links open the service itself. Examples include [Netflix series](https://www.netflix.com/browse/genre/83), [films](https://www.netflix.com/browse/genre/34399) and [My List](https://help.netflix.com/en/node/10523), [YouTube subscriptions](https://www.youtube.com/feed/subscriptions) and [Watch later](https://www.youtube.com/playlist?list=WL), [YouTube Music Explore](https://music.youtube.com/explore) and [Library](https://music.youtube.com/library), [Spotify Liked Songs](https://open.spotify.com/collection/tracks), and [MANGA Plus titles](https://mangaplus.shueisha.co.jp/manga_list) and [rankings](https://mangaplus.shueisha.co.jp/ranking). The site still handles account access, redirects and regional availability.
 
-Use [Chrome’s link shortcuts](https://support.google.com/chrome/answer/157179?hl=en) on the bookmarks bar, new-tab shortcuts, links in the side library, service destinations and closed service pins. **Ctrl+click** or middle-click opens a background tab or space. Add **Shift** to switch to it. **Shift+click** opens a separate window. A middle-click on a live tab or space closes that page and keeps any saved pin.
+</details>
+
+Use [Chrome’s link shortcuts](https://support.google.com/chrome/answer/157179?hl=en) on the bookmarks bar, new-tab shortcuts and links in the side library. **Ctrl+click** or middle-click opens a background tab. Add **Shift** to switch to it. **Shift+click** opens a separate window. A middle-click on a live tab closes that page and keeps any saved pin.
 
 ## Working with pages
 
@@ -121,6 +128,7 @@ Print preview shows the pages generated by Qt WebEngine. Change paper size, orie
 | Close or restore | Ctrl+W or Ctrl+F4, then Ctrl+Shift+T to reopen a recently closed regular page |
 | Toggle a separate browser or site window fullscreen | F11 hides the system frame and keeps browser controls available. Use F11 or the exit button to return. Esc leaves a fullscreen player first |
 | Close a separate browser window | Ctrl+Shift+W or the window’s close button |
+| Quit Colosseum from the browser, a separate window or Developer Tools | Ctrl+Q |
 | Compare two pages | Alt+Shift+N. Use Alt+Shift+Left or Right to choose the active pane |
 | View tab activity | Shift+Esc |
 
@@ -294,7 +302,7 @@ Chromium manages the lifetime of a file handle. It may block a protected folder 
 
 Regular browsing data belongs to the selected Colosseum account. Previous tabs are offered for restoration. Restoring a tab loads its address again. A form submission, unsent edit or signed link may be unavailable.
 
-Under **Settings → Home and startup**, choose [Continue where I left off](https://support.google.com/chrome/answer/95314?co=GENIE.Platform%3DDesktop&hl=en). **Open browser** returns to an open regular tab if one is available. Otherwise it restores eligible pages from the last session. **Ctrl+T** still opens a fresh tab.
+Under **Settings → Home and startup**, choose [Continue where I left off](https://support.google.com/chrome/answer/95314?co=GENIE.Platform%3DDesktop&hl=en). Selecting **Feria** resumes an open regular tab in the main window or restores eligible pages from the last session. **Ctrl+T** still opens a fresh tab.
 
 Feria remembers which regular tabs were together, the selected tab in each window, workspaces, pins and groups. It can reopen up to eight separate tabbed windows and fits their saved positions to the current screen. Extra pages stay in the main browser. Only the [selected pages load at first](https://help.vivaldi.com/desktop/appearance-customization/starting-vivaldi/). The other tabs wait until you select them.
 

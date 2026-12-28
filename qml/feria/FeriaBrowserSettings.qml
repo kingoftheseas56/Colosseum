@@ -637,11 +637,11 @@ Flickable {
             RowLayout {
                 visible: settings.webSettings
                 Layout.fillWidth: true
-                LabelText { text: "Open browser"; Layout.preferredWidth: 160 }
+                LabelText { text: "On startup"; Layout.preferredWidth: 160 }
                 Picker {
                     id: startup
                     objectName: "feriaBrowserStartup"
-                    label: "When I choose Open browser on Feria home"
+                    label: "When I open Feria with no regular tabs"
                     key: "browserStartup"
                     model: ["New tab", "Home page", "Continue where I left off"]
                         .concat(settings.startupGroups.map(row => "Group · " + row.name))
@@ -666,7 +666,7 @@ Flickable {
                     else if (selected.startsWith("group:"))
                         detail = "Open the saved group and load its other pages when selected."
                     else detail = "Open a fresh tab. Save a tab group to add it to this list."
-                    return detail + " Ctrl+T always opens a new tab."
+                    return detail + " Returning to Feria keeps your open regular tabs. Ctrl+T opens a new tab."
                 }
             }
             RowLayout {

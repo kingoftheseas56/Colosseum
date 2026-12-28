@@ -1,5 +1,6 @@
 {
   "name": "feria-account-native",
+  "comment": "TV prototype only. Run with --qml tests/feria_host_probe/FeriaTvShell.qml.",
   "steps": [
     {
       "cmd": "ping",

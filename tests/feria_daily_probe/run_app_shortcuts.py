@@ -435,7 +435,7 @@ def run(args, name, steps, tag):
     env["QT_QPA_PLATFORM"] = "offscreen"
     env["QT_FORCE_STDERR_LOGGING"] = "1"
     cmd = [str(args.lanista), "session", "run", str(scenario),
-           "--exe", str(args.exe), "--qml", "qml/Main.qml", "--drive",
+           "--exe", str(args.exe), "--qml", "tests/feria_host_probe/FeriaTvShell.qml", "--drive",
            "--tag", tag]
     # DO NOT add --keep-going: a failed viewState guard MUST prevent a
     # subsequent ui-click from landing on a home-screen provider tile.

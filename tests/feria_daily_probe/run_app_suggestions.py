@@ -259,7 +259,7 @@ def run(args, name, serial, site):
     env["QT_FORCE_STDERR_LOGGING"] = "1"
     tag = "feria-set4-0009-%s-%02d-%s" % (name, serial, time.strftime("%Y%m%d-%H%M%S"))
     cmd = [str(args.lanista), "session", "run", str(scenario),
-           "--exe", str(args.exe), "--qml", "qml/Main.qml", "--drive", "--tag", tag]
+           "--exe", str(args.exe), "--qml", "tests/feria_host_probe/FeriaTvShell.qml", "--drive", "--tag", tag]
     # Stream Lanista output to disk as it arrives. A failed app may leave a
     # descendant holding an inherited stdout handle, so communicate() can
     # wait even after Lanista exits. A daemon pump and bounded join preserve

@@ -1,6 +1,6 @@
 {"name":"feria-browser-services",
   "fixture":"feria-browser",
-  "comment":"Open the first service from Feria home in a temporary profile. Switch to a loopback article before testing service search cancellation, layout, pins, groups, settings and the native permission strip. No sign-in or playback.",
+  "comment":"TV prototype only. Run with --qml tests/feria_host_probe/FeriaTvShell.qml. Open the first service from Feria home in a temporary profile. Switch to a loopback article before testing service search cancellation, layout, pins, groups, settings and the native permission strip. No sign-in or playback.",
   "covers":[
     "native/feria/FeriaAccountStore.cpp",
     "native/feria/FeriaAccountStore.h",

@@ -7460,6 +7460,30 @@ Item {
             tryCompare(list, "count", 6)
             verify(FeriaAccount.isBrowserBookmarked(FixtureUrl + "/visit/6"))
         }
+        function test_returnFromWorld() {
+            const page = webPage("/regular")
+            const regular = Sessions.activeId
+            const separate = deck.openDesktopTab(false, FixtureUrl + "/separate")
+            tryVerify(() => !!deck.entries[separate]?.hostWindow, 10000)
+            webPage("/private", true)
+            const hidden = Sessions.activeId
+            Sessions.switchTo("")
+            verify(deck.launchBrowser(true))
+            tryCompare(Sessions, "activeId", regular)
+            compare(deck.activeBrowser, page)
+            compare(Sessions.browsers().length, 3)
+
+            // A private tab and a separate window must stay where they are.
+            verify(deck.closeTab(regular))
+            tryVerify(() => !deck.entries[regular] && !Sessions.activeId, 15000)
+            verify(deck.launchBrowser(true))
+            tryVerify(() => host().newWebTab && !!deck.activeBrowser, 15000)
+            verify(!deck.activeBrowser.profile.offTheRecord)
+            verify(Sessions.activeId !== separate && Sessions.activeId !== hidden)
+            verify(!!deck.entries[separate].hostWindow)
+            verify(!!deck.entries[hidden])
+            compare(Sessions.browsers().length, 3)
+        }
         function test_startupChoice() {
             const page = webPage("/startup")
             const regular = Sessions.activeId
