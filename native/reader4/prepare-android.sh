@@ -7,6 +7,7 @@ cd "$1"
 model=https://huggingface.co/cava-reader/cavaalign-v1/resolve/8f8b0fafe5800d4d259feaf4af16eb7efd2a3d66
 curl -fsSL --retry 4 "$model/cavaalign.onnx" -o cavaalign.onnx
 python "$here/../../scripts/android/prepare_readalong.py" cavaalign.onnx readalong
+bash "$here/../../scripts/prepare_cinematic.sh" cinematic
 python "$here/wordnet.py" .
 python -m pip install meson numpy pillow
 

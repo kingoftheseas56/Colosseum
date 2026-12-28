@@ -184,6 +184,7 @@ void installPlutoPaper(QQmlEngine &);
 #include "comicreader/ComicReaderCore.h"
 #ifdef COLOSSEUM_CINEMATIC
 #include "comicreader/CinematicReader.h"
+#include <QTemporaryDir>
 #endif
 #include "comicreader/ComicReaderProvider.h"
 #include "engine/ComicCoverProvider.h"
@@ -539,6 +540,34 @@ int main(int argc, char *argv[]) {
     app.setApplicationName(QStringLiteral("Colosseum"));
 #endif
     app.setApplicationVersion(QStringLiteral(COLOSSEUM_VERSION));
+#ifdef COLOSSEUM_CINEMATIC
+    // Package check: run the installed reader on a local fixture before touching
+    // the user's profile. An empty result or a missing model must fail the job.
+    if (app.arguments().value(1) == QStringLiteral("--check-cinematic")) {
+        QTemporaryDir cache;
+        if (!cache.isValid() || app.arguments().size() != 3) return 2;
+        comicreader::CinematicReader reader(cache.path());
+        if (!reader.available()) return 3;
+        QObject::connect(&reader, &comicreader::CinematicReader::pageReady, &app,
+                         [](int, const QVariantList &panels) {
+            int bubbles = 0;
+            for (const auto &panel : panels) {
+                for (const auto &line : panel.toMap().value("lines").toList()) {
+                    const auto cut = line.toMap().value("cut").toMap();
+                    if (QFileInfo::exists(QUrl(cut.value("ink").toString()).toLocalFile())
+                        && QFileInfo::exists(QUrl(cut.value("paper").toString()).toLocalFile())) ++bubbles;
+                }
+            }
+            std::printf("Cinematic Reading: %lld panels, %d bubbles\n", static_cast<long long>(panels.size()), bubbles);
+            std::fflush(stdout);
+            QCoreApplication::exit(panels.size() >= 2 && bubbles > 0 ? 0 : 4);
+        });
+        QTimer::singleShot(120000, &app, [] { QCoreApplication::exit(5); });
+        const QUrl page = QUrl::fromLocalFile(QFileInfo(app.arguments().at(2)).absoluteFilePath());
+        reader.open({QVariantMap{{"url", page.toString()}}}, 0);
+        return app.exec();
+    }
+#endif
     // App identity on the Windows taskbar / alt-tab / title: the amphitheatre glyph on a
     // dark tile (embedded via app_resources.qrc). The .exe file icon comes from app_icon.rc.
     app.setWindowIcon(QIcon(QStringLiteral(":/colosseum.ico")));
@@ -1233,11 +1262,7 @@ int main(int argc, char *argv[]) {
     // Cinematic Reading: analyses manga pages on this device and serves them to CinematicPlayer.qml.
     // Without its model pack `CinematicReader.available` is false and the manga page offers no button.
     {
-        const QString beside = QCoreApplication::applicationDirPath();
-        QString runtime = beside + QStringLiteral("/readalong/onnxruntime.dll");
-        if (!QFileInfo::exists(runtime)) runtime = beside + QStringLiteral("/cinematic/onnxruntime.dll");
         auto *cinematic = new comicreader::CinematicReader(
-            beside + QStringLiteral("/cinematic"), runtime,
             QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/cinematic"),
             &backendServices);
         engine.rootContext()->setContextProperty(QStringLiteral("CinematicReader"), cinematic);
@@ -1558,7 +1583,7 @@ int main(int argc, char *argv[]) {
     stream->setForegroundProbe([platformRuntime]() { return platformRuntime->foreground(); });
 #endif
     engine.rootContext()->setContextProperty(QStringLiteral("Stream"), stream);
-#ifdef COLOSSEUM_CINEMATIC
+#if defined(COLOSSEUM_CINEMATIC) && !defined(Q_OS_ANDROID)
     // Cinematic Reading plays a volume out of its torrent, page by page.
     engine.rootContext()->setContextProperty(QStringLiteral("VolumeStream"),
         new MangaTankoban::MangaVolumeStream(stream,

@@ -307,6 +307,13 @@ jobs:
           useradd --create-home --shell /bin/bash package-test
           mkdir -p /tmp/installed-receipts
           chown package-test:package-test /tmp/installed-receipts
+          if dpkg --compare-versions "$VERSION" ge 1.9.1; then
+            install -m 644 tests/cinematic-page.png /tmp/cinematic-page.png
+            runuser -u package-test -- dbus-run-session -- xvfb-run -a \
+              /usr/bin/colosseum --check-cinematic /tmp/cinematic-page.png \
+              | tee /tmp/installed-receipts/cinematic.txt
+            grep -F 'Cinematic Reading:' /tmp/installed-receipts/cinematic.txt
+          fi
           runuser -u package-test -- dbus-run-session -- xvfb-run -a -s '-screen 0 1920x1080x24' \
             python3 tools/linux-release/smoke_installed.py --platform-theme gtk3 --output /tmp/installed-receipts
       - name: Verify installed Vinyl catalogue as a normal user

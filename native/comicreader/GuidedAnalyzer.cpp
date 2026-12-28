@@ -974,8 +974,13 @@ struct GuidedAnalyzer::Models {
         throw message;
     }
     void load(const QString &pack, const QString &runtime) {
+#ifdef Q_OS_WIN
         lib.setFileName(runtime);
         auto base = reinterpret_cast<decltype(&OrtGetApiBase)>(lib.resolve("OrtGetApiBase"));
+#else
+        Q_UNUSED(runtime)
+        auto base = &OrtGetApiBase;
+#endif
         const OrtApi *found = base ? base()->GetApi(ORT_API_VERSION) : nullptr;
         if (!found) throw QStringLiteral("The local ONNX runtime is missing or incompatible.");
         QFile list(pack + "/words.txt");
@@ -998,6 +1003,12 @@ struct GuidedAnalyzer::Models {
             const QString path = pack + '/' + name;
 #ifdef Q_OS_WIN
             check(api->CreateSession(env, path.toStdWString().c_str(), opt, out));
+#elif defined(Q_OS_ANDROID)
+            // assets:/ is a Qt file engine, not a path ONNX Runtime can open.
+            QFile asset(path);
+            if (!asset.open(QIODevice::ReadOnly)) throw asset.errorString();
+            const QByteArray bytes = asset.readAll();
+            check(api->CreateSessionFromArray(env, bytes.constData(), bytes.size(), opt, out));
 #else
             check(api->CreateSession(env, QFile::encodeName(path).constData(), opt, out));
 #endif
@@ -1197,7 +1208,12 @@ GuidedAnalyzer::~GuidedAnalyzer() = default;
 bool GuidedAnalyzer::available(const QString &pack, const QString &runtime) {
     for (const char *f : {"/panels.onnx", "/bubbles.onnx", "/words.onnx", "/words.txt"})
         if (!QFileInfo::exists(pack + f)) return false;
+#ifdef Q_OS_WIN
     return QFileInfo::exists(runtime);
+#else
+    Q_UNUSED(runtime)
+    return OrtGetApiBase()->GetApi(ORT_API_VERSION) != nullptr;
+#endif
 }
 
 void GuidedAnalyzer::pace(QVector<GuidedWord> &words) {

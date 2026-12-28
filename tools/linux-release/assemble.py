@@ -107,6 +107,7 @@ def main():
     validate_shipping_cache(cache,version)
     out.mkdir(parents=True); bind=out/'usr/bin'; lib=out/'usr/lib'; bind.mkdir(parents=True);lib.mkdir()
     shutil.copy2(build/'colosseum',bind/'colosseum');shutil.copy2(nuvio_host,bind/'colosseum-nuvio-host');shutil.copy2(engine,bind/'colosseum-stream');shutil.copy2(build/'qml-build.manifest',bind/'qml-build.manifest')
+    shutil.copytree(build/'cinematic', bind/'cinematic')
     vinyl_runtime = bind/'scripts/vinyl/runtime'
     if re.search(r'^COLOSSEUM_VINYL_IN_APP:BOOL=ON$', cache, re.M) and tuple(map(int, version.split('.'))) >= (1, 6, 0):
         vinyl_source = build/'scripts/vinyl'

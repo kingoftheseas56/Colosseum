@@ -5,6 +5,7 @@
 #include "engine/CbzArchive.h"
 
 #include <QBuffer>
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDebug>
@@ -197,6 +198,31 @@ private:
 };
 
 } // namespace
+
+static QString installedModels() {
+#ifdef Q_OS_ANDROID
+    return QStringLiteral("assets:/cinematic");
+#else
+    const QString beside = QCoreApplication::applicationDirPath();
+#ifdef Q_OS_MACOS
+    if (beside.endsWith(QStringLiteral("/Contents/MacOS")))
+        return beside + QStringLiteral("/../Resources/cinematic");
+#endif
+    return beside + QStringLiteral("/cinematic");
+#endif
+}
+
+static QString installedRuntime() {
+#ifdef Q_OS_WIN
+    const QString shared = QCoreApplication::applicationDirPath() + QStringLiteral("/readalong/onnxruntime.dll");
+    return QFileInfo::exists(shared) ? shared : installedModels() + QStringLiteral("/onnxruntime.dll");
+#else
+    return {}; // Linked to Read Along's runtime.
+#endif
+}
+
+CinematicReader::CinematicReader(const QString &cache, QObject *parent)
+    : CinematicReader(installedModels(), installedRuntime(), cache, parent) {}
 
 CinematicReader::CinematicReader(const QString &pack, const QString &runtime, const QString &cache, QObject *parent)
     : QObject(parent), m_pack(pack), m_runtime(runtime), m_cache(cache),

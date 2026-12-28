@@ -1,7 +1,7 @@
 #pragma once
 
-// uTP needs libtorrent's internals, which the shared libraries on Linux and macOS do not
-// export. There the engine connects over TCP only.
+// Every shipping helper links a static transport. Some standalone test builds
+// can still compile this header without libtorrent.
 #ifdef COLOSSEUM_UTP
 constexpr bool HAS_UTP = true;
 #include <libtorrent/aux_/utp_socket_manager.hpp>

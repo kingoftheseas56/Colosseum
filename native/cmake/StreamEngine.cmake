@@ -1,20 +1,23 @@
 # What colosseum-stream needs, shared with the test that compiles the engine in.
 include_guard(GLOBAL)
 
-function(colosseum_stream_engine target)
-    if(WIN32)
-        target_link_libraries(${target} PRIVATE colosseum_libtorrent)
-        target_compile_definitions(${target} PRIVATE
-            COLOSSEUM_UTP NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
-        return()
-    endif()
-
-    find_package(Threads REQUIRED)
-    target_link_libraries(${target} PRIVATE OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
-    # asio::cancel_after arrived in Boost 1.86; Ubuntu 24.04 packages 1.83. The engine only
-    # needs headers and links none of the system's Boost, so a newer set cannot clash.
+# The system shared library hides its uTP internals. Only the standalone
+# stream helper needs these. Keep the app's download engine on its system ABI.
+function(colosseum_stream_transport)
+    include(FetchContent)
+    set(BUILD_SHARED_LIBS OFF)
+    set(webtorrent OFF)
+    set(CMAKE_AUTOMOC OFF)
+    set(CMAKE_AUTORCC OFF)
+    set(CMAKE_AUTOUIC OFF)
+    FetchContent_Declare(stream_transport
+        URL https://github.com/arvidn/libtorrent/releases/download/v2.1.3/libtorrent-rasterbar-2.1.3.tar.gz
+        URL_HASH SHA256=de05681acc564651211b4351af7d633a7a225587f0604611d657729dec299ae6
+        EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(stream_transport)
+    # asio::cancel_after arrived in 1.86. On Ubuntu 24.04, use the same
+    # newer Boost headers for both sides of the uTP boundary.
     if(Boost_VERSION VERSION_GREATER_EQUAL 1.86)
-        target_link_libraries(${target} PRIVATE Boost::headers)
         return()
     endif()
     set(dir "${CMAKE_BINARY_DIR}/_deps/boost_1_90_0")
@@ -26,5 +29,21 @@ function(colosseum_stream_engine target)
             PATTERNS "boost_1_90_0/boost/*")
         file(REMOVE "${archive}")
     endif()
-    target_include_directories(${target} BEFORE PRIVATE "${dir}")
+    target_include_directories(torrent-rasterbar BEFORE PUBLIC "$<BUILD_INTERFACE:${dir}>")
+endfunction()
+
+function(colosseum_stream_engine target)
+    target_compile_definitions(${target} PRIVATE COLOSSEUM_UTP)
+    if(WIN32 OR ANDROID)
+        target_link_libraries(${target} PRIVATE colosseum_libtorrent)
+        if(WIN32)
+            target_compile_definitions(${target} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+        endif()
+    else()
+        if(NOT TARGET torrent-rasterbar)
+            colosseum_stream_transport()
+        endif()
+        find_package(Threads REQUIRED)
+        target_link_libraries(${target} PRIVATE torrent-rasterbar OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
+    endif()
 endfunction()

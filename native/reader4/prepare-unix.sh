@@ -19,6 +19,7 @@ fetch "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxru
 # The Darwin tarball prefixes its top-level directory with ./.
 tar -xzf ort.tar.gz
 ln -sfn "onnxruntime-$arch-1.23.2" ort
+bash "$here/../../scripts/prepare_cinematic.sh" cinematic
 python3 -m venv venv
 venv/bin/python -m pip install meson numpy pillow
 venv/bin/python "$here/grain.py" grain.png

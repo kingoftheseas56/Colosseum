@@ -483,6 +483,7 @@ def package(receipt_path, output):
         run('lipo', binary, '-verify_arch', 'arm64')
         shutil.copy2(binary, app / 'Contents/MacOS' / name)
     shutil.copy2(Path(receipt['work']) / 'app/colosseum-stream', app / 'Contents/MacOS/colosseum-stream')
+    shutil.copytree(Path(receipt['work']) / 'app/cinematic', app / 'Contents/Resources/cinematic')
     reader = Path(receipt['work']) / 'reader-pack'
     shutil.copytree(reader / 'notices', notices / 'Reader')
     # Homebrew ICU loads its data relative to libicuuc. macdeployqt can miss
@@ -697,6 +698,14 @@ def smoke(output, *, archive=None, dmg=None):
             if result.returncode or result.stdout.strip() != f'Colosseum {app_version}':
                 raise RuntimeError(f'--version failed: {result}')
             report['version'] = 'PASS'
+            if tuple(map(int, app_version.split('.'))) >= (1, 9, 1):
+                fixture = Path(__file__).resolve().parents[2] / 'tests/cinematic-page.png'
+                result = subprocess.run([str(executable), '--check-cinematic', str(fixture)], cwd=cwd,
+                                        env=environment, capture_output=True, text=True, timeout=150)
+                if result.returncode or 'Cinematic Reading:' not in result.stdout:
+                    raise RuntimeError(f'Installed Cinematic Reading failed: {result}')
+                report['cinematic'] = result.stdout.strip()
+                print(report['cinematic'])
             vinyl = require_vinyl_bundle(app, app_version)
             if vinyl is not None:
                 verifier = Path(__file__).parents[2] / 'scripts/vinyl/unix-runtime.py'

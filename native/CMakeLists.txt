@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 # RC = compile the Windows .rc that carries the app/exe icon. Windows-only: enabled below via
 # enable_language(RC) once WIN32 is known, instead of unconditionally in the base project()
 # declaration (arc-17 Linux port, first configure pass).
-project(colosseum VERSION 1.9.0 LANGUAGES C CXX)
+project(colosseum VERSION 1.9.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(WIN32)
@@ -1046,8 +1046,7 @@ if(WIN32)
 endif()
 
 if(NOT ANDROID)
-    # Colosseum's own torrent stream engine, run by player/streamserver.cpp. libtorrent
-    # only lends its uTP transport, on Windows (streamengine/peer_socket.hpp).
+    # StreamServer runs our own engine. Only the uTP transport comes from libtorrent.
     include(cmake/StreamEngine.cmake)
     add_executable(colosseum-stream streamengine/main.cpp)
     # The Mac app embeds this command-line helper beside its main executable.
@@ -1207,17 +1206,34 @@ if(WIN32 AND EXISTS "${CMAKE_CURRENT_BINARY_DIR}/readalong/onnxruntime_c_api.h")
     target_include_directories(readalong_check PRIVATE . alignment)
     target_link_libraries(readalong_check PRIVATE Qt6::Core Qt6::Concurrent)
 endif()
-# Cinematic Reading (qml/comicreader/CinematicPlayer.qml). The page models are an optional desktop pack:
-# cinematic/ beside the app, filled by scripts/prepare_cinematic.ps1. The ONNX runtime is Read Along's.
-find_path(COLOSSEUM_ONNX_HEADER onnxruntime_c_api.h NO_DEFAULT_PATH
-    PATHS "${CMAKE_CURRENT_BINARY_DIR}/readalong" "${CMAKE_CURRENT_BINARY_DIR}/cinematic")
-if(WIN32 AND COLOSSEUM_ONNX_HEADER)
+# Cinematic Reading shares Read Along's ONNX runtime. The release reader packs
+# include all four networks, the alphabet and the redistribution notices.
+if(WIN32)
+    find_path(COLOSSEUM_ONNX_HEADER onnxruntime_c_api.h NO_DEFAULT_PATH
+        PATHS "${CMAKE_CURRENT_BINARY_DIR}/readalong" "${CMAKE_CURRENT_BINARY_DIR}/cinematic")
+elseif(ANDROID AND COLOSSEUM_ANDROID_READALONG_DIR)
+    set(COLOSSEUM_ONNX_HEADER "${COLOSSEUM_ANDROID_READALONG_DIR}/headers")
+    set(cinematic_models "${COLOSSEUM_ANDROID_READALONG_DIR}/../cinematic")
+    set(cinematic_destination "${COLOSSEUM_ANDROID_PACKAGE_DIR}/assets/cinematic")
+elseif((APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux") AND COLOSSEUM_READER_PACK)
+    set(COLOSSEUM_ONNX_HEADER "${COLOSSEUM_READER_PACK}/ort/include")
+    set(cinematic_models "${COLOSSEUM_READER_PACK}/cinematic")
+    set(cinematic_destination "${CMAKE_CURRENT_BINARY_DIR}/cinematic")
+endif()
+if(cinematic_models)
+    foreach(file panels.onnx bubbles.onnx words.onnx sounds.onnx words.txt NOTICE.txt Apache-2.0.txt)
+        configure_file("${cinematic_models}/${file}" "${cinematic_destination}/${file}" COPYONLY)
+    endforeach()
+endif()
+if(COLOSSEUM_ONNX_HEADER)
     target_sources(colosseum PRIVATE
-        engine/MangaVolumeStream.cpp engine/MangaVolumeStream.h
         comicreader/CinematicReader.cpp comicreader/CinematicReader.h
         comicreader/GuidedAnalyzer.cpp comicreader/GuidedAnalyzer.h)
     set_property(SOURCE main.cpp APPEND PROPERTY COMPILE_DEFINITIONS COLOSSEUM_CINEMATIC)
     set_property(SOURCE comicreader/GuidedAnalyzer.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${COLOSSEUM_ONNX_HEADER}")
+endif()
+if(COLOSSEUM_ONNX_HEADER AND NOT ANDROID)
+    target_sources(colosseum PRIVATE engine/MangaVolumeStream.cpp engine/MangaVolumeStream.h)
     add_executable(comicreader_guided_harness EXCLUDE_FROM_ALL
         ../tests/comicreader_guided_harness.cpp comicreader/GuidedAnalyzer.cpp comicreader/GuidedAnalyzer.h)
     target_include_directories(comicreader_guided_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -1237,6 +1253,11 @@ if(WIN32 AND COLOSSEUM_ONNX_HEADER)
         engine/CbzArchive.cpp third_party/miniz/miniz.c)
     target_include_directories(comicreader_cinematic_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(comicreader_cinematic_harness PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick)
+    if(NOT WIN32)
+        foreach(target comicreader_guided_harness comicreader_cinematic_harness)
+            target_link_libraries(${target} PRIVATE "${COLOSSEUM_READER_PACK}/ort/lib/libonnxruntime${CMAKE_SHARED_LIBRARY_SUFFIX}")
+        endforeach()
+    endif()
 endif()
 if(NOT ANDROID)
     target_sources(colosseum PRIVATE engine/AudiobookStream.cpp engine/AudiobookStream.h)

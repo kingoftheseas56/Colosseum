@@ -29,6 +29,8 @@ class CinematicReader : public QObject {
     Q_PROPERTY(bool available READ available CONSTANT)
 
 public:
+    // Resolve the installed models and Read Along runtime for this platform.
+    explicit CinematicReader(const QString &cache, QObject *parent = nullptr);
     // `pack` holds the page models, `runtime` is the ONNX library, `cache` keeps finished pages.
     CinematicReader(const QString &pack, const QString &runtime, const QString &cache, QObject *parent = nullptr);
     ~CinematicReader() override;

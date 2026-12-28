@@ -52,7 +52,7 @@ $required = @(
     "native\build-msvc\tools\swscale-5.dll",
     "native\build-msvc\tools\FFMPEG-LICENSE.md"
 )
-if ($ExpectedVersion -eq '1.9.0') {
+if ([version]$ExpectedVersion -ge [version]'1.9.0') {
     $required += 'assets\universes\hall\sherlock-holmes\leather.webp'
     foreach ($asset in 'panels.onnx','bubbles.onnx','words.onnx','words.txt','sounds.onnx','NOTICE.txt','Apache-2.0.txt') {
         $required += "native\build-msvc\cinematic\$asset"
@@ -66,6 +66,11 @@ $appExe = Join-Path $installRoot "native\build-msvc\colosseum.exe"
 $binaryVersion = (& $appExe --version | Out-String).Trim()
 Require ($LASTEXITCODE -eq 0) "binary version probe exit=$LASTEXITCODE"
 Require ($binaryVersion -eq "Colosseum $ExpectedVersion") "binary version=$binaryVersion"
+if ([version]$ExpectedVersion -ge [version]'1.9.1') {
+    $analysis = (& $appExe --check-cinematic "$PSScriptRoot\..\cinematic-page.png" | Out-String).Trim()
+    Require ($LASTEXITCODE -eq 0 -and $analysis -match 'Cinematic Reading: [1-9]\d* panels, [1-9]\d* bubbles') "Cinematic Reading: $analysis"
+    Write-Host $analysis
+}
 $env:COLOSSEUM_APPDATA_TAG = "github-release-smoke-$env:GITHUB_RUN_ID"
 $env:COLOSSEUM_LANISTA_PIPE = "ColosseumReleaseSmoke-$env:GITHUB_RUN_ID"
 $app = Start-Process -FilePath $appExe -WorkingDirectory $installRoot -PassThru `
