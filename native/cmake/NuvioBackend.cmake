@@ -1,6 +1,6 @@
 # Opt-in Android torrent playback backend (Nuvio engine candidate).
 #
-# OFF (default) preserves the existing unavailable Android StreamServer stub;
+# OFF (default) uses Colosseum's own stream helper on Android;
 # Windows and desktop Stream behavior are untouched either way. Enabling is
 # fail-closed: without a prepared, hardened, stamp-verified private engine
 # artifact the configure fails loudly — the unpatched release AAR must never

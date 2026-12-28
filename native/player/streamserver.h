@@ -22,11 +22,7 @@
 #include <QHash>
 #include <QPointer>
 
-// The Android facade shape (backend member + Android declarations) is active
-// on Android, and also on a host build that defines
-// COLOSSEUM_ANDROID_NUVIO_BACKEND purely to compile the facade translation
-// unit in focused tests. That host shape is compile/behavior coverage only;
-// desktop production never defines the macro.
+// The old Android backend remains available only for separate qualification.
 #if defined(Q_OS_ANDROID) || defined(COLOSSEUM_ANDROID_NUVIO_BACKEND)
 #include <functional>
 #include <memory>
@@ -47,7 +43,7 @@ class StreamServer : public QObject
     Q_PROPERTY(bool engineUnavailable READ engineUnavailable NOTIFY engineUnavailableChanged)
 public:
     explicit StreamServer(QObject *parent = nullptr);
-#if !defined(Q_OS_ANDROID) && !defined(COLOSSEUM_ANDROID_NUVIO_BACKEND)
+#ifndef COLOSSEUM_ANDROID_NUVIO_BACKEND
     // Tests: use the engine already listening on this port instead of launching one.
     StreamServer(quint16 servicePort, QObject *parent);
     // Available only while delivering streamReady for this exact video.
@@ -55,12 +51,14 @@ public:
 #endif
     ~StreamServer() override;
 
-#if defined(Q_OS_ANDROID) || defined(COLOSSEUM_ANDROID_NUVIO_BACKEND)
-    // Android: ready/starting delegate to the opt-in Nuvio backend (see
-    // streamserver_android.cpp); the desktop inline accessors below stay the
-    // single source of truth for the runtime-child implementation.
+#ifdef COLOSSEUM_ANDROID_NUVIO_BACKEND
     bool ready() const;
     bool starting() const;
+#else
+    bool ready() const { return m_port > 0; }
+    bool starting() const { return m_starting; }
+#endif
+#if defined(Q_OS_ANDROID) || defined(COLOSSEUM_ANDROID_NUVIO_BACKEND)
     // PlatformRuntime lifecycle gate: the backend quiesces in the background
     // and reconstructs fresh engine state on the next explicit demand.
     void setForeground(bool foreground);
@@ -70,9 +68,6 @@ public:
     // lifecycle signal run before the C++ setForeground() slot, so a demand
     // issued from them syncs the backend first instead of being fenced.
     void setForegroundProbe(std::function<bool()> probe);
-#else
-    bool ready() const { return m_port > 0; }
-    bool starting() const { return m_starting; }
 #endif
     bool engineUnavailable() const { return m_engineUnavailable; }
 
@@ -84,18 +79,16 @@ public:
     // streamReady, so the kept-alive player page never hijacks a download's url
     // into mpv. (PlayerPage.qml loads EVERY streamReady it hears.)
     Q_INVOKABLE void prefetch(const QString &infoHash, int fileIdx);
-#ifdef Q_OS_ANDROID
-    Q_INVOKABLE void warmSource(const QString &infoHash, int fileIdx);
-#elif !defined(COLOSSEUM_ANDROID_NUVIO_BACKEND)
-    // Desktop best-effort warm-up: registers the torrent and fetches the opening 8 MB
+#if defined(Q_OS_ANDROID) || !defined(COLOSSEUM_ANDROID_NUVIO_BACKEND)
+    // Best-effort warm-up: registers the torrent and fetches the opening 8 MB
     // silently without emitting streamReady, fetchReady, or streamError.
     Q_INVOKABLE void warmSource(const QString &infoHash, int fileIdx);
-    Q_INVOKABLE void cancelWarmSource();
 #endif
+#ifndef COLOSSEUM_ANDROID_NUVIO_BACKEND
+    Q_INVOKABLE void cancelWarmSource();
 
     // Independent consumers admit an exact manifest/file without publishing the
     // legacy global streamReady/fetchReady events. A token owns its manifest.
-#if !defined(Q_OS_ANDROID) && !defined(COLOSSEUM_ANDROID_NUVIO_BACKEND)
     virtual void requestManifest(const QString &token, const QString &infoHash);
     virtual void requestMagnetManifest(const QString &token, const QString &infoHash, const QString &magnet);
     virtual void requestFile(const QString &token, const QString &infoHash, int fileIdx);
@@ -149,22 +142,26 @@ Q_SIGNALS:
 
 private:
 #if defined(Q_OS_ANDROID) || defined(COLOSSEUM_ANDROID_NUVIO_BACKEND)
+    std::function<bool()> m_foregroundProbe;
+#endif
 #ifdef COLOSSEUM_ANDROID_NUVIO_BACKEND
     std::unique_ptr<Colosseum::Nuvio::NuvioStreamBackend> m_backend;
-
-#endif
-    std::function<bool()> m_foregroundProbe;
     bool m_engineUnavailable = false;
     // Reflects runtime engine-unavailability (library resolve failure at
     // construction, engine create failure later) into the facade property
     // and its change notification.
     void setEngineUnavailable(bool unavailable);
 #else
+#ifdef Q_OS_ANDROID
+    void parkIfIdle();
+    bool m_foreground = true;
+    bool m_backgroundDownloads = false;
+#endif
     struct Pending {
         QString infoHash;
         int fileIdx;
         bool fetch = false;   // true -> answer with fetchReady (download), not streamReady
-        quint64 playGeneration = 0;
+        quint64 generation = 0;
     };
 
 
@@ -211,6 +208,7 @@ private:
     quint64 m_requestGeneration = 0;
     QPair<QString, QVariantList> m_readySubtitles;
     quint64 m_playGeneration = 0;
+    quint64 m_fetchGeneration = 0;
     quint16 m_servicePort = 0;
 
     QProcess *m_proc = nullptr;
@@ -225,7 +223,7 @@ private:
     int m_statsIdx = -1;
     bool m_statsInflight = false;
     int m_consecutiveHealthRestarts = 0;
-#endif // Q_OS_ANDROID
+#endif // COLOSSEUM_ANDROID_NUVIO_BACKEND
 };
 
 #endif // COLOSSEUM_STREAMSERVER_H

@@ -1045,14 +1045,24 @@ if(WIN32)
     add_dependencies(colosseum colosseum-update)
 endif()
 
-if(NOT ANDROID)
+if(NOT COLOSSEUM_ANDROID_NUVIO_BACKEND)
     # StreamServer runs our own engine. Only the uTP transport comes from libtorrent.
     include(cmake/StreamEngine.cmake)
     add_executable(colosseum-stream streamengine/main.cpp)
     # The Mac app embeds this command-line helper beside its main executable.
     set_target_properties(colosseum-stream PROPERTIES MACOSX_BUNDLE FALSE)
     colosseum_stream_engine(colosseum-stream)
+    if(ANDROID)
+        # Like Vinyl's Python, install the PIE in nativeLibraryDir. Android will
+        # not execute code extracted into the writable application directory.
+        set_target_properties(colosseum-stream PROPERTIES
+            OUTPUT_NAME libcolosseum_stream SUFFIX ".so"
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/android-package/libs/${ANDROID_ABI}")
+        target_link_options(colosseum-stream PRIVATE "-Wl,-z,max-page-size=16384" "$<$<CONFIG:Release>:-Wl,--strip-all>")
+    endif()
     add_dependencies(colosseum colosseum-stream)
+    target_sources(colosseum PRIVATE player/streamserver.cpp player/streamserver.h
+        engine/AudiobookStream.cpp engine/AudiobookStream.h engine/BookStream.cpp engine/BookStream.h)
 endif()
 
 # Vault engine: built on every platform (Android reads real folder paths after All files access).
@@ -1136,8 +1146,6 @@ if(NOT ANDROID)
         player/mpvproperties.h
         player/powerstore.cpp
         player/powerstore.h
-        player/streamserver.cpp
-        player/streamserver.h
         # ── DLNA MediaServer (Arc 71): the library projection + the pupnp server behind the
         #    top-bar `dlnaSharing` door. Gated on the optional pupnp dependency below
         #    (COLOSSEUM_HAVE_DLNA); DlnaLibrary/DlnaSnapshot compile in either case so the
@@ -1232,8 +1240,10 @@ if(COLOSSEUM_ONNX_HEADER)
     set_property(SOURCE main.cpp APPEND PROPERTY COMPILE_DEFINITIONS COLOSSEUM_CINEMATIC)
     set_property(SOURCE comicreader/GuidedAnalyzer.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${COLOSSEUM_ONNX_HEADER}")
 endif()
-if(COLOSSEUM_ONNX_HEADER AND NOT ANDROID)
+if(COLOSSEUM_ONNX_HEADER AND NOT COLOSSEUM_ANDROID_NUVIO_BACKEND)
     target_sources(colosseum PRIVATE engine/MangaVolumeStream.cpp engine/MangaVolumeStream.h)
+endif()
+if(COLOSSEUM_ONNX_HEADER AND NOT ANDROID)
     add_executable(comicreader_guided_harness EXCLUDE_FROM_ALL
         ../tests/comicreader_guided_harness.cpp comicreader/GuidedAnalyzer.cpp comicreader/GuidedAnalyzer.h)
     target_include_directories(comicreader_guided_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -1260,14 +1270,12 @@ if(COLOSSEUM_ONNX_HEADER AND NOT ANDROID)
     endif()
 endif()
 if(NOT ANDROID)
-    target_sources(colosseum PRIVATE engine/AudiobookStream.cpp engine/AudiobookStream.h)
     # Run it with tests/audiobook_stream.py.
     add_executable(audiobook_stream_harness EXCLUDE_FROM_ALL
         ../tests/audiobook_stream_harness.cpp engine/AudiobookStream.cpp engine/AudiobookStream.h
         player/streamserver.cpp player/streamserver.h)
     target_include_directories(audiobook_stream_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(audiobook_stream_harness PRIVATE Qt6::Core Qt6::Network)
-    target_sources(colosseum PRIVATE engine/BookStream.cpp engine/BookStream.h)
     # Run it with tests/book_stream.py.
     add_executable(book_stream_harness EXCLUDE_FROM_ALL
         ../tests/book_stream_harness.cpp engine/BookStream.cpp engine/BookStream.h

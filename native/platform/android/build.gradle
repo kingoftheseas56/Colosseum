@@ -100,8 +100,11 @@ android {
             }
         }
         jniLibs {
-            useLegacyPackaging = legacyPackaging.toBoolean() || file('assets/vinyl/catalogue.zip').isFile()
-            // Keep the verified private engine artifact unchanged through packaging.
+            // The PIE helpers run from the APK's installed native library directory.
+            useLegacyPackaging = legacyPackaging.toBoolean() || file('assets/vinyl/catalogue.zip').isFile() ||
+                    !fileTree('libs').matching { include '**/libcolosseum_stream.so' }.isEmpty()
+            // Both engines are stripped before packaging and verified byte-for-byte.
+            keepDebugSymbols.add('**/libcolosseum_stream.so')
             keepDebugSymbols.add('**/libnuvio_engine.so')
         }
     }

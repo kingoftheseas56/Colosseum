@@ -100,7 +100,7 @@ void installPlutoPaper(QQmlEngine &);
 #include "engine/BookDownloader.h"
 #include "engine/AudiobookDownloader.h"
 #include "engine/AudiobookRecordingMatch.h"
-#ifndef Q_OS_ANDROID
+#ifndef COLOSSEUM_ANDROID_NUVIO_BACKEND
 #include "engine/AudiobookStream.h"
 #include "engine/BookStream.h"
 #endif
@@ -1576,33 +1576,25 @@ int main(int argc, char *argv[]) {
     vaultShelfEnrichment->refresh();
     runVaultCoverEnrichment();
 
-    // Torrent stream engine (Stremio sidecar) exposed to QML as `Stream`. Lazy: the
-    // runtime only spawns on the first Stream.play() call.
+    // A single StreamServer owns playback, downloads and the readers.
     auto *stream = new StreamServer(&backendServices);
 #ifdef Q_OS_ANDROID
     stream->setForegroundProbe([platformRuntime]() { return platformRuntime->foreground(); });
 #endif
     engine.rootContext()->setContextProperty(QStringLiteral("Stream"), stream);
-#if defined(COLOSSEUM_CINEMATIC) && !defined(Q_OS_ANDROID)
+#if defined(COLOSSEUM_CINEMATIC) && !defined(COLOSSEUM_ANDROID_NUVIO_BACKEND)
     // Cinematic Reading plays a volume out of its torrent, page by page.
     engine.rootContext()->setContextProperty(QStringLiteral("VolumeStream"),
         new MangaTankoban::MangaVolumeStream(stream,
             QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/cinematic-volumes"), &backendServices));
 #endif
-    // Warm the torrent engine shortly AFTER the window is up -- not during launch, and no longer
-    // lazily on the first play. Lazy-on-play made every session pay the engine's cold start (DHT
-    // bootstrap + tracker announce + handshake + unchoke) at the exact moment Play was pressed, which
-    // is why one torrent play was instant and the next -- same file, same ~100 seeders -- took
-    // minutes. The 3s delay keeps it off the cold-launch critical path; adopt-first means an
-    // already-running official Stremio Service is adopted rather than clashed with. Cost accepted
-    // knowingly: a comics- or books-only session spawns a runtime it never uses, but any video
-    // session would have spawned it seconds later anyway. (2026-07-30, Theatre lane)
+    // Warm the desktop helper after launch. Android starts it only on demand.
     if (!vinylV1OfflineBoot)
         QTimer::singleShot(3000, stream, [stream]() { stream->warmUp(); });
 
     auto *audiobooks = new AudiobookDownloader(dlNam, stream, &backendServices);
     engine.rootContext()->setContextProperty(QStringLiteral("Audiobooks"), audiobooks);
-#ifndef Q_OS_ANDROID
+#ifndef COLOSSEUM_ANDROID_NUVIO_BACKEND
     // Listen to an audiobook out of its torrent, before (and without) downloading it.
     engine.rootContext()->setContextProperty(QStringLiteral("AudiobookStreams"), new AudiobookStream(stream,
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/audiobooks/streams.json"), &backendServices));

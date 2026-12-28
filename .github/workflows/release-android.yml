@@ -65,24 +65,6 @@ jobs:
         run: |
           source "$COLOSSEUM_ANDROID_TOOLCHAIN/env.sh"
           bash native/reader4/prepare-android.sh "$RUNNER_TEMP/reader"
-      - name: Prepare the pinned Android playback backend
-        run: |
-          set -euo pipefail
-          source "$COLOSSEUM_ANDROID_TOOLCHAIN/env.sh"
-          donor="$RUNNER_TEMP/nuvio-engine"
-          git -c core.autocrlf=false clone --depth 1 --branch v0.1.5 https://github.com/NuvioMedia/nuvio-engine.git "$donor"
-          test "$(git -C "$donor" rev-parse HEAD)" = "99a18601fa12858cc8c62576dc72b87edbd81b9a"
-          git -C "$donor" apply --index --binary "$GITHUB_WORKSPACE/native/third_party/nuvio-engine/patches/0001-android-hardening.patch"
-          python scripts/android/prepare_nuvio_engine.py --source "$donor" --verify-only
-          # Limit a temporary copy of the donor's OpenSSL recipe to this ABI.
-          sed -e 's/^abis=(armeabi-v7a arm64-v8a x86 x86_64)/abis=(arm64-v8a)/' \
-              -e 's/^targets=(android-arm android-arm64 android-x86 android-x86_64)/targets=(android-arm64)/' \
-              "$donor/scripts/build-android-openssl.sh" > "$RUNNER_TEMP/openssl.sh"
-          grep -F 'abis=(arm64-v8a)' "$RUNNER_TEMP/openssl.sh"
-          NUVIO_BUILD_JOBS="$JOBS" bash "$RUNNER_TEMP/openssl.sh" "$ANDROID_NDK_ROOT" "$RUNNER_TEMP/nuvio-openssl"
-          python scripts/android/prepare_nuvio_engine.py --source "$donor" --ndk "$ANDROID_NDK_ROOT" \
-            --abi arm64-v8a --api 28 --openssl-prefix "$RUNNER_TEMP/nuvio-openssl/install/arm64-v8a" \
-            --prefix "$RUNNER_TEMP/nuvio-engine-prefix"
       - name: Build unsigned production APK
         env:
           COLOSSEUM_TMDB_KEY: ${{ secrets.COLOSSEUM_TMDB_KEY }}
@@ -109,10 +91,9 @@ jobs:
             -DCOLOSSEUM_ACCOUNT_SERVICE_URL=https://colosseum-account-service.onrender.com \
             -DCOLOSSEUM_ENABLE_VINYL_QUALIFICATION=OFF -DCOLOSSEUM_ENABLE_VINYL_TEST_FIXTURES=OFF \
             -DCOLOSSEUM_VINYL_IN_APP=ON -DCOLOSSEUM_FERIA_IN_APP=OFF -DCOLOSSEUM_ANDROID_QML_HOT_RELOAD=OFF \
-            -DCOLOSSEUM_ANDROID_NUVIO_BACKEND=ON -DCOLOSSEUM_NUVIO_ANDROID=ON -DCOLOSSEUM_NUVIO_ANDROID_PROOF=OFF \
+            -DCOLOSSEUM_ANDROID_NUVIO_BACKEND=OFF -DCOLOSSEUM_NUVIO_ANDROID=ON -DCOLOSSEUM_NUVIO_ANDROID_PROOF=OFF \
             -DCOLOSSEUM_ANDROID_READALONG_DIR="$reader/readalong" -DCOLOSSEUM_PLUTOBOOK_BUILD="$reader/build" \
-            -DCOLOSSEUM_PLUTOBOOK_SOURCE="$reader/pb" -DCOLOSSEUM_WORDNET_DIR="$reader" \
-            -DCOLOSSEUM_NUVIO_ENGINE_PREFIX="$RUNNER_TEMP/nuvio-engine-prefix"
+            -DCOLOSSEUM_PLUTOBOOK_SOURCE="$reader/pb" -DCOLOSSEUM_WORDNET_DIR="$reader"
           unset COLOSSEUM_TMDB_KEY
           grep -Fx 'COLOSSEUM_FERIA_IN_APP:BOOL=OFF' "$build/CMakeCache.txt"
           cmake --build "$build" --target apk --parallel "$JOBS"
@@ -128,7 +109,7 @@ jobs:
           python scripts/android/qualify_apk.py identity --aapt-output out/badging.txt \
             --package world.getcolosseum.app --version-name "$VERSION" --version-code "$VERSION_CODE" --output out/identity.json
           python scripts/android/qualify_apk.py inspect --apk "$apk" --require-unsigned --require-stripped-app-libs \
-            --engine-library "$RUNNER_TEMP/nuvio-engine-prefix/android/arm64-v8a/lib/libnuvio_engine.so" --output out/inspect.json
+            --stream-engine "$RUNNER_TEMP/app/android-package/libs/arm64-v8a/libcolosseum_stream.so" --output out/inspect.json
           python scripts/android/verify_vinyl_runtime.py "$apk"
           python tests/verify_android_apk_runtime_bundle.py "$apk"
           "$tools/zipalign" -c -P 16 4 "$apk"

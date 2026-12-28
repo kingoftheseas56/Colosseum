@@ -178,6 +178,27 @@ class InspectTests(unittest.TestCase):
         receipt = json.loads(output.read_text(encoding="utf-8")) if output.exists() else None
         return status, receipt, stdout.getvalue(), stderr.getvalue()
 
+    def test_colosseum_stream_requires_the_exact_helper_and_all_cinematic_assets(self):
+        member = "lib/arm64-v8a/libcolosseum_stream.so"
+        helper = bytearray(elf_with_sections())
+        struct.pack_into("<Q", helper, 24, 0x2000)
+        helper.extend(b"/system/bin/linker64\0")
+        source = self.dir / "libcolosseum_stream.so"
+        source.write_bytes(helper)
+        assets = {"assets/cinematic/" + name: b"fixture" for name in
+                  ("panels.onnx", "bubbles.onnx", "sounds.onnx", "words.onnx", "words.txt", "NOTICE.txt", "Apache-2.0.txt")}
+        def check(libs):
+            apk = make_apk(self.dir / "candidate.apk", libs=libs, extra=assets)
+            return qualify_apk.inspect_apk(apk, stream_engine=source)
+        self.assertEqual(check({member: helper})["engineNativeLibrary"]["path"], member)
+        with self.assertRaisesRegex(ValueError, "differs"):
+            check({member: helper + b"other"})
+        with self.assertRaisesRegex(ValueError, "legacy playback"):
+            check({member: helper, "lib/arm64-v8a/libnuvio_engine.so": helper})
+        del assets["assets/cinematic/words.txt"]
+        with self.assertRaisesRegex(ValueError, "words.txt"):
+            check({member: helper})
+
     def test_required_stripped_app_libraries_accept_clean_pair_and_leave_engine_exempt(self):
         app = elf_with_sections()
         host = elf_with_sections()

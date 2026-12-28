@@ -18,8 +18,8 @@ def method_body(name):
 
 
 class AndroidStreamServerStubTests(unittest.TestCase):
-    def test_token_scoped_torrent_api_stays_desktop_only(self):
-        guard = r"#if !defined\(Q_OS_ANDROID\) && !defined\(COLOSSEUM_ANDROID_NUVIO_BACKEND\)"
+    def test_token_scoped_torrent_api_is_shared_with_android_except_legacy_adapter(self):
+        guard = r"#ifndef COLOSSEUM_ANDROID_NUVIO_BACKEND"
         block = re.search(guard + r"\n(?=[^#]*virtual void requestManifest)(.*?)#endif", HEADER, re.S)
         self.assertIsNotNone(block)
         self.assertEqual({"requestManifest", "requestMagnetManifest", "requestFile", "prepareFile", "cancelRequest"},

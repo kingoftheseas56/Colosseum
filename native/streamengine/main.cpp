@@ -30,6 +30,11 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#ifdef __ANDROID__
+#include <signal.h>
+#include <sys/prctl.h>
+#include <unistd.h>
+#endif
 
 namespace asio = boost::asio;
 using asio::awaitable;
@@ -1973,6 +1978,10 @@ static awaitable<void> acceptLoop(tcp::acceptor &acc) {
 }
 
 int main(int argc, char **argv) {
+#ifdef __ANDROID__
+    // A low-memory kill can bypass StreamServer's destructor.
+    if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() == 1) return 1;
+#endif
     int port = 0;
     for (int i = 1; i + 1 < argc; i += 2) {
         const string k = argv[i];

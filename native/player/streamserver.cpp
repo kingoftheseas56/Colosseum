@@ -22,6 +22,10 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <memory>
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#include <QtCore/qcoreapplication_platform.h>
+#endif
 
 namespace {
 
@@ -31,6 +35,14 @@ namespace {
 
 QString enginePath()
 {
+#ifdef Q_OS_ANDROID
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid()) return {};
+    const auto info = context.callObjectMethod("getApplicationInfo", "()Landroid/content/pm/ApplicationInfo;");
+    if (!info.isValid()) return {};
+    const auto dir = info.getObjectField("nativeLibraryDir", "Ljava/lang/String;").toString();
+    return dir.isEmpty() ? QString() : dir + QStringLiteral("/libcolosseum_stream.so");
+#else
 #if defined(Q_OS_WIN)
     const QString name = QStringLiteral("/colosseum-stream.exe");
 #else
@@ -40,6 +52,7 @@ QString enginePath()
     if (!chosen.isEmpty() && QFileInfo::exists(chosen + name))
         return chosen + name;
     return QCoreApplication::applicationDirPath() + name;
+#endif
 }
 
 QString engineUnavailableMessage()
@@ -329,9 +342,68 @@ void StreamServer::markEngineUnavailable(const QString &message)
 
 void StreamServer::warmUp()
 {
+#ifndef Q_OS_ANDROID
     m_warmOnlyStartup = false;
     ensureStarted();
+#endif
 }
+
+#ifdef Q_OS_ANDROID
+void StreamServer::setForegroundProbe(std::function<bool()> probe)
+{
+    m_foregroundProbe = std::move(probe);
+}
+
+void StreamServer::setForeground(bool foreground)
+{
+    if (m_foreground == foreground) return;
+    m_foreground = foreground;
+    if (foreground) return;
+    stopDemand();
+    if (!m_backgroundDownloads) stopFetchDemand();
+}
+
+void StreamServer::setBackgroundDownloadsActive(bool active)
+{
+    m_backgroundDownloads = active;
+    if (!active && !m_foreground) stopFetchDemand();
+}
+
+void StreamServer::stopDemand()
+{
+    ++m_playGeneration;
+    m_pending.removeIf([](const Pending &p) { return !p.fetch; });
+    unwatchStats();
+    clearWarmSource();
+    parkIfIdle();
+}
+
+void StreamServer::stopFetchDemand()
+{
+    ++m_fetchGeneration;
+    m_pending.removeIf([](const Pending &p) { return p.fetch; });
+    parkIfIdle();
+}
+
+void StreamServer::parkIfIdle()
+{
+    // Never retire a book's loopback URLs or interrupt a download with an OS lease
+    // when the video player goes away. The next foreground play gets a fresh URL.
+    if (m_foreground || m_backgroundDownloads || !m_scoped.isEmpty() || !m_proc) return;
+    auto *process = m_proc;
+    m_proc = nullptr;
+    disconnect(process, nullptr, this, nullptr);
+    connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
+            process, &QObject::deleteLater);
+    process->kill();
+    if (process->state() == QProcess::NotRunning) process->deleteLater();
+    const bool wasReady = ready(), wasStarting = m_starting;
+    m_port = -1;
+    m_starting = false;
+    if (wasReady) Q_EMIT readyChanged();
+    if (wasStarting) Q_EMIT startingChanged();
+}
+#endif
 
 void StreamServer::cancelRequest(const QString &token)
 {
@@ -340,6 +412,9 @@ void StreamServer::cancelRequest(const QString &token)
     const auto reply = it->reply;
     m_scoped.erase(it);
     if (reply) { reply->disconnect(this); reply->abort(); reply->deleteLater(); }
+#ifdef Q_OS_ANDROID
+    if (!m_foreground) QTimer::singleShot(0, this, &StreamServer::parkIfIdle);
+#endif
     // The shared engine owns its swarm/disk cache. Never remove a torrent here:
     // Theatre or downloads may still be using it.
 }
@@ -589,6 +664,12 @@ void StreamServer::launchChild()
     // Relative folders keep non-ASCII user names off the command line.
     m_proc->setWorkingDirectory(cacheDir);
     m_proc->setProgram(engine);
+#ifdef Q_OS_ANDROID
+    // The standalone executable needs the same packaged libc++ as Qt.
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("LD_LIBRARY_PATH"), QFileInfo(engine).absolutePath());
+    m_proc->setProcessEnvironment(environment);
+#endif
     QStringList arguments{QStringLiteral("--port"), QString::number(childPort),
                           QStringLiteral("--cache"), QStringLiteral("small-engine")};
     // Diagnostics name every torrent played, so only Colosseum Developer keeps them.
@@ -710,6 +791,10 @@ QVariantList StreamServer::bundledSubtitles(const QString &videoUrl) const
 
 void StreamServer::play(const QString &infoHash, int fileIdx)
 {
+#ifdef Q_OS_ANDROID
+    if (m_foregroundProbe) setForeground(m_foregroundProbe());
+    if (!m_foreground) return;
+#endif
     if (infoHash.isEmpty()) {
         Q_EMIT streamError(QStringLiteral("This source has no torrent hash to play."));
         return;
@@ -736,21 +821,29 @@ void StreamServer::play(const QString &infoHash, int fileIdx)
 
 void StreamServer::prefetch(const QString &infoHash, int fileIdx)
 {
+#ifdef Q_OS_ANDROID
+    if (m_foregroundProbe) setForeground(m_foregroundProbe());
+    if (!m_foreground && !m_backgroundDownloads) return;
+#endif
     if (infoHash.isEmpty()) {
         Q_EMIT streamError(QStringLiteral("This source has no torrent hash to fetch."));
         return;
     }
     m_warmOnlyStartup = false;
     if (m_port > 0) {
-        registerThenReady({infoHash, fileIdx, true});
+        registerThenReady({infoHash, fileIdx, true, m_fetchGeneration});
         return;
     }
-    m_pending.append({infoHash, fileIdx, true});
+    m_pending.append({infoHash, fileIdx, true, m_fetchGeneration});
     ensureStarted();
 }
 
 void StreamServer::warmSource(const QString &infoHash, int fileIdx)
 {
+#ifdef Q_OS_ANDROID
+    if (m_foregroundProbe) setForeground(m_foregroundProbe());
+    if (!m_foreground) return;
+#endif
     const QString hash = infoHash.toLower();
     if (hash.isEmpty() || fileIdx < 0) {
         cancelWarmSource();
@@ -885,7 +978,7 @@ void StreamServer::flushPending()
 
 void StreamServer::registerThenReady(const Pending &pending)
 {
-    if (!pending.fetch && pending.playGeneration != m_playGeneration)
+    if (pending.generation != (pending.fetch ? m_fetchGeneration : m_playGeneration))
         return;
     const QString hash = pending.infoHash.toLower();
     const int requestPort = m_port;
@@ -914,7 +1007,7 @@ void StreamServer::registerThenReady(const Pending &pending)
     connect(reply, &QNetworkReply::finished, this,
             [this, reply, pending, hash, requestPort, endpoint = req.url(), manifest, readManifest]() {
         reply->deleteLater();
-        if (!pending.fetch && pending.playGeneration != m_playGeneration)
+        if (pending.generation != (pending.fetch ? m_fetchGeneration : m_playGeneration))
             return;
         readManifest();
         const auto err = reply->error();

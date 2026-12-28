@@ -40,19 +40,17 @@ target_sources(colosseum PRIVATE
     player/androidseekthumbnailer.h
     player/MediaAdmissionProbe_android.cpp
     player/MediaAdmissionProbe.h
-    player/streamserver_android.cpp
-    player/streamserver.h
     player/livestore_android.cpp
     player/livestore.h
     player/powerstore.cpp
     player/powerstore.h
 )
 
-# Opt-in Nuvio torrent playback backend (see cmake/NuvioBackend.cmake): the
-# adapter sources join the app target only when the hardened, stamp-verified
-# private engine artifact is configured. OFF keeps the unavailable stub.
+# Only legacy qualification builds use the old adapter. The Nuvio extension
+# host is independent of the playback engine.
 if(COLOSSEUM_ANDROID_NUVIO_BACKEND)
     target_sources(colosseum PRIVATE
+        player/streamserver_android.cpp player/streamserver.h
         player/nuvioengineapi.cpp
         player/nuvioengineapi.h
         player/nuviostreambackend.cpp

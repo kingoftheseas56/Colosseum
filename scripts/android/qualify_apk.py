@@ -309,12 +309,16 @@ def _elf_section_names(name: str, blob: bytes) -> list[bytes]:
 
 def inspect_apk(apk_path: str, engine_library: str | None = None,
                 require_unsigned: bool = False, require_stripped_app_libs: bool = False,
-                abi: str = "arm64-v8a") -> dict:
+                abi: str = "arm64-v8a", stream_engine: str | None = None) -> dict:
     if abi not in ("arm64-v8a", "armeabi-v7a"):
         raise ValueError(f"unsupported APK qualification ABI: {abi}")
     if abi == "armeabi-v7a" and require_stripped_app_libs:
         raise ValueError("ARM32 experiment does not qualify stripped release libraries")
     engine_member = f"lib/{abi}/libnuvio_engine.so"
+    if stream_engine:
+        if engine_library or abi != "arm64-v8a":
+            raise ValueError("expected exactly one Android ARM64 playback engine")
+        engine_member = f"lib/{abi}/libcolosseum_stream.so"
     app_members = frozenset((f"lib/{abi}/libcolosseum_{abi}.so",
                              f"lib/{abi}/libcolosseum_nuvio_host_{abi}.so"))
     path = Path(apk_path)
@@ -333,6 +337,14 @@ def inspect_apk(apk_path: str, engine_library: str | None = None,
                 raise ValueError("duplicate ZIP member names are not accepted")
             if "AndroidManifest.xml" not in names:
                 raise ValueError("APK lacks AndroidManifest.xml")
+            if stream_engine:
+                if f"lib/{abi}/libnuvio_engine.so" in names:
+                    raise ValueError("unexpected legacy playback engine in Colosseum APK")
+                for asset in ("panels.onnx", "bubbles.onnx", "words.onnx", "sounds.onnx",
+                              "words.txt", "NOTICE.txt", "Apache-2.0.txt"):
+                    member = "assets/cinematic/" + asset
+                    if member not in names or not zf.getinfo(member).file_size:
+                        raise ValueError(f"missing Cinematic Reading asset: {asset}")
             jar_signatures = has_jar_signatures(names)
             abis, libs, app_library_blobs = set(), [], {}
             for info in infos:
@@ -382,6 +394,14 @@ def inspect_apk(apk_path: str, engine_library: str | None = None,
     if require_unsigned and signed:
         raise ValueError("APK is signed but --require-unsigned was requested")
     engine = None
+    if stream_engine:
+        packaged = next((item for item in libs if item["path"] == engine_member), None)
+        engine_bytes = Path(stream_engine).read_bytes()
+        if not packaged or packaged["sha256"] != hashlib.sha256(engine_bytes).hexdigest():
+            raise ValueError("APK streaming engine differs from the Colosseum build")
+        if not struct.unpack_from("<Q", engine_bytes, 24)[0] or b"/system/bin/linker64\0" not in engine_bytes:
+            raise ValueError("expected an executable Android stream helper")
+        engine = packaged
     if engine_library:
         engine_path = Path(engine_library)
         if not engine_path.is_file():
@@ -486,6 +506,7 @@ def main(argv: list[str] | None = None) -> int:
     i = sub.add_parser("inspect")
     i.add_argument("--apk", required=True)
     i.add_argument("--engine-library")
+    i.add_argument("--stream-engine", help="expected native Colosseum streaming executable")
     i.add_argument("--abi", choices=("arm64-v8a", "armeabi-v7a"), default="arm64-v8a")
     i.add_argument("--require-unsigned", action="store_true")
     i.add_argument("--require-stripped-app-libs", action="store_true",
@@ -515,7 +536,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "inspect":
             result = inspect_apk(args.apk, args.engine_library, args.require_unsigned,
-                                 args.require_stripped_app_libs, args.abi)
+                                 args.require_stripped_app_libs, args.abi, args.stream_engine)
         elif args.cmd == "identity":
             result = check_identity(parse_aapt_identity(Path(args.aapt_output).read_text(encoding="utf-8")),
                                     args.package, args.version_code, args.version_name)
