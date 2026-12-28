@@ -3157,7 +3157,7 @@ Window {
     property int lanistaPlaybackOpenSerial: 0
     // First PlayerPage construction is large enough to block weak machines for visible chunks.
     // Keep the Loader cold until first use, incubate it across event-loop turns, then replay the
-    // one latest open request after onLoaded. Once created, the existing keep-alive policy wins.
+    // latest open request once the page and its video output are ready.
     property var pendingPlayerOpen: null
     property bool playerLayerRetryPending: false
 
@@ -3213,7 +3213,7 @@ Window {
         return false
     }
     function flushPendingPlayerOpen() {
-        if (!playerLayer.item || !win.pendingPlayerOpen)
+        if (!playerLayer.canOpen || !win.pendingPlayerOpen)
             return
         var p = win.pendingPlayerOpen
         win.pendingPlayerOpen = null
@@ -4341,7 +4341,7 @@ Window {
         setGuiStallContext("open", "Player")
         win.smartPickPlayerPending = true
         win.showPlayer()
-        if (!playerLayer.item) {
+        if (!playerLayer.canOpen) {
             win.queueSmartPickPlayerOpen(title, backdrop, subType, subId, playbackContext)
             return
         }
@@ -4363,7 +4363,7 @@ Window {
         win.cancelCatalogueRoute()
         setGuiStallContext("open", "Player")
         win.showPlayer()
-        if (!playerLayer.item) {
+        if (!playerLayer.canOpen) {
             win.queueDirectPlayerOpen(infoHash, fileIdx, title, backdrop, subType, subId,
                                       streamCandidates || [], playbackContext || ({}))
             return
@@ -4390,7 +4390,7 @@ Window {
             return true
         }
         win.showPlayer()
-        if (!playerLayer.item) {
+        if (!playerLayer.canOpen) {
             win.queueWatchPartyPlayerOpen()
             return true
         }
@@ -5811,8 +5811,7 @@ Window {
     }
 
     // dispatcher: build the active surface from a record (+ restore its saved state).
-    // Player-specific half of session activation. This only runs with a READY Loader item.
-    // First-open callers queue the session id and onLoaded re-enters here on a later event turn.
+    // First-open callers queue the session id until the player can accept media.
     function activateMovieSession(rec) {
         if (!rec || !rec.id || !playerLayer.item)
             return
@@ -5885,7 +5884,7 @@ Window {
         refreshWallpaper()
         if (rec.contentKind === "movie") {
             win.showPlayer()
-            if (!playerLayer.item) {
+            if (!playerLayer.canOpen) {
                 win.queuePlayerSessionOpen(rec.id)
                 return
             }
@@ -7625,6 +7624,8 @@ Window {
         z: 60
         active: false
         property bool presentationReady: false
+        readonly property bool canOpen: presentationReady && !!item && item.waitingForVideoOutput !== true
+        onCanOpenChanged: if (canOpen) Qt.callLater(win.flushPendingPlayerOpen)
         // Let the native path opt in before Qt can allocate an embedded framebuffer.
         visible: win.playerOpen && (!win.nativePlayerControlsAvailable || presentationReady)
         // Spread first construction across event-loop turns. After the first load this Loader stays
@@ -7685,9 +7686,6 @@ Window {
                 item.backendRestartRequired.connect(function(reason) {
                     console.warn("[player2] failed after first frame: " + reason)
                 })
-            // Do not start media from the Loader's own completion event. Yield one turn so Qt can
-            // present the newly-created player/loading face before mpv/file-open work begins.
-            Qt.callLater(win.flushPendingPlayerOpen)
         }
     }
 

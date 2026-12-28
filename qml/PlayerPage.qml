@@ -511,6 +511,22 @@ Item {
     property Window nativeVideoHost: null
     readonly property Window playbackHost: root.shellWindow || root.nativeVideoHost || root.Window.window
     readonly property bool nativeX11Video: Qt.platform.os === "linux" && root.nativeVideoHost !== null
+    // Embedded libmpv can silently drop video if loadfile beats its first framebuffer.
+    // Android and native desktop windows own their own video output.
+    property bool embeddedRendererReady: false
+    readonly property bool waitingForVideoOutput: !PlatformRuntime.android && !nativeVideoHost
+        && !embeddedRendererReady && typeof mpv.requestUpdateFromRenderer === "function"
+    Connections {
+        target: root.waitingForVideoOutput ? mpv : null
+        ignoreUnknownSignals: true
+        function onReady() { root.embeddedRendererReady = true }
+    }
+    Connections {
+        // MpvQt reports ready on the sync after framebuffer creation. Ask for that
+        // sync even when the player is idle and has no video frames to draw yet.
+        target: root.waitingForVideoOutput && mpv.visible ? mpv.Window.window : null
+        function onFrameSwapped() { mpv.requestUpdateFromRenderer() }
+    }
 
     function enableNativeVideo(host) {
         if (typeof mpv.enableNativeVideo !== "function" || !mpv.enableNativeVideo(host))
