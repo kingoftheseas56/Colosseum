@@ -223,6 +223,24 @@ def install(kind, package, stage, *, upgrade=False):
     return target / 'Contents/MacOS/colosseum'
 
 
+def verify_stream_transport(stage, kind, executable):
+    if kind == 'deb':
+        engine = Path('/opt/colosseum/usr/bin/colosseum-stream')
+    elif kind == 'appimage':
+        extracted = Path(tempfile.gettempdir()) / ('appimage_extracted_' + sha(executable, 'md5'))
+        engine = extracted / 'usr/bin/colosseum-stream'
+    else:
+        engine = executable.with_name('colosseum-stream' + executable.suffix)
+    need(engine.is_file(), f'Missing upgraded streaming engine: {engine}')
+    env = os.environ.copy()
+    if kind in ('appimage', 'deb'):
+        env['LD_LIBRARY_PATH'] = str(engine.parent.parent / 'lib')
+    script = Path(__file__).resolve().parents[1] / 'streamengine_peer_interop.py'
+    with (stage / 'stream-transport.log').open('w') as report:
+        run(sys.executable, script, engine, cwd=stage, env=env, stdout=report, timeout=240)
+    print((stage / 'stream-transport.log').read_text(), flush=True)
+
+
 def probe_packaged_resolver(app, kind, executable, archive, track):
     if kind == 'macos':
         runtime = executable.parents[1] / 'Resources/colosseum-runtime/scripts/vinyl'
@@ -404,6 +422,9 @@ def exercise(stage, kind, live):
     receipt['from'] = OLD
     (stage / 'upgrade-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
     try:
+        # Keep the AppImage running while its extracted helper is inspected.
+        if OLD == '1.9.0':
+            verify_stream_transport(stage, kind, executable)
         if kind in ('macos', 'deb', 'appimage') and os.environ.get('COLOSSEUM_REHEARSAL_UPDATER_ONLY') != 'true':
             vinyl = exercise_vinyl(app, profile, kind, executable)
             (stage / 'vinyl-playback-receipt.json').write_text(json.dumps(vinyl, indent=2) + '\n')

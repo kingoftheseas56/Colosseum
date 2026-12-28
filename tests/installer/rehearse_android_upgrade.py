@@ -215,6 +215,10 @@ def exercise_android(stage: Path, live: bool):
         need(after['versionName'] == NEW and int(after['versionCode']) > int(before['versionCode'])
              and after['userId'] == before['userId'] and after['dataDir'] == before['dataDir']
              and shell('cat', sentinel) == marker, 'Android update did not preserve the installed profile')
+        if OLD == '1.9.0':
+            from android_package_media import exercise
+            exercise(stage, NEW)
+            need(shell('cat', sentinel) == marker, 'Android media checks lost the prior profile')
         open_app()
         # The new app follows device rotation. On a narrow portrait Home,
         # Updates is a utility inside the taskbar rather than a top-bar item.

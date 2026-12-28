@@ -2,7 +2,6 @@
 import argparse
 import hashlib
 import html
-import json
 import os
 from pathlib import Path
 import re
@@ -58,37 +57,20 @@ def seed(audio):
                         b"piece length": PIECE, b"pieces": pieces}), audio)
 
 
-def open_stream(url, peer, tracker_host="127.0.0.1"):
-    key = peer.hash.hex()
-    magnet = f"magnet:?xt=urn:btih:{key}&tr=udp://{tracker_host}:{peer.udp.getsockname()[1]}/announce"
-    with urllib.request.urlopen(f"{url}/{key}/create", data=json.dumps(magnet).encode(), timeout=60) as response:
-        response.read()
-    return f"{url}/{key}/0?audiobook=1"
-
-
 def exercise(app, engine, folder):
-    env = os.environ.copy()
-    if sys.platform.startswith("linux"):
-        env["LD_LIBRARY_PATH"] = str(engine.parent.parent / "lib")
-    with subprocess.Popen([str(engine), "--port", "0", "--trackers", os.devnull, "--cache", str(folder / "cache")],
-                          cwd=folder, env=env, stdout=subprocess.PIPE, text=True) as server:
-        try:
-            line = server.stdout.readline().strip()
-            if not re.search(r"http://127\.0\.0\.1:\d+$", line):
-                raise RuntimeError("Installed stream server failed to start: " + line)
-            peer = seed((folder / "speech.wav").read_bytes())
-            url = open_stream(line.split()[-1], peer)
-            # Use a fresh EPUB identity so a previous alignment cannot pass this test.
-            os.utime(folder / "speech.epub")
-            result = subprocess.run([str(app), "--check-read-along", str(folder / "speech.epub"), url],
-                                    cwd=folder, capture_output=True, text=True, timeout=150)
-            print(result.stdout, flush=True)
-            cues = re.search(r"Read Along: (\d+) cues", result.stdout)
-            if result.returncode or not cues or int(cues[1]) <= 12 or not peer.sent:
-                raise RuntimeError(f"Installed narration failed ({result.returncode}, {peer.sent} bytes): {result.stderr[-1200:]}")
-            print(f"PASS installed reader received audio from the packaged server ({peer.sent} peer bytes)")
-        finally:
-            server.terminate()
+    if not engine.is_file():
+        raise RuntimeError(f"Packaged server is missing: {engine}")
+    peer = seed((folder / "speech.wav").read_bytes())
+    # Start a fresh app process. It owns discovery, the server and audio reads.
+    os.utime(folder / "speech.epub")
+    result = subprocess.run([str(app), "--check-read-along", str(folder / "speech.epub"),
+                             str(peer.udp.getsockname()[1])], cwd=folder,
+                            capture_output=True, text=True, timeout=150)
+    print(result.stdout, flush=True)
+    cues = re.search(r"Read Along: (\d+) cues", result.stdout)
+    if result.returncode or not cues or int(cues[1]) <= 12 or not peer.sent:
+        raise RuntimeError(f"Installed narration failed ({result.returncode}, {peer.sent} bytes): {result.stderr[-1200:]}")
+    print(f"PASS installed reader received audio from the packaged server ({peer.sent} peer bytes)")
 
 
 if __name__ == "__main__":

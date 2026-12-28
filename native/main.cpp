@@ -552,6 +552,9 @@ int main(int argc, char *argv[]) {
             || QFileInfo(fixture) != QFileInfo(app.arguments().value(2))) return 2;
     }
 #endif
+    // Hosted Android tests translate ARM64 instructions on an x86 emulator.
+    // Keep the longer timeout confined to the two command-line probes.
+    constexpr int packageCheckTimeout = 300000;
 #ifdef COLOSSEUM_CINEMATIC
     // Package check: run the installed reader on a local fixture before touching
     // the user's profile. An empty result or a missing model must fail the job.
@@ -583,21 +586,38 @@ int main(int argc, char *argv[]) {
 #endif
             QCoreApplication::exit(panels.size() >= 2 && bubbles > 0 ? 0 : 4);
         });
-        QTimer::singleShot(120000, &app, [] { QCoreApplication::exit(5); });
+        QTimer::singleShot(packageCheckTimeout, &app, [] { QCoreApplication::exit(5); });
         const QUrl page = QUrl::fromLocalFile(QFileInfo(app.arguments().at(2)).absoluteFilePath());
         reader.open({QVariantMap{{"url", page.toString()}}}, 0);
         return app.exec();
     }
 #endif
-#ifdef COLOSSEUM_CAVAALIGN
+#if defined(COLOSSEUM_CAVAALIGN) && !defined(COLOSSEUM_ANDROID_NUVIO_BACKEND)
     if (app.arguments().value(1) == QStringLiteral("--check-read-along")) {
         const auto epub = app.arguments().value(2);
-        const auto audio = app.arguments().value(3);
-        if (app.arguments().size() != 4 || !QFileInfo(epub).isFile()
-            || !QRegularExpression(QStringLiteral(R"(^http://127\.0\.0\.1:[1-9][0-9]{0,4}/[0-9a-f]{40}/0\?audiobook=1\z)"))
-                    .match(audio).hasMatch()) return 2;
+        const auto port = app.arguments().value(3).toUShort();
+        if (app.arguments().size() != 4 || !QFileInfo(epub).isFile() || !port) return 2;
+        // Only the public speech fixture in tests/installer/packaged_media.py.
+        // The installed app must launch its own child and find the recording.
+#ifdef Q_OS_ANDROID
+        const auto tracker = QStringLiteral("udp://10.0.2.2:%1/announce").arg(port);
+#else
+        const auto tracker = QStringLiteral("udp://127.0.0.1:%1/announce").arg(port);
+#endif
+        StreamServer stream;
+        AudiobookStream recordings(&stream, QStringLiteral(":/check/recordings.json"));
         LiveNarration live(&app);
         int words = 0;
+        QObject::connect(&stream, &StreamServer::audiobookProgress, &live, &LiveNarration::streamProgress);
+        QObject::connect(&recordings, &AudiobookStream::found, &app,
+                         [&](const QString &key, const QStringList &files) {
+            if (files.size() != 1) {
+                qWarning("Read Along: packaged server could not find the reference recording");
+                QCoreApplication::exit(6);
+                return;
+            }
+            live.begin(key, epub, files.first(), 0, 0);
+        });
         QObject::connect(&live, &LiveNarration::paintRequested, &app, [&] { ++words; });
         QObject::connect(&live, &LiveNarration::changed, &app, [&] {
             if (!live.error().isEmpty()) {
@@ -615,8 +635,12 @@ int main(int argc, char *argv[]) {
 #endif
             QCoreApplication::exit(words > 12 ? 0 : 4);
         }, Qt::QueuedConnection);
-        QTimer::singleShot(120000, &app, [] { QCoreApplication::exit(5); });
-        QTimer::singleShot(0, &app, [&] { live.begin(QStringLiteral("check"), epub, audio, 0, 0); });
+        QTimer::singleShot(packageCheckTimeout, &app, [] { QCoreApplication::exit(5); });
+        QTimer::singleShot(0, &app, [&] {
+            recordings.find({{"recordingKey", "check"},
+                             {"infoHash", "23fe505a3535f37eb938f01ff5a130a3b0831875"},
+                             {"trackers", QStringList{tracker}}});
+        });
         return app.exec();
     }
 #endif
