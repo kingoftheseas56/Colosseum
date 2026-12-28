@@ -58,7 +58,21 @@ QStringList loadCommand(MpvController *controller, const QString &path, QString 
                 options += QStringLiteral(",curl-max-request-size=256KiB");
         }
     }
-    if (!options.isEmpty()) args << QStringLiteral("-1") << options;
+    if (!options.isEmpty()) {
+        // mpv 0.38 inserted an index before the options. The Linux packages
+        // still ship 0.37, which rejects an extra argument. Ask libmpv once.
+        static const bool hasIndex = [controller] {
+            const auto commands = controller->getProperty(QStringLiteral("command-list")).toList();
+            for (const auto &command : commands) {
+                const auto spec = command.toMap();
+                if (spec.value(QStringLiteral("name")).toString() == QStringLiteral("loadfile"))
+                    return spec.value(QStringLiteral("args")).toList().size() >= 4;
+            }
+            return true;
+        }();
+        if (hasIndex) args << QStringLiteral("-1");
+        args << options;
+    }
     return args;
 }
 
