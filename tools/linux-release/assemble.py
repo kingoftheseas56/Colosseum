@@ -107,7 +107,12 @@ def main():
     validate_shipping_cache(cache,version)
     out.mkdir(parents=True); bind=out/'usr/bin'; lib=out/'usr/lib'; bind.mkdir(parents=True);lib.mkdir()
     shutil.copy2(build/'colosseum',bind/'colosseum');shutil.copy2(nuvio_host,bind/'colosseum-nuvio-host');shutil.copy2(engine,bind/'colosseum-stream');shutil.copy2(build/'qml-build.manifest',bind/'qml-build.manifest')
-    shutil.copytree(build/'cinematic', bind/'cinematic')
+    (bind/'cinematic').mkdir()
+    for name in ('panels.onnx','bubbles.onnx','words.onnx','sounds.onnx','words.txt','NOTICE.txt','Apache-2.0.txt'):
+        asset=build/'cinematic'/name
+        if not asset.is_file() or not asset.stat().st_size:
+            raise SystemExit(f'Missing Cinematic Reading asset: {name}')
+        shutil.copy2(asset, bind/'cinematic'/name)
     vinyl_runtime = bind/'scripts/vinyl/runtime'
     if re.search(r'^COLOSSEUM_VINYL_IN_APP:BOOL=ON$', cache, re.M) and tuple(map(int, version.split('.'))) >= (1, 6, 0):
         vinyl_source = build/'scripts/vinyl'
@@ -208,6 +213,6 @@ def main():
     if vinyl_runtime.is_dir():
         metadata['vinyl_runtime'] = json.loads((vinyl_runtime/'vinyl-python.json').read_text())
     (out/'BUILD-IDENTITY.json').write_text(json.dumps(metadata,indent=2)+'\n')
-    (out/'README-LINUX.txt').write_text(f'Colosseum {version} Linux candidate\nRun ./AppRun from this directory, or install the accompanying Debian package.\nThis is a review candidate, not a stable release.\nSystem requirements: Ubuntu24.04/Mint22 x86_64 with glibc as recorded by package-check.json; an X11 or Wayland desktop, fontconfig/fonts, desktop audio server, and compatible graphics drivers.\nGPU/GL/EGL/DRM/Vulkan drivers and glibc remain system supplied.\nAppRun does not disable WebEngine sandboxing. Running as root is not supported.\nProfiles use the normal XDG user directories; set XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_CACHE_HOME to disposable paths for tests.\nNo private accounts, catalog databases, Widevine CDM or provider credentials are bundled.\nLinux torrent streaming requires an available Stremio Service when no bundled engine is present. Updates are manual.\nRefer to the accompanying delivery record for tested capabilities and known limitations.\n')
+    (out/'README-LINUX.txt').write_text(f'Colosseum {version} Linux candidate\nRun ./AppRun from this directory, or install the accompanying Debian package.\nThis is a review candidate, not a stable release.\nSystem requirements: Ubuntu24.04/Mint22 x86_64 with glibc as recorded by package-check.json; an X11 or Wayland desktop, fontconfig/fonts, desktop audio server, and compatible graphics drivers.\nGPU/GL/EGL/DRM/Vulkan drivers and glibc remain system supplied.\nAppRun does not disable WebEngine sandboxing. Running as root is not supported.\nProfiles use the normal XDG user directories; set XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_CACHE_HOME to disposable paths for tests.\nNo private accounts, catalog databases, Widevine CDM or provider credentials are bundled.\nThe Colosseum streaming engine is included in the package.\nRefer to the accompanying delivery record for tested capabilities and known limitations.\n')
     print(json.dumps({'stage':str(out),'elf_files':len(seen),'bundled_dependencies':len(origins),'binary_sha256':metadata['binary_sha256']},indent=2))
 if __name__=='__main__':main()

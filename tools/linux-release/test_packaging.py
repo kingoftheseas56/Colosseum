@@ -14,6 +14,9 @@ class PackageTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory();self.p=Path(self.tmp.name)
         s=self.p/'source';b=self.p/'build';q=self.p/'qt';d=self.p/'deps'
         for p in (s,b,q,d):p.mkdir()
+        (b/'cinematic').mkdir()
+        for name in ('panels.onnx','bubbles.onnx','words.onnx','sounds.onnx','words.txt','NOTICE.txt','Apache-2.0.txt'):
+            (b/'cinematic'/name).write_text('fixture '+name)
         for name in ('qml','assets','resources','data'):(s/name).mkdir()
         (s/'native').mkdir();(s/'native/CMakeLists.txt').write_text('project(colosseum VERSION 1.1.9 LANGUAGES C CXX)\n')
         quickjs_license=s/'native/nuvio/vendor/quickjs/LICENSE';quickjs_license.parent.mkdir(parents=True);quickjs_license.write_text('QuickJS license fixture\n')
@@ -46,6 +49,7 @@ class PackageTests(unittest.TestCase):
     def check(self):
         out=self.p/'report.json';r=subprocess.run(['python3',str(HERE/'check_package.py'),str(self.stage),'--report',str(out)],capture_output=True,text=True);return r.returncode,json.loads(out.read_text())
     def test_relocated_native_fixture(self):
+        self.assertEqual((self.stage/'usr/bin/cinematic/panels.onnx').read_text(), 'fixture panels.onnx')
         shutil.rmtree(self.p/'deps')
         self.assertEqual(subprocess.run([str(self.stage/'usr/bin/colosseum')]).returncode,0)
         self.assertEqual(subprocess.run([str(self.stage/'usr/bin/colosseum-nuvio-host')]).returncode,0)
@@ -55,6 +59,11 @@ class PackageTests(unittest.TestCase):
     def test_missing_nuvio_helper_rejected(self):
         (self.stage/'usr/bin/colosseum-nuvio-host').unlink()
         self.assertIn('Missing sentinel usr/bin/colosseum-nuvio-host',self.check()[1]['failures'])
+    def test_missing_cinematic_asset_rejected(self):
+        (self.p/'build/cinematic/sounds.onnx').unlink()
+        result=self.reassemble([])
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('Missing Cinematic Reading asset: sounds.onnx',result.stderr)
     def test_missing_dependency_rejected(self):
         (self.stage/'usr/lib/libfixture.so.1').unlink();self.assertNotEqual(self.check()[0],0)
     def test_qml_drift_rejected(self):
