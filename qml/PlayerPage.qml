@@ -4394,13 +4394,22 @@ Item {
         Power.setInhibited(shouldInhibit, root.mediaTitle || "Colosseum playback")
     }
 
+    function syncAndroidPresentation() {
+        if (!PlatformRuntime.android) return
+        // Media3's SurfaceView covers the entire window. The mini player uses
+        // the existing Qt texture so the same recording can play above the page.
+        const full = root.visible && !root.pipMode
+        if (mpv && mpv.setNativeVideoPageVisible) mpv.setNativeVideoPageVisible(full)
+        PlatformRuntime.setPlayerLandscape(full)
+        if (full) PlatformRuntime.beginPlaybackBrightness()
+        else PlatformRuntime.restorePlaybackBrightness()
+    }
+    onPipModeChanged: {
+        root.syncAndroidPresentation()
+        if (!root.pipMode && root.visible) root.wakeChrome()
+    }
     Component.onCompleted: {
-        // Android video is landscape-only: while this page is shown it owns a sensor-landscape
-        // request (either way up); hiding or destroying it restores the browsing orientation.
-        if (PlatformRuntime.android) {
-            PlatformRuntime.setPlayerLandscape(root.visible)
-            if (root.visible) PlatformRuntime.beginPlaybackBrightness()
-        }
+        root.syncAndroidPresentation()
         root.forceActiveFocus()
         root.wakeChrome()
         root.syncPowerInhibit()
@@ -4422,14 +4431,10 @@ Item {
         if (root.nativeX11Video)
             mpv.setNativeVideoPageVisible(visible)
         if (PlatformRuntime.android) {
-            PlatformRuntime.setPlayerLandscape(visible)
-            if (mpv && mpv.setNativeVideoPageVisible)
-                mpv.setNativeVideoPageVisible(visible)
+            root.syncAndroidPresentation()
             if (visible) {
-                PlatformRuntime.beginPlaybackBrightness()
                 root.restoreRetiredStreamRoute()
             } else {
-                PlatformRuntime.restorePlaybackBrightness()
                 root.touchLocked = false
                 root.touchOptionsOpen = false
             }
@@ -4469,7 +4474,7 @@ Item {
 
     Theme { id: theme }
 
-    readonly property bool nativeVideoPresenting: PlatformRuntime.android && mpv.videoPresenter === "surface"
+    readonly property bool nativeVideoPresenting: PlatformRuntime.android && !root.pipMode && mpv.videoPresenter === "surface"
     readonly property bool videoTransformAvailable: supportsPlayerCapability("videoTransform")
     Rectangle {
         objectName: "playerBlackBackdrop"
@@ -5365,7 +5370,14 @@ Item {
             pipOverlay.last = at
             root.miniDragged(dx, dy)
         }
-        onClicked: if (!pipOverlay.moved) root.togglePlayPause()
+        onClicked: {
+            if (pipOverlay.moved) return
+            if (root.touchPlayback && !pipOverlay.showActions) pipReveal.restart()
+            else root.togglePlayPause()
+        }
+        readonly property bool showActions: mpv.pause || (root.touchPlayback ? pipReveal.running : pipHover.hovered)
+        onVisibleChanged: if (visible && root.touchPlayback) pipReveal.restart()
+        Timer { id: pipReveal; interval: 2500 }
         hoverEnabled: true
         // Stays true over the buttons, unlike containsMouse.
         HoverHandler { id: pipHover }
@@ -5373,27 +5385,27 @@ Item {
         Rectangle {
             anchors.fill: parent
             color: Qt.rgba(0, 0, 0, 0.45)
-            visible: pipHover.hovered || mpv.pause
+            visible: pipOverlay.showActions
         }
 
         RoundButton {
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.margins: 8
-            size: 38
+            size: root.touchPlayback ? 44 : 38
             icon: "fullscreen"
             actionLabel: "Back to the full player"
-            visible: pipHover.hovered || mpv.pause
+            visible: pipOverlay.showActions
             onClicked: root.miniExpandRequested()
         }
         RoundButton {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: 8
-            size: 38
+            size: root.touchPlayback ? 44 : 38
             icon: "cancel"
             actionLabel: "Close"
-            visible: pipHover.hovered || mpv.pause
+            visible: pipOverlay.showActions
             onClicked: root.closeRequested()
         }
         RoundButton {
@@ -5401,7 +5413,7 @@ Item {
             size: 48
             icon: mpv.pause ? "play" : "pause"
             actionLabel: mpv.pause ? "Play" : "Pause"
-            visible: pipHover.hovered || mpv.pause
+            visible: pipOverlay.showActions
             onClicked: root.togglePlayPause()
         }
     }

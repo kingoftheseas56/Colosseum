@@ -113,7 +113,8 @@ QVariantMap AndroidMedia3State::capabilities() const
     caps.insert(QStringLiteral("playbackStats"), false);
     caps.insert(QStringLiteral("subtitleStyling"), false);
     caps.insert(QStringLiteral("audioOutputRefresh"), false);
-    caps.insert(QStringLiteral("pictureInPicture"), false);
+    // The in-app mini player reuses Media3's embedded texture output.
+    caps.insert(QStringLiteral("pictureInPicture"), true);
     caps.insert(QStringLiteral("subtitleCueOverlay"), true);
     return caps;
 }

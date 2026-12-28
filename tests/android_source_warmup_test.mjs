@@ -6,6 +6,10 @@ const sources = fs.readFileSync(new URL('../qml/SourcesSheet.qml', import.meta.u
 const warmBody = /function warmTopRow\(\) \{([\s\S]*?)\n    \}\n    onQualityFilterChanged/.exec(sources)?.[1];
 assert.ok(warmBody, 'load the actual source picker warmup function');
 const warmTopRow = new Function('sheet', 'Stream', 'Qt', warmBody);
+const cancelWarm = new Function('sheet', 'Stream',
+    /function cancelWarm\(\) \{([\s\S]*?)\n    \}/.exec(sources)[1]);
+const hasActiveVideoDownload = new Function('sheet',
+    /function hasActiveVideoDownload\(\) \{([\s\S]*?)\n    \}/.exec(sources)[1]);
 
 function streamDouble() {
     const calls = [];
@@ -14,7 +18,7 @@ function streamDouble() {
 }
 
 function sheetFor(mode = 'play') {
-    return { open: true, mode, vaultLocalRows: [], extFilter: 'all', warmedHash: '', filteredRows: () => [
+    return { open: true, mode, vaultLocalRows: [], extFilter: 'all', warmedKey: '', warmFetchActive: false, filteredRows: () => [
         { streamKind: 'Direct', infoHash: 'url:direct' },
         { streamKind: 'Torrent', infoHash: 'torrent-a', fileIdx: 3 },
         { streamKind: 'Torrent', infoHash: 'torrent-b', fileIdx: 4 }
@@ -32,6 +36,31 @@ test('download source picker performs no warming or download until a source is s
     const stream = streamDouble();
     warmTopRow(sheetFor('download'), stream, { platform: { os: 'android' } });
     assert.deepEqual(stream.calls, []);
+});
+
+test('Android changes files in a pack, yields to a download and releases the warm-up on close', () => {
+    const stream = streamDouble(), sheet = sheetFor();
+    stream.cancelWarmSource = () => stream.calls.push(['cancel']);
+    sheet.cancelWarm = () => cancelWarm(sheet, stream);
+    sheet.hasActiveVideoDownload = () => hasActiveVideoDownload(sheet);
+    const warm = () => warmTopRow(sheet, stream, { platform: { os: 'android' } });
+    warm();
+    sheet.filteredRows = () => [{ streamKind: 'Torrent', infoHash: 'TORRENT-A', fileIdx: 4 }];
+    warm();
+    warm();
+    sheet.downloadStore = { jobs: () => [{state: 'downloading'}] };
+    warm();
+    warm();
+    sheet.downloadStore = null;
+    warm();
+    sheet.open = false;
+    warm();
+    warm();
+    assert.deepEqual(stream.calls, [
+        ['warm', 'torrent-a', 3], ['cancel'],
+        ['warm', 'TORRENT-A', 4], ['cancel'],
+        ['warm', 'TORRENT-A', 4], ['cancel']
+    ]);
 });
 
 test('desktop source browsing uses warmSource with lowercase hash:fileIdx tracking', () => {

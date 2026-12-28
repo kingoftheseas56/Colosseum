@@ -209,6 +209,8 @@ int main(int argc, char **argv)
     const QVariantMap caps = state.capabilities();
     require(caps.value(QStringLiteral("subtitleCueOverlay")).toBool(),
             "Media3 subtitle cue overlay capability must be truthful");
+    require(caps.value(QStringLiteral("pictureInPicture")).toBool(),
+            "Media3 supports the in-app mini player");
     require(!caps.value(QStringLiteral("frameCapture")).toBool()
                 && !caps.value(QStringLiteral("gifCapture")).toBool()
                 && !caps.value(QStringLiteral("videoTransform")).toBool(),

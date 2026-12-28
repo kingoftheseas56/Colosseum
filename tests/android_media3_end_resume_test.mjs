@@ -23,6 +23,28 @@ function check(cond, label) {
     if (!cond) failures += 1;
 }
 
+// Mini playback must switch the existing Media3 output without opening a
+// second source, changing the position, or forcing the browsing page to rotate.
+{
+    const page = read("qml/PlayerPage.qml");
+    const body = /function syncAndroidPresentation\(\) \{([\s\S]*?)\r?\n    \}/.exec(page)[1];
+    const sync = new Function("root", "mpv", "PlatformRuntime", body);
+    const events = [];
+    const mpv = { setNativeVideoPageVisible: on => events.push("surface " + on) };
+    const platform = { android: true,
+        setPlayerLandscape: on => events.push("landscape " + on),
+        beginPlaybackBrightness: () => events.push("begin"),
+        restorePlaybackBrightness: () => events.push("restore") };
+    for (const [visible, pipMode] of [[true, false], [true, true], [true, false], [false, false]])
+        sync({ visible, pipMode }, mpv, platform);
+    platform.android = false;
+    sync({ visible: true, pipMode: false }, mpv, platform);
+    const full = ["surface true", "landscape true", "begin"];
+    const browsing = ["surface false", "landscape false", "restore"];
+    check(events.join() === [...full, ...browsing, ...full, ...browsing].join(),
+          "Mini player returns the surface, orientation and brightness on expand and releases them on close");
+}
+
 function balancedBlock(source, openingBrace) {
     let depth = 0;
     let mode = "";

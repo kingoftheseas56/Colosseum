@@ -3140,7 +3140,8 @@ Window {
     property bool playerMini: false
     property point playerMiniShift: Qt.point(0, 0)
     readonly property rect playerMiniRect: {
-        const w = Math.min(420, win.width / 2), h = Math.round(w * 9 / 16)
+        const w = Math.min(420, win.width * (PlatformRuntime.android && win.width < 520 ? 0.62 : 0.5))
+        const h = Math.round(w * 9 / 16)
         return Qt.rect(Math.max(0, Math.min(win.width - w, win.width - w - 24 + playerMiniShift.x)),
                        Math.max(0, Math.min(win.height - h, win.height - h - 110 + playerMiniShift.y)), w, h)
     }
