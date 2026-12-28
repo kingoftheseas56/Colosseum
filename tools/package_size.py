@@ -6,13 +6,13 @@ from pathlib import Path
 
 # Exact GitHub release asset lengths, in bytes. Refresh together after a release,
 # never from unreviewed CI output. Compare like-for-like single-platform downloads.
-RELEASE = "1.6.4"
+RELEASE = "1.9.0"
 BASELINES = {
-    "windows": (".exe", 252_109_371),
-    "macos": (".dmg", 406_274_953),
-    "deb": (".deb", 289_464_232),
-    "appimage": (".appimage", 348_432_888),
-    "android": (".apk", 98_712_047),
+    "windows": (".exe", 312_103_438),
+    "macos": (".dmg", 297_736_223),
+    "deb": (".deb", 313_812_380),
+    "appimage": (".appimage", 384_567_800),
+    "android": (".apk", 149_645_523),
 }
 
 

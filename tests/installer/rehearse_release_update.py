@@ -18,10 +18,17 @@ from packaged_ui import click_control, continue_local, open_vinyl, query, ready_
 
 
 REPO = 'kingoftheseas56/Colosseum'
-OLD = os.environ.get('COLOSSEUM_REHEARSAL_FROM', '1.8.1')
-NEW = '1.9.0'
+OLD = os.environ.get('COLOSSEUM_REHEARSAL_FROM', '1.9.0')
+NEW = '1.9.1'
 # Independently pin the public installers used to create each prior profile.
 PRIOR = {
+    '1.9.0': {
+        'android': '8ee1a2d9f5193cc764330baa4c8aea91c3d80312becbc96ee24dca9d83f713fc',
+        'windows': 'ca2ab967ea1b7dc06e02d3c6446653803384bd9be7b66ec62f2f585f83866971',
+        'macos': '6df74ea48634d947abae36375f7d9cbdad936e63a88154cb2e734a7316264e53',
+        'deb': 'a8cbc508f0739fc5c609c5f49152b1976ddb4740854f989e51a1978dfe0bd460',
+        'appimage': '3199cac4f46d2f858c6befcda4348793bd30b6a7dbc88471204e8e9c51ca00da',
+    },
     '1.8.1': {
         'android': '5d18812e679fd314368da95f6916ca177cf765c63ea0f502aff8a724d2c133a1',
         'windows': '55a08b071d0eeacc888cd275542067b024d8c039b8037b4d584d97cc58aebb56',

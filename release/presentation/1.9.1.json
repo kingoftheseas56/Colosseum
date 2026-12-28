@@ -1,0 +1,32 @@
+{
+  "eyebrow": "Colosseum update",
+  "title": "Colosseum 1.9.1",
+  "summary": "Cinematic Reading comes to Android, Linux and Mac. Android gains Colosseum’s streaming engine and an in-app mini player.",
+  "notes_url": "https://github.com/kingoftheseas56/Colosseum/releases/tag/v1.9.1",
+  "highlights": [
+    {
+      "kind": "feature",
+      "section": "Tankoban",
+      "title": "Follow the panels",
+      "body": "Start Cinematic Reading from the page you’re on. The models for finding panels and speech bubbles are included on every platform."
+    },
+    {
+      "kind": "feature",
+      "section": "Biblio on Android",
+      "title": "Listen as you read",
+      "body": "Read Along can match an EPUB to a streamed audiobook, even when the recording starts with credits. Choose Download if you want to keep the recording."
+    },
+    {
+      "kind": "feature",
+      "section": "Theatre on Android",
+      "title": "Watch while you browse",
+      "body": "Choose Picture-in-picture in the player. Tap the small video for controls to pause, expand or close it."
+    },
+    {
+      "kind": "feature",
+      "section": "Streaming",
+      "title": "Get the next track ready",
+      "body": "Android can prepare the next song while the current song plays. Mac and Linux can now connect to torrent peers over uTP as well as TCP."
+    }
+  ]
+}

@@ -92,7 +92,7 @@ if [[ "$VERSION" = 1.2.0 || "$VERSION" = 1.3.0 || "$VERSION" = 1.4.0 ||
   done
 fi
 
-if [[ "$VERSION" = 1.9.0 ]]; then
+if [[ "$VERSION" = 1.9.* ]]; then
   grep -Fxq 'COLOSSEUM_FERIA_IN_APP:BOOL=OFF' "$BUILD_DIR/CMakeCache.txt" \
     || { echo "refusing $VERSION with Feria enabled or unspecified"; exit 1; }
   grep -Fxq 'COLOSSEUM_VINYL_IN_APP:BOOL=ON' "$BUILD_DIR/CMakeCache.txt" \
