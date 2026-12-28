@@ -223,6 +223,35 @@ def install(kind, package, stage, *, upgrade=False):
     return target / 'Contents/MacOS/colosseum'
 
 
+def verify_offline_vinyl(stage, kind, executable, environment):
+    import wave
+    if kind == 'macos':
+        runtime = executable.parents[1] / 'Resources/colosseum-runtime'
+    elif kind == 'appimage':
+        runtime = Path(tempfile.gettempdir()) / ('appimage_extracted_' + sha(executable, 'md5'))
+    elif kind == 'deb':
+        runtime = Path('/opt/colosseum')
+    else:
+        runtime = executable.parents[2]
+    silence = stage / 'silence.wav'
+    with wave.open(str(silence), 'wb') as audio:
+        audio.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+        audio.writeframes(bytes(2 * 16000 * 35))
+    probe = stage / 'queue.qml'
+    template = Path(__file__).with_name('installed-vinyl.qml').read_text(encoding='utf-8')
+    probe.write_text(template.replace('__VINYL__', (runtime / 'qml/vinyl').as_uri()).replace(
+        '__SILENCE__', silence.as_uri()), encoding='utf-8')
+    env = dict(environment, COLOSSEUM_APPDATA_TAG=f'queue-{os.getpid()}', QT_FORCE_STDERR_LOGGING='1',
+               QT_LOGGING_TO_CONSOLE='1', QT_QUICK_BACKEND='software')
+    log = stage / 'queue.log'
+    with log.open('wb') as output:
+        run(executable, probe, env=env, cwd=executable.parent, stdout=output, stderr=subprocess.STDOUT, timeout=180)
+    text = log.read_text(encoding='utf-8', errors='replace')
+    need('INSTALLED_VINYL_OK 1000 1' in text and 'INSTALLED_NEXT true 1 1 1' in text,
+         'Vinyl did not restore the queue and use the prepared next track')
+    print('PASS installed Vinyl queue restore and prepared track handoff')
+
+
 def verify_stream_transport(stage, kind, executable):
     if kind == 'deb':
         engine = Path('/opt/colosseum/usr/bin/colosseum-stream')
@@ -443,6 +472,8 @@ def exercise(stage, kind, live):
         if process.poll() is None:
             process.terminate()
             process.wait(timeout=30)
+    if OLD == '1.9.0':
+        verify_offline_vinyl(stage, kind, executable, app.environment)
 
 
 def main():

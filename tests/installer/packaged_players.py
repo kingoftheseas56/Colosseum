@@ -118,5 +118,17 @@ def exercise_players(call, stage):
         raise RuntimeError(f'Video did not shrink to a 16:9 mini player: {moving}')
     frame('mini')
     print('PASS installed picture-in-picture: decoded video continued playing inside Colosseum')
+    # The native video window can hold keyboard focus on X11. Close the player
+    # through its own control before sending the quit shortcut to the shell.
+    overlay = 'playerPipOverlay'
+    if not call('qml-get', {'object': overlay, 'props': ['showActions']})['props']['showActions']:
+        click_control(call, overlay, query(call, overlay))
+        state(overlay, ['showActions'], lambda s: s['showActions'], timeout=5)
+    controls = call('dump-ui', {'root': overlay, 'maxDepth': 1})['items']
+    close, = (item for item in controls if 'RoundButton' in item['class'] and item['visible']
+              and call('qml-get', {'object': item['handle'], 'props': ['actionLabel']})['props']['actionLabel'] == 'Close')
+    click_control(call, close['handle'], close)
+    wait_for(call, 'player', lambda s: not s.get('visible'), timeout=10)
+    print('PASS installed mini player closed')
     return dict(reader=opened, playing=playing, paused=paused, advanced=advanced, resumed=resumed,
-                full=full, mini=mini, moving=moving)
+                full=full, mini=mini, moving=moving, miniClosed=True)
