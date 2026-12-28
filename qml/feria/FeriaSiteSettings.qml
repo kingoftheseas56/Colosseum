@@ -236,13 +236,19 @@ ColumnLayout {
         wrapMode: Text.Wrap
     }
     LabelText {
+        objectName: "feriaCookieWarning"
+        visible: !!panel.cookies && !panel.cookies.previousAvailable
+        color: theme.gold
+        wrapMode: Text.Wrap
+        text: SiteOptions.partialCookieWarning
+    }
+    LabelText {
         objectName: "feriaCookieStatus"
         visible: panel.reviewing && !panel.selectedDomain
         wrapMode: Text.Wrap
         text: !panel.cookies ? "" : panel.cookies.delayed ? "Some removals are unconfirmed. Refresh to check."
             : panel.pending ? "Waiting for the browser to confirm removal…"
             : panel.cookies.removed ? "Removed " + panel.cookies.removed + (panel.cookies.removed === 1 ? " cookie." : " cookies.")
-            : !panel.cookies.previousAvailable ? "Earlier cookies could not be read. Only cookies seen this session are shown."
             : "Removing cookies can sign you out. Other site data stays on this device."
     }
     TextField {

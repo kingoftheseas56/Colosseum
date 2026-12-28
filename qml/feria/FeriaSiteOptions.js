@@ -2,6 +2,8 @@
 // Values live only in the existing account and private profile stores.
 .pragma library
 
+var partialCookieWarning = "Some earlier cookies may be missing. Counts and removal cover only the cookies shown."
+
 var switches = [
     {key:"dark", label:"Use dark colors", on:"Dark colors", off:"Default colors"},
     {key:"pauseAutoplay", label:"Require a gesture for media playback", on:"Autoplay off", off:"Autoplay allowed"},

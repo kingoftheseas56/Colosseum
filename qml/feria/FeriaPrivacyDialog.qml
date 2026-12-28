@@ -526,7 +526,7 @@ Dialog {
                     LabelText {
                         visible: !!siteCookies.review && !siteCookies.review.previousAvailable
                         color: theme.gold
-                        text: "Earlier cookies were unavailable. Only changes since this browser session began are shown."
+                        text: SiteOptions.partialCookieWarning
                     }
                     FeriaBrowserCheckBox {
                         id: includeShared
