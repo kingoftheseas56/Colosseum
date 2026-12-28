@@ -1,5 +1,6 @@
 # Private Windows Developer runtime. Supply a trusted, unpacked Feria Preview
 # native/build-msvc directory and the matching Qt 6.12.1 MSVC x64 SDK files.
+# Point ConcurrentDll at the SDK bin folder's copy alongside PrintSupport and Widgets.
 # Run in a dedicated PowerShell process. No system Qt or release files are changed.
 [CmdletBinding()]
 param(
@@ -36,6 +37,8 @@ $pins = @{
     'resources/v8_context_snapshot.bin' = 'A24009CFC5EE85BDE183FF591382F1BD123AACB88D90F240E94BEA489B1C50F8'
     'Qt6Pdf.dll' = '870C94B1F261FD5B1C4F6B6CF39C14A9B95CABA36B9E79A6B5E3AD325BF49D41'
     'Qt6Concurrent.dll' = '8913E0294A274CE2AD92F50F20B6E03283F060AA4A5C684F3B8658A86B5B5602'
+    'Qt6PrintSupport.dll' = '89D76863C01CF5CEFF46FDA9D4F13BE648D29537D5BF5C95769926562AFDBB19'
+    'Qt6Widgets.dll' = '6BAD5CB160B00467E2E41F30312509BC148DAE259CBF4D7050ED62464F899AA9'
     'Qt6Core.dll' = '3B803976495EFA3F9E53B95D1DBDEEC78504D6A6C9136665F119F8C6F37602A2'
     'Qt6WebEngineCore.dll' = 'DE499B80A25F382FF658D9796F543DC32C293890151B984C67CEAF92DDF060CA'
     'Qt6WebEngineQuick.dll' = '1DA10A9ABE153B64634EFC3CC48AB4E9ED3C58F040F8533BE0974468D1D6A48D'
@@ -57,6 +60,10 @@ if ($LASTEXITCODE -ge 8) { throw 'Cannot stage Preview binaries' }
 
 Copy-Item -LiteralPath $PdfDll -Destination "$bin/Qt6Pdf.dll" -Force
 Copy-Item -LiteralPath $ConcurrentDll -Destination "$bin/Qt6Concurrent.dll" -Force
+# Developer links the print dialog even when no printer is installed.
+foreach ($file in 'Qt6PrintSupport.dll','Qt6Widgets.dll') {
+    Copy-Item -LiteralPath (Join-Path (Split-Path -LiteralPath $ConcurrentDll) $file) -Destination $bin -Force
+}
 foreach ($folder in 'Reader4','readalong','scripts') {
     if (Test-Path -LiteralPath "$Build/$folder") { Copy-FeriaTree "$Build/$folder" "$bin/$folder" }
 }
@@ -75,7 +82,8 @@ $env:COLOSSEUM_DEV = '1'
 foreach ($key in 'QTWEBENGINE_DISABLE_SANDBOX','QTWEBENGINE_CHROMIUM_FLAGS','QTWEBENGINE_REMOTE_DEBUGGING',
     'QTWEBENGINEPROCESS_PATH','QTWEBENGINE_RESOURCES_PATH','QTWEBENGINE_LOCALES_PATH','QT_PLUGIN_PATH',
     'QML_IMPORT_PATH','QML2_IMPORT_PATH','QT_QPA_PLATFORM_PLUGIN_PATH') {
-    [Environment]::SetEnvironmentVariable($key, $null, 'Process')
+    # An empty QTWEBENGINE_DISABLE_SANDBOX still counts as set in Qt.
+    if (Test-Path -LiteralPath "Env:$key") { Remove-Item -LiteralPath "Env:$key" }
 }
 $env:PATH = "$bin;$env:SystemRoot\System32;$env:SystemRoot"
 $app = Start-Process -FilePath $exe -ArgumentList ('"' + $root + '/qml/Main.qml"') -WorkingDirectory $root -PassThru -RedirectStandardError "$StageRoot/feria-$PID.log"
