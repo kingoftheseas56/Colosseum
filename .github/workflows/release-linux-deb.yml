@@ -330,6 +330,13 @@ jobs:
             python3 tools/linux-release/smoke_installed_player.py \
               --fixture "$GITHUB_WORKSPACE/tests/lanista_capture/assets/Colosseum.mp4" \
               --output /tmp/installed-receipts
+      - name: Open and seek an audiobook through installed libmpv
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          runuser -u package-test -- dbus-run-session -- xvfb-run -a \
+            python3 tools/linux-release/smoke_installed_audiobook.py \
+            > /tmp/installed-receipts/audiobook.log 2>&1 || { cat /tmp/installed-receipts/audiobook.log; exit 1; }
+          cat /tmp/installed-receipts/audiobook.log
       - name: Prove installed WebEngine, Home screenshots and retained profile
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
