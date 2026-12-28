@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -57,9 +58,9 @@ func TestMaintenanceSleepsUntilDatabaseActivity(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		var acquisitions int64
-		runner := &fakeMaintenanceRunner{onRun: func() { acquisitions += 5 }}
-		go runMaintenance(ctx, slog.Default(), runner, func() int64 { return acquisitions })
+		var acquisitions atomic.Int64
+		runner := &fakeMaintenanceRunner{onRun: func() { acquisitions.Add(5) }}
+		go runMaintenance(ctx, slog.Default(), runner, acquisitions.Load)
 		synctest.Wait()
 		check := func(elapsed time.Duration, want int) {
 			t.Helper()
@@ -70,14 +71,14 @@ func TestMaintenanceSleepsUntilDatabaseActivity(t *testing.T) {
 			}
 		}
 		check(10*time.Minute, 0)
-		acquisitions += 3
+		acquisitions.Add(3)
 		check(time.Minute, 1)
 		check(30*time.Minute, 1)
-		acquisitions++
+		acquisitions.Add(1)
 		check(time.Minute, 2)
 		cancel()
 		synctest.Wait()
-		acquisitions++
+		acquisitions.Add(1)
 		check(time.Minute, 2)
 	})
 }
